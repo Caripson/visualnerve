@@ -182,6 +182,8 @@ test('canvas editing shortcuts fill and draw while text fields keep ordinary typ
   await page.locator('.diagram-item').getByText(name, { exact: true }).click();
 
   const canvas = page.getByTestId('canvas');
+  const pane = canvas.locator('.react-flow__pane');
+  const emptyPanePosition = { x: 40, y: 42 };
   const node = canvas.locator(`[data-node-id="${id}"]`);
   const editing = canvas.getByRole('textbox', { name: 'Node title', exact: true });
   const drawing = canvas.getByTestId('drawing-surface');
@@ -201,9 +203,7 @@ test('canvas editing shortcuts fill and draw while text fields keep ordinary typ
   await editing.press('Enter');
   await expect(node).toContainText('begtv');
 
-  const bounds = (await canvas.boundingBox())!;
-  const blank = { x: bounds.x + bounds.width * 0.75, y: bounds.y + bounds.height * 0.35 };
-  await page.mouse.click(blank.x, blank.y);
+  await pane.click({ position: emptyPanePosition });
   await page.keyboard.press('t');
   await expect(editing).toBeFocused();
   await expect(editing).toHaveValue('Note');
@@ -217,7 +217,7 @@ test('canvas editing shortcuts fill and draw while text fields keep ordinary typ
     ]);
 
   await page.getByRole('button', { name: 'Fit diagram', exact: true }).click();
-  await page.mouse.click(blank.x, blank.y);
+  await pane.click({ position: emptyPanePosition });
   await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(0);
   await page.keyboard.press('g');
   await expect(fill).toHaveAttribute('aria-pressed', 'true');
@@ -251,7 +251,7 @@ test('canvas editing shortcuts fill and draw while text fields keep ordinary typ
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(node).toHaveAttribute('data-node-background', backgroundColor);
 
-  await page.mouse.click(blank.x, blank.y);
+  await pane.click({ position: emptyPanePosition });
   await page.keyboard.press('b');
   await expect(fill).toHaveAttribute('aria-pressed', 'false');
   await expect(canvas.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute(
