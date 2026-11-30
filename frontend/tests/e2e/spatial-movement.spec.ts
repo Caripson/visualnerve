@@ -151,7 +151,7 @@ test('Space-drag pans over cards in both 3D modes without moving objects, then r
   const titlePoint = await center(page, node.id);
   await page.mouse.dblclick(titlePoint.x, titlePoint.y);
   const title = page.locator('.spatial-title-editor textarea');
-  await expect(title).toBeVisible();
+  await expect(title).toBeFocused();
   await title.fill('Two');
   await title.press('End');
   const editingCamera = await camera();
