@@ -34,6 +34,7 @@ const helpGuides = [
   "uml",
   "bpmn",
   "infrastructure-capacity",
+  "visual-nerve-script",
 ];
 const helpScreenshots = [
   "time-series-explore",

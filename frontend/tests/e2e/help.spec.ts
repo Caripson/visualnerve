@@ -34,7 +34,7 @@ async function imagesLoaded(page: Page) {
     .toBe(true);
 }
 
-test('the help hub and all 26 guides have real screenshots, valid local links and working anchors', async ({
+test('the help hub and guides render their content, local links and anchors', async ({
   browser,
   request,
 }) => {
@@ -50,19 +50,20 @@ test('the help hub and all 26 guides have real screenshots, valid local links an
   try {
     await page.goto(`${publicURL}/help/`);
     const guides = await index(page);
-    expect(guides).toHaveLength(26);
-    expect(new Set(guides.map((guide) => guide.url)).size).toBe(26);
+    expect(guides).toHaveLength(27);
+    expect(new Set(guides.map((guide) => guide.url)).size).toBe(guides.length);
     expect(guides.map((guide) => guide.url)).toContain('/help/collaboration/');
     expect(guides.map((guide) => guide.url)).toContain('/help/infrastructure-capacity/');
     expect(guides.map((guide) => guide.url)).toContain('/help/ibm-flowcharting/');
     expect(guides.map((guide) => guide.url)).toContain('/help/flowchart-symbols/');
+    expect(guides.map((guide) => guide.url)).toContain('/help/visual-nerve-script/');
     for (const slug of ['notation-collections', 'hipo', 'dfd', 'uml', 'bpmn'])
       expect(guides.map((guide) => guide.url)).toContain(`/help/${slug}/`);
     await expect(
       page.getByRole('region', { name: 'All guides', exact: true }).locator('a'),
-    ).toHaveCount(26);
+    ).toHaveCount(guides.length);
     await expect(page.locator('.help-guide-number')).toHaveText(
-      Array.from({ length: 26 }, (_, position) => String(position + 1).padStart(2, '0')),
+      Array.from({ length: guides.length }, (_, position) => String(position + 1).padStart(2, '0')),
     );
     const links = new Set<string>();
     const anchors = new Map<string, Set<string>>();
@@ -97,24 +98,28 @@ test('the help hub and all 26 guides have real screenshots, valid local links an
         page.getByRole('heading', { level: 1, name: guide.title, exact: true }),
       ).toBeVisible();
       await expect(page.locator('.help-toc summary')).toHaveText('On this page');
-      const screenshots = page.locator('.help-article figure img');
-      expect(await screenshots.count(), `${guide.title} needs a screenshot`).toBeGreaterThan(0);
-      await imagesLoaded(page);
-      expect(
-        await screenshots.evaluateAll((images) =>
-          images.every((image) => !!image.getAttribute('alt')?.trim()),
-        ),
-      ).toBe(true);
-      expect(
-        await screenshots.evaluateAll((images) =>
-          images.every((image) => {
-            const link = image.closest('a');
-            return (
-              link?.href === (image as HTMLImageElement).currentSrc && link?.target === '_blank'
-            );
-          }),
-        ),
-      ).toBe(true);
+      if (guide.url === '/help/visual-nerve-script/') {
+        await expect(page.locator('.help-article pre code')).toHaveCount(6);
+      } else {
+        const screenshots = page.locator('.help-article figure img');
+        expect(await screenshots.count(), `${guide.title} needs a screenshot`).toBeGreaterThan(0);
+        await imagesLoaded(page);
+        expect(
+          await screenshots.evaluateAll((images) =>
+            images.every((image) => !!image.getAttribute('alt')?.trim()),
+          ),
+        ).toBe(true);
+        expect(
+          await screenshots.evaluateAll((images) =>
+            images.every((image) => {
+              const link = image.closest('a');
+              return (
+                link?.href === (image as HTMLImageElement).currentSrc && link?.target === '_blank'
+              );
+            }),
+          ),
+        ).toBe(true);
+      }
       const destinations = await page
         .locator('.help-article a[href], .help-toc a[href], .help-guide-pagination a[href]')
         .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));

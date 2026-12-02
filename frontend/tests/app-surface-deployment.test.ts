@@ -166,7 +166,7 @@ it('prepares a single app root and local documentation without legacy alias, mar
 
 it('copies every current Help guide with matching search, navigation and offline routes', async () => {
   const { source, output } = fixture();
-  expect(helpGuideNames).toHaveLength(26);
+  expect(helpGuideNames).toContain('visual-nerve-script');
   const prepared = await buildAppSurface(source, output);
   expect(prepared.files.filter((path) => /^help\/[^/]+\/index\.html$/.test(path))).toEqual(
     helpGuideNames.map((name) => `help/${name}/index.html`),
@@ -330,6 +330,7 @@ it('safely upgrades a previous 17-guide package without relaxing publication or 
     'uml',
     'bpmn',
     'infrastructure-capacity',
+    'visual-nerve-script',
   ])
     rmSync(join(output, `help/${name}`), { recursive: true });
   expect(() => auditAppSurface(output)).toThrow(
@@ -347,7 +348,9 @@ it('safely upgrades a previous 17-guide package without relaxing publication or 
   expect(readFileSync(join(output, 'personal.txt'), 'utf8')).toBe('keep this');
   rmSync(join(output, 'personal.txt'));
   const next = await buildAppSurface(source, output);
-  expect(next.files.filter((path) => /^help\/[^/]+\/index\.html$/.test(path))).toHaveLength(26);
+  expect(next.files.filter((path) => /^help\/[^/]+\/index\.html$/.test(path))).toHaveLength(
+    helpGuideNames.length,
+  );
   expect(auditAppSurface(output)).toEqual(next.files);
 });
 

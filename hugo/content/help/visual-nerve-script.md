@@ -1,7 +1,7 @@
 ---
 title: "Visual Nerve Script Language Reference"
 summary: "Look up Behavior versions, syntax, types, events, actions, execution limits and runnable examples."
-weight: 28
+weight: 27
 ---
 
 Visual Nerve Script is the language for **Behaviors**. A definition contains the source and its language version. A binding attaches a definition to a node and supplies that instance's parameters. Lingo inspired the handler blocks and reusable Behaviors. Visual Nerve Script defines its own syntax, node types and kinds of work a script can request.
