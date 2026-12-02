@@ -93,7 +93,10 @@ export function SimulationResults({
               disabled={busy || view.run.status === 'running'}
               onClick={() =>
                 perform((job) =>
-                  simulationService.seek(view.run.id, replayMoment, { beforeWrite: job.check }),
+                  simulationService.seek(view.run.id, replayMoment, {
+                    origin: 'ui',
+                    beforeWrite: job.check,
+                  }),
                 )
               }
             >

@@ -14,6 +14,7 @@ import type {
   JoinMetrics,
   ParallelState,
   InfrastructureMetrics,
+  SimulationReserveSlot,
 } from './types';
 import { Distribution } from './statistics';
 import type { EventQueue } from './event-queue';
@@ -47,7 +48,7 @@ export interface Meter {
 }
 export interface WorkState extends Meter {
   node: Extract<SimulationNode, { type: 'work' }>;
-  reserveOpened?: true;
+  reserve?: SimulationReserveSlot;
   queueIds: Map<number, number>;
   pending: Set<number>;
   heap: EventQueue;

@@ -824,6 +824,26 @@ Ordinary diagram evidence excludes raw code/source scripts. An explicit CSV meas
 
 For complete schemas use the [API reference](/api/docs/). For connection and import recovery use [troubleshooting](/help/troubleshooting/); for permissions and backups use [Settings](/help/settings/).
 
+## Configure Visual Nerve Script Behaviors
+
+With **Read only** or **Read + write**, use `GET /behaviors/capabilities` to discover language versions, events, actions, and limits. `POST /behaviors/validate` accepts `{source,version}`. It compiles the source in the connected browser and returns typed parameters and contexts or a 422 diagnostic with line and column. Validation is read-only and uses no operation receipt.
+
+Use `GET /diagrams/{diagramId}/behaviors` for portable definitions, bindings in execution order, and `baseVersion`. With **Read + write**, send one `POST /diagrams/{diagramId}/behaviors/actions` with that `baseVersion` and an `action`. The response is the saved graph. Read the exact action schema through `visual_nerve_api_docs` using `document:"endpoint"`, `path:"/diagrams/{diagramId}/behaviors/actions"`, and `method:"POST"`.
+
+- `definition.create`, `definition.update`, and `definition.remove` manage saved source and drafts. An existing definition retains its language version. Removing it also removes its bindings.
+- `binding.attach`, `binding.update`, `binding.move`, and `binding.remove` manage individual bindings. Send stable definition and binding IDs in the action object. Typed node and resource parameters use IDs from the current diagram. A supplied parameter object replaces that binding's previous overrides.
+- Version conflicts return 409 and a missing `baseVersion` returns 428. Unknown IDs and invalid source or bindings have structured `code` and `issues` fields on both transports. Active shared rooms reject document Behavior commands for every role. **Off**, lock, and grant revocation have the same effect as for other document commands.
+
+Language validation and model changes leave execution authority with the human reviewing the saved source in the current open browser tab. A saved `enabled` flag records how a binding is configured. Runtime preview availability is reported separately. See the [Visual Nerve Script language reference](/help/visual-nerve-script/) and use [operation receipts](#recover-an-uncertain-write-without-creating-it-twice) to recover uncertain action writes.
+
+### Run and compare saved Behaviors
+
+When `GET /simulation/capabilities` reports `behaviors.enabled:true`, open the private Process Simulator diagram and review its saved Behavior sources in the browser. With **Read + write**, start `POST /diagrams/{diagramId}/simulation/runs` using `{"seed":42,"durationSeconds":1200,"behaviorsEnabled":true,"animated":false}`. The browser applies saved bindings and overrides from the selected `scenarioId`. Omit `behaviorsEnabled` or pass `false` for an underlying-model run. An API request takes a choice about saved sources. The browser supplies the approved version, source, ordered bindings and initial state.
+
+With **Read only** or **Read + write**, read the run's frozen model and `options.behaviors`, inspect its state, metrics or result, and page the decision trace through `GET .../runs/{runId}/events?stream=behavior&offset=0&limit=100`. Save `overrides.behaviors` with the usual versioned scenario commands, then compare the retained run IDs through `POST .../simulation/compare`. Hold the seed, duration and other model inputs steady to isolate Behavior effects.
+
+Replay and reset require **Read + write** and approval for the exact captured sources. The browser retains the authority of an approved API-started run for its current session. A reopened capture otherwise needs approval for the same source versions through current definitions. Approval granted to replay an archived run locally applies to the browser UI. Behavior execution is unavailable in shared rooms. Missing approval returns `403 SIMULATION_BEHAVIOR_NOT_APPROVED`. Invalid binding references return `422 SIMULATION_BEHAVIOR_INVALID` with a source location when available.
+
 ## Parallel processes through the API
 
 `GET /simulation/capabilities` exposes `fork` and `join` node types and the `parallel` contract. Read the current model and canonical IDs before editing. Configure a complete block in one versioned `PUT /diagrams/{diagramId}/simulation` with `{baseVersion,model}`; creating an unpaired node through individual CRUD is rejected. The following is a fragment, to insert alongside the model's valid Sources, Work nodes, Outcomes and edges:

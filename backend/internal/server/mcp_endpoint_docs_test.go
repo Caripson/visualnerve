@@ -132,6 +132,9 @@ func TestMCPEndpointDocsUseTheBundledContractWithoutABrowser(t *testing.T) {
 		{"/diagrams/{diagramId}/bulk", "POST"},
 		{"/nodes/{nodeId}", "PATCH"},
 		{"/diagrams/{diagramId}/simulation", "PUT"},
+		{"/behaviors/capabilities", "GET"},
+		{"/behaviors/validate", "POST"},
+		{"/diagrams/{diagramId}/behaviors/actions", "POST"},
 		{"/presentation/video", "POST"},
 	} {
 		t.Run(endpoint.method+" "+endpoint.path, func(t *testing.T) {

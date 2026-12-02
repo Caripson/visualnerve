@@ -34,6 +34,7 @@ import {
 } from '@xyflow/react';
 import { Maximize } from 'lucide-react';
 import { CanvasTools } from './CanvasTools';
+import { canvasSetting, setCanvasSetting } from './settings';
 import { CanvasRulers, canvasRulerSize } from './CanvasRulers';
 import { COMPACT_LAYOUT_QUERY } from '../hooks/useCompactLayout';
 import { useEditor } from '../state/editor';
@@ -129,16 +130,11 @@ const pendingExploration = {
 };
 
 function toggleRulers() {
-  useEditor.getState().command('Toggle rulers', (graph) => ({
-    ...graph,
-    diagram: {
-      ...graph.diagram,
-      settings: {
-        ...graph.diagram.settings,
-        showRulers: graph.diagram.settings.showRulers === false,
-      },
-    },
-  }));
+  useEditor
+    .getState()
+    .command('Toggle rulers', (graph) =>
+      setCanvasSetting(graph, 'rulers', !canvasSetting(graph, 'rulers')),
+    );
 }
 
 export function Canvas() {
@@ -959,13 +955,9 @@ export function Canvas() {
       </div>
     );
   const toggle = (key: 'grid' | 'snap') =>
-    useEditor.getState().command(`Toggle ${key}`, (g) => ({
-      ...g,
-      diagram: {
-        ...g.diagram,
-        settings: { ...g.diagram.settings, [key]: !g.diagram.settings[key] },
-      },
-    }));
+    useEditor
+      .getState()
+      .command(`Toggle ${key}`, (g) => setCanvasSetting(g, key, !canvasSetting(g, key)));
   const showProcessNavigation = !presentationOpen && !!graph.simulation?.processes?.length;
   const behaviorDropNode = (event: DragEvent<HTMLDivElement>, drag?: BehaviorDrag) => {
     if (

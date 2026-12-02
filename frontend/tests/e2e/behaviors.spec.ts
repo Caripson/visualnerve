@@ -250,6 +250,66 @@ test('the Behavior library requires explicit preview opt-in', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Behavior library', exact: true })).toHaveCount(0);
 });
 
+test('a saved v1 Behavior runs offline after review and survives disabling the preview', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120000);
+  const demo = createBehaviorDemo('behaviors-editor');
+  const [definition] = getBehaviorLibrary(demo).definitions;
+  const graph = bindBehavior(demo, demo.nodes[0].id, definition.id);
+  await page.goto('?behaviors=1');
+  await acknowledge(page);
+  await page.getByLabel('Import file').setInputFiles({
+    name: 'offline-behavior.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(graph)),
+  });
+  const heading = page.getByRole('heading', { name: graph.diagram.name, level: 1 });
+  await expect(heading).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 60000 })
+    .toBe(true);
+
+  const library = page.getByRole('button', { name: 'Behavior library', exact: true });
+  const row = page.getByRole('article', { name: definition.name });
+  const edges = page.locator('.react-flow__edge');
+  await context.setOffline(true);
+  try {
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await library.click();
+    await expect(row).toContainText('Review required');
+    await allowSavedSource(page, definition.name);
+    await expect(row).toContainText('Active');
+    await library.click();
+    await connect(page, 'Källa A', 'Mål A');
+    await expect(canvasCard(page, 'Kvalitetskontroll')).toBeVisible();
+    await expect(edges).toHaveCount(1);
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+
+  await page.goto('./');
+  await expect(heading).toBeVisible();
+  await expect(library).toHaveCount(0);
+  await connect(page, 'Källa A', 'Mål B');
+  await expect(edges).toHaveCount(2);
+  await expect(canvasCard(page, 'Mål B')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+  await page.goto('?behaviors=1');
+  await expect(heading).toBeVisible();
+  await library.click();
+  await expect(row).toContainText('Review required');
+  await expect(row).toContainText('Language version 1');
+  await library.click();
+  await canvasCard(page, 'Källa A').click();
+  const binding = page.getByRole('group', { name: definition.name });
+  await expect(binding.getByRole('checkbox', { name: 'Enabled' })).toBeChecked();
+});
+
 test('reviewed v2 status and title are one undoable edit from canvas handles and the dialog', async ({
   page,
 }) => {

@@ -1,6 +1,4 @@
 import { notationAttachmentMoves } from '../notation/attachments';
-import { defaultNotationConnection } from '../notation/connections';
-import { notationConnectionPorts } from '../notation/ports';
 import { NotationLifecycle } from '../notation/lifecycle';
 import { validateNotationGraph } from '../notation/validation';
 import { workspace } from '../storage/workspace';
@@ -19,6 +17,7 @@ import {
 } from '../behaviors/trust';
 import { reconcileSimulationGraph } from '../simulation/document';
 import { addConnectedNode, type ConnectedNodeType } from '../nodes/connected-node';
+import { createEditorConnection, createEditorNode } from '../nodes/graph-edits';
 import { create } from 'zustand';
 import { GroupMembership } from './group-membership';
 import type { McpAccess } from '../integration/access';
@@ -28,7 +27,7 @@ import { mindmapTopics, newTopicPosition } from '../mindmap/tree';
 import { getCsvNode } from '../data/csv';
 import { getDrawingLayer } from '../drawing/types';
 import { syncSpatialPositions } from '../spatial/movement';
-import { validateDrawingLayer } from '../model/validation';
+import { appendDrawingStroke } from '../drawing/document';
 import { reconnectedAnalysisEdge } from '../model/relationships';
 import { reconnectedDataModelEdge, suppressDataModelEdge } from '../data/model';
 import { applyViewConfiguration, deleteAnalysisView, saveAnalysisView } from '../analysis/views';
@@ -44,7 +43,6 @@ import {
   newEdge,
   newNode,
   type Diagram,
-  type DrawingLayer,
   type DrawingStroke,
   type Filters,
   type Graph,
@@ -349,25 +347,7 @@ export const useEditor = create<Editor>((set, get) => ({
     set({ canvasTool: tool, mobilePanel: null });
   },
   addDrawingStroke: (stroke) => {
-    const state = get();
-    if (!state.graph) return;
-    const previous = getDrawingLayer(state.graph.diagram.settings.drawing);
-    const drawing: DrawingLayer = {
-      version: 1,
-      visible: true,
-      strokes: [
-        ...(previous?.strokes ?? []),
-        {
-          ...stroke,
-          points: stroke.points.map(([x, y]) => [x, y]),
-        },
-      ],
-    };
-    validateDrawingLayer(drawing);
-    state.command('Draw stroke', (graph) => ({
-      ...graph,
-      diagram: { ...graph.diagram, settings: { ...graph.diagram.settings, drawing } },
-    }));
+    get().command('Draw stroke', (graph) => appendDrawingStroke(graph, stroke));
   },
   eraseDrawingStrokes: (ids) => {
     const state = get();
@@ -414,20 +394,7 @@ export const useEditor = create<Editor>((set, get) => ({
   addNode: (partial) => {
     const s = get();
     if (!s.graph) return;
-    const n = newNode(s.graph.diagram.id, {
-      x: (s.graph.nodes.length % 5) * 250,
-      y: Math.floor(s.graph.nodes.length / 5) * 140,
-      nodeType:
-        s.graph.diagram.type === 'flowchart' ||
-        s.graph.diagram.type === 'process' ||
-        s.graph.diagram.type === 'responsibility'
-          ? 'process'
-          : 'generic',
-      ...(s.graph.diagram.type === 'mindmap'
-        ? { title: 'Central idea', width: 220, height: 112 }
-        : {}),
-      ...partial,
-    });
+    const n = createEditorNode(s.graph, partial);
     s.command('Add node', (g) => ({ ...g, nodes: [...g.nodes, n] }));
     s.select([n.id]);
     set({ focusNode: n.id });
@@ -591,23 +558,14 @@ export const useEditor = create<Editor>((set, get) => ({
     }
     let trace: BehaviorTraceEntry[] = [];
     get().command('Connect nodes', (graph) => {
-      const edge = newEdge(
-        graph.diagram.id,
-        source,
-        target,
-        notationConnectionPorts(
-          { ...defaultNotationConnection(graph, source, target), metadata: {} },
-          sourceHandle,
-          targetHandle,
-        ),
-      );
+      const edge = createEditorConnection(graph, source, target, sourceHandle, targetHandle);
       const next = { ...graph, edges: [...graph.edges, edge] };
       if (!behaviorsEnabled || collaborationPermissions.role(graph.diagram.id)) return next;
       const result = evaluateConnectionBehaviors(graph, edge, (definition) =>
         canRunBehavior(graph.diagram.id, definition),
       );
       trace = result.trace;
-      return { ...next, nodes: result.nodes };
+      return result.graph ?? { ...next, nodes: result.nodes };
     });
     if (trace.length && get().graph !== previous)
       set({ behaviorTrace: [...get().behaviorTrace, ...trace].slice(-50) });

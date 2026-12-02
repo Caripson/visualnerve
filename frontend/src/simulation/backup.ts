@@ -100,6 +100,13 @@ function remapState<T extends SimulationState>(
           })),
         }
       : {}),
+    ...(state.reserveSlots
+      ? {
+          reserveSlots: Object.fromEntries(
+            Object.entries(state.reserveSlots).map(([id, slot]) => [nodeId(id), slot]),
+          ),
+        }
+      : {}),
     ...(state.parallel
       ? {
           parallel: {
@@ -150,6 +157,9 @@ export function prepareSimulationBackup(backup: WorkspaceBackup, graphs: Graph[]
       typeof run.options.demandMultiplier === 'number' ? run.options.demandMultiplier : undefined;
     if (
       (run.options.scenarioId !== undefined && scenarioId === undefined) ||
+      (run.options.behaviorsEnabled !== undefined &&
+        typeof run.options.behaviorsEnabled !== 'boolean') ||
+      (run.options.behaviorsEnabled === false && run.options.behaviors !== undefined) ||
       (run.options.demandMultiplier !== undefined &&
         (!Number.isFinite(demandMultiplier) || demandMultiplier! < 0))
     )
@@ -160,6 +170,34 @@ export function prepareSimulationBackup(backup: WorkspaceBackup, graphs: Graph[]
         run.options.behaviors,
         resolveScenario(run.model, scenarioId, demandMultiplier),
       );
+    if (run.reserveCloses !== undefined) {
+      const work = new Set(
+        run.model.nodes.filter(({ type }) => type === 'work').map(({ id }) => id),
+      );
+      if (!run.options.behaviors || !Array.isArray(run.reserveCloses))
+        throw new StorageError(422, 'Invalid captured reserve close history.');
+      let previousTime = 0;
+      let previousCount = 0;
+      for (const close of run.reserveCloses) {
+        if (
+          !object(close) ||
+          !work.has(close.nodeId) ||
+          !Number.isFinite(close.timeSeconds) ||
+          close.timeSeconds < previousTime ||
+          (run.result && close.timeSeconds > run.result.timeSeconds) ||
+          !Number.isSafeInteger(close.processedEvents) ||
+          close.processedEvents < previousCount ||
+          (run.result?.behaviorProcessedEvents !== undefined &&
+            close.processedEvents > run.result.behaviorProcessedEvents) ||
+          !['closing-after-current', 'closed', 'already-closing', 'already-closed'].includes(
+            close.decision,
+          )
+        )
+          throw new StorageError(422, 'Invalid captured reserve close history.');
+        previousTime = close.timeSeconds;
+        previousCount = close.processedEvents;
+      }
+    }
     if (run.result) {
       assertArchivedResult(run.result);
       assertArchivedInfrastructureModel(
@@ -297,6 +335,14 @@ async function importSimulationRunsScoped(
       diagramId: mapping.importedGraph.diagram.id,
       model,
       options: { ...run.options, runId: id, ...(behaviors ? { behaviors } : {}) },
+      ...(run.reserveCloses
+        ? {
+            reserveCloses: run.reserveCloses.map((close) => ({
+              ...close,
+              nodeId: identity.nodes.get(close.nodeId) ?? close.nodeId,
+            })),
+          }
+        : {}),
       ...(result ? { result } : {}),
     });
   }

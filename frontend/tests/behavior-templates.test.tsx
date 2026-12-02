@@ -124,7 +124,9 @@ it('saves and reopens user catalog versions, keeping the generic settings API ou
     render(<BehaviorLibrary />);
     fireEvent.click(screen.getByRole('button', { name: 'Behavior library' }));
     fireEvent.click(screen.getByRole('button', { name: 'New behavior' }));
-    expect(screen.getByText(`Language version ${BEHAVIOR_DEVELOPMENT_VERSION}`)).toBeVisible();
+    expect(screen.getByLabelText('Language version')).toHaveValue(
+      String(BEHAVIOR_DEVELOPMENT_VERSION),
+    );
     fireEvent.change(screen.getByLabelText('Behavior name'), {
       target: { value: 'Archive handoff' },
     });

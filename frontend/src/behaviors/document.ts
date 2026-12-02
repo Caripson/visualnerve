@@ -133,17 +133,26 @@ export function isBehaviorCompatible(
   if (!compiled.ok) return false;
   return graph.simulation && compiled.program.contexts.includes('simulation')
     ? graph.simulation.nodes.some((node) => node.id === nodeId && node.type === 'work')
-    : compiled.program.contexts.includes('editor');
+    : compiled.program.handlers.some(({ kind }) => kind === 'connectionAdded');
 }
 
 export function validateBehaviorConfiguration(
   graph: Graph,
   definition: BehaviorDefinition,
   parameters: BehaviorParameters,
+  partial = false,
 ) {
   const compiled = compileBehavior(definition.source, definition.version);
   if (!compiled.ok) return compiled;
-  return validateBehaviorBindings(compiled.program, parameters, {
+  const program = partial
+    ? {
+        ...compiled.program,
+        parameters: compiled.program.parameters.filter(({ name }) =>
+          Object.hasOwn(parameters, name),
+        ),
+      }
+    : compiled.program;
+  return validateBehaviorBindings(program, parameters, {
     nodeExists: (id) =>
       graph.simulation && compiled.program.contexts.includes('simulation')
         ? graph.simulation.nodes.some((node) => node.id === id && node.type === 'work')

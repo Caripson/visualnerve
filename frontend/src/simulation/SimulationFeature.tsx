@@ -188,6 +188,10 @@ export function SimulationFeature() {
       view.run.options.durationSeconds === duration &&
       !!view.run.options.untilComplete === untilComplete);
   const canResume = paused && view?.replayTimeSeconds === undefined && sameModel && sameRunSettings;
+  const reserveSlots =
+    behaviorsEnabled && !collaborationRole && active && view?.replayTimeSeconds === undefined
+      ? Object.entries(view?.state?.reserveSlots ?? {})
+      : [];
   const revision = uiActions.revision;
   const changeControls = (change: () => void) => {
     if (!uiActions.isCurrent(graph.diagram.id, revision)) return false;
@@ -240,13 +244,21 @@ export function SimulationFeature() {
         canResume &&
         view &&
         JSON.stringify(saved.simulation) === JSON.stringify(view.run.model) &&
-        JSON.stringify(behaviors) === JSON.stringify(view.run.options.behaviors)
+        JSON.stringify(behaviors?.definitions) ===
+          JSON.stringify(view.run.options.behaviors?.definitions) &&
+        JSON.stringify(behaviors?.bindings) === JSON.stringify(view.run.options.behaviors?.bindings)
       ) {
-        await simulationService.control(view.run.id, 'resume', { beforeWrite: job.check });
+        await simulationService.control(view.run.id, 'resume', {
+          origin: 'ui',
+          beforeWrite: job.check,
+        });
         return;
       }
       if (active && view) {
-        await simulationService.control(view.run.id, 'stop', { beforeWrite: job.check });
+        await simulationService.control(view.run.id, 'stop', {
+          origin: 'ui',
+          beforeWrite: job.check,
+        });
         await job.check();
       }
       await simulationService.start(saved.diagram.id, saved.simulation!, {
@@ -292,17 +304,17 @@ export function SimulationFeature() {
     pause: () =>
       view &&
       void perform((job) =>
-        simulationService.control(view.run.id, 'pause', { beforeWrite: job.check }),
+        simulationService.control(view.run.id, 'pause', { origin: 'ui', beforeWrite: job.check }),
       ),
     stop: () =>
       view &&
       void perform((job) =>
-        simulationService.control(view.run.id, 'stop', { beforeWrite: job.check }),
+        simulationService.control(view.run.id, 'stop', { origin: 'ui', beforeWrite: job.check }),
       ),
     reset: () =>
       view &&
       void perform((job) =>
-        simulationService.control(view.run.id, 'reset', { beforeWrite: job.check }),
+        simulationService.control(view.run.id, 'reset', { origin: 'ui', beforeWrite: job.check }),
       ),
   };
   const runSettings = (
@@ -355,6 +367,31 @@ export function SimulationFeature() {
         <p className="simulation-notice" role="status">
           {behaviorNotice}
         </p>
+      )}
+      {view && reserveSlots.length > 0 && (
+        <div className="simulation-row" aria-label="Reserve slots">
+          {reserveSlots.map(([nodeId, slot]) => {
+            const name = view.run.model.nodes.find((node) => node.id === nodeId)?.name ?? nodeId;
+            return slot.status === 'closing' ? (
+              <span key={nodeId} role="status">
+                Closing reserve slot for {name} after the current item
+              </span>
+            ) : (
+              <button
+                type="button"
+                key={nodeId}
+                disabled={busy}
+                onClick={() =>
+                  void perform((job) =>
+                    simulationService.closeReserveSlot(view.run.id, nodeId, job.check),
+                  )
+                }
+              >
+                Close reserve slot for {name}
+              </button>
+            );
+          })}
+        </div>
       )}
       {(visibleError || view?.run.error || view?.state?.message) && (
         <p role="alert" className="error-notice">

@@ -1095,6 +1095,11 @@ export class Repository {
       if (!read) throw new StorageError(405, 'Workspace security discovery accepts GET only.');
       return workspaceSecurityStatus(this.db) as T;
     }
+    if (collection === 'behaviors') {
+      const { behaviorLanguageCommand } = await import('./behavior-commands');
+      await this.commandReady(options);
+      return behaviorLanguageCommand(url, method, payload) as T;
+    }
     if (collection === 'simulation') {
       if (parts.length !== 2 || id !== 'capabilities' || url.search || url.hash)
         throw new StorageError(404, 'Unknown simulation discovery endpoint.');
@@ -1394,6 +1399,48 @@ export class Repository {
           method,
           payload,
           options,
+        )) as T;
+      }
+      if (id && action === 'behaviors') {
+        const { assertPrivateBehaviorDocument, behaviorDocumentCommand } =
+          await import('./behavior-commands');
+        await this.commandReady(options);
+        return (await behaviorDocumentCommand(
+          {
+            getGraph: (key) => this.getGraph(key),
+            mutateGraph: (key, change) =>
+              this.db.atomic(
+                'rw',
+                [
+                  'diagrams',
+                  'nodes',
+                  'edges',
+                  'owners',
+                  'datasets',
+                  'simulationModels',
+                  'settings',
+                ],
+                async (scope) => {
+                  const repo = new Repository(scope);
+                  const current = await repo.getGraph(key);
+                  const next = change(current);
+                  const authorize = async () => {
+                    await options.beforeWrite?.(scope);
+                    options.signal?.throwIfAborted();
+                    assertPrivateBehaviorDocument(key);
+                  };
+                  if (next === current) {
+                    await authorize();
+                    return current;
+                  }
+                  return repo.saveGraph(next, current.diagram.version, authorize);
+                },
+              ),
+          },
+          id,
+          url,
+          method,
+          payload,
         )) as T;
       }
       if (id && action === 'simulation') {

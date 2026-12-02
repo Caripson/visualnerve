@@ -1,4 +1,10 @@
-import type { RunOptions, SimulationModel, SimulationResult, SimulationState } from './types';
+import type {
+  RunOptions,
+  SimulationModel,
+  SimulationReserveClose,
+  SimulationResult,
+  SimulationState,
+} from './types';
 
 export interface SimulationModelRecord {
   diagramId: string;
@@ -14,6 +20,7 @@ export interface SimulationRunRecord {
   status: SimulationState['status'];
   model: SimulationModel;
   options: RunOptions;
+  reserveCloses?: SimulationReserveClose[];
   result?: SimulationResult;
   error?: string;
 }

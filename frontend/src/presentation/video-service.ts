@@ -16,7 +16,7 @@ import { speechService } from './speech/service';
 import { normalizeVoiceId, VOICE_SETTING } from './speech/voices';
 import { VideoExporter } from './video-runtime';
 import { VideoCleanupCoordinator } from './video-lifecycle';
-import { VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH, videoOptions } from './video-types';
+import { VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH, videoOptions, type VideoState } from './video-types';
 import { videoGraphFingerprint } from './video-graph';
 import { presentationSteps } from './sequence';
 import { assertStoryboardViewCompatible } from './view-compatibility';
@@ -31,7 +31,7 @@ let file: { blob: Blob; name: string; job: VideoJob } | undefined;
 const cleanup = new VideoCleanupCoordinator();
 
 /** Capture before the first await, including when a live API call starts the movie. */
-function captureVideoJob(external: boolean): VideoJob {
+function captureVideoJob(external: boolean, authorize?: () => void): VideoJob {
   const pending = repository.db.captureOperation();
   const controller = new AbortController();
   let operation: WorkspaceOperation | undefined;
@@ -62,6 +62,7 @@ function captureVideoJob(external: boolean): VideoJob {
       throw new StorageError(403, 'Local storage permission revoked.');
     if (external && state.mcpAccess !== 'write')
       throw new StorageError(403, 'MCP write access revoked.');
+    authorize?.();
   };
   return {
     storage: () => captured,
@@ -180,6 +181,20 @@ export async function disposeVideoExport() {
   await cleanup.settled();
 }
 export function startVideo(value: unknown, external = false) {
+  return startVideoJob(value, { external }).state;
+}
+
+/** Reuse the same encoder and permission guard with a handle restricted to this export. */
+export function startVideoJob(
+  value: unknown,
+  optionsForJob: {
+    external?: boolean;
+    authorize?: () => void;
+    observe?: (state: VideoState) => void;
+  } = {},
+) {
+  const { external = false, authorize, observe } = optionsForJob;
+  authorize?.();
   const options = videoOptions(value, presentation.getState());
   const before = useEditor.getState();
   if (!before.privacyAcknowledged)
@@ -193,7 +208,7 @@ export function startVideo(value: unknown, external = false) {
       assertStoryboardViewCompatible(before.graph, step.view);
   before.finishEditing();
   window.dispatchEvent(new Event('visualnerve:spatial-camera-flush'));
-  const originating = captureVideoJob(external);
+  const originating = captureVideoJob(external, authorize);
   job?.dispose();
   file = undefined;
   job = originating;
@@ -248,7 +263,15 @@ export function startVideo(value: unknown, external = false) {
     )
       presentation.open(options.source ?? 'nodes');
     const state = videoExport.start(options, originating.guard);
+    let latest = state;
+    const unsubscribeProgress = videoExport.subscribe(() => {
+      const current = videoExport.getState();
+      if (current.status === 'idle') return;
+      latest = current;
+      observe?.(current);
+    });
     const completing = cleanup.track(videoExport.settled(), () => {
+      unsubscribeProgress();
       cleanupListeners();
       if (file?.job !== originating) {
         originating.dispose();
@@ -256,7 +279,15 @@ export function startVideo(value: unknown, external = false) {
       }
     });
     void completing.catch(() => undefined);
-    return state;
+    const settled = completing.then(() => latest);
+    void settled.catch(() => undefined);
+    return {
+      state,
+      settled,
+      cancel: (message?: string) => {
+        if (job === originating) videoExport.cancel(message);
+      },
+    };
   } catch (error) {
     cleanupListeners();
     originating.dispose();

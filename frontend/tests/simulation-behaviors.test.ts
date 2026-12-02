@@ -108,6 +108,157 @@ const reserves = (state: SimulationState) =>
   state.behaviorTrace?.filter((row) => row.kind === 'reserve') ?? [];
 
 describe('queue Behavior and reserve checkout', () => {
+  it('drains only the occupied reserve slot and releases its capacity and cost once', () => {
+    const { value, work } = model();
+    work.work.costPerHour = 3600;
+    value.resources[0].costPerHour = 3600;
+    const options = { behaviors: delayedBehaviors(), seed: 42, runId: 'reserve-close' };
+    const engine = new SimulationEngine(value, options);
+    engine.advance(10);
+    const particleId = engine.state().reserveSlots?.work.particleId;
+    expect(particleId).toBe(2);
+    const close = engine.closeReserveSlot('work')!;
+    const repeated = engine.closeReserveSlot('work')!;
+    expect(close).toMatchObject({
+      nodeId: 'work',
+      timeSeconds: 10,
+      decision: 'closing-after-current',
+    });
+    expect(repeated).toMatchObject({ timeSeconds: 10, decision: 'already-closing' });
+    expect(engine.state().reserveSlots?.work).toEqual({
+      resourceId: 'staff',
+      status: 'closing',
+      particleId,
+    });
+    engine.advance(61);
+    expect(engine.state().nodes.work).toMatchObject({ capacity: 2, busy: 2 });
+    expect(engine.state().events.filter(({ type }) => type === 'PROCESS_STARTED')).toMatchObject([
+      { particleId: 1, timeSeconds: 0 },
+      { particleId, timeSeconds: 5 },
+      { particleId: 3, timeSeconds: 60 },
+    ]);
+    engine.advance(75);
+    const result = engine.result();
+    expect(result.reserveSlots).toBeUndefined();
+    expect(result.finalCapacities.work).toBe(1);
+    expect(result.resources.staff.busy).toBe(1);
+    expect(result.metrics.operatingCost).toBeCloseTo(135);
+    expect(result.metrics.resourceCost).toBeCloseTo(150);
+    expect(
+      result.events.filter(
+        (event) => event.type === 'RESOURCE_RELEASED' && event.particleId === particleId,
+      ),
+    ).toMatchObject([{ resourceId: 'staff', amount: 1, timeSeconds: 65 }]);
+    expect(result.events.filter(({ type }) => type === 'CAPACITY_SCALE_DOWN')).toMatchObject([
+      { nodeId: 'work', previousCapacity: 2, capacity: 1, timeSeconds: 65 },
+    ]);
+    expect(reserves(result)).toMatchObject([
+      { decision: 'opened-and-allocated', timeSeconds: 5 },
+      { decision: 'closing-after-current', timeSeconds: 10, phase: 6 },
+      { decision: 'already-closing', timeSeconds: 10, phase: 6 },
+      { decision: 'closed', timeSeconds: 65, phase: 0, particleId },
+    ]);
+    const replay = new SimulationEngine(value, options, [close, repeated]);
+    replay.advance(9, Infinity, true);
+    expect(replay.state().reserveSlots?.work.status).toBe('open');
+    replay.advance(10, Infinity, true);
+    expect(replay.state().reserveSlots?.work.status).toBe('closing');
+    replay.advance(75);
+    expect(replay.result()).toEqual(result);
+  });
+
+  it('closes an idle reserve immediately and permits opening again on a new crossing', () => {
+    const snapshot = delayedBehaviors();
+    snapshot.definitions[0].source = delayedSource.replace('== 2', '== 1');
+    const idle = new SimulationEngine(model(2).value, { behaviors: snapshot });
+    idle.advance(66);
+    expect(idle.state().reserveSlots?.work).toEqual({ resourceId: 'staff', status: 'open' });
+    expect(idle.closeReserveSlot('work')?.decision).toBe('closed');
+    expect(idle.closeReserveSlot('work')?.decision).toBe('already-closed');
+    expect(idle.state().events.filter(({ type }) => type === 'CAPACITY_SCALE_DOWN')).toHaveLength(
+      1,
+    );
+
+    const { value } = model();
+    value.nodes.push({
+      id: 'later',
+      name: 'Two later arrivals',
+      type: 'source',
+      source: { particleTypeId: 'work-item', burst: 2, startSeconds: 61 },
+    });
+    value.edges.push({ id: 'later-work', sourceNodeId: 'later', targetNodeId: 'work' });
+    const engine = new SimulationEngine(value, { behaviors: behaviors() });
+    engine.advance(1);
+    engine.closeReserveSlot('work');
+    engine.advance(62);
+    expect(reserves(engine.state())).toMatchObject([
+      { decision: 'opened-and-allocated', timeSeconds: 0 },
+      { decision: 'closing-after-current', timeSeconds: 1 },
+      { decision: 'closed', timeSeconds: 60 },
+      { decision: 'opened-and-allocated', timeSeconds: 61 },
+    ]);
+  });
+
+  it('uses capacity provided by a scaling staff pool and reports unsupported Work scaling', () => {
+    const { value } = model(17, 1);
+    value.resources[0].scaling = {
+      maxCapacity: 2,
+      queueAbove: 1,
+      startupSeconds: 2,
+      scaleUpCost: 7,
+    };
+    const engine = new SimulationEngine(value, { behaviors: delayedBehaviors() });
+    engine.advance(10);
+    expect(engine.state().events.filter(({ type }) => type === 'CAPACITY_SCALE_UP')).toMatchObject([
+      { resourceId: 'staff', timeSeconds: 2, capacity: 2, amount: 7 },
+      { nodeId: 'work', timeSeconds: 5, capacity: 2, amount: 0 },
+    ]);
+    expect(engine.closeReserveSlot('work')?.decision).toBe('closing-after-current');
+    engine.advance(75);
+    expect(engine.state().metrics.scalingCost).toBe(7);
+    expect(engine.state().resources.staff.capacity).toBe(2);
+    const unsupported = model();
+    unsupported.work.work.scaling = { maxCapacity: 2, queueAbove: 50 };
+    expect(reserves(runSimulation(unsupported.value, { behaviors: behaviors() }))).toMatchObject([
+      { decision: 'unsupported-staffing-configuration' },
+    ]);
+  });
+
+  it('replays a close between two same-time shared staff claims', () => {
+    const { value } = model(17, 3);
+    addWork(value, 'other', 17);
+    const snapshot = behaviors();
+    snapshot.bindings.push(
+      {
+        id: 'watch-other',
+        definitionId: 'threshold',
+        nodeId: 'other',
+        parameters: { receiver: 'other' },
+      },
+      {
+        id: 'reserve-other',
+        definitionId: 'reserve',
+        nodeId: 'other',
+        parameters: { staffing: 'staff' },
+      },
+    );
+    const options = { behaviors: snapshot, seed: 42, runId: 'shared-reserve-close' };
+    const live = new SimulationEngine(value, options);
+    while (!live.state().reserveSlots?.work) expect(live.advance(0, 1, true)).toBe(false);
+    const close = live.closeReserveSlot('work')!;
+    expect(close).toMatchObject({ timeSeconds: 0, decision: 'closing-after-current' });
+    live.advance(75);
+    expect(reserves(live.state())).toMatchObject([
+      { nodeId: 'work', timeSeconds: 0, decision: 'opened-and-allocated' },
+      { nodeId: 'work', timeSeconds: 0, decision: 'closing-after-current' },
+      { nodeId: 'other', timeSeconds: 0, decision: 'staff-busy' },
+      { nodeId: 'work', timeSeconds: 60, decision: 'closed' },
+    ]);
+    const replay = new SimulationEngine(value, options, [close]);
+    replay.advance(75);
+    expect(replay.result()).toEqual(live.result());
+  });
+
   it('crosses only 15 to 16 and opens one extra slot with ordinary staff, cost and processing', () => {
     const exact = runSimulation(model(16).value, { behaviors: behaviors() });
     expect(sends(exact)).toEqual([]);
@@ -353,6 +504,42 @@ it.each([1, 2])(
       expect(last().state.events).toEqual(max!.events);
       expect(last().state.behaviorTrace).toEqual(max!.behaviorTrace);
       expect(last().state.metrics).toEqual(max!.metrics);
+      if (version === 1) {
+        async function closeAndFinish(speed: 100 | 'max') {
+          send({
+            kind: 'start',
+            model: value,
+            options: { ...options, behaviors: behaviors(), speed: 10 },
+          });
+          await vi.advanceTimersByTimeAsync(100);
+          send({ kind: 'pause' });
+          send({ kind: 'closeReserve', nodeId: 'work', requestId: 'reserve-close' });
+          const close = last().reserveClose?.command;
+          expect(close).toMatchObject({ decision: 'closing-after-current' });
+          expect(last().state.reserveSlots?.work.status).toBe('closing');
+          send({ kind: 'speed', speed });
+          send({ kind: 'resume' });
+          await vi.runAllTimersAsync();
+          return { close: close!, result: last().result! };
+        }
+        const playWithClose = await closeAndFinish(100);
+        const maxWithClose = await closeAndFinish('max');
+        expect(maxWithClose).toEqual(playWithClose);
+        expect(maxWithClose.result.finalCapacities.work).toBe(1);
+        send({
+          kind: 'seek',
+          timeSeconds: 75,
+          terminal: {
+            status: 'completed',
+            processedEvents: maxWithClose.result.behaviorProcessedEvents!,
+          },
+          reserveCloses: [maxWithClose.close],
+        });
+        await vi.runAllTimersAsync();
+        expect(last().state.behaviorTrace).toEqual(maxWithClose.result.behaviorTrace);
+        expect(last().state.events).toEqual(maxWithClose.result.events);
+        expect(last().state.metrics).toEqual(maxWithClose.result.metrics);
+      }
       if (version === 2) {
         expect(sends(play!)).toMatchObject([{ sentAtSeconds: 0, dueAtSeconds: 5 }]);
         send({

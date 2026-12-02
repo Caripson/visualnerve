@@ -22,6 +22,7 @@ import type {
   SimulationEventType,
   SimulationState,
   SimulationResult,
+  SimulationReserveClose,
   NodeMetrics,
   ResourceMetrics,
   EconomicMetrics,
@@ -155,6 +156,8 @@ export class SimulationEngine {
   private routes = new Map<string, { count: number; ttr: Distribution; cycle: Distribution }>();
   private cash: CashPoint[] = [];
   private completedAt: number | null = null;
+  private reserveCloseCount = 0;
+  private nextReplayReserveClose = 0;
   private particleLimit: number;
   private eventLimit: number;
   private hash: string;
@@ -163,7 +166,11 @@ export class SimulationEngine {
   private infrastructureToken = 0;
   private accountedGridCost = 0;
   private failureCode?: 'SIMULATION_INFRASTRUCTURE_STALLED';
-  constructor(model: SimulationModel, options: RunOptions = {}) {
+  constructor(
+    model: SimulationModel,
+    options: RunOptions = {},
+    private readonly replayReserveCloses: readonly SimulationReserveClose[] = [],
+  ) {
     validateSimulationModel(model);
     this.model = resolveScenario(model, options.scenarioId, options.demandMultiplier);
     validateSimulationModel({ ...this.model, scenarios: [] });
@@ -1152,6 +1159,9 @@ export class SimulationEngine {
     }
   }
   private start(w: WorkState, p: Particle) {
+    const reserve = w.reserve;
+    if (reserve?.status === 'open' && reserve.particleId === undefined && w.busy >= w.capacity - 1)
+      reserve.particleId = p.id;
     this.leaveQueue(w, p);
     this.infrastructure?.startMemory(
       this.infrastructureWork(w),
@@ -1306,6 +1316,10 @@ export class SimulationEngine {
       particleTypeId: p.typeId,
       nodeId: id,
     });
+    if (w.reserve?.particleId === p.id) {
+      if (w.reserve.status === 'closing') this.finishReserveClose(w, 0, ++this.sequence, p.id);
+      else delete w.reserve.particleId;
+    }
     this.checkScale(w, id, false);
     this.mark(id);
     p.status = 'transit';
@@ -1642,7 +1656,8 @@ export class SimulationEngine {
   private openReserveSlot(nodeId: string, resourceId: string) {
     const work = this.work.get(nodeId);
     if (!work) return { decision: 'not-a-work-node' };
-    if (work.reserveOpened) return { decision: 'already-open' };
+    if (work.reserve)
+      return { decision: work.reserve.status === 'closing' ? 'already-closing' : 'already-open' };
     const resource = this.resources.get(resourceId);
     const requirements = this.requirements(work);
     if (
@@ -1662,10 +1677,85 @@ export class SimulationEngine {
     if (!Number.isSafeInteger(capacity)) return { decision: 'capacity-limit' };
     if (!this.canStart(work, particle, capacity)) return { decision: 'staff-busy' };
     // No event runs between the ordinary resource preflight and allocation.
-    work.reserveOpened = true;
+    work.reserve = { status: 'open', resourceId, particleId: particle.id };
     this.changeCapacity(work, nodeId, false, capacity, false);
     this.start(work, particle);
     return { decision: 'opened-and-allocated', particleId: particle.id };
+  }
+  private finishReserveClose(
+    work: WorkState,
+    phase: number,
+    eventSequence: number,
+    particleId?: number,
+  ) {
+    const resourceId = work.reserve!.resourceId;
+    delete work.reserve;
+    this.changeCapacity(work, work.node.id, false, work.capacity - 1, false);
+    this.behaviors?.recordReserveLifecycle(
+      { nodeId: work.node.id, timeSeconds: sec(this.clock), phase, eventSequence },
+      'closed',
+      resourceId,
+      particleId,
+    );
+  }
+  closeReserveSlot(nodeId: string): SimulationReserveClose | undefined {
+    const work = this.work.get(nodeId);
+    if (!work || !this.behaviors || (this.status !== 'running' && this.status !== 'ready')) return;
+    this.reserveCloseCount++;
+    // Playback may have advanced the display clock without accounting at this boundary yet.
+    this.moveTime(this.clock);
+    const where = {
+      nodeId,
+      timeSeconds: sec(this.clock),
+      phase: 6,
+      eventSequence: ++this.sequence,
+    };
+    const reserve = work.reserve;
+    let decision: SimulationReserveClose['decision'];
+    if (!reserve) decision = 'already-closed';
+    else if (reserve.status === 'closing') decision = 'already-closing';
+    else if (reserve.particleId !== undefined) {
+      reserve.status = 'closing';
+      decision = 'closing-after-current';
+    } else {
+      this.finishReserveClose(work, where.phase, where.eventSequence);
+      return {
+        nodeId,
+        timeSeconds: where.timeSeconds,
+        processedEvents: this.processedEvents,
+        decision: 'closed',
+      };
+    }
+    this.behaviors.recordReserveLifecycle(
+      where,
+      decision,
+      reserve?.resourceId,
+      reserve?.particleId,
+    );
+    return {
+      nodeId,
+      timeSeconds: where.timeSeconds,
+      processedEvents: this.processedEvents,
+      decision,
+    };
+  }
+  /** Manual commands share the exact event boundary from their original execution. */
+  private replayReserveClose(target: number) {
+    const close = this.replayReserveCloses[this.nextReplayReserveClose];
+    if (!close || close.processedEvents !== this.processedEvents || ms(close.timeSeconds) > target)
+      return false;
+    const at = ms(close.timeSeconds);
+    const next = this.queue.peek();
+    if (next?.kind === 'source' && next.at < at && next.at >= ms(this.options.durationSeconds))
+      return false; // Discard the out-of-horizon arrival before applying the recorded command.
+    if (at < this.clock || (next && next.at < at))
+      throw new Error('Captured reserve close could not be reproduced.');
+    this.moveTime(at);
+    const result = this.closeReserveSlot(close.nodeId);
+    if (result?.decision !== close.decision)
+      throw new Error('Captured reserve close decision could not be reproduced.');
+    this.nextReplayReserveClose++;
+    return true;
   }
   private handle(event: EngineEvent) {
     const p = event.particle === undefined ? undefined : this.active.get(event.particle);
@@ -1822,11 +1912,10 @@ export class SimulationEngine {
       requested = ms(untilSeconds),
       drain = !exactTime && this.options.untilComplete && requested >= duration,
       target = exactTime ? requested : drain ? Infinity : Math.min(requested, duration);
-    while (
-      this.processedEvents !== stopAfterEvents &&
-      this.queue.peek() &&
-      this.queue.peek()!.at <= target
-    ) {
+    while (true) {
+      if (this.replayReserveClose(target)) continue;
+      const next = this.queue.peek();
+      if (this.processedEvents === stopAfterEvents || !next || next.at > target) break;
       const event = this.queue.pop()!;
       if (event.kind === 'source') this.scheduledSources--;
       if (event.kind === 'source' && event.at >= duration && event.at !== 0) continue;
@@ -2063,7 +2152,13 @@ export class SimulationEngine {
     });
     if (infrastructure) state.infrastructure = infrastructure;
     if (this.failureCode) state.failureCode = this.failureCode;
-    if (this.behaviors) state.behaviorTrace = this.behaviors.trace();
+    if (this.behaviors) {
+      state.behaviorTrace = this.behaviors.trace();
+      const reserveSlots = Object.fromEntries(
+        [...this.work].flatMap(([id, work]) => (work.reserve ? [[id, { ...work.reserve }]] : [])),
+      );
+      if (Object.keys(reserveSlots).length) state.reserveSlots = reserveSlots;
+    }
     return state;
   }
   result(): SimulationResult {
@@ -2077,7 +2172,7 @@ export class SimulationEngine {
       demandMultiplier: this.options.demandMultiplier,
       modelHash: this.hash,
       completedAtSeconds: this.completedAt === null ? null : sec(this.completedAt),
-      ...(this.behaviors?.capturesTerminalBoundary
+      ...(this.behaviors?.capturesTerminalBoundary || this.reserveCloseCount
         ? { behaviorProcessedEvents: this.processedEvents }
         : {}),
       finalCapacities: Object.fromEntries(

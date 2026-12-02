@@ -1,5 +1,4 @@
 import {
-  BEHAVIOR_DEVELOPMENT_VERSION,
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
   behaviorLanguageContract,
@@ -9,11 +8,13 @@ import {
   type BehaviorLanguageContract,
   type BehaviorParameterType,
 } from './language-contract';
+import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
 
 export {
   BEHAVIOR_DEVELOPMENT_VERSION,
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
+  BEHAVIOR_WORKFLOW_VERSION,
 } from './language-contract';
 export type { BehaviorContext, BehaviorParameterType } from './language-contract';
 export type BehaviorValue = string | number | boolean;
@@ -52,7 +53,7 @@ export type BehaviorEditorEvent = {
 export type BehaviorSimulationEvent =
   | { kind: 'queueChanged'; nodeId: string; previous: number; current: number }
   | { kind: 'message'; name: string; source: string; target: string };
-export type BehaviorEvent = BehaviorEditorEvent | BehaviorSimulationEvent;
+export type BehaviorEvent = BehaviorEditorEvent | BehaviorSimulationEvent | { kind: 'run' };
 
 export type BehaviorEditorAction = BehaviorLocation &
   (
@@ -64,7 +65,24 @@ export type BehaviorSimulationAction = BehaviorLocation &
     | { kind: 'send'; nodeId: string; message: string; delaySeconds?: number }
     | { kind: 'openReserve'; nodeId: string; resourceId: string }
   );
-export type BehaviorAction = BehaviorEditorAction | BehaviorSimulationAction;
+export type BehaviorWorkflowAction = BehaviorLocation &
+  (
+    | { kind: 'setDiagram'; setting: string; enabled: boolean }
+    | { kind: 'createNode'; nodeId: string; nodeType: string; title: string; x: number; y: number }
+    | { kind: 'connectNodes'; sourceId: string; targetId: string }
+    | {
+        kind: 'drawLine' | 'drawRectangle';
+        from: [number, number];
+        to: [number, number];
+        color: string;
+        width: number;
+      }
+    | { kind: 'exportVideo'; source: string }
+  );
+export type BehaviorAction =
+  | BehaviorEditorAction
+  | BehaviorSimulationAction
+  | BehaviorWorkflowAction;
 
 export interface BehaviorBindingResolver {
   nodeExists?: (id: string) => boolean;
@@ -76,6 +94,7 @@ export interface BehaviorRunOptions extends BehaviorBindingResolver {
   depth?: number;
   timeSeconds?: number;
   state?: BehaviorInstanceState;
+  allocateNodeId?: () => string;
 }
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: BehaviorDiagnostic };
@@ -118,10 +137,28 @@ type Statement = BehaviorLocation &
     | { kind: 'setStatus'; target: Expression; status: Expression }
     | { kind: 'send'; target: Expression; message: string; delay?: Expression }
     | { kind: 'openReserve'; resource: Expression }
+    | { kind: 'setDiagram'; setting: Expression; enabled: Expression }
+    | {
+        kind: 'createNode';
+        slot: number;
+        nodeType: Expression;
+        title: Expression;
+        x: Expression;
+        y: Expression;
+      }
+    | { kind: 'connectNodes'; source: Expression; target: Expression }
+    | {
+        kind: 'drawLine' | 'drawRectangle';
+        from: [Expression, Expression];
+        to: [Expression, Expression];
+        color: Expression;
+        width: Expression;
+      }
+    | { kind: 'exportVideo'; source: Expression }
   );
 
 type Handler = BehaviorLocation & { body: readonly Statement[] } & (
-    | { kind: 'connectionAdded' | 'queueChanged' }
+    | { kind: 'connectionAdded' | 'queueChanged' | 'run' }
     | { kind: 'message'; name: string }
   );
 
@@ -133,28 +170,6 @@ export interface BehaviorProgram {
   readonly handlers: readonly Handler[];
 }
 
-const RESERVED_NAMES = new Set([
-  'parameter',
-  'as',
-  'on',
-  'end',
-  'if',
-  'then',
-  'and',
-  'rename',
-  'to',
-  'send',
-  'open',
-  'reserve',
-  'slot',
-  'using',
-  'true',
-  'false',
-  'event',
-  'queue',
-]);
-const DEVELOPMENT_RESERVED_NAMES = new Set(['local', 'else', 'set', 'property', 'repeat', 'after']);
-const IDENTIFIER_START = /^[\p{L}_]/u;
 const START: BehaviorLocation = { line: 1, column: 1 };
 
 function unsupportedVersion(version: number): { ok: false; error: BehaviorDiagnostic } {
@@ -197,21 +212,12 @@ function failure(error: unknown): { ok: false; error: BehaviorDiagnostic } {
 }
 
 function tokenize(line: string, lineNumber: number, extended: boolean): Token[] {
-  const pattern =
-    /\s+|#.*|"(?:[^"\\\x00-\x1f]|\\.)*"|-?\d+|[\p{L}_][\p{L}\p{N}_.]*|==|!=|<=|>=|[=<>+]/uy;
   const tokens: Token[] = [];
-  while (pattern.lastIndex < line.length) {
-    const column = pattern.lastIndex + 1;
-    const match = pattern.exec(line);
-    if (!match || (!extended && match[0] === '+'))
+  for (const { kind, text, column } of scanBehaviorLine(line)) {
+    if (kind === 'comment') break;
+    if (kind === 'space') continue;
+    if (kind === 'invalid' || (!extended && text === '+'))
       fail('syntax', { line: lineNumber, column }, 'Unexpected character or unclosed string.');
-    const text = match[0];
-    if (text.startsWith('#')) break;
-    if (/^\s/u.test(text)) continue;
-    let kind: Token['kind'] = 'symbol';
-    if (text.startsWith('"')) kind = 'string';
-    else if (/^[-\d]/u.test(text)) kind = 'number';
-    else if (IDENTIFIER_START.test(text)) kind = 'word';
     tokens.push({ kind, text, line: lineNumber, column });
   }
   tokens.push({ kind: 'end', text: '', line: lineNumber, column: line.length + 1 });
@@ -298,7 +304,7 @@ class Parser {
   ) {}
 
   private get extended() {
-    return this.contract.version === BEHAVIOR_DEVELOPMENT_VERSION;
+    return this.contract.repeatCount !== undefined;
   }
 
   parse(): BehaviorProgram {
@@ -322,7 +328,7 @@ class Parser {
     if (!this.handlers.length)
       fail('syntax', START, 'A Behavior needs at least one event handler.');
     const contexts = this.contract.contexts.filter((context) =>
-      this.handlers.some((handler) => this.contract.events[handler.kind].context === context),
+      this.handlers.some((handler) => this.contract.events[handler.kind]?.context === context),
     );
     return {
       version: this.contract.version,
@@ -383,7 +389,7 @@ class Parser {
   }
 
   private isReservedName(name: string) {
-    return RESERVED_NAMES.has(name) || (this.extended && DEVELOPMENT_RESERVED_NAMES.has(name));
+    return this.contract.keywords.has(name);
   }
 
   private parseProperty(
@@ -418,7 +424,12 @@ class Parser {
   private parseHandler(line: SourceLine, start: Token): void {
     const event = line.take();
     line.finish();
-    if (event.text === 'connectionAdded' || event.text === 'queueChanged') {
+    if (
+      event.kind === 'word' &&
+      (event.text === 'connectionAdded' ||
+        event.text === 'queueChanged' ||
+        (event.text === 'run' && this.contract.events.run))
+    ) {
       const kind = event.text;
       if (this.handlers.some((handler) => handler.kind === kind)) {
         fail('syntax', event, 'This event already has a handler.');
@@ -427,7 +438,13 @@ class Parser {
       return;
     }
     if (event.kind !== 'string')
-      fail('syntax', event, 'Expected connectionAdded, queueChanged or a quoted message name.');
+      fail(
+        'syntax',
+        event,
+        this.contract.events.run
+          ? 'Expected run, connectionAdded, queueChanged or a quoted message name.'
+          : 'Expected connectionAdded, queueChanged or a quoted message name.',
+      );
     const name = messageName(event);
     if (this.handlers.some((handler) => handler.kind === 'message' && handler.name === name)) {
       fail('syntax', event, 'This message already has a handler.');
@@ -537,6 +554,58 @@ class Parser {
         line.finish();
         return { ...where, kind: 'openReserve', resource };
       }
+      case 'create': {
+        const args = this.actionArguments('createNode', event, start);
+        line.expect('node');
+        const nodeType = this.parseExpression(line, event, args.type);
+        line.expect('named');
+        const title = this.parseExpression(line, event, args.title);
+        line.expect('at');
+        const x = this.parseExpression(line, event, args.x);
+        const y = this.parseExpression(line, event, args.y);
+        line.expect('as');
+        const name = line.take();
+        this.checkAvailableLocal(name);
+        line.finish();
+        const slot = this.nextLocal++;
+        this.locals.set(name.text, { slot, type: 'node' });
+        return { ...where, kind: 'createNode', slot, nodeType, title, x, y };
+      }
+      case 'connect': {
+        const args = this.actionArguments('connectNodes', event, start);
+        const source = this.parseExpression(line, event, args.source);
+        line.expect('to');
+        const target = this.parseExpression(line, event, args.target);
+        line.finish();
+        return { ...where, kind: 'connectNodes', source, target };
+      }
+      case 'draw': {
+        const shape = line.take();
+        if (shape.text !== 'line' && shape.text !== 'rectangle')
+          fail('syntax', shape, 'Expected line or rectangle.');
+        const kind = shape.text === 'line' ? 'drawLine' : 'drawRectangle';
+        const args = this.actionArguments(kind, event, start);
+        line.expect('from');
+        const x1 = this.parseExpression(line, event, args.x1);
+        const y1 = this.parseExpression(line, event, args.y1);
+        line.expect('to');
+        const x2 = this.parseExpression(line, event, args.x2);
+        const y2 = this.parseExpression(line, event, args.y2);
+        line.expect('color');
+        const color = this.parseExpression(line, event, args.ink);
+        line.expect('width');
+        const width = this.parseExpression(line, event, args.thickness);
+        line.finish();
+        return { ...where, kind, from: [x1, y1], to: [x2, y2], color, width };
+      }
+      case 'export': {
+        const args = this.actionArguments('exportVideo', event, start);
+        line.expect('video');
+        line.expect('from');
+        const source = this.parseExpression(line, event, args.source);
+        line.finish();
+        return { ...where, kind: 'exportVideo', source };
+      }
     }
     if (this.extended) {
       if (start.text === 'local') return this.parseLocal(line, start, event);
@@ -562,13 +631,7 @@ class Parser {
 
   private parseLocal(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
     const name = line.take();
-    this.checkVariableName(name, 'local variable');
-    if (
-      this.locals.has(name.text) ||
-      this.parameters.has(name.text) ||
-      this.properties.has(name.text)
-    )
-      fail('syntax', name, `"${name.text}" is already in scope.`);
+    this.checkAvailableLocal(name);
     line.expect('as');
     const typeToken = line.take();
     const type = this.contract.parameterTypes.find((type) => type === typeToken.text);
@@ -579,6 +642,16 @@ class Parser {
     const slot = this.nextLocal++;
     this.locals.set(name.text, { slot, type });
     return { ...location(start), kind: 'writeLocal', slot, value };
+  }
+
+  private checkAvailableLocal(name: Token) {
+    this.checkVariableName(name, 'local variable');
+    if (
+      this.locals.has(name.text) ||
+      this.parameters.has(name.text) ||
+      this.properties.has(name.text)
+    )
+      fail('syntax', name, `"${name.text}" is already in scope.`);
   }
 
   private checkVariableName(name: Token, kind: 'local variable' | 'property') {
@@ -594,6 +667,19 @@ class Parser {
   }
 
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
+    if (this.contract.diagramSettings && line.accept('diagram')) {
+      const args = this.actionArguments('setDiagram', event, start);
+      const setting = this.parseExpression(line, event, args.setting);
+      if (
+        setting.kind === 'literal' &&
+        !Object.hasOwn(this.contract.diagramSettings, setting.value as string)
+      )
+        fail('binding', setting, 'Unknown diagram setting. Choose grid, snap or rulers.');
+      line.expect('to');
+      const enabled = this.parseExpression(line, event, args.enabled);
+      line.finish();
+      return { ...location(start), kind: 'setDiagram', setting, enabled };
+    }
     if (line.peek().text === 'status' && line.peek(1).text === 'of') {
       const args = this.actionArguments('setStatus', event, start);
       line.take();
@@ -607,7 +693,7 @@ class Parser {
     const name = line.take();
     if (
       this.parameters.has(name.text) ||
-      Object.hasOwn(this.contract.events[event].fields, name.text)
+      Object.hasOwn(this.contract.events[event]?.fields ?? {}, name.text)
     )
       fail('context', name, `"${name.text}" is read-only.`);
     const variable = this.locals.get(name.text);
@@ -624,7 +710,7 @@ class Parser {
 
   private readProperty(name: Token, event: BehaviorEvent['kind']) {
     const property = this.properties.get(name.text);
-    if (property && this.contract.events[event].context !== this.contract.properties?.context)
+    if (property && this.contract.events[event]?.context !== this.contract.properties?.context)
       fail('context', name, 'Properties are only available during simulation.');
     return property;
   }
@@ -683,7 +769,7 @@ class Parser {
     let expression = literal(token);
     if (!expression) {
       const name = token.text;
-      const fields = this.contract.events[event].fields;
+      const fields = this.contract.events[event]?.fields ?? {};
       if (Object.hasOwn(fields, name)) {
         expression = { ...location(token), kind: 'field', name, type: fields[name] };
       } else if (name.includes('.')) {
@@ -718,7 +804,7 @@ export function compileBehavior(
   try {
     if (source.length > contract.limits.sourceLength)
       fail('limit', START, 'Behavior source is too long.');
-    const lines = source.split(/\r\n|\r|\n/u);
+    const lines = source.split(behaviorLineBreak);
     if (lines.length > contract.limits.lines) {
       fail('limit', { line: contract.limits.lines + 1, column: 1 }, 'Behavior has too many lines.');
     }
@@ -835,6 +921,8 @@ export function createBehaviorBudget(): BehaviorBudget {
 
 function eventFields(event: BehaviorEvent): BehaviorBindings {
   switch (event.kind) {
+    case 'run':
+      return {};
     case 'connectionAdded':
       return {
         'event.edgeId': event.edgeId,
@@ -908,7 +996,7 @@ export function runBehavior(
   const { limits, repeatCount = 0, delayedSendSeconds = 0 } = contract;
   const handler = findHandler(program, event);
   let stagedState: Record<string, BehaviorValue> | undefined;
-  if (event.kind !== 'connectionAdded' && program.properties?.length) {
+  if ((event.kind === 'queueChanged' || event.kind === 'message') && program.properties?.length) {
     const copied = copyInstanceState(
       program.properties,
       options.state ?? createBehaviorInstanceState(program),
@@ -1021,7 +1109,7 @@ export function runBehavior(
           break;
         }
         case 'openReserve':
-          if (event.kind === 'connectionAdded')
+          if (event.kind !== 'queueChanged' && event.kind !== 'message')
             fail('context', where, 'Reserve slots are only available during simulation.');
           actions.push({
             ...where,
@@ -1029,6 +1117,51 @@ export function runBehavior(
             nodeId: event.kind === 'message' ? event.target : event.nodeId,
             resourceId: read(statement.resource) as string,
           });
+          break;
+        case 'setDiagram':
+          actions.push({
+            ...where,
+            kind: 'setDiagram',
+            setting: read(statement.setting) as string,
+            enabled: read(statement.enabled) as boolean,
+          });
+          break;
+        case 'createNode': {
+          const nodeId = options.allocateNodeId?.();
+          if (!nodeId) fail('context', where, 'This editor host cannot create nodes.');
+          locals.set(statement.slot, nodeId);
+          actions.push({
+            ...where,
+            kind: 'createNode',
+            nodeId,
+            nodeType: read(statement.nodeType) as string,
+            title: read(statement.title) as string,
+            x: read(statement.x) as number,
+            y: read(statement.y) as number,
+          });
+          break;
+        }
+        case 'connectNodes':
+          actions.push({
+            ...where,
+            kind: 'connectNodes',
+            sourceId: read(statement.source) as string,
+            targetId: read(statement.target) as string,
+          });
+          break;
+        case 'drawLine':
+        case 'drawRectangle':
+          actions.push({
+            ...where,
+            kind: statement.kind,
+            from: [read(statement.from[0]) as number, read(statement.from[1]) as number],
+            to: [read(statement.to[0]) as number, read(statement.to[1]) as number],
+            color: read(statement.color) as string,
+            width: read(statement.width) as number,
+          });
+          break;
+        case 'exportVideo':
+          actions.push({ ...where, kind: 'exportVideo', source: read(statement.source) as string });
           break;
       }
     }

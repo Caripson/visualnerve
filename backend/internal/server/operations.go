@@ -17,7 +17,7 @@ const (
 	maxPendingCommands  = 256
 )
 
-var bridgeCapabilities = []string{"operations-v1", "endpoint-docs-v1", "fork-join-v1", "async-svg-export-v1", "exchange-export-v1", "collaboration-v1", "collaboration-document-v1", "analytics-v1", "ibm-flowcharting-v1", "standard-notations-v1", "infrastructure-resources-v1"}
+var bridgeCapabilities = []string{"operations-v1", "endpoint-docs-v1", "fork-join-v1", "async-svg-export-v1", "exchange-export-v1", "collaboration-v1", "collaboration-document-v1", "analytics-v1", "ibm-flowcharting-v1", "standard-notations-v1", "infrastructure-resources-v1", "behaviors-v1"}
 var bridgeToolNames = []string{"visual_nerve_request", "visual_nerve_api_docs"}
 
 func pureReadCommand(path, method string) bool {
@@ -26,6 +26,9 @@ func pureReadCommand(path, method string) bool {
 	}
 	if method != "POST" {
 		return false
+	}
+	if path == "/behaviors/validate" {
+		return true
 	}
 	diagramPath, diagram := strings.CutPrefix(path, "/diagrams/")
 	id, action, hasAction := strings.Cut(diagramPath, "/")

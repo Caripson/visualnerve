@@ -1,15 +1,22 @@
+import { useRef, useState } from 'react';
+import { BehaviorSourceCode, BehaviorSourceLocationButton } from '../behaviors/BehaviorSource';
+import type { BehaviorLocation } from '../behaviors/language';
 import type { SimulationView } from './service';
 import type { SimulationBehaviorTrace } from './types';
 
 const decisions: Record<string, string> = {
   'already-open': 'Reserve slot is already open',
   'not-a-work-node': 'Receiver is not a Work node',
-  'unsupported-staffing-configuration': 'Staffing configuration is unsupported in this preview',
+  'unsupported-staffing-configuration': 'Staffing configuration is unsupported',
   'schedule-closed': 'Work or staff schedule is closed',
   'queue-empty': 'No customer is waiting in the queue',
   'staff-busy': 'Staff busy',
   'capacity-limit': 'Work capacity limit reached',
   'opened-and-allocated': 'Reserve slot opened and staff allocated',
+  'closing-after-current': 'Closing after the current item',
+  closed: 'Reserve slot closed',
+  'already-closing': 'Reserve slot is already closing',
+  'already-closed': 'Reserve slot is already closed',
   'no-active-handler': 'No active handler received this message',
   'due-time-limit': 'Delivery limit reached at this time',
   'pending-limit': 'Pending message limit reached',
@@ -27,6 +34,12 @@ export function BehaviorRunTrace({
   view: SimulationView;
   archiveReplay?: { approved: boolean; busy: boolean; allow(): void; revoke(): void };
 }) {
+  const capture = useRef<HTMLDetailsElement>(null);
+  const [selectedSource, setSelectedSource] = useState<{
+    runId: string;
+    definitionId: string;
+    location: BehaviorLocation;
+  }>();
   const snapshot = view.run.options.behaviors;
   if (!snapshot) return null;
   const rows = view.state?.behaviorTrace ?? view.run.result?.behaviorTrace ?? [];
@@ -48,7 +61,9 @@ export function BehaviorRunTrace({
       case 'discard':
         return `Message “${entry.message}” from ${node(entry.sourceNodeId!)}`;
       case 'reserve':
-        return `Reserve slot using ${resources.get(entry.resourceId!) ?? entry.resourceId}`;
+        return entry.resourceId
+          ? `Reserve slot using ${resources.get(entry.resourceId) ?? entry.resourceId}`
+          : 'Reserve slot';
       case 'error':
         return 'Behavior stopped';
     }
@@ -61,8 +76,25 @@ export function BehaviorRunTrace({
         {rows.map((entry) => {
           const definitionId = entry.definitionId ?? entry.sourceDefinitionId;
           const bindingId = entry.bindingId ?? entry.sourceBindingId;
-          const line = entry.line ?? entry.sourceLine;
-          const column = entry.column ?? entry.sourceColumn;
+          // A receiver location and the message's originating call site may refer to different definitions.
+          const own =
+            entry.definitionId && entry.line && entry.column
+              ? {
+                  definition: definitions.get(entry.definitionId),
+                  line: entry.line,
+                  column: entry.column,
+                }
+              : undefined;
+          const origin =
+            entry.sourceDefinitionId && entry.sourceLine && entry.sourceColumn
+              ? {
+                  definition: definitions.get(entry.sourceDefinitionId),
+                  line: entry.sourceLine,
+                  column: entry.sourceColumn,
+                }
+              : undefined;
+          const site = own?.definition ? own : origin;
+          const definition = site?.definition;
           return (
             <li key={entry.sequence}>
               <time>{entry.timeSeconds} s</time> · phase {entry.phase} · event {entry.eventSequence}{' '}
@@ -74,7 +106,25 @@ export function BehaviorRunTrace({
                   · <span title={bindingId}>instance {bindingId.slice(0, 8)}</span>
                 </>
               )}
-              {line && ` · line ${line}:${column}`} · {describe(entry)}
+              {site && definition && (
+                <>
+                  {' · '}
+                  <BehaviorSourceLocationButton
+                    location={site}
+                    sourceName={`${definition.name} captured run source`}
+                    onClick={() => {
+                      if (capture.current) capture.current.open = true;
+                      setSelectedSource({
+                        runId: view.run.id,
+                        definitionId: definition.id,
+                        location: { line: site.line, column: site.column },
+                      });
+                    }}
+                  />
+                </>
+              )}
+              {' · '}
+              {describe(entry)}
               {entry.messageId && ` · message #${entry.messageId}`}
               {entry.dueAtSeconds !== undefined &&
                 ` · sent ${entry.sentAtSeconds} s · scheduled delivery ${entry.dueAtSeconds} s`}
@@ -86,15 +136,21 @@ export function BehaviorRunTrace({
           );
         })}
       </ol>
-      <details>
+      <details ref={capture}>
         <summary>Captured Behavior source</summary>
         {snapshot.definitions.map((definition) => (
           <section key={definition.id} aria-label={definition.name}>
             <strong>{definition.name}</strong>
             <p>Language version {definition.version}</p>
-            <pre>
-              <code>{definition.source}</code>
-            </pre>
+            <BehaviorSourceCode
+              source={definition}
+              location={
+                selectedSource?.runId === view.run.id &&
+                selectedSource.definitionId === definition.id
+                  ? selectedSource.location
+                  : undefined
+              }
+            />
           </section>
         ))}
         {archiveReplay && (

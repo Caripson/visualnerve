@@ -43,6 +43,7 @@ var mcpInstructions = strings.Join([]string{
 	mcpDiagramExportPolicy,
 	mcpCollaborationPolicy,
 	mcpCollaborationDocumentPolicy,
+	mcpBehaviorPolicy,
 	mcpPresentationPolicy,
 	mcpPresentationVideoPolicy,
 	mcpPresentationVideoLimits,

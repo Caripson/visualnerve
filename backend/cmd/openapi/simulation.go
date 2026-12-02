@@ -199,6 +199,7 @@ func addSimulationSchemas(schemas object) {
 		"durationSeconds": object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 315360000}, "seed": simInteger(0),
 		"scenarioId": simID(), "demandMultiplier": simNumber(0), "untilComplete": object{"type": "boolean"},
 		"speed": object{"oneOf": []any{object{"type": "integer", "enum": []int{1, 10, 100}}, simEnum("max")}}, "animated": object{"type": "boolean"},
+		"behaviorsEnabled": object{"type": "boolean", "default": false, "description": "Explicitly run the diagram's saved enabled Behavior bindings and scenario overrides. The connected private browser diagram must have local review approval for every exact participating saved source. Omitted or false runs the underlying simulation. Source, drafts and captured snapshots are never accepted as run input."},
 	})
 	schemas["SimulationRunInput"].(object)["description"] = "Asynchronous immutable seeded run. Omitted seed/duration use model.defaults. animated:false forces MAX without animation; the connected browser remains required for IndexedDB and local worker execution. untilComplete stops arrivals at durationSeconds and drains remaining finite work, so the actual completion timestamp may exceed that arrival horizon. Speed never changes the deterministic business result."
 	schemas["SimulationEmptyCommand"] = strictObject(nil, object{})
@@ -258,6 +259,7 @@ func addSimulationRuntimeSchemas(schemas object) {
 		"particleId": simInteger(0), "particleTypeId": simID(), "nodeId": simID(), "resourceId": simID(), "edgeId": simID(),
 		"amount": object{"type": "number"}, "capacity": simInteger(0), "previousCapacity": simInteger(0), "reason": object{"type": "string"},
 	})
+	addSimulationBehaviorRuntimeSchemas(schemas)
 	schemas["SimulationBottleneck"] = strictObject(nil, object{
 		"id": simID(), "kind": simEnum("node", "resource"), "name": object{"type": "string"}, "score": simNumber(0), "utilization": simNumber(0),
 		"averageQueue": simNumber(0), "averageWaitSeconds": simNumber(0), "reason": object{"type": "string"},
@@ -266,6 +268,7 @@ func addSimulationRuntimeSchemas(schemas object) {
 		"timeSeconds": simNumber(0), "status": simEnum("ready", "running", "paused", "stopped", "completed", "failed"), "metrics": ref("SimulationMetrics"),
 		"nodes": simMap("SimulationNodeMetrics"), "resources": simMap("SimulationResourceMetrics"), "particleTypes": simMap("SimulationParticleTypeMetrics"), "processes": simMap("SimulationProcessMetrics"),
 		"particles": simArray("SimulationParticleSnapshot"), "events": simArray("SimulationEvent"), "bottlenecks": simArray("SimulationBottleneck"),
+		"behaviorTrace": object{"type": "array", "maxItems": 500, "items": ref("SimulationBehaviorTrace")}, "reserveSlots": simMap("SimulationReserveSlot"),
 		"retained": strictObject([]string{"activeParticles", "completedParticles", "events", "droppedEvents"}, object{"activeParticles": simInteger(0), "completedParticles": simInteger(0), "events": simInteger(0), "droppedEvents": simInteger(0)}), "message": object{"type": "string"},
 	}
 	schemas["SimulationState"] = strictObject(nil, stateProps)
@@ -281,19 +284,20 @@ func addSimulationRuntimeSchemas(schemas object) {
 		"finalCapacities": object{"type": "object", "additionalProperties": simInteger(0)},
 		"routeMetrics":    object{"type": "object", "additionalProperties": strictObject(nil, object{"count": simInteger(0), "ttr": ref("SimulationDistributionMetrics"), "cycleTime": ref("SimulationDistributionMetrics")})},
 		"cashTimeline":    simArray("SimulationCashPoint"), "retention": strictObject(nil, object{"particleLimit": simInteger(0), "eventLimit": simInteger(0), "cashPointResolutionSeconds": simNumber(0)}),
+		"behaviorProcessedEvents": object{"type": "integer", "minimum": 0, "description": "Captured terminal event boundary for exact Behavior replay."},
 	}))
 	schemas["SimulationRunInfo"] = strictObject(nil, object{
 		"id": object{"type": "string", "format": "uuid"}, "diagramId": object{"type": "string", "format": "uuid"},
-		"status": stateProps["status"], "options": object{"type": "object", "additionalProperties": true, "description": "Frozen normalized run options, including runId, seed, durationSeconds and playback speed."},
+		"status": stateProps["status"], "options": ref("SimulationRunOptions"), "reserveCloses": simArray("SimulationReserveClose"),
 		"model": ref("SimulationModel"), "createdAt": object{"type": "string", "format": "date-time"}, "updatedAt": object{"type": "string", "format": "date-time"}, "result": ref("SimulationResult"), "error": object{"type": "string"},
 	})
 	schemas["SimulationRunSummary"] = strictObject(nil, object{
-		"id": object{"type": "string", "format": "uuid"}, "diagramId": object{"type": "string", "format": "uuid"}, "status": stateProps["status"], "options": object{"type": "object", "additionalProperties": true},
+		"id": object{"type": "string", "format": "uuid"}, "diagramId": object{"type": "string", "format": "uuid"}, "status": stateProps["status"], "options": ref("SimulationRunOptions"),
 		"currency":     object{"type": "string", "pattern": "^[A-Z]{3}$", "description": "Currency captured by this run, independent of later document edits."},
 		"scenarioName": object{"type": "string", "description": "Scenario name captured by this run, or Baseline when no scenario was selected; later renames/deletions do not relabel history."},
 		"createdAt":    object{"type": "string", "format": "date-time"}, "updatedAt": object{"type": "string", "format": "date-time"}, "metrics": ref("SimulationMetrics"), "error": object{"type": "string"},
 	})
-	schemas["SimulationEventPage"] = strictObject(nil, object{"events": simArray("SimulationEvent"), "offset": simInteger(0), "limit": simInteger(1), "retained": simInteger(0), "dropped": simInteger(0)})
+	schemas["SimulationEventPage"] = strictObject(nil, object{"events": object{"type": "array", "items": object{"oneOf": []any{ref("SimulationEvent"), ref("SimulationBehaviorTrace")}}}, "offset": simInteger(0), "limit": simInteger(1), "retained": simInteger(0), "dropped": simInteger(0)})
 	schemas["SimulationComparison"] = strictObject(nil, object{
 		"baselineRunId": object{"type": "string", "format": "uuid"}, "scenarioRunId": object{"type": "string", "format": "uuid"}, "baseline": ref("SimulationMetrics"), "scenario": ref("SimulationMetrics"),
 		"delta": object{"type": "object", "additionalProperties": object{"type": "number"}}, "incrementalCashImpact": object{"type": "number"}, "paybackTimeSeconds": object{"type": "number", "nullable": true},
@@ -320,7 +324,7 @@ func addSimulationRuntimeSchemas(schemas object) {
 	schemas["SimulationCapabilities"] = object{
 		"type": "object", "additionalProperties": true,
 		"description": "Machine-readable type/schema/API version, seconds and currency conventions, supported node/routing/queue/scaling operations, execution requirements, permissions and bounded retention/transport limits.",
-		"properties": object{"hierarchy": ref("SimulationHierarchyCapabilities"), "visualCapacity": ref("SimulationVisualCapacity"), "execution": strictObject([]string{"browserRequired", "activeCanvasRequired", "animationRequired", "limits", "limitBehavior"}, object{
+		"properties": object{"behaviors": ref("SimulationBehaviorCapabilities"), "hierarchy": ref("SimulationHierarchyCapabilities"), "visualCapacity": ref("SimulationVisualCapacity"), "execution": strictObject([]string{"browserRequired", "activeCanvasRequired", "animationRequired", "limits", "limitBehavior"}, object{
 			"browserRequired": object{"type": "boolean"}, "activeCanvasRequired": object{"type": "boolean"}, "animationRequired": object{"type": "boolean"}, "limits": ref("SimulationExecutionLimits"),
 			"limitBehavior": strictObject([]string{"activeParticlesAndEvents", "routeVisits", "activeRuns"}, object{"activeParticlesAndEvents": object{"type": "string"}, "routeVisits": object{"type": "string"}, "activeRuns": object{"type": "string"}}),
 		})},
@@ -355,7 +359,7 @@ func addSimulationPaths(add func(string, string, string, string, string, string)
 	}
 	runs := base + "/runs"
 	add("GET", runs, "List separately identifiable local runs, captured scenarioName/currency and summary metrics", "", "SimulationRunSummary[]", "200")
-	add("POST", runs, "Start asynchronous seeded worker run; animation-independent correctness, write access required", "SimulationRunInput", "SimulationRunInfo", "201")
+	add("POST", runs, "Start an asynchronous seeded worker run; behaviorsEnabled runs exact browser-reviewed saved sources; write access required", "SimulationRunInput", "SimulationRunInfo", "201")
 	run := runs + "/{runId}"
 	add("GET", run, "Read frozen input, options and run progress/result", "", "SimulationRunInfo", "200")
 	for path, name := range map[string]string{"state": "State", "result": "Result", "metrics": "Metrics", "queues": "Queues"} {
@@ -367,13 +371,14 @@ func addSimulationPaths(add func(string, string, string, string, string, string)
 		add("GET", run+"/"+path, "Read complete semantic "+path+" metrics map", "", mapName, "200")
 		add("GET", run+"/"+path+"/{entityId}", "Read live semantic entity metrics", "", "Simulation"+name, "200")
 	}
-	add("GET", run+"/events", "Read bounded semantic events with explicit dropped count", "", "SimulationEventPage", "200")
+	add("GET", run+"/events", "Read bounded semantic events or the ordered Behavior trace with stream=behavior and explicit dropped count", "", "SimulationEventPage", "200")
 	addQuery(paths, run+"/events", "offset", simInteger(0), false)
 	addQuery(paths, run+"/events", "limit", object{"type": "integer", "minimum": 1, "maximum": 1000, "default": 100}, false)
+	addQuery(paths, run+"/events", "stream", object{"type": "string", "enum": []string{"simulation", "behavior"}, "default": "simulation"}, false)
 	for _, action := range []string{"pause", "resume", "stop", "reset"} {
 		add("POST", run+"/"+action, "Control same authoritative run: "+action+"; reset starts a new run and preserves results", "SimulationEmptyCommand", "SimulationRunInfo", "200")
 	}
-	add("POST", run+"/seek", "Replay paused/completed run deterministically; shared resident worker ceiling and current external write grant apply", "SimulationSeek", "SimulationState", "200")
+	add("POST", run+"/seek", "Replay paused/completed run from immutable inputs, with external write access and approval for exact captured Behavior source", "SimulationSeek", "SimulationState", "200")
 	add("POST", run+"/speed", "Set live pacing without changing deterministic business inputs", "SimulationSpeedInput", "SimulationRunInfo", "200")
 	add("POST", base+"/compare", "Read-only compare 2..20 document runs in the same captured currency, whole-system deltas and observed incremental payback; mixed currencies return structured 422", "SimulationCompareInput", "SimulationComparisonResult", "200")
 	// Common routes normally use UUIDs; semantic entity IDs may be readable names.
@@ -404,7 +409,7 @@ func addSimulationPaths(add func(string, string, string, string, string, string)
 
 func simulationResponses() object {
 	responses := object{}
-	for code, description := range map[string]string{"400": "Malformed JSON or transport envelope exceeded", "401": "Bearer token required if configured", "403": "Storage not accepted, access revoked or read-only mutation denied", "404": "Unknown simulation document, entity or run", "409": "Version conflict, run not ready or incompatible execution state", "422": "Invalid simulation semantics; no partial writes", "428": "Current baseVersion required", "500": "Browser storage failure", "503": "No connected browser or integration disabled", "504": "Browser did not respond"} {
+	for code, description := range map[string]string{"400": "Malformed JSON or transport envelope exceeded", "401": "Bearer token required if configured", "403": "Storage not accepted, access revoked, mutation denied or SIMULATION_BEHAVIOR_NOT_APPROVED", "404": "Unknown simulation document, entity or run", "409": "Version conflict, run not ready, SIMULATION_BEHAVIOR_SHARED_UNSUPPORTED or SIMULATION_BEHAVIOR_UNAVAILABLE", "422": "Invalid simulation semantics, including SIMULATION_BEHAVIOR_INVALID with source location when available; no partial writes", "428": "Current baseVersion required", "500": "Browser storage failure", "503": "No connected browser or integration disabled", "504": "Browser did not respond"} {
 		responses["SimulationError"+code] = object{"description": description, "content": object{"application/json": object{"schema": ref("Error")}}}
 	}
 	return responses

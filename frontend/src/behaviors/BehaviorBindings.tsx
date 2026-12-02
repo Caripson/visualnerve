@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
@@ -21,6 +21,8 @@ import {
   editBehaviors,
 } from './interaction';
 import { BehaviorDiagnosticMessage } from './BehaviorDiagnosticMessage';
+import { BehaviorSourceCode } from './BehaviorSource';
+import type { BehaviorLocation } from './language';
 import { behaviorTrust, canRunBehavior } from './trust';
 import './behaviors.css';
 
@@ -39,6 +41,9 @@ export function BehaviorBindings({ nodeId }: { nodeId: string }) {
   return (
     <section className="behavior-bindings" aria-label="Behaviors">
       <div className="property-section">Behaviors</div>
+      <a href="/help/behaviors/#attach-and-configure" target="_blank" rel="noreferrer">
+        Binding help
+      </a>
       {attached.map((binding, index) => {
         const definition = definitions.find((item) => item.id === binding.definitionId);
         return (
@@ -98,6 +103,17 @@ function BehaviorBindingFields({
   canMoveLater: boolean;
 }) {
   const diagnosticId = useId();
+  const [diagnosticSource, setDiagnosticSource] = useState<{
+    source: string;
+    version: number;
+    location: BehaviorLocation;
+  }>();
+  const diagnosticButton = useRef<HTMLButtonElement>(null);
+  const sourceLocation =
+    diagnosticSource?.source === definition.source &&
+    diagnosticSource.version === definition.version
+      ? diagnosticSource.location
+      : undefined;
   const approved = useStore(behaviorTrust, () => canRunBehavior(graph.diagram.id, definition));
   const compiled = useMemo(
     () => compileBehavior(definition.source, definition.version),
@@ -164,7 +180,44 @@ function BehaviorBindingFields({
           {!compatible && (
             <p className="behavior-diagnostic">This behavior cannot run on this card.</p>
           )}
-          {!validation.ok && <BehaviorDiagnosticMessage diagnostic={validation.error} />}
+          {!validation.ok && (
+            <BehaviorDiagnosticMessage
+              diagnostic={validation.error}
+              sourceLink={
+                definition.source
+                  ? {
+                      name: `${definition.name} saved source`,
+                      open: (event) => {
+                        diagnosticButton.current = event.currentTarget;
+                        setDiagnosticSource({
+                          source: definition.source,
+                          version: definition.version,
+                          location: {
+                            line: validation.error.line,
+                            column: validation.error.column,
+                          },
+                        });
+                      },
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {!validation.ok && definition.source && sourceLocation && (
+            <section aria-label="Saved source">
+              <p>Saved source · Language version {definition.version}</p>
+              <BehaviorSourceCode source={definition} location={sourceLocation} />
+              <button
+                type="button"
+                onClick={() => {
+                  setDiagnosticSource(undefined);
+                  diagnosticButton.current?.focus();
+                }}
+              >
+                Close source
+              </button>
+            </section>
+          )}
         </div>
       )}
       <div className="behavior-actions">

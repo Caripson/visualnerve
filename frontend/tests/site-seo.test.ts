@@ -89,9 +89,10 @@ describe('public site discovery and private workspace indexing', () => {
       const sitemap = readFileSync(join(directory, 'sitemap.xml'), 'utf8');
       const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
       expect(new Set(locations).size).toBe(locations.length);
-      expect(locations).toHaveLength(37);
-      expect(locations.filter((url) => /\/help\/.+\/$/.test(url))).toHaveLength(27);
+      expect(locations).toHaveLength(38);
+      expect(locations.filter((url) => /\/help\/.+\/$/.test(url))).toHaveLength(28);
       expect(locations).toContain('https://www.visualnerve.com/help/visual-nerve-script/');
+      expect(locations).toContain('https://www.visualnerve.com/help/behaviors/');
       const titles = new Set<string>();
       const descriptions = new Set<string>();
       for (const url of locations) {

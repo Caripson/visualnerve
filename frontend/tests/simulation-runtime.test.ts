@@ -1,20 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   approveBehaviorSource,
+  retainBehaviorTrust,
   resetBehaviorTrust,
   revokeBehaviorSource,
 } from '../src/behaviors/trust';
 import { collaborationPermissions } from '../src/collaboration/access';
 import { WorkspaceDatabase } from '../src/storage/database';
-import { blankGraph } from '../src/model/types';
-import { SimulationService, simulationRuntimeLimits } from '../src/simulation/service';
+import { blankGraph, type Graph } from '../src/model/types';
+import {
+  SimulationService,
+  simulationRuntimeLimits,
+  type SimulationRunInfo,
+} from '../src/simulation/service';
 import { SimulationRunStore } from '../src/simulation/run-store';
 import { createBasicModel } from '../src/simulation/examples';
 import { SimulationEngine } from '../src/simulation/engine';
 import { createSimulationGraph } from '../src/simulation/document';
 import { captureSimulationBehaviors } from '../src/simulation/behaviors';
-import { setBehaviorLibrary } from '../src/behaviors/document';
+import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
+import { createBehaviorDemo } from '../src/behaviors/demo';
 import { Repository } from '../src/storage/repository';
+import { simulationCommand } from '../src/storage/simulation-commands';
+import { assertMcpAccess } from '../src/integration/access';
+import { bridgeError } from '../src/integration/bridge';
+import type { WorkspaceStorage } from '../src/storage/contracts';
 import type { WorkerCommand, WorkerUpdate } from '../src/simulation/protocol';
 import type {
   SimulationBehaviorSnapshot,
@@ -38,7 +48,20 @@ class MockWorker {
     this.commands.push(structuredClone(command));
     if (command.kind === 'start')
       this.engine = new SimulationEngine(command.model, command.options);
-    else if (['pause', 'resume', 'stop'].includes(command.kind)) {
+    else if (command.kind === 'closeReserve') {
+      queueMicrotask(() => {
+        const closed = this.engine!.closeReserveSlot(command.nodeId);
+        this.emit({
+          kind: 'state',
+          state: this.engine!.state(),
+          reserveClose: { requestId: command.requestId, command: closed },
+        });
+      });
+    } else if (command.kind === 'seek' && command.reserveCloses) {
+      const start = this.commands[0];
+      if (start.kind === 'start')
+        this.engine = new SimulationEngine(start.model, start.options, command.reserveCloses);
+    } else if (['pause', 'resume', 'stop'].includes(command.kind)) {
       queueMicrotask(() => {
         const state = this.engine!.state();
         state.status =
@@ -106,7 +129,273 @@ function behaviorFixture(): SimulationBehaviorSnapshot {
   };
 }
 
+function externalCommands(repo: Repository, graphId: string) {
+  return async <T>(
+    suffix: string,
+    method = 'GET',
+    data?: unknown,
+    beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+  ) => {
+    const path = `/diagrams/${graphId}/simulation${suffix}`;
+    const access = (await db.settings.get('mcp-access'))?.value as 'off' | 'read' | 'write';
+    assertMcpAccess(access, path, method);
+    const url = new URL(path, 'http://local');
+    return simulationCommand(
+      repo,
+      graphId,
+      url.pathname.split('/').filter(Boolean),
+      url,
+      method,
+      data,
+      async (scope) => {
+        await beforeWrite?.(scope);
+        const access = (await scope.settings.get('mcp-access'))?.value as 'off' | 'read' | 'write';
+        assertMcpAccess(access, path, method);
+      },
+      service,
+    ) as Promise<T>;
+  };
+}
+
 describe('Process Simulator shared runtime', () => {
+  it('uses the same saved scenario, seed, metrics and ordered decisions through the API and UI', async () => {
+    const repo = new Repository(db);
+    const imported = await repo.importGraph(createBehaviorDemo('behaviors-cashier'));
+    const id = imported.diagram.id;
+    const { definitions, bindings } = getBehaviorLibrary(imported);
+    const request = externalCommands(repo, id);
+    const [watch] = bindings;
+    const graph = await request<Graph>('/scenarios', 'POST', {
+      baseVersion: imported.diagram.version,
+      value: {
+        id: 'on',
+        name: 'Assisted',
+        overrides: { behaviors: { [watch.id]: { parameters: { threshold: 14 } } } },
+      },
+    });
+    expect(await request('/scenarios/on')).toMatchObject({
+      overrides: { behaviors: { [watch.id]: { parameters: { threshold: 14 } } } },
+    });
+    const options = { seed: 42, durationSeconds: 75, animated: false, scenarioId: 'on' };
+    await expect(
+      request('/runs', 'POST', { ...options, behaviors: { definitions, bindings } }),
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      request('/runs', 'POST', { ...options, behaviorsEnabled: 'true' }),
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      request('/runs', 'POST', { ...options, behaviorsEnabled: true }),
+    ).rejects.toMatchObject({ status: 403, code: 'SIMULATION_BEHAVIOR_NOT_APPROVED' });
+    expect(MockWorker.instances).toHaveLength(0);
+
+    resetBehaviorTrust(id);
+    for (const definition of definitions) approveBehaviorSource(id, definition);
+    const enabled = await request<SimulationRunInfo>('/runs', 'POST', {
+      ...options,
+      behaviorsEnabled: true,
+    });
+    latest().finish();
+    const enabledRecord = await request<SimulationRunInfo>(`/runs/${enabled.id}`);
+    expect(enabledRecord).toMatchObject({
+      model: graph.simulation,
+      options: {
+        ...options,
+        behaviorsEnabled: true,
+        behaviors: {
+          definitions,
+          bindings: [
+            { id: watch.id, parameters: { ...watch.parameters, threshold: 14 } },
+            { id: bindings[1].id },
+          ],
+        },
+      },
+      result: { metrics: { completed: 2 } },
+    });
+    const enabledTrace = enabledRecord.result!.behaviorTrace!;
+    expect(enabledTrace).toContainEqual(
+      expect.objectContaining({ kind: 'reserve', decision: 'opened-and-allocated' }),
+    );
+
+    const disabled = await request<SimulationRunInfo>('/runs', 'POST', {
+      ...options,
+      behaviorsEnabled: false,
+    });
+    latest().finish();
+    const disabledRecord = await request<SimulationRunInfo>(`/runs/${disabled.id}`);
+    expect(disabledRecord.options.behaviors).toBeUndefined();
+    expect(disabledRecord.result?.metrics.completed).toBe(1);
+
+    const fromUI = await service.start(id, graph.simulation!, {
+      ...options,
+      behaviors: captureSimulationBehaviors(graph, undefined, 'on'),
+    });
+    latest().finish();
+    const uiRecord = await request<SimulationRunInfo>(`/runs/${fromUI.id}`);
+    expect(uiRecord.result?.behaviorTrace).toEqual(enabledTrace);
+    expect(uiRecord.result?.metrics).toEqual(enabledRecord.result?.metrics);
+    expect(uiRecord.options.behaviors).toEqual(enabledRecord.options.behaviors);
+
+    await db.settings.put({ key: 'mcp-access', value: 'read' });
+    expect(await request(`/runs/${enabled.id}/metrics`)).toEqual(enabledRecord.result?.metrics);
+    expect(await request(`/runs/${enabled.id}/events?stream=behavior&limit=2&offset=1`)).toEqual({
+      events: enabledTrace.slice(1, 3),
+      offset: 1,
+      limit: 2,
+      retained: enabledTrace.length,
+      dropped: 0,
+    });
+    expect(await request(`/runs/${enabled.id}/events?limit=1`)).toMatchObject({
+      events: [enabledRecord.result!.events[0]],
+    });
+    expect(await request(`/runs/${disabled.id}/events?stream=behavior`)).toMatchObject({
+      events: [],
+      retained: 0,
+    });
+    expect(await request('/compare', 'POST', { runIds: [disabled.id, enabled.id] })).toMatchObject({
+      comparisons: [
+        { baselineRunId: disabled.id, scenarioRunId: enabled.id, delta: { completed: 1 } },
+      ],
+    });
+    await expect(
+      request(`/runs/${enabled.id}/seek`, 'POST', { timeSeconds: 75 }),
+    ).rejects.toMatchObject({ status: 403 });
+    await db.settings.put({ key: 'mcp-access', value: 'off' });
+    await expect(request(`/runs/${enabled.id}`)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('replays an older exact API capture, then requires authority again after revocation or reopening', async () => {
+    const repo = new Repository(db);
+    const graph = await repo.importGraph(createBehaviorDemo('behaviors-cashier'));
+    const id = graph.diagram.id;
+    const library = getBehaviorLibrary(graph);
+    const [definition] = library.definitions;
+    const request = externalCommands(repo, id);
+    resetBehaviorTrust(id);
+    for (const item of library.definitions) approveBehaviorSource(id, item);
+    const run = await request<SimulationRunInfo>('/runs', 'POST', {
+      seed: 42,
+      durationSeconds: 75,
+      behaviorsEnabled: true,
+    });
+    latest().finish();
+    const saved = await service.result(run.id);
+    const revised = { ...definition, version: 2, source: `${definition.source}\n` };
+    const newer = await repo.saveGraph(
+      setBehaviorLibrary(graph, {
+        ...library,
+        definitions: [revised, ...library.definitions.slice(1)],
+      }),
+      graph.diagram.version,
+    );
+    retainBehaviorTrust(graph, newer);
+    approveBehaviorSource(id, revised);
+
+    const replay = request<SimulationState>(`/runs/${run.id}/seek`, 'POST', { timeSeconds: 75 });
+    await expect.poll(() => MockWorker.instances.length).toBe(2);
+    const worker = latest();
+    expect(worker.commands[0]).toMatchObject({
+      kind: 'start',
+      options: {
+        behaviors: {
+          definitions: [
+            { id: definition.id, version: 1, source: definition.source },
+            library.definitions[1],
+          ],
+        },
+      },
+    });
+    worker.emit({ kind: 'state', state: worker.engine!.state() });
+    worker.finish();
+    await expect(replay).resolves.toMatchObject({
+      behaviorTrace: saved.behaviorTrace,
+      metrics: saved.metrics,
+    });
+
+    const reset = await request<SimulationRunInfo>(`/runs/${run.id}/reset`, 'POST', {});
+    expect(reset).toMatchObject({
+      status: 'paused',
+      options: { behaviors: run.options.behaviors },
+    });
+    await request(`/runs/${reset.id}/resume`, 'POST', {});
+    const running = latest();
+    await db.settings.put({ key: 'mcp-access', value: 'read' });
+    await expect.poll(() => running.terminated).toBe(true);
+    await db.settings.put({ key: 'mcp-access', value: 'write' });
+    revokeBehaviorSource(id, revised.id);
+    await expect(
+      request(`/runs/${run.id}/seek`, 'POST', { timeSeconds: 75 }),
+    ).rejects.toMatchObject({ status: 403, code: 'SIMULATION_BEHAVIOR_NOT_APPROVED' });
+
+    service.dispose();
+    service = new SimulationService(db);
+    const reopened = await request<SimulationRunInfo>(`/runs/${run.id}`);
+    expect(reopened.result).toEqual(saved);
+    expect(reopened.options.behaviors).toEqual(run.options.behaviors);
+    await service.allowReviewedArchiveReplay(run.id, reopened.options.behaviors!);
+    await expect(
+      request(`/runs/${run.id}/seek`, 'POST', { timeSeconds: 75 }),
+    ).rejects.toMatchObject({ status: 403, code: 'SIMULATION_BEHAVIOR_NOT_APPROVED' });
+    expect(service.hasReviewedArchiveReplay(run.id)).toBe(true);
+  });
+
+  it('rejects invalid scenario references, shared diagrams and a stale model before writing a run', async () => {
+    const repo = new Repository(db);
+    const imported = await repo.importGraph(createBehaviorDemo('behaviors-cashier'));
+    const id = imported.diagram.id;
+    const { definitions, bindings } = getBehaviorLibrary(imported);
+    const request = externalCommands(repo, id);
+    const graph = await request<Graph>('/scenarios', 'POST', {
+      baseVersion: imported.diagram.version,
+      value: {
+        id: 'invalid',
+        name: 'Missing receiver',
+        overrides: {
+          behaviors: { [bindings[0].id]: { parameters: { receiver: 'missing-work-node' } } },
+        },
+      },
+    });
+    const options = { seed: 42, durationSeconds: 75, behaviorsEnabled: true };
+    resetBehaviorTrust(id);
+    for (const definition of definitions) approveBehaviorSource(id, definition);
+    const referenceError = await request('/runs', 'POST', {
+      ...options,
+      scenarioId: 'invalid',
+    }).catch((error: unknown) => error);
+    expect(bridgeError(referenceError)).toMatchObject({
+      code: 'SIMULATION_BEHAVIOR_INVALID',
+      issues: [
+        {
+          code: 'SIMULATION_BEHAVIOR_INVALID',
+          message: expect.stringContaining('Missing receiver'),
+          line: expect.any(Number),
+          column: expect.any(Number),
+        },
+      ],
+    });
+    await expect(
+      request('/runs', 'POST', options, async (scope) => {
+        await scope.diagrams.put({ ...graph.diagram, version: graph.diagram.version + 1 });
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+    expect((await repo.getGraph(id)).diagram.version).toBe(graph.diagram.version);
+
+    const leave = collaborationPermissions.bind(id, {
+      role: 'editor',
+      check() {},
+      hasSharedChanges: () => true,
+    });
+    try {
+      await expect(request('/runs', 'POST', options)).rejects.toMatchObject({
+        status: 409,
+        code: 'SIMULATION_BEHAVIOR_SHARED_UNSUPPORTED',
+      });
+    } finally {
+      leave();
+    }
+    expect(await db.simulationRuns.count()).toBe(0);
+    expect(MockWorker.instances).toHaveLength(0);
+  });
+
   it('saves seeded inputs, state, events and comparison for a v2 Behavior scenario and its control', async () => {
     const checkout = createBasicModel({ particles: 17, processingSeconds: 60 });
     checkout.resources = [{ id: 'staff', name: 'Staff', capacity: 2, unit: 'person' }];
@@ -186,6 +475,14 @@ end`,
       scenarioId: 'on',
       behaviors: captureSimulationBehaviors(graph, undefined, 'on'),
     });
+    latest().engine!.advance(10);
+    const close = await service.closeReserveSlot(baseline.id, workId);
+    expect(close).toMatchObject({
+      nodeId: workId,
+      timeSeconds: 10,
+      decision: 'closing-after-current',
+    });
+    expect((await new SimulationRunStore(db).get(baseline.id)).reserveCloses).toEqual([close]);
     latest().finish();
     const baselineResult = await service.result(baseline.id);
     const scenario = await service.start(activeId, model, {
@@ -250,6 +547,7 @@ end`,
       kind: 'seek',
       timeSeconds: 75,
       terminal: { status: 'completed', processedEvents: baselineResult.behaviorProcessedEvents },
+      reserveCloses: [close],
     });
     replayWorker.finish();
     await expect(replay).resolves.toMatchObject({
@@ -268,6 +566,10 @@ end`,
     const archived = (await store.list(restored.diagram.id)).find(
       ({ options }) => options.scenarioId === 'off',
     )!;
+    const assisted = (await store.list(restored.diagram.id)).find(
+      ({ options }) => options.scenarioId === 'on',
+    )!;
+    expect(assisted.reserveCloses).toEqual([{ ...close, nodeId: restoredWork }]);
     const restoredScenario = archived.model.scenarios.find(({ id }) => id === 'off');
     expect(restoredScenario?.overrides.behaviors?.watch.parameters?.receiver).toBe(restoredWork);
     expect(archived.result?.events).toHaveLength(scenarioResult.events.length);
@@ -333,7 +635,7 @@ end`,
       status: 403,
     });
     await expect(service.seek(original.id, 0, { origin: 'api' })).rejects.toMatchObject({
-      status: 409,
+      status: 403,
     });
 
     const replay = service.seek(original.id, result.timeSeconds);

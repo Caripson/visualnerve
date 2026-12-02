@@ -167,6 +167,7 @@ it('prepares a single app root and local documentation without legacy alias, mar
 it('copies every current Help guide with matching search, navigation and offline routes', async () => {
   const { source, output } = fixture();
   expect(helpGuideNames).toContain('visual-nerve-script');
+  expect(helpGuideNames).toContain('behaviors');
   const prepared = await buildAppSurface(source, output);
   expect(prepared.files.filter((path) => /^help\/[^/]+\/index\.html$/.test(path))).toEqual(
     helpGuideNames.map((name) => `help/${name}/index.html`),
@@ -330,6 +331,7 @@ it('safely upgrades a previous 17-guide package without relaxing publication or 
     'uml',
     'bpmn',
     'infrastructure-capacity',
+    'behaviors',
     'visual-nerve-script',
   ])
     rmSync(join(output, `help/${name}`), { recursive: true });

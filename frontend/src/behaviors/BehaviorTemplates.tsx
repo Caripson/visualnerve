@@ -3,9 +3,10 @@ import { StorageError } from '../model/errors';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
 import { BehaviorDiagnosticMessage } from './BehaviorDiagnosticMessage';
+import { BehaviorSourceCode } from './BehaviorSource';
 import { type BehaviorDefinition } from './document';
 import { behaviorEditAllowed } from './interaction';
-import { compileBehavior, type BehaviorProgram } from './language';
+import { compileBehavior, type BehaviorLocation, type BehaviorProgram } from './language';
 import {
   behaviorTemplateCategories,
   builtInBehaviorTemplates,
@@ -90,6 +91,10 @@ export function BehaviorTemplates({
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [diagnosticSource, setDiagnosticSource] = useState<{
+    revision: BehaviorTemplateRevision;
+    location: BehaviorLocation;
+  }>();
   const currentUser = user?.scope === scope ? user.templates : undefined;
   const template =
     [...builtInBehaviorTemplates, ...(currentUser ?? [])].find((item) => item.id === choice.id) ??
@@ -170,6 +175,13 @@ export function BehaviorTemplates({
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary>Reusable templates</summary>
+      <a
+        href={`/help/behaviors/#${template.guideAnchor ?? 'recipes'}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Template recipe help
+      </a>
       <label className="behavior-field">
         Behavior template
         <select
@@ -219,9 +231,26 @@ export function BehaviorTemplates({
             category={behaviorTemplateCategories[template.category]}
           />
         ) : (
-          <BehaviorDiagnosticMessage diagnostic={preview.error} />
+          <BehaviorDiagnosticMessage
+            diagnostic={preview.error}
+            sourceLink={{
+              name: `${template.name} template source`,
+              open: () =>
+                setDiagnosticSource({
+                  revision,
+                  location: { line: preview.error.line, column: preview.error.column },
+                }),
+            }}
+          />
         )}
-        <pre className="behavior-template-source">{revision.source}</pre>
+        <BehaviorSourceCode
+          source={{
+            name: template.name,
+            version: revision.languageVersion,
+            source: revision.source,
+          }}
+          location={diagnosticSource?.revision === revision ? diagnosticSource.location : undefined}
+        />
       </details>
       {'copy' in action ? (
         <button

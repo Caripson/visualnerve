@@ -29,6 +29,7 @@ export function assertMcpAccess(access: McpAccess, path: string, method: string)
         '/code/preview',
         '/code/project/preview',
         '/diagram-files/preview',
+        '/behaviors/validate',
       ].includes(exactPath)) ||
     (method === 'DELETE' &&
       /^\/exports\/(svg|diagrams)\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(

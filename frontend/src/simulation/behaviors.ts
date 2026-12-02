@@ -7,7 +7,7 @@ import {
   runBehavior,
   validateBehaviorBindings,
   type BehaviorBindings,
-  type BehaviorEvent,
+  type BehaviorSimulationEvent,
   type BehaviorInstanceState,
   type BehaviorLocation,
   type BehaviorProgram,
@@ -38,7 +38,7 @@ type ActiveBehavior = {
 };
 export type QueuedSimulationBehavior = {
   nodeId: string;
-  event: Exclude<BehaviorEvent, { kind: 'connectionAdded' }>;
+  event: BehaviorSimulationEvent;
   depth: number;
   message?: ScheduledBehaviorMessage;
 };
@@ -54,7 +54,7 @@ type ScheduledBehaviorMessage = BehaviorLocation & {
 };
 type PendingMessage = {
   queued: QueuedSimulationBehavior & {
-    event: Extract<BehaviorEvent, { kind: 'message' }>;
+    event: Extract<BehaviorSimulationEvent, { kind: 'message' }>;
     message: ScheduledBehaviorMessage;
   };
   sequence: number;
@@ -67,10 +67,40 @@ type Trace = Pick<
 >;
 type TraceDetail = Omit<SimulationBehaviorTrace, keyof Trace | 'sequence'>;
 
+export class SimulationBehaviorError extends StorageError {
+  readonly issues: {
+    path: string;
+    code: string;
+    message: string;
+    line?: number;
+    column?: number;
+  }[];
+  constructor(
+    status: number,
+    readonly code: string,
+    message: string,
+    path: string,
+    location?: BehaviorLocation,
+  ) {
+    super(status, message);
+    this.issues = [
+      {
+        path,
+        code,
+        message,
+        ...(location ? { line: location.line, column: location.column } : {}),
+      },
+    ];
+  }
+}
+
 function invalid(definition: Definition, error: { line: number; column: number; message: string }) {
-  return new StorageError(
+  return new SimulationBehaviorError(
     422,
+    'SIMULATION_BEHAVIOR_INVALID',
     `Behavior ${definition.name} (${error.line}:${error.column}): ${error.message}`,
+    `behaviors.definitions.${definition.id}`,
+    error,
   );
 }
 
@@ -137,8 +167,16 @@ export function captureSimulationBehaviors(
   const library = getBehaviorLibrary(graph);
   const scenario = graph.simulation?.scenarios.find(({ id }) => id === scenarioId);
   const overrides = scenario?.overrides.behaviors ?? {};
-  const scenarioError = (message: string) =>
-    new StorageError(422, `Scenario "${scenario?.name}": ${message}`);
+  const scenarioError = (message: string, cause?: unknown) =>
+    new SimulationBehaviorError(
+      422,
+      'SIMULATION_BEHAVIOR_INVALID',
+      `Scenario "${scenario?.name}": ${message}`,
+      'scenarioId',
+      cause instanceof SimulationBehaviorError && cause.issues[0].line !== undefined
+        ? { line: cause.issues[0].line, column: cause.issues[0].column! }
+        : undefined,
+    );
   const bindingIds = new Set(library.bindings.map(({ id }) => id));
   for (const id of Object.keys(overrides))
     if (!bindingIds.has(id)) throw scenarioError(`Unknown Behavior binding "${id}".`);
@@ -158,7 +196,7 @@ export function captureSimulationBehaviors(
       try {
         program = compile(definition);
       } catch (error) {
-        if (scenario) throw scenarioError((error as Error).message);
+        if (scenario) throw scenarioError((error as Error).message, error);
         throw error;
       }
       programs.set(definition.id, program);
@@ -325,6 +363,14 @@ export class SimulationBehaviors {
   }
   trace() {
     return this.rows.values();
+  }
+  recordReserveLifecycle(where: Trace, decision: string, resourceId?: string, particleId?: number) {
+    this.record(where, {
+      kind: 'reserve',
+      decision,
+      ...(resourceId !== undefined ? { resourceId } : {}),
+      ...(particleId !== undefined ? { particleId } : {}),
+    });
   }
   private record(where: Trace, detail: TraceDetail) {
     this.rows.push({ ...where, ...detail, sequence: ++this.sequence });

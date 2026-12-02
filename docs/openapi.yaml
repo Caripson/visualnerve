@@ -165,7 +165,7 @@
             }
           }
         },
-        "description": "Storage not accepted, access revoked or read-only mutation denied"
+        "description": "Storage not accepted, access revoked, mutation denied or SIMULATION_BEHAVIOR_NOT_APPROVED"
       },
       "SimulationError404": {
         "content": {
@@ -185,7 +185,7 @@
             }
           }
         },
-        "description": "Version conflict, run not ready or incompatible execution state"
+        "description": "Version conflict, run not ready, SIMULATION_BEHAVIOR_SHARED_UNSUPPORTED or SIMULATION_BEHAVIOR_UNAVAILABLE"
       },
       "SimulationError422": {
         "content": {
@@ -195,7 +195,7 @@
             }
           }
         },
-        "description": "Invalid simulation semantics; no partial writes"
+        "description": "Invalid simulation semantics, including SIMULATION_BEHAVIOR_INVALID with source location when available; no partial writes"
       },
       "SimulationError428": {
         "content": {
@@ -1424,6 +1424,9 @@
           "settings": {
             "additionalProperties": true,
             "properties": {
+              "behaviors": {
+                "$ref": "#/components/schemas/BehaviorLibrary"
+              },
               "buildSpecification": {
                 "$ref": "#/components/schemas/BuildSpecificationDraft"
               },
@@ -6888,6 +6891,1068 @@
         ],
         "type": "object"
       },
+      "BehaviorAction": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "source"
+                ]
+              },
+              {
+                "required": [
+                  "draftSource"
+                ]
+              }
+            ],
+            "properties": {
+              "draftSource": {
+                "description": "Portable source text. The compiler imposes its own versioned length and line limits. An empty saved source leaves a draft-only definition.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "source": {
+                "description": "Portable source text. The compiler imposes its own versioned length and line limits. An empty saved source leaves a draft-only definition.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "definition.create"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "Language version. Discover supported versions with GET /behaviors/capabilities. A saved definition retains its version.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "name",
+              "version"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "definitionId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "draftSource": {
+                "oneOf": [
+                  {
+                    "description": "Portable source text. The compiler imposes its own versioned length and line limits. An empty saved source leaves a draft-only definition.",
+                    "maxLength": 32768,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "source": {
+                "description": "Portable source text. The compiler imposes its own versioned length and line limits. An empty saved source leaves a draft-only definition.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "definition.update"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "Language version. Discover supported versions with GET /behaviors/capabilities. A saved definition retains its version.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "definitionId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "definitionId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "definition.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "definitionId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "definitionId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "nodeId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "parameters": {
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "maxLength": 4096,
+                      "type": "string"
+                    },
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Typed declared overrides. An omitted object leaves existing overrides intact on update. A supplied object replaces the previous overrides. Node and resource values use stable IDs within this diagram.",
+                "maxProperties": 32,
+                "propertyNames": {
+                  "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "binding.attach"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "definitionId",
+              "nodeId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bindingId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "parameters": {
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "maxLength": 4096,
+                      "type": "string"
+                    },
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Typed declared overrides. An omitted object leaves existing overrides intact on update. A supplied object replaces the previous overrides. Node and resource values use stable IDs within this diagram.",
+                "maxProperties": 32,
+                "propertyNames": {
+                  "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "binding.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "bindingId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bindingId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "direction": {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "binding.move"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "bindingId",
+              "direction"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bindingId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "binding.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "bindingId"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "BehaviorActionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/BehaviorAction"
+          },
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "baseVersion",
+          "action"
+        ],
+        "type": "object"
+      },
+      "BehaviorBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "nodeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Typed declared overrides. An omitted object leaves existing overrides intact on update. A supplied object replaces the previous overrides. Node and resource values use stable IDs within this diagram.",
+            "maxProperties": 32,
+            "propertyNames": {
+              "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "definitionId",
+          "nodeId",
+          "enabled",
+          "parameters"
+        ],
+        "type": "object"
+      },
+      "BehaviorCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "enum": [
+                "definition.create",
+                "definition.update",
+                "definition.remove",
+                "binding.attach",
+                "binding.update",
+                "binding.move",
+                "binding.remove"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "documentLimits": {
+            "additionalProperties": false,
+            "properties": {
+              "bindings": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "definitions": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "name": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "parameterText": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "parameters": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "source": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "definitions",
+              "bindings",
+              "name",
+              "source",
+              "parameters",
+              "parameterText"
+            ],
+            "type": "object"
+          },
+          "execution": {
+            "additionalProperties": false,
+            "properties": {
+              "authorization": {
+                "enum": [
+                  "local-review"
+                ],
+                "type": "string"
+              },
+              "previewEnabled": {
+                "type": "boolean"
+              },
+              "sharedDiagrams": {
+                "enum": [
+                  false
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "previewEnabled",
+              "authorization",
+              "sharedDiagrams"
+            ],
+            "type": "object"
+          },
+          "languageVersions": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorLanguageContract"
+            },
+            "type": "array"
+          },
+          "schemaVersion": {
+            "enum": [
+              1
+            ],
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "languageVersions",
+          "documentLimits",
+          "actions",
+          "execution"
+        ],
+        "type": "object"
+      },
+      "BehaviorDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "draftSource": {
+            "description": "Portable source text. The compiler imposes its own versioned length and line limits. An empty saved source leaves a draft-only definition.",
+            "maxLength": 32768,
+            "type": "string"
+          },
+          "id": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "source": {
+            "description": "Portable source text. The compiler imposes its own versioned length and line limits. An empty saved source leaves a draft-only definition.",
+            "maxLength": 32768,
+            "type": "string"
+          },
+          "version": {
+            "description": "Language version. Discover supported versions with GET /behaviors/capabilities. A saved definition retains its version.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "source"
+        ],
+        "type": "object"
+      },
+      "BehaviorDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorBinding"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "definitions": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorDefinition"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "diagramId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "diagramId",
+          "baseVersion",
+          "definitions",
+          "bindings"
+        ],
+        "type": "object"
+      },
+      "BehaviorError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorIssue"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "BehaviorIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "column": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "line": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "BehaviorLanguageContract": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "arguments": {
+                  "additionalProperties": {
+                    "enum": [
+                      "text",
+                      "number",
+                      "boolean",
+                      "node",
+                      "resource"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "events": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "optionalArguments": {
+                  "additionalProperties": {
+                    "enum": [
+                      "text",
+                      "number",
+                      "boolean",
+                      "node",
+                      "resource"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "result": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text",
+                        "number",
+                        "boolean",
+                        "node",
+                        "resource"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "syntax": {
+                  "type": "string"
+                },
+                "unavailable": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "syntax",
+                "events",
+                "arguments",
+                "unavailable"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "comparisons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "contexts": {
+            "items": {
+              "description": "Execution context defined by this language version. Discover contexts in GET /behaviors/capabilities.",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "delayedSendSeconds": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "diagramSettings": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "default": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "key": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "text",
+                    "number",
+                    "boolean",
+                    "node",
+                    "resource"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "type",
+                "default"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "events": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "context": {
+                  "description": "Execution context defined by this language version. Discover contexts in GET /behaviors/capabilities.",
+                  "type": "string"
+                },
+                "fields": {
+                  "additionalProperties": {
+                    "enum": [
+                      "text",
+                      "number",
+                      "boolean",
+                      "node",
+                      "resource"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "syntax": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "context",
+                "syntax",
+                "fields"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limits": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "parameterTypes": {
+            "items": {
+              "enum": [
+                "text",
+                "number",
+                "boolean",
+                "node",
+                "resource"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "precedence": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "properties": {
+            "additionalProperties": false,
+            "properties": {
+              "context": {
+                "enum": [
+                  "simulation"
+                ],
+                "type": "string"
+              },
+              "limit": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "types": {
+                "items": {
+                  "enum": [
+                    "text",
+                    "number",
+                    "boolean"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "context",
+              "types",
+              "limit"
+            ],
+            "type": "object"
+          },
+          "repeatCount": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Language version. Discover supported versions with GET /behaviors/capabilities. A saved definition retains its version.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "contexts",
+          "parameterTypes",
+          "keywords",
+          "comparisons",
+          "precedence",
+          "events",
+          "actions",
+          "limits"
+        ],
+        "type": "object"
+      },
+      "BehaviorLibrary": {
+        "additionalProperties": false,
+        "properties": {
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorBinding"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "definitions": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorDefinition"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "definitions",
+          "bindings"
+        ],
+        "type": "object"
+      },
+      "BehaviorParameter": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "defaultValue": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "line": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "node",
+              "resource"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "line",
+          "column"
+        ],
+        "type": "object"
+      },
+      "BehaviorProperty": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "initialValue": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "line": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "text",
+              "number",
+              "boolean"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "line",
+          "column",
+          "initialValue"
+        ],
+        "type": "object"
+      },
+      "BehaviorValidation": {
+        "additionalProperties": false,
+        "properties": {
+          "contexts": {
+            "items": {
+              "description": "Execution context defined by this language version. Discover contexts in GET /behaviors/capabilities.",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorParameter"
+            },
+            "type": "array"
+          },
+          "properties": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorProperty"
+            },
+            "type": "array"
+          },
+          "valid": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Language version. Discover supported versions with GET /behaviors/capabilities. A saved definition retains its version.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "valid",
+          "version",
+          "contexts",
+          "parameters",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "BehaviorValidationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "description": "Portable source text. The compiler imposes its own versioned length and line limits. An empty saved source leaves a draft-only definition.",
+            "maxLength": 32768,
+            "type": "string"
+          },
+          "version": {
+            "description": "Language version. Discover supported versions with GET /behaviors/capabilities. A saved definition retains its version.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "version"
+        ],
+        "type": "object"
+      },
       "BuildBrief": {
         "additionalProperties": false,
         "properties": {
@@ -9932,6 +10997,9 @@
           "settings": {
             "additionalProperties": true,
             "properties": {
+              "behaviors": {
+                "$ref": "#/components/schemas/BehaviorLibrary"
+              },
               "buildSpecification": {
                 "$ref": "#/components/schemas/BuildSpecificationDraft"
               },
@@ -10690,6 +11758,9 @@
           "settings": {
             "additionalProperties": true,
             "properties": {
+              "behaviors": {
+                "$ref": "#/components/schemas/BehaviorLibrary"
+              },
               "buildSpecification": {
                 "$ref": "#/components/schemas/BuildSpecificationDraft"
               },
@@ -10816,6 +11887,9 @@
           "settings": {
             "additionalProperties": true,
             "properties": {
+              "behaviors": {
+                "$ref": "#/components/schemas/BehaviorLibrary"
+              },
               "buildSpecification": {
                 "$ref": "#/components/schemas/BuildSpecificationDraft"
               },
@@ -15096,6 +16170,14 @@
                 "code": {
                   "type": "string"
                 },
+                "column": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "line": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
                 "message": {
                   "type": "string"
                 },
@@ -15697,7 +16779,7 @@
             "type": "boolean"
           },
           "capabilities": {
-            "description": "Supported bridge capabilities. Version 0.11.1 advertises operations-v1, endpoint-docs-v1, fork-join-v1, async-svg-export-v1, exchange-export-v1, collaboration-v1, collaboration-document-v1, analytics-v1, ibm-flowcharting-v1, standard-notations-v1 and infrastructure-resources-v1; this is software discovery, not permission or workspace status.",
+            "description": "Supported bridge capabilities. Bridges advertise operations-v1, endpoint-docs-v1, fork-join-v1, async-svg-export-v1, exchange-export-v1, collaboration-v1, collaboration-document-v1, analytics-v1, ibm-flowcharting-v1, standard-notations-v1, infrastructure-resources-v1 and behaviors-v1 as supported. These identify software features independently of browser permission and workspace state.",
             "items": {
               "type": "string"
             },
@@ -27273,6 +28355,53 @@
         },
         "type": "object"
       },
+      "SimulationBehaviorCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "authorization": {
+            "enum": [
+              "local-review"
+            ],
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "runOption": {
+            "enum": [
+              "behaviorsEnabled"
+            ],
+            "type": "string"
+          },
+          "schemaVersion": {
+            "enum": [
+              1
+            ],
+            "type": "integer"
+          },
+          "sharedDiagrams": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "traceStream": {
+            "enum": [
+              "behavior"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "enabled",
+          "runOption",
+          "authorization",
+          "traceStream",
+          "sharedDiagrams"
+        ],
+        "type": "object"
+      },
       "SimulationBehaviorOverride": {
         "additionalProperties": false,
         "description": "Portable settings for an existing Behavior binding. Omitted values inherit from the diagram. This data cannot grant permission to execute a source.",
@@ -27301,6 +28430,246 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "SimulationBehaviorSnapshot": {
+        "additionalProperties": false,
+        "description": "Immutable browser-captured source versions, stable ordered bindings with effective scenario overrides, and initial scalar state. Returned on run reads and retained in local archives. Source approval is session-local and is excluded from all captures.",
+        "properties": {
+          "bindings": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "definitionId": {
+                  "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "nodeId": {
+                  "description": "Stable semantic ID. Node/edge IDs returned by a saved document are canonical graph UUIDs; process, resource, particle type and scenario IDs may be readable strings.",
+                  "maxLength": 300,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "parameters": {
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "maxProperties": 32,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "definitionId",
+                "nodeId",
+                "parameters"
+              ],
+              "type": "object"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "definitions": {
+            "items": {
+              "$ref": "#/components/schemas/BehaviorDefinition"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "initialState": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "maxProperties": 32,
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "definitions",
+          "bindings"
+        ],
+        "type": "object"
+      },
+      "SimulationBehaviorTrace": {
+        "additionalProperties": false,
+        "properties": {
+          "bindingId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "causeId": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "column": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "depth": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dueAtSeconds": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "eventSequence": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "queueChanged",
+              "message",
+              "send",
+              "discard",
+              "reserve",
+              "error"
+            ],
+            "type": "string"
+          },
+          "length": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "line": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "messageId": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nodeId": {
+            "description": "Stable semantic ID. Node/edge IDs returned by a saved document are canonical graph UUIDs; process, resource, particle type and scenario IDs may be readable strings.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "parentMessageId": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "particleId": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "phase": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "previousLength": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "resourceId": {
+            "description": "Stable semantic ID. Node/edge IDs returned by a saved document are canonical graph UUIDs; process, resource, particle type and scenario IDs may be readable strings.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sentAtSeconds": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "sequence": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sourceBindingId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sourceColumn": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sourceDefinitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sourceLine": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sourceNodeId": {
+            "description": "Stable semantic ID. Node/edge IDs returned by a saved document are canonical graph UUIDs; process, resource, particle type and scenario IDs may be readable strings.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "targetNodeId": {
+            "description": "Stable semantic ID. Node/edge IDs returned by a saved document are canonical graph UUIDs; process, resource, particle type and scenario IDs may be readable strings.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "timeSeconds": {
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "sequence",
+          "eventSequence",
+          "timeSeconds",
+          "phase",
+          "nodeId",
+          "kind"
+        ],
         "type": "object"
       },
       "SimulationBottleneck": {
@@ -27362,6 +28731,9 @@
           "apiVersion": {
             "example": "0.11.1",
             "type": "string"
+          },
+          "behaviors": {
+            "$ref": "#/components/schemas/SimulationBehaviorCapabilities"
           },
           "execution": {
             "additionalProperties": false,
@@ -28215,7 +29587,14 @@
           },
           "events": {
             "items": {
-              "$ref": "#/components/schemas/SimulationEvent"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SimulationEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/SimulationBehaviorTrace"
+                }
+              ]
             },
             "type": "array"
           },
@@ -33424,6 +34803,68 @@
         },
         "type": "object"
       },
+      "SimulationReserveClose": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "closing-after-current",
+              "closed",
+              "already-closing",
+              "already-closed"
+            ],
+            "type": "string"
+          },
+          "nodeId": {
+            "description": "Stable semantic ID. Node/edge IDs returned by a saved document are canonical graph UUIDs; process, resource, particle type and scenario IDs may be readable strings.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "processedEvents": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timeSeconds": {
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "nodeId",
+          "timeSeconds",
+          "processedEvents",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "SimulationReserveSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "particleId": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "resourceId": {
+            "description": "Stable semantic ID. Node/edge IDs returned by a saved document are canonical graph UUIDs; process, resource, particle type and scenario IDs may be readable strings.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "closing"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "status"
+        ],
+        "type": "object"
+      },
       "SimulationResource": {
         "additionalProperties": false,
         "oneOf": [
@@ -34215,6 +35656,18 @@
       "SimulationResult": {
         "additionalProperties": false,
         "properties": {
+          "behaviorProcessedEvents": {
+            "description": "Captured terminal event boundary for exact Behavior replay.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "behaviorTrace": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationBehaviorTrace"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
           "bottlenecks": {
             "items": {
               "$ref": "#/components/schemas/SimulationBottleneck"
@@ -34294,6 +35747,12 @@
           "processes": {
             "additionalProperties": {
               "$ref": "#/components/schemas/SimulationProcessMetrics"
+            },
+            "type": "object"
+          },
+          "reserveSlots": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SimulationReserveSlot"
             },
             "type": "object"
           },
@@ -34677,9 +36136,13 @@
             "$ref": "#/components/schemas/SimulationModel"
           },
           "options": {
-            "additionalProperties": true,
-            "description": "Frozen normalized run options, including runId, seed, durationSeconds and playback speed.",
-            "type": "object"
+            "$ref": "#/components/schemas/SimulationRunOptions"
+          },
+          "reserveCloses": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationReserveClose"
+            },
+            "type": "array"
           },
           "result": {
             "$ref": "#/components/schemas/SimulationResult"
@@ -34707,6 +36170,11 @@
         "description": "Asynchronous immutable seeded run. Omitted seed/duration use model.defaults. animated:false forces MAX without animation; the connected browser remains required for IndexedDB and local worker execution. untilComplete stops arrivals at durationSeconds and drains remaining finite work, so the actual completion timestamp may exceed that arrival horizon. Speed never changes the deterministic business result.",
         "properties": {
           "animated": {
+            "type": "boolean"
+          },
+          "behaviorsEnabled": {
+            "default": false,
+            "description": "Explicitly run the diagram's saved enabled Behavior bindings and scenario overrides. The connected private browser diagram must have local review approval for every exact participating saved source. Omitted or false runs the underlying simulation. Source, drafts and captured snapshots are never accepted as run input.",
             "type": "boolean"
           },
           "demandMultiplier": {
@@ -34753,6 +36221,68 @@
         },
         "type": "object"
       },
+      "SimulationRunOptions": {
+        "additionalProperties": true,
+        "description": "Frozen normalized input; behaviors is the exact source capture, present when any Behavior participates.",
+        "properties": {
+          "animated": {
+            "type": "boolean"
+          },
+          "behaviors": {
+            "$ref": "#/components/schemas/SimulationBehaviorSnapshot"
+          },
+          "behaviorsEnabled": {
+            "type": "boolean"
+          },
+          "demandMultiplier": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "durationSeconds": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "scenarioId": {
+            "description": "Stable semantic ID. Node/edge IDs returned by a saved document are canonical graph UUIDs; process, resource, particle type and scenario IDs may be readable strings.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "seed": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "speed": {
+            "oneOf": [
+              {
+                "enum": [
+                  1,
+                  10,
+                  100
+                ],
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "max"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "startPaused": {
+            "type": "boolean"
+          },
+          "untilComplete": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "SimulationRunSummary": {
         "additionalProperties": false,
         "properties": {
@@ -34780,8 +36310,7 @@
             "$ref": "#/components/schemas/SimulationMetrics"
           },
           "options": {
-            "additionalProperties": true,
-            "type": "object"
+            "$ref": "#/components/schemas/SimulationRunOptions"
           },
           "scenarioName": {
             "description": "Scenario name captured by this run, or Baseline when no scenario was selected; later renames/deletions do not relabel history.",
@@ -35526,6 +37055,13 @@
         "additionalProperties": false,
         "description": "Actual state from the single deterministic engine. New runs expose a processes metrics map; older retained archives may omit it and are interpreted as an empty map. A process includes its direct members and every descendant. Parent/child rollups overlap and must not be summed. Distributions come from actual scope observations, never sums of node quantiles. The same global engine and shared resource pools constrain every scope. Only occupied shared-resource cost is allocated to a scope; idle resource capacity, pool scaling and pool investments remain whole-system overhead. Projected process cards and boundary connectors are read-only views, not additional processing nodes, costs or capacity.",
         "properties": {
+          "behaviorTrace": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationBehaviorTrace"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
           "bottlenecks": {
             "items": {
               "$ref": "#/components/schemas/SimulationBottleneck"
@@ -35577,6 +37113,12 @@
           "processes": {
             "additionalProperties": {
               "$ref": "#/components/schemas/SimulationProcessMetrics"
+            },
+            "type": "object"
+          },
+          "reserveSlots": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SimulationReserveSlot"
             },
             "type": "object"
           },
@@ -37737,6 +39279,442 @@
           {}
         ],
         "summary": "Discover Time Series \u0026 Signal Analysis methods and limits"
+      }
+    },
+    "/behaviors/capabilities": {
+      "get": {
+        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role.",
+        "operationId": "get_behaviors_capabilities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviorCapabilities"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Browser access denied or active collaboration room unsupported"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unknown Behavior endpoint, diagram, definition, binding or node"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Method unsupported for this Behavior endpoint"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Diagram baseVersion changed, binding already exists or operation receipt conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Behavior document limit exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid model action or localized language or parameter diagnostic"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Current baseVersion required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Discover language versions, events, actions, limits and browser execution requirements"
+      }
+    },
+    "/behaviors/validate": {
+      "post": {
+        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role.",
+        "operationId": "post_behaviors_validate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BehaviorValidationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviorValidation"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Browser access denied or active collaboration room unsupported"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unknown Behavior endpoint, diagram, definition, binding or node"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Method unsupported for this Behavior endpoint"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Diagram baseVersion changed, binding already exists or operation receipt conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Behavior document limit exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid model action or localized language or parameter diagnostic"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Current baseVersion required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Compile and validate source without saving, executing or allocating a write receipt"
       }
     },
     "/code/capabilities": {
@@ -52773,6 +54751,483 @@
         "summary": "Calculate unsaved waterfall preview with Read only access"
       }
     },
+    "/diagrams/{diagramId}/behaviors": {
+      "get": {
+        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role.",
+        "operationId": "get_diagrams_diagramId_behaviors",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviorDocument"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Browser access denied or active collaboration room unsupported"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unknown Behavior endpoint, diagram, definition, binding or node"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Method unsupported for this Behavior endpoint"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Diagram baseVersion changed, binding already exists or operation receipt conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Behavior document limit exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid model action or localized language or parameter diagnostic"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Current baseVersion required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Read portable definitions and ordered bindings with the current diagram version"
+      }
+    },
+    "/diagrams/{diagramId}/behaviors/actions": {
+      "post": {
+        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role.",
+        "operationId": "post_diagrams_diagramId_behaviors_actions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional reserved operation identity for this non-GET command. Reuse only for the same method, path and exact JSON data. Omit on initial POST /operations reservation.",
+            "in": "header",
+            "name": "X-Visual-Nerve-Operation-Id",
+            "required": false,
+            "schema": {
+              "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BehaviorActionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Graph"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "X-Visual-Nerve-Operation-Id": {
+                "description": "Server-issued identity for this operation when the current browser supports recoverable operations. Successful response bodies are unchanged.",
+                "schema": {
+                  "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Browser access denied or active collaboration room unsupported"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unknown Behavior endpoint, diagram, definition, binding or node"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Method unsupported for this Behavior endpoint"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Diagram baseVersion changed, binding already exists or operation receipt conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/OperationExpired"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Behavior document limit exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OperationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid model action or localized language or parameter diagnostic"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "426": {
+            "$ref": "#/components/responses/OperationProtocolRequired"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BehaviorError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Current baseVersion required"
+          },
+          "429": {
+            "$ref": "#/components/responses/OperationLimit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "502": {
+            "$ref": "#/components/responses/OperationInvalidAcknowledgment"
+          },
+          "503": {
+            "$ref": "#/components/responses/OperationUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimeout"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Apply a Behavior definition or binding action at baseVersion"
+      }
+    },
     "/diagrams/{diagramId}/build-brief": {
       "post": {
         "operationId": "post_diagrams_diagramId_build-brief",
@@ -61304,7 +63759,7 @@
           },
           {}
         ],
-        "summary": "Start asynchronous seeded worker run; animation-independent correctness, write access required"
+        "summary": "Start an asynchronous seeded worker run; behaviorsEnabled runs exact browser-reviewed saved sources; write access required"
       }
     },
     "/diagrams/{diagramId}/simulation/runs/{runId}": {
@@ -61519,6 +63974,19 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "stream",
+            "required": false,
+            "schema": {
+              "default": "simulation",
+              "enum": [
+                "simulation",
+                "behavior"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -61579,7 +64047,7 @@
           },
           {}
         ],
-        "summary": "Read bounded semantic events with explicit dropped count"
+        "summary": "Read bounded semantic events or the ordered Behavior trace with stream=behavior and explicit dropped count"
       }
     },
     "/diagrams/{diagramId}/simulation/runs/{runId}/metrics": {
@@ -63055,7 +65523,7 @@
           },
           {}
         ],
-        "summary": "Replay paused/completed run deterministically; shared resident worker ceiling and current external write grant apply"
+        "summary": "Replay paused/completed run from immutable inputs, with external write access and approval for exact captured Behavior source"
       }
     },
     "/diagrams/{diagramId}/simulation/runs/{runId}/speed": {

@@ -50,13 +50,14 @@ test('the help hub and guides render their content, local links and anchors', as
   try {
     await page.goto(`${publicURL}/help/`);
     const guides = await index(page);
-    expect(guides).toHaveLength(27);
+    expect(guides).toHaveLength(28);
     expect(new Set(guides.map((guide) => guide.url)).size).toBe(guides.length);
     expect(guides.map((guide) => guide.url)).toContain('/help/collaboration/');
     expect(guides.map((guide) => guide.url)).toContain('/help/infrastructure-capacity/');
     expect(guides.map((guide) => guide.url)).toContain('/help/ibm-flowcharting/');
     expect(guides.map((guide) => guide.url)).toContain('/help/flowchart-symbols/');
     expect(guides.map((guide) => guide.url)).toContain('/help/visual-nerve-script/');
+    expect(guides.map((guide) => guide.url)).toContain('/help/behaviors/');
     for (const slug of ['notation-collections', 'hipo', 'dfd', 'uml', 'bpmn'])
       expect(guides.map((guide) => guide.url)).toContain(`/help/${slug}/`);
     await expect(
@@ -99,8 +100,19 @@ test('the help hub and guides render their content, local links and anchors', as
       ).toBeVisible();
       await expect(page.locator('.help-toc summary')).toHaveText('On this page');
       if (guide.url === '/help/visual-nerve-script/') {
-        await expect(page.locator('.help-article pre code')).toHaveCount(6);
+        const code = page.locator('.help-article pre code');
+        await expect(code).toHaveCount(7);
+        await expect(code.filter({ hasText: /export video from "nodes"/ })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Run a manual workflow' })).toBeVisible();
+        expect(guide.text).toContain('Run workflow');
       } else {
+        if (guide.url === '/help/behaviors/') {
+          await expect(page.locator('.help-article pre code')).toHaveCount(5);
+          await expect(
+            page.getByRole('heading', { name: 'Troubleshoot a Behavior' }),
+          ).toBeVisible();
+          expect(guide.text).toContain('Count queue increases per binding');
+        }
         const screenshots = page.locator('.help-article figure img');
         expect(await screenshots.count(), `${guide.title} needs a screenshot`).toBeGreaterThan(0);
         await imagesLoaded(page);
@@ -201,6 +213,25 @@ test('the symbol-use reference is searchable and explains all 43 choices with ap
     ).toBe(true);
     await noOverflow(page, 1440);
   }
+});
+
+test('the Behaviors guide is searchable and links to the versioned language reference', async ({
+  page,
+}) => {
+  await page.goto('/help/');
+  await page
+    .getByRole('combobox', { name: 'Search help', exact: true })
+    .fill('queue increases per binding');
+  const results = page.getByRole('region', { name: 'Search results', exact: true });
+  await results.getByRole('link', { name: 'Use Behaviors in diagrams and simulations' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Count queue increases per binding' }),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator('.help-article')
+      .getByRole('link', { name: 'Visual Nerve Script Language Reference', exact: true }),
+  ).toHaveAttribute('href', '/help/visual-nerve-script/');
 });
 
 test('local full-text search is keyboard accessible, handles no results and clears with Escape', async ({

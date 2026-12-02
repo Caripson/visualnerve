@@ -1,7 +1,12 @@
 import { StorageError } from '../model/errors';
 import type { WorkspaceStorage } from '../storage/contracts';
 import { behaviorDocumentLimits, type BehaviorDefinition } from './document';
-import { BEHAVIOR_PREVIEW_VERSION, compileBehavior, type BehaviorProgram } from './language';
+import {
+  BEHAVIOR_DEVELOPMENT_VERSION,
+  BEHAVIOR_PREVIEW_VERSION,
+  compileBehavior,
+  type BehaviorProgram,
+} from './language';
 
 export const BEHAVIOR_TEMPLATE_SETTING = 'behavior-template-library';
 export const behaviorTemplateLimits = { templates: 24, revisions: 8, sourceUnits: 131_072 };
@@ -16,6 +21,7 @@ export interface BehaviorTemplate {
   id: string;
   name: string;
   category: BehaviorTemplateCategory;
+  guideAnchor?: string;
   revisions: readonly BehaviorTemplateRevision[];
 }
 export interface UserBehaviorTemplates {
@@ -34,6 +40,7 @@ export const builtInBehaviorTemplates: readonly BehaviorTemplate[] = [
     id: 'builtin:rename-connected-node',
     name: 'Name a connected card',
     category: 'connections',
+    guideAnchor: 'rename-a-connected-card',
     revisions: [
       { revision: 1, languageVersion: BEHAVIOR_PREVIEW_VERSION, source: starterBehaviorSource },
       {
@@ -46,6 +53,102 @@ on connectionAdded
   if renameOnConnect == true then
     rename event.target to nextName
   end if
+end`,
+      },
+    ],
+  },
+  {
+    id: 'builtin:status-on-connect',
+    name: 'Set status on connection',
+    category: 'connections',
+    guideAnchor: 'set-status-on-connection',
+    revisions: [
+      {
+        revision: 1,
+        languageVersion: BEHAVIOR_DEVELOPMENT_VERSION,
+        source: `parameter nextStatus as text = "in-progress"
+
+on connectionAdded
+  set status of event.target to nextStatus
+end`,
+      },
+    ],
+  },
+  {
+    id: 'builtin:shared-capacity-threshold',
+    name: 'Open shared checkout capacity',
+    category: 'simulation',
+    guideAnchor: 'open-shared-checkout-capacity',
+    revisions: [
+      {
+        revision: 1,
+        languageVersion: BEHAVIOR_PREVIEW_VERSION,
+        source: `parameter threshold as number = 15
+parameter receiver as node
+parameter staffing as resource
+
+on queueChanged
+  if queue.previousLength <= threshold and queue.length > threshold then
+    send "open checkout" to node receiver
+  end if
+end
+
+on "open checkout"
+  open reserve slot using resource staffing
+end`,
+      },
+    ],
+  },
+  {
+    id: 'builtin:delayed-reserve',
+    name: 'Delay a reserve request',
+    category: 'simulation',
+    guideAnchor: 'delay-a-reserve-request',
+    revisions: [
+      {
+        revision: 1,
+        languageVersion: BEHAVIOR_DEVELOPMENT_VERSION,
+        source: `parameter threshold as number = 15
+parameter delay as number = 5
+parameter receiver as node
+parameter staffing as resource
+
+on queueChanged
+  if queue.previousLength <= threshold and queue.length > threshold then
+    send "open checkout" to node receiver after delay
+  end if
+end
+
+on "open checkout"
+  open reserve slot using resource staffing
+end`,
+      },
+    ],
+  },
+  {
+    id: 'builtin:independent-queue-counter',
+    name: 'Count queue increases per binding',
+    category: 'simulation',
+    guideAnchor: 'count-queue-increases-per-binding',
+    revisions: [
+      {
+        revision: 1,
+        languageVersion: BEHAVIOR_DEVELOPMENT_VERSION,
+        source: `parameter receiver as node
+parameter staffing as resource
+property increases as number = 0
+
+on queueChanged
+  if queue.length > queue.previousLength then
+    set increases to increases + 1
+    if increases == 2 then
+      send "open checkout" to node receiver
+    end if
+  end if
+end
+
+on "open checkout"
+  open reserve slot using resource staffing
 end`,
       },
     ],

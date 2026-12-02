@@ -1,5 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { acknowledge } from './fixtures';
+import type { BehaviorLibrary } from '../../src/behaviors/document';
+import type { Graph } from '../../src/model/types';
+import type { SimulationRunInfo } from '../../src/simulation/service';
+import type {
+  SimulationBehaviorTrace,
+  SimulationComparison,
+  SimulationResult,
+  SimulationState,
+} from '../../src/simulation/types';
 
 test.skip(
   process.env.VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW !== '1',
@@ -38,6 +47,183 @@ async function outcome(page: Page, completed: number) {
   });
   await expect(row.locator('td').nth(2)).toHaveText(String(completed));
 }
+
+function bridgeCall(request: APIRequestContext, transport: 'rest' | 'mcp') {
+  return async <T>(path: string, method = 'GET', data?: unknown, status = 200): Promise<T> => {
+    const operation = `${transport.toUpperCase()} ${method} ${path}`;
+    if (transport === 'rest') {
+      const response = await request.fetch(`/api/v1${path}`, { method, data });
+      const body = await response.json();
+      expect(
+        response.status(),
+        response.ok() ? operation : `${operation} ${JSON.stringify(body)}`,
+      ).toBe(status);
+      return body as T;
+    }
+    const response = await request.post('/mcp', {
+      data: {
+        jsonrpc: '2.0',
+        id: crypto.randomUUID(),
+        method: 'tools/call',
+        params: { name: 'visual_nerve_request', arguments: { path, method, data } },
+      },
+    });
+    expect(response.ok()).toBe(true);
+    const envelope = await response.json();
+    expect(envelope.error).toBeUndefined();
+    const result = envelope.result.structuredContent;
+    expect(
+      result.status,
+      result.status < 400 ? operation : `${operation} ${JSON.stringify(result.body)}`,
+    ).toBe(status);
+    expect(envelope.result.isError).toBe(status >= 400);
+    return result.body as T;
+  };
+}
+
+async function setBridgeAccess(page: Page, request: APIRequestContext, grant: 'read' | 'write') {
+  await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+  await page.getByLabel('MCP access', { exact: true }).selectOption(grant);
+  await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const response = await request.get('/api/v1/settings/mcp-access');
+      return response.ok() ? response.json() : response.status();
+    })
+    .toBe(grant);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+}
+
+test('REST and MCP run and replay the same reviewed Behavior scenario in the browser Worker', async ({
+  page,
+  request,
+}) => {
+  const workerURLs: string[] = [];
+  page.on('worker', (worker) => workerURLs.push(worker.url()));
+  await openDemo(page, 'behaviors-cashier');
+  await setBridgeAccess(page, request, 'write');
+  const rest = bridgeCall(request, 'rest');
+  const mcp = bridgeCall(request, 'mcp');
+  expect(await rest('/simulation/capabilities')).toMatchObject({
+    behaviors: { enabled: true, runOption: 'behaviorsEnabled', traceStream: 'behavior' },
+  });
+  const [diagram] = await rest<Graph['diagram'][]>('/diagrams?type=process-simulator');
+  expect(diagram.name).toMatch(/Behavior demo: Checkout/);
+  await expect(page.locator('.document-actions .save-status')).toHaveText('Saved');
+  const document = await rest<BehaviorLibrary & { baseVersion: number }>(
+    `/diagrams/${diagram.id}/behaviors`,
+  );
+  const [watch] = document.bindings;
+  const simulation = `/diagrams/${diagram.id}/simulation`;
+  const runs = `${simulation}/runs`;
+  const scenarioId = 'assisted-checkout';
+  const { simulation: savedModel } = await rest<Graph>(
+    `${simulation}/scenarios`,
+    'POST',
+    {
+      baseVersion: document.baseVersion,
+      value: {
+        id: scenarioId,
+        name: 'Assisted checkout',
+        overrides: { behaviors: { [watch.id]: { parameters: { threshold: 14 } } } },
+      },
+    },
+    201,
+  );
+  expect(await mcp(`${simulation}/scenarios/${scenarioId}`)).toMatchObject({
+    overrides: { behaviors: { [watch.id]: { parameters: { threshold: 14 } } } },
+  });
+  const options = { seed: 42, durationSeconds: 75, animated: false, scenarioId };
+  const optedIn = { ...options, behaviorsEnabled: true };
+  const approvalDenied = await rest(runs, 'POST', optedIn, 403);
+  expect(approvalDenied).toMatchObject({ code: 'SIMULATION_BEHAVIOR_NOT_APPROVED' });
+  expect(await mcp(runs, 'POST', optedIn, 403)).toEqual(approvalDenied);
+  expect(await rest(runs)).toEqual([]);
+
+  await reviewCheckoutSources(page);
+  const restRun = await rest<SimulationRunInfo>(runs, 'POST', optedIn, 201);
+  const mcpRun = await mcp<SimulationRunInfo>(runs, 'POST', optedIn, 201);
+  const plainRun = await mcp<SimulationRunInfo>(
+    runs,
+    'POST',
+    { ...options, behaviorsEnabled: false },
+    201,
+  );
+  const started = [restRun, mcpRun, plainRun];
+  expect(new Set(started.map(({ id }) => id)).size).toBe(3);
+  expect(restRun.options).toMatchObject({
+    ...optedIn,
+    behaviors: {
+      definitions: document.definitions,
+      bindings: [{ id: watch.id, parameters: { threshold: 14 } }, { id: document.bindings[1].id }],
+    },
+  });
+  expect(restRun.model).toEqual(savedModel);
+  expect(mcpRun.model).toEqual(restRun.model);
+  expect(mcpRun.options.behaviors).toEqual(restRun.options.behaviors);
+  expect(plainRun.options.behaviors).toBeUndefined();
+
+  await expect
+    .poll(async () =>
+      Promise.all(
+        started.map(async ({ id }) => {
+          const run = await rest<SimulationRunInfo>(`${runs}/${id}`);
+          return run.status;
+        }),
+      ),
+    )
+    .toEqual(['completed', 'completed', 'completed']);
+  const automatic = await mcp<SimulationResult>(`${runs}/${restRun.id}/result`);
+  const second = await rest<SimulationResult>(`${runs}/${mcpRun.id}/result`);
+  const plain = await rest<SimulationResult>(`${runs}/${plainRun.id}/result`);
+  expect(automatic.metrics.completed).toBe(2);
+  expect(second.metrics).toEqual(automatic.metrics);
+  expect(second.behaviorTrace).toEqual(automatic.behaviorTrace);
+  expect(plain.metrics.completed).toBe(1);
+  expect(plain.behaviorTrace).toBeUndefined();
+
+  const tracePath = `${runs}/${restRun.id}/events?stream=behavior&limit=100`;
+  const firstTrace = await rest<{ events: SimulationBehaviorTrace[]; dropped: number }>(tracePath);
+  expect(await mcp(tracePath)).toEqual(firstTrace);
+  expect(firstTrace.events).toEqual(automatic.behaviorTrace);
+  expect(firstTrace.dropped).toBe(0);
+  const decisions = firstTrace.events.filter(({ kind }) =>
+    ['send', 'message', 'reserve'].includes(kind),
+  );
+  expect(decisions.map(({ kind }) => kind)).toEqual(['send', 'message', 'reserve']);
+  expect(decisions[0]).toMatchObject({ message: 'öppna', targetNodeId: watch.nodeId });
+  expect(decisions[2]).toMatchObject({
+    nodeId: watch.nodeId,
+    resourceId: 'staff',
+    decision: 'opened-and-allocated',
+  });
+  const seek = `${runs}/${restRun.id}/seek`;
+  const replay = await mcp<SimulationState>(seek, 'POST', { timeSeconds: 75 });
+  expect(replay.metrics).toEqual(automatic.metrics);
+  expect(replay.behaviorTrace).toEqual(automatic.behaviorTrace);
+  expect(
+    workerURLs.filter((url) => new URL(url).pathname.includes('/editor/assets/worker-')).length,
+  ).toBeGreaterThanOrEqual(4);
+
+  await page.getByText(/Replay and compare runs/).click();
+  await page.getByLabel('Replay run').selectOption(restRun.id);
+  await outcome(page, 2);
+  await setBridgeAccess(page, request, 'read');
+  expect(await rest(`${runs}/${restRun.id}/metrics`)).toEqual(automatic.metrics);
+  expect(await mcp(`${runs}/${restRun.id}/metrics`)).toEqual(automatic.metrics);
+  const comparison = await mcp<{ comparisons: SimulationComparison[] }>(
+    `${simulation}/compare`,
+    'POST',
+    {
+      runIds: [plainRun.id, restRun.id],
+    },
+  );
+  expect(comparison.comparisons).toMatchObject([{ delta: { completed: 1 } }]);
+  expect(await mcp(runs, 'POST', optedIn, 403)).toEqual(await rest(runs, 'POST', optedIn, 403));
+  expect(await rest(seek, 'POST', { timeSeconds: 75 }, 403)).toEqual(
+    await mcp(seek, 'POST', { timeSeconds: 75 }, 403),
+  );
+});
 
 test('checkout crosses the threshold with a single reserve allocation across Play, MAX, and deterministic replay', async ({
   page,
@@ -186,4 +372,50 @@ test('a saved scenario can disable a reviewed Behavior while Baseline keeps its 
   await page.getByLabel('Replay run').selectOption(scenarioRunId);
   await expect(page.getByLabel('Replay run')).toHaveValue(scenarioRunId);
   await outcome(page, 1);
+});
+
+test('closing a live reserve lets its item finish and the saved run replays both decisions', async ({
+  page,
+}) => {
+  await openDemo(page, 'behaviors-cashier');
+  await reviewCheckoutSources(page);
+  await page.getByText(/Replay and compare runs/).click();
+  await page.getByLabel('Simulation speed').selectOption('10');
+  await page.getByRole('button', { name: 'Play simulation', exact: true }).click();
+  const close = page.getByRole('button', { name: 'Close reserve slot for Kassor', exact: true });
+  await expect(close).toBeVisible();
+  await page.getByRole('button', { name: 'Pause simulation', exact: true }).click();
+  await expect(page.locator('.simulation-run-status')).toHaveText('paused');
+  await close.click();
+  await expect(
+    page.getByText('Closing reserve slot for Kassor after the current item'),
+  ).toBeVisible();
+  await page.getByLabel('Simulation speed').selectOption('max');
+  await page.getByRole('button', { name: 'Resume simulation', exact: true }).click();
+  await expect(page.locator('.simulation-run-status')).toHaveText('completed');
+  await outcome(page, 2);
+  const trace = page.getByRole('list', { name: 'Simulated Behavior events' });
+  await expect(trace).toContainText('Closing after the current item');
+  await expect(trace).toContainText('Reserve slot closed');
+  const recorded = await trace.getByRole('listitem').allTextContents();
+  const savedRun = await page.getByLabel('Replay run').inputValue();
+
+  await page.reload();
+  await page.getByText(/Replay and compare runs/).click();
+  await page.getByLabel('Replay run').selectOption(savedRun);
+  await expect(page.getByLabel('Replay run')).toHaveValue(savedRun);
+  await page.getByText('Captured Behavior source', { exact: true }).click();
+  await page.getByRole('button', { name: 'Allow replay of captured source' }).click();
+  await expect(page.getByText('Replay approved for this saved run in this tab.')).toBeVisible();
+  const replay = page.getByRole('slider', { name: 'Replay simulated time' });
+  const inspect = page.getByRole('button', { name: 'Inspect this moment' });
+  await replay.focus();
+  await replay.press('Home');
+  await inspect.click();
+  await expect(trace).not.toContainText('Closing after the current item');
+  await replay.focus();
+  await replay.press('End');
+  await inspect.click();
+  await expect(trace.getByRole('listitem')).toHaveCount(recorded.length);
+  expect(await trace.getByRole('listitem').allTextContents()).toEqual(recorded);
 });

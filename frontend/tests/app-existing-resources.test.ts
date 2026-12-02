@@ -220,6 +220,7 @@ it('routes only real app/docs directory objects and preserves unknown Help paths
     ['/help/', '/help/index.html'],
     ['/help/editing/', '/help/editing/index.html'],
     ['/help/visual-nerve-script/', '/help/visual-nerve-script/index.html'],
+    ['/help/behaviors/', '/help/behaviors/index.html'],
     ['/help/missing', '/help/missing/index.html'],
     ['/editor/app.js', '/editor/app.js'],
     ['/licenses/package-LICENSE', '/licenses/package-LICENSE'],

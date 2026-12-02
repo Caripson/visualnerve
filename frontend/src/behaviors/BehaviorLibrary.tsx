@@ -11,8 +11,21 @@ import {
   saveBehaviorDefinition,
   type BehaviorDefinition,
 } from './document';
-import { BEHAVIOR_DEVELOPMENT_VERSION, compileBehavior } from './language';
+import {
+  BEHAVIOR_DEVELOPMENT_VERSION,
+  BEHAVIOR_WORKFLOW_VERSION,
+  compileBehavior,
+  type BehaviorLocation,
+} from './language';
 import { BehaviorDiagnosticMessage } from './BehaviorDiagnosticMessage';
+import {
+  BehaviorCodeEditor,
+  BehaviorSourceCode,
+  BehaviorSourceLocationButton,
+  type BehaviorSourceEditorHandle,
+} from './BehaviorSource';
+import { behaviorLanguageContract, behaviorLanguageContracts } from './language-contract';
+import type { BehaviorSourceSelection } from './source-tools';
 import { BehaviorProgramDetails, BehaviorTemplates } from './BehaviorTemplates';
 import {
   allowReviewedBehaviorSource,
@@ -24,6 +37,7 @@ import {
   startBehaviorDrag,
 } from './interaction';
 import { behaviorTrust, canRunBehavior, revokeBehaviorSource } from './trust';
+import { WorkflowRunPanel } from './WorkflowRunPanel';
 import {
   behaviorTemplateCategories,
   behaviorTemplateCategory,
@@ -31,6 +45,8 @@ import {
   starterBehaviorSource,
 } from './templates';
 import './behaviors.css';
+
+const starterWorkflowSource = 'on run\n  set diagram "grid" to true\nend';
 
 export function BehaviorLibrary() {
   const graph = useEditor((state) => state.graph);
@@ -40,8 +56,14 @@ export function BehaviorLibrary() {
   const [draft, setDraft] = useState<{ scope: symbol; definition: BehaviorDefinition }>();
   const [dragging, setDragging] = useState(false);
   const [filterTrace, setFilterTrace] = useState(false);
+  const [traceSource, setTraceSource] = useState<{
+    scope: symbol;
+    selection: BehaviorSourceSelection;
+  }>();
+  const traceSourceTrigger = useRef<HTMLButtonElement>(null);
   if (!graph) return null;
   const editing = draft?.scope === scope ? draft.definition : undefined;
+  const capturedSource = traceSource?.scope === scope ? traceSource.selection : undefined;
   const setEditing = (definition?: BehaviorDefinition) =>
     setDraft(definition ? { scope, definition } : undefined);
   const library = getBehaviorLibrary(graph);
@@ -69,6 +91,9 @@ export function BehaviorLibrary() {
       <div className="behavior-library" data-dragging={dragging || undefined}>
         <div className="behavior-library-header">
           <h3>Behavior library</h3>
+          <a href="/help/behaviors/" target="_blank" rel="noreferrer">
+            Behavior guide
+          </a>
           {!editing && (
             <button
               type="button"
@@ -148,10 +173,41 @@ export function BehaviorLibrary() {
               Selected card only
             </label>
             {selectedTrace.length === 0 && <p>No traces for this card.</p>}
+            {capturedSource && (
+              <section aria-label="Captured editor source" className="behavior-trace-source">
+                <strong>{capturedSource.name}</strong>
+                <p>Captured editor source · Language version {capturedSource.version}</p>
+                <BehaviorSourceCode source={capturedSource} location={capturedSource.location} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTraceSource(undefined);
+                    traceSourceTrigger.current?.focus();
+                  }}
+                >
+                  Close source
+                </button>
+              </section>
+            )}
             <ol>
               {selectedTrace.map((entry) => (
                 <li key={entry.id}>
-                  <strong>{entry.definitionName}</strong> · Line {entry.line}, column {entry.column}
+                  <strong>{entry.definitionName}</strong>
+                  {' · '}
+                  <BehaviorSourceLocationButton
+                    location={entry}
+                    sourceName={`${entry.definitionName} captured editor source`}
+                    onClick={(event) => {
+                      traceSourceTrigger.current = event.currentTarget;
+                      setTraceSource({
+                        scope,
+                        selection: {
+                          ...entry.source,
+                          location: { line: entry.line, column: entry.column },
+                        },
+                      });
+                    }}
+                  />
                   {entry.field !== 'script' && (
                     <div>
                       {entry.field === 'status' && 'Status: '}
@@ -190,17 +246,29 @@ function BehaviorDefinitionRow({
   edit: () => void;
   onDragging: (dragging: boolean) => void;
 }) {
+  const previewDetails = useRef<HTMLDetailsElement>(null);
+  const [location, setLocation] = useState<BehaviorLocation>();
   const compiled = useMemo(
     () => compileBehavior(definition.source, definition.version),
     [definition.source, definition.version],
   );
   const approved = useStore(behaviorTrust, () => canRunBehavior(graph.diagram.id, definition));
   const active = compiled.ok && approved;
+  const attachable = active && compiled.program.handlers.some(({ kind }) => kind !== 'run');
+  const workflow = active && compiled.program.handlers.some(({ kind }) => kind === 'run');
   const unsupported = !compiled.ok && compiled.error.code === 'version';
   const context = compiled.ok
-    ? compiled.program.contexts
-        .map((item) => (item === 'editor' ? 'Editing · Cards' : 'Simulation · Work nodes'))
-        .join(' / ')
+    ? [
+        ...new Set(
+          compiled.program.handlers.map(({ kind }) =>
+            kind === 'run'
+              ? 'Editing · Manual workflow'
+              : kind === 'connectionAdded'
+                ? 'Editing · Cards'
+                : 'Simulation · Work nodes',
+          ),
+        ),
+      ].join(' / ')
     : unsupported
       ? 'Unsupported language version'
       : 'Draft only';
@@ -212,14 +280,18 @@ function BehaviorDefinitionRow({
         : compileBehavior(previewSource ?? '', definition.version),
     [compiled, definition.source, definition.version, previewSource],
   );
+  const openPreview = (location: BehaviorLocation) => {
+    if (previewDetails.current) previewDetails.current.open = true;
+    setLocation({ line: location.line, column: location.column });
+  };
   return (
     <article className="behavior-definition" aria-label={definition.name}>
       <div
-        className={active ? 'behavior-drag-handle' : undefined}
-        draggable={active}
-        data-behavior-drag={active ? definition.id : undefined}
+        className={attachable ? 'behavior-drag-handle' : undefined}
+        draggable={attachable}
+        data-behavior-drag={attachable ? definition.id : undefined}
         onDragStart={(event) => {
-          if (!active) return;
+          if (!attachable) return;
           startBehaviorDrag(event.dataTransfer, {
             diagramId: graph.diagram.id,
             definitionId: definition.id,
@@ -231,7 +303,7 @@ function BehaviorDefinitionRow({
           onDragging(false);
         }}
       >
-        {active && <GripVertical size={14} aria-hidden="true" />}
+        {attachable && <GripVertical size={14} aria-hidden="true" />}
         <strong>{definition.name}</strong>
       </div>
       <p>
@@ -239,9 +311,21 @@ function BehaviorDefinitionRow({
         {active && (definition.draftSource === undefined ? ' · Active' : ' · Active, draft saved')}
         {compiled.ok && !approved && ' · Review required'}
       </p>
-      {unsupported && <BehaviorDiagnosticMessage diagnostic={compiled.error} />}
+      {unsupported && (
+        <BehaviorDiagnosticMessage
+          diagnostic={compiled.error}
+          sourceLink={
+            previewSource
+              ? {
+                  name: `${definition.name} source`,
+                  open: () => openPreview(compiled.error),
+                }
+              : undefined
+          }
+        />
+      )}
       {previewSource && (
-        <details>
+        <details ref={previewDetails}>
           <summary>Parameters and source</summary>
           {preview.ok && (
             <BehaviorProgramDetails
@@ -249,23 +333,43 @@ function BehaviorDefinitionRow({
               category={behaviorTemplateCategories[behaviorTemplateCategory(preview.program)]}
             />
           )}
-          {!preview.ok && !unsupported && <BehaviorDiagnosticMessage diagnostic={preview.error} />}
-          <pre className="behavior-template-source">{previewSource}</pre>
+          {!preview.ok && !unsupported && (
+            <BehaviorDiagnosticMessage
+              diagnostic={preview.error}
+              sourceLink={{
+                name: `${definition.name} source`,
+                open: () => openPreview(preview.error),
+              }}
+            />
+          )}
+          <BehaviorSourceCode
+            source={{ ...definition, source: previewSource }}
+            location={location}
+          />
         </details>
+      )}
+      {workflow && (
+        <WorkflowRunPanel
+          key={definition.source}
+          graph={graph}
+          definition={definition}
+          program={compiled.program}
+        />
       )}
       <div className="behavior-actions">
         <button type="button" aria-label={`Edit ${definition.name}`} onClick={edit}>
           Edit
         </button>
-        {selectedNodeId && (
-          <button
-            type="button"
-            disabled={!canAttachBehavior(graph, selectedNodeId, definition)}
-            onClick={() => attachBehavior(graph.diagram.id, selectedNodeId, definition.id)}
-          >
-            Add to selected node
-          </button>
-        )}
+        {selectedNodeId &&
+          (!compiled.ok || compiled.program.handlers.some(({ kind }) => kind !== 'run')) && (
+            <button
+              type="button"
+              disabled={!canAttachBehavior(graph, selectedNodeId, definition)}
+              onClick={() => attachBehavior(graph.diagram.id, selectedNodeId, definition.id)}
+            >
+              Add to selected node
+            </button>
+          )}
       </div>
     </article>
   );
@@ -286,6 +390,7 @@ function BehaviorSourceEditor({
 }) {
   const diagnosticId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
+  const codeEditor = useRef<BehaviorSourceEditorHandle>(null);
   useEffect(() => nameInput.current?.focus({ preventScroll: true }), []);
   const { name } = definition;
   const source = definition.draftSource ?? definition.source;
@@ -349,7 +454,43 @@ function BehaviorSourceEditor({
   };
   return (
     <form className="behavior-source-form" onSubmit={submit}>
-      <p>Language version {definition.version}</p>
+      <a href="/help/visual-nerve-script/#source-and-identifiers" target="_blank" rel="noreferrer">
+        Visual Nerve Script reference
+      </a>
+      {existing ? (
+        <p>
+          <span>Language version {definition.version}</span> ·{' '}
+          {behaviorLanguageContract(definition.version) ? 'Supported' : 'Unsupported'}
+        </p>
+      ) : (
+        <label>
+          Language version
+          <select
+            value={definition.version}
+            onChange={(event) => {
+              const version = Number(event.target.value);
+              setDefinition({
+                ...definition,
+                version,
+                ...(source === starterBehaviorSource || source === starterWorkflowSource
+                  ? {
+                      draftSource:
+                        version === BEHAVIOR_WORKFLOW_VERSION
+                          ? starterWorkflowSource
+                          : starterBehaviorSource,
+                    }
+                  : {}),
+              });
+            }}
+          >
+            {behaviorLanguageContracts().map(({ version }) => (
+              <option key={version} value={version}>
+                {version}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Behavior name
         <input
@@ -360,21 +501,26 @@ function BehaviorSourceEditor({
           onChange={(event) => setDefinition({ ...definition, name: event.target.value })}
         />
       </label>
-      <label>
-        Behavior source
-        <textarea
+      <div>
+        <strong>Working draft</strong>
+        <BehaviorCodeEditor
+          ref={codeEditor}
           value={source}
+          version={definition.version}
           maxLength={behaviorDocumentLimits.source}
-          spellCheck={false}
-          rows={9}
-          aria-invalid={!!diagnostic}
-          aria-describedby={diagnostic ? diagnosticId : undefined}
-          onChange={(event) => setDefinition({ ...definition, draftSource: event.target.value })}
+          diagnosticId={diagnostic ? diagnosticId : undefined}
+          onChange={(draftSource) => setDefinition({ ...definition, draftSource })}
         />
-      </label>
+      </div>
       <div id={diagnosticId} aria-live="polite">
         {diagnostic ? (
-          <BehaviorDiagnosticMessage diagnostic={diagnostic} />
+          <BehaviorDiagnosticMessage
+            diagnostic={diagnostic}
+            sourceLink={{
+              name: 'working draft',
+              open: () => codeEditor.current?.goTo(diagnostic),
+            }}
+          />
         ) : (
           <p>Activating lets this code run in this tab while this diagram is open.</p>
         )}
@@ -391,7 +537,7 @@ function BehaviorSourceEditor({
       {existing?.source && (
         <details>
           <summary>{approved ? 'Active source' : 'Saved source'}</summary>
-          <pre>{existing.source}</pre>
+          <BehaviorSourceCode source={existing} />
           {savedRunnable && !approved && (
             <button
               type="button"

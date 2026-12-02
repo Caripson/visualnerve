@@ -42,6 +42,7 @@ const guideNames = [
   "uml",
   "bpmn",
   "infrastructure-capacity",
+  "behaviors",
   "visual-nerve-script",
 ];
 export const policyNames = ["privacy", "security", "license"];

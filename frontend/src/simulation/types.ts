@@ -235,7 +235,9 @@ export interface RunOptions {
   demandMultiplier?: number;
   untilComplete?: boolean;
   runId?: string;
-  /** Captured inputs for the browser-only Behavior runtime. */
+  /** Explicit external run choice, including scenarios with no participating bindings. */
+  behaviorsEnabled?: boolean;
+  /** Captured inputs for the browser Behavior runtime. */
   behaviors?: SimulationBehaviorSnapshot;
 }
 export interface SimulationBehaviorSnapshot {
@@ -273,6 +275,19 @@ export interface SimulationBehaviorTrace {
   resourceId?: string;
   particleId?: number;
   decision?: string;
+}
+
+export interface SimulationReserveSlot {
+  resourceId: string;
+  status: 'open' | 'closing';
+  particleId?: number;
+}
+
+export interface SimulationReserveClose {
+  nodeId: string;
+  timeSeconds: number;
+  processedEvents: number;
+  decision: 'closing-after-current' | 'closed' | 'already-closing' | 'already-closed';
 }
 export interface DistributionMetrics {
   count: number;
@@ -554,6 +569,7 @@ export interface SimulationState {
   /** Additive schemaVersion 1 state; absent in runs made before parallel execution. */
   parallel?: ParallelState;
   behaviorTrace?: SimulationBehaviorTrace[];
+  reserveSlots?: Record<string, SimulationReserveSlot>;
   particles: ParticleSnapshot[];
   events: SimulationEvent[];
   bottlenecks: Bottleneck[];

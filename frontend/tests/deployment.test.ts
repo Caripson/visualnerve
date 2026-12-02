@@ -153,6 +153,7 @@ describe('static delivery and canonical storage origin', () => {
     expect(route('/mcp/').uri).toBe('/mcp/index.html');
     expect(route('/help').uri).toBe('/help/index.html');
     expect(route('/help/visual-nerve-script/').uri).toBe('/help/visual-nerve-script/index.html');
+    expect(route('/help/behaviors/').uri).toBe('/help/behaviors/index.html');
     expect(route('/privacy/').uri).toBe('/privacy/index.html');
     expect(route('/editor/app.js').uri).toBe('/editor/app.js');
     expect(route('/error.html').uri).toBe('/error.html');

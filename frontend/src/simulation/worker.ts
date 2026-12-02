@@ -15,7 +15,10 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let lastPublish = 0;
 let target = 0;
 const post = (update: WorkerUpdate) => scope.postMessage(update);
-function publish(final = false) {
+function publish(
+  final = false,
+  reserveClose?: Extract<WorkerUpdate, { kind: 'state' }>['reserveClose'],
+) {
   if (!engine) return;
   const state = engine.state();
   if (stopped) state.status = 'stopped';
@@ -31,6 +34,7 @@ function publish(final = false) {
     kind: 'state',
     state,
     ...(final ? { result: { ...engine.result(), status: state.status } } : {}),
+    ...(reserveClose ? { reserveClose } : {}),
   });
   lastPublish = performance.now();
 }
@@ -82,11 +86,16 @@ scope.onmessage = (event: MessageEvent<WorkerCommand>) => {
       publish(true);
     } else if (command.kind === 'speed') {
       speed = command.speed;
+    } else if (command.kind === 'closeReserve') {
+      publish(false, {
+        requestId: command.requestId,
+        command: engine?.closeReserveSlot(command.nodeId),
+      });
     } else if (command.kind === 'seek') {
       if (timer) clearTimeout(timer);
       engine?.stop();
       const horizon = Math.max(0, command.timeSeconds);
-      engine = new SimulationEngine(model, options);
+      engine = new SimulationEngine(model, options, command.reserveCloses);
       paused = true;
       stopped = false;
       // Replay reconstructs semantic state using the same deterministic engine.

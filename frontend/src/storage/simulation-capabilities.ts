@@ -5,6 +5,7 @@ import {
 import { browserApiVersion } from './api-version';
 import { parallelLimits } from '../simulation/parallel-topology';
 import { ParticleRoute } from '../simulation/particle-route';
+import { behaviorsEnabled } from '../behaviors/feature';
 import {
   infrastructureLimits,
   infrastructureDisplayConversions,
@@ -47,7 +48,16 @@ export const simulationCapabilities = {
     'native-capacity-card-projection',
     'local-persistence',
     'infrastructure-resources-v1',
+    'behavior-runs-v1',
   ],
+  behaviors: {
+    schemaVersion: 1,
+    enabled: behaviorsEnabled,
+    runOption: 'behaviorsEnabled',
+    authorization: 'local-review',
+    traceStream: 'behavior',
+    sharedDiagrams: false,
+  },
   infrastructure: {
     schemaVersion: 1,
     requiredModelSchemaVersion: 2,

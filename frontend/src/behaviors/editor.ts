@@ -1,7 +1,9 @@
 import { isValidNodeTitle, type Graph, type GraphEdge } from '../model/types';
+import { hasEditorConnection } from '../nodes/graph-edits';
 import { nodeStatuses } from '../ui/status';
 import { getBehaviorLibrary, type BehaviorDefinition } from './document';
 import { compileBehavior, runBehavior, type BehaviorDiagnostic } from './language';
+import { isWorkflowAction, planWorkflow } from './workflow-host';
 
 type NodeField = 'title' | 'status';
 
@@ -29,30 +31,19 @@ export interface BehaviorTraceEntry {
   id: string;
   definitionId: string;
   definitionName: string;
+  source: Readonly<Pick<BehaviorDefinition, 'name' | 'version' | 'source'>>;
   bindingId: string;
   edgeId: string;
   sourceNodeId: string;
   targetNodeId: string;
   line: number;
   column: number;
-  field: NodeField | 'script';
+  field: NodeField | 'script' | 'workflow';
   previousValue?: string;
   proposedValue?: string;
   code?: BehaviorDiagnostic['code'];
-  outcome: 'renamed' | 'status-updated' | 'unchanged' | 'rejected';
+  outcome: 'renamed' | 'status-updated' | 'applied' | 'unchanged' | 'rejected';
   message: string;
-}
-
-function isDuplicate(graph: Graph, edge: GraphEdge): boolean {
-  return graph.edges.some(
-    (previous) =>
-      previous.sourceNodeId === edge.sourceNodeId &&
-      previous.targetNodeId === edge.targetNodeId &&
-      previous.edgeType === edge.edgeType &&
-      previous.direction === edge.direction &&
-      (previous.metadata.sourceHandle ?? 'out') === (edge.metadata.sourceHandle ?? 'out') &&
-      (previous.metadata.targetHandle ?? 'in') === (edge.metadata.targetHandle ?? 'in'),
-  );
 }
 
 /** Evaluate only the ordinary editor connect command, before committing its graph delta. */
@@ -66,10 +57,12 @@ export function evaluateConnectionBehaviors(
   const bindings = library.bindings.filter(
     (binding) => binding.enabled && binding.nodeId === edge.sourceNodeId,
   );
-  if (!bindings.length || isDuplicate(graph, edge)) return { nodes: graph.nodes, trace };
+  if (!bindings.length || hasEditorConnection(graph, edge)) return { nodes: graph.nodes, trace };
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const target = nodes.get(edge.targetNodeId);
   if (!target || !nodes.has(edge.sourceNodeId)) return { nodes: graph.nodes, trace };
+  const connected = { ...graph, edges: [...graph.edges, edge] };
+  let edited: Graph = connected;
 
   const previous = { title: target.title, status: target.status ?? '' };
   const proposals = { title: new Set<string>(), status: new Set<string>() };
@@ -82,13 +75,20 @@ export function evaluateConnectionBehaviors(
   };
   const record = (row: Omit<BehaviorTraceEntry, 'id'>) =>
     trace.push({ ...row, id: `${edge.id}:${trace.length}` });
+  const capturedSources = new Map<string, BehaviorTraceEntry['source']>();
 
   for (const binding of bindings) {
     const definition = definitions.get(binding.definitionId);
     if (!definition || !mayRun(definition)) continue;
+    let source = capturedSources.get(definition.id);
+    if (!source) {
+      source = { name: definition.name, version: definition.version, source: definition.source };
+      capturedSources.set(definition.id, source);
+    }
     const entry = {
       definitionId: definition.id,
       definitionName: definition.name,
+      source,
       bindingId: binding.id,
       edgeId: edge.id,
       sourceNodeId: edge.sourceNodeId,
@@ -98,12 +98,27 @@ export function evaluateConnectionBehaviors(
     if (compiled.ok && !compiled.program.contexts.includes('editor')) continue;
     const result = compiled.ok
       ? runBehavior(compiled.program, binding.parameters, event, {
-          nodeExists: (id) => nodes.has(id),
+          nodeExists: (id) => edited.nodes.some((node) => node.id === id),
+          allocateNodeId: () => crypto.randomUUID(),
         })
       : compiled;
     if (!result.ok) {
       record({ ...entry, ...result.error, field: 'script', outcome: 'rejected' });
       continue;
+    }
+    const workflow = result.actions.filter(isWorkflowAction);
+    if (workflow.length) {
+      const planned = planWorkflow(edited, workflow);
+      if (!planned.ok) {
+        record({ ...entry, ...planned.error, field: 'workflow', outcome: 'rejected' });
+        continue;
+      }
+      edited = planned.graph;
+      for (const step of planned.trace) {
+        if (step.outcome === 'ready') continue;
+        const { line, column, outcome, message } = step;
+        record({ ...entry, line, column, field: 'workflow', outcome, message });
+      }
     }
     for (const action of result.actions) {
       if (action.kind !== 'rename' && action.kind !== 'setStatus') continue;
@@ -147,14 +162,19 @@ export function evaluateConnectionBehaviors(
     ...(proposals.title.size === 1 && title !== previous.title ? { title } : {}),
     ...(proposals.status.size === 1 && status !== previous.status ? { status } : {}),
   };
+  const resultNodes =
+    Object.keys(patch).length > 0
+      ? edited.nodes.map((node) => (node.id === target.id ? { ...node, ...patch } : node))
+      : edited.nodes;
   return {
-    nodes:
-      Object.keys(patch).length > 0
-        ? graph.nodes.map((node) => (node.id === target.id ? { ...node, ...patch } : node))
-        : graph.nodes,
+    nodes: resultNodes,
+    ...(edited === connected ? {} : { graph: { ...edited, nodes: resultNodes } }),
     trace: trace.map(
       (row): BehaviorTraceEntry =>
-        row.field === 'script' || row.outcome === 'rejected' || proposals[row.field].size < 2
+        row.field === 'script' ||
+        row.field === 'workflow' ||
+        row.outcome === 'rejected' ||
+        proposals[row.field].size < 2
           ? row
           : {
               ...row,

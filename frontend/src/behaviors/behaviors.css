@@ -66,22 +66,9 @@
   min-width: 0;
 }
 
-.behavior-source-form textarea,
-.behavior-source-form pre,
-.behavior-template-source {
-  font-size: 12px;
-  font-family: ui-monospace, monospace;
-}
-
 .behavior-source-form textarea {
   resize: vertical;
   min-height: 120px;
-}
-
-.behavior-source-form pre,
-.behavior-template-source {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .behavior-template-tools[open] > :is(label, details, div, button) {
@@ -125,6 +112,13 @@
 
 .behavior-trace li + li {
   margin-top: 6px;
+}
+
+.behavior-trace-source {
+  margin: 8px 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .toolbar-menu-panel:has(.behavior-library[data-dragging]) {

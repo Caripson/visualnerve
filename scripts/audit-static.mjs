@@ -34,6 +34,7 @@ const helpGuides = [
   "uml",
   "bpmn",
   "infrastructure-capacity",
+  "behaviors",
   "visual-nerve-script",
 ];
 const helpScreenshots = [

@@ -28,7 +28,7 @@ afterEach(() => {
   useEditor.getState().setGraph(null);
 });
 
-it.each([3, futureVersion])(
+it.each([4, futureVersion])(
   'preserves language version %s and the existing source when a draft is edited',
   (version) => {
     const graph = createBehaviorDemo('behaviors-editor');

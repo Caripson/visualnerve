@@ -312,6 +312,7 @@ Read only is an explicit route allowlist, not general permission for POST:
 | `/code/preview`                     | Unsaved code analysis                      |
 | `/code/project/preview`             | Unsaved ZIP project analysis               |
 | `/diagram-files/preview`            | Unsaved draw.io/Visio page preview         |
+| `/behaviors/validate`                | Compile Visual Nerve Script and return diagnostics |
 | `/diagrams/{id}/questions`          | Source-backed relationship question        |
 | `/diagrams/{id}/build-brief`        | Reviewed unsent Lovable brief              |
 | `/diagrams/{id}/simulation/compare` | Comparison of saved runs                   |
@@ -406,6 +407,12 @@ Parent and child rollups overlap: do not sum them or add node quantiles. Scopes 
 `GET .../simulation/runs` includes the captured `scenarioName` and `currency` alongside every run's metrics. Read these labels rather than looking up names or currency in the current edited document. Comparison returns its common captured `currency`; mixed-currency run IDs return structured 422 `SIMULATION_CURRENCY_MISMATCH`. Visual Nerve does not convert exchange rates.
 
 `GET /templates` discovers the bundled **Delivery network** example, including its complete nested process model, explicit shared pools and scenario assumptions. To reproduce it, read the returned template's `graph.simulation`, create a process-simulator document and replace `/simulation` using `{baseVersion,model}`. Creation retains the kiosk default until that atomic replacement. The connected browser must remain open with accepted storage; inspection permits Read only, while creation, editing and run controls require Read + write. See [Process Simulator](PROCESS_SIMULATOR.md) and [the complete API contract](openapi.yaml).
+
+## Configure and run approved Behaviors
+
+Use `visual_nerve_request` to read `GET /behaviors/capabilities` and preview a source with `POST /behaviors/validate` and `{source,version}`. Inspect a diagram's saved library through `GET /diagrams/{diagramId}/behaviors`. Save definitions or ordered bindings with Read + write through `POST /diagrams/{diagramId}/behaviors/actions` using its current `baseVersion`. The bridge returns the same status, line and column diagnostics as REST. [Behavior configuration and action contract](../API.md#visual-nerve-script-behaviors)
+
+To run approved saved sources in a private Process Simulator diagram, include `behaviorsEnabled:true` in the usual run start after reviewing the sources in the open browser. Use the same seed and scenario for a baseline with `behaviorsEnabled:false`. Inspect the frozen input and compare run results with Read only, including the `events?stream=behavior` trace. Replay and reset use Read + write and the exact captured source approval. [Simulation execution, comparison and replay contract](../API.md#execute-approved-simulator-behaviors)
 
 ## Present a diagram in numbered order
 

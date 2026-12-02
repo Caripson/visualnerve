@@ -55,7 +55,7 @@ func operationBrowserConnection(t *testing.T, host *httptest.Server, instance, g
 	if err := wsjson.Read(ctx, conn, &info); err != nil {
 		t.Fatal(err)
 	}
-	if info.Type != "bridge-info" || info.Version != bridgeVersion || len(info.Tools) != 2 || strings.Join(info.Capabilities, ",") != "operations-v1,endpoint-docs-v1,fork-join-v1,async-svg-export-v1,exchange-export-v1,collaboration-v1,collaboration-document-v1,analytics-v1,ibm-flowcharting-v1,standard-notations-v1,infrastructure-resources-v1" {
+	if info.Type != "bridge-info" || info.Version != bridgeVersion || len(info.Tools) != 2 || strings.Join(info.Capabilities, ",") != "operations-v1,endpoint-docs-v1,fork-join-v1,async-svg-export-v1,exchange-export-v1,collaboration-v1,collaboration-document-v1,analytics-v1,ibm-flowcharting-v1,standard-notations-v1,infrastructure-resources-v1,behaviors-v1" {
 		t.Fatalf("incomplete bridge discovery: %+v", info)
 	}
 	return conn
@@ -445,6 +445,9 @@ func TestOperationFingerprintAndRetentionLimitsAreBounded(t *testing.T) {
 
 func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 	diagram := "/diagrams/" + operationWorkspace
+	if !pureReadCommand("/behaviors/validate", http.MethodPost) {
+		t.Fatal("Behavior validation must bypass write receipts")
+	}
 	for _, path := range []string{
 		"analytics/compare", "analytics/evaluate", "analytics/export", "analytics/export?limit=20",
 		"analytics/import/inspect", "analytics/import/preview", "analytics/indicator", "analytics/measure",
@@ -467,6 +470,10 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		{http.MethodPost, diagram + "/simulation/compare/extra"},
 		{http.MethodPost, "/diagrams/not-a-uuid/analytics/query"},
 		{http.MethodPost, "/exports/svg"},
+		{http.MethodPost, "/behaviors/validate?unexpected=true"},
+		{http.MethodPost, "/behaviors/validate/extra"},
+		{http.MethodPatch, "/behaviors/validate"},
+		{http.MethodPost, diagram + "/behaviors/actions"},
 	} {
 		if pureReadCommand(command.path, command.method) {
 			t.Errorf("unexpected receipt exemption: %s %s", command.method, command.path)
@@ -498,11 +505,12 @@ func TestSynchronousReadCommandsBypassFullWriteReceiptPool(t *testing.T) {
 		t.Fatalf("expected a full write receipt pool, got %+v, %v", write, err)
 	}
 
-	for _, test := range []struct{ suffix, data string }{
-		{"/analytics/query?offset=0&limit=10", `{"seriesId":"daily"}`},
-		{"/simulation/compare", `{"runIds":["baseline","scenario"]}`},
+	for _, test := range []struct{ path, data string }{
+		{"/diagrams/" + operationWorkspace + "/analytics/query?offset=0&limit=10", `{"seriesId":"daily"}`},
+		{"/diagrams/" + operationWorkspace + "/simulation/compare", `{"runIds":["baseline","scenario"]}`},
+		{"/behaviors/validate", `{"source":"on connectionAdded\nend","version":1}`},
 	} {
-		path := "/diagrams/" + operationWorkspace + test.suffix
+		path := test.path
 		result := startOperationForward(handler, ctx, path, http.MethodPost, test.data, "")
 		command := readOperationCommand(t, conn)
 		respondOperation(t, conn, command, http.StatusOK, json.RawMessage(`{"result":"read"}`))

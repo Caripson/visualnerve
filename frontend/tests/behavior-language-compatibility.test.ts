@@ -268,6 +268,7 @@ describe('Visual Nerve Script staging v1 compatibility', () => {
         id: `${edge.id}:0`,
         definitionId: definition.id,
         definitionName: 'Namnge nästa nod',
+        source: { name: definition.name, version: 1, source: definition.source },
         bindingId: binding.id,
         edgeId: edge.id,
         sourceNodeId: source.id,

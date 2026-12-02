@@ -1,8 +1,11 @@
-import { simulationService } from '../simulation/service';
+import { requireSimulationBehaviorPreview, simulationService } from '../simulation/service';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import type { WorkspaceStorage } from './contracts';
 import type { RunOptions, SimulationModel, SimulationState } from '../simulation/types';
+import { captureSimulationBehaviors } from '../simulation/behaviors';
+import { behaviorsEnabled } from '../behaviors/feature';
+import { collaborationPermissions } from '../collaboration/access';
 import { validateSimulationModel, resolveScenario } from '../simulation/schema';
 import { setSimulationModel } from '../simulation/document';
 import { ProcessHierarchy } from '../simulation/process-hierarchy';
@@ -123,6 +126,7 @@ function startOptions(value: unknown): SimulationStartOptions {
     'untilComplete',
     'speed',
     'animated',
+    'behaviorsEnabled',
   ]);
   if (data.durationSeconds !== undefined) {
     const duration = nonnegative(data.durationSeconds, 'durationSeconds');
@@ -140,7 +144,7 @@ function startOptions(value: unknown): SimulationStartOptions {
     throw new SimulationCommandError(422, 'scenarioId must be a nonempty string.', 'scenarioId');
   if (data.speed !== undefined && ![1, 10, 100, 'max'].includes(data.speed as 1 | 10 | 100 | 'max'))
     throw new SimulationCommandError(422, 'Choose speed 1, 10, 100 or max.', 'speed');
-  for (const key of ['animated', 'untilComplete'])
+  for (const key of ['animated', 'untilComplete', 'behaviorsEnabled'])
     if (data[key] !== undefined && typeof data[key] !== 'boolean')
       throw new SimulationCommandError(422, `${key} must be boolean.`, key);
   return data as SimulationStartOptions;
@@ -377,15 +381,20 @@ export async function simulationCommand(
   const saved = await repo.saveGraph(setSimulationModel(graph, next), baseVersion, beforeWrite);
   return method === 'DELETE' ? undefined : saved;
 }
+function includesBehaviors(run: { options?: RunOptions }) {
+  return !!(run.options?.behaviors || run.options?.behaviorsEnabled);
+}
+
 async function ownedRun(service: SimulationRuntime, diagramId: string, id: string) {
   const run = (await service.get(id)) as { diagramId?: string; options?: RunOptions } | null;
-  if (!run || run.diagramId !== diagramId || run.options?.behaviors)
+  if (!run || run.diagramId !== diagramId || (includesBehaviors(run) && !behaviorsEnabled))
     throw new SimulationCommandError(
       404,
       'Simulation run not found in this document.',
       'runId',
       'SIMULATION_RUN_NOT_FOUND',
     );
+  if (includesBehaviors(run)) requireSimulationBehaviorPreview(diagramId);
   return run;
 }
 function semanticId(encoded: string): string {
@@ -409,7 +418,8 @@ async function runCommand(
     query(url, []);
     if (method === 'GET') {
       const runs = await service.list(graph.diagram.id);
-      return Array.isArray(runs) ? runs.filter((run) => !run.options?.behaviors) : runs;
+      const visible = behaviorsEnabled && !collaborationPermissions.role(graph.diagram.id);
+      return !visible && Array.isArray(runs) ? runs.filter((run) => !includesBehaviors(run)) : runs;
     }
     if (method !== 'POST')
       throw new SimulationCommandError(405, 'Use GET or POST for simulation runs.');
@@ -428,10 +438,28 @@ async function runCommand(
         'SIMULATION_INVALID_MODEL',
       );
     }
-    return service.start(graph.diagram.id, structuredClone(model), {
+    const diagramId = graph.diagram.id;
+    if (options.behaviorsEnabled) requireSimulationBehaviorPreview(diagramId);
+    const snapshot = options.behaviorsEnabled
+      ? captureSimulationBehaviors(graph, undefined, options.scenarioId)
+      : undefined;
+    const guard = options.behaviorsEnabled
+      ? async (scope: WorkspaceStorage) => {
+          await beforeWrite?.(scope);
+          if ((await scope.diagrams.get(diagramId))?.version !== graph.diagram.version)
+            throw new SimulationCommandError(
+              409,
+              'The saved model or Behavior configuration changed. Read the diagram again before starting the run.',
+              'diagramId',
+              'VERSION_CONFLICT',
+            );
+        }
+      : beforeWrite;
+    return service.start(diagramId, structuredClone(model), {
       ...options,
+      ...(snapshot ? { behaviors: snapshot } : {}),
       origin: 'api',
-      ...(beforeWrite ? { beforeWrite } : {}),
+      ...(guard ? { beforeWrite: guard } : {}),
     });
   }
   const runId = semanticId(parts[4]);
@@ -468,11 +496,24 @@ async function runCommand(
   if (method !== 'GET')
     throw new SimulationCommandError(405, 'Simulation inspection requires GET.');
   if (action === 'events' && parts.length === 6) {
-    query(url, ['offset', 'limit']);
+    query(url, ['offset', 'limit', 'stream']);
     const offset = nonnegative(Number(url.searchParams.get('offset') ?? 0), 'offset', true);
     const limit = nonnegative(Number(url.searchParams.get('limit') ?? 100), 'limit', true);
     if (limit < 1 || limit > 1000)
       throw new SimulationCommandError(422, 'Event page limit must be 1 through 1000.', 'limit');
+    const stream = url.searchParams.get('stream') ?? 'simulation';
+    if (stream !== 'simulation' && stream !== 'behavior')
+      throw new SimulationCommandError(422, 'Choose simulation or behavior.', 'stream');
+    if (stream === 'behavior') {
+      const trace = (await service.state(runId)).behaviorTrace ?? [];
+      return {
+        events: trace.slice(offset, offset + limit),
+        offset,
+        limit,
+        retained: trace.length,
+        dropped: trace.length ? Math.max(0, trace[0].sequence - 1) : 0,
+      };
+    }
     return service.events(runId, { offset, limit });
   }
   query(url, []);

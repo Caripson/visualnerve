@@ -11,6 +11,9 @@ import {
   type BehaviorRunOptions,
 } from '../src/behaviors/language';
 import { behaviorLanguageContract } from '../src/behaviors/language-contract';
+import { isWorkflowAction, planWorkflow } from '../src/behaviors/workflow-host';
+import { getDrawingLayer } from '../src/drawing/types';
+import { blankGraph, newNode } from '../src/model/types';
 
 const reference = readFileSync(
   resolve('../hugo/content/help/visual-nerve-script.md'),
@@ -29,6 +32,7 @@ const exampleVersions = {
   'title-and-status': 2,
   'delayed-counter': 2,
   'counted-batch': 2,
+  'connected-note-workflow': 3,
 } as const;
 
 function compileExample(id: keyof typeof exampleVersions) {
@@ -112,38 +116,40 @@ describe('published Visual Nerve Script reference', () => {
   it('keeps reference types, operators, handlers and action spellings in step with the registry', () => {
     const preview = behaviorLanguageContract(1)!;
     const development = behaviorLanguageContract(2)!;
+    const workflows = behaviorLanguageContract(3)!;
     expect(referenceRows('types').map(([type]) => type)).toEqual(
-      development.parameterTypes.map(inlineCode),
+      workflows.parameterTypes.map(inlineCode),
     );
     expect(referenceRows('precedence').map(([operators]) => operators)).toEqual(
-      development.precedence.map((level) => level.map(inlineCode).join(', ')),
+      workflows.precedence.map((level) => level.map(inlineCode).join(', ')),
     );
     expect(
       referenceRows('events').map(([handler, context, , fields]) => [handler, context, fields]),
     ).toEqual(
-      Object.values(development.events).map(({ syntax, context, fields }) => [
+      Object.values(workflows.events).map(({ syntax, context, fields }) => [
         inlineCode(syntax),
         context === 'editor' ? 'Editor' : 'Simulation',
         Object.entries(fields)
           .map(([field, type]) => `\`${field}\` (${type})`)
-          .join(', '),
+          .join(', ') || 'None',
       ]),
     );
     const actionEventLabels = {
       connectionAdded: '`connectionAdded`',
       queueChanged: '`queueChanged`',
       message: 'quoted message handlers',
+      run: '`run`',
     };
     expect(
       referenceRows('actions')
         .map(([syntax, , context]) => [syntax, context])
         .sort(),
     ).toEqual(
-      Object.values(development.actions)
+      Object.values(workflows.actions)
         .map(({ syntax, events }) => {
           const label = events.map((event) => actionEventLabels[event]).join(' and ');
           const context =
-            development.events[events[0]].context === 'editor' ? 'the editor' : 'simulation';
+            workflows.events[events[0]]?.context === 'editor' ? 'the editor' : 'simulation';
           return [inlineCode(syntax), `${label} in ${context}`];
         })
         .sort(),
@@ -152,13 +158,18 @@ describe('published Visual Nerve Script reference', () => {
     expect(preview.actions.send?.optionalArguments).toBeUndefined();
     expect(development.actions.setStatus?.events).toEqual(['connectionAdded']);
     expect(development.actions.send?.optionalArguments).toEqual({ seconds: 'number' });
+    expect(development.events.run).toBeUndefined();
+    expect(workflows.actions.exportVideo?.events).toEqual(['run']);
+    expect(Object.keys(workflows.diagramSettings!)).toEqual(['grid', 'snap', 'rulers']);
   });
 
-  it('publishes the interpreter bounds for both language versions', () => {
+  it('publishes the interpreter bounds for all supported language versions', () => {
     const preview = behaviorLanguageContract(1)!;
     const development = behaviorLanguageContract(2)!;
+    const workflows = behaviorLanguageContract(3)!;
     const { limits } = preview;
     expect(development.limits).toEqual(limits);
+    expect(workflows.limits).toEqual(limits);
     expect(Object.fromEntries(referenceRows('limits'))).toEqual({
       'Source length': `${integer(limits.sourceLength)} UTF-16 code units`,
       'Source lines': integer(limits.lines),
@@ -171,9 +182,9 @@ describe('published Visual Nerve Script reference', () => {
       'Message hops per cause': integer(limits.messageDepth),
       'Sends per originating timestamp': integer(limits.messagesPerTime),
       'Sends per run': integer(limits.messagesPerRun),
-      'Version 2 properties': integer(development.properties!.limit),
-      'Version 2 repeat count': `0–${integer(development.repeatCount!)}`,
-      'Version 2 delay in seconds': `0–${integer(development.delayedSendSeconds!)}`,
+      'Properties in versions 2 and 3': integer(development.properties!.limit),
+      'Repeat count in versions 2 and 3': `0–${integer(development.repeatCount!)}`,
+      'Delay in seconds in versions 2 and 3': `0–${integer(development.delayedSendSeconds!)}`,
     });
   });
 
@@ -184,6 +195,40 @@ describe('published Visual Nerve Script reference', () => {
     expect(execute('rename-card', { nextName: 'Read results' }, connection).actions).toMatchObject([
       { kind: 'rename', nodeId: connection.target, title: 'Read results' },
     ]);
+  });
+
+  it('plans native graph changes and the final video request in the v3 workflow example', () => {
+    const graph = blankGraph('Workflow reference');
+    const anchor = newNode(graph.diagram.id);
+    const noteId = 'c0d3a250-d4fe-4239-8e16-14d6efc927a8';
+    graph.nodes = [anchor];
+    graph.diagram.settings.grid = false;
+    const program = execute(
+      'connected-note-workflow',
+      { anchor: anchor.id },
+      { kind: 'run' },
+      {
+        nodeExists: (id) => id === anchor.id,
+        allocateNodeId: () => noteId,
+      },
+    );
+    expect(program.actions.map(({ kind }) => kind)).toEqual([
+      'setDiagram',
+      'createNode',
+      'connectNodes',
+      'drawRectangle',
+      'exportVideo',
+    ]);
+    const plan = planWorkflow(graph, program.actions.filter(isWorkflowAction));
+    if (!plan.ok) throw new Error(JSON.stringify(plan.error));
+    expect(plan.graph.diagram.settings.grid).toBe(true);
+    expect(plan.graph.nodes[1]).toMatchObject({ id: noteId, title: 'Follow up', x: 240, y: 180 });
+    expect(plan.graph.edges[0]).toMatchObject({ sourceNodeId: anchor.id, targetNodeId: noteId });
+    expect(getDrawingLayer(plan.graph.diagram.settings.drawing)?.strokes).toMatchObject([
+      { color: '#334455', width: 3 },
+    ]);
+    expect(plan.video).toMatchObject({ source: 'nodes', line: 8 });
+    expect(graph.nodes).toEqual([anchor]);
   });
 
   it('sends on the queue threshold crossing and proposes reserve work at the recipient', () => {

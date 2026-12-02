@@ -65,6 +65,8 @@ function commitReview(node: EditedNode, actions: readonly BehaviorAction[]) {
   let next = node;
   for (const action of actions) {
     const { line, column } = action;
+    if (action.kind !== 'rename' && action.kind !== 'setStatus')
+      return { outcome: 'action-denied', node, line, column };
     if (action.nodeId !== node.id) return { outcome: 'target-denied', node, line, column };
     if (action.kind === 'rename' && isValidNodeTitle(action.title)) {
       next = { ...next, title: action.title };

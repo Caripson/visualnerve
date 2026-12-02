@@ -15,6 +15,21 @@ import (
 // Simulation runs execute only in the browser. This verifies that REST and MCP
 // preserve its same semantic commands, results and structured validation errors.
 func TestProcessHierarchyRESTAndMCPForwardTheSameBrowserSemantics(t *testing.T) {
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{"/diagrams/model/simulation/hierarchy", "GET", `null`, `{"rootProcessIds":["delivery"],"processes":[{"id":"delivery","name":"Delivery","childProcessIds":["packing"],"nodeIds":["work"],"directNodeIds":[]},{"id":"packing","name":"Packing","parentId":"delivery","childProcessIds":[],"nodeIds":["work"],"directNodeIds":["work"]}]}`, 200},
+		{"/diagrams/model/simulation/runs", "POST", `{"seed":12345,"durationSeconds":1200,"animated":false,"speed":"max"}`, `{"id":"run-1","diagramId":"model","status":"running"}`, 201},
+		{"/diagrams/model/simulation/runs/run-1/processes/packing", "GET", `null`, `{"id":"packing","parentId":"delivery","entered":10,"completed":10,"exited":10,"terminalCompleted":0,"resourceCost":60,"resourceCostAllocation":"occupied-units","queue":{"current":0,"maximum":9},"cycleTime":{"count":10,"average":330}}`, 200},
+		{"/diagrams/model/simulation/processes/delivery?baseVersion=3", "DELETE", `null`, `{"error":"Reassign members atomically","code":"SIMULATION_PROCESS_REFERENCED","issues":[{"path":"processes.delivery","code":"SIMULATION_PROCESS_REFERENCED","message":"Reassign members atomically"}]}`, 422},
+	})
+}
+
+type semanticTransportCase struct {
+	path, method, data, body string
+	status                   int
+}
+
+func assertSemanticTransportParity(t *testing.T, tests []semanticTransportCase) {
+	t.Helper()
 	handler := New(Config{Bridge: true})
 	host := httptest.NewServer(handler)
 	defer host.Close()
@@ -24,15 +39,6 @@ func TestProcessHierarchyRESTAndMCPForwardTheSameBrowserSemantics(t *testing.T) 
 	defer browser.CloseNow()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	tests := []struct {
-		path, method, data, body string
-		status                   int
-	}{
-		{"/diagrams/model/simulation/hierarchy", "GET", `null`, `{"rootProcessIds":["delivery"],"processes":[{"id":"delivery","name":"Delivery","childProcessIds":["packing"],"nodeIds":["work"],"directNodeIds":[]},{"id":"packing","name":"Packing","parentId":"delivery","childProcessIds":[],"nodeIds":["work"],"directNodeIds":["work"]}]}`, 200},
-		{"/diagrams/model/simulation/runs", "POST", `{"seed":12345,"durationSeconds":1200,"animated":false,"speed":"max"}`, `{"id":"run-1","diagramId":"model","status":"running"}`, 201},
-		{"/diagrams/model/simulation/runs/run-1/processes/packing", "GET", `null`, `{"id":"packing","parentId":"delivery","entered":10,"completed":10,"exited":10,"terminalCompleted":0,"resourceCost":60,"resourceCostAllocation":"occupied-units","queue":{"current":0,"maximum":9},"cycleTime":{"count":10,"average":330}}`, 200},
-		{"/diagrams/model/simulation/processes/delivery?baseVersion=3", "DELETE", `null`, `{"error":"Reassign members atomically","code":"SIMULATION_PROCESS_REFERENCED","issues":[{"path":"processes.delivery","code":"SIMULATION_PROCESS_REFERENCED","message":"Reassign members atomically"}]}`, 422},
-	}
 	for _, test := range tests {
 		t.Run(test.path, func(t *testing.T) {
 			var responses []any

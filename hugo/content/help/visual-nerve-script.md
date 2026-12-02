@@ -1,10 +1,12 @@
 ---
 title: "Visual Nerve Script Language Reference"
 summary: "Look up Behavior versions, syntax, types, events, actions, execution limits and runnable examples."
-weight: 27
+weight: 28
 ---
 
-Visual Nerve Script is the language for **Behaviors**. A definition contains the source and its language version. A binding attaches a definition to a node and supplies that instance's parameters. Lingo inspired the handler blocks and reusable Behaviors. Visual Nerve Script defines its own syntax, node types and kinds of work a script can request.
+Visual Nerve Script is the language for **Behaviors**. A definition contains the source and its language version. A binding attaches an event-driven definition to a node and supplies that instance's parameters. A manual workflow takes parameters when you run it. Lingo inspired the handler blocks and reusable Behaviors. Visual Nerve Script defines its own syntax, node types and kinds of work a script can request.
+
+For setup, troubleshooting and editable templates, see the [Behaviors guide](/help/behaviors/).
 
 ## Language versions and host support
 
@@ -12,6 +14,7 @@ Visual Nerve Script is the language for **Behaviors**. A definition contains the
 | --- | --- | --- |
 | 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator when the Behavior preview is available and enabled. |
 | 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator when the Behavior preview is available and enabled. |
+| 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
 
 Every definition keeps its stored version. A version 1 definition continues to use version 1 syntax and behavior. You can inspect source saved under a version the current app cannot execute. Such a definition reports an unsupported-version diagnostic at line 1, column 1. The language version is independent of the native diagram or workspace backup format version.
 
@@ -19,7 +22,7 @@ Every definition keeps its stored version. A version 1 definition continues to u
 
 Write one declaration, handler delimiter or statement per line. Indentation helps readability. The parser accepts LF, CRLF and CR line breaks. Blank lines are ignored. A `#` outside a quoted string starts a comment that runs through the end of the line.
 
-Names and keywords are case-sensitive. Identifiers start with a Unicode letter or underscore and can continue with Unicode letters, numbers or underscores. Dots belong to the event fields listed below. A parameter, property or local name cannot use the language's reserved words. Version 1 reserves the type names, plus `parameter`, `as`, `on`, `end`, `if`, `then`, `and`, `rename`, `to`, `send`, `open`, `reserve`, `slot`, `using`, `true`, `false`, `event` and `queue`. Version 2 also reserves `local`, `else`, `set`, `property`, `repeat` and `after`.
+Names and keywords are case-sensitive. Identifiers start with a Unicode letter or underscore and can continue with Unicode letters, numbers or underscores. Dots belong to the event fields listed below. A parameter, property or local name cannot use the language's reserved words. Version 1 reserves the type names, plus `parameter`, `as`, `on`, `end`, `if`, `then`, `and`, `rename`, `to`, `send`, `open`, `reserve`, `slot`, `using`, `true`, `false`, `event` and `queue`. Version 2 also reserves `local`, `else`, `set`, `property`, `repeat` and `after`. Version 3 adds `run`, `diagram`, `create`, `named`, `at`, `connect`, `draw`, `line`, `rectangle`, `from`, `color`, `width`, `export` and `video`.
 
 ## Types, literals and parameters
 
@@ -38,20 +41,20 @@ Each binding has its own values. Handler code can read parameters and event fiel
 
 ## Conditions, operators and scope
 
-Start a condition with `if CONDITION then` and close it with `end if`. A condition is a boolean expression or a comparison. Join conditions with `and`. In version 2, put an optional `else` on its own line before `end if`. The interpreter runs the selected branch. Both branches must be valid source.
+Start a condition with `if CONDITION then` and close it with `end if`. A condition is a boolean expression or a comparison. Join conditions with `and`. In version 2 or later, put an optional `else` on its own line before `end if`. The interpreter runs the selected branch. Both branches must be valid source.
 
 Operators are listed from highest to lowest precedence.
 
 <!-- vn-registry: precedence -->
 | Operators | Versions | Evaluation |
 | --- | --- | --- |
-| `+` | 2 | Adds safe integers from left to right. Each intermediate result must be a safe integer. |
-| `==`, `!=`, `<`, `<=`, `>`, `>=` | 1 and 2 | Equality and inequality compare values of the same type. Ordering comparisons require numbers. A comparison takes one expression on each side. |
-| `and` | 1 and 2 | Evaluates conditions left to right and stops at the first false result. |
+| `+` | 2 and 3 | Adds safe integers from left to right. Each intermediate result must be a safe integer. |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | 1–3 | Equality and inequality compare values of the same type. Ordering comparisons require numbers. A comparison takes one expression on each side. |
+| `and` | 1–3 | Evaluates conditions left to right and stops at the first false result. |
 
-Version 2 supports `local NAME as TYPE = EXPRESSION` and `set NAME to EXPRESSION`. A local can use any of the five types. Its name becomes usable after its initializer, in the rest of the block and its nested blocks. Branches and repeat bodies have separate scopes. A local cannot shadow an in-scope name. Declared locals initialize on each handler invocation and, inside a repeat, on each iteration. Assignment requires the value's declared type.
+Versions 2 and 3 support `local NAME as TYPE = EXPRESSION` and `set NAME to EXPRESSION`. A local can use any of the five types. Its name becomes usable after its initializer, in the rest of the block and its nested blocks. Branches and repeat bodies have separate scopes. A local cannot shadow an in-scope name. Declared locals initialize on each handler invocation and, inside a repeat, on each iteration. Assignment requires the value's declared type.
 
-In version 2, `repeat COUNT` and `end repeat` form a counted loop. The interpreter evaluates `COUNT` once before entering the loop. It must be an integer from 0 to 32. Zero skips the body. The compiler checks the body in every case. The eight-block nesting limit counts `if` and `repeat` together.
+In versions 2 and 3, `repeat COUNT` and `end repeat` form a counted loop. The interpreter evaluates `COUNT` once before entering the loop. It must be an integer from 0 to 32. Zero skips the body. The compiler checks the body in every case. The eight-block nesting limit counts `if` and `repeat` together.
 
 ## Binding and execution lifecycle
 
@@ -61,7 +64,7 @@ In the 2D editor preview, a manually created connection evaluates eligible bindi
 
 The simulator captures active source, version, effective binding parameters and order, initial state, model and seed at the start of a run for replay. A scenario can override whether a binding participates and the values it receives. Unspecified values inherit from Baseline. Changing a definition or scenario affects later runs, while replay uses the original capture.
 
-Version 2 adds `property NAME as TYPE = LITERAL` for simulation. Declare up to 16 properties before the handlers, using text, number or boolean initializers. A simulation handler reads the property by name and writes it with `set`. Each binding has independent state initialized at the start of each run. A successful handler commits its state before the host evaluates the proposed actions. A routine host denial, such as busy staff, retains the new state. An interpreter diagnostic discards that handler's writes and proposals. Editor handlers cannot read or write properties.
+Versions 2 and 3 support `property NAME as TYPE = LITERAL` for simulation. Declare up to 16 properties before the handlers, using text, number or boolean initializers. A simulation handler reads the property by name and writes it with `set`. Each binding has independent state initialized at the start of each run. A successful handler commits its state before the host evaluates the proposed actions. A routine host denial, such as busy staff, retains the new state. An interpreter diagnostic discards that handler's writes and proposals. Editor handlers cannot read or write properties.
 
 ## Events and event fields
 
@@ -71,6 +74,7 @@ Version 2 adds `property NAME as TYPE = LITERAL` for simulation. Declare up to 1
 | `on connectionAdded` | Editor | An editable source card for the new outgoing connection | `event.edgeId` (text), `event.source` (node), `event.target` (node) |
 | `on queueChanged` | Simulation | A Work node whose waiting queue changed | `queue.previousLength` (number), `queue.length` (number) |
 | `on "message name"` | Simulation | The Work node identified by the send action | `event.source` (node), `event.target` (node) |
+| `on run` | Editor | Runs without a node binding | None |
 
 Events expose only the fields listed in their row. The queue length counts waiting items. Queue fields describe the specific committed queue change, even if the simulator processes other events at that timestamp.
 
@@ -81,12 +85,26 @@ A successful handler returns proposals in source order. The host applies graph v
 <!-- vn-registry: actions -->
 | Action syntax | Versions | Events and context | Compatible target or resource |
 | --- | --- | --- | --- |
-| `rename target to title` | 1 and 2 | `connectionAdded` in the editor | The new connection's target card in the editor host. The title is text. |
-| `set status of target to status` | 2 | `connectionAdded` in the editor | The new connection's target card. Choose `planned`, `in-progress`, `blocked`, `done` or empty text to clear. |
-| `send "message name" to node target [after seconds]` | 1 for immediate sends. Version 2 adds `after seconds`. | `queueChanged` and quoted message handlers in simulation | A Work node referenced by its stable ID, including the sending Work node when explicitly selected. |
-| `open reserve slot using resource staffing` | 1 and 2 | `queueChanged` and quoted message handlers in simulation | The Work node handling the queue change or message. The selected resource must satisfy its staffing configuration. |
+| `rename target to title` | 1–3 | `connectionAdded` in the editor | The new connection's target card in the editor host. The title is text. |
+| `set status of target to status` | 2 and 3 | `connectionAdded` in the editor | The new connection's target card. Choose `planned`, `in-progress`, `blocked`, `done` or empty text to clear. |
+| `send "message name" to node target [after seconds]` | 1–3 for immediate sends. Versions 2 and 3 also support `after seconds`. | `queueChanged` and quoted message handlers in simulation | A Work node referenced by its stable ID, including the sending Work node when explicitly selected. |
+| `open reserve slot using resource staffing` | 1–3 | `queueChanged` and quoted message handlers in simulation | The Work node handling the queue change or message. The selected resource must satisfy its staffing configuration. |
+| `set diagram setting to enabled` | 3 | `run` and `connectionAdded` in the editor | Set `"grid"`, `"snap"` or `"rulers"` to a boolean. |
+| `create node type named title at x y as result` | 3 | `run` and `connectionAdded` in the editor | Create an ordinary node using a type such as `"note"`, a text title and diagram coordinates. `result` names a new node local for later statements in the block. |
+| `connect source to target` | 3 | `run` and `connectionAdded` in the editor | Connect two different nodes from the same diagram. An existing equivalent connection is kept. |
+| `draw line from x1 y1 to x2 y2 color ink width thickness` | 3 | `run` and `connectionAdded` in the editor | Draw a line between two different points on the drawing layer. |
+| `draw rectangle from x1 y1 to x2 y2 color ink width thickness` | 3 | `run` and `connectionAdded` in the editor | Draw a rectangle from opposite corners with nonzero width and height. |
+| `export video from source` | 3 | `run` in the editor | Export the configured presentation with `"nodes"` or `"storyboard"`. |
 
-Square brackets in the send row mark an optional clause. For reserve requests, the version 1 simulator preview opens one extra slot for the rest of the run and tries to start the next waiting item using normal staffing allocation. It supports a single one-unit staffing requirement on a Work node with ordinary resources, and checks schedules, available staff and the queue. An already-open slot or a Work node with autoscaling or infrastructure-specific staffing can decline the proposal.
+Square brackets in the send row mark an optional clause. A reserve request opens one extra slot and tries to start the next waiting item using normal staffing allocation. Use **Close reserve slot** in the simulator to remove an idle slot immediately or let its current item finish before removing it. A saved run records when you close it so replay can reproduce the decision. The action supports one unit of one staffing resource, including shared pools, normal schedules and resource-side scaling. Work-side autoscaling and infrastructure staffing are outside its scope.
+
+## Run a manual workflow
+
+In a local editable 2D diagram, open **Behavior library**, choose **New behavior**, and select language version **3**. Add an `on run` handler and choose **Activate source**. For a saved or imported definition, review **Saved source** and choose **Allow saved source**. Then expand **Manual workflow**, supply any required parameters and choose **Run workflow**. Running uses the approved saved version and source in this tab. The workflow needs no node binding.
+
+Coordinates are diagram units. Use hex colors such as `"#334455"` and a stroke width from 1 to 32. Created nodes and connections are normal diagram objects. Lines and rectangles are saved in the native drawing layer. The workflow saves diagram changes together as one undoable edit. When a node-bound `connectionAdded` handler adds workflow geometry, it joins the initiating connection edit. Script-created edges do not start more handlers.
+
+Use one `export video` as the last executed action. Set up a node presentation or storyboard before running. The export starts after diagram changes are saved and uses the presentation's existing order and timing, without narration or subtitles. Created nodes do not automatically join that order. Keep the diagram tab visible until the browser finishes the download. **Cancel workflow** can cancel the video. A cancelled or failed video leaves already saved diagram changes available to undo.
 
 ## Messages, simulated time and order
 
@@ -94,7 +112,7 @@ A send names an explicit receiving node and a double-quoted message. Names match
 
 Immediate sends are queued for the current simulated time. The simulator processes them after the current handler and normal dispatch. Equal-time Behavior work runs in engine sequence order. A receiver with no active matching handler is recorded in the trace.
 
-In version 2, `after SECONDS` accepts an integer from 0 through 86,400 in simulated seconds. Omitting `after` and using `after 0` produce the same immediate proposal. Delayed deliveries follow due time, phase and enqueue sequence across senders. A normal run horizon includes messages due at the horizon. Drain mode continues into queued work and its follow-ups. Cancellation discards pending messages, and replay uses the same captured inputs to reproduce delivery order.
+In versions 2 and 3, `after SECONDS` accepts an integer from 0 through 86,400 in simulated seconds. Omitting `after` and using `after 0` produce the same immediate proposal. Delayed deliveries follow due time, phase and enqueue sequence across senders. A normal run horizon includes messages due at the horizon. Drain mode continues into queued work and its follow-ups. Cancellation discards pending messages, and replay uses the same captured inputs to reproduce delivery order.
 
 ## Running limits and diagnostics
 
@@ -112,11 +130,11 @@ In version 2, `after SECONDS` accepts an integer from 0 through 86,400 in simula
 | Message hops per cause | 16 |
 | Sends per originating timestamp | 128 |
 | Sends per run | 4,096 |
-| Version 2 properties | 16 |
-| Version 2 repeat count | 0–32 |
-| Version 2 delay in seconds | 0–86,400 |
+| Properties in versions 2 and 3 | 16 |
+| Repeat count in versions 2 and 3 | 0–32 |
+| Delay in seconds in versions 2 and 3 | 0–86,400 |
 
-Each executed statement and evaluated conjunct counts as one instruction. Version 2 also counts each addition after the first operand and each repeat iteration, including an empty one. The simulator budget counts all sends from a handler together. Delivery can reach depth 16. A handler reached at depth 16 can run without sending another message. The simulator also caps pending messages at 4,096, accepted enqueues at 4,096 per run and deliveries at 128 per due timestamp. These checks are separate from the interpreter's send limits.
+Each executed statement and evaluated conjunct counts as one instruction. Versions 2 and 3 also count each addition after the first operand and each repeat iteration, including an empty one. The simulator budget counts all sends from a handler together. Delivery can reach depth 16. A handler reached at depth 16 can run without sending another message. The simulator also caps pending messages at 4,096, accepted enqueues at 4,096 per run and deliveries at 128 per due timestamp. These checks are separate from the interpreter's send limits.
 
 A diagnostic includes a readable message and a one-based line and column. The column counts UTF-16 code units. These are the diagnostic categories.
 
@@ -130,6 +148,10 @@ A diagnostic includes a readable message and a one-based line and column. The co
 | `limit` | The first source position or operation that exceeds a budget. |
 
 Save unfinished source with **Save draft**. Use **Activate source** to save and allow a valid revision. For source already saved, review it and choose **Allow saved source**. This permission applies in the current tab while the diagram is open. A runtime rejection appears in the Behavior trace. An invalid simulation configuration can prevent run start. A resource decision such as busy staff is a host outcome recorded in the trace.
+
+The Behavior library shows the language version and keeps the working draft separate from the active source. For supported versions, the source editor highlights syntax and suggests terms for the current handler. Use **Suggestions** or press **Ctrl+Space** in the source field. Use the arrow keys to move through suggestions, **Enter** or **Tab** to insert, and **Escape** to dismiss.
+
+Select a diagnostic's line and column to jump to the problem. A trace link opens the recorded source at that line. Saved simulation runs use the source and language version captured when the run started, even after you edit the definition. Opening captured source leaves replay approval unchanged.
 
 ## Examples
 
@@ -232,5 +254,22 @@ on "batch ready"
   repeat count
     send "inspect item" to node receiver
   end repeat
+end
+```
+
+### Add a connected note and export the walkthrough
+
+**Version 3 · Manual workflow.** Set up a node presentation first. In **Manual workflow**, select an existing card as `anchor`. The workflow shows the grid, adds a connected **Follow up** note and frames it with a rectangle. Its last action exports the configured node presentation.
+
+<!-- vn-script: connected-note-workflow v3 -->
+```text
+parameter anchor as node
+
+on run
+  set diagram "grid" to true
+  create node "note" named "Follow up" at 240 180 as followUp
+  connect anchor to followUp
+  draw rectangle from 220 160 to 470 320 color "#334455" width 3
+  export video from "nodes"
 end
 ```

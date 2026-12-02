@@ -1,6 +1,7 @@
 /** The staging language version is stored independently of the diagram format version. */
 export const BEHAVIOR_PREVIEW_VERSION = 1;
 export const BEHAVIOR_DEVELOPMENT_VERSION = 2;
+export const BEHAVIOR_WORKFLOW_VERSION = 3;
 
 export const BEHAVIOR_LIMITS = {
   sourceLength: 16_384,
@@ -23,8 +24,25 @@ const comparisons = ['==', '!=', '<', '<=', '>', '>='] as const;
 export type BehaviorContext = (typeof contexts)[number];
 export type BehaviorParameterType = (typeof parameterTypes)[number];
 export type BehaviorComparison = (typeof comparisons)[number];
-export type BehaviorEventKind = 'connectionAdded' | 'queueChanged' | 'message';
-export type BehaviorActionKind = 'rename' | 'setStatus' | 'send' | 'openReserve';
+type OriginalBehaviorEvent = 'connectionAdded' | 'queueChanged' | 'message';
+export type BehaviorEventKind = OriginalBehaviorEvent | 'run';
+export type BehaviorActionKind =
+  | 'rename'
+  | 'setStatus'
+  | 'send'
+  | 'openReserve'
+  | 'setDiagram'
+  | 'createNode'
+  | 'connectNodes'
+  | 'drawLine'
+  | 'drawRectangle'
+  | 'exportVideo';
+
+export const behaviorDiagramSettings = {
+  grid: { key: 'grid', type: 'boolean', default: true },
+  snap: { key: 'snap', type: 'boolean', default: false },
+  rulers: { key: 'showRulers', type: 'boolean', default: true },
+} as const;
 
 interface EventContract {
   readonly context: BehaviorContext;
@@ -37,6 +55,7 @@ interface ActionContract<Argument extends string> {
   readonly events: readonly BehaviorEventKind[];
   readonly arguments: Readonly<Record<Argument, BehaviorParameterType>>;
   readonly optionalArguments?: Readonly<Record<string, BehaviorParameterType>>;
+  readonly result?: { readonly name: string; readonly type: BehaviorParameterType };
   readonly unavailable: string;
 }
 
@@ -45,6 +64,12 @@ interface ActionArguments {
   setStatus: 'target' | 'status';
   send: 'message' | 'target';
   openReserve: 'staffing';
+  setDiagram: 'setting' | 'enabled';
+  createNode: 'type' | 'title' | 'x' | 'y';
+  connectNodes: 'source' | 'target';
+  drawLine: 'x1' | 'y1' | 'x2' | 'y2' | 'ink' | 'thickness';
+  drawRectangle: ActionArguments['drawLine'];
+  exportVideo: 'source';
 }
 
 type ActionContracts = {
@@ -57,10 +82,11 @@ export interface BehaviorLanguageContract {
   readonly version: number;
   readonly contexts: readonly BehaviorContext[];
   readonly parameterTypes: readonly BehaviorParameterType[];
+  readonly keywords: ReadonlySet<string>;
   readonly comparisons: readonly BehaviorComparison[];
   /** Highest precedence first. Every level is evaluated from left to right. */
   readonly precedence: readonly (readonly string[])[];
-  readonly events: Readonly<Record<BehaviorEventKind, EventContract>>;
+  readonly events: Readonly<Record<OriginalBehaviorEvent, EventContract> & { run?: EventContract }>;
   readonly actions: ActionContracts;
   readonly limits: BehaviorLimits;
   readonly properties?: {
@@ -70,12 +96,33 @@ export interface BehaviorLanguageContract {
   };
   readonly repeatCount?: number;
   readonly delayedSendSeconds?: number;
+  readonly diagramSettings?: typeof behaviorDiagramSettings;
 }
 
 const previewContract = {
   version: BEHAVIOR_PREVIEW_VERSION,
   contexts,
   parameterTypes,
+  keywords: new Set([
+    'parameter',
+    'as',
+    'on',
+    'end',
+    'if',
+    'then',
+    'and',
+    'rename',
+    'to',
+    'send',
+    'open',
+    'reserve',
+    'slot',
+    'using',
+    'true',
+    'false',
+    'event',
+    'queue',
+  ]),
   comparisons,
   precedence: [comparisons, ['and']],
   events: {
@@ -121,6 +168,15 @@ const previewContract = {
 const developmentContract: BehaviorLanguageContract = {
   ...previewContract,
   version: BEHAVIOR_DEVELOPMENT_VERSION,
+  keywords: new Set([
+    ...previewContract.keywords,
+    'local',
+    'else',
+    'set',
+    'property',
+    'repeat',
+    'after',
+  ]),
   precedence: [['+'], comparisons, ['and']],
   actions: {
     ...previewContract.actions,
@@ -141,7 +197,92 @@ const developmentContract: BehaviorLanguageContract = {
   delayedSendSeconds: 86_400,
 };
 
+const workflowEvents = ['run', 'connectionAdded'] as const;
+const drawingArguments = {
+  x1: 'number',
+  y1: 'number',
+  x2: 'number',
+  y2: 'number',
+  ink: 'text',
+  thickness: 'number',
+} as const;
+const workflowContract: BehaviorLanguageContract = {
+  ...developmentContract,
+  version: BEHAVIOR_WORKFLOW_VERSION,
+  keywords: new Set([
+    ...developmentContract.keywords,
+    'run',
+    'diagram',
+    'create',
+    'named',
+    'at',
+    'connect',
+    'draw',
+    'line',
+    'rectangle',
+    'from',
+    'color',
+    'width',
+    'export',
+    'video',
+  ]),
+  events: {
+    ...developmentContract.events,
+    run: { context: 'editor', syntax: 'on run', fields: {} },
+  },
+  actions: {
+    ...developmentContract.actions,
+    setDiagram: {
+      syntax: 'set diagram setting to enabled',
+      events: workflowEvents,
+      arguments: { setting: 'text', enabled: 'boolean' },
+      unavailable: 'Diagram settings can only be changed during an editor workflow.',
+    },
+    createNode: {
+      syntax: 'create node type named title at x y as result',
+      events: workflowEvents,
+      arguments: { type: 'text', title: 'text', x: 'number', y: 'number' },
+      result: { name: 'result', type: 'node' },
+      unavailable: 'Nodes can only be created during an editor workflow.',
+    },
+    connectNodes: {
+      syntax: 'connect source to target',
+      events: workflowEvents,
+      arguments: { source: 'node', target: 'node' },
+      unavailable: 'Connections can only be created during an editor workflow.',
+    },
+    drawLine: {
+      syntax: 'draw line from x1 y1 to x2 y2 color ink width thickness',
+      events: workflowEvents,
+      arguments: drawingArguments,
+      unavailable: 'Lines can only be saved during an editor workflow.',
+    },
+    drawRectangle: {
+      syntax: 'draw rectangle from x1 y1 to x2 y2 color ink width thickness',
+      events: workflowEvents,
+      arguments: drawingArguments,
+      unavailable: 'Rectangles can only be saved during an editor workflow.',
+    },
+    exportVideo: {
+      syntax: 'export video from source',
+      events: ['run'],
+      arguments: { source: 'text' },
+      unavailable: 'Video export requires a manually started workflow.',
+    },
+  },
+  diagramSettings: behaviorDiagramSettings,
+};
+
+const contracts: readonly BehaviorLanguageContract[] = [
+  previewContract,
+  developmentContract,
+  workflowContract,
+];
+
+export function behaviorLanguageContracts(): readonly BehaviorLanguageContract[] {
+  return contracts;
+}
+
 export function behaviorLanguageContract(version: number): BehaviorLanguageContract | undefined {
-  if (version === BEHAVIOR_PREVIEW_VERSION) return previewContract;
-  if (version === BEHAVIOR_DEVELOPMENT_VERSION) return developmentContract;
+  return contracts.find((contract) => contract.version === version);
 }

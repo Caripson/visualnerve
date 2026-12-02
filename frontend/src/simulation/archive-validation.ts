@@ -438,6 +438,21 @@ export function assertArchivedState(value: unknown): asserts value is Simulation
         );
     });
   }
+  if (state.reserveSlots !== undefined) {
+    const { nodes, resources } = state;
+    requireValue(object(nodes) && object(resources));
+    values(state.reserveSlots, (slot, nodeId) => {
+      requireValue(
+        Object.hasOwn(nodes, nodeId) &&
+          typeof slot.resourceId === 'string' &&
+          Object.hasOwn(resources, slot.resourceId) &&
+          (slot.status === 'open' || slot.status === 'closing') &&
+          (slot.particleId === undefined
+            ? slot.status === 'open'
+            : Number.isSafeInteger(slot.particleId) && Number(slot.particleId) > 0),
+      );
+    });
+  }
   list(state.bottlenecks, (bottleneck) => {
     requireValue(
       bottleneck.methodology === undefined ||

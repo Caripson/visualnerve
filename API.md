@@ -497,6 +497,36 @@ Size is ordinary node geometry, available through the existing API/MCP contract.
 
 ZIP API language overrides use `languages:{"src/header.h":"c"}` with exact retained paths after wrapping-folder removal. Unknown/excluded paths and unsupported IDs are rejected. Preview again with these overrides if detection is inconclusive, matching the UI language selectors.
 
+## Visual Nerve Script Behaviors
+
+REST paths are under `/api/v1`. MCP `visual_nerve_request` uses the same paths without that prefix and returns the same status and body in `structuredContent`. With Read only or Read + write, discover the registry with `GET /behaviors/capabilities` and compile a candidate source with `POST /behaviors/validate` using `{source,version}`. Validation returns its contexts, typed parameters and properties, or a structured 422 diagnostic with source line and column. This POST is a synchronous read and takes no operation ID.
+
+Read `GET /diagrams/{diagramId}/behaviors` for the portable `definitions`, ordered `bindings`, and `baseVersion`. A write uses `POST /diagrams/{diagramId}/behaviors/actions` with `{baseVersion,action}`. For example:
+
+```json
+{
+  "baseVersion": 7,
+  "action": {
+    "type": "definition.create",
+    "name": "Label the next step",
+    "version": 2,
+    "source": "on connectionAdded\n  rename event.target to \"Quality check\"\nend"
+  }
+}
+```
+
+`definition.update` and `definition.remove` act on `definitionId`. `binding.attach` accepts `definitionId`, `nodeId`, optional `enabled` and typed `parameters`. `binding.update`, `binding.move` (`up` or `down` on the same node), and `binding.remove` act on `bindingId`. Use returned canonical IDs as JSON values, including non-UUID definition or binding IDs from older files. IDs are stable through ordinary edits. A prospective parameter must have its declared type and refer to an existing node or resource when required. An incomplete binding can stay disabled. Existing definitions retain their language version. Definition removal cascades to its own bindings in one commit.
+
+A successful mutation returns the authoritative `Graph`. Writes require Read + write and keep the original browser grant and session through commit. The current diagram has no active collaboration room for these model operations. Missing `baseVersion` returns 428 `VERSION_REQUIRED`, a stale version 409 `VERSION_CONFLICT`, and unknown IDs 404 `BEHAVIOR_REFERENCE_NOT_FOUND`. Invalid source and binding semantics return 422 with `error`, `code` and `issues`. Draft and enabled values are portable. Execution requires explicit human review in the open browser tab, and the capability response describes runtime preview availability independent of compiler support.
+
+### Execute approved simulator Behaviors
+
+When `/simulation/capabilities` reports `behaviors.enabled:true`, use Read + write to start `POST /diagrams/{diagramId}/simulation/runs` with `behaviorsEnabled:true` alongside `seed`, `durationSeconds`, and optionally `scenarioId`. The connected private browser diagram supplies the saved source versions, enabled bindings and scenario overrides. Each participating saved source requires exact human approval in that tab. Omission or `false` runs the underlying model. The same browser worker serves UI, REST and MCP.
+
+Read `options.behaviors` for the immutable ordered inputs and `/metrics`, `/state` or `/result` for observed effects. `GET .../runs/{runId}/events?stream=behavior&offset=0&limit=100` pages the retained decision trace, including dropped rows. Save `overrides.behaviors` by binding ID using ordinary versioned scenario commands. Use the same model, seed and duration in control and Behavior runs and compare their retained IDs through `POST .../simulation/compare`.
+
+Replay and reset use frozen inputs and require current write permission. An API-started run keeps its exact source authority for the current browser session until revoked. Otherwise external replay requires locally approved definitions that match the capture. A separate local archive review authorizes UI replay for that archive. Missing or revoked approval returns 403 `SIMULATION_BEHAVIOR_NOT_APPROVED`. Shared rooms or disabled Behavior execution return 409 `SIMULATION_BEHAVIOR_SHARED_UNSUPPORTED` or `SIMULATION_BEHAVIOR_UNAVAILABLE`. Invalid saved references return 422 `SIMULATION_BEHAVIOR_INVALID` with source line and column when available.
+
 ## Parallel processes through the API
 
 `GET /simulation/capabilities` exposes `fork` and `join` node types and the `parallel` contract. Read the current model and canonical IDs before editing. Configure a complete block in one versioned `PUT /diagrams/{diagramId}/simulation` with `{baseVersion,model}`; creating an unpaired node through individual CRUD is rejected. The following is a fragment, to insert alongside the model's valid Sources, Work nodes, Outcomes and edges:
