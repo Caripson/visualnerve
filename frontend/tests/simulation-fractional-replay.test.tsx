@@ -119,6 +119,7 @@ describe('fractional replay controls', () => {
     );
     await waitFor(() => expect(service.view(run.id)?.replayTimeSeconds).toBe(0.425));
     expect(simulationService.seek).toHaveBeenCalledWith(run.id, 0.425, {
+      origin: 'ui',
       beforeWrite: expect.any(Function),
     });
     const replay = await service.state(run.id);
@@ -151,6 +152,7 @@ describe('fractional replay controls', () => {
     );
     await waitFor(() => expect(service.view(short.id)?.replayTimeSeconds).toBe(0.675));
     expect(simulationService.seek).toHaveBeenCalledWith(short.id, 0.675, {
+      origin: 'ui',
       beforeWrite: expect.any(Function),
     });
     expect((await service.state(short.id)).timeSeconds).toBe(0.675);

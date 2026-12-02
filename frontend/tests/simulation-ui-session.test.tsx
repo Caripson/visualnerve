@@ -207,6 +207,7 @@ describe('simulation UI originating-session continuations', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pause simulation' }));
     await waitFor(() =>
       expect(fixture.control).toHaveBeenCalledWith(runId, 'pause', {
+        origin: 'ui',
         beforeWrite: expect.any(Function),
       }),
     );
@@ -435,6 +436,7 @@ describe('simulation UI originating-session continuations', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resume simulation' }));
     await waitFor(() =>
       expect(fixture.control).toHaveBeenCalledWith(runId, 'resume', {
+        origin: 'ui',
         beforeWrite: expect.any(Function),
       }),
     );
@@ -454,6 +456,7 @@ describe('simulation UI originating-session continuations', () => {
       fireEvent.click(screen.getByRole('button', { name: `${label} simulation` }));
       await waitFor(() =>
         expect(fixture.control).toHaveBeenCalledWith(runId, action, {
+          origin: 'ui',
           beforeWrite: expect.any(Function),
         }),
       );
