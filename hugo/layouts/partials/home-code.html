@@ -1,0 +1,24 @@
+<section id="visual-nerve-code" class="home-section section-width" aria-labelledby="visual-nerve-code-heading">
+  <div class="section-heading">
+    <h2 id="visual-nerve-code-heading">Visual Nerve Code</h2>
+    <p>Write reusable Behaviors in Visual Nerve Script to automate diagram edits and respond to events in the Process Simulator.</p>
+  </div>
+  <div class="demo-layout">
+    {{ partial "screen-capture.html" (dict "src" "/site/images/visual-nerve-code.webp" "alt" "Visual Nerve Script source that connects Review request to Ready to deliver in a three-card workflow" "width" 1120 "height" 700 "device" "detail" "class" "product-screenshot") }}
+    <div class="demo-copy">
+      <ul class="plain-checks">
+        <li>Rename a card or update its status when you connect it.</li>
+        <li>Request extra staffed capacity when a simulation queue crosses a threshold.</li>
+        <li>Build a diagram, draw annotations and export a saved walkthrough as video in one workflow.</li>
+      </ul>
+      {{ if ne site.Params.environment "production" }}
+        <a class="site-button" href="{{ partial "workspace-url.html" . }}?behaviors=1">Try the preview <span aria-hidden="true">↗</span></a>
+        <a class="site-text-link" href="/help/behaviors/">Read the Behaviors guide <span aria-hidden="true">→</span></a>
+      {{ else }}
+        <a class="site-button" href="/help/behaviors/">Read the Behaviors guide <span aria-hidden="true">→</span></a>
+      {{ end }}
+      <a class="site-text-link" href="/help/visual-nerve-script/">Language reference <span aria-hidden="true">→</span></a>
+      <p class="demo-note">Behaviors are available in the staging preview.</p>
+    </div>
+  </div>
+</section>

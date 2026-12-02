@@ -175,6 +175,8 @@ function allowedStaticPath(path) {
     [
       "site/images/collaboration.webp",
       "site/images/collaboration-dark.webp",
+      "site/images/visual-nerve-code.webp",
+      "site/images/visual-nerve-code-dark.webp",
       "site/devices/infrastructure-monitor.svg",
       "site/devices/infrastructure-peripherals.svg",
     ].includes(path) ||
