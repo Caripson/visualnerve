@@ -19,7 +19,12 @@ function publish(final = false) {
   if (!engine) return;
   const state = engine.state();
   if (stopped) state.status = 'stopped';
-  else if (paused && state.status !== 'completed' && state.status !== 'failed')
+  else if (
+    paused &&
+    state.status !== 'completed' &&
+    state.status !== 'failed' &&
+    state.status !== 'stopped'
+  )
     state.status = 'paused';
   else if (state.status === 'ready') state.status = 'running';
   post({
@@ -87,7 +92,17 @@ scope.onmessage = (event: MessageEvent<WorkerCommand>) => {
       // Replay reconstructs semantic state using the same deterministic engine.
       const seek = () => {
         if (!engine) return;
-        if (engine.advance(horizon, 5000, true)) {
+        const terminal = command.terminal;
+        const replayComplete = terminal?.status === 'completed' || terminal?.status === 'failed';
+        const stopAfter = terminal?.status === 'stopped' ? terminal.processedEvents : undefined;
+        if (
+          engine.advance(
+            replayComplete ? Math.max(horizon, options.durationSeconds) : horizon,
+            5000,
+            !replayComplete,
+            stopAfter,
+          )
+        ) {
           target = horizon;
           publish();
         } else timer = setTimeout(seek, 0);

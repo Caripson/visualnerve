@@ -406,11 +406,15 @@ export function assertArchivedState(value: unknown): asserts value is Simulation
       fields(event, ['sequence', 'eventSequence', 'timeSeconds', 'phase']);
       requireValue(
         text(event.nodeId) &&
-          ['queueChanged', 'message', 'send', 'reserve', 'error'].includes(String(event.kind)),
+          ['queueChanged', 'message', 'send', 'discard', 'reserve', 'error'].includes(
+            String(event.kind),
+          ),
       );
       for (const key of [
         'definitionId',
         'bindingId',
+        'sourceDefinitionId',
+        'sourceBindingId',
         'sourceNodeId',
         'targetNodeId',
         'resourceId',
@@ -420,6 +424,18 @@ export function assertArchivedState(value: unknown): asserts value is Simulation
         requireValue(event[key] === undefined || text(event[key]));
       for (const key of ['line', 'column', 'previousLength', 'length', 'messageId', 'particleId'])
         requireValue(event[key] === undefined || finite(event[key]));
+      for (const key of ['causeId', 'parentMessageId', 'depth', 'sourceLine', 'sourceColumn'])
+        requireValue(
+          event[key] === undefined ||
+            (finite(event[key]) && Number.isSafeInteger(event[key]) && event[key] >= 0),
+        );
+      if (event.sentAtSeconds !== undefined || event.dueAtSeconds !== undefined)
+        requireValue(
+          finite(event.sentAtSeconds) &&
+            finite(event.dueAtSeconds) &&
+            event.sentAtSeconds >= 0 &&
+            event.dueAtSeconds >= event.sentAtSeconds,
+        );
     });
   }
   list(state.bottlenecks, (bottleneck) => {
@@ -461,6 +477,12 @@ export function assertArchivedResult(value: unknown): asserts value is Simulatio
   assertArchivedState(value);
   const result = value as unknown as RecordValue;
   fields(result, ['durationSeconds', 'seed', 'demandMultiplier']);
+  if (result.behaviorProcessedEvents !== undefined)
+    requireValue(
+      finite(result.behaviorProcessedEvents) &&
+        Number.isSafeInteger(result.behaviorProcessedEvents) &&
+        result.behaviorProcessedEvents >= 0,
+    );
   requireValue(
     text(result.runId) &&
       text(result.modelHash) &&

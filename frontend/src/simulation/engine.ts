@@ -541,16 +541,18 @@ export class SimulationEngine {
       this.schedule('dispatch', '', this.clock, 4);
     }
   }
-  private scheduleBehavior(behavior: QueuedSimulationBehavior) {
+  private scheduleBehavior(behavior: QueuedSimulationBehavior, at = this.clock) {
     this.scheduledBehaviors++;
+    const sequence = ++this.sequence;
     this.queue.push({
       kind: 'behavior',
       id: behavior.nodeId,
-      at: this.clock,
+      at,
       phase: simulationBehaviorPhase,
-      sequence: ++this.sequence,
+      sequence,
       behavior,
     });
+    return sequence;
   }
   private queueChanged(w: WorkState, previous: number) {
     const nodeId = w.node.id;
@@ -1696,9 +1698,9 @@ export class SimulationEngine {
       this.scheduledBehaviors--;
       this.behaviors?.execute(
         event.behavior,
-        sec(this.clock),
+        this.clock,
         event.sequence,
-        (behavior) => this.scheduleBehavior(behavior),
+        (behavior, at) => this.scheduleBehavior(behavior, at),
         (nodeId, resourceId) => this.openReserveSlot(nodeId, resourceId),
       );
     } else if (event.kind === 'source') this.source(event);
@@ -1799,7 +1801,12 @@ export class SimulationEngine {
     return this.status;
   }
   /** true means this requested horizon has been reached, or execution has ended. */
-  advance(untilSeconds: number, eventBudget = Infinity, exactTime = false): boolean {
+  advance(
+    untilSeconds: number,
+    eventBudget = Infinity,
+    exactTime = false,
+    stopAfterEvents?: number,
+  ): boolean {
     if (this.status === 'completed' || this.status === 'failed' || this.status === 'stopped')
       return true;
     if (
@@ -1815,7 +1822,11 @@ export class SimulationEngine {
       requested = ms(untilSeconds),
       drain = !exactTime && this.options.untilComplete && requested >= duration,
       target = exactTime ? requested : drain ? Infinity : Math.min(requested, duration);
-    while (this.queue.peek() && this.queue.peek()!.at <= target) {
+    while (
+      this.processedEvents !== stopAfterEvents &&
+      this.queue.peek() &&
+      this.queue.peek()!.at <= target
+    ) {
       const event = this.queue.pop()!;
       if (event.kind === 'source') this.scheduledSources--;
       if (event.kind === 'source' && event.at >= duration && event.at !== 0) continue;
@@ -1832,6 +1843,7 @@ export class SimulationEngine {
       }
       budget++;
       if (this.getStatus() === 'failed') {
+        this.behaviors?.finish(this.clock, 'cancelled');
         this.disposeInfrastructure();
         this.captureCash();
         return true;
@@ -1846,6 +1858,7 @@ export class SimulationEngine {
       ) {
         this.status = 'failed';
         this.message = 'Maximum simulation budget exceeded.';
+        this.behaviors?.finish(this.clock, 'cancelled');
         this.disposeInfrastructure();
         this.captureCash();
         return true;
@@ -1860,7 +1873,14 @@ export class SimulationEngine {
         this.complete();
         return true;
       }
-      if (budget >= eventBudget) return false;
+      if (budget >= eventBudget && this.processedEvents !== stopAfterEvents) return false;
+    }
+    if (stopAfterEvents !== undefined) {
+      if (this.processedEvents !== stopAfterEvents)
+        throw new Error('Captured simulation stopping point could not be reproduced.');
+      this.moveTime(Math.max(this.clock, target), false);
+      this.stop();
+      return true;
     }
     if (
       this.options.untilComplete &&
@@ -1878,6 +1898,7 @@ export class SimulationEngine {
         this.message =
           'Remaining work cannot progress: unavailable capacity or no future resource availability.';
         if (this.infrastructure) this.failureCode = 'SIMULATION_INFRASTRUCTURE_STALLED';
+        this.behaviors?.finish(this.clock, 'cancelled');
         this.disposeInfrastructure();
         this.captureCash();
       } else this.complete();
@@ -1894,6 +1915,7 @@ export class SimulationEngine {
   }
   private complete() {
     this.moveTime(this.clock);
+    this.behaviors?.finish(this.clock, 'beyond-horizon');
     this.status = 'completed';
     this.emit('SIMULATION_COMPLETED');
     this.captureCash();
@@ -1902,6 +1924,7 @@ export class SimulationEngine {
   stop() {
     if (this.status === 'completed' || this.status === 'failed' || this.status === 'stopped')
       return;
+    this.behaviors?.finish(this.clock, 'cancelled');
     this.disposeInfrastructure();
     this.status = 'stopped';
   }
@@ -2054,6 +2077,9 @@ export class SimulationEngine {
       demandMultiplier: this.options.demandMultiplier,
       modelHash: this.hash,
       completedAtSeconds: this.completedAt === null ? null : sec(this.completedAt),
+      ...(this.behaviors?.capturesTerminalBoundary
+        ? { behaviorProcessedEvents: this.processedEvents }
+        : {}),
       finalCapacities: Object.fromEntries(
         [...this.work]
           .map(([id, w]) => [id, w.capacity])

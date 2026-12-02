@@ -87,6 +87,36 @@ test('checkout crosses the threshold with a single reserve allocation across Pla
   expect(await trace.getByRole('listitem').allTextContents()).toEqual(timed);
   await page.getByText('Captured Behavior source', { exact: true }).click();
   await expect(page.getByRole('region', { name: 'Kötröskel' })).toContainText('= 15');
+
+  await page.reload();
+  await page.getByText(/Replay and compare runs/).click();
+  await page.getByLabel('Replay run').selectOption(previousRun);
+  await expect(page.getByLabel('Replay run')).toHaveValue(previousRun);
+  const inspect = page.getByRole('button', { name: 'Inspect this moment' });
+  const denial = page
+    .getByRole('alert')
+    .filter({ hasText: /Review and allow the saved Behavior source/ });
+  await inspect.click();
+  await expect(denial).toBeVisible();
+  await page.getByText('Captured Behavior source', { exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Kötröskel' })).toContainText('= 15');
+  await page.getByRole('button', { name: 'Allow replay of captured source' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: /Replay approved for this saved run/ }),
+  ).toBeVisible();
+  const atStart = timed.filter((row) => row.startsWith('0 s'));
+  expect(atStart.length).toBeLessThan(timed.length);
+  await inspect.click();
+  await expect(trace.getByRole('listitem')).toHaveCount(atStart.length);
+  expect(await trace.getByRole('listitem').allTextContents()).toEqual(atStart);
+  await replay.focus();
+  await replay.press('End');
+  await inspect.click();
+  await expect(trace.getByRole('listitem')).toHaveCount(timed.length);
+  expect(await trace.getByRole('listitem').allTextContents()).toEqual(timed);
+  await page.getByRole('button', { name: 'Revoke captured replay approval' }).click();
+  await inspect.click();
+  await expect(denial).toBeVisible();
 });
 
 test('checkout with one busy staff member keeps one capacity and explains denied reserve', async ({
@@ -114,4 +144,46 @@ test('checkout with threshold Behavior disabled has no directed signal or extra 
   const trace = page.getByRole('list', { name: 'Simulated Behavior events' });
   await expect(page.getByText('No Behavior events at this time.')).toBeVisible();
   await expect(trace.getByRole('listitem')).toHaveCount(0);
+});
+
+test('a saved scenario can disable a reviewed Behavior while Baseline keeps its seeded effect', async ({
+  page,
+}) => {
+  await openDemo(page, 'behaviors-cashier');
+  await reviewCheckoutSources(page);
+  await page.getByText(/Replay and compare runs/).click();
+  await expect(page.getByLabel('Simulation random seed')).toHaveValue('42');
+  await run(page, 'max', 1);
+  await outcome(page, 2);
+  const baselineId = await page.getByLabel('Replay run').inputValue();
+
+  const name = 'Single checkout scenario';
+  page.once('dialog', (dialog) => dialog.accept(name));
+  await page.getByRole('button', { name: 'New scenario', exact: true }).click();
+  await page.getByText(`Scenario assumptions: ${name}`, { exact: true }).click();
+  const execution = page
+    .getByRole('group', { name: 'Kötröskel · Kassor', exact: true })
+    .getByRole('combobox', { name: 'Execution', exact: true });
+  await execution.selectOption('false');
+  await expect(page.getByLabel('Simulation random seed')).toHaveValue('42');
+  await run(page, 'max', 2);
+  await outcome(page, 1);
+  await expect(
+    page.getByRole('list', { name: 'Simulated Behavior events' }).getByRole('listitem'),
+  ).toHaveCount(0);
+  const scenarioRunId = await page.getByLabel('Replay run').inputValue();
+  expect(scenarioRunId).not.toBe(baselineId);
+
+  await page.reload();
+  await page.getByLabel('Simulation scenario').selectOption({ label: name });
+  await page.getByText(`Scenario assumptions: ${name}`, { exact: true }).click();
+  await expect(execution).toHaveValue('false');
+  await page.getByText(/Replay and compare runs/).click();
+  await expect(page.getByLabel('Replay run').locator('option')).toHaveCount(3);
+  await page.getByLabel('Replay run').selectOption(baselineId);
+  await expect(page.getByLabel('Replay run')).toHaveValue(baselineId);
+  await outcome(page, 2);
+  await page.getByLabel('Replay run').selectOption(scenarioRunId);
+  await expect(page.getByLabel('Replay run')).toHaveValue(scenarioRunId);
+  await outcome(page, 1);
 });

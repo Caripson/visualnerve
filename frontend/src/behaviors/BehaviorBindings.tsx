@@ -6,13 +6,14 @@ import {
   behaviorDocumentLimits,
   getBehaviorLibrary,
   isBehaviorCompatible,
+  moveBehaviorBinding,
   removeBehaviorBinding,
   updateBehaviorBinding,
   validateBehaviorConfiguration,
   type BehaviorBinding,
   type BehaviorDefinition,
 } from './document';
-import { compilePreviewBehavior, type BehaviorProgram } from './language';
+import { compileBehavior, type BehaviorProgram } from './language';
 import {
   attachBehavior,
   behaviorEditAllowed,
@@ -38,7 +39,7 @@ export function BehaviorBindings({ nodeId }: { nodeId: string }) {
   return (
     <section className="behavior-bindings" aria-label="Behaviors">
       <div className="property-section">Behaviors</div>
-      {attached.map((binding) => {
+      {attached.map((binding, index) => {
         const definition = definitions.find((item) => item.id === binding.definitionId);
         return (
           definition && (
@@ -47,6 +48,8 @@ export function BehaviorBindings({ nodeId }: { nodeId: string }) {
               graph={graph}
               binding={binding}
               definition={definition}
+              canMoveEarlier={index > 0}
+              canMoveLater={index < attached.length - 1}
             />
           )
         );
@@ -85,15 +88,19 @@ function BehaviorBindingFields({
   graph,
   binding,
   definition,
+  canMoveEarlier,
+  canMoveLater,
 }: {
   graph: Graph;
   binding: BehaviorBinding;
   definition: BehaviorDefinition;
+  canMoveEarlier: boolean;
+  canMoveLater: boolean;
 }) {
   const diagnosticId = useId();
   const approved = useStore(behaviorTrust, () => canRunBehavior(graph.diagram.id, definition));
   const compiled = useMemo(
-    () => compilePreviewBehavior(definition.source, definition.version),
+    () => compileBehavior(definition.source, definition.version),
     [definition.source, definition.version],
   );
   const validation = validateBehaviorConfiguration(graph, definition, binding.parameters);
@@ -114,6 +121,10 @@ function BehaviorBindingFields({
       return updateBehaviorBinding(current, binding.id, { parameters });
     });
   };
+  const move = (direction: -1 | 1) =>
+    editBehaviors(graph.diagram.id, 'Reorder Behavior bindings', (current) =>
+      moveBehaviorBinding(current, binding.id, direction),
+    );
   return (
     <div className="behavior-binding" role="group" aria-label={definition.name}>
       <strong>{definition.name}</strong>
@@ -156,21 +167,33 @@ function BehaviorBindingFields({
           {!validation.ok && <BehaviorDiagnosticMessage diagnostic={validation.error} />}
         </div>
       )}
-      <button
-        type="button"
-        onClick={() =>
-          editBehaviors(graph.diagram.id, 'Remove behavior binding', (current) =>
-            removeBehaviorBinding(current, binding.id),
-          )
-        }
-      >
-        Remove binding
-      </button>
+      <div className="behavior-actions">
+        {(canMoveEarlier || canMoveLater) && (
+          <>
+            <button type="button" disabled={!canMoveEarlier} onClick={() => move(-1)}>
+              Move earlier
+            </button>
+            <button type="button" disabled={!canMoveLater} onClick={() => move(1)}>
+              Move later
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={() =>
+            editBehaviors(graph.diagram.id, 'Remove behavior binding', (current) =>
+              removeBehaviorBinding(current, binding.id),
+            )
+          }
+        >
+          Remove binding
+        </button>
+      </div>
     </div>
   );
 }
 
-function BehaviorParameter({
+export function BehaviorParameter({
   graph,
   simulation,
   parameter,

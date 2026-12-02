@@ -67,7 +67,8 @@
 }
 
 .behavior-source-form textarea,
-.behavior-source-form pre {
+.behavior-source-form pre,
+.behavior-template-source {
   font-size: 12px;
   font-family: ui-monospace, monospace;
 }
@@ -77,9 +78,22 @@
   min-height: 120px;
 }
 
-.behavior-source-form pre {
+.behavior-source-form pre,
+.behavior-template-source {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.behavior-template-tools[open] > :is(label, details, div, button) {
+  margin-block: 6px;
+}
+
+.behavior-program-details :is(dd, ul) {
+  margin: 0 0 4px;
+}
+
+.behavior-program-details dt {
+  font-weight: 600;
 }
 
 .behavior-checkbox {

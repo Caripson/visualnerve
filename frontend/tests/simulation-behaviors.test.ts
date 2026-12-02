@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SimulationEngine, runSimulation } from '../src/simulation/engine';
 import { createBasicModel } from '../src/simulation/examples';
-import { remapSimulationBehaviors } from '../src/simulation/behaviors';
+import {
+  initializeSimulationBehaviorSnapshot,
+  remapSimulationBehaviors,
+} from '../src/simulation/behaviors';
 import { createSimulationGraph } from '../src/simulation/document';
 import { SimulationRunStore } from '../src/simulation/run-store';
 import { SimulationService } from '../src/simulation/service';
@@ -46,6 +49,23 @@ function behaviors(receiver = 'work'): SimulationBehaviorSnapshot {
       },
     ],
   };
+}
+
+const delayedSource = `parameter receiver as node
+property count as number = 0
+
+on queueChanged
+  set count to count + 1
+  if count == 2 then
+    send "öppna" to node receiver after 5
+  end if
+end`;
+
+function delayedBehaviors(): SimulationBehaviorSnapshot {
+  const snapshot = behaviors();
+  snapshot.definitions[0] = { ...snapshot.definitions[0], version: 2, source: delayedSource };
+  snapshot.definitions[1].version = 2;
+  return snapshot;
 }
 
 function model(particles = 17, staff = 2) {
@@ -280,54 +300,236 @@ describe('queue Behavior and reserve checkout', () => {
   });
 });
 
-it('produces the same checkout trace and result through the worker Play, MAX and captured replay', async () => {
-  vi.useFakeTimers();
-  const updates: WorkerUpdate[] = [];
-  const scope = {
-    postMessage: (value: WorkerUpdate) => updates.push(structuredClone(value)),
-    onmessage: undefined as ((event: MessageEvent<WorkerCommand>) => void) | undefined,
-  };
-  vi.stubGlobal('self', scope);
-  vi.resetModules();
-  try {
-    await import('../src/simulation/worker');
-    const send = (data: WorkerCommand) =>
-      scope.onmessage!({ data: structuredClone(data) } as MessageEvent<WorkerCommand>);
-    const last = () => {
-      const update = updates.at(-1);
-      if (update?.kind !== 'state') throw new Error('Worker did not publish its state');
-      return update;
+it.each([1, 2])(
+  'produces the same v%i checkout trace and result through worker Play, MAX and captured replay',
+  async (version) => {
+    vi.useFakeTimers();
+    const updates: WorkerUpdate[] = [];
+    const scope = {
+      postMessage: (value: WorkerUpdate) => updates.push(structuredClone(value)),
+      onmessage: undefined as ((event: MessageEvent<WorkerCommand>) => void) | undefined,
     };
-    const { value } = model();
-    const snapshot = behaviors();
-    const options: ExecutionOptions = {
-      durationSeconds: 75,
-      seed: 42,
-      runId: 'checkout-parity',
-      behaviors: snapshot,
-    };
-    send({ kind: 'start', model: value, options: { ...options, speed: 100 } });
-    await vi.runAllTimersAsync();
-    const play = last().result;
-    expect(play?.metrics.completed).toBe(2);
-    send({ kind: 'start', model: value, options: { ...options, speed: 'max' } });
-    await vi.runAllTimersAsync();
-    const max = last().result;
-    expect(max).toEqual(play);
-    snapshot.definitions[0].source = thresholdSource.replace('= 15', '= 100');
-    expect(runSimulation(value, options).metrics.completed).toBe(1);
-    send({ kind: 'seek', timeSeconds: 75 });
-    await vi.runAllTimersAsync();
-    expect(last().state.events).toEqual(max!.events);
-    expect(last().state.behaviorTrace).toEqual(max!.behaviorTrace);
-    expect(last().state.metrics).toEqual(max!.metrics);
-    expect(updates.some(({ kind }) => kind === 'error')).toBe(false);
-  } finally {
-    vi.clearAllTimers();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
+    vi.stubGlobal('self', scope);
     vi.resetModules();
-  }
+    try {
+      await import('../src/simulation/worker');
+      const send = (data: WorkerCommand) =>
+        scope.onmessage!({ data: structuredClone(data) } as MessageEvent<WorkerCommand>);
+      const last = () => {
+        const update = updates.at(-1);
+        if (update?.kind !== 'state') throw new Error('Worker did not publish its state');
+        return update;
+      };
+      const { value } = model();
+      const snapshot =
+        version === 1
+          ? behaviors()
+          : initializeSimulationBehaviorSnapshot(delayedBehaviors(), value);
+      const options: ExecutionOptions = {
+        durationSeconds: 75,
+        seed: 42,
+        runId: 'checkout-parity',
+        behaviors: snapshot,
+      };
+      send({ kind: 'start', model: value, options: { ...options, speed: 100 } });
+      await vi.runAllTimersAsync();
+      const play = last().result;
+      expect(play?.metrics.completed).toBe(2);
+      send({ kind: 'start', model: value, options: { ...options, speed: 'max' } });
+      await vi.runAllTimersAsync();
+      const max = last().result;
+      expect(max).toEqual(play);
+      snapshot.definitions[0].source =
+        version === 1
+          ? thresholdSource.replace('= 15', '= 100')
+          : delayedSource.replace('== 2', '== 200');
+      expect(runSimulation(value, options).metrics.completed).toBe(1);
+      const terminal =
+        max?.behaviorProcessedEvents === undefined
+          ? undefined
+          : { status: 'completed' as const, processedEvents: max.behaviorProcessedEvents };
+      send({ kind: 'seek', timeSeconds: 75, ...(terminal ? { terminal } : {}) });
+      await vi.runAllTimersAsync();
+      expect(last().state.events).toEqual(max!.events);
+      expect(last().state.behaviorTrace).toEqual(max!.behaviorTrace);
+      expect(last().state.metrics).toEqual(max!.metrics);
+      if (version === 2) {
+        expect(sends(play!)).toMatchObject([{ sentAtSeconds: 0, dueAtSeconds: 5 }]);
+        send({
+          kind: 'start',
+          model: value,
+          options: { ...options, behaviors: delayedBehaviors(), speed: 1 },
+        });
+        await vi.advanceTimersByTimeAsync(1_000);
+        send({ kind: 'stop' });
+        const stopped = last().result!;
+        expect(stopped.behaviorTrace).toContainEqual(
+          expect.objectContaining({ kind: 'discard', messageId: 1, decision: 'cancelled' }),
+        );
+        send({
+          kind: 'seek',
+          timeSeconds: stopped.timeSeconds,
+          terminal: { status: 'stopped', processedEvents: stopped.behaviorProcessedEvents! },
+        });
+        await vi.runAllTimersAsync();
+        const state = last().state;
+        expect(state.status).toBe('stopped');
+        expect(state.behaviorTrace).toEqual(stopped.behaviorTrace);
+        expect(state.events).toEqual(stopped.events);
+        expect(state.metrics).toEqual(stopped.metrics);
+      }
+      expect(updates.some(({ kind }) => kind === 'error')).toBe(false);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  },
+);
+
+describe('version 2 scheduled Behavior execution', () => {
+  it('keeps state per binding and orders equal-time claims against the actual shared staff pool', () => {
+    const { value } = model(17, 3);
+    addWork(value, 'other', 17);
+    const snapshot = delayedBehaviors();
+    snapshot.bindings.push(
+      {
+        id: 'watch-other',
+        definitionId: 'threshold',
+        nodeId: 'other',
+        parameters: { receiver: 'other' },
+      },
+      {
+        id: 'reserve-other',
+        definitionId: 'reserve',
+        nodeId: 'other',
+        parameters: { staffing: 'staff' },
+      },
+    );
+    const captured = initializeSimulationBehaviorSnapshot(snapshot, value);
+    expect(captured.initialState).toEqual({ watch: { count: 0 }, 'watch-other': { count: 0 } });
+    const result = runSimulation(value, { behaviors: captured });
+    expect(sends(result)).toMatchObject([
+      {
+        bindingId: 'watch',
+        nodeId: 'work',
+        sentAtSeconds: 0,
+        dueAtSeconds: 5,
+        messageId: 1,
+        line: 7,
+      },
+      {
+        bindingId: 'watch-other',
+        nodeId: 'other',
+        sentAtSeconds: 0,
+        dueAtSeconds: 5,
+        messageId: 2,
+        line: 7,
+      },
+    ]);
+    expect(reserves(result)).toMatchObject([
+      {
+        bindingId: 'reserve',
+        messageId: 1,
+        timeSeconds: 5,
+        phase: 5,
+        decision: 'opened-and-allocated',
+      },
+      {
+        bindingId: 'reserve-other',
+        messageId: 2,
+        timeSeconds: 5,
+        phase: 5,
+        decision: 'staff-busy',
+      },
+    ]);
+    expect(result.metrics.completed).toBe(3);
+    expect(runSimulation(value).metrics.completed).toBe(2);
+    expect(captured.initialState).toEqual({ watch: { count: 0 }, 'watch-other': { count: 0 } });
+    expect(runSimulation(value, { behaviors: captured }).behaviorTrace).toEqual(
+      result.behaviorTrace,
+    );
+  });
+
+  it('delivers at an inclusive horizon, discards later messages, and drains delayed work', () => {
+    const { value } = model();
+    const snapshot = delayedBehaviors();
+    const short = runSimulation(value, { behaviors: snapshot, durationSeconds: 4.999 });
+    expect(reserves(short)).toHaveLength(0);
+    expect(short.behaviorTrace).toContainEqual(
+      expect.objectContaining({
+        kind: 'discard',
+        timeSeconds: 4.999,
+        dueAtSeconds: 5,
+        messageId: 1,
+        decision: 'beyond-horizon',
+      }),
+    );
+    const inclusive = runSimulation(value, { behaviors: snapshot, durationSeconds: 5 });
+    expect(reserves(inclusive)).toMatchObject([
+      { timeSeconds: 5, decision: 'opened-and-allocated' },
+    ]);
+    const drained = runSimulation(value, {
+      behaviors: snapshot,
+      durationSeconds: 4.999,
+      untilComplete: true,
+    });
+    expect(drained.metrics.completed).toBe(17);
+    expect(reserves(drained)).toMatchObject([{ timeSeconds: 5, decision: 'opened-and-allocated' }]);
+    expect(drained.behaviorTrace?.some(({ kind }) => kind === 'discard')).toBe(false);
+  });
+
+  it('replays a Stop in the middle of an equal-time batch without running its remaining callbacks', () => {
+    const { value } = model();
+    const options = { behaviors: delayedBehaviors(), seed: 42, runId: 'behavior-stop' };
+    const engine = new SimulationEngine(value, options);
+    while (!sends(engine.state()).length) expect(engine.advance(0, 1, true)).toBe(false);
+    engine.stop();
+    const stopped = engine.result();
+    expect(stopped.timeSeconds).toBe(0);
+    expect(stopped.behaviorTrace).toContainEqual(
+      expect.objectContaining({
+        kind: 'discard',
+        timeSeconds: 0,
+        dueAtSeconds: 5,
+        messageId: 1,
+        decision: 'cancelled',
+      }),
+    );
+    const replay = new SimulationEngine(value, options);
+    expect(replay.advance(0, 100, true, stopped.behaviorProcessedEvents)).toBe(true);
+    expect(replay.result()).toEqual(stopped);
+  });
+
+  it('caps same-time deliveries across separate originating timestamps', () => {
+    const { value } = model();
+    const snapshot = delayedBehaviors();
+    snapshot.definitions[0].source = `parameter receiver as node
+on queueChanged
+  if queue.previousLength < queue.length and queue.length <= 4 then
+    repeat 32
+      send "batch" to node receiver after 60
+    end repeat
+  end if
+  if queue.previousLength > queue.length and queue.length == 15 then
+    send "late origin" to node receiver
+  end if
+end`;
+    const result = runSimulation(value, { behaviors: snapshot });
+    const messages = result.behaviorTrace?.filter(({ kind }) => kind === 'message');
+    expect(messages).toHaveLength(129);
+    expect(messages?.slice(0, 128).every(({ decision }) => decision === 'no-active-handler')).toBe(
+      true,
+    );
+    expect(messages?.at(-1)).toMatchObject({
+      message: 'late origin',
+      timeSeconds: 60,
+      sentAtSeconds: 60,
+      dueAtSeconds: 60,
+      decision: 'due-time-limit',
+    });
+  });
 });
 
 it('restores captured code, remaps directed node references and reproduces the archived trace', async () => {

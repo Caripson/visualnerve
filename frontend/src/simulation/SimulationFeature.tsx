@@ -154,14 +154,21 @@ export function SimulationFeature() {
   const diagramId = graph.diagram.id;
   const model = graph.simulation;
   const library = getBehaviorLibrary(graph);
+  const overrides = model.scenarios.find(({ id }) => id === scenarioId)?.overrides.behaviors;
   const enabledDefinitionIds = new Set(
-    library.bindings.filter((binding) => binding.enabled).map((binding) => binding.definitionId),
+    library.bindings
+      .filter((binding) =>
+        overrides && Object.hasOwn(overrides, binding.id)
+          ? (overrides[binding.id].enabled ?? binding.enabled)
+          : binding.enabled,
+      )
+      .map((binding) => binding.definitionId),
   );
   const collaborationRole = collaborationPermissions.role(diagramId);
   const behaviorNotice =
     behaviorsEnabled && enabledDefinitionIds.size > 0
       ? collaborationRole
-        ? 'Behaviors are paused during live collaboration.'
+        ? 'Simulation skips Behaviors during live collaboration.'
         : library.definitions.some(
               (definition) =>
                 enabledDefinitionIds.has(definition.id) &&
@@ -223,7 +230,11 @@ export function SimulationFeature() {
       const savedId = saved.diagram.id;
       const behaviors =
         behaviorsEnabled && !collaborationPermissions.role(savedId)
-          ? captureSimulationBehaviors(saved, (definition) => canRunBehavior(savedId, definition))
+          ? captureSimulationBehaviors(
+              saved,
+              (definition) => canRunBehavior(savedId, definition),
+              scenarioId || undefined,
+            )
           : undefined;
       if (
         canResume &&

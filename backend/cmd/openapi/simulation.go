@@ -147,9 +147,19 @@ func addSimulationSchemas(schemas object) {
 	}
 	schemas["SimulationResourceOverride"].(object)["properties"].(object)["scaling"] = simNullable(ref("SimulationScalingPartial"))
 	schemas["SimulationEconomicsOverride"] = simPartial(strictObject(nil, object{"maximumBudget": simNumber(0)}))
+	schemas["SimulationBehaviorOverride"] = strictObject(nil, object{
+		"enabled": object{"type": "boolean"},
+		"parameters": object{"type": "object", "maxProperties": 32, "additionalProperties": object{"oneOf": []object{
+			{"type": "string", "maxLength": 4096},
+			{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+			{"type": "boolean"},
+		}}},
+	})
+	schemas["SimulationBehaviorOverride"].(object)["description"] = "Portable settings for an existing Behavior binding. Omitted values inherit from the diagram. This data cannot grant permission to execute a source."
 	schemas["SimulationScenarioOverrides"] = strictObject(nil, object{
 		"nodes": simMap("SimulationNodeOverride"), "edges": simMap("SimulationEdgeOverride"),
 		"particleTypes": simMap("SimulationParticleTypeOverride"), "resources": simMap("SimulationResourceOverride"), "improvements": simMap("SimulationImprovementOverride"), "processes": simMap("SimulationProcessOverride"), "economics": simNullable(ref("SimulationEconomicsOverride")),
+		"behaviors": object{"type": "object", "maxProperties": 500, "additionalProperties": ref("SimulationBehaviorOverride")},
 	})
 	schemas["SimulationScenarioOverrides"].(object)["description"] = "Typed JSON Merge Patch overrides keyed by stable semantic IDs. In entity/economics patches, null removes the inherited property and arrays replace complete values. Required properties, entity IDs and node types cannot be removed; each resolved scenario is validated. Null markers persist in native JSON, IndexedDB and API reads without mutating Baseline."
 	schemas["SimulationScenario"] = strictObject([]string{"id", "name", "overrides"}, object{

@@ -729,7 +729,7 @@ export function compileBehavior(
   }
 }
 
-/** The staging UI and simulator still execute the shipped version only. */
+/** Validate a source against the original version 1 preview. */
 export function compilePreviewBehavior(source: string, version: number) {
   return version === BEHAVIOR_PREVIEW_VERSION
     ? compileBehavior(source, version)

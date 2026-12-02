@@ -5,13 +5,17 @@ import type { WorkspaceStorage, WorkspaceOperation } from '../storage/contracts'
 import { StorageError } from '../model/validation';
 import { AppUpdateBlockedError } from '../updates/errors';
 import { behaviorsEnabled } from '../behaviors/feature';
-import { behaviorTrust, captureBehaviorAuthority } from '../behaviors/trust';
+import {
+  behaviorTrust,
+  captureBehaviorAuthority,
+  captureBehaviorReviewScope,
+} from '../behaviors/trust';
 import { collaborationPermissions } from '../collaboration/access';
 import { SimulationClient } from './client';
 import { SimulationRunStore, simulationRetentionLimits } from './run-store';
 import { assertSimulationModel, resolveScenario } from './schema';
 import { compareSimulationResults } from './engine';
-import { SimulationBehaviors } from './behaviors';
+import { initializeSimulationBehaviorSnapshot } from './behaviors';
 import { canHaveWorker, ownRun, runOwners, type RunOwnership } from './run-ownership';
 import type { SimulationRunRecord } from './storage';
 import type {
@@ -60,6 +64,8 @@ interface LiveRun {
   ownershipUpdate?: Promise<void>;
   replayReject?: (error: Error) => void;
   behaviorAuthority?: BehaviorAuthority;
+  archiveReplayAuthority?: BehaviorAuthority;
+  replayAuthority?: BehaviorAuthority;
   unsavedArchive?: { run: SimulationRunInfo; state?: SimulationState; requireExisting?: boolean };
 }
 export const simulationRuntimeLimits = { cachedRuns: 60, activeRuns: 4 };
@@ -192,6 +198,7 @@ export class SimulationService {
     live.replayClient = undefined;
     live.replayOrigin = undefined;
     live.replayToken = undefined;
+    live.replayAuthority = undefined;
     const reject = live.replayReject;
     live.replayReject = undefined;
     if (error) reject?.(error);
@@ -285,14 +292,32 @@ export class SimulationService {
   }
   private watchBehaviorAuthority() {
     this.behaviorObserver ??= behaviorTrust.subscribe(() => {
+      let replayChanged = false;
       for (const [id, live] of this.runs) {
-        if (!live.behaviorAuthority) continue;
-        const error = behaviorAuthorityError(live.view.run.diagramId, live.behaviorAuthority);
-        if (!error) continue;
-        live.behaviorAuthority = undefined;
-        this.cancelReplay(live, error);
-        if (live.client) this.stopUnauthorizedRun(id, live, error);
+        const { diagramId } = live.view.run;
+        if (
+          live.archiveReplayAuthority &&
+          behaviorAuthorityError(diagramId, live.archiveReplayAuthority)
+        ) {
+          live.archiveReplayAuthority = undefined;
+          replayChanged = true;
+        }
+        if (live.replayAuthority) {
+          const error = behaviorAuthorityError(diagramId, live.replayAuthority);
+          if (error) {
+            this.cancelReplay(live, error);
+            replayChanged = true;
+          }
+        }
+        if (live.behaviorAuthority) {
+          const error = behaviorAuthorityError(diagramId, live.behaviorAuthority);
+          if (error) {
+            live.behaviorAuthority = undefined;
+            if (live.client) this.stopUnauthorizedRun(id, live, error);
+          }
+        }
       }
+      if (replayChanged) this.emit();
     });
   }
   private stopUnauthorizedRun(id: string, live: LiveRun, error: Error) {
@@ -411,11 +436,20 @@ export class SimulationService {
       scenarios: [],
     };
     assertSimulationModel(resolved);
-    const behaviors = input.behaviors ? structuredClone(input.behaviors) : undefined;
+    let behaviors = input.behaviors ? structuredClone(input.behaviors) : undefined;
     const behaviorAuthority = behaviors
       ? authorizeBehaviorExecution(diagramId, behaviors, input.origin, previousBehaviorAuthority)
       : undefined;
-    if (behaviors) new SimulationBehaviors(behaviors, resolved);
+    if (behaviors) {
+      try {
+        behaviors = initializeSimulationBehaviorSnapshot(behaviors, resolved);
+      } catch (error) {
+        const scenario = model.scenarios.find(({ id }) => id === input.scenarioId);
+        if (scenario && error instanceof StorageError && error.status === 422)
+          throw new StorageError(422, `Scenario "${scenario.name}": ${error.message}`);
+        throw error;
+      }
+    }
     if (input.speed !== undefined && ![1, 10, 100, 'max'].includes(input.speed))
       throw new StorageError(422, 'Simulation speed must be 1, 10, 100 or max.');
     for (const key of ['animated', 'startPaused', 'untilComplete'] as const)
@@ -872,6 +906,48 @@ export class SimulationService {
     this.emit();
     return structuredClone(live.view.run);
   }
+  hasReviewedArchiveReplay(id: string) {
+    return !!this.runs.get(id)?.archiveReplayAuthority?.();
+  }
+  async allowReviewedArchiveReplay(
+    id: string,
+    reviewed: SimulationBehaviorSnapshot,
+    beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+  ) {
+    const live = this.requireLocalRun(id);
+    const diagramId = live.view.run.diagramId;
+    const scope = captureBehaviorReviewScope(diagramId, reviewed.definitions);
+    assertBehaviorAuthority(diagramId, scope);
+    const run = await this.get(id);
+    const snapshot = run.options.behaviors;
+    if (!behaviorsEnabled || !snapshot || canHaveWorker(run.status))
+      throw new StorageError(409, 'Choose a saved Behavior run before allowing its source.');
+    if (JSON.stringify(snapshot) !== JSON.stringify(reviewed))
+      throw new StorageError(409, 'The captured source changed. Review the saved run again.');
+    initializeSimulationBehaviorSnapshot(
+      snapshot,
+      resolveScenario(run.model, run.options.scenarioId, run.options.demandMultiplier),
+    );
+    await this.guard(live, 'ui', beforeWrite);
+    assertBehaviorAuthority(diagramId, scope);
+    if (live.archiveReplayAuthority?.()) return;
+    const authority: BehaviorAuthority = () => live.archiveReplayAuthority === authority && scope();
+    live.archiveReplayAuthority = authority;
+    this.watchBehaviorAuthority();
+    this.emit();
+  }
+  revokeReviewedArchiveReplay(id: string) {
+    const live = this.runs.get(id);
+    if (!live?.archiveReplayAuthority) return;
+    const current = live.archiveReplayAuthority;
+    live.archiveReplayAuthority = undefined;
+    if (live.replayAuthority === current)
+      this.cancelReplay(
+        live,
+        new StorageError(403, 'Captured Behavior replay approval was revoked.'),
+      );
+    this.emit();
+  }
   async seek(
     id: string,
     timeSeconds: number,
@@ -899,7 +975,7 @@ export class SimulationService {
             run.diagramId,
             run.options.behaviors,
             origin,
-            live.behaviorAuthority,
+            live.archiveReplayAuthority ?? live.behaviorAuthority,
           )
         : undefined;
       await this.guard(live, origin, options.beforeWrite);
@@ -908,15 +984,13 @@ export class SimulationService {
         throw new StorageError(409, 'Replay run was unloaded before execution could start.');
       this.cancelReplay(live, new StorageError(409, 'Replay was replaced by another seek.'));
       this.watchPermissions();
-      if (behaviorAuthority) {
-        live.behaviorAuthority = behaviorAuthority;
-        this.watchBehaviorAuthority();
-      }
+      if (behaviorAuthority) this.watchBehaviorAuthority();
       return new Promise<SimulationState>((resolve, reject) => {
         const token = Symbol('replay');
         live.replayToken = token;
         live.replayOrigin = origin;
         live.replayReject = reject;
+        live.replayAuthority = behaviorAuthority;
         let seeking = false;
         try {
           live.replayClient = new SimulationClient(
@@ -932,7 +1006,19 @@ export class SimulationService {
               }
               if (!seeking) {
                 seeking = true;
-                live.replayClient?.send({ kind: 'seek', timeSeconds });
+                const result = run.result;
+                const status = result?.status;
+                const terminal =
+                  result?.timeSeconds === timeSeconds &&
+                  result.behaviorProcessedEvents !== undefined &&
+                  (status === 'completed' || status === 'failed' || status === 'stopped')
+                    ? { status, processedEvents: result.behaviorProcessedEvents }
+                    : undefined;
+                live.replayClient?.send({
+                  kind: 'seek',
+                  timeSeconds,
+                  ...(terminal ? { terminal } : {}),
+                });
                 return;
               }
               live.view = { ...live.view, state: update.state, replayTimeSeconds: timeSeconds };

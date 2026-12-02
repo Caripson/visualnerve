@@ -11,7 +11,7 @@ Visual Nerve Script is the language for **Behaviors**. A definition contains the
 | Version | Language support | Where it runs |
 | --- | --- | --- |
 | 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator when the Behavior preview is available and enabled. |
-| 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status proposals and delayed messages | The language parser and controlled test hosts. The current editor and Process Simulator preview execute version 1. |
+| 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator when the Behavior preview is available and enabled. |
 
 Every definition keeps its stored version. A version 1 definition continues to use version 1 syntax and behavior. You can inspect source saved under a version the current app cannot execute. Such a definition reports an unsupported-version diagnostic at line 1, column 1. The language version is independent of the native diagram or workspace backup format version.
 
@@ -57,9 +57,9 @@ In version 2, `repeat COUNT` and `end repeat` form a counted loop. The interpret
 
 A definition needs at least one handler. Start a handler with `on EVENT` and close it with `end`. Each named event and each exact quoted message name can occur once per definition. A definition can contain both editor and simulation handlers. On a given event, the host evaluates eligible, enabled bindings in their saved order and supplies the matching handler's event fields.
 
-In the 2D editor preview, a manually created connection evaluates eligible bindings on the source card. The accepted rename and the connection form one undoable edit. Conflicting valid rename proposals leave the target title in place and appear in the trace. Opening or importing a document, undoing or redoing an edit, and received collaboration updates do not start a handler. The current editor Behavior preview is local and is unavailable while a live collaboration session is active.
+In the 2D editor preview, a manually created connection evaluates eligible bindings on the source card. Accepted title and status changes form one undoable edit with the connection. When proposals disagree on a field, that field keeps its former value and the trace shows the conflict. Opening, importing, API graph writes, reconnecting an existing edge, undo and redo do not start a handler. The preview runs in local diagrams outside active collaboration sessions.
 
-The simulator captures active source, binding parameters and order, model and seed at the start of a run for replay. Changes made to a definition during a run apply when starting a later run.
+The simulator captures active source, version, effective binding parameters and order, initial state, model and seed at the start of a run for replay. A scenario can override whether a binding participates and the values it receives. Unspecified values inherit from Baseline. Changing a definition or scenario affects later runs, while replay uses the original capture.
 
 Version 2 adds `property NAME as TYPE = LITERAL` for simulation. Declare up to 16 properties before the handlers, using text, number or boolean initializers. A simulation handler reads the property by name and writes it with `set`. Each binding has independent state initialized at the start of each run. A successful handler commits its state before the host evaluates the proposed actions. A routine host denial, such as busy staff, retains the new state. An interpreter diagnostic discards that handler's writes and proposals. Editor handlers cannot read or write properties.
 
@@ -82,7 +82,7 @@ A successful handler returns proposals in source order. The host applies graph v
 | Action syntax | Versions | Events and context | Compatible target or resource |
 | --- | --- | --- | --- |
 | `rename target to title` | 1 and 2 | `connectionAdded` in the editor | The new connection's target card in the editor host. The title is text. |
-| `set status of target to status` | 2, controlled test host | `connectionAdded` in the editor | The new connection's target card in the test host. The host checks the text status against its allowed values. |
+| `set status of target to status` | 2 | `connectionAdded` in the editor | The new connection's target card. Choose `planned`, `in-progress`, `blocked`, `done` or empty text to clear. |
 | `send "message name" to node target [after seconds]` | 1 for immediate sends. Version 2 adds `after seconds`. | `queueChanged` and quoted message handlers in simulation | A Work node referenced by its stable ID, including the sending Work node when explicitly selected. |
 | `open reserve slot using resource staffing` | 1 and 2 | `queueChanged` and quoted message handlers in simulation | The Work node handling the queue change or message. The selected resource must satisfy its staffing configuration. |
 
@@ -92,9 +92,9 @@ Square brackets in the send row mark an optional clause. For reserve requests, t
 
 A send names an explicit receiving node and a double-quoted message. Names match exactly, including case, and must contain non-whitespace content, exclude control characters and fit within 80 UTF-16 code units. A quoted handler receives only messages with that exact name.
 
-Immediate sends are queued for the current simulated time. The version 1 simulator preview processes them after the current handler and normal dispatch. Equal-time Behavior work runs in engine sequence order. A receiver with no active matching handler is recorded in the trace.
+Immediate sends are queued for the current simulated time. The simulator processes them after the current handler and normal dispatch. Equal-time Behavior work runs in engine sequence order. A receiver with no active matching handler is recorded in the trace.
 
-In version 2, `after SECONDS` accepts an integer from 0 through 86,400 in simulated seconds. Omitting `after` and using `after 0` produce the same immediate proposal. The version 2 scheduler tests deliver by due time and then enqueue order across senders. A normal run horizon includes messages due at the horizon. Drain mode continues into queued work and its follow-ups. Cancellation discards pending messages, and replay uses the same captured inputs to reproduce delivery order.
+In version 2, `after SECONDS` accepts an integer from 0 through 86,400 in simulated seconds. Omitting `after` and using `after 0` produce the same immediate proposal. Delayed deliveries follow due time, phase and enqueue sequence across senders. A normal run horizon includes messages due at the horizon. Drain mode continues into queued work and its follow-ups. Cancellation discards pending messages, and replay uses the same captured inputs to reproduce delivery order.
 
 ## Running limits and diagnostics
 
@@ -116,7 +116,7 @@ In version 2, `after SECONDS` accepts an integer from 0 through 86,400 in simula
 | Version 2 repeat count | 0–32 |
 | Version 2 delay in seconds | 0–86,400 |
 
-Each executed statement and evaluated conjunct counts as one instruction. Version 2 also counts each addition after the first operand and each repeat iteration, including an empty one. The simulator budget counts all sends from a handler together. Delivery can reach depth 16. A handler reached at depth 16 can run without sending another message. The controlled version 2 scheduler also caps pending messages at 4,096, accepted enqueues at 4,096 per run and deliveries at 128 per due timestamp. These checks are separate from the interpreter's send limits.
+Each executed statement and evaluated conjunct counts as one instruction. Version 2 also counts each addition after the first operand and each repeat iteration, including an empty one. The simulator budget counts all sends from a handler together. Delivery can reach depth 16. A handler reached at depth 16 can run without sending another message. The simulator also caps pending messages at 4,096, accepted enqueues at 4,096 per run and deliveries at 128 per due timestamp. These checks are separate from the interpreter's send limits.
 
 A diagnostic includes a readable message and a one-based line and column. The column counts UTF-16 code units. These are the diagnostic categories.
 
@@ -180,7 +180,7 @@ end
 
 ### Propose a title and status
 
-**Version 2 · Controlled editor test.** A new connection proposes **Standard review**, then the status **in-progress** for the target. An `urgent` binding proposes **Priority review** first instead. The test host can apply the pair together.
+**Version 2 · Editor preview.** A new connection sets **Standard review** and **in-progress** on the target. An `urgent` binding sets **Priority review** as its title. Undo restores both fields and removes the connection.
 
 <!-- vn-script: title-and-status v2 -->
 ```text
@@ -201,7 +201,7 @@ end
 
 ### Count queue increases and send later
 
-**Version 2 · Controlled simulation test.** Each binding counts its own queue increases during a run. At the second increase it proposes **open checkout** for delivery three simulated seconds later. A falling queue leaves the count unchanged.
+**Version 2 · Process Simulator preview.** Each binding counts its own queue increases during a run. At the second increase it proposes **open checkout** for delivery three simulated seconds later. A falling queue leaves the count unchanged.
 
 <!-- vn-script: delayed-counter v2 -->
 ```text
@@ -221,7 +221,7 @@ end
 
 ### Propose a bounded batch of messages
 
-**Version 2 · Controlled simulation test.** A **batch ready** message proposes two **inspect item** sends by default. A binding can choose any count from 0 to 32. A zero count proposes no sends.
+**Version 2 · Process Simulator preview.** A **batch ready** message proposes two **inspect item** sends by default. A binding can choose any count from 0 to 32. A zero count proposes no sends.
 
 <!-- vn-script: counted-batch v2 -->
 ```text

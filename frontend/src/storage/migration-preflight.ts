@@ -16,6 +16,7 @@ import { logicalJsonChunks, logicalJsonLimits } from '../security/vault-logical-
 import { encodeWorkspaceIndexKey, projectWorkspaceIndexes } from '../security/vault-indexes';
 import type { MigrationRecords } from './migration-digest';
 import { isMigrationTechnicalSetting } from './migration-settings';
+import { BEHAVIOR_TEMPLATE_SETTING, readUserBehaviorTemplates } from '../behaviors/templates';
 
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -262,9 +263,13 @@ export async function prepareWorkspaceMigration(
       Object.keys(setting).some((key) => key !== 'key' && key !== 'value')
     )
       bad();
-  records.settings = records.settings.filter(
-    (setting) => !isMigrationTechnicalSetting(setting.key),
-  );
+  records.settings = records.settings
+    .filter((setting) => !isMigrationTechnicalSetting(setting.key))
+    .map((setting) =>
+      setting.key === BEHAVIOR_TEMPLATE_SETTING
+        ? { ...setting, value: readUserBehaviorTemplates(setting.value) }
+        : setting,
+    );
   const graphs: Graph[] = [];
   for (const diagram of records.diagrams) {
     const sources = records.datasets.filter((dataset) => dataset.diagramId === diagram.id);

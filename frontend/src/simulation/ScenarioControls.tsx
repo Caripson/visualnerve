@@ -2,6 +2,9 @@ import { useI18n } from '../i18n';
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import { setSimulationModel } from './document';
+import { behaviorsEnabled } from '../behaviors/feature';
+import { behaviorEditAllowed } from '../behaviors/interaction';
+import { BehaviorScenarioOverrides } from './BehaviorScenarioOverrides';
 
 export function ScenarioControls({
   graph,
@@ -72,6 +75,13 @@ export function ScenarioControls({
           )}
         </p>
       </div>
+      {behaviorsEnabled && behaviorEditAllowed(graph.diagram.id) && (
+        <BehaviorScenarioOverrides
+          graph={graph}
+          overrides={scenario.overrides}
+          change={(overrides) => change({ overrides })}
+        />
+      )}
     </details>
   );
 }

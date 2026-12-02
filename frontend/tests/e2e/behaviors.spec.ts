@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { acknowledge } from './fixtures';
 import { createBehaviorDemo } from '../../src/behaviors/demo';
-import { bindBehavior, getBehaviorLibrary } from '../../src/behaviors/document';
+import { bindBehavior, getBehaviorLibrary, setBehaviorLibrary } from '../../src/behaviors/document';
 
 test.skip(
   process.env.VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW !== '1',
@@ -46,6 +46,19 @@ async function connect(page: Page, source: string, target: string) {
   await dialog.getByRole('combobox', { name: 'Connection from' }).selectOption({ label: source });
   await dialog.getByRole('combobox', { name: 'Connection to' }).selectOption({ label: target });
   await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+}
+
+async function connectHandles(page: Page, source: Locator, target: Locator) {
+  const outbound = source.locator('.react-flow__handle-right.source');
+  const inbound = target.locator('.react-flow__handle-left.target');
+  await expect(outbound).toBeVisible();
+  await expect(inbound).toBeVisible();
+  const from = (await outbound.boundingBox())!;
+  const to = (await inbound.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  await page.mouse.up();
 }
 
 async function allowSavedSource(page: Page, name: string) {
@@ -235,4 +248,104 @@ test('the Behavior library requires explicit preview opt-in', async ({ page }) =
   await acknowledge(page);
   await expect(page.getByRole('heading', { name: 'Kiosk package pickup', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Behavior library', exact: true })).toHaveCount(0);
+});
+
+test('reviewed v2 status and title are one undoable edit from canvas handles and the dialog', async ({
+  page,
+}) => {
+  const demo = createBehaviorDemo('behaviors-editor');
+  const [source, , first, second] = demo.nodes;
+  first.status = 'planned';
+  second.status = 'planned';
+  const definition = {
+    ...getBehaviorLibrary(demo).definitions[0],
+    name: 'Prepare review',
+    version: 2,
+    source: `on connectionAdded
+  rename event.target to "Ready for review"
+  set status of event.target to "in-progress"
+end`,
+  };
+  const imported = setBehaviorLibrary(demo, {
+    definitions: [definition],
+    bindings: [
+      {
+        id: 'authored-v2-binding',
+        definitionId: definition.id,
+        nodeId: source.id,
+        enabled: true,
+        parameters: {},
+      },
+    ],
+  });
+  await page.goto('?behaviors=1');
+  await acknowledge(page);
+  await page.getByLabel('Import file').setInputFiles({
+    name: 'status-behavior.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(imported)),
+  });
+  const library = page.getByRole('button', { name: 'Behavior library', exact: true });
+  const row = page.getByRole('article', { name: definition.name });
+  await library.click();
+  await expect(row).toContainText('Review required');
+  await allowSavedSource(page, definition.name);
+  await expect(row).toContainText('Active');
+  await library.click();
+
+  const firstCard = page.locator(`.react-flow__node[data-id="${first.id}"]`);
+  const secondCard = page.locator(`.react-flow__node[data-id="${second.id}"]`);
+  const edges = page.locator('.react-flow__edge');
+  await connectHandles(page, canvasCard(page, source.title), firstCard);
+  await expect(edges).toHaveCount(1);
+  const addedEdgeId = await edges.getAttribute('data-id');
+  await expect(firstCard).toContainText('Ready for review');
+  await expect(firstCard.getByTestId('node-status')).toHaveAttribute(
+    'aria-label',
+    'Status: In progress',
+  );
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(edges).toHaveCount(0);
+  await expect(firstCard).toContainText(first.title);
+  await expect(firstCard.getByTestId('node-status')).toHaveAttribute(
+    'aria-label',
+    'Status: Planned',
+  );
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(edges).toHaveCount(1);
+  await expect(edges).toHaveAttribute('data-id', addedEdgeId!);
+  await expect(firstCard).toContainText('Ready for review');
+  await expect(firstCard.getByTestId('node-status')).toHaveAttribute(
+    'aria-label',
+    'Status: In progress',
+  );
+
+  await connect(page, source.title, second.title);
+  await expect(edges).toHaveCount(2);
+  await expect(secondCard).toContainText('Ready for review');
+  await expect(secondCard.getByTestId('node-status')).toHaveAttribute(
+    'aria-label',
+    'Status: In progress',
+  );
+  await firstCard.click();
+  await library.click();
+  await page.getByText('Behavior trace (4)', { exact: true }).click();
+  await expect(page.getByText('Mål A → Ready for review', { exact: true })).toBeVisible();
+  await expect(page.getByText('Mål B → Ready for review', { exact: true })).toBeVisible();
+  await expect(page.getByText('Status: planned → in-progress', { exact: true })).toHaveCount(2);
+  await page.getByRole('checkbox', { name: 'Selected card only' }).check();
+  await expect(page.getByText('Mål A → Ready for review', { exact: true })).toBeVisible();
+  await expect(page.getByText('Mål B → Ready for review', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Status: planned → in-progress', { exact: true })).toHaveCount(1);
+
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.goto('?behaviors=1');
+  await page.getByRole('button', { name: demo.diagram.name, exact: true }).click();
+  await expect(edges).toHaveCount(2);
+  await expect(firstCard).toContainText('Ready for review');
+  await expect(firstCard.getByTestId('node-status')).toHaveAttribute(
+    'aria-label',
+    'Status: In progress',
+  );
 });

@@ -11,6 +11,10 @@ import { SimulationService, simulationRuntimeLimits } from '../src/simulation/se
 import { SimulationRunStore } from '../src/simulation/run-store';
 import { createBasicModel } from '../src/simulation/examples';
 import { SimulationEngine } from '../src/simulation/engine';
+import { createSimulationGraph } from '../src/simulation/document';
+import { captureSimulationBehaviors } from '../src/simulation/behaviors';
+import { setBehaviorLibrary } from '../src/behaviors/document';
+import { Repository } from '../src/storage/repository';
 import type { WorkerCommand, WorkerUpdate } from '../src/simulation/protocol';
 import type {
   SimulationBehaviorSnapshot,
@@ -103,6 +107,173 @@ function behaviorFixture(): SimulationBehaviorSnapshot {
 }
 
 describe('Process Simulator shared runtime', () => {
+  it('saves seeded inputs, state, events and comparison for a v2 Behavior scenario and its control', async () => {
+    const checkout = createBasicModel({ particles: 17, processingSeconds: 60 });
+    checkout.resources = [{ id: 'staff', name: 'Staff', capacity: 2, unit: 'person' }];
+    const work = checkout.nodes.find((node) => node.type === 'work')!;
+    work.work.resourceRequirements = [{ resourceId: 'staff', units: 1 }];
+    const draft = createSimulationGraph('Checkout with delayed staffing', checkout);
+    const workId = draft.simulation!.nodes.find((node) => node.type === 'work')!.id;
+    draft.simulation!.scenarios = [
+      {
+        id: 'on',
+        name: 'Assisted checkout',
+        overrides: { behaviors: { watch: { parameters: { delay: 5 } } } },
+      },
+      {
+        id: 'off',
+        name: 'Single checkout',
+        overrides: { behaviors: { watch: { enabled: false, parameters: { receiver: workId } } } },
+      },
+      {
+        id: 'invalid',
+        name: 'Invalid delay',
+        overrides: { behaviors: { watch: { parameters: { delay: 'never' } } } },
+      },
+    ];
+    const definitions = [
+      {
+        id: 'threshold',
+        name: 'Queue notification',
+        version: 2,
+        source: `parameter receiver as node
+parameter delay as number = 3
+property seen as number = 0
+on queueChanged
+  set seen to seen + 1
+  if seen == 2 then
+    send "reserve" to node receiver after delay
+  end if
+end`,
+      },
+      {
+        id: 'open',
+        name: 'Reserve operator',
+        version: 2,
+        source:
+          'parameter operator as resource\non "reserve"\n  open reserve slot using resource operator\nend',
+      },
+    ];
+    const repo = new Repository(db);
+    const graph = await repo.importGraph(
+      setBehaviorLibrary(draft, {
+        definitions,
+        bindings: [
+          {
+            id: 'watch',
+            definitionId: 'threshold',
+            nodeId: workId,
+            enabled: true,
+            parameters: { receiver: workId },
+          },
+          {
+            id: 'reserve',
+            definitionId: 'open',
+            nodeId: workId,
+            enabled: true,
+            parameters: { operator: 'staff' },
+          },
+        ],
+      }),
+    );
+    const activeId = graph.diagram.id;
+    const model = graph.simulation!;
+    resetBehaviorTrust(activeId);
+    for (const definition of definitions) approveBehaviorSource(activeId, definition);
+    const compareOptions = { durationSeconds: 75, seed: 42 };
+    const baseline = await service.start(activeId, model, {
+      ...compareOptions,
+      scenarioId: 'on',
+      behaviors: captureSimulationBehaviors(graph, undefined, 'on'),
+    });
+    latest().finish();
+    const baselineResult = await service.result(baseline.id);
+    const scenario = await service.start(activeId, model, {
+      ...compareOptions,
+      scenarioId: 'off',
+      behaviors: captureSimulationBehaviors(graph, undefined, 'off'),
+    });
+    latest().finish();
+    const scenarioResult = await service.result(scenario.id);
+    expect(await service.compare([baseline.id, scenario.id])).toMatchObject({
+      comparisons: [
+        { baselineRunId: baseline.id, scenarioRunId: scenario.id, delta: { completed: -1 } },
+      ],
+    });
+    const store = new SimulationRunStore(db);
+    expect(await store.get(baseline.id)).toMatchObject({
+      model,
+      options: {
+        seed: 42,
+        scenarioId: 'on',
+        behaviors: {
+          definitions,
+          bindings: [
+            { id: 'watch', parameters: { receiver: workId, delay: 5 } },
+            { id: 'reserve', parameters: { operator: 'staff' } },
+          ],
+          initialState: { watch: { seen: 0 } },
+        },
+      },
+      result: { metrics: { completed: 2 }, events: baselineResult.events },
+    });
+    expect(await store.get(scenario.id)).toMatchObject({
+      model,
+      options: { seed: 42, scenarioId: 'off', behaviors: { definitions: [definitions[1]] } },
+      result: { metrics: { completed: 1 }, events: scenarioResult.events },
+    });
+    expect(baselineResult.behaviorTrace).toContainEqual(
+      expect.objectContaining({
+        kind: 'reserve',
+        timeSeconds: 5,
+        decision: 'opened-and-allocated',
+      }),
+    );
+    expect(scenarioResult.behaviorTrace).toEqual([]);
+    await expect(
+      service.start(activeId, model, {
+        ...compareOptions,
+        scenarioId: 'invalid',
+        behaviors: captureSimulationBehaviors(graph, undefined, 'invalid'),
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: expect.stringMatching(/Invalid delay.*Queue notification.*2:11.*delay/i),
+    });
+    expect(MockWorker.instances).toHaveLength(2);
+
+    const replay = service.seek(baseline.id, baselineResult.timeSeconds);
+    await expect.poll(() => MockWorker.instances.length).toBe(3);
+    const replayWorker = latest();
+    replayWorker.emit({ kind: 'state', state: replayWorker.engine!.state() });
+    expect(replayWorker.commands[1]).toEqual({
+      kind: 'seek',
+      timeSeconds: 75,
+      terminal: { status: 'completed', processedEvents: baselineResult.behaviorProcessedEvents },
+    });
+    replayWorker.finish();
+    await expect(replay).resolves.toMatchObject({
+      behaviorTrace: baselineResult.behaviorTrace,
+      events: baselineResult.events,
+      metrics: baselineResult.metrics,
+    });
+
+    await db.diagrams.delete(diagramId);
+    const backup = JSON.parse(JSON.stringify(await db.backup()));
+    const restored = (await repo.restore(backup, 'merge')).find(
+      ({ diagram }) => diagram.name === graph.diagram.name,
+    )!;
+    const restoredWork = restored.simulation!.nodes.find((node) => node.type === 'work')!.id;
+    expect(restoredWork).not.toBe(workId);
+    const archived = (await store.list(restored.diagram.id)).find(
+      ({ options }) => options.scenarioId === 'off',
+    )!;
+    const restoredScenario = archived.model.scenarios.find(({ id }) => id === 'off');
+    expect(restoredScenario?.overrides.behaviors?.watch.parameters?.receiver).toBe(restoredWork);
+    expect(archived.result?.events).toHaveLength(scenarioResult.events.length);
+    await expect(service.seek(archived.id, 75)).rejects.toMatchObject({ status: 403 });
+  });
+
   it('requires an exact local source approval before storage or worker startup', async () => {
     const behaviors = behaviorFixture();
     const [definition] = behaviors.definitions;
@@ -126,6 +297,61 @@ describe('Process Simulator shared runtime', () => {
     expect(latest().commands[0]).toEqual({ kind: 'start', model, options: run.options });
     expect(run.options.behaviors).toEqual(behaviors);
     expect((await new SimulationRunStore(db).get(run.id)).options).toEqual(run.options);
+  });
+
+  it('approves exact captured source for one reopened run without enabling Reset or API replay', async () => {
+    const behaviors = behaviorFixture();
+    const [definition] = behaviors.definitions;
+    definition.version = 2;
+    resetBehaviorTrust(diagramId);
+    approveBehaviorSource(diagramId, definition);
+    const original = await service.start(diagramId, model, { behaviors });
+    latest().finish();
+    const result = await service.result(original.id);
+    resetBehaviorTrust(diagramId);
+    service.dispose();
+    service = new SimulationService(db);
+    const stored = await service.get(original.id);
+    const reviewed = stored.options.behaviors!;
+    await expect(service.seek(original.id, 0)).rejects.toMatchObject({ status: 403 });
+    const mismatched = structuredClone(reviewed);
+    mismatched.definitions[0].source += '\n';
+    await expect(service.allowReviewedArchiveReplay(original.id, mismatched)).rejects.toMatchObject(
+      {
+        status: 409,
+      },
+    );
+    await expect(
+      service.allowReviewedArchiveReplay(original.id, reviewed, async () => {
+        resetBehaviorTrust(diagramId);
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await service.allowReviewedArchiveReplay(original.id, reviewed);
+    expect(service.hasReviewedArchiveReplay(original.id)).toBe(true);
+    await expect(service.control(original.id, 'reset')).rejects.toMatchObject({ status: 403 });
+    await expect(service.start(diagramId, model, { behaviors })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(service.seek(original.id, 0, { origin: 'api' })).rejects.toMatchObject({
+      status: 409,
+    });
+
+    const replay = service.seek(original.id, result.timeSeconds);
+    await expect.poll(() => MockWorker.instances.length).toBe(2);
+    const worker = latest();
+    expect(worker.commands[0]).toMatchObject({ kind: 'start', options: { behaviors: reviewed } });
+    worker.emit({ kind: 'state', state: worker.engine!.state() });
+    worker.finish();
+    await expect(replay).resolves.toMatchObject({ behaviorTrace: result.behaviorTrace });
+    const pending = service.seek(original.id, 0);
+    const cancelled = expect(pending).rejects.toMatchObject({ status: 403 });
+    await expect.poll(() => MockWorker.instances.length).toBe(3);
+    service.revokeReviewedArchiveReplay(original.id);
+    expect(latest().terminated).toBe(true);
+    await cancelled;
+    expect(service.hasReviewedArchiveReplay(original.id)).toBe(false);
+    await expect(service.seek(original.id, 0)).rejects.toMatchObject({ status: 403 });
+    expect(await service.result(original.id)).toEqual(result);
   });
 
   it('rechecks authority after the asynchronous startup guard', async () => {

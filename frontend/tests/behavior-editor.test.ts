@@ -9,6 +9,7 @@ import {
   updateBehaviorBinding,
   type BehaviorDefinition,
 } from '../src/behaviors/document';
+import { newEdge, type Graph } from '../src/model/types';
 import { validateGraph } from '../src/model/validation';
 import { captureSimulationBehaviors } from '../src/simulation/behaviors';
 import { useEditor } from '../src/state/editor';
@@ -21,7 +22,6 @@ import {
   revokeBehaviorSource,
 } from '../src/behaviors/trust';
 import { collaborationPermissions, type SharedRole } from '../src/collaboration/access';
-import type { Graph } from '../src/model/types';
 
 vi.mock('../src/behaviors/feature', () => ({ behaviorsEnabled: true }));
 
@@ -33,8 +33,41 @@ function example() {
   return { bound, source, otherSource, target, otherTarget, definition: definitions[0] };
 }
 
+function attachV2(graph: Graph, nodeId: string, source: string) {
+  const library = getBehaviorLibrary(graph);
+  const definition: BehaviorDefinition = {
+    id: crypto.randomUUID(),
+    version: 2,
+    name: `Editor rule ${library.definitions.length + 1}`,
+    source,
+  };
+  const binding = {
+    id: crypto.randomUUID(),
+    definitionId: definition.id,
+    nodeId,
+    enabled: true,
+    parameters: {},
+  };
+  return {
+    graph: setBehaviorLibrary(graph, {
+      definitions: [...library.definitions, definition],
+      bindings: [...library.bindings, binding],
+    }),
+    definition,
+    binding,
+  };
+}
+
+function withStatus(graph: Graph, nodeId: string, status: string): Graph {
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => (node.id === nodeId ? { ...node, status } : node)),
+  };
+}
+
 const state = useEditor.getState;
-const title = (id: string) => state().graph!.nodes.find((node) => node.id === id)!.title;
+const node = (id: string) => state().graph!.nodes.find((item) => item.id === id)!;
+const title = (id: string) => node(id).title;
 function openReviewed(graph: Graph) {
   state().setGraph(graph);
   for (const definition of getBehaviorLibrary(graph).definitions)
@@ -65,8 +98,9 @@ describe('Behavior connection command', () => {
       {
         definitionName: 'Namnge nästa nod',
         line: 4,
-        previousName: 'Mål A',
-        proposedName: 'Kvalitetskontroll',
+        field: 'title',
+        previousValue: 'Mål A',
+        proposedValue: 'Kvalitetskontroll',
         outcome: 'renamed',
       },
     ]);
@@ -109,7 +143,7 @@ describe('Behavior connection command', () => {
       expect(title(target)).toBe('Mål A');
       expect(state().graph!.edges).toHaveLength(1);
       expect(state().behaviorTrace).toMatchObject([
-        { outcome: 'rejected', proposedName: nextName.trim() },
+        { outcome: 'rejected', proposedValue: nextName.trim() },
       ]);
       validateGraph(state().graph!);
     },
@@ -292,6 +326,252 @@ describe('Behavior connection command', () => {
         bindings: [importedOrphan],
       });
       expect(captureSimulationBehaviors(after)).toBeUndefined();
+    } finally {
+      await db.delete();
+    }
+  });
+});
+
+describe('v2 editor connection actions', () => {
+  it('records a v1 rename and v2 status in the same graph edit, with stable trace and undo', () => {
+    const { bound, source, target, definition: legacy } = example();
+    const status = attachV2(
+      withStatus(bound, target, 'planned'),
+      source,
+      'on connectionAdded\n  set status of event.target to "in-progress"\nend',
+    );
+    openReviewed(status.graph);
+    state().connect(source, target);
+    const [edge] = state().graph!.edges;
+    const [change] = state().history;
+    expect(state().history).toHaveLength(1);
+    expect(change.edges).toHaveLength(1);
+    expect(change.nodes).toHaveLength(1);
+    expect(node(target)).toMatchObject({ title: 'Kvalitetskontroll', status: 'in-progress' });
+    const trace = state().behaviorTrace;
+    expect(trace).toMatchObject([
+      {
+        id: `${edge.id}:0`,
+        edgeId: edge.id,
+        definitionId: legacy.id,
+        sourceNodeId: source,
+        targetNodeId: target,
+        field: 'title',
+        previousValue: 'Mål A',
+        proposedValue: 'Kvalitetskontroll',
+        outcome: 'renamed',
+      },
+      {
+        id: `${edge.id}:1`,
+        edgeId: edge.id,
+        bindingId: status.binding.id,
+        definitionId: status.definition.id,
+        sourceNodeId: source,
+        targetNodeId: target,
+        field: 'status',
+        previousValue: 'planned',
+        proposedValue: 'in-progress',
+        line: 2,
+        column: 3,
+        outcome: 'status-updated',
+      },
+    ]);
+    validateGraph(state().graph!);
+
+    state().undo();
+    expect(state().graph!.edges).toEqual([]);
+    expect(node(target)).toMatchObject({ title: 'Mål A', status: 'planned' });
+    state().redo();
+    expect(state().graph!.edges[0].id).toBe(edge.id);
+    expect(node(target)).toMatchObject({ title: 'Kvalitetskontroll', status: 'in-progress' });
+    expect(state().behaviorTrace).toEqual(trace);
+  });
+
+  it.each([
+    { title: ['First review', 'Second review'], status: ['blocked', 'blocked'], field: 'title' },
+    { title: ['First review', 'First review'], status: ['blocked', 'done'], field: 'status' },
+  ] as const)(
+    'rejects conflicting $field proposals in binding order while accepting the other field',
+    ({ title: titles, status: statuses, field }) => {
+      const fixture = createBehaviorDemo('behaviors-editor');
+      const [source, , target] = fixture.nodes;
+      const initial = withStatus(fixture, target.id, 'planned');
+      const code = (index: number) => `on connectionAdded
+  rename event.target to "${titles[index]}"
+  set status of event.target to "${statuses[index]}"
+end`;
+      const first = attachV2(initial, source.id, code(0));
+      const second = attachV2(first.graph, source.id, code(1));
+      openReviewed(second.graph);
+      state().connect(source.id, target.id);
+      expect(node(target.id)).toMatchObject({
+        title: field === 'title' ? target.title : titles[0],
+        status: field === 'status' ? 'planned' : statuses[0],
+      });
+      expect(state().behaviorTrace.map((row) => [row.bindingId, row.field, row.outcome])).toEqual([
+        [first.binding.id, 'title', field === 'title' ? 'rejected' : 'renamed'],
+        [first.binding.id, 'status', field === 'status' ? 'rejected' : 'status-updated'],
+        [second.binding.id, 'title', field === 'title' ? 'rejected' : 'renamed'],
+        [second.binding.id, 'status', field === 'status' ? 'rejected' : 'status-updated'],
+      ]);
+      expect(state().history).toHaveLength(1);
+      expect(state().graph!.edges).toHaveLength(1);
+    },
+  );
+
+  it('keeps a legacy custom status when the rule proposes an unsupported status or another node', () => {
+    const { bound, source, target } = example();
+    const reviewed = attachV2(
+      withStatus(bound, target, 'Awaiting inspection'),
+      source,
+      `on connectionAdded
+  set status of event.target to "queueing"
+  set status of event.source to "done"
+end`,
+    );
+    openReviewed(reviewed.graph);
+    state().connect(source, target);
+    expect(node(target)).toMatchObject({
+      title: 'Kvalitetskontroll',
+      status: 'Awaiting inspection',
+    });
+    expect(node(source).status).toBeUndefined();
+    expect(state().graph!.edges).toHaveLength(1);
+    expect(state().behaviorTrace).toMatchObject([
+      { field: 'title', outcome: 'renamed' },
+      {
+        field: 'status',
+        previousValue: 'Awaiting inspection',
+        proposedValue: 'queueing',
+        outcome: 'rejected',
+      },
+      {
+        field: 'status',
+        previousValue: 'Awaiting inspection',
+        proposedValue: 'done',
+        outcome: 'rejected',
+      },
+    ]);
+    expect(state().behaviorTrace[2].message).toContain('target node');
+    validateGraph(state().graph!);
+  });
+
+  it('clears status through the existing None value and treats an empty status as a no-op', () => {
+    const fixture = createBehaviorDemo('behaviors-editor');
+    const [source, , target, other] = fixture.nodes;
+    const reviewed = attachV2(
+      withStatus(fixture, target.id, 'blocked'),
+      source.id,
+      'on connectionAdded\n  set status of event.target to ""\nend',
+    );
+    openReviewed(reviewed.graph);
+    state().connect(source.id, target.id);
+    expect(node(target.id).status).toBe('');
+    state().connect(source.id, other.id);
+    expect(node(other.id).status).toBeUndefined();
+    expect(state().history[1].nodes).toEqual([]);
+    expect(state().behaviorTrace).toMatchObject([
+      { field: 'status', previousValue: 'blocked', proposedValue: '', outcome: 'status-updated' },
+      { field: 'status', previousValue: '', proposedValue: '', outcome: 'unchanged' },
+    ]);
+  });
+
+  it('does not reapply v2 actions for a duplicate connection, reconnect or quick-add', () => {
+    const demo = createBehaviorDemo('behaviors-editor');
+    const [source, , target, other] = demo.nodes;
+    const reviewed = attachV2(
+      demo,
+      source.id,
+      'on connectionAdded\n  set status of event.target to "done"\nend',
+    );
+    openReviewed(reviewed.graph);
+    state().connect(source.id, target.id, 'out', 'in');
+    const [edge] = state().graph!.edges;
+    expect(node(target.id).status).toBe('done');
+    state().updateNode(target.id, { status: 'planned' });
+    state().connect(source.id, target.id);
+    expect(node(target.id).status).toBe('planned');
+    state().updateEdge(edge.id, { targetNodeId: other.id });
+    expect(node(other.id).status).toBeUndefined();
+    const added = state().addConnectedNode(source.id)!;
+    expect(node(added).status).toBeUndefined();
+    expect(state().behaviorTrace).toHaveLength(1);
+  });
+
+  it('rejects a stale endpoint before committing an edge, proposal or undo entry', () => {
+    const { bound, source } = example();
+    openReviewed(bound);
+    const revision = state().editRevision;
+    state().connect(source, crypto.randomUUID());
+    expect(state().graph).toBe(bound);
+    expect(state().history).toEqual([]);
+    expect(state().behaviorTrace).toEqual([]);
+    expect(state().editRevision).toBe(revision);
+    expect(state().commandError).toContain('same diagram');
+  });
+
+  it('publishes neither side effects nor trace when the graph validator rejects a port', () => {
+    const { bound, source, target } = example();
+    const withNotation: Graph = {
+      ...bound,
+      nodes: bound.nodes.map((item) =>
+        item.id === source || item.id === target
+          ? { ...item, notation: { collection: 'uml', symbol: 'class' } }
+          : item,
+      ),
+    };
+    const reviewed = attachV2(
+      withNotation,
+      source,
+      'on connectionAdded\n  set status of event.target to "done"\nend',
+    );
+    openReviewed(reviewed.graph);
+    state().connect(source, target, 'out-port-deleted', 'in');
+    expect(state().graph).toBe(reviewed.graph);
+    expect(state().history).toHaveLength(0);
+    expect(state().behaviorTrace).toHaveLength(0);
+    expect(state().commandError).toContain('port does not exist');
+  });
+
+  it('keeps repository edge creation, batch and replacement outside the manual trigger', async () => {
+    const db = new WorkspaceDatabase(`behavior-edge-policy-${crypto.randomUUID()}`);
+    try {
+      await db.initialize();
+      const repository = new Repository(db);
+      const demo = createBehaviorDemo('behaviors-editor');
+      const [source, , first, second] = demo.nodes;
+      const reviewed = attachV2(
+        demo,
+        source.id,
+        `on connectionAdded
+  rename event.target to "Script fired"
+  set status of event.target to "done"
+end`,
+      );
+      const saved = await repository.importGraph(reviewed.graph);
+      openReviewed(saved);
+      const path = `/diagrams/${saved.diagram.id}`;
+      await repository.request(`${path}/edges`, 'POST', {
+        sourceNodeId: source.id,
+        targetNodeId: first.id,
+      });
+      await repository.request(`${path}/bulk`, 'POST', {
+        edges: [{ sourceNodeId: source.id, targetNodeId: second.id }],
+      });
+      const current = await repository.getGraph(saved.diagram.id);
+      await repository.request(`${path}/graph`, 'PUT', {
+        baseVersion: current.diagram.version,
+        graph: {
+          ...current,
+          edges: [...current.edges, newEdge(saved.diagram.id, source.id, second.id)],
+        },
+      });
+      const final = await repository.getGraph(saved.diagram.id);
+      expect(final.edges).toHaveLength(3);
+      expect(final.nodes.map(({ title, status }) => [title, status])).toEqual(
+        demo.nodes.map(({ title, status }) => [title, status]),
+      );
+      expect(state().behaviorTrace).toEqual([]);
     } finally {
       await db.delete();
     }

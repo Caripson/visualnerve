@@ -11,8 +11,9 @@ import {
   saveBehaviorDefinition,
   type BehaviorDefinition,
 } from './document';
-import { BEHAVIOR_PREVIEW_VERSION, compilePreviewBehavior } from './language';
+import { BEHAVIOR_DEVELOPMENT_VERSION, compileBehavior } from './language';
 import { BehaviorDiagnosticMessage } from './BehaviorDiagnosticMessage';
+import { BehaviorProgramDetails, BehaviorTemplates } from './BehaviorTemplates';
 import {
   allowReviewedBehaviorSource,
   attachBehavior,
@@ -23,13 +24,13 @@ import {
   startBehaviorDrag,
 } from './interaction';
 import { behaviorTrust, canRunBehavior, revokeBehaviorSource } from './trust';
+import {
+  behaviorTemplateCategories,
+  behaviorTemplateCategory,
+  copyBehaviorTemplate,
+  starterBehaviorSource,
+} from './templates';
 import './behaviors.css';
-
-const starterSource = `parameter nextName as text = "Quality check"
-
-on connectionAdded
-  rename event.target to nextName
-end`;
 
 export function BehaviorLibrary() {
   const graph = useEditor((state) => state.graph);
@@ -38,6 +39,7 @@ export function BehaviorLibrary() {
   const scope = useStore(behaviorTrust, (state) => state.scope);
   const [draft, setDraft] = useState<{ scope: symbol; definition: BehaviorDefinition }>();
   const [dragging, setDragging] = useState(false);
+  const [filterTrace, setFilterTrace] = useState(false);
   if (!graph) return null;
   const editing = draft?.scope === scope ? draft.definition : undefined;
   const setEditing = (definition?: BehaviorDefinition) =>
@@ -55,6 +57,13 @@ export function BehaviorLibrary() {
   }
   const selectedNode =
     selected.length === 1 ? graph.nodes.find((node) => node.id === selected[0]) : undefined;
+  const selectedTrace =
+    filterTrace && selectedNode
+      ? trace.filter(
+          ({ sourceNodeId, targetNodeId }) =>
+            sourceNodeId === selectedNode.id || targetNodeId === selectedNode.id,
+        )
+      : trace;
   return (
     <ToolbarMenu label="Behavior library" icon={<Braces size={17} />} closeOnAction={false}>
       <div className="behavior-library" data-dragging={dragging || undefined}>
@@ -68,9 +77,9 @@ export function BehaviorLibrary() {
                 setEditing({
                   id: crypto.randomUUID(),
                   name: '',
-                  version: BEHAVIOR_PREVIEW_VERSION,
+                  version: BEHAVIOR_DEVELOPMENT_VERSION,
                   source: '',
-                  draftSource: starterSource,
+                  draftSource: starterBehaviorSource,
                 })
               }
             >
@@ -84,10 +93,31 @@ export function BehaviorLibrary() {
             definition={editing}
             setDefinition={setEditing}
             graph={graph}
+            scope={scope}
             close={() => setEditing(undefined)}
           />
         ) : (
           <>
+            <BehaviorTemplates
+              diagramId={graph.diagram.id}
+              scope={scope}
+              action={{
+                copyDisabled: library.definitions.length >= behaviorDocumentLimits.definitions,
+                copy: (template, revision) => {
+                  if (behaviorTrust.getState().scope !== scope) return;
+                  const copied = copyBehaviorTemplate(template.name, revision);
+                  editBehaviors(graph.diagram.id, 'Copy Behavior template', (current) =>
+                    saveBehaviorDefinition(current, copied),
+                  );
+                  const current = useEditor.getState().graph;
+                  if (
+                    current &&
+                    getBehaviorLibrary(current).definitions.some(({ id }) => id === copied.id)
+                  )
+                    setEditing(copied);
+                },
+              }}
+            />
             {library.definitions.length === 0 ? (
               <p>No behaviors in this diagram yet.</p>
             ) : (
@@ -108,14 +138,31 @@ export function BehaviorLibrary() {
         {!!trace.length && (
           <details className="behavior-trace" key={graph.diagram.id}>
             <summary>Behavior trace ({trace.length})</summary>
+            <label className="behavior-checkbox">
+              <input
+                type="checkbox"
+                checked={!!selectedNode && filterTrace}
+                disabled={!selectedNode}
+                onChange={(event) => setFilterTrace(event.target.checked)}
+              />
+              Selected card only
+            </label>
+            {selectedTrace.length === 0 && <p>No traces for this card.</p>}
             <ol>
-              {trace.map((entry, index) => (
-                <li key={index}>
+              {selectedTrace.map((entry) => (
+                <li key={entry.id}>
                   <strong>{entry.definitionName}</strong> · Line {entry.line}, column {entry.column}
-                  <div>
-                    {entry.previousName}
-                    {entry.proposedName === undefined ? '' : ` → ${entry.proposedName}`}
-                  </div>
+                  {entry.field !== 'script' && (
+                    <div>
+                      {entry.field === 'status' && 'Status: '}
+                      {(entry.field === 'status'
+                        ? entry.previousValue || 'None'
+                        : entry.previousValue) ?? ''}
+                      {entry.proposedValue === undefined
+                        ? ''
+                        : ` → ${entry.field === 'status' ? entry.proposedValue || 'None' : entry.proposedValue}`}
+                    </div>
+                  )}
                   <div>
                     {entry.outcome}
                     {entry.message ? ` · ${entry.message}` : ''}
@@ -144,7 +191,7 @@ function BehaviorDefinitionRow({
   onDragging: (dragging: boolean) => void;
 }) {
   const compiled = useMemo(
-    () => compilePreviewBehavior(definition.source, definition.version),
+    () => compileBehavior(definition.source, definition.version),
     [definition.source, definition.version],
   );
   const approved = useStore(behaviorTrust, () => canRunBehavior(graph.diagram.id, definition));
@@ -157,6 +204,14 @@ function BehaviorDefinitionRow({
     : unsupported
       ? 'Unsupported language version'
       : 'Draft only';
+  const previewSource = definition.source || definition.draftSource;
+  const preview = useMemo(
+    () =>
+      previewSource === definition.source
+        ? compiled
+        : compileBehavior(previewSource ?? '', definition.version),
+    [compiled, definition.source, definition.version, previewSource],
+  );
   return (
     <article className="behavior-definition" aria-label={definition.name}>
       <div
@@ -180,11 +235,24 @@ function BehaviorDefinitionRow({
         <strong>{definition.name}</strong>
       </div>
       <p>
-        {context}
+        Language version {definition.version} · <span>{context}</span>
         {active && (definition.draftSource === undefined ? ' · Active' : ' · Active, draft saved')}
         {compiled.ok && !approved && ' · Review required'}
       </p>
       {unsupported && <BehaviorDiagnosticMessage diagnostic={compiled.error} />}
+      {previewSource && (
+        <details>
+          <summary>Parameters and source</summary>
+          {preview.ok && (
+            <BehaviorProgramDetails
+              program={preview.program}
+              category={behaviorTemplateCategories[behaviorTemplateCategory(preview.program)]}
+            />
+          )}
+          {!preview.ok && !unsupported && <BehaviorDiagnosticMessage diagnostic={preview.error} />}
+          <pre className="behavior-template-source">{previewSource}</pre>
+        </details>
+      )}
       <div className="behavior-actions">
         <button type="button" aria-label={`Edit ${definition.name}`} onClick={edit}>
           Edit
@@ -207,11 +275,13 @@ function BehaviorSourceEditor({
   definition,
   setDefinition,
   graph,
+  scope,
   close,
 }: {
   definition: BehaviorDefinition;
   setDefinition: (definition: BehaviorDefinition) => void;
   graph: Graph;
+  scope: symbol;
   close: () => void;
 }) {
   const diagnosticId = useId();
@@ -222,7 +292,7 @@ function BehaviorSourceEditor({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState('');
   const compiled = useMemo(
-    () => compilePreviewBehavior(source, definition.version),
+    () => compileBehavior(source, definition.version),
     [source, definition.version],
   );
   const diagnostic = compiled.ok ? undefined : compiled.error;
@@ -235,7 +305,7 @@ function BehaviorSourceEditor({
     (state) => state.diagramId === graph.diagram.id && state.grants.has(definition.id),
   );
   const savedRunnable = useMemo(
-    () => !!existing && compilePreviewBehavior(existing.source, existing.version).ok,
+    () => !!existing && compileBehavior(existing.source, existing.version).ok,
     [existing?.source, existing?.version],
   );
   const relatedBindings = getBehaviorLibrary(graph).bindings.filter(
@@ -279,6 +349,7 @@ function BehaviorSourceEditor({
   };
   return (
     <form className="behavior-source-form" onSubmit={submit}>
+      <p>Language version {definition.version}</p>
       <label>
         Behavior name
         <input
@@ -308,6 +379,15 @@ function BehaviorSourceEditor({
           <p>Activating lets this code run in this tab while this diagram is open.</p>
         )}
       </div>
+      <BehaviorTemplates
+        diagramId={graph.diagram.id}
+        scope={scope}
+        action={{
+          editing: definition,
+          canSave: !!name.trim() && compiled.ok,
+          draft: (source) => setDefinition({ ...definition, draftSource: source }),
+        }}
+      />
       {existing?.source && (
         <details>
           <summary>{approved ? 'Active source' : 'Saved source'}</summary>

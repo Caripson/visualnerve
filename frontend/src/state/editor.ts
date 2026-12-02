@@ -583,6 +583,12 @@ export const useEditor = create<Editor>((set, get) => ({
     ),
   connect: (source, target, sourceHandle, targetHandle) => {
     const previous = get().graph;
+    if (!previous) return;
+    if (![source, target].every((id) => previous.nodes.some((node) => node.id === id))) {
+      const message = 'Connection must refer to nodes in the same diagram.';
+      set({ status: 'error', message, commandError: message });
+      return;
+    }
     let trace: BehaviorTraceEntry[] = [];
     get().command('Connect nodes', (graph) => {
       const edge = newEdge(

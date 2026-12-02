@@ -1,8 +1,33 @@
 import { isValidNodeTitle, type Graph, type GraphEdge } from '../model/types';
+import { nodeStatuses } from '../ui/status';
 import { getBehaviorLibrary, type BehaviorDefinition } from './document';
-import { compilePreviewBehavior, runBehavior, type BehaviorAction } from './language';
+import { compileBehavior, runBehavior, type BehaviorDiagnostic } from './language';
+
+type NodeField = 'title' | 'status';
+
+const fieldMessages = {
+  title: {
+    invalid: 'Proposed node title is invalid.',
+    wrongTarget: 'Proposed node title is invalid.',
+    unchanged: 'The node already has this title.',
+    changed: 'Renamed the target node.',
+    outcome: 'renamed',
+    conflict: 'Active Behaviors proposed different names for the same target. Its name was kept.',
+  },
+  status: {
+    invalid: 'Choose an editor status or an empty value to clear it.',
+    wrongTarget: 'A status proposal must use the new connection’s target node.',
+    unchanged: 'The node already has this status.',
+    changed: 'Updated the target node status.',
+    outcome: 'status-updated',
+    conflict:
+      'Active Behaviors proposed different statuses for the same target. Its status was kept.',
+  },
+} as const;
 
 export interface BehaviorTraceEntry {
+  id: string;
+  definitionId: string;
   definitionName: string;
   bindingId: string;
   edgeId: string;
@@ -10,9 +35,11 @@ export interface BehaviorTraceEntry {
   targetNodeId: string;
   line: number;
   column: number;
-  previousName: string;
-  proposedName?: string;
-  outcome: 'renamed' | 'unchanged' | 'rejected';
+  field: NodeField | 'script';
+  previousValue?: string;
+  proposedValue?: string;
+  code?: BehaviorDiagnostic['code'];
+  outcome: 'renamed' | 'status-updated' | 'unchanged' | 'rejected';
   message: string;
 }
 
@@ -44,7 +71,8 @@ export function evaluateConnectionBehaviors(
   const target = nodes.get(edge.targetNodeId);
   if (!target || !nodes.has(edge.sourceNodeId)) return { nodes: graph.nodes, trace };
 
-  const proposals: BehaviorTraceEntry[] = [];
+  const previous = { title: target.title, status: target.status ?? '' };
+  const proposals = { title: new Set<string>(), status: new Set<string>() };
   const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
   const event = {
     kind: 'connectionAdded' as const,
@@ -52,19 +80,21 @@ export function evaluateConnectionBehaviors(
     target: edge.targetNodeId,
     edgeId: edge.id,
   };
+  const record = (row: Omit<BehaviorTraceEntry, 'id'>) =>
+    trace.push({ ...row, id: `${edge.id}:${trace.length}` });
 
   for (const binding of bindings) {
     const definition = definitions.get(binding.definitionId);
     if (!definition || !mayRun(definition)) continue;
     const entry = {
+      definitionId: definition.id,
       definitionName: definition.name,
       bindingId: binding.id,
       edgeId: edge.id,
       sourceNodeId: edge.sourceNodeId,
       targetNodeId: target.id,
-      previousName: target.title,
     };
-    const compiled = compilePreviewBehavior(definition.source, definition.version);
+    const compiled = compileBehavior(definition.source, definition.version);
     if (compiled.ok && !compiled.program.contexts.includes('editor')) continue;
     const result = compiled.ok
       ? runBehavior(compiled.program, binding.parameters, event, {
@@ -72,57 +102,65 @@ export function evaluateConnectionBehaviors(
         })
       : compiled;
     if (!result.ok) {
-      trace.push({ ...entry, ...result.error, outcome: 'rejected' });
+      record({ ...entry, ...result.error, field: 'script', outcome: 'rejected' });
       continue;
     }
-    const renames = result.actions.filter(
-      (action): action is Extract<BehaviorAction, { kind: 'rename' }> => action.kind === 'rename',
-    );
-    for (const action of renames) {
-      const candidate = action.title.trim();
+    for (const action of result.actions) {
+      if (action.kind !== 'rename' && action.kind !== 'setStatus') continue;
+      const field = action.kind === 'rename' ? 'title' : 'status';
+      const proposedValue = action.kind === 'rename' ? action.title.trim() : action.status;
+      const previousValue = previous[field];
       const proposal = {
         ...entry,
         line: action.line,
         column: action.column,
-        proposedName: candidate,
-      };
-      if (action.nodeId !== target.id || !isValidNodeTitle(candidate)) {
-        trace.push({
+        field,
+        previousValue,
+        proposedValue,
+      } as const;
+      const validValue =
+        field === 'title'
+          ? isValidNodeTitle(proposedValue)
+          : proposedValue === '' || nodeStatuses.some(({ value }) => value === proposedValue);
+      const messages = fieldMessages[field];
+      if (action.nodeId !== target.id || !validValue) {
+        record({
           ...proposal,
           outcome: 'rejected',
-          message: 'Proposed node title is invalid.',
+          message: action.nodeId === target.id ? messages.invalid : messages.wrongTarget,
         });
-      } else {
-        proposals.push({
-          ...proposal,
-          outcome: candidate === target.title ? 'unchanged' : 'renamed',
-          message:
-            candidate === target.title
-              ? 'The node already has this title.'
-              : 'Renamed the target node.',
-        });
+        continue;
       }
+      proposals[field].add(proposedValue);
+      const unchanged = proposedValue === previousValue;
+      record({
+        ...proposal,
+        outcome: unchanged ? 'unchanged' : messages.outcome,
+        message: unchanged ? messages.unchanged : messages.changed,
+      });
     }
   }
-  const proposedNames = new Set(proposals.map(({ proposedName }) => proposedName));
-  if (proposedNames.size > 1) {
-    trace.push(
-      ...proposals.map((proposal) => ({
-        ...proposal,
-        outcome: 'rejected' as const,
-        message:
-          'Active Behaviors proposed different names for the same target. Its name was kept.',
-      })),
-    );
-    return { nodes: graph.nodes, trace };
-  }
-  trace.push(...proposals);
-  const title = proposals[0]?.proposedName;
+
+  const [title] = proposals.title;
+  const [status] = proposals.status;
+  const patch = {
+    ...(proposals.title.size === 1 && title !== previous.title ? { title } : {}),
+    ...(proposals.status.size === 1 && status !== previous.status ? { status } : {}),
+  };
   return {
     nodes:
-      title && title !== target.title
-        ? graph.nodes.map((node) => (node.id === target.id ? { ...node, title } : node))
+      Object.keys(patch).length > 0
+        ? graph.nodes.map((node) => (node.id === target.id ? { ...node, ...patch } : node))
         : graph.nodes,
-    trace,
+    trace: trace.map(
+      (row): BehaviorTraceEntry =>
+        row.field === 'script' || row.outcome === 'rejected' || proposals[row.field].size < 2
+          ? row
+          : {
+              ...row,
+              outcome: 'rejected',
+              message: fieldMessages[row.field].conflict,
+            },
+    ),
   };
 }

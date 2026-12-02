@@ -71,6 +71,7 @@ import { importHistoryBackup } from '../history/backup';
 import { backupGraphIdentity, type BackupGraphMapping } from './backup-identity';
 import { remapSimulationModel } from '../simulation/copy';
 import { pruneBehaviorBindings, remapBehaviorLibrary } from '../behaviors/document';
+import { BEHAVIOR_TEMPLATE_SETTING, mergeUserBehaviorTemplates } from '../behaviors/templates';
 import { reconcileSimulationGraph } from '../simulation/document';
 import { SimulationRunStore } from '../simulation/run-store';
 import { importSimulationRuns } from '../simulation/backup';
@@ -806,9 +807,24 @@ export class Repository {
       for (const setting of backup.settings)
         if (typeof setting.key !== 'string' || !setting.key)
           throw new StorageError(422, 'Invalid setting.');
+      const importedBehaviorTemplates = backup.settings.filter(
+        (setting) => setting.key === BEHAVIOR_TEMPLATE_SETTING,
+      );
+      if (importedBehaviorTemplates.length > 1)
+        throw new StorageError(422, 'Duplicate Behavior template library in the backup.');
+      if (importedBehaviorTemplates.length) {
+        const { value } = importedBehaviorTemplates[0];
+        if (value === undefined) throw new StorageError(422, 'Invalid saved Behavior templates.');
+        const existing = (await scope.settings.get(BEHAVIOR_TEMPLATE_SETTING))?.value;
+        await scope.settings.put({
+          key: BEHAVIOR_TEMPLATE_SETTING,
+          value: mergeUserBehaviorTemplates(existing, value),
+        });
+      }
       await scope.settings.bulkPut(
         backup.settings.filter(
           (setting) =>
+            setting.key !== BEHAVIOR_TEMPLATE_SETTING &&
             !setting.key.startsWith('vault-') &&
             !setting.key.startsWith('collaboration-profile:') &&
             ![
@@ -1193,6 +1209,8 @@ export class Repository {
     if (collection === 'search' && read)
       return (await this.search(url.searchParams.get('q') ?? '')) as T;
     if (collection === 'settings') {
+      if (id === BEHAVIOR_TEMPLATE_SETTING)
+        throw new StorageError(404, 'Unknown settings endpoint.');
       if (id === PROJECT_SOURCE_FILE_LIMIT_SETTING) {
         if (parts.length !== 2 || url.search || url.hash)
           throw new StorageError(404, 'Unknown ZIP project source-file limit endpoint.');
@@ -1209,7 +1227,11 @@ export class Repository {
         return projectSourceFileLimit((await this.db.settings.get(id))?.value) as T;
       if (read)
         return (
-          id ? (await this.db.settings.get(id))?.value : await this.db.settings.toArray()
+          id
+            ? (await this.db.settings.get(id))?.value
+            : (await this.db.settings.toArray()).filter(
+                ({ key }) => key !== BEHAVIOR_TEMPLATE_SETTING,
+              )
         ) as T;
       if (!id) throw new StorageError(400, 'Setting key is required.');
       if (id.startsWith('vault-'))

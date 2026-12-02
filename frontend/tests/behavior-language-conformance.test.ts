@@ -330,7 +330,7 @@ describe('Visual Nerve Script v2 recipe conformance', () => {
     });
   });
 
-  it('keeps valid v2 recipes inactive at both real staging host boundaries', () => {
+  it('keeps the original preview at v1 and rejects future versions in both hosts', () => {
     expect(compileBehavior(reviewRecipe)).toMatchObject({ ok: false, error: { code: 'syntax' } });
     expect(compileBehavior(reviewRecipe, 2)).toMatchObject({ ok: true, program: { version: 2 } });
     expect(compilePreviewBehavior(reviewRecipe, 2)).toMatchObject({
@@ -343,7 +343,7 @@ describe('Visual Nerve Script v2 recipe conformance', () => {
     const definition = {
       ...getBehaviorLibrary(editor).definitions[0],
       source: reviewRecipe,
-      version: 2,
+      version: Number.MAX_SAFE_INTEGER,
     };
     const graph = setBehaviorLibrary(editor, {
       definitions: [definition],
@@ -373,9 +373,13 @@ describe('Visual Nerve Script v2 recipe conformance', () => {
     expect(
       () => new SimulationEngine(simulation.simulation!, { behaviors: captured }),
     ).not.toThrow();
-    captured.definitions[0] = { ...captured.definitions[0], source: intakeRecipe, version: 2 };
+    captured.definitions[0] = {
+      ...captured.definitions[0],
+      source: intakeRecipe,
+      version: Number.MAX_SAFE_INTEGER,
+    };
     expect(() => new SimulationEngine(simulation.simulation!, { behaviors: captured })).toThrow(
-      /\(1:1\): Behavior language version 2 is not supported/u,
+      /\(1:1\): Behavior language version .* is not supported/u,
     );
   });
 });

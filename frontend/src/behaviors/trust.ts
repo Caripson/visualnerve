@@ -92,12 +92,17 @@ export function captureBehaviorAuthority(
   diagramId: string,
   definitions: readonly BehaviorSource[],
 ): (() => boolean) | undefined {
+  if (!definitions.every((item) => canRunBehavior(diagramId, item))) return;
+  return captureBehaviorReviewScope(diagramId, definitions);
+}
+
+/** Scope an explicitly reviewed archive to this tab without approving its definitions for new runs. */
+export function captureBehaviorReviewScope(
+  diagramId: string,
+  definitions: readonly Pick<BehaviorSource, 'id'>[],
+): (() => boolean) | undefined {
   const state = behaviorTrust.getState();
-  if (
-    state.diagramId !== diagramId ||
-    !definitions.every((item) => canRunBehavior(diagramId, item))
-  )
-    return;
+  if (state.diagramId !== diagramId) return;
   const scope = state.scope;
   const revocations = definitions.map(({ id }) => [id, state.revoked.get(id)] as const);
   return () => {

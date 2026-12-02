@@ -8,6 +8,7 @@ import { simulationTime } from './SimulationControls';
 import type { SimulationUIAction } from './ui-action';
 import { InfrastructureComparisonPanel } from './infrastructure/InfrastructureComparisonPanel';
 import { behaviorsEnabled } from '../behaviors/feature';
+import { collaborationPermissions } from '../collaboration/access';
 import { BehaviorRunTrace } from './BehaviorRunTrace';
 
 type SavedRuns = Awaited<ReturnType<typeof simulationService.list>>;
@@ -33,6 +34,25 @@ export function SimulationResults({
   const [replayTime, setReplayTime] = useState(0);
   const replayMaximum = view?.run.result?.timeSeconds ?? view?.run.options.durationSeconds ?? 0;
   const replayMoment = Math.max(0, Math.min(replayTime, replayMaximum));
+  const run = view?.run;
+  const behaviorSnapshot = run?.options.behaviors;
+  const archiveReplay =
+    behaviorsEnabled &&
+    run &&
+    behaviorSnapshot &&
+    !collaborationPermissions.role(run.diagramId) &&
+    ['completed', 'stopped', 'failed'].includes(run.status)
+      ? {
+          approved: simulationService.hasReviewedArchiveReplay(run.id),
+          busy,
+          allow: () => {
+            void perform((job) =>
+              simulationService.allowReviewedArchiveReplay(run.id, behaviorSnapshot, job.check),
+            );
+          },
+          revoke: () => simulationService.revokeReviewedArchiveReplay(run.id),
+        }
+      : undefined;
   const content = (
     <>
       <div className="simulation-row">
@@ -99,7 +119,9 @@ export function SimulationResults({
           {t('simulator.results.compareSelectedRuns')}
         </button>
       </div>
-      {behaviorsEnabled && view?.run.options.behaviors && <BehaviorRunTrace view={view} />}
+      {behaviorsEnabled && view && behaviorSnapshot && (
+        <BehaviorRunTrace view={view} archiveReplay={archiveReplay} />
+      )}
       {!compact && (
         <div className="simulation-table-scroll">
           <table>

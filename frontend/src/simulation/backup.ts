@@ -5,6 +5,7 @@ import { asWorkspaceStorage } from '../storage/adapter';
 import type { WorkspaceStorage } from '../storage/contracts';
 import { backupGraphIdentity, type BackupGraphMapping } from '../storage/backup-identity';
 import { historyJsonBytes } from '../history/codec';
+import { getBehaviorLibrary, remapBehaviorScenarioOverrides } from '../behaviors/document';
 import { remapSimulationModel } from './copy';
 import { validateSimulationModel, resolveScenario } from './schema';
 import { simulationModelHash } from './engine';
@@ -238,6 +239,26 @@ async function importSimulationRunsScoped(
     for (const edge of run.model.edges)
       if (!identity.edges.has(edge.id)) identity.edges.set(edge.id, crypto.randomUUID());
     const model = remapSimulationModel(run.model, identity.nodes, identity.edges);
+    if (model.scenarios.some(({ overrides }) => overrides.behaviors)) {
+      const library = getBehaviorLibrary(mapping.sourceGraph);
+      const definitions = new Map(
+        [...library.definitions, ...(run.options.behaviors?.definitions ?? [])].map(
+          (definition) => [definition.id, definition],
+        ),
+      );
+      const bindings = new Map(
+        [...library.bindings, ...(run.options.behaviors?.bindings ?? [])].map((binding) => [
+          binding.id,
+          binding,
+        ]),
+      );
+      model.scenarios = remapBehaviorScenarioOverrides(
+        model.scenarios,
+        [...definitions.values()],
+        [...bindings.values()],
+        identity.nodes,
+      );
+    }
     const behaviors = run.options.behaviors
       ? remapSimulationBehaviors(run.options.behaviors, identity.nodes)
       : undefined;

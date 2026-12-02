@@ -1,5 +1,10 @@
 /** Public simulation values use seconds, one document currency and semantic IDs. */
-import type { BehaviorBinding, BehaviorDefinition } from '../behaviors/document';
+import type {
+  BehaviorBinding,
+  BehaviorDefinition,
+  BehaviorParameters,
+} from '../behaviors/document';
+import type { BehaviorInstanceState } from '../behaviors/language';
 import type {
   InfrastructureProfile,
   InfrastructureResource,
@@ -196,6 +201,7 @@ export interface ScenarioOverrides {
   particleTypes?: Record<string, ScenarioPatch<ParticleType>>;
   resources?: Record<string, ScenarioPatch<Resource>>;
   improvements?: Record<string, ScenarioPatch<Improvement>>;
+  behaviors?: Record<string, { enabled?: boolean; parameters?: BehaviorParameters }>;
 }
 export interface Scenario {
   id: string;
@@ -229,12 +235,14 @@ export interface RunOptions {
   demandMultiplier?: number;
   untilComplete?: boolean;
   runId?: string;
-  /** Captured inputs for the opt-in, browser-only Behavior preview. */
+  /** Captured inputs for the browser-only Behavior runtime. */
   behaviors?: SimulationBehaviorSnapshot;
 }
 export interface SimulationBehaviorSnapshot {
   definitions: Pick<BehaviorDefinition, 'id' | 'name' | 'version' | 'source'>[];
   bindings: Pick<BehaviorBinding, 'id' | 'definitionId' | 'nodeId' | 'parameters'>[];
+  /** Scalar initial values keyed by binding ID. Older captures derive defaults from source. */
+  initialState?: Record<string, BehaviorInstanceState>;
 }
 export interface SimulationBehaviorTrace {
   sequence: number;
@@ -242,7 +250,7 @@ export interface SimulationBehaviorTrace {
   timeSeconds: number;
   phase: number;
   nodeId: string;
-  kind: 'queueChanged' | 'message' | 'send' | 'reserve' | 'error';
+  kind: 'queueChanged' | 'message' | 'send' | 'discard' | 'reserve' | 'error';
   bindingId?: string;
   definitionId?: string;
   line?: number;
@@ -251,6 +259,15 @@ export interface SimulationBehaviorTrace {
   length?: number;
   messageId?: number;
   message?: string;
+  causeId?: number;
+  parentMessageId?: number;
+  depth?: number;
+  sentAtSeconds?: number;
+  dueAtSeconds?: number;
+  sourceLine?: number;
+  sourceColumn?: number;
+  sourceBindingId?: string;
+  sourceDefinitionId?: string;
   targetNodeId?: string;
   sourceNodeId?: string;
   resourceId?: string;
@@ -556,6 +573,8 @@ export interface SimulationResult extends SimulationState {
   demandMultiplier: number;
   modelHash: string;
   completedAtSeconds: number | null;
+  /** Captures the exact v2 terminal boundary, including Stop within an equal-time batch. */
+  behaviorProcessedEvents?: number;
   finalCapacities: Record<string, number>;
   routeMetrics: Record<
     string,

@@ -4,18 +4,41 @@ import { StorageError } from '../model/errors';
 import { validateInfrastructureModel } from './infrastructure/validation';
 import { infrastructureResourceIds } from './infrastructure/runtime';
 import { infrastructureLimits } from './infrastructure/types';
+import { behaviorDocumentLimits, isBehaviorParameters } from '../behaviors/document';
 import type { SimulationModel, ScalingRule, ScheduleWindow, SimulationNode } from './types';
 function requireValue(value: unknown, message: string): asserts value {
   if (!value) throw new StorageError(422, `Simulation: ${message}`);
 }
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
-function keys(value: unknown, allowed: string[], label: string) {
+function keys(
+  value: unknown,
+  allowed: string[],
+  label: string,
+): asserts value is Record<string, unknown> {
   requireValue(object(value), `${label} must be an object.`);
   requireValue(
     Object.keys(value).every((key) => allowed.includes(key)),
     `${label} contains an unsupported field.`,
   );
+}
+function validateBehaviorOverrides(value: unknown) {
+  if (value === undefined) return;
+  requireValue(object(value), 'Behavior overrides must be keyed by binding ID.');
+  const entries = Object.entries(value);
+  requireValue(entries.length <= behaviorDocumentLimits.bindings, 'too many Behavior overrides.');
+  for (const [id, patch] of entries) {
+    requireValue(id.length > 0 && id.length <= 200, 'invalid Behavior binding ID.');
+    keys(patch, ['enabled', 'parameters'], 'Behavior override');
+    requireValue(
+      patch.enabled === undefined || typeof patch.enabled === 'boolean',
+      'Behavior enabled override must be true or false.',
+    );
+    requireValue(
+      patch.parameters === undefined || isBehaviorParameters(patch.parameters),
+      'invalid Behavior parameter overrides.',
+    );
+  }
 }
 function number(v: unknown, name: string, minimum = 0, integer = false) {
   requireValue(
@@ -667,9 +690,19 @@ function validate(value: unknown, includeScenarios: boolean): asserts value is S
       keys(scenario, ['id', 'name', 'description', 'demandMultiplier', 'overrides'], 'scenario');
       keys(
         scenario.overrides,
-        ['processes', 'nodes', 'edges', 'particleTypes', 'resources', 'improvements', 'economics'],
+        [
+          'processes',
+          'nodes',
+          'edges',
+          'particleTypes',
+          'resources',
+          'improvements',
+          'economics',
+          'behaviors',
+        ],
         'scenario overrides',
       );
+      validateBehaviorOverrides(scenario.overrides.behaviors);
       validate(resolveScenario(model, scenario.id), false);
     }
 }

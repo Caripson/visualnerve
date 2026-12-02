@@ -1,11 +1,7 @@
 import type { Graph } from '../model/types';
+import type { Scenario } from '../simulation/types';
 import { StorageError } from '../model/errors';
-import {
-  compileBehavior,
-  compilePreviewBehavior,
-  validateBehaviorBindings,
-  type BehaviorParameter,
-} from './language';
+import { compileBehavior, validateBehaviorBindings, type BehaviorParameter } from './language';
 
 export interface BehaviorDefinition {
   id: string;
@@ -67,7 +63,7 @@ function isDefinition(value: unknown): value is BehaviorDefinition {
   );
 }
 
-function isParameters(value: unknown): value is BehaviorParameters {
+export function isBehaviorParameters(value: unknown): value is BehaviorParameters {
   if (!record(value)) return false;
   const entries = Object.entries(value);
   return (
@@ -89,7 +85,7 @@ function isBinding(value: unknown): value is BehaviorBinding {
     identifier(value.definitionId) &&
     identifier(value.nodeId) &&
     typeof value.enabled === 'boolean' &&
-    isParameters(value.parameters)
+    isBehaviorParameters(value.parameters)
   );
 }
 
@@ -133,7 +129,7 @@ export function isBehaviorCompatible(
   definition: BehaviorDefinition,
 ): boolean {
   if (!graph.nodes.some((node) => node.id === nodeId)) return false;
-  const compiled = compilePreviewBehavior(definition.source, definition.version);
+  const compiled = compileBehavior(definition.source, definition.version);
   if (!compiled.ok) return false;
   return graph.simulation && compiled.program.contexts.includes('simulation')
     ? graph.simulation.nodes.some((node) => node.id === nodeId && node.type === 'work')
@@ -145,7 +141,7 @@ export function validateBehaviorConfiguration(
   definition: BehaviorDefinition,
   parameters: BehaviorParameters,
 ) {
-  const compiled = compilePreviewBehavior(definition.source, definition.version);
+  const compiled = compileBehavior(definition.source, definition.version);
   if (!compiled.ok) return compiled;
   return validateBehaviorBindings(compiled.program, parameters, {
     nodeExists: (id) =>
@@ -163,7 +159,7 @@ export function saveBehaviorDefinition(graph: Graph, definition: BehaviorDefinit
   const next = { ...definition, name: definition.name.trim() };
   if (!isDefinition(next) || (existing && existing.version !== next.version)) return graph;
   if (next.source) {
-    const compiled = compilePreviewBehavior(next.source, next.version);
+    const compiled = compileBehavior(next.source, next.version);
     if (!compiled.ok && (compiled.error.code !== 'version' || next.source !== existing?.source))
       return graph;
   }
@@ -230,15 +226,57 @@ export function removeBehaviorBinding(graph: Graph, id: string): Graph {
   });
 }
 
+export function moveBehaviorBinding(graph: Graph, id: string, direction: -1 | 1): Graph {
+  const library = getBehaviorLibrary(graph);
+  const binding = library.bindings.find((item) => item.id === id);
+  if (!binding) return graph;
+  const onNode = library.bindings.filter((item) => item.nodeId === binding.nodeId);
+  const neighbor = onNode[onNode.indexOf(binding) + direction];
+  if (!neighbor) return graph;
+  return setBehaviorLibrary(graph, {
+    ...library,
+    bindings: library.bindings.map((item) => {
+      if (item === binding) return neighbor;
+      if (item === neighbor) return binding;
+      return item;
+    }),
+  });
+}
+
 export function pruneBehaviorBindings(graph: Graph, previous: Graph): Graph {
   const library = graph.diagram.settings.behaviors;
-  if (!isLibrary(library) || !library.bindings.length) return graph;
-  const nodeIds = new Set(graph.nodes.map(({ id }) => id));
-  const removed = new Set(previous.nodes.filter(({ id }) => !nodeIds.has(id)).map(({ id }) => id));
-  const bindings = library.bindings.filter((binding) => !removed.has(binding.nodeId));
-  return bindings.length === library.bindings.length
-    ? graph
-    : setBehaviorLibrary(graph, { ...library, bindings });
+  let next = graph;
+  if (isLibrary(library) && library.bindings.length) {
+    const nodeIds = new Set(graph.nodes.map(({ id }) => id));
+    const removed = new Set(
+      previous.nodes.filter(({ id }) => !nodeIds.has(id)).map(({ id }) => id),
+    );
+    const bindings = library.bindings.filter((binding) => !removed.has(binding.nodeId));
+    if (bindings.length !== library.bindings.length)
+      next = setBehaviorLibrary(graph, { ...library, bindings });
+  }
+  const simulation = next.simulation;
+  if (!simulation?.scenarios.some((scenario) => scenario.overrides.behaviors)) return next;
+  const remaining = new Set(getBehaviorLibrary(next).bindings.map(({ id }) => id));
+  const removed = new Set(
+    getBehaviorLibrary(previous)
+      .bindings.filter(({ id }) => !remaining.has(id))
+      .map(({ id }) => id),
+  );
+  if (!removed.size) return next;
+  const scenarios = simulation.scenarios.map((scenario) => {
+    const { behaviors, ...otherOverrides } = scenario.overrides;
+    if (!behaviors || !Object.keys(behaviors).some((id) => removed.has(id))) return scenario;
+    const retained = Object.entries(behaviors).filter(([id]) => !removed.has(id));
+    return {
+      ...scenario,
+      overrides: {
+        ...otherOverrides,
+        ...(retained.length ? { behaviors: Object.fromEntries(retained) } : {}),
+      },
+    };
+  });
+  return { ...next, simulation: { ...simulation, scenarios } };
 }
 
 type BehaviorReferenceParameter = BehaviorParameter & { type: 'node' | 'resource' };
@@ -272,6 +310,51 @@ export function remapBehaviorParameters(
   return values;
 }
 
+export function remapBehaviorScenarioOverrides(
+  scenarios: Scenario[],
+  definitions: readonly BehaviorDefinition[],
+  bindings: readonly Pick<BehaviorBinding, 'id' | 'definitionId'>[],
+  nodeIds: ReadonlyMap<string, string>,
+  resourceIds?: ReadonlyMap<string, string>,
+): Scenario[] {
+  if (!scenarios.some(({ overrides }) => overrides.behaviors)) return scenarios;
+  const references = new Map(
+    definitions.map((definition) => [definition.id, behaviorReferenceParameters(definition)]),
+  );
+  const byBinding = new Map(
+    bindings.map(({ id, definitionId }) => [id, references.get(definitionId)]),
+  );
+  return scenarios.map((scenario) => {
+    const { behaviors } = scenario.overrides;
+    if (!behaviors) return scenario;
+    return {
+      ...scenario,
+      overrides: {
+        ...scenario.overrides,
+        behaviors: Object.fromEntries(
+          Object.entries(behaviors).map(([id, patch]) => {
+            const parameters = byBinding.get(id);
+            return [
+              id,
+              patch.parameters && parameters?.length
+                ? {
+                    ...patch,
+                    parameters: remapBehaviorParameters(
+                      patch.parameters,
+                      parameters,
+                      nodeIds,
+                      resourceIds,
+                    ),
+                  }
+                : patch,
+            ];
+          }),
+        ),
+      },
+    };
+  });
+}
+
 export function remapBehaviorLibrary(
   graph: Graph,
   nodeIds: ReadonlyMap<string, string>,
@@ -295,5 +378,16 @@ export function remapBehaviorLibrary(
       resourceIds,
     ),
   }));
-  return setBehaviorLibrary(graph, { ...library, bindings });
+  const next = setBehaviorLibrary(graph, { ...library, bindings });
+  if (!graph.simulation) return next;
+  const scenarios = remapBehaviorScenarioOverrides(
+    graph.simulation.scenarios,
+    library.definitions,
+    bindings,
+    nodeIds,
+    resourceIds,
+  );
+  return scenarios === graph.simulation.scenarios
+    ? next
+    : { ...next, simulation: { ...graph.simulation, scenarios } };
 }

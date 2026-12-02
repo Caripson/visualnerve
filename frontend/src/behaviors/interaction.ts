@@ -8,7 +8,7 @@ import {
   isBehaviorCompatible,
   type BehaviorDefinition,
 } from './document';
-import { compilePreviewBehavior } from './language';
+import { compileBehavior } from './language';
 import { approveBehaviorSource, canRunBehavior } from './trust';
 
 export const behaviorDragType = 'application/x-visualnerve-behavior';
@@ -98,7 +98,7 @@ export function allowReviewedBehaviorSource(diagramId: string, reviewed: Behavio
     !current ||
     current.source !== reviewed.source ||
     current.version !== reviewed.version ||
-    !compilePreviewBehavior(current.source, current.version).ok
+    !compileBehavior(current.source, current.version).ok
   )
     return false;
   approveBehaviorSource(diagramId, current);

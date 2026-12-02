@@ -2,6 +2,7 @@ import { webcrypto } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   getBehaviorLibrary,
+  moveBehaviorBinding,
   updateBehaviorBinding,
   validateBehaviorConfiguration,
   type BehaviorLibrary,
@@ -391,11 +392,30 @@ describe.each<Mode>(['legacy', 'encrypted'])('%s Behavior storage', (mode) => {
       quantity: 17,
       active: true,
     });
-    for (const index of [2, 3])
-      expect(validateBehaviorConfiguration(opened, library.definitions[index], {})).toMatchObject({
-        ok: false,
-        error: { code: 'version', line: 1, column: 1 },
-      });
+    expect(
+      validateBehaviorConfiguration(opened, library.definitions[2], library.bindings[2].parameters),
+    ).toMatchObject({
+      ok: true,
+      bindings: { receiver: work.id, staffing: staff.id, label: checkoutId },
+    });
+    expect(validateBehaviorConfiguration(opened, library.definitions[2], {})).toMatchObject({
+      ok: false,
+      error: { code: 'binding', line: 1, column: 11 },
+    });
+    expect(validateBehaviorConfiguration(opened, library.definitions[3], {})).toMatchObject({
+      ok: false,
+      error: { code: 'version', line: 1, column: 1 },
+    });
+  });
+
+  it('saves binding order without changing their identities or parameter values', async () => {
+    const graph = await repository.importGraph(parseImport('json', stagedJson));
+    const [watch, reserve] = getBehaviorLibrary(graph).bindings;
+    expect(moveBehaviorBinding(graph, watch.id, -1)).toBe(graph);
+    await repository.saveGraph(moveBehaviorBinding(graph, reserve.id, -1), graph.diagram.version);
+    repository = await workspace.reopen();
+    const reopened = await repository.getGraph(graph.diagram.id);
+    expect(getBehaviorLibrary(reopened).bindings).toEqual([reserve, watch]);
   });
 
   it('preserves a dangling parameter ID and diagnoses it after a colliding native import', async () => {

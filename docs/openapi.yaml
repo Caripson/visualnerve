@@ -27273,6 +27273,36 @@
         },
         "type": "object"
       },
+      "SimulationBehaviorOverride": {
+        "additionalProperties": false,
+        "description": "Portable settings for an existing Behavior binding. Omitted values inherit from the diagram. This data cannot grant permission to execute a source.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "maxProperties": 32,
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "SimulationBottleneck": {
         "additionalProperties": false,
         "description": "Observed heuristic pressure ranking. Infrastructure model 2 identifies the score methodology; legacy model 1 omits it. Current blocked admission, active bandwidth sharing, unavailable bandwidth and unmet power are distinct from historical Work queues; averageQueue/averageWaitSeconds remain actual recorded values, not fabricated resource-pressure counts. bandwidth-unavailable applies when activeTransfers\u003e0 and usedMbps===0, including configured zero capacity or a scheduled-off link; its dimensionless score is activeTransfers and its reason is Active transfers have no currently available bandwidth. No-demand and propagation-only states do not create this candidate. Scores do not predict throughput or quantify the benefit of adding capacity.",
@@ -35059,6 +35089,13 @@
         "additionalProperties": false,
         "description": "Typed JSON Merge Patch overrides keyed by stable semantic IDs. In entity/economics patches, null removes the inherited property and arrays replace complete values. Required properties, entity IDs and node types cannot be removed; each resolved scenario is validated. Null markers persist in native JSON, IndexedDB and API reads without mutating Baseline.",
         "properties": {
+          "behaviors": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SimulationBehaviorOverride"
+            },
+            "maxProperties": 500,
+            "type": "object"
+          },
           "economics": {
             "oneOf": [
               {

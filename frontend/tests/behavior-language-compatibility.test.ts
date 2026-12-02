@@ -265,13 +265,16 @@ describe('Visual Nerve Script staging v1 compatibility', () => {
     expect(actual.nodes.find(({ id }) => id === target.id)?.title).toBe('Kvalitetskontroll');
     expect(actual.trace).toEqual([
       {
+        id: `${edge.id}:0`,
+        definitionId: definition.id,
         definitionName: 'Namnge nästa nod',
         bindingId: binding.id,
         edgeId: edge.id,
         sourceNodeId: source.id,
         targetNodeId: target.id,
-        previousName: 'Mål A',
-        proposedName: 'Kvalitetskontroll',
+        field: 'title',
+        previousValue: 'Mål A',
+        proposedValue: 'Kvalitetskontroll',
         outcome: 'renamed',
         message: 'Renamed the target node.',
         line: 4,
