@@ -12,6 +12,7 @@ import {
   validateBehaviorLibrary,
 } from '../src/behaviors/document';
 import { BEHAVIOR_PREVIEW_VERSION } from '../src/behaviors/language';
+import { allowReviewedBehaviorSource } from '../src/behaviors/interaction';
 import { captureSimulationBehaviors } from '../src/simulation/behaviors';
 import { runSimulation, SimulationEngine, simulationModelHash } from '../src/simulation/engine';
 import { SimulationRunStore } from '../src/simulation/run-store';
@@ -75,11 +76,12 @@ it('keeps unknown imported bindings as data and rejects activation or editor exe
   const disabled = updateBehaviorBinding(graph, binding.id, { enabled: false });
   expect(updateBehaviorBinding(disabled, binding.id, { enabled: true })).toBe(disabled);
   useEditor.getState().setGraph(graph);
+  expect(allowReviewedBehaviorSource(graph.diagram.id, definition)).toBe(false);
   useEditor.getState().connect(source.id, target.id);
   const state = useEditor.getState();
   expect(state.graph!.edges).toHaveLength(1);
   expect(state.graph!.nodes.find(({ id }) => id === target.id)?.title).toBe(target.title);
-  expect(state.behaviorTrace).toMatchObject([{ outcome: 'rejected', line: 1, column: 1 }]);
+  expect(state.behaviorTrace).toEqual([]);
   expect(getBehaviorLibrary(state.graph!).bindings).toEqual([binding]);
 });
 

@@ -8,6 +8,8 @@ import {
   isBehaviorCompatible,
   type BehaviorDefinition,
 } from './document';
+import { compilePreviewBehavior } from './language';
+import { approveBehaviorSource, canRunBehavior } from './trust';
 
 export const behaviorDragType = 'application/x-visualnerve-behavior';
 
@@ -60,6 +62,7 @@ export function canAttachBehavior(
 ): boolean {
   const { bindings } = getBehaviorLibrary(graph);
   return (
+    canRunBehavior(graph.diagram.id, definition) &&
     bindings.length < behaviorDocumentLimits.bindings &&
     !bindings.some(
       (binding) => binding.nodeId === nodeId && binding.definitionId === definition.id,
@@ -79,5 +82,25 @@ export function editBehaviors(
 }
 
 export function attachBehavior(diagramId: string, nodeId: string, definitionId: string): void {
-  editBehaviors(diagramId, 'Attach behavior', (graph) => bindBehavior(graph, nodeId, definitionId));
+  editBehaviors(diagramId, 'Attach behavior', (graph) => {
+    const definition = getBehaviorLibrary(graph).definitions.find(({ id }) => id === definitionId);
+    return definition && canAttachBehavior(graph, nodeId, definition)
+      ? bindBehavior(graph, nodeId, definitionId)
+      : graph;
+  });
+}
+
+export function allowReviewedBehaviorSource(diagramId: string, reviewed: BehaviorDefinition) {
+  const { graph } = useEditor.getState();
+  if (graph?.diagram.id !== diagramId || !behaviorEditAllowed(diagramId)) return false;
+  const current = getBehaviorLibrary(graph).definitions.find(({ id }) => id === reviewed.id);
+  if (
+    !current ||
+    current.source !== reviewed.source ||
+    current.version !== reviewed.version ||
+    !compilePreviewBehavior(current.source, current.version).ok
+  )
+    return false;
+  approveBehaviorSource(diagramId, current);
+  return canRunBehavior(diagramId, current);
 }

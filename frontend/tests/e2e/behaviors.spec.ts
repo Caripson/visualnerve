@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { acknowledge } from './fixtures';
+import { createBehaviorDemo } from '../../src/behaviors/demo';
+import { bindBehavior, getBehaviorLibrary } from '../../src/behaviors/document';
 
 test.skip(
   process.env.VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW !== '1',
@@ -44,6 +46,12 @@ async function connect(page: Page, source: string, target: string) {
   await dialog.getByRole('combobox', { name: 'Connection from' }).selectOption({ label: source });
   await dialog.getByRole('combobox', { name: 'Connection to' }).selectOption({ label: target });
   await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+}
+
+async function allowSavedSource(page: Page, name: string) {
+  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  await page.getByText('Saved source', { exact: true }).click();
+  await page.getByRole('button', { name: 'Allow saved source', exact: true }).click();
 }
 
 test('the Behavior library keeps drafts and attaches independently configured copies', async ({
@@ -152,6 +160,7 @@ test('simulation bindings require a compatible Work node and keep typed referenc
 
   await canvasCard(page, 'Ankomster').click();
   await library.click();
+  await allowSavedSource(page, 'Kötröskel');
   await expect(threshold.getByRole('button', { name: 'Add to selected node' })).toBeDisabled();
   await library.click();
   await cashier.click();
@@ -171,6 +180,54 @@ test('simulation bindings require a compatible Work node and keep typed referenc
   await expect(enabled).toBeEnabled();
   await enabled.check();
   await expect(enabled).toBeChecked();
+});
+
+test('imported sources need review and execution can be revoked while the binding stays enabled', async ({
+  page,
+}) => {
+  const demo = createBehaviorDemo('behaviors-editor');
+  const definition = getBehaviorLibrary(demo).definitions[0];
+  const imported = bindBehavior(demo, demo.nodes[0].id, definition.id);
+  await page.goto('?behaviors=1');
+  await acknowledge(page);
+  await page.getByLabel('Import file').setInputFiles({
+    name: 'review-behaviors.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(imported)),
+  });
+  await expect(
+    page.getByRole('heading', { name: 'Behavior demo: Rename', level: 1 }),
+  ).toBeVisible();
+  const library = page.getByRole('button', { name: 'Behavior library', exact: true });
+  const row = page.getByRole('article', { name: definition.name });
+  await library.click();
+  await expect(row).toContainText('Review required');
+  await library.click();
+  await connect(page, 'Källa A', 'Mål A');
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+  await expect(canvasCard(page, 'Mål A')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.react-flow__edge')).toHaveCount(0);
+
+  await library.click();
+  await allowSavedSource(page, definition.name);
+  await expect(row).toContainText('Active');
+  await library.click();
+  await connect(page, 'Källa A', 'Mål A');
+  await expect(canvasCard(page, 'Kvalitetskontroll')).toBeVisible();
+
+  await library.click();
+  await row.getByRole('button', { name: `Edit ${definition.name}` }).click();
+  await page.getByRole('button', { name: 'Revoke execution trust', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(row).toContainText('Review required');
+  await library.click();
+  await connect(page, 'Källa A', 'Mål B');
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  await expect(canvasCard(page, 'Mål B')).toBeVisible();
+  await canvasCard(page, 'Källa A').click();
+  const binding = page.getByRole('group', { name: definition.name });
+  await expect(binding.getByRole('checkbox', { name: 'Enabled' })).toBeChecked();
 });
 
 test('the Behavior library requires explicit preview opt-in', async ({ page }) => {

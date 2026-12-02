@@ -36,6 +36,8 @@ import { VaultStorageError } from '../security/vault-storage';
 import { ExternalSvgAuthority } from './external-svg-authority';
 import { collaborationDocumentHooks } from '../collaboration/document-hooks';
 import { collaborationPermissions, type SharedProjectionAuthority } from '../collaboration/access';
+import { clearChangedBehaviorTrust, resetBehaviorTrust } from '../behaviors/trust';
+import { WORKSPACE_MIGRATION_SETTING } from './migration-settings';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
 export function flushSpatialCamera() {
@@ -109,9 +111,20 @@ interface QueuedSave {
   /** The exact UI snapshot whose changed fields are being saved, before remote merges. */
   changeBase?: Graph;
   revision: number;
+  incarnation?: string;
   sourcesChanged: boolean;
   cancelled?: boolean;
   operation?: Promise<WorkspaceOperation>;
+}
+
+/** Restore replaces the workspace ID. Encrypted transfer keeps it and writes a new marker. */
+function workspaceIncarnation(id: unknown, marker: unknown): string {
+  const migration = marker as { startedAt?: unknown; expectedDigest?: unknown } | undefined;
+  return JSON.stringify(
+    [id, migration?.startedAt, migration?.expectedDigest].map((value) =>
+      typeof value === 'string' ? value : '',
+    ),
+  );
 }
 interface WorkspaceJob {
   operation: WorkspaceOperation;
@@ -211,6 +224,7 @@ export class Workspace {
   private unsubscribe?: () => void;
   private observer?: () => void;
   private lifecycle = 0;
+  private incarnation?: string;
   private versions = new Map<string, number>();
   private pending = new Map<string, QueuedSave>();
   private queuedSaves = new Set<QueuedSave>();
@@ -266,6 +280,8 @@ export class Workspace {
     }
   }
   async start() {
+    resetBehaviorTrust();
+    this.incarnation = undefined;
     this.lifecycle++;
     this.stopped = false;
     this.unsubscribe?.();
@@ -324,6 +340,7 @@ export class Workspace {
           graph,
           changeBase: previous.graph ? ownersFor(previous.graph, previous.owners) : undefined,
           revision,
+          incarnation: this.incarnation,
           sourcesChanged,
           operation: this.repo.db.captureOperation(),
         };
@@ -358,6 +375,8 @@ export class Workspace {
     });
   }
   stop() {
+    resetBehaviorTrust();
+    this.incarnation = undefined;
     clearAnalyticsIfLoaded();
     this.lifecycle++;
     this.navigation++;
@@ -438,7 +457,19 @@ export class Workspace {
       const stored = await repo.saveGraph(
         sourcesChanged ? { ...graph, datasets: graph.datasets ?? [] } : drawing,
         this.versions.get(id) ?? graph.diagram.version,
-        undefined,
+        save.incarnation === undefined
+          ? undefined
+          : async (scope) => {
+              const [identity, migration] = await Promise.all([
+                scope.settings.get('workspace-id'),
+                scope.settings.get(WORKSPACE_MIGRATION_SETTING),
+              ]);
+              if (workspaceIncarnation(identity?.value, migration?.value) !== save.incarnation)
+                throw new StorageError(
+                  409,
+                  'This workspace was replaced. Your unsaved edits are still available here.',
+                );
+            },
         undefined,
         save.changeBase,
       );
@@ -521,8 +552,11 @@ export class Workspace {
           await job.check();
           this.versions.set(diagramId, stored.diagram.version);
           const state = useEditor.getState();
-          if (state.graph?.diagram.id === diagramId && !this.pending.has(diagramId))
-            useEditor.setState({ graph: stored, status: 'saved', message: '' });
+          if (state.graph?.diagram.id === diagramId) {
+            clearChangedBehaviorTrust(state.graph, stored);
+            if (!this.pending.has(diagramId))
+              useEditor.setState({ graph: stored, status: 'saved', message: '' });
+          }
           return stored;
         },
         undefined,
@@ -574,6 +608,8 @@ export class Workspace {
           );
           await job.check();
           this.versions.set(stored.diagram.id, stored.diagram.version);
+          if (useEditor.getState().graph?.diagram.id === stored.diagram.id)
+            resetBehaviorTrust(stored.diagram.id);
           return stored;
         },
         undefined,
@@ -624,6 +660,7 @@ export class Workspace {
     await queue;
     if (queue !== this.queue || this.stopped) return;
     const settingsRevision = this.settingsRevision;
+    const readingIncarnation = this.incarnation;
     const [diagrams, owners, settings] = await job.operation.storage.atomic(
       'r',
       ['diagrams', 'owners', 'settings'],
@@ -635,15 +672,29 @@ export class Workspace {
         ]),
     );
     await job.check();
-    const preferences = new Map(settings.map((setting) => [setting.key, setting.value]));
     if (
       settingsRevision !== this.settingsRevision ||
       this.preferenceWrites ||
       queue !== this.queue ||
+      readingIncarnation !== this.incarnation ||
       this.stopped ||
       lifecycle !== this.lifecycle
     )
       return;
+    const preferences = new Map(settings.map((setting) => [setting.key, setting.value]));
+    const migration = preferences.get(WORKSPACE_MIGRATION_SETTING) as
+      | { state?: unknown }
+      | undefined;
+    const incarnation = workspaceIncarnation(preferences.get('workspace-id'), migration);
+    this.incarnation ??= incarnation;
+    const originalIncarnation = this.incarnation;
+    const replaced = originalIncarnation !== incarnation;
+    if (replaced) {
+      this.versions.clear();
+      resetBehaviorTrust();
+      // Another tab can commit transferred records before verifying their saved copy.
+      if (migration?.state === 'pending-verification') return;
+    }
     const bridgeUrl = workspaceBridgeUrl(
       preferences.get('bridge-url'),
       preferences.has('mcp-access'),
@@ -678,16 +729,21 @@ export class Workspace {
     this.syncAppearance(theme);
     this.publishVoiceSelection(preferences.get(VOICE_SETTING));
     if (preferences.get('storage-consent') !== true) {
+      this.incarnation = incarnation;
       useEditor.getState().setGraph(null);
       return;
     }
     const state = useEditor.getState(),
       current = state.graph;
-    if (!current) return;
+    if (!current) {
+      this.incarnation = incarnation;
+      return;
+    }
     const record = diagrams.find((diagram) => diagram.id === current.diagram.id);
-    if (record?.version === current.diagram.version) return;
+    if (!replaced && record?.version === current.diagram.version) return;
     // A delayed read can predate our own acknowledged save; it is not another writer.
     if (
+      !replaced &&
       record &&
       record.version < (this.versions.get(current.diagram.id) ?? current.diagram.version)
     )
@@ -702,6 +758,7 @@ export class Workspace {
       return;
     }
     if (!record) {
+      this.incarnation = incarnation;
       state.setGraph(null);
       return;
     }
@@ -709,15 +766,23 @@ export class Workspace {
     await job.check();
     if (
       queue !== this.queue ||
+      originalIncarnation !== this.incarnation ||
       useEditor.getState().graph !== current ||
       this.pending.has(record.id) ||
       lifecycle !== this.lifecycle ||
       this.stopped
     )
       return;
-    if (graph.diagram.version < (this.versions.get(record.id) ?? 0)) return;
+    if (!replaced && graph.diagram.version < (this.versions.get(record.id) ?? 0)) return;
     this.versions.set(record.id, graph.diagram.version);
-    useEditor.setState({ graph, history: [], future: [], status: 'saved', message: '' });
+    if (replaced) {
+      this.incarnation = incarnation;
+      state.setGraph(graph);
+      useEditor.setState({ status: 'saved', message: '' });
+    } else {
+      clearChangedBehaviorTrust(current, graph);
+      useEditor.setState({ graph, history: [], future: [], status: 'saved', message: '' });
+    }
   }
   private syncAppearance(theme: AppearancePreference) {
     if (theme === this.appearanceTheme) return;
@@ -756,6 +821,14 @@ export class Workspace {
     if (navigation !== this.navigation) return;
     await job.operation.storage.atomic('rw', ['settings'], async (scope) => {
       await this.requireStorageConsent(scope);
+      const migration = (await scope.settings.get(WORKSPACE_MIGRATION_SETTING))?.value as
+        | { state?: unknown }
+        | undefined;
+      if (migration?.state === 'pending-verification')
+        throw new StorageError(
+          409,
+          'Wait for the encrypted transfer to be verified before opening a diagram.',
+        );
       await scope.settings.put({ key: 'last-diagram', value: id });
     });
     await job.check();
@@ -856,6 +929,10 @@ export class Workspace {
       workflowPath[2] === 'collaboration' &&
       workflowPath[3] === 'actions' &&
       collaborationPermissions.hasWorkflow(workflowPath[1]);
+    const graphReplacement =
+      workflowPath[0] === 'diagrams' &&
+      (workflowPath[2] === 'graph' ||
+        (workflowPath[2] === 'history' && workflowPath[4] === 'restore'));
     // Owner-mediated actions persist via applySharedProjection. Do not hold this
     // same queue while awaiting their acknowledgement (that would deadlock).
     if (liveWorkflow || !mutatesDocument(path, method)) {
@@ -874,7 +951,7 @@ export class Workspace {
       if (before) {
         const committed = await this.apiCommittedGraph(before, path, method, result, repo);
         await job.check();
-        if (committed !== undefined) this.acknowledgeApi(before, committed);
+        if (committed !== undefined) this.acknowledgeApi(before, committed, graphReplacement);
       }
       return result;
     });
@@ -896,7 +973,11 @@ export class Workspace {
     const parts = new URL(path.replace(/^\/api\/v1/, ''), 'http://browser.local').pathname
       .split('/')
       .filter(Boolean);
-    const value = result as Partial<Graph> & {
+    const graphResult =
+      parts[2] === 'history' && parts[4] === 'restore'
+        ? (result as { graph?: Graph } | null)?.graph
+        : result;
+    const value = graphResult as Partial<Graph> & {
       baseVersion?: number;
       diagramId?: string;
       id?: string;
@@ -961,22 +1042,25 @@ export class Workspace {
     // single commit is attributable; a newer unknown version belongs to another writer.
     return committed.diagram.version === expected ? committed : undefined;
   }
-  private acknowledgeApi(before: Graph, committed: Graph | null) {
+  private acknowledgeApi(before: Graph, committed: Graph | null, graphReplacement: boolean) {
     const id = before.diagram.id;
     const saves = [...this.queuedSaves].filter((save) => save.graph?.diagram.id === id);
     const state = useEditor.getState();
     const current =
       state.graph?.diagram.id === id ? ownersFor(state.graph, state.owners) : undefined;
+    if (current && committed && !graphReplacement) clearChangedBehaviorTrust(current, committed);
     if (committed) this.versions.set(id, committed.diagram.version);
     if (committed && collaborationDocumentHooks.get(id)) {
-      if (!this.pending.has(id) && state.graph?.diagram.id === id)
-        useEditor.setState({ graph: committed, status: 'saved', message: '' });
+      const publish = !this.pending.has(id) && !!current;
+      if (current && graphReplacement) resetBehaviorTrust(publish ? id : undefined);
+      if (publish) useEditor.setState({ graph: committed, status: 'saved', message: '' });
       return;
     }
     if (
       saves.some((save) => save.graph && !cameraOnly(before, save.graph)) ||
       (current && !cameraOnly(before, current))
     ) {
+      if (current && (graphReplacement || !committed)) resetBehaviorTrust();
       this.error(
         new StorageError(
           409,
@@ -993,7 +1077,8 @@ export class Workspace {
       this.pending.delete(id);
       this.versions.delete(id);
     }
-    if (current)
+    if (current) {
+      if (graphReplacement || !committed) resetBehaviorTrust(committed?.diagram.id);
       useEditor.setState({
         graph: committed ? cameraRebased(before, current, committed) : null,
         history: [],
@@ -1001,6 +1086,7 @@ export class Workspace {
         status: committed && saves.length ? 'saving' : 'saved',
         message: '',
       });
+    }
   }
   private revokeBridgeDestination() {
     this.accessChoice++;
@@ -1520,6 +1606,7 @@ export class Workspace {
         this.requireStorageConsent(scope),
       );
       await job.check();
+      resetBehaviorTrust();
       this.versions.clear();
       if (navigation === this.navigation) useEditor.getState().setGraph(null);
       bridgeSessionToken().clear();
@@ -1534,6 +1621,7 @@ export class Workspace {
       await job.check();
       await job.repo.clearAll();
       await job.check();
+      resetBehaviorTrust();
       this.pending.clear();
       this.versions.clear();
       this.preferenceFailures.clear();
@@ -1592,8 +1680,10 @@ export class Workspace {
         await job.check();
         this.pending.delete(local.diagram.id);
         this.versions.set(stored.diagram.id, stored.diagram.version);
-        if (navigation === this.navigation)
+        if (navigation === this.navigation) {
+          resetBehaviorTrust(stored.diagram.id);
           useEditor.setState({ graph: stored, status: 'saved', message: '' });
+        }
       }
       await this.refresh(job);
     });

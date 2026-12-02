@@ -13,6 +13,16 @@ async function openDemo(page: Page, demo: string) {
   await expect(page.getByRole('button', { name: 'Behavior library' })).toBeVisible();
 }
 
+async function reviewCheckoutSources(page: Page) {
+  await page.getByRole('button', { name: 'Behavior library' }).click();
+  for (const name of ['Kötröskel', 'Öppna reservkassa']) {
+    await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+    await page.getByText('Saved source', { exact: true }).click();
+    await page.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+  }
+  await page.keyboard.press('Escape');
+}
+
 async function run(page: Page, speed: '100' | 'max', runs: number) {
   await page.getByLabel('Simulation speed').selectOption(speed);
   await page.getByRole('button', { name: 'Play simulation', exact: true }).click();
@@ -22,8 +32,11 @@ async function run(page: Page, speed: '100' | 'max', runs: number) {
 
 async function outcome(page: Page, completed: number) {
   // Completed is the third metric column in the selected saved run table.
-  const rows = page.locator('.simulation-results tbody tr');
-  await expect(rows.first().locator('td').nth(2)).toHaveText(String(completed));
+  const runId = await page.getByLabel('Replay run').inputValue();
+  const row = page.locator('.simulation-results tbody tr').filter({
+    has: page.getByRole('checkbox', { name: `Compare run ${runId}`, exact: true }),
+  });
+  await expect(row.locator('td').nth(2)).toHaveText(String(completed));
 }
 
 test('checkout crosses the threshold with a single reserve allocation across Play, MAX, and deterministic replay', async ({
@@ -34,9 +47,17 @@ test('checkout crosses the threshold with a single reserve allocation across Pla
   await expect(page.getByLabel('Finish all generated work')).not.toBeChecked();
   await page.getByText(/Replay and compare runs/).click();
 
-  await run(page, '100', 1);
-  await outcome(page, 2);
+  const reviewNotice = page.getByText(/Simulation skips saved Behavior sources/);
+  await expect(reviewNotice).toBeVisible();
+  await run(page, 'max', 1);
+  await outcome(page, 1);
   const trace = page.getByRole('list', { name: 'Simulated Behavior events' });
+  await expect(trace).toHaveCount(0);
+
+  await reviewCheckoutSources(page);
+  await expect(reviewNotice).toBeHidden();
+  await run(page, '100', 2);
+  await outcome(page, 2);
   await expect(trace).toContainText('queueChanged 14 → 15');
   await expect(trace).toContainText('queueChanged 15 → 16');
   await expect(trace.getByText(/Send “öppna” to Kassor/)).toHaveCount(1);
@@ -44,7 +65,7 @@ test('checkout crosses the threshold with a single reserve allocation across Pla
   const timed = await trace.getByRole('listitem').allTextContents();
   const previousRun = await page.getByLabel('Replay run').inputValue();
 
-  await run(page, 'max', 2);
+  await run(page, 'max', 3);
   await outcome(page, 2);
   await expect(trace.getByRole('listitem').first()).toBeVisible();
   expect(await trace.getByRole('listitem').allTextContents()).toEqual(timed);
@@ -72,6 +93,7 @@ test('checkout with one busy staff member keeps one capacity and explains denied
   page,
 }) => {
   await openDemo(page, 'behaviors-cashier-busy');
+  await reviewCheckoutSources(page);
   await page.getByText(/Replay and compare runs/).click();
   await run(page, 'max', 1);
   await outcome(page, 1);
@@ -85,6 +107,7 @@ test('checkout with threshold Behavior disabled has no directed signal or extra 
   page,
 }) => {
   await openDemo(page, 'behaviors-cashier-off');
+  await reviewCheckoutSources(page);
   await page.getByText(/Replay and compare runs/).click();
   await run(page, 'max', 1);
   await outcome(page, 1);

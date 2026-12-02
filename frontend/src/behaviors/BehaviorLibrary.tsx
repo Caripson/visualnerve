@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Braces, GripVertical } from 'lucide-react';
+import { useStore } from 'zustand';
 import { ToolbarMenu } from '../components/ToolbarMenu';
 import { useEditor } from '../state/editor';
 import type { Graph } from '../model/types';
@@ -13,6 +14,7 @@ import {
 import { BEHAVIOR_PREVIEW_VERSION, compilePreviewBehavior } from './language';
 import { BehaviorDiagnosticMessage } from './BehaviorDiagnosticMessage';
 import {
+  allowReviewedBehaviorSource,
   attachBehavior,
   behaviorEditAllowed,
   canAttachBehavior,
@@ -20,6 +22,7 @@ import {
   endBehaviorDrag,
   startBehaviorDrag,
 } from './interaction';
+import { behaviorTrust, canRunBehavior, revokeBehaviorSource } from './trust';
 import './behaviors.css';
 
 const starterSource = `parameter nextName as text = "Quality check"
@@ -32,11 +35,24 @@ export function BehaviorLibrary() {
   const graph = useEditor((state) => state.graph);
   const selected = useEditor((state) => state.selectedNodes);
   const trace = useEditor((state) => state.behaviorTrace);
-  const [editing, setEditing] = useState<BehaviorDefinition>();
+  const scope = useStore(behaviorTrust, (state) => state.scope);
+  const [draft, setDraft] = useState<{ scope: symbol; definition: BehaviorDefinition }>();
   const [dragging, setDragging] = useState(false);
   if (!graph) return null;
+  const editing = draft?.scope === scope ? draft.definition : undefined;
+  const setEditing = (definition?: BehaviorDefinition) =>
+    setDraft(definition ? { scope, definition } : undefined);
   const library = getBehaviorLibrary(graph);
-  if (!behaviorEditAllowed(graph.diagram.id)) return null;
+  if (!behaviorEditAllowed(graph.diagram.id)) {
+    return (
+      <ToolbarMenu label="Behavior library" icon={<Braces size={17} />}>
+        <p>
+          Behavior execution is available in local diagrams. This diagram has an active
+          collaboration session.
+        </p>
+      </ToolbarMenu>
+    );
+  }
   const selectedNode =
     selected.length === 1 ? graph.nodes.find((node) => node.id === selected[0]) : undefined;
   return (
@@ -131,9 +147,10 @@ function BehaviorDefinitionRow({
     () => compilePreviewBehavior(definition.source, definition.version),
     [definition.source, definition.version],
   );
-  const active = compiled.ok;
+  const approved = useStore(behaviorTrust, () => canRunBehavior(graph.diagram.id, definition));
+  const active = compiled.ok && approved;
   const unsupported = !compiled.ok && compiled.error.code === 'version';
-  const context = active
+  const context = compiled.ok
     ? compiled.program.contexts
         .map((item) => (item === 'editor' ? 'Editing · Cards' : 'Simulation · Work nodes'))
         .join(' / ')
@@ -165,6 +182,7 @@ function BehaviorDefinitionRow({
       <p>
         {context}
         {active && (definition.draftSource === undefined ? ' · Active' : ' · Active, draft saved')}
+        {compiled.ok && !approved && ' · Review required'}
       </p>
       {unsupported && <BehaviorDiagnosticMessage diagnostic={compiled.error} />}
       <div className="behavior-actions">
@@ -209,6 +227,17 @@ function BehaviorSourceEditor({
   );
   const diagnostic = compiled.ok ? undefined : compiled.error;
   const existing = getBehaviorLibrary(graph).definitions.find((item) => item.id === definition.id);
+  const approved = useStore(behaviorTrust, () =>
+    existing ? canRunBehavior(graph.diagram.id, existing) : false,
+  );
+  const canRevoke = useStore(
+    behaviorTrust,
+    (state) => state.diagramId === graph.diagram.id && state.grants.has(definition.id),
+  );
+  const savedRunnable = useMemo(
+    () => !!existing && compilePreviewBehavior(existing.source, existing.version).ok,
+    [existing?.source, existing?.version],
+  );
   const relatedBindings = getBehaviorLibrary(graph).bindings.filter(
     (binding) => binding.definitionId === definition.id,
   ).length;
@@ -234,9 +263,15 @@ function BehaviorSourceEditor({
       saved?.version === next.version &&
       saved?.source === next.source &&
       saved?.draftSource === next.draftSource
-    )
+    ) {
+      if (activate && !allowReviewedBehaviorSource(graph.diagram.id, next)) {
+        setError(
+          'The source could not be allowed to run. Open the saved definition and review it again.',
+        );
+        return;
+      }
       close();
-    else setError('The behavior could not be saved.');
+    } else setError('The behavior could not be saved.');
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -270,13 +305,24 @@ function BehaviorSourceEditor({
         {diagnostic ? (
           <BehaviorDiagnosticMessage diagnostic={diagnostic} />
         ) : (
-          <p>Valid source. Activate to use it in bindings.</p>
+          <p>Activating lets this code run in this tab while this diagram is open.</p>
         )}
       </div>
       {existing?.source && (
         <details>
-          <summary>{diagnostic?.code === 'version' ? 'Saved source' : 'Active source'}</summary>
+          <summary>{approved ? 'Active source' : 'Saved source'}</summary>
           <pre>{existing.source}</pre>
+          {savedRunnable && !approved && (
+            <button
+              type="button"
+              onClick={() => {
+                if (allowReviewedBehaviorSource(graph.diagram.id, existing)) close();
+                else setError('The saved source changed. Open the definition and review it again.');
+              }}
+            >
+              Allow saved source
+            </button>
+          )}
         </details>
       )}
       {error && (
@@ -321,6 +367,11 @@ function BehaviorSourceEditor({
             Delete definition
           </button>
         ))}
+      {canRevoke && (
+        <button type="button" onClick={() => revokeBehaviorSource(graph.diagram.id, definition.id)}>
+          Revoke execution trust
+        </button>
+      )}
     </form>
   );
 }

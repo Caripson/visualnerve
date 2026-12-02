@@ -1,6 +1,7 @@
 import type { Graph } from '../model/types';
 import { StorageError } from '../model/errors';
 import type { CollaborationAction, CollaborationActionContext } from './model/types';
+import { clearBehaviorTrustForDiagram } from '../behaviors/trust';
 
 export type SharedRole = 'owner' | 'editor' | 'viewer';
 export interface SharedAccess {
@@ -38,8 +39,12 @@ export class CollaborationPermissions {
     if (this.bindings.has(diagramId))
       throw new StorageError(409, 'This diagram already has an active collaboration session.');
     this.bindings.set(diagramId, access);
+    clearBehaviorTrustForDiagram(diagramId);
     return () => {
-      if (this.bindings.get(diagramId) === access) this.bindings.delete(diagramId);
+      if (this.bindings.get(diagramId) === access) {
+        this.bindings.delete(diagramId);
+        clearBehaviorTrustForDiagram(diagramId);
+      }
     };
   }
 

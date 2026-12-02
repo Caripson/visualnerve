@@ -8,6 +8,14 @@ Version 1 records the behavior of the staging language. Version 2 evolves the la
 
 The diagram library stores a stable definition ID, name, language version, active source and optional draft source. Each binding has its own ID, node and definition references, enabled state and parameter values. Binding array order is execution order. A saved draft may contain invalid code. The previously activated source remains the executable version. Changing one binding's values leaves the other bindings independent. The staging graph envelope allows 50 definitions, 500 bindings, 120 UTF-16 code units per display name, 32,768 per active or draft source and 32 parameter entries per binding. Graph storage limits and rules for trust, migration and ID remapping belong to the hosts. [Behavior document model](../frontend/src/behaviors/document.ts) · [CAR-186](https://linear.app/caripson/issue/CAR-186/behaviors-kanonisk-lagring-dokumentversioner-och-id-remappning) · [CAR-187](https://linear.app/caripson/issue/CAR-187/behaviors-fortroende-import-och-samarbete)
 
+## Execution approval
+
+The local editor asks for approval of the exact source and its language version. Open **Behavior library**, edit a definition, and review **Saved source** before choosing **Allow saved source**. **Activate source** saves and approves the source visible in the editor. Saving a draft leaves the separately approved source in place. The **Enabled** binding checkbox controls participation among approved Behaviors and remains part of the portable document.
+
+Approval applies to the diagram currently open in that tab. A different source revision requires review. Reopen, replacement, workspace lock and entry to a live collaboration session end the approval. **Revoke execution trust** removes approval without changing saved source or binding settings. Imports, backups, history and REST/MCP graph data carry definitions and bindings without granting execution authority. The current editor and simulator support execution in local diagrams. Live collaboration disables execution and source approval for owners, editors and viewers while the room is active.
+
+An authorized simulator run keeps its captured source for replay while its approval is valid. Explicit revocation or leaving the diagram ends that authority. A saved archive can be inspected with its captured source even if the source lacks approval to execute.
+
 ## Syntax and types
 
 Source is case-sensitive and line-based. LF, CRLF and CR delimit lines. The parser ignores blank lines and `#` comments. Parameter names start with a Unicode letter or underscore and continue with letters, numbers or underscores. Reserved names and dots are excluded from parameter names. Double-quoted strings use JSON escapes. `number` is a signed safe integer, and `boolean` uses `true` or `false`.

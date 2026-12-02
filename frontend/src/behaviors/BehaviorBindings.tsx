@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react';
+import { useStore } from 'zustand';
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import {
@@ -19,10 +20,12 @@ import {
   editBehaviors,
 } from './interaction';
 import { BehaviorDiagnosticMessage } from './BehaviorDiagnosticMessage';
+import { behaviorTrust, canRunBehavior } from './trust';
 import './behaviors.css';
 
 export function BehaviorBindings({ nodeId }: { nodeId: string }) {
   const graph = useEditor((state) => state.graph);
+  useStore(behaviorTrust, (state) => state.grants);
   const [choice, setChoice] = useState('');
   if (!graph || !behaviorEditAllowed(graph.diagram.id)) return null;
   const { bindings, definitions } = getBehaviorLibrary(graph);
@@ -88,6 +91,7 @@ function BehaviorBindingFields({
   definition: BehaviorDefinition;
 }) {
   const diagnosticId = useId();
+  const approved = useStore(behaviorTrust, () => canRunBehavior(graph.diagram.id, definition));
   const compiled = useMemo(
     () => compilePreviewBehavior(definition.source, definition.version),
     [definition.source, definition.version],
@@ -113,6 +117,7 @@ function BehaviorBindingFields({
   return (
     <div className="behavior-binding" role="group" aria-label={definition.name}>
       <strong>{definition.name}</strong>
+      {compiled.ok && !approved && <p>Review and allow this source in the Behavior library.</p>}
       <label className="behavior-checkbox">
         <input
           type="checkbox"

@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  approveBehaviorSource,
+  resetBehaviorTrust,
+  revokeBehaviorSource,
+} from '../src/behaviors/trust';
+import { collaborationPermissions } from '../src/collaboration/access';
 import { WorkspaceDatabase } from '../src/storage/database';
 import { blankGraph } from '../src/model/types';
 import { SimulationService, simulationRuntimeLimits } from '../src/simulation/service';
@@ -6,7 +12,14 @@ import { SimulationRunStore } from '../src/simulation/run-store';
 import { createBasicModel } from '../src/simulation/examples';
 import { SimulationEngine } from '../src/simulation/engine';
 import type { WorkerCommand, WorkerUpdate } from '../src/simulation/protocol';
-import type { SimulationModel, SimulationState } from '../src/simulation/types';
+import type {
+  SimulationBehaviorSnapshot,
+  SimulationModel,
+  SimulationState,
+} from '../src/simulation/types';
+
+vi.mock('../src/behaviors/feature', () => ({ behaviorsEnabled: true }));
+
 class MockWorker {
   static instances: MockWorker[] = [];
   onmessage?: (event: MessageEvent<WorkerUpdate>) => void;
@@ -66,12 +79,150 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   service.dispose();
+  resetBehaviorTrust();
   await db.delete();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 const latest = () => MockWorker.instances[MockWorker.instances.length - 1];
+
+function behaviorFixture(): SimulationBehaviorSnapshot {
+  const nodeId = model.nodes.find((node) => node.type === 'work')!.id;
+  return {
+    definitions: [
+      {
+        id: 'notice',
+        name: 'Queue notice',
+        version: 1,
+        source:
+          'parameter receiver as node\non queueChanged\n  send "notice" to node receiver\nend',
+      },
+    ],
+    bindings: [{ id: 'watch', definitionId: 'notice', nodeId, parameters: { receiver: nodeId } }],
+  };
+}
+
 describe('Process Simulator shared runtime', () => {
+  it('requires an exact local source approval before storage or worker startup', async () => {
+    const behaviors = behaviorFixture();
+    const [definition] = behaviors.definitions;
+    resetBehaviorTrust(diagramId);
+    await expect(service.start(diagramId, model, { behaviors })).rejects.toMatchObject({
+      status: 403,
+      message: expect.stringContaining('Review and allow'),
+    });
+    approveBehaviorSource(diagramId, { ...definition, source: definition.source + '\n' });
+    await expect(service.start(diagramId, model, { behaviors })).rejects.toMatchObject({
+      status: 403,
+    });
+    approveBehaviorSource(diagramId, definition);
+    await expect(
+      service.start(diagramId, model, { behaviors, origin: 'api' }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await db.simulationRuns.count()).toBe(0);
+    expect(MockWorker.instances).toHaveLength(0);
+
+    const run = await service.start(diagramId, model, { behaviors, startPaused: true });
+    expect(latest().commands[0]).toEqual({ kind: 'start', model, options: run.options });
+    expect(run.options.behaviors).toEqual(behaviors);
+    expect((await new SimulationRunStore(db).get(run.id)).options).toEqual(run.options);
+  });
+
+  it('rechecks authority after the asynchronous startup guard', async () => {
+    const behaviors = behaviorFixture();
+    const [definition] = behaviors.definitions;
+    resetBehaviorTrust(diagramId);
+    approveBehaviorSource(diagramId, definition);
+    await expect(
+      service.start(diagramId, model, {
+        behaviors,
+        beforeWrite: async () => {
+          revokeBehaviorSource(diagramId, definition.id);
+          approveBehaviorSource(diagramId, definition);
+        },
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await db.simulationRuns.count()).toBe(0);
+    expect(MockWorker.instances).toHaveLength(0);
+  });
+
+  it('keeps archive inspection inert and cancels both a captured replay and a live run on revocation', async () => {
+    const behaviors = behaviorFixture();
+    const [definition] = behaviors.definitions;
+    resetBehaviorTrust(diagramId);
+    approveBehaviorSource(diagramId, definition);
+    const original = await service.start(diagramId, model, { behaviors });
+    latest().finish();
+    const result = await service.result(original.id);
+    const active = await service.start(diagramId, model, { behaviors, startPaused: true });
+    const activeWorker = latest();
+
+    // Approving a source edit keeps the previously-authorized immutable run snapshot replayable.
+    approveBehaviorSource(diagramId, { ...definition, source: definition.source + '\n' });
+    const replay = service.seek(original.id, 0);
+    const rejection = expect(replay).rejects.toMatchObject({ status: 403 });
+    await expect.poll(() => MockWorker.instances.length).toBe(3);
+    const replayWorker = latest();
+    expect(replayWorker.commands[0]).toMatchObject({
+      kind: 'start',
+      options: { behaviors },
+    });
+    revokeBehaviorSource(diagramId, definition.id);
+    expect(activeWorker.terminated).toBe(true);
+    expect(replayWorker.terminated).toBe(true);
+    await rejection;
+    expect((await service.get(active.id)).status).toBe('stopped');
+    await expect(service.control(active.id, 'resume')).rejects.toMatchObject({ status: 403 });
+
+    service.dispose();
+    service = new SimulationService(db);
+    expect(await service.result(original.id)).toEqual(result);
+    await expect(service.seek(original.id, 0)).rejects.toMatchObject({ status: 403 });
+    await expect(service.control(original.id, 'reset')).rejects.toMatchObject({ status: 403 });
+    expect(MockWorker.instances).toHaveLength(3);
+  });
+
+  it.each(['owner', 'editor', 'viewer'] as const)(
+    'terminates and rejects Behavior execution in a live room for the %s',
+    async (role) => {
+      const behaviors = behaviorFixture();
+      resetBehaviorTrust(diagramId);
+      approveBehaviorSource(diagramId, behaviors.definitions[0]);
+      const run = await service.start(diagramId, model, { behaviors, startPaused: true });
+      const worker = latest();
+      const leave = collaborationPermissions.bind(diagramId, {
+        role,
+        check() {},
+        hasSharedChanges: () => true,
+      });
+      try {
+        expect(worker.terminated).toBe(true);
+        await expect(service.start(diagramId, model, { behaviors })).rejects.toMatchObject({
+          status: 409,
+          message: expect.stringContaining('live collaboration'),
+        });
+        await expect(service.seek(run.id, 0)).rejects.toMatchObject({ status: 409 });
+      } finally {
+        leave();
+      }
+      await expect(service.control(run.id, 'reset')).rejects.toMatchObject({ status: 403 });
+      expect(MockWorker.instances).toHaveLength(1);
+    },
+  );
+
+  it('keeps a revoked worker from recreating an archive removed by workspace replacement', async () => {
+    const behaviors = behaviorFixture();
+    resetBehaviorTrust(diagramId);
+    approveBehaviorSource(diagramId, behaviors.definitions[0]);
+    const run = await service.start(diagramId, model, { behaviors });
+    await new SimulationRunStore(db).delete(run.id);
+    resetBehaviorTrust(diagramId);
+    expect(latest().terminated).toBe(true);
+    await service.settleBeforeAppUpdate();
+    expect(await db.simulationRuns.get(run.id)).toBeUndefined();
+    expect(service.view(run.id)).toBeUndefined();
+  });
+
   it('requires even a paused in-memory run to stop and archive before an app update', async () => {
     const run = await service.start(diagramId, model);
     latest().engine!.advance(1);

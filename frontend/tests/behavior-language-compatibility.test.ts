@@ -261,7 +261,7 @@ describe('Visual Nerve Script staging v1 compatibility', () => {
     const graph = bindBehavior(demo, source.id, definition.id);
     const [binding] = getBehaviorLibrary(graph).bindings;
     const edge = newEdge(graph.diagram.id, source.id, target.id);
-    const actual = evaluateConnectionBehaviors(graph, edge);
+    const actual = evaluateConnectionBehaviors(graph, edge, () => true);
     expect(actual.nodes.find(({ id }) => id === target.id)?.title).toBe('Kvalitetskontroll');
     expect(actual.trace).toEqual([
       {

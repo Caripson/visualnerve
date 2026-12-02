@@ -5,6 +5,8 @@ import type { WorkspaceStorage, WorkspaceOperation } from '../storage/contracts'
 import { StorageError } from '../model/validation';
 import { AppUpdateBlockedError } from '../updates/errors';
 import { behaviorsEnabled } from '../behaviors/feature';
+import { behaviorTrust, captureBehaviorAuthority } from '../behaviors/trust';
+import { collaborationPermissions } from '../collaboration/access';
 import { SimulationClient } from './client';
 import { SimulationRunStore, simulationRetentionLimits } from './run-store';
 import { assertSimulationModel, resolveScenario } from './schema';
@@ -12,7 +14,13 @@ import { compareSimulationResults } from './engine';
 import { SimulationBehaviors } from './behaviors';
 import { canHaveWorker, ownRun, runOwners, type RunOwnership } from './run-ownership';
 import type { SimulationRunRecord } from './storage';
-import type { RunOptions, SimulationModel, SimulationResult, SimulationState } from './types';
+import type {
+  RunOptions,
+  SimulationBehaviorSnapshot,
+  SimulationModel,
+  SimulationResult,
+  SimulationState,
+} from './types';
 import type { ExecutionOptions, SimulationSpeed, WorkerUpdate } from './protocol';
 
 export type SimulationStartOptions = RunOptions & {
@@ -51,9 +59,43 @@ interface LiveRun {
   ownership?: RunOwnership;
   ownershipUpdate?: Promise<void>;
   replayReject?: (error: Error) => void;
-  unsavedArchive?: { run: SimulationRunInfo; state?: SimulationState };
+  behaviorAuthority?: BehaviorAuthority;
+  unsavedArchive?: { run: SimulationRunInfo; state?: SimulationState; requireExisting?: boolean };
 }
 export const simulationRuntimeLimits = { cachedRuns: 60, activeRuns: 4 };
+
+type BehaviorAuthority = () => boolean;
+
+function behaviorAuthorityError(diagramId: string, authority?: BehaviorAuthority) {
+  if (collaborationPermissions.role(diagramId))
+    return new StorageError(409, 'Behavior execution is unavailable during live collaboration.');
+  if (!authority?.())
+    return new StorageError(
+      403,
+      'Review and allow the saved Behavior source before running this simulation.',
+    );
+}
+
+function assertBehaviorAuthority(
+  diagramId: string,
+  authority?: BehaviorAuthority,
+): asserts authority is BehaviorAuthority {
+  const error = behaviorAuthorityError(diagramId, authority);
+  if (error) throw error;
+}
+
+function authorizeBehaviorExecution(
+  diagramId: string,
+  snapshot: SimulationBehaviorSnapshot,
+  origin: 'api' | 'ui' | undefined,
+  previous?: BehaviorAuthority,
+) {
+  if (!behaviorsEnabled || origin === 'api')
+    throw new StorageError(409, 'Enable the local Behavior preview to run this simulation.');
+  const authority = previous ?? captureBehaviorAuthority(diagramId, snapshot.definitions);
+  assertBehaviorAuthority(diagramId, authority);
+  return authority;
+}
 
 function archivedRun(run: SimulationRunRecord): SimulationRunRecord {
   if (!canHaveWorker(run.status)) return run;
@@ -84,6 +126,7 @@ export class SimulationService {
   private listeners = new Set<() => void>();
   private revision = 0;
   private observer?: () => void;
+  private behaviorObserver?: () => void;
   private permissionRefresh = 0;
   private generation = 0;
   private db: WorkspaceStorage;
@@ -240,6 +283,35 @@ export class SimulationService {
     });
     refresh();
   }
+  private watchBehaviorAuthority() {
+    this.behaviorObserver ??= behaviorTrust.subscribe(() => {
+      for (const [id, live] of this.runs) {
+        if (!live.behaviorAuthority) continue;
+        const error = behaviorAuthorityError(live.view.run.diagramId, live.behaviorAuthority);
+        if (!error) continue;
+        live.behaviorAuthority = undefined;
+        this.cancelReplay(live, error);
+        if (live.client) this.stopUnauthorizedRun(id, live, error);
+      }
+    });
+  }
+  private stopUnauthorizedRun(id: string, live: LiveRun, error: Error) {
+    live.client?.dispose();
+    live.client = undefined;
+    const run = {
+      ...live.view.run,
+      status: 'stopped' as const,
+      updatedAt: new Date().toISOString(),
+      error: error.message,
+    };
+    const lastWorkerState = live.view.replayTimeSeconds === undefined ? live.view.state : undefined;
+    const state = lastWorkerState
+      ? { ...lastWorkerState, status: 'stopped' as const, message: error.message }
+      : undefined;
+    live.view = { run, ...(state ? { state } : {}) };
+    this.retainTerminalResult(id, live, run, true);
+    this.emit();
+  }
   private retained(id: string, live: LiveRun) {
     const abort = () => {
       if (this.runs.get(id) !== live) return;
@@ -331,6 +403,7 @@ export class SimulationService {
     model: SimulationModel,
     input: SimulationStartOptions = {},
     originating?: WorkspaceOperation,
+    previousBehaviorAuthority?: BehaviorAuthority,
   ): Promise<SimulationRunInfo> {
     assertSimulationModel(model);
     const resolved = {
@@ -339,11 +412,10 @@ export class SimulationService {
     };
     assertSimulationModel(resolved);
     const behaviors = input.behaviors ? structuredClone(input.behaviors) : undefined;
-    if (behaviors) {
-      if (!behaviorsEnabled || input.origin === 'api')
-        throw new StorageError(409, 'Enable the local Behavior preview to run this simulation.');
-      new SimulationBehaviors(behaviors, resolved);
-    }
+    const behaviorAuthority = behaviors
+      ? authorizeBehaviorExecution(diagramId, behaviors, input.origin, previousBehaviorAuthority)
+      : undefined;
+    if (behaviors) new SimulationBehaviors(behaviors, resolved);
     if (input.speed !== undefined && ![1, 10, 100, 'max'].includes(input.speed))
       throw new StorageError(422, 'Simulation speed must be 1, 10, 100 or max.');
     for (const key of ['animated', 'startPaused', 'untilComplete'] as const)
@@ -408,7 +480,15 @@ export class SimulationService {
             );
           if (input.origin === 'api' && (await scope.settings.get('mcp-access'))?.value !== 'write')
             throw new StorageError(403, 'Simulation execution requires MCP write access.');
-          await new SimulationRunStore(scope).put(run, input.beforeWrite);
+          await new SimulationRunStore(scope).put(
+            run,
+            behaviorAuthority
+              ? async (store) => {
+                  await input.beforeWrite?.(store);
+                  assertBehaviorAuthority(diagramId, behaviorAuthority);
+                }
+              : input.beforeWrite,
+          );
         },
       );
       await operation.check();
@@ -420,6 +500,7 @@ export class SimulationService {
         writes: Promise.resolve(),
         operation,
         ownership,
+        behaviorAuthority,
       };
       this.runs.set(run.id, live);
       retained = true;
@@ -427,10 +508,20 @@ export class SimulationService {
       this.activeRuns.set(diagramId, run.id);
       this.selectedRunId = run.id;
       this.watchPermissions();
+      if (behaviorAuthority) {
+        this.watchBehaviorAuthority();
+        const error = behaviorAuthorityError(diagramId, behaviorAuthority);
+        if (error) {
+          live.behaviorAuthority = undefined;
+          this.stopUnauthorizedRun(run.id, live, error);
+          throw error;
+        }
+      }
       try {
-        live.client = new SimulationClient(run.model, options, (update) =>
-          this.update(run.id, update),
-        );
+        live.client = new SimulationClient(run.model, options, (update) => {
+          if (behaviorAuthority && behaviorAuthorityError(diagramId, behaviorAuthority)) return;
+          this.update(run.id, update);
+        });
       } catch (error) {
         this.update(run.id, { kind: 'error', message: (error as Error).message });
         throw error;
@@ -467,32 +558,38 @@ export class SimulationService {
       live.view = { run, state: update.state };
     }
     if (['completed', 'stopped', 'failed'].includes(run.status)) {
-      const archive = { run, state: live.view.state };
-      live.unsavedArchive = archive;
-      live.writes = live.writes
-        .then(() => this.archiveLive(id, live, archive))
-        .catch((error) => {
-          if (this.runs.get(id) !== live || live.operation.signal.aborted) return;
-          const message = `Result could not be saved: ${(error as Error).message}`;
-          live.view = {
-            ...live.view,
-            run: { ...run, status: 'failed', error: message },
-            ...(live.view.state
-              ? { state: { ...live.view.state, status: 'failed', message } }
-              : {}),
-          };
-        })
-        .finally(() => {
-          live.ownership?.release();
-          if (this.runs.get(id) !== live) return;
-          this.prune(id);
-          this.emit();
-        });
+      this.retainTerminalResult(id, live, run);
     } else {
       if (run.status !== previousStatus)
         live.ownershipUpdate = live.ownership?.setPaused(run.status === 'paused').catch(() => {});
       this.emit();
     }
+  }
+  private retainTerminalResult(
+    id: string,
+    live: LiveRun,
+    run: SimulationRunInfo,
+    requireExisting = false,
+  ) {
+    const archive = { run, state: live.view.state, requireExisting };
+    live.unsavedArchive = archive;
+    live.writes = live.writes
+      .then(() => this.archiveLive(id, live, archive))
+      .catch((error) => {
+        if (this.runs.get(id) !== live || live.operation.signal.aborted) return;
+        const message = `Result could not be saved: ${(error as Error).message}`;
+        live.view = {
+          ...live.view,
+          run: { ...run, status: 'failed', error: message },
+          ...(live.view.state ? { state: { ...live.view.state, status: 'failed', message } } : {}),
+        };
+      })
+      .finally(() => {
+        live.ownership?.release();
+        if (this.runs.get(id) !== live) return;
+        this.prune(id);
+        this.emit();
+      });
   }
   private async archiveLive(
     id: string,
@@ -501,10 +598,12 @@ export class SimulationService {
   ) {
     await live.operation.check();
     if (this.runs.get(id) !== live) throw new StorageError(409, 'Simulation service was closed.');
-    await live.operation.storage.atomic(
+    const saved = await live.operation.storage.atomic(
       'rw',
       ['settings', 'diagrams', 'simulationRuns', 'simulationCheckpoints'],
       async (scope) => {
+        // A restore may already have discarded the revoked run.
+        if (archive.requireExisting && !(await scope.simulationRuns.get(id))) return false;
         if ((await scope.settings.get('storage-consent'))?.value !== true)
           throw new StorageError(
             403,
@@ -520,10 +619,16 @@ export class SimulationService {
         const store = new SimulationRunStore(scope);
         await store.put(archive.run);
         if (archive.state) await store.putCheckpoint(id, archive.state.timeSeconds, archive.state);
+        return true;
       },
     );
     await live.operation.check();
     if (this.runs.get(id) !== live) throw new StorageError(409, 'Simulation service was closed.');
+    if (!saved) {
+      this.removeLive(id, live);
+      this.emit();
+      return;
+    }
     if (live.unsavedArchive === archive) {
       live.unsavedArchive = undefined;
       live.view = { run: archive.run, ...(archive.state ? { state: archive.state } : {}) };
@@ -690,7 +795,18 @@ export class SimulationService {
   ) {
     const run = await this.get(id);
     const live = this.requireLocalRun(id);
-    await this.guard(live, options.origin ?? live.origin, options.beforeWrite);
+    const origin = options.origin ?? live.origin;
+    const behaviorAuthority =
+      run.options.behaviors && (action === 'resume' || action === 'reset')
+        ? authorizeBehaviorExecution(
+            run.diagramId,
+            run.options.behaviors,
+            origin,
+            live.behaviorAuthority,
+          )
+        : undefined;
+    await this.guard(live, origin, options.beforeWrite);
+    if (behaviorAuthority) assertBehaviorAuthority(run.diagramId, behaviorAuthority);
     if (action === 'reset') {
       if (live.client) await this.control(id, 'stop', options);
       return this.startRun(
@@ -698,11 +814,12 @@ export class SimulationService {
         run.model,
         {
           ...run.options,
-          origin: options.origin ?? live.origin,
+          origin,
           startPaused: true,
           beforeWrite: options.beforeWrite,
         },
         live.operation,
+        behaviorAuthority,
       );
     }
     if (!live.client || ['completed', 'failed', 'stopped'].includes(run.status))
@@ -777,13 +894,24 @@ export class SimulationService {
       if (live.client && run.status === 'running')
         throw new StorageError(409, 'Pause the run before replaying.');
       const origin = options.origin ?? live.origin;
-      if (run.options.behaviors && (!behaviorsEnabled || origin === 'api'))
-        throw new StorageError(409, 'Enable the local Behavior preview to replay this simulation.');
+      const behaviorAuthority = run.options.behaviors
+        ? authorizeBehaviorExecution(
+            run.diagramId,
+            run.options.behaviors,
+            origin,
+            live.behaviorAuthority,
+          )
+        : undefined;
       await this.guard(live, origin, options.beforeWrite);
+      if (behaviorAuthority) assertBehaviorAuthority(run.diagramId, behaviorAuthority);
       if (this.runs.get(id) !== live)
         throw new StorageError(409, 'Replay run was unloaded before execution could start.');
       this.cancelReplay(live, new StorageError(409, 'Replay was replaced by another seek.'));
       this.watchPermissions();
+      if (behaviorAuthority) {
+        live.behaviorAuthority = behaviorAuthority;
+        this.watchBehaviorAuthority();
+      }
       return new Promise<SimulationState>((resolve, reject) => {
         const token = Symbol('replay');
         live.replayToken = token;
@@ -796,6 +924,8 @@ export class SimulationService {
             { ...run.options, startPaused: true },
             (update) => {
               if (live.replayToken !== token || live.operation.signal.aborted) return;
+              if (behaviorAuthority && behaviorAuthorityError(run.diagramId, behaviorAuthority))
+                return;
               if (update.kind === 'error') {
                 this.cancelReplay(live, new Error(update.message));
                 return;
@@ -816,6 +946,7 @@ export class SimulationService {
         }
       }).then(async (state) => {
         await live.operation.check();
+        if (behaviorAuthority) assertBehaviorAuthority(run.diagramId, behaviorAuthority);
         return state;
       });
     } finally {
@@ -848,6 +979,8 @@ export class SimulationService {
     this.emit();
     this.observer?.();
     this.observer = undefined;
+    this.behaviorObserver?.();
+    this.behaviorObserver = undefined;
   }
 }
 export const simulationService = new SimulationService();

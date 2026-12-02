@@ -1,10 +1,22 @@
 import { useI18n } from '../i18n';
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useCompactLayout } from '../hooks/useCompactLayout';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
 import { getSpatialView } from '../spatial/types';
 import { behaviorsEnabled } from '../behaviors/feature';
+import { getBehaviorLibrary } from '../behaviors/document';
+import { behaviorTrust, canRunBehavior } from '../behaviors/trust';
+import { collaborationPermissions } from '../collaboration/access';
 import { captureSimulationBehaviors } from './behaviors';
 import { setSimulationModel } from './document';
 import { simulationService } from './service';
@@ -40,6 +52,7 @@ export function SimulationFeature() {
   const { t } = useI18n();
   const graph = useEditor((state) => state.graph);
   const panelCollapsed = useEditor((state) => state.simulationPanelCollapsed);
+  useSyncExternalStore(behaviorTrust.subscribe, behaviorTrust.getState);
   const {
     view,
     resultsView,
@@ -140,6 +153,24 @@ export function SimulationFeature() {
   if (!graph?.simulation || graph.diagram.type !== 'process-simulator') return null;
   const diagramId = graph.diagram.id;
   const model = graph.simulation;
+  const library = getBehaviorLibrary(graph);
+  const enabledDefinitionIds = new Set(
+    library.bindings.filter((binding) => binding.enabled).map((binding) => binding.definitionId),
+  );
+  const collaborationRole = collaborationPermissions.role(diagramId);
+  const behaviorNotice =
+    behaviorsEnabled && enabledDefinitionIds.size > 0
+      ? collaborationRole
+        ? 'Behaviors are paused during live collaboration.'
+        : library.definitions.some(
+              (definition) =>
+                enabledDefinitionIds.has(definition.id) &&
+                !!definition.source &&
+                !canRunBehavior(diagramId, definition),
+            )
+          ? 'Simulation skips saved Behavior sources until you review and allow them in the Behavior library.'
+          : ''
+      : '';
   const visibleError = error || topologyError;
   const active = view?.run.status === 'running' || view?.run.status === 'paused';
   const paused = view?.run.status === 'paused';
@@ -189,7 +220,11 @@ export function SimulationFeature() {
       await workspace.settled();
       await job.check();
       const saved = useEditor.getState().graph!;
-      const behaviors = behaviorsEnabled ? captureSimulationBehaviors(saved) : undefined;
+      const savedId = saved.diagram.id;
+      const behaviors =
+        behaviorsEnabled && !collaborationPermissions.role(savedId)
+          ? captureSimulationBehaviors(saved, (definition) => canRunBehavior(savedId, definition))
+          : undefined;
       if (
         canResume &&
         view &&
@@ -303,6 +338,11 @@ export function SimulationFeature() {
       {view && (!sameModel || !sameRunSettings) && (
         <p className="simulation-notice">
           {t('simulator.feature.theAssumptionsHaveChangedPlayStartsANewRunTheDisplayedMetrics')}
+        </p>
+      )}
+      {behaviorNotice && (
+        <p className="simulation-notice" role="status">
+          {behaviorNotice}
         </p>
       )}
       {(visibleError || view?.run.error || view?.state?.message) && (

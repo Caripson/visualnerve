@@ -62,7 +62,10 @@ function compileArchived(definition: Definition) {
 }
 
 /** Freeze active simulation definitions only, in the document's binding order. */
-export function captureSimulationBehaviors(graph: Graph): SimulationBehaviorSnapshot | undefined {
+export function captureSimulationBehaviors(
+  graph: Graph,
+  allowsSource: (definition: Definition) => boolean = () => true,
+): SimulationBehaviorSnapshot | undefined {
   const library = getBehaviorLibrary(graph);
   if (!library.bindings.length) return;
   validateBehaviorLibrary(library);
@@ -73,7 +76,7 @@ export function captureSimulationBehaviors(graph: Graph): SimulationBehaviorSnap
   for (const binding of library.bindings) {
     if (!binding.enabled || editor.has(binding.definitionId)) continue;
     const definition = definitions.get(binding.definitionId)!;
-    if (!definition.source) continue; // An unactivated draft never runs.
+    if (!definition.source || !allowsSource(definition)) continue;
     if (!simulation.has(definition.id)) {
       if (!compile(definition).contexts.includes('simulation')) {
         editor.add(definition.id);

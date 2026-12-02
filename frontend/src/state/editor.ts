@@ -11,6 +11,12 @@ import { pruneStoryboard } from '../presentation/storyboard';
 import { pruneBehaviorBindings, setBehaviorLibrary } from '../behaviors/document';
 import { evaluateConnectionBehaviors, type BehaviorTraceEntry } from '../behaviors/editor';
 import { behaviorsEnabled } from '../behaviors/feature';
+import {
+  canRunBehavior,
+  resetBehaviorTrust,
+  retainBehaviorTrust,
+  revokeBehaviorSource,
+} from '../behaviors/trust';
 import { reconcileSimulationGraph } from '../simulation/document';
 import { addConnectedNode, type ConnectedNodeType } from '../nodes/connected-node';
 import { create } from 'zustand';
@@ -181,7 +187,8 @@ export const useEditor = create<Editor>((set, get) => ({
   canvasTool: 'none',
   toolColor: '#e85d3f',
   drawingWidth: 3,
-  setGraph: (graph) =>
+  setGraph: (graph) => {
+    resetBehaviorTrust(graph?.diagram.id);
     set({
       graph,
       selectedNodes: [],
@@ -203,7 +210,8 @@ export const useEditor = create<Editor>((set, get) => ({
       canvasTool: 'none',
       commandError: '',
       behaviorTrace: [],
-    }),
+    });
+  },
   command: (label, change, coalesce = false) => {
     const s = get();
     if (!s.graph) return;
@@ -255,6 +263,7 @@ export const useEditor = create<Editor>((set, get) => ({
     const h = s.history;
     const prev = h.at(-1);
     const merge = coalesce && prev?.label === label && Date.now() - prev.timestamp < 650;
+    retainBehaviorTrust(s.graph, next);
     set({
       graph: next,
       history: (merge ? [...h.slice(0, -1), mergeDelta(prev!, delta)] : [...h, delta]).slice(-100),
@@ -588,7 +597,9 @@ export const useEditor = create<Editor>((set, get) => ({
       );
       const next = { ...graph, edges: [...graph.edges, edge] };
       if (!behaviorsEnabled || collaborationPermissions.role(graph.diagram.id)) return next;
-      const result = evaluateConnectionBehaviors(graph, edge);
+      const result = evaluateConnectionBehaviors(graph, edge, (definition) =>
+        canRunBehavior(graph.diagram.id, definition),
+      );
       trace = result.trace;
       return { ...next, nodes: result.nodes };
     });
@@ -641,6 +652,7 @@ export const useEditor = create<Editor>((set, get) => ({
     const delta = s.history.at(-1);
     if (s.graph && delta) {
       const graph = applyDelta(s.graph, delta, false);
+      retainBehaviorTrust(s.graph, graph);
       set({
         graph,
         history: s.history.slice(0, -1),
@@ -682,6 +694,7 @@ export const useEditor = create<Editor>((set, get) => ({
     const delta = s.future.at(-1);
     if (s.graph && delta) {
       const graph = applyDelta(s.graph, delta, true);
+      retainBehaviorTrust(s.graph, graph);
       set({
         graph,
         future: s.future.slice(0, -1),
@@ -742,7 +755,18 @@ export const useEditor = create<Editor>((set, get) => ({
       edges: [...g.edges, ...p.edges],
       ...(p.simulation ? { simulation: p.simulation } : {}),
     }));
-    if (get().graph !== s.graph) s.select(p.nodes.map((n) => n.id));
+    if (get().graph !== s.graph) {
+      const pastedIds = new Set(p.nodes.map(({ id }) => id));
+      if (p.behaviors && c !== s.clipboard) {
+        const definitions = new Set(
+          p.behaviors.bindings
+            .filter(({ nodeId }) => pastedIds.has(nodeId))
+            .map(({ definitionId }) => definitionId),
+        );
+        for (const id of definitions) revokeBehaviorSource(s.graph.diagram.id, id);
+      }
+      s.select([...pastedIds]);
+    }
   },
   group: () => {
     const s = get();

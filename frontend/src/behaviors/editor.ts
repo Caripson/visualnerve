@@ -1,5 +1,5 @@
 import { isValidNodeTitle, type Graph, type GraphEdge } from '../model/types';
-import { getBehaviorLibrary } from './document';
+import { getBehaviorLibrary, type BehaviorDefinition } from './document';
 import { compilePreviewBehavior, runBehavior, type BehaviorAction } from './language';
 
 export interface BehaviorTraceEntry {
@@ -29,7 +29,11 @@ function isDuplicate(graph: Graph, edge: GraphEdge): boolean {
 }
 
 /** Evaluate only the ordinary editor connect command, before committing its graph delta. */
-export function evaluateConnectionBehaviors(graph: Graph, edge: GraphEdge) {
+export function evaluateConnectionBehaviors(
+  graph: Graph,
+  edge: GraphEdge,
+  mayRun: (definition: BehaviorDefinition) => boolean,
+) {
   const trace: BehaviorTraceEntry[] = [];
   const library = getBehaviorLibrary(graph);
   const bindings = library.bindings.filter(
@@ -51,7 +55,7 @@ export function evaluateConnectionBehaviors(graph: Graph, edge: GraphEdge) {
 
   for (const binding of bindings) {
     const definition = definitions.get(binding.definitionId);
-    if (!definition) continue;
+    if (!definition || !mayRun(definition)) continue;
     const entry = {
       definitionName: definition.name,
       bindingId: binding.id,

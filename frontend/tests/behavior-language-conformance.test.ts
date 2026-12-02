@@ -360,6 +360,7 @@ describe('Visual Nerve Script v2 recipe conformance', () => {
     const proposed = evaluateConnectionBehaviors(
       graph,
       newEdge(graph.diagram.id, source.id, target.id),
+      () => true,
     );
     expect(proposed.nodes).toBe(graph.nodes);
     expect(proposed.trace).toMatchObject([
