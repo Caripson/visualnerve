@@ -7327,6 +7327,7 @@
                 "type": "string"
               },
               "previewEnabled": {
+                "description": "Whether Behavior execution is available in the connected browser tab.",
                 "type": "boolean"
               },
               "sharedDiagrams": {
@@ -39283,7 +39284,7 @@
     },
     "/behaviors/capabilities": {
       "get": {
-        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role.",
+        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when execution is unavailable in the connected tab. Active collaboration rooms do not support Behavior reads or writes for any role.",
         "operationId": "get_behaviors_capabilities",
         "responses": {
           "200": {
@@ -39496,7 +39497,7 @@
     },
     "/behaviors/validate": {
       "post": {
-        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role.",
+        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when execution is unavailable in the connected tab. Active collaboration rooms do not support Behavior reads or writes for any role.",
         "operationId": "post_behaviors_validate",
         "requestBody": {
           "content": {
@@ -54753,7 +54754,7 @@
     },
     "/diagrams/{diagramId}/behaviors": {
       "get": {
-        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role.",
+        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when execution is unavailable in the connected tab. Active collaboration rooms do not support Behavior reads or writes for any role.",
         "operationId": "get_diagrams_diagramId_behaviors",
         "parameters": [
           {
@@ -54977,7 +54978,7 @@
     },
     "/diagrams/{diagramId}/behaviors/actions": {
       "post": {
-        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role.",
+        "description": "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when execution is unavailable in the connected tab. Active collaboration rooms do not support Behavior reads or writes for any role.",
         "operationId": "post_diagrams_diagramId_behaviors_actions",
         "parameters": [
           {

@@ -11,14 +11,14 @@
         <li>Request extra staffed capacity when a simulation queue crosses a threshold.</li>
         <li>Build a diagram, draw annotations and export a saved walkthrough as video in one workflow.</li>
       </ul>
-      {{ if ne site.Params.environment "production" }}
-        <a class="site-button" href="{{ partial "workspace-url.html" . }}?behaviors=1">Try the preview <span aria-hidden="true">↗</span></a>
-        <a class="site-text-link" href="/help/behaviors/">Read the Behaviors guide <span aria-hidden="true">→</span></a>
+      {{ if eq site.Params.environment "production" }}
+        <a class="site-button" href="{{ partial "workspace-url.html" . }}">Open Visual Nerve <span aria-hidden="true">↗</span></a>
       {{ else }}
-        <a class="site-button" href="/help/behaviors/">Read the Behaviors guide <span aria-hidden="true">→</span></a>
+        <a class="site-button" href="{{ partial "workspace-url.html" . }}?behaviors=1">Try the preview <span aria-hidden="true">↗</span></a>
       {{ end }}
+      <a class="site-text-link" href="/help/behaviors/">Read the Behaviors guide <span aria-hidden="true">→</span></a>
       <a class="site-text-link" href="/help/visual-nerve-script/">Language reference <span aria-hidden="true">→</span></a>
-      <p class="demo-note">Behaviors are available in the staging preview.</p>
+      <p class="demo-note">Find the <strong>Behavior library</strong> in the toolbar of a local 2D diagram.</p>
     </div>
   </div>
 </section>

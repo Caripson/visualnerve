@@ -12,9 +12,11 @@ For setup, troubleshooting and editable templates, see the [Behaviors guide](/he
 
 | Version | Language support | Where it runs |
 | --- | --- | --- |
-| 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator when the Behavior preview is available and enabled. |
-| 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator when the Behavior preview is available and enabled. |
+| 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator. |
+| 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator. |
 | 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
+
+The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1`. Every saved source requires approval in the current open diagram before execution.
 
 Every definition keeps its stored version. A version 1 definition continues to use version 1 syntax and behavior. You can inspect source saved under a version the current app cannot execute. Such a definition reports an unsupported-version diagnostic at line 1, column 1. The language version is independent of the native diagram or workspace backup format version.
 
@@ -60,7 +62,7 @@ In versions 2 and 3, `repeat COUNT` and `end repeat` form a counted loop. The in
 
 A definition needs at least one handler. Start a handler with `on EVENT` and close it with `end`. Each named event and each exact quoted message name can occur once per definition. A definition can contain both editor and simulation handlers. On a given event, the host evaluates eligible, enabled bindings in their saved order and supplies the matching handler's event fields.
 
-In the 2D editor preview, a manually created connection evaluates eligible bindings on the source card. Accepted title and status changes form one undoable edit with the connection. When proposals disagree on a field, that field keeps its former value and the trace shows the conflict. Opening, importing, API graph writes, reconnecting an existing edge, undo and redo do not start a handler. The preview runs in local diagrams outside active collaboration sessions.
+In the 2D editor, a manually created connection evaluates eligible bindings on the source card. Accepted title and status changes form one undoable edit with the connection. When proposals disagree on a field, that field keeps its former value and the trace shows the conflict. Opening, importing, API graph writes, reconnecting an existing edge, undo and redo do not start a handler. Behaviors run in local diagrams outside active collaboration sessions.
 
 The simulator captures active source, version, effective binding parameters and order, initial state, model and seed at the start of a run for replay. A scenario can override whether a binding participates and the values it receives. Unspecified values inherit from Baseline. Changing a definition or scenario affects later runs, while replay uses the original capture.
 
@@ -159,7 +161,7 @@ The version on each example identifies the parser to use. For version 1 simulati
 
 ### Rename a connected card
 
-**Version 1 · Editor preview.** Attach to the source card. Connect it to another card. The target becomes **Quality check**, or the binding's value of `nextName`. Undo restores the previous title and removes the connection together.
+**Version 1 · Editor.** Attach to the source card. Connect it to another card. The target becomes **Quality check**, or the binding's value of `nextName`. Undo restores the previous title and removes the connection together.
 
 <!-- vn-script: rename-card v1 -->
 ```text
@@ -173,7 +175,7 @@ end
 
 ### Signal when a queue crosses a threshold
 
-**Version 1 · Process Simulator preview.** With the default threshold of 15, a rise from 15 to 16 sends **open checkout**. A rise from 16 to 17 sends nothing. Select a Work node as `receiver`.
+**Version 1 · Process Simulator.** With the default threshold of 15, a rise from 15 to 16 sends **open checkout**. A rise from 16 to 17 sends nothing. Select a Work node as `receiver`.
 
 <!-- vn-script: queue-threshold v1 -->
 ```text
@@ -189,7 +191,7 @@ end
 
 ### Request a reserve slot
 
-**Version 1 · Process Simulator preview.** Attach to the receiving Work node and select its ordinary staffing resource. The message **open checkout** proposes one reserve opening. The simulator checks whether the Work node can start the next waiting item.
+**Version 1 · Process Simulator.** Attach to the receiving Work node and select its ordinary staffing resource. The message **open checkout** proposes one reserve opening. The simulator checks whether the Work node can start the next waiting item.
 
 <!-- vn-script: open-reserve v1 -->
 ```text
@@ -202,7 +204,7 @@ end
 
 ### Propose a title and status
 
-**Version 2 · Editor preview.** A new connection sets **Standard review** and **in-progress** on the target. An `urgent` binding sets **Priority review** as its title. Undo restores both fields and removes the connection.
+**Version 2 · Editor.** A new connection sets **Standard review** and **in-progress** on the target. An `urgent` binding sets **Priority review** as its title. Undo restores both fields and removes the connection.
 
 <!-- vn-script: title-and-status v2 -->
 ```text
@@ -223,7 +225,7 @@ end
 
 ### Count queue increases and send later
 
-**Version 2 · Process Simulator preview.** Each binding counts its own queue increases during a run. At the second increase it proposes **open checkout** for delivery three simulated seconds later. A falling queue leaves the count unchanged.
+**Version 2 · Process Simulator.** Each binding counts its own queue increases during a run. At the second increase it proposes **open checkout** for delivery three simulated seconds later. A falling queue leaves the count unchanged.
 
 <!-- vn-script: delayed-counter v2 -->
 ```text
@@ -243,7 +245,7 @@ end
 
 ### Propose a bounded batch of messages
 
-**Version 2 · Process Simulator preview.** A **batch ready** message proposes two **inspect item** sends by default. A binding can choose any count from 0 to 32. A zero count proposes no sends.
+**Version 2 · Process Simulator.** A **batch ready** message proposes two **inspect item** sends by default. A binding can choose any count from 0 to 32. A zero count proposes no sends.
 
 <!-- vn-script: counted-batch v2 -->
 ```text

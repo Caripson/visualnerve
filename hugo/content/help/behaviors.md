@@ -4,11 +4,11 @@ summary: "Create, attach and troubleshoot Behaviors. Try editable recipes for re
 weight: 27
 ---
 
-Use **Behaviors** to respond to a new card connection in a 2D diagram or to queue changes and messages in the Process Simulator. In a build that includes the Behavior preview, open the editor with the `behaviors=1` query parameter to show its controls. For grammar, supported versions and execution limits, see the [Visual Nerve Script Language Reference](/help/visual-nerve-script/).
+Use **Behaviors** to respond to a new card connection in a 2D diagram or to queue changes and messages in the Process Simulator. Behaviors are available by default in the production workspace. On staging and in development, add `?behaviors=1` to the editor address. For grammar, supported versions and execution limits, see the [Visual Nerve Script Language Reference](/help/visual-nerve-script/).
 
 ## Get started
 
-1. Open a local editable diagram and choose **Behavior library**. Choose **New behavior** and enter a name and source, or expand **Reusable templates**, select a built-in template and choose **Copy as editable draft**.
+1. [Open Visual Nerve](/app/) and open or create a local diagram in **2D**. Choose **Behavior library** in the toolbar. Choose **New behavior** and enter a name and source, or expand **Reusable templates**, select a built-in template and choose **Copy as editable draft**.
 2. Check the language version and edit the **Working draft**. **Save draft** keeps unfinished work. **Activate source** saves valid code and approves this revision for the open diagram in this tab.
 3. Attach, configure and try the Behavior as described below. An editor connection and its accepted changes can be undone together. A simulator run records a result you can inspect or replay. To try the model without the Behavior, disable its binding and start a new run.
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useEditor } from '../state/editor';
 import { createTemplateDiagram } from './create';
-import { behaviorsEnabled } from '../behaviors/feature';
+import { behaviorPreviewEnabled } from '../behaviors/feature';
 import type { BehaviorDemo } from '../behaviors/demo';
 import { workspace } from '../storage/workspace';
 import { workspaceStorage } from '../storage/runtime';
@@ -47,7 +47,7 @@ export function useStarterDemo(ready: boolean, acknowledged: boolean) {
     const demo = new URL(location.href).searchParams.get('demo');
     const example = demo && Object.hasOwn(starterExamples, demo) ? starterExamples[demo] : null;
     const behaviorExample =
-      behaviorsEnabled && demo && behaviorExamples.has(demo) ? (demo as BehaviorDemo) : null;
+      behaviorPreviewEnabled && demo && behaviorExamples.has(demo) ? (demo as BehaviorDemo) : null;
     const create = behaviorExample
       ? () => createBehaviorExample(behaviorExample)
       : example && (() => createTemplateDiagram(example.template, example.name));

@@ -12,7 +12,7 @@ This records evidence for [CAR-196](https://linear.app/caripson/issue/CAR-196). 
 | Prepublication package `8f94c1c` | A private `git archive` build and isolated package audit passed with Node 22.23.5, Go 1.26.9, and checksum-verified Hugo 0.148.2. The local HTTPS fixture served the same editor entry as the candidate package under all nine matching production response headers. Seventeen Chrome tests passed, including an ordinary 1280×720, 4.5-second MP4. The first run reached the fixture before HTTPS startup. The rerun waited for that listener and passed in full. |
 | Local development | `e7c220b` adds this matrix and the benchmark. Source editing, reserve closure, REST/MCP, v3 workflows and offline recovery evidence below comes from subsequent local working-tree code. The combined local static preview passed 20 Chrome cases. The focused run through the Go bridge and browser Worker also passed. Repeat the checks together for the exact release SHA. |
 
-The staging build makes Behaviors available with `?behaviors=1`. Production deployment workflows currently omit the Behavior preview build flag.
+The isolated production workspace enables Behaviors by default. Staging and development use `?behaviors=1`. The tests for switching the preview off cover the staging and development behavior.
 
 ## Coverage through `8f94c1c`
 

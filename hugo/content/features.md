@@ -18,6 +18,8 @@ Use groups, collapsed branches, search and filters to keep a large diagram reada
 
 [Learn the editing controls](/help/editing/)
 
+In a local 2D diagram, open **Behavior library** to write or reuse Behaviors in Visual Nerve Script. Approved Behaviors can respond to connections and simulator events. Run a manual workflow to build a diagram, draw annotations or export a saved walkthrough. [Use Behaviors](/help/behaviors/)
+
 ## Choose a vocabulary for the system
 
 Use **HIPO** for functional hierarchy and input/process/output documentation, or a **classic DFD** in Yourdon–DeMarco or Gane–Sarson notation to trace information through processes and stores. **UML** offers editable starting examples for all 14 diagram families, including class compartments, component ports, lifelines, timing and runtime deployment. **BPMN** offers process, collaboration, conversation and choreography examples with activities, event markers and participant relationships.

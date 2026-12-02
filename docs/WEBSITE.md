@@ -17,6 +17,8 @@ Every page uses the native orange command-symbol logo. Public product navigation
 
 The production homepage demo link `https://app.visualnerve.com/?demo=kiosk` creates the bundled kiosk template using the same authoritative template path as New diagram. It runs only after required storage acceptance. A successful local save removes the parameter to prevent duplicate diagrams on reload. No user model is supplied through a URL.
 
+The homepage's `#visual-nerve-code` section links to the ordinary isolated app in production and `/app/?behaviors=1` on staging. It shows an actual Visual Nerve Script editor capture in light and dark appearances and links to the guide and language reference. The Behavior library is available in the toolbar of a local 2D diagram.
+
 ## Device screenshots
 
 `frontend/tests/e2e/site-screenshots.spec.ts` captures four distinct, real app flowcharts: customer delivery on desktop, invoice approval on laptop, colleague onboarding on a portrait tablet and a three-step service request on a phone. Each is an ordinary blank diagram populated through the real create/bulk/versioned graph APIs, using canonical IBM symbols and saved background colors from a shared muted palette. The fixture checks complete object visibility, readable title size and contrasting text before capturing the actual light and dark appearances.

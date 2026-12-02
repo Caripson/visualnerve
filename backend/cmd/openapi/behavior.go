@@ -1,6 +1,6 @@
 package main
 
-const behaviorPolicyDescription = "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when the runtime preview is off. Active collaboration rooms do not support Behavior reads or writes for any role."
+const behaviorPolicyDescription = "Visual Nerve Script is compiled in the connected browser. Saved definitions and enabled bindings are portable diagram data. The browser requires separate, explicit review of each saved source in the current open diagram before execution. These endpoints validate and configure Behaviors without running code, changing local trust, or exposing private user templates. Modeling is available with the corresponding browser grant even when execution is unavailable in the connected tab. Active collaboration rooms do not support Behavior reads or writes for any role."
 
 func behaviorText(limit int) object {
 	return object{"type": "string", "maxLength": limit}
@@ -88,7 +88,7 @@ func addBehaviorSchemas(schemas object) {
 	schemas["BehaviorCapabilities"] = strictObject([]string{"schemaVersion", "languageVersions", "documentLimits", "actions", "execution"}, object{
 		"schemaVersion": object{"type": "integer", "enum": []int{1}}, "languageVersions": behaviorArray(ref("BehaviorLanguageContract")), "actions": behaviorArray(behaviorChoice(actions...)),
 		"documentLimits": strictObject([]string{"definitions", "bindings", "name", "source", "parameters", "parameterText"}, object{"definitions": behaviorInteger(1), "bindings": behaviorInteger(1), "name": behaviorInteger(1), "source": behaviorInteger(1), "parameters": behaviorInteger(1), "parameterText": behaviorInteger(1)}),
-		"execution":      strictObject([]string{"previewEnabled", "authorization", "sharedDiagrams"}, object{"previewEnabled": boolType, "authorization": behaviorChoice("local-review"), "sharedDiagrams": object{"type": "boolean", "enum": []bool{false}}}),
+		"execution":      strictObject([]string{"previewEnabled", "authorization", "sharedDiagrams"}, object{"previewEnabled": object{"type": "boolean", "description": "Whether Behavior execution is available in the connected browser tab."}, "authorization": behaviorChoice("local-review"), "sharedDiagrams": object{"type": "boolean", "enum": []bool{false}}}),
 	})
 	create := behaviorAction("definition.create", []string{"name", "version"}, object{"name": name, "version": version, "source": source, "draftSource": source})
 	create["anyOf"] = []any{object{"required": []string{"source"}}, object{"required": []string{"draftSource"}}}

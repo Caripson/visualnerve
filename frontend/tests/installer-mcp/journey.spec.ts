@@ -210,6 +210,20 @@ test('freshly installed Linux bridge connects to Chrome and controls the human-g
     await expect(
       page.locator(`[data-node-id="${node.structuredContent.body.id}"] .node-title`),
     ).toHaveText('Linux to Chrome');
+    if (!target.hosted && process.env.VITE_VISUAL_NERVE_BEHAVIORS === '1') {
+      expect(new URL(page.url()).search).toBe('');
+      await expect(
+        page.getByRole('button', { name: 'Behavior library', exact: true }),
+      ).toBeVisible();
+      const capabilities = await command('/behaviors/capabilities');
+      expect(capabilities.structuredContent).toMatchObject({
+        status: 200,
+        body: { execution: { previewEnabled: true, authorization: 'local-review' } },
+      });
+      checked(
+        'Isolated workspace shows the Behavior library on a normal URL and reports local review',
+      );
+    }
     await page.screenshot({ path: resolve(artifacts, 'mcp-created-diagram.png') });
     checked(
       'Installer starts after human grant without reload; read/write grants, read-only rejection, MCP diagram/node visible in UI, idempotent operation receipt',

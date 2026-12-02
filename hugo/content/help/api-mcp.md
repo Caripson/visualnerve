@@ -834,7 +834,7 @@ Use `GET /diagrams/{diagramId}/behaviors` for portable definitions, bindings in 
 - `binding.attach`, `binding.update`, `binding.move`, and `binding.remove` manage individual bindings. Send stable definition and binding IDs in the action object. Typed node and resource parameters use IDs from the current diagram. A supplied parameter object replaces that binding's previous overrides.
 - Version conflicts return 409 and a missing `baseVersion` returns 428. Unknown IDs and invalid source or bindings have structured `code` and `issues` fields on both transports. Active shared rooms reject document Behavior commands for every role. **Off**, lock, and grant revocation have the same effect as for other document commands.
 
-Language validation and model changes leave execution authority with the human reviewing the saved source in the current open browser tab. A saved `enabled` flag records how a binding is configured. Runtime preview availability is reported separately. See the [Visual Nerve Script language reference](/help/visual-nerve-script/) and use [operation receipts](#recover-an-uncertain-write-without-creating-it-twice) to recover uncertain action writes.
+Language validation and model changes leave execution authority with the person reviewing the saved source in the current open browser tab. A saved `enabled` flag records how a binding is configured. The capability field `execution.previewEnabled` reports whether Behavior execution is enabled in the connected tab. See the [Visual Nerve Script language reference](/help/visual-nerve-script/) and use [operation receipts](#recover-an-uncertain-write-without-creating-it-twice) to recover uncertain action writes.
 
 ### Run and compare saved Behaviors
 
