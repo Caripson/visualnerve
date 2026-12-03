@@ -3,6 +3,7 @@ package main
 const studioPath = "/diagrams/{diagramId}/studio"
 const studioPlayerPreparePath = studioPath + "/player-packages/prepare"
 const studioActionLimit = 32
+const studioSpanRangeEditLimit = 256
 const studioImageByteLimit = 2 << 20
 const studioImageEncodedLimit = 4 * ((studioImageByteLimit + 2) / 3)
 const studioDevPolicy = "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands."
@@ -120,8 +121,12 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioSpriteChanges"] = spriteChanges
 	schemas["StudioScene"] = strictObject([]string{"id", "name", "frameCount"}, object{"id": id, "name": name, "frameCount": behaviorInteger(1)})
 	schemas["StudioChannel"] = strictObject([]string{"id", "sceneId", "name"}, object{"id": id, "sceneId": id, "name": name})
+	spanEndFrame := behaviorInteger(1)
 	schemas["StudioSpan"] = strictObject([]string{"id", "channelId", "spriteId", "firstFrame", "endFrame"}, object{
-		"id": id, "channelId": id, "spriteId": id, "firstFrame": frame, "endFrame": behaviorInteger(1),
+		"id": id, "channelId": id, "spriteId": id, "firstFrame": frame, "endFrame": spanEndFrame,
+	})
+	schemas["StudioSpanRangeEdit"] = strictObject([]string{"spanId", "channelId", "firstFrame", "endFrame"}, object{
+		"spanId": id, "channelId": id, "firstFrame": frame, "endFrame": spanEndFrame,
 	})
 	schemas["StudioMarker"] = strictObject([]string{"id", "sceneId", "name", "frame"}, object{"id": id, "sceneId": id, "name": name, "frame": frame})
 	schemas["StudioChartBinding"] = strictObject([]string{"id", "nodeId", "trigger", "action"}, object{
@@ -219,6 +224,12 @@ func addStudioSchemas(schemas object) {
 	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
 	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
 	reorderSprite["description"] = "Change the saved back-to-front drawing order. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order."
+	updateSpanRanges := behaviorAction("span.ranges.update", []string{"sceneId", "edits"}, object{
+		"sceneId": id,
+		"edits": object{"type": "array", "minItems": 1, "maxItems": studioSpanRangeEditLimit, "items": ref("StudioSpanRangeEdit"),
+			"description": "Each spanId must appear once. The existing span and its target channel must belong to sceneId."},
+	})
+	updateSpanRanges["description"] = "Replace the listed Score ranges together and validate the final scene. The start frame is inclusive and the end frame is exclusive. Each end must be after its start and within the saved scene. Invalid ranges, duplicate span IDs and unknown targets return 422. Spans keep their identities and keyframe tracks. The result id is the scene UUID. Identical ranges are a no-op. Changed ranges join the undoable batch, and existing run captures retain their saved ranges."
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
@@ -234,6 +245,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("channel.upsert", []string{"channel"}, object{"channel": ref("StudioChannel")}),
 		remove("channel.remove", "channelId", "Remove the Score channel, its spans and their keyframes."),
 		behaviorAction("span.upsert", []string{"span"}, object{"span": ref("StudioSpan")}),
+		updateSpanRanges,
 		remove("span.remove", "spanId", "Remove the Score span and its keyframes."),
 		behaviorAction("stageFrame.set", []string{"frame"}, object{"frame": stageFrameInput}),
 		behaviorAction("marker.upsert", []string{"marker"}, object{"marker": ref("StudioMarker")}),

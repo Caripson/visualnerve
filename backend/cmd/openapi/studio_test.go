@@ -54,7 +54,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 38 {
+	if len(actions) != 39 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -80,6 +80,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"cast.remove":             {"type", "castId"},
 		"sprite.update":           {"type", "spriteId", "changes"},
 		"sprite.reorder":          {"type", "spriteId", "order"},
+		"span.ranges.update":      {"type", "sceneId", "edits"},
 		"keyframe.remove":         {"type", "trackId", "keyframeId"},
 		"behavior.binding.remove": {"type", "target", "bindingId"},
 		"physics.body.update":     {"type", "bodyId", "changes"},
@@ -104,6 +105,13 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			}
 			if name == "sprite.reorder" && (props["spriteId"].(map[string]any)["format"] != "uuid" || !reflect.DeepEqual(props["order"].(map[string]any)["enum"], []any{"forward", "backward", "front", "back"})) {
 				t.Fatal("Sprite reorder must use a saved sprite UUID and exactly four layer commands", action)
+			}
+			if name == "span.ranges.update" {
+				edits := props["edits"].(map[string]any)
+				if props["sceneId"].(map[string]any)["format"] != "uuid" || edits["type"] != "array" || edits["minItems"] != float64(1) || edits["maxItems"] != float64(256) ||
+					edits["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioSpanRangeEdit" {
+					t.Fatal("Grouped ranges must target one saved scene and carry 1–256 strict edits", action)
+				}
 			}
 			if name == "behavior.binding.remove" && props["target"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorTarget" {
 				t.Fatal("Behavior removal must use the same target as binding", action)
@@ -266,6 +274,22 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		props := raw.(map[string]any)["properties"].(map[string]any)
 		if props["baseVersion"] != nil || props["source"] != nil || props["kind"] == nil {
 			t.Fatal("Studio runtime controls are scoped to a run ID and take no source or authored revision", props)
+		}
+	}
+}
+
+func TestStudioGroupedSpanRangeContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	edit := schemas["StudioSpanRangeEdit"].(map[string]any)
+	fields := edit["properties"].(map[string]any)
+	saved := schemas["StudioSpan"].(map[string]any)["properties"].(map[string]any)
+	if edit["additionalProperties"] != false || len(fields) != 4 || !reflect.DeepEqual(edit["required"], []any{"spanId", "channelId", "firstFrame", "endFrame"}) ||
+		fields["spanId"].(map[string]any)["format"] != "uuid" || fields["channelId"].(map[string]any)["format"] != "uuid" {
+		t.Fatal("Grouped range edits must require only the saved span, destination channel and both frames", edit)
+	}
+	for _, key := range []string{"firstFrame", "endFrame"} {
+		if !reflect.DeepEqual(fields[key], saved[key]) {
+			t.Fatal("Grouped range frame bounds must match a saved Score span", key, fields[key], saved[key])
 		}
 	}
 }

@@ -106,14 +106,35 @@ func TestStudioSpriteReorderForwardsSavedLayerEdits(t *testing.T) {
 	})
 }
 
+func TestStudioGroupedSpanRangesForwardOneAtomicAction(t *testing.T) {
+	const sceneID = "00000000-0000-4000-8000-000000000033"
+	const channelID = "00000000-0000-4000-8000-000000000044"
+	const first = `{"spanId":"00000000-0000-4000-8000-000000000051","channelId":"` + channelID + `","firstFrame":10,"endFrame":20}`
+	const second = `{"spanId":"00000000-0000-4000-8000-000000000052","channelId":"` + channelID + `","firstFrame":0,"endFrame":10}`
+	const batchStart = `,"actions":[{"type":"span.ranges.update","sceneId":"` + sceneID + `","edits":[`
+	const batchEnd = `]}]}`
+	const swap = `{"baseVersion":3` + batchStart + first + `,` + second + batchEnd
+	const unchanged = `{"baseVersion":4` + batchStart + first + `,` + second + batchEnd
+	const duplicate = `{"baseVersion":3` + batchStart + first + `,` + first + batchEnd
+	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"span.ranges.update","id":"` + sceneID + `"}]}`
+	const invalid = `{"error":"Edit each span once per group.","code":"STUDIO_INVALID_INPUT","issues":[{"path":"actions.0.edits.1.spanId","code":"STUDIO_INVALID_INPUT","message":"Edit each span once per group."}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", swap, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
+		{studioFixturePath + "/commands", "POST", swap, result, 200},
+		{studioFixturePath + "/commands", "POST", unchanged, result, 200},
+		{studioFixturePath + "/commands/validate", "POST", duplicate, invalid, 422},
+		{studioFixturePath + "/commands", "POST", duplicate, invalid, 422},
+	})
+}
+
 func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "openapi.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for path, required := range map[string][]string{
-		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioImageData", "StudioBodyPoseChanges"},
-		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData", "StudioBodyPoseChanges"},
+		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
+		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
 		"/diagrams/{diagramId}/studio/player-packages/prepare": {"StudioPlayerPackageInput", "StudioPlayerSelection", "StudioPlayerRunOptions", "StudioPreparedPlayerPackage"},
 		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState"},
 	} {
@@ -134,16 +155,14 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 			}
 		}
 		if action, ok := schemas["StudioAction"].(map[string]any); ok {
-			var found bool
+			wanted := map[string]bool{"sprite.reorder": true, "span.ranges.update": true}
 			for _, raw := range action["oneOf"].([]any) {
 				properties := raw.(map[string]any)["properties"].(map[string]any)
-				if properties["type"].(map[string]any)["enum"].([]any)[0] == "sprite.reorder" {
-					found = true
-					break
-				}
+				name := properties["type"].(map[string]any)["enum"].([]any)[0].(string)
+				delete(wanted, name)
 			}
-			if !found {
-				t.Fatal("MCP endpoint discovery dropped the saved sprite layer command", path)
+			if len(wanted) != 0 {
+				t.Fatal("MCP endpoint discovery dropped Studio authoring actions", path, wanted)
 			}
 		}
 	}

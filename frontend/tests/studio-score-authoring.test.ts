@@ -3,7 +3,11 @@ import { blankGraph, newNode } from '../src/model/types';
 import { useEditor } from '../src/state/editor';
 import { WorkspaceDatabase } from '../src/storage/database';
 import { Repository } from '../src/storage/repository';
-import { withStudioProject } from '../src/studio/authoring';
+import {
+  updateStudioSpan,
+  updateStudioSpanRanges,
+  withStudioProject,
+} from '../src/studio/authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from '../src/studio/chart-authoring';
 import { emptyStudioProject, getStudioProject, type StudioScoreCue } from '../src/studio/document';
 import {
@@ -45,6 +49,103 @@ function fixture() {
     cue,
   };
 }
+
+it('validates group ranges together while retaining span-relative keyframes and other scene edits', () => {
+  const { graph } = fixture();
+  const project = getStudioProject(graph)!;
+  const sceneId = project.scenes[0].id;
+  const laterScene = { id: id(), name: 'Later', frameCount: 60 };
+  const channel = { id: id(), sceneId, name: 'Shapes' };
+  const secondary = { id: id(), sceneId, name: 'Alternates' };
+  const later = { id: id(), sceneId: laterScene.id, name: 'Later shapes' };
+  const member = {
+    id: id(),
+    name: 'Tile',
+    content: { kind: 'shape', shape: 'rectangle' } as const,
+  };
+  const sprites = ['First', 'Second', 'Third'].map((name) => ({
+    id: id(),
+    castId: member.id,
+    name,
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 32, heightPx: 32, rotationRad: 0 },
+  }));
+  const spans = sprites.map(({ id: spriteId }, index) => ({
+    id: id(),
+    spriteId,
+    channelId: channel.id,
+    firstFrame: index * 10,
+    endFrame: (index + 1) * 10,
+  }));
+  const [first, second, third] = spans;
+  const repeated = {
+    ...first,
+    id: id(),
+    channelId: secondary.id,
+    firstFrame: 30,
+    endFrame: 40,
+  };
+  const track = {
+    id: id(),
+    spanId: first.id,
+    property: 'opacity' as const,
+    keyframes: [{ id: id(), frame: 7, value: 0.5 }],
+  };
+  const before = withStudioProject(graph, {
+    ...project,
+    scenes: [...project.scenes, laterScene],
+    channels: [channel, secondary, later],
+    cast: [member],
+    sprites,
+    spans: [...spans, repeated],
+    tracks: [track],
+  });
+  const edits = [
+    { spanId: first.id, channelId: channel.id, firstFrame: 10, endFrame: 20 },
+    { spanId: second.id, channelId: channel.id, firstFrame: 0, endFrame: 10 },
+  ];
+  expect(() => updateStudioSpan(before, first.id, edits[0])).toThrow('cannot overlap');
+  const swapped = updateStudioSpanRanges(before, sceneId, edits);
+  expect(getStudioProject(swapped)).toMatchObject({
+    spans: [
+      { ...first, firstFrame: 10, endFrame: 20 },
+      { ...second, firstFrame: 0, endFrame: 10 },
+      third,
+      repeated,
+    ],
+    tracks: [track],
+  });
+  expect(updateStudioSpanRanges(swapped, sceneId, edits)).toBe(swapped);
+  expect(() => updateStudioSpanRanges(before, sceneId, [...edits, edits[0]])).toThrow(
+    expect.objectContaining({
+      issues: [expect.objectContaining({ path: 'spanRanges.edits.2.spanId' })],
+    }),
+  );
+  expect(() =>
+    updateStudioSpanRanges(before, sceneId, [{ ...edits[0], channelId: later.id }]),
+  ).toThrow('Choose a destination channel in this scene.');
+  expect(() =>
+    updateStudioSpanRanges(before, sceneId, [{ ...edits[0], firstFrame: 25, endFrame: 35 }]),
+  ).toThrow('Spans in one Score channel cannot overlap.');
+  expect(() =>
+    updateStudioSpanRanges(before, sceneId, [{ ...edits[0], firstFrame: 30, endFrame: 40 }]),
+  ).toThrow('A sprite cannot occupy overlapping spans in one scene.');
+  expect(() =>
+    updateStudioSpanRanges(before, sceneId, [
+      { ...edits[0], firstFrame: 0, endFrame: 7 },
+      edits[1],
+    ]),
+  ).toThrow('cannot overlap');
+  expect(() =>
+    updateStudioSpanRanges(before, sceneId, [
+      { ...edits[0], firstFrame: 0, endFrame: 7 },
+      { ...edits[1], firstFrame: 10, endFrame: 20 },
+    ]),
+  ).toThrow('Choose a frame within the span duration.');
+  expect(getStudioProject(before)?.spans).toEqual([...spans, repeated]);
+  const singleToLater = updateStudioSpan(before, first.id, { ...edits[0], channelId: later.id });
+  expect(getStudioProject(singleToLater)?.spans[0]).toMatchObject({ channelId: later.id });
+});
 
 it('keeps marker and cue edits undoable and persists existing IDs after reopen', async () => {
   const { graph, marker, second, cue } = fixture();

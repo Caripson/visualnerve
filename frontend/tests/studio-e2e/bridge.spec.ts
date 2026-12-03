@@ -1364,6 +1364,243 @@ test('REST and MCP remove Studio spans, channels and sprites as undoable edits',
   }
 });
 
+test('REST, MCP and Score apply occupied range changes as one undoable edit', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const title = 'Atomic Score ranges';
+    const initial = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph(title) },
+      201,
+    );
+    const studio = `/diagrams/${initial.diagram.id}/studio`;
+    const edits = `${studio}/commands`;
+    const validate = `${edits}/validate`;
+    const sceneId = randomUUID();
+    const otherSceneId = randomUUID();
+    const mainChannel = randomUUID();
+    const otherChannel = randomUUID();
+    const castId = randomUUID();
+    const makeSpan = (firstFrame: number, endFrame: number) => ({
+      id: randomUUID(),
+      channelId: mainChannel,
+      spriteId: randomUUID(),
+      firstFrame,
+      endFrame,
+    });
+    const first = makeSpan(0, 10);
+    const second = makeSpan(10, 20);
+    const unselected = makeSpan(26, 36);
+    const frameCount = 60;
+    await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: initial.diagram.version,
+      actions: [
+        { type: 'scene.upsert', scene: { id: sceneId, name: 'Main scene', frameCount } },
+        { type: 'scene.upsert', scene: { id: otherSceneId, name: 'Other scene', frameCount } },
+        { type: 'channel.upsert', channel: { id: mainChannel, sceneId, name: 'Main row' } },
+        {
+          type: 'channel.upsert',
+          channel: { id: otherChannel, sceneId: otherSceneId, name: 'Other row' },
+        },
+        {
+          type: 'cast.upsert',
+          member: {
+            id: castId,
+            name: 'Shared shape',
+            content: { kind: 'shape', shape: 'rectangle' },
+          },
+        },
+        ...[first, second, unselected].flatMap((span, index) => [
+          {
+            type: 'sprite.place',
+            spriteId: span.spriteId,
+            castId,
+            name: `Score item ${index + 1}`,
+            position: { xPx: 20 + 90 * index, yPx: 20, widthPx: 80, heightPx: 60 },
+          },
+          { type: 'span.upsert', span },
+          {
+            type: 'keyframe.upsert',
+            spanId: span.id,
+            property: 'opacity',
+            keyframe: { id: randomUUID(), frame: 7, value: 0.6 },
+          },
+        ]),
+      ],
+    });
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    const score = page.getByRole('region', { name: 'Score', exact: true });
+    const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
+    const firstButton = spanButton(first.id);
+    const secondButton = spanButton(second.id);
+    const readStudio = () => rest<StudioDocument>(studio);
+    await expect(firstButton).toHaveAccessibleName('Score item 1, Main row, frames 0 through 9');
+    const before = await readStudio();
+    const original = before.project!;
+    expect(before.capabilities.authoringActions).toContain('span.ranges.update');
+    expect(original.tracks).toHaveLength(3);
+
+    const at = (
+      span: typeof first,
+      firstFrame: number,
+      endFrame: number,
+      channelId = mainChannel,
+    ) => ({
+      spanId: span.id,
+      channelId,
+      firstFrame,
+      endFrame,
+    });
+    const firstNew = at(first, 10, 20);
+    const secondNew = at(second, 0, 10);
+    const ranges = (updates: ReturnType<typeof at>[], targetScene = sceneId) => ({
+      type: 'span.ranges.update',
+      sceneId: targetScene,
+      edits: updates,
+    });
+    const batch = (action: object, baseVersion = before.baseVersion) => ({
+      baseVersion,
+      actions: [action],
+    });
+    await mcp(
+      validate,
+      'POST',
+      batch({ type: 'span.upsert', span: { ...first, firstFrame: 10, endFrame: 20 } }),
+      422,
+    );
+    for (const invalid of [
+      ranges([]),
+      ranges(Array.from({ length: 257 }, () => firstNew)),
+      ranges([firstNew, firstNew]),
+      ranges([at(first, 0, 10, otherChannel)]),
+      ranges([at(first, 0, 10, otherChannel)], otherSceneId),
+      ranges([at(first, 2, 12), at(second, 7, 17)]),
+      ranges([at(first, 26, 36)]),
+      ranges([at(first, 0, 7)]),
+      ranges([at(first, 0, 9.5)]),
+    ]) {
+      const error = await rest(validate, 'POST', batch(invalid), 422);
+      expect(await mcp(edits, 'POST', batch(invalid), 422)).toEqual(error);
+    }
+    expect(await mcp(validate, 'POST', batch(ranges([firstNew, firstNew])), 422)).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [{ path: 'actions.0.edits.1.spanId' }],
+    });
+    expect(await readStudio()).toEqual(before);
+
+    const swap = ranges([firstNew, secondNew]);
+    const swappedSpans = [
+      { ...first, firstFrame: 10, endFrame: 20 },
+      { ...second, firstFrame: 0, endFrame: 10 },
+      unselected,
+    ];
+    expect(await mcp(validate, 'POST', batch(swap))).toEqual({
+      diagramId: initial.diagram.id,
+      baseVersion: before.baseVersion,
+      actionCount: 1,
+    });
+    expect(await readStudio()).toEqual(before);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const committed = await mcp<AuthoringResult>(edits, 'POST', batch(swap), 200, operationId);
+    expect(committed).toMatchObject({
+      baseVersion: before.baseVersion + 1,
+      results: [{ type: 'span.ranges.update', id: sceneId }],
+    });
+    expect(await rest(edits, 'POST', batch(swap), 200, operationId)).toEqual(committed);
+    await expect(firstButton).toHaveAccessibleName('Score item 1, Main row, frames 10 through 19');
+    await expect(secondButton).toHaveAccessibleName('Score item 2, Main row, frames 0 through 9');
+    const swapped = await readStudio();
+    expect(swapped.project).toEqual({ ...original, spans: swappedSpans });
+    expect(await rest(edits, 'POST', batch(swap, committed.baseVersion))).toEqual(committed);
+    expect(await readStudio()).toEqual(swapped);
+
+    const undo = async () => {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect.poll(async () => (await readStudio()).project).toEqual(original);
+      await expect(firstButton).toHaveAccessibleName('Score item 1, Main row, frames 0 through 9');
+    };
+    await undo();
+
+    await test.step('drag both selected spans together and Undo once', async () => {
+      const selectMultiple = score.getByRole('button', {
+        name: 'Select multiple spans',
+        exact: true,
+      });
+      await selectMultiple.click();
+      await firstButton.click();
+      await secondButton.click();
+      await expect(firstButton).toHaveAttribute('aria-pressed', 'true');
+      await expect(secondButton).toHaveAttribute('aria-pressed', 'true');
+      await selectMultiple.click();
+      await firstButton.scrollIntoViewIfNeeded();
+      const ruler = (await score.getByRole('slider', { name: 'Score playhead' }).boundingBox())!;
+      const span = (await firstButton.boundingBox())!;
+      const x = span.x + span.width / 2;
+      const y = span.y + span.height / 2;
+      const beforeDrag = (await readStudio()).baseVersion;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + (3 * ruler.width) / frameCount, y, { steps: 6 });
+      await page.mouse.up();
+      await expect(firstButton).toHaveAccessibleName('Score item 1, Main row, frames 3 through 12');
+      await expect(secondButton).toHaveAccessibleName(
+        'Score item 2, Main row, frames 13 through 22',
+      );
+      await expect.poll(readStudio).toMatchObject({
+        baseVersion: beforeDrag + 1,
+        project: {
+          ...original,
+          spans: [
+            { ...first, firstFrame: 3, endFrame: 13 },
+            { ...second, firstFrame: 13, endFrame: 23 },
+            unselected,
+          ],
+        },
+      });
+      await undo();
+    });
+
+    await test.step('trim both selected end edges and keep their original keys', async () => {
+      await firstButton.click();
+      await secondButton.click({ modifiers: ['Shift'] });
+      const group = score.getByRole('group', { name: 'Selected Score spans', exact: true });
+      await expect(group.getByRole('status')).toHaveText('2 spans selected');
+      await group.getByRole('combobox', { name: 'Trim edge', exact: true }).selectOption('end');
+      await group.getByRole('spinbutton', { name: 'Trim by frames', exact: true }).fill('-2');
+      const beforeTrim = (await readStudio()).baseVersion;
+      await group.getByRole('button', { name: 'Apply trim', exact: true }).click();
+      await expect(firstButton).toHaveAccessibleName('Score item 1, Main row, frames 0 through 7');
+      await expect(secondButton).toHaveAccessibleName(
+        'Score item 2, Main row, frames 10 through 17',
+      );
+      await expect.poll(readStudio).toMatchObject({
+        baseVersion: beforeTrim + 1,
+        project: {
+          ...original,
+          spans: [{ ...first, endFrame: 8 }, { ...second, endFrame: 18 }, unselected],
+        },
+      });
+      await undo();
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP prepare one Player package for local review of the exact saved revision', async ({
   context,
   page,

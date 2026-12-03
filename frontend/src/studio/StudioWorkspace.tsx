@@ -149,6 +149,7 @@ import {
   reorderStudioSprite,
   updateStudioKeyframe,
   updateStudioSpan,
+  updateStudioSpanRanges,
   withStudioProject,
   type StudioSpriteOrder,
 } from './authoring';
@@ -2093,6 +2094,16 @@ export default function StudioWorkspace({
             editAndReport('Edit Score span', (current) => ({
               graph: updateStudioSpan(current, spanId, range),
             }))
+          }
+          onUpdateSpans={
+            editable
+              ? (edits) =>
+                  editAndReport(
+                    'Edit Score spans',
+                    (current) => ({ graph: updateStudioSpanRanges(current, scene.id, edits) }),
+                    setScoreEditError,
+                  )
+              : undefined
           }
           onRemoveSpan={
             editable ? (id) => requestRemoval({ kind: 'span', id, origin: 'score' }) : undefined

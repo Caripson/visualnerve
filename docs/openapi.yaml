@@ -38748,6 +38748,37 @@
           },
           {
             "additionalProperties": false,
+            "description": "Replace the listed Score ranges together and validate the final scene. The start frame is inclusive and the end frame is exclusive. Each end must be after its start and within the saved scene. Invalid ranges, duplicate span IDs and unknown targets return 422. Spans keep their identities and keyframe tracks. The result id is the scene UUID. Identical ranges are a no-op. Changed ranges join the undoable batch, and existing run captures retain their saved ranges.",
+            "properties": {
+              "edits": {
+                "description": "Each spanId must appear once. The existing span and its target channel must belong to sceneId.",
+                "items": {
+                  "$ref": "#/components/schemas/StudioSpanRangeEdit"
+                },
+                "maxItems": 256,
+                "minItems": 1,
+                "type": "array"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "span.ranges.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId",
+              "edits"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Remove the Score span and its keyframes. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "spanId": {
@@ -39407,6 +39438,7 @@
                 "channel.upsert",
                 "channel.remove",
                 "span.upsert",
+                "span.ranges.update",
                 "span.remove",
                 "stageFrame.set",
                 "marker.upsert",
@@ -43279,6 +43311,36 @@
           "id",
           "channelId",
           "spriteId",
+          "firstFrame",
+          "endFrame"
+        ],
+        "type": "object"
+      },
+      "StudioSpanRangeEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "channelId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "endFrame": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "firstFrame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "spanId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spanId",
+          "channelId",
           "firstFrame",
           "endFrame"
         ],

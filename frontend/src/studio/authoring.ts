@@ -3,6 +3,7 @@ import type { Graph } from '../model/types';
 import {
   emptyStudioProject,
   getStudioProject,
+  StudioDocumentError,
   type ScoreSpan,
   type SpriteInstance,
   type StudioProjectV1,
@@ -16,6 +17,8 @@ const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
 
 export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame'>;
+export type StudioSpanRangeEdit = { spanId: string } & ScoreRange;
+export const studioSpanRangeEditLimit = 256;
 export const studioSpriteOrders = ['forward', 'backward', 'front', 'back'] as const;
 export type StudioSpriteOrder = (typeof studioSpriteOrders)[number];
 
@@ -217,18 +220,64 @@ export function addStudioSpan(
 
 export function updateStudioSpan(graph: Graph, spanId: string, range: ScoreRange): Graph {
   const studio = editableProject(graph);
-  const current = studio.spans.find(({ id }) => id === spanId);
-  if (!current) throw new StorageError(422, 'Choose a span in this Score.');
-  if (
-    current.channelId === range.channelId &&
-    current.firstFrame === range.firstFrame &&
-    current.endFrame === range.endFrame
-  )
-    return graph;
-  return withStudioProject(graph, {
-    ...studio,
-    spans: studio.spans.map((span) => (span === current ? { ...span, ...range } : span)),
+  if (!studio.spans.some(({ id }) => id === spanId))
+    throw new StorageError(422, 'Choose a span in this Score.');
+  return replaceStudioSpanRanges(graph, studio, new Map([[spanId, range]]));
+}
+
+function replaceStudioSpanRanges(
+  graph: Graph,
+  studio: StudioProjectV1,
+  ranges: ReadonlyMap<string, ScoreRange>,
+): Graph {
+  let changed = false;
+  const spans = studio.spans.map((span) => {
+    const range = ranges.get(span.id);
+    if (!range) return span;
+    const { channelId, firstFrame, endFrame } = range;
+    if (
+      span.channelId === channelId &&
+      span.firstFrame === firstFrame &&
+      span.endFrame === endFrame
+    )
+      return span;
+    changed = true;
+    return { ...span, channelId, firstFrame, endFrame };
   });
+  return changed ? withStudioProject(graph, { ...studio, spans }) : graph;
+}
+
+export function updateStudioSpanRanges(
+  graph: Graph,
+  sceneId: string,
+  edits: readonly StudioSpanRangeEdit[],
+  path = 'spanRanges',
+): Graph {
+  const studio = editableProject(graph);
+  const invalid = (field: string, message: string): never => {
+    throw new StudioDocumentError(422, 'STUDIO_INVALID_INPUT', `${path}.${field}`, message);
+  };
+  if (!studio.scenes.some(({ id }) => id === sceneId))
+    invalid('sceneId', 'Choose a scene in this Score.');
+  if (edits.length < 1 || edits.length > studioSpanRangeEditLimit)
+    invalid('edits', `Provide 1–${studioSpanRangeEditLimit} span range edits.`);
+
+  const channels = new Set(
+    studio.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
+  );
+  const spans = new Set(
+    studio.spans.filter(({ channelId }) => channels.has(channelId)).map(({ id }) => id),
+  );
+  const ranges = new Map<string, ScoreRange>();
+  for (const [index, edit] of edits.entries()) {
+    const { spanId, channelId, firstFrame, endFrame } = edit;
+    if (!spans.has(spanId)) invalid(`edits.${index}.spanId`, 'Choose a span in this scene.');
+    if (ranges.has(spanId)) invalid(`edits.${index}.spanId`, 'Edit each span once per group.');
+    if (!channels.has(channelId))
+      invalid(`edits.${index}.channelId`, 'Choose a destination channel in this scene.');
+    ranges.set(spanId, { channelId, firstFrame, endFrame });
+  }
+  return replaceStudioSpanRanges(graph, studio, ranges);
 }
 
 export function addStudioKeyframe(

@@ -1,5 +1,7 @@
 import { ArrowRight, Code2, Flag, Plus } from 'lucide-react';
 import {
+  useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -10,11 +12,15 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
+import {
+  studioSpanRangeEditLimit,
+  type ScoreRange as SpanRange,
+  type StudioSpanRangeEdit,
+} from './authoring';
 import type { ScoreChannel, ScoreSpan, StudioProjectV1 } from './document';
 import { studioCastDragType } from './StudioCastPanel';
 import './score.css';
 
-type SpanRange = Pick<ScoreSpan, 'firstFrame' | 'endFrame' | 'channelId'>;
 type DragMode = 'move' | 'start' | 'end';
 
 interface StudioScoreProps {
@@ -27,6 +33,7 @@ interface StudioScoreProps {
   onSelect: (spriteId: string, spanId: string) => void;
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange) => void;
+  onUpdateSpans?: (edits: StudioSpanRangeEdit[]) => void;
   onRemoveSpan?: (spanId: string) => void;
   onRemoveChannel?: (channelId: string) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
@@ -35,12 +42,31 @@ interface StudioScoreProps {
 }
 
 interface SpanDrag {
-  sceneId: string;
-  span: ScoreSpan;
+  timeline: ScoreTimeline;
+  spans: ScoreSpan[];
+  anchor: ScoreSpan;
   mode: DragMode;
   pointerId: number;
+  control: HTMLElement;
   clientX: number;
+  clientY: number;
   scrollLeft: number;
+  pixelsPerFrame: number;
+  pendingTap: boolean;
+}
+
+interface ScoreTimeline {
+  scene: StudioProjectV1['scenes'][number] | undefined;
+  channels: ScoreChannel[];
+  channelIndices: Map<string, number>;
+  spansByChannel: Map<string, ScoreSpan[]>;
+  spans: Map<string, ScoreSpan>;
+}
+
+interface SpanSelection {
+  sceneId: string;
+  primaryId: string;
+  ids: string[];
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -152,29 +178,57 @@ function sameRange(a: SpanRange, b: SpanRange): boolean {
   return a.channelId === b.channelId && a.firstFrame === b.firstFrame && a.endFrame === b.endFrame;
 }
 
-function editRange(
-  span: ScoreSpan,
+function offsetRanges(
+  timeline: ScoreTimeline,
+  spans: ScoreSpan[],
   mode: DragMode,
-  delta: number,
-  channelId: string,
-  frameCount: number,
-): SpanRange {
-  const { firstFrame, endFrame } = span;
-  if (mode === 'start')
-    return {
-      channelId: span.channelId,
-      firstFrame: clamp(firstFrame + delta, 0, endFrame - 1),
-      endFrame,
-    };
-  if (mode === 'end')
-    return {
-      channelId: span.channelId,
-      firstFrame,
-      endFrame: clamp(endFrame + delta, firstFrame + 1, frameCount),
-    };
-  const length = endFrame - firstFrame;
-  const start = clamp(firstFrame + delta, 0, frameCount - length);
-  return { channelId, firstFrame: start, endFrame: start + length };
+  frames: number,
+  rows: number,
+): StudioSpanRangeEdit[] {
+  const { scene, channels, channelIndices } = timeline;
+  if (!scene) return [];
+  const leftLimit = Math.max(
+    ...spans.map(({ firstFrame, endFrame }) =>
+      mode === 'end' ? firstFrame + 1 - endFrame : -firstFrame,
+    ),
+  );
+  const rightLimit = Math.min(
+    ...spans.map(({ firstFrame, endFrame }) =>
+      mode === 'start' ? endFrame - 1 - firstFrame : scene.frameCount - endFrame,
+    ),
+  );
+  const frameOffset = clamp(frames, leftLimit, rightLimit);
+  const rowIndices = spans.map(({ channelId }) => channelIndices.get(channelId)!);
+  const rowOffset =
+    mode === 'move'
+      ? clamp(rows, -Math.min(...rowIndices), channels.length - 1 - Math.max(...rowIndices))
+      : 0;
+  return spans.map(({ id, firstFrame, endFrame }, index) => ({
+    spanId: id,
+    channelId: channels[rowIndices[index] + rowOffset].id,
+    firstFrame: firstFrame + (mode === 'end' ? 0 : frameOffset),
+    endFrame: endFrame + (mode === 'start' ? 0 : frameOffset),
+  }));
+}
+
+function scoreTimeline(
+  scenes: StudioProjectV1['scenes'],
+  allChannels: StudioProjectV1['channels'],
+  allSpans: StudioProjectV1['spans'],
+  sceneId: string,
+): ScoreTimeline {
+  const scene = scenes.find(({ id }) => id === sceneId);
+  const channels = allChannels.filter((channel) => channel.sceneId === sceneId);
+  const channelIndices = new Map(channels.map(({ id }, index) => [id, index]));
+  const spansByChannel = new Map<string, ScoreSpan[]>(channels.map(({ id }) => [id, []]));
+  const spans = new Map<string, ScoreSpan>();
+  for (const span of allSpans) {
+    const channelSpans = spansByChannel.get(span.channelId);
+    if (!channelSpans) continue;
+    channelSpans.push(span);
+    spans.set(span.id, span);
+  }
+  return { scene, channels, channelIndices, spansByChannel, spans };
 }
 
 function spanStyle(range: SpanRange, pixelsPerFrame: number): CSSProperties {
@@ -276,6 +330,78 @@ function ScoreRangeEditor({
   );
 }
 
+function ScoreGroupEditor({
+  count,
+  onEdit,
+  onClear,
+  onRemovePrimary,
+}: {
+  count: number;
+  onEdit: (mode: DragMode, frames: number, rows: number) => void;
+  onClear: () => void;
+  onRemovePrimary?: () => void;
+}) {
+  return (
+    <div className="studio-score-group-editor" role="group" aria-label="Selected Score spans">
+      <div className="studio-score-group-actions">
+        <span role="status">{count} spans selected</span>
+        <button type="button" onClick={onClear}>
+          Clear extra spans
+        </button>
+        {onRemovePrimary && (
+          <button type="button" onClick={onRemovePrimary}>
+            Remove primary span
+          </button>
+        )}
+      </div>
+      <form
+        className="studio-score-range"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          const frames = Number(fields.get('frames'));
+          const rows = Number(fields.get('rows'));
+          if (Number.isSafeInteger(frames) && Number.isSafeInteger(rows))
+            onEdit('move', frames, rows);
+        }}
+      >
+        <label>
+          Move by frames
+          <input type="number" name="frames" step="1" defaultValue="0" required />
+        </label>
+        <label>
+          Move by channels
+          <input type="number" name="rows" step="1" defaultValue="0" required />
+        </label>
+        <button type="submit">Apply move</button>
+      </form>
+      <form
+        className="studio-score-range"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          const frames = Number(fields.get('frames'));
+          if (Number.isSafeInteger(frames))
+            onEdit(fields.get('edge') === 'start' ? 'start' : 'end', frames, 0);
+        }}
+      >
+        <label>
+          Trim edge
+          <select name="edge">
+            <option value="start">Start</option>
+            <option value="end">End</option>
+          </select>
+        </label>
+        <label>
+          Trim by frames
+          <input type="number" name="frames" step="1" defaultValue="0" required />
+        </label>
+        <button type="submit">Apply trim</button>
+      </form>
+    </div>
+  );
+}
+
 export function StudioScore({
   project,
   sceneId,
@@ -286,6 +412,7 @@ export function StudioScore({
   onSelect,
   onAddChannel,
   onUpdateSpan,
+  onUpdateSpans,
   onRemoveSpan,
   onRemoveChannel,
   onDropCast,
@@ -304,7 +431,10 @@ export function StudioScore({
   const [zoom, setZoom] = useState(100);
   const [selectedPoint, setSelectedPoint] = useState<{ kind: PointKind; id: string }>();
   const [selectedChannelId, setSelectedChannelId] = useState<string>();
-  const [preview, setPreview] = useState<{ spanId: string; range: SpanRange }>();
+  const [multiple, setMultiple] = useState(false);
+  const [spanSelection, setSpanSelection] = useState<SpanSelection>();
+  const [selectionError, setSelectionError] = useState('');
+  const [preview, setPreview] = useState<StudioSpanRangeEdit[]>();
   const [castPreview, setCastPreview] = useState<{ channelId: string; firstFrame: number }>();
   const lanePoints = useMemo(() => scorePoints(project, sceneId), [project, sceneId]);
   useLayoutEffect(() => {
@@ -312,27 +442,42 @@ export function StudioScore({
     scrollport.current.scrollLeft = zoomScroll.current;
     zoomScroll.current = undefined;
   }, [zoom]);
-  const scene = project.scenes.find(({ id }) => id === sceneId);
-  const channels = project.channels.filter((channel) => channel.sceneId === sceneId);
-  const spansByChannel = new Map<string, ScoreSpan[]>(channels.map(({ id }) => [id, []]));
+  const { scenes, channels: projectChannels, spans: projectSpans, tracks: projectTracks } = project;
+  const timeline = useMemo(
+    () => scoreTimeline(scenes, projectChannels, projectSpans, sceneId),
+    [scenes, projectChannels, projectSpans, sceneId],
+  );
+  const { scene, channels, spansByChannel, spans } = timeline;
   const sprites = new Map(project.sprites.map((sprite) => [sprite.id, sprite]));
-  let selectedSpan: ScoreSpan | undefined;
-  let spriteSpan: ScoreSpan | undefined;
-  for (const span of project.spans) {
-    const channelSpans = spansByChannel.get(span.channelId);
-    if (!channelSpans) continue;
-    channelSpans.push(span);
-    if (span.id === selectedSpanId && (!selectedSpriteId || span.spriteId === selectedSpriteId))
-      selectedSpan = span;
-    if (span.spriteId === selectedSpriteId && !spriteSpan) spriteSpan = span;
+  const explicitSpan = selectedSpanId ? spans.get(selectedSpanId) : undefined;
+  const selectedSpan =
+    explicitSpan && (!selectedSpriteId || explicitSpan.spriteId === selectedSpriteId)
+      ? explicitSpan
+      : projectSpans.find((span) => span.spriteId === selectedSpriteId && spans.has(span.id));
+  const selectedSpans =
+    onUpdateSpans &&
+    spanSelection?.sceneId === sceneId &&
+    spanSelection.primaryId === selectedSpanId &&
+    selectedSpan?.id === selectedSpanId
+      ? spanSelection.ids.flatMap((id) => {
+          const span = spans.get(id);
+          return span ? [span] : [];
+        })
+      : selectedSpan
+        ? [selectedSpan]
+        : [];
+  const selectedIds = new Set(selectedSpans.map(({ id }) => id));
+  const previewIds = new Set(preview?.map(({ spanId }) => spanId));
+  const previewByChannel = new Map<string, StudioSpanRangeEdit[]>();
+  for (const edit of preview ?? []) {
+    const row = previewByChannel.get(edit.channelId);
+    if (row) row.push(edit);
+    else previewByChannel.set(edit.channelId, [edit]);
   }
-  selectedSpan ??= spriteSpan;
   const selectedChannel =
     channels.find(({ id }) => id === selectedChannelId) ??
     channels.find(({ id }) => id === selectedSpan?.channelId);
-  if (!scene) return null;
-
-  const { frameCount } = scene;
+  const frameCount = scene?.frameCount ?? 1;
   const displayedFrame = clamp(previewFrame ?? playheadFrame ?? 0, 0, frameCount - 1);
   const hasTimeline =
     channels.length > 0 ||
@@ -352,6 +497,23 @@ export function StudioScore({
     '--score-frame-width': `${pixelsPerFrame >= 5 ? pixelsPerFrame : pixelsPerFrame * tickStep}px`,
   } as CSSProperties;
 
+  const cancelDrag = useCallback(() => {
+    const drag = gesture.current;
+    if (!drag) return;
+    gesture.current = undefined;
+    setPreview(undefined);
+    if (drag.control.hasPointerCapture?.(drag.pointerId))
+      drag.control.releasePointerCapture(drag.pointerId);
+  }, []);
+  useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks]);
+  useEffect(() => {
+    window.addEventListener('blur', cancelDrag);
+    return () => {
+      window.removeEventListener('blur', cancelDrag);
+      cancelDrag();
+    };
+  }, [cancelDrag]);
+
   const frameAt = (clientX: number, track: Element) =>
     clamp(
       Math.floor((clientX - track.getBoundingClientRect().left) / pixelsPerFrame),
@@ -363,7 +525,7 @@ export function StudioScore({
     if (
       !onPreviewFrame ||
       event.button !== 0 ||
-      gesture.current?.sceneId === sceneId ||
+      gesture.current?.timeline === timeline ||
       scrub.current?.sceneId === sceneId
     )
       return;
@@ -440,71 +602,122 @@ export function StudioScore({
     onPreviewFrame(frame);
   };
 
-  const selectSpan = (span: ScoreSpan) => {
+  const selectSpan = (span: ScoreSpan | undefined, selection = span ? [span] : []) => {
     setSelectedChannelId(undefined);
-    onSelect(span.spriteId, span.id);
+    setSelectionError('');
+    setSpanSelection(
+      span && selection.length > 1
+        ? { sceneId, primaryId: span.id, ids: selection.map(({ id }) => id) }
+        : undefined,
+    );
+    onSelect(span?.spriteId ?? '', span?.id ?? '');
+  };
+
+  const toggleSpan = (span: ScoreSpan) => {
+    if (selectedIds.has(span.id)) {
+      const others = selectedSpans.filter(({ id }) => id !== span.id);
+      if (others.length) {
+        const primary = selectedSpan && selectedSpan.id !== span.id ? selectedSpan : others.at(-1)!;
+        selectSpan(primary, others);
+      } else selectSpan(undefined);
+    } else if (selectedSpans.length < studioSpanRangeEditLimit) {
+      selectSpan(span, [...selectedSpans, span]);
+    } else {
+      setSelectionError(`Select up to ${studioSpanRangeEditLimit} spans at a time.`);
+    }
+  };
+
+  const spanTap = (span: ScoreSpan, additive: boolean) => {
+    if (additive) toggleSpan(span);
+    else selectSpan(span);
+  };
+
+  const commitRanges = (edits: StudioSpanRangeEdit[]) => {
+    if (!edits.some((edit) => !sameRange(spans.get(edit.spanId)!, edit))) return;
+    if (edits.length > 1 && onUpdateSpans) {
+      onUpdateSpans(edits);
+    } else {
+      const [{ spanId, ...range }] = edits;
+      onUpdateSpan(spanId, range);
+    }
   };
 
   const begin = (event: PointerEvent<HTMLElement>, span: ScoreSpan, mode: DragMode) => {
-    if (
-      event.button !== 0 ||
-      gesture.current?.sceneId === sceneId ||
-      scrub.current?.sceneId === sceneId
-    )
+    if (event.button !== 0 || gesture.current || scrub.current?.sceneId === sceneId) return;
+    if (mode === 'move' && onUpdateSpans && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+      toggleSpan(span);
       return;
+    }
+    const selection = selectedIds.has(span.id) ? selectedSpans : [span];
+    const pendingTap = mode === 'move' && (multiple || selection.length > 1);
     gesture.current = {
-      sceneId,
-      span,
+      timeline,
+      spans: selection,
+      anchor: span,
       mode,
       pointerId: event.pointerId,
+      control: event.currentTarget,
       clientX: event.clientX,
+      clientY: event.clientY,
       scrollLeft: scrollport.current?.scrollLeft ?? 0,
+      pixelsPerFrame,
+      pendingTap,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    selectSpan(span);
+    if (!pendingTap) selectSpan(span, selection);
   };
 
-  const rangeAtPointer = (event: PointerEvent, drag: SpanDrag) => {
+  const rangesAtPointer = (event: PointerEvent, drag: SpanDrag) => {
     const deltaPx =
       event.clientX - drag.clientX + (scrollport.current?.scrollLeft ?? 0) - drag.scrollLeft;
-    const delta = Math.abs(deltaPx) < 3 ? 0 : Math.round(deltaPx / pixelsPerFrame);
-    let channelId = drag.span.channelId;
+    const frames = Math.abs(deltaPx) < 3 ? 0 : Math.round(deltaPx / drag.pixelsPerFrame);
+    let rows = 0;
     if (drag.mode === 'move') {
       for (const [id, track] of tracks.current) {
         const { top, bottom } = track.getBoundingClientRect();
         if (top <= event.clientY && event.clientY < bottom) {
-          channelId = id;
+          rows =
+            timeline.channelIndices.get(id)! - timeline.channelIndices.get(drag.anchor.channelId)!;
           break;
         }
       }
     }
-    return editRange(drag.span, drag.mode, delta, channelId, frameCount);
+    return {
+      edits: offsetRanges(timeline, drag.spans, drag.mode, frames, rows),
+      moved: rows !== 0 || Math.abs(deltaPx) >= 3 || Math.abs(event.clientY - drag.clientY) >= 3,
+    };
   };
 
   const updateDrag = (event: PointerEvent) => {
     const drag = gesture.current;
-    if (!drag || drag.pointerId !== event.pointerId || drag.sceneId !== sceneId) return;
-    const range = rangeAtPointer(event, drag);
-    setPreview(sameRange(drag.span, range) ? undefined : { spanId: drag.span.id, range });
+    if (!drag || drag.pointerId !== event.pointerId || drag.timeline !== timeline) return;
+    const { edits, moved } = rangesAtPointer(event, drag);
+    if (drag.pendingTap && moved) {
+      drag.pendingTap = false;
+      selectSpan(drag.anchor, drag.spans);
+    }
+    setPreview(
+      edits.some((edit, index) => !sameRange(drag.spans[index], edit)) ? edits : undefined,
+    );
   };
 
   const finishDrag = (event: PointerEvent, apply: boolean) => {
     const drag = gesture.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    gesture.current = undefined;
-    setPreview(undefined);
-    if (!apply || drag.sceneId !== sceneId) return;
-    const current = spansByChannel.get(drag.span.channelId)?.find(({ id }) => id === drag.span.id);
-    if (!current || !sameRange(drag.span, current)) return;
-    const range = rangeAtPointer(event, drag);
-    if (!sameRange(drag.span, range)) onUpdateSpan(drag.span.id, range);
+    cancelDrag();
+    if (!apply || drag.timeline !== timeline) return;
+    const { edits, moved } = rangesAtPointer(event, drag);
+    if (drag.pendingTap) {
+      if (!moved) {
+        spanTap(drag.anchor, !!onUpdateSpans && multiple);
+        return;
+      }
+      selectSpan(drag.anchor, drag.spans);
+    }
+    commitRanges(edits);
   };
 
-  const moveOnKey = (
-    event: KeyboardEvent<HTMLButtonElement>,
-    span: ScoreSpan,
-    channelIndex: number,
-  ) => {
+  const moveOnKey = (event: KeyboardEvent<HTMLButtonElement>, span: ScoreSpan) => {
     if (
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
@@ -514,44 +727,45 @@ export function StudioScore({
       event.shiftKey
     )
       return;
+    if (event.key === 'Escape' && gesture.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelDrag();
+      return;
+    }
+    if (gesture.current || scrub.current?.sceneId === sceneId) return;
     if ((event.key === 'Delete' || event.key === 'Backspace') && onRemoveSpan) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat && !gesture.current && !scrub.current) onRemoveSpan(span.id);
+      if (!event.repeat) onRemoveSpan(span.id);
       return;
     }
-    let delta = 0;
-    let nextChannel = channelIndex;
+    let frames = 0;
+    let rows = 0;
     switch (event.key) {
       case 'ArrowLeft':
-        delta = -1;
+        frames = -1;
         break;
       case 'ArrowRight':
-        delta = 1;
+        frames = 1;
         break;
       case 'ArrowUp':
-        nextChannel--;
+        rows = -1;
         break;
       case 'ArrowDown':
-        nextChannel++;
+        rows = 1;
         break;
       default:
         return;
     }
     event.preventDefault();
     event.stopPropagation();
-    selectSpan(span);
-    const range = editRange(
-      span,
-      'move',
-      delta,
-      channels[clamp(nextChannel, 0, channels.length - 1)].id,
-      frameCount,
-    );
-    if (sameRange(span, range)) return;
+    const selection = selectedIds.has(span.id) ? selectedSpans : [span];
+    selectSpan(span, selection);
+    const edits = offsetRanges(timeline, selection, 'move', frames, rows);
     const button = event.currentTarget;
-    onUpdateSpan(span.id, range);
-    if (span.channelId !== range.channelId)
+    commitRanges(edits);
+    if (edits.find(({ spanId }) => spanId === span.id)?.channelId !== span.channelId)
       requestAnimationFrame(() => {
         // Moving to a different row remounts the button. Keep keyboard focus on the span.
         if (!button.isConnected && document.activeElement === document.body)
@@ -563,8 +777,14 @@ export function StudioScore({
 
   const dropFrame = (event: DragEvent) => frameAt(event.clientX, event.currentTarget);
 
+  if (!scene) return null;
+
   return (
-    <section className="studio-score" aria-labelledby={heading}>
+    <section
+      className="studio-score"
+      aria-labelledby={heading}
+      data-multiple-spans={selectedSpans.length > 1 || undefined}
+    >
       <header className="studio-score-header">
         <h2 id={heading}>Score</h2>
         <span className="studio-score-scene" title={scene.name}>
@@ -590,11 +810,21 @@ export function StudioScore({
             </select>
           </label>
         )}
+        {onUpdateSpans && spans.size > 0 && (
+          <button type="button" aria-pressed={multiple} onClick={() => setMultiple(!multiple)}>
+            Select multiple spans
+          </button>
+        )}
         <button type="button" onClick={onAddChannel}>
           <Plus size={15} aria-hidden="true" />
           Add channel
         </button>
       </header>
+      {selectionError && (
+        <p className="studio-score-error" role="alert">
+          {selectionError}
+        </p>
+      )}
       {channels.length === 0 && (
         <p className="studio-score-empty">Add a channel to arrange sprites in this scene.</p>
       )}
@@ -671,7 +901,7 @@ export function StudioScore({
               />
             ))}
             <ul className="studio-score-channels" aria-label="Channels">
-              {channels.map((channel, index) => (
+              {channels.map((channel) => (
                 <li className="studio-score-row" key={channel.id}>
                   {onRemoveChannel ? (
                     <button
@@ -731,7 +961,8 @@ export function StudioScore({
                           className="studio-score-span"
                           data-span-id={span.id}
                           data-same-sprite={span.spriteId === selectedSpriteId}
-                          data-preview-origin={preview?.spanId === span.id}
+                          data-preview-origin={previewIds.has(span.id)}
+                          data-primary-span={selectedSpan?.id === span.id || undefined}
                           style={spanStyle(span, pixelsPerFrame)}
                           onPointerMove={updateDrag}
                           onPointerUp={(event) => finishDrag(event, true)}
@@ -741,15 +972,20 @@ export function StudioScore({
                           <button
                             type="button"
                             aria-label={`${name}, ${channel.name}, frames ${span.firstFrame} through ${span.endFrame - 1}`}
-                            aria-pressed={span.id === selectedSpan?.id}
+                            aria-pressed={selectedIds.has(span.id)}
                             aria-describedby={shortcuts}
                             aria-keyshortcuts={onRemoveSpan ? 'Delete Backspace' : undefined}
                             title={`${name} · [${span.firstFrame}, ${span.endFrame})`}
                             onClick={(event) => {
-                              if (event.detail === 0) selectSpan(span);
+                              if (event.detail === 0 && !gesture.current)
+                                spanTap(
+                                  span,
+                                  !!onUpdateSpans &&
+                                    (multiple || event.shiftKey || event.metaKey || event.ctrlKey),
+                                );
                             }}
                             onPointerDown={(event) => begin(event, span, 'move')}
-                            onKeyDown={(event) => moveOnKey(event, span, index)}
+                            onKeyDown={(event) => moveOnKey(event, span)}
                           >
                             <span>{name}</span>
                           </button>
@@ -766,13 +1002,14 @@ export function StudioScore({
                         </div>
                       );
                     })}
-                    {preview?.range.channelId === channel.id && (
+                    {previewByChannel.get(channel.id)?.map((edit) => (
                       <span
+                        key={edit.spanId}
                         className="studio-score-span-preview"
                         aria-hidden="true"
-                        style={spanStyle(preview.range, pixelsPerFrame)}
+                        style={spanStyle(edit, pixelsPerFrame)}
                       />
-                    )}
+                    ))}
                     {castPreview?.channelId === channel.id && (
                       <span
                         className="studio-score-cast-target"
@@ -795,17 +1032,30 @@ export function StudioScore({
       )}
       <span className="studio-score-shortcuts" id={shortcuts}>
         Use the arrow keys to move in time or between channels. Select the span to enter exact
-        frames.
+        frames.{' '}
+        {onUpdateSpans &&
+          'Turn on Select multiple spans or hold Shift, Control or Command while selecting to edit spans together.'}
       </span>
-      {selectedSpan && (
-        <ScoreRangeEditor
-          span={selectedSpan}
-          channels={channels}
-          frameCount={frameCount}
-          onUpdateSpan={onUpdateSpan}
-          onRemoveSpan={onRemoveSpan}
-        />
-      )}
+      {selectedSpan &&
+        (selectedSpans.length > 1 ? (
+          <ScoreGroupEditor
+            count={selectedSpans.length}
+            onClear={() => selectSpan(selectedSpan)}
+            onRemovePrimary={onRemoveSpan ? () => onRemoveSpan(selectedSpan.id) : undefined}
+            onEdit={(mode, frames, rows) => {
+              cancelDrag();
+              commitRanges(offsetRanges(timeline, selectedSpans, mode, frames, rows));
+            }}
+          />
+        ) : (
+          <ScoreRangeEditor
+            span={selectedSpan}
+            channels={channels}
+            frameCount={frameCount}
+            onUpdateSpan={onUpdateSpan}
+            onRemoveSpan={onRemoveSpan}
+          />
+        ))}
       {selectedChannel && onRemoveChannel && (
         <div
           className="studio-score-channel-actions"

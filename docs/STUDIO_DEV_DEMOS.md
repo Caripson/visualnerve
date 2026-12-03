@@ -26,6 +26,8 @@ Välj **Add text** i Stage-verktygen eller tryck **T** när Stage har fokus. Kli
 
 Välj en sprite och öppna **Remove sprite** i Inspector för att ta bort instansen och dess Score-intervall, nyckelbilder och Behavior-kopplingar. Cast-originalet, diagramnoden och den sparade fysikkroppen är egna objekt. Välj ett intervall eller en kanal i Score för **Remove span** eller **Remove channel**. En sprite utan intervall visas som en vanlig otidsstyrd instans på Stage. **Undo** återställer hela borttagningen i ett steg.
 
+Slå på **Select multiple spans** i Score och välj de spann du vill redigera tillsammans. Du kan också växla markeringen för ett spann med Skift-klick. Dra i mitten av ett markerat spann för att flytta gruppen i tid eller mellan kanaler. Dra i en kant för att trimma samma kant på alla valda spann. Under **Selected Score spans** kan du också ange ändringen i bildrutor och kanaler. **Undo** återställer hela gruppen. En ändring som krockar med ett annat spann eller gör att en nyckelbild hamnar utanför sitt spann avvisas.
+
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
 ## Guidad förklaring med Explain

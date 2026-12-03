@@ -504,6 +504,8 @@ Use `physics.body.update` with partial `changes.pose` to edit a saved body's sta
 
 Use `sprite.reorder` with `spriteId` and `order` to change the saved drawing order. The order can be `forward`, `backward`, `front` or `back`. Read `project.sprites` from back to front. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+Use `span.ranges.update` with `sceneId` and `edits` to move or trim several saved spans together. Each edit specifies `spanId`, `channelId`, `firstFrame` and `endFrame`. The bridge validates the final ranges as one action and preserves span-relative keyframes. [Score range fields and errors](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 Use the same grant and operation receipt for `POST /diagrams/{diagramId}/studio/player-packages/prepare` to prepare a selected revision for review. The operation returns its package summary. Preview, download, source approval and publication remain deliberate actions by the workspace owner or the audience. [Player preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)
 
 To import or replace a Cast image, call `visual_nerve_request` with method `POST`, path `/diagrams/{diagramId}/studio/commands`, and `data: {baseVersion, actions}`. The batch action's own `data` field carries the original PNG, JPEG or WebP as bare, padded standard base64. Use `cast.image.import` with a new Cast UUID and name, or `cast.image.replace` with an existing image member's UUID. Both actions report the Cast `id` and the stored `assetId` on commit. Reuse the same batch and operation ID on retry. [Image action fields, limits and batch example](STUDIO_DEV_MCP.md#import-and-replace-cast-images)
