@@ -1,8 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"hash/crc32"
+	"image/png"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -12,6 +17,7 @@ import (
 
 const studioFixturePath = "/diagrams/00000000-0000-4000-8000-000000000022/studio"
 const studioSceneBatch = `{"baseVersion":3,"actions":[{"type":"scene.upsert","scene":{"id":"00000000-0000-4000-8000-000000000033","name":"Checkout","frameCount":120}}]}`
+const studioFixturePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQCFj1HwADqAISPsQJ+QAAAABJRU5ErkJggg=="
 
 func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 	run := studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
@@ -30,13 +36,44 @@ func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 	})
 }
 
+func TestStudioImageBatchesForwardBytesAndBrowserLimits(t *testing.T) {
+	original, err := base64.StdEncoding.DecodeString(studioFixturePNG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pad a real PNG to the decoded limit with a single legal ancillary text chunk.
+	const chunkOverhead = 12
+	content := bytes.Repeat([]byte{'A'}, (2<<20)-len(original)-chunkOverhead)
+	copy(content, "Comment\x00")
+	var chunk bytes.Buffer
+	chunk.Write(binary.BigEndian.AppendUint32(nil, uint32(len(content))))
+	chunk.WriteString("tEXt")
+	chunk.Write(content)
+	chunk.Write(binary.BigEndian.AppendUint32(nil, crc32.ChecksumIEEE(chunk.Bytes()[4:])))
+	imageBytes := append(bytes.Clone(original[:len(original)-chunkOverhead]), chunk.Bytes()...)
+	imageBytes = append(imageBytes, original[len(original)-chunkOverhead:]...)
+	if _, err := png.Decode(bytes.NewReader(imageBytes)); err != nil {
+		t.Fatal("invalid transport fixture:", err)
+	}
+	data := base64.StdEncoding.EncodeToString(imageBytes)
+	castID := "00000000-0000-4000-8000-000000000033"
+	image := `{"baseVersion":3,"actions":[{"type":"cast.image.import","castId":"` + castID + `","name":"Original","data":"` + data + `"}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands", "POST", image, `{"error":"Studio project media budget exceeded.","code":"STUDIO_LIMIT"}`, 413},
+		{studioFixturePath + "/commands/validate", "POST", image, `{"error":"Studio project media budget exceeded.","code":"STUDIO_LIMIT"}`, 413},
+		{studioFixturePath + "/commands/validate", "POST", `{"baseVersion":3,"actions":[{"type":"cast.image.replace","castId":"` + castID + `","data":"data:image/png;base64,AA=="}]}`, `{"error":"Provide padded standard base64 of the original image bytes.","code":"STUDIO_INVALID_INPUT","issues":[{"path":"actions.0.data","code":"STUDIO_INVALID_INPUT"}]}`, 422},
+		{studioFixturePath + "/commands", "POST", `{"baseVersion":3,"actions":[{"type":"cast.image.replace","castId":"` + castID + `","data":"` + studioFixturePNG + `"}]}`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"cast.image.replace","id":"` + castID + `","assetId":"00000000-0000-4000-8000-000000000044"}]}`, 200},
+	})
+}
+
 func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "openapi.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for path, required := range map[string][]string{
-		"/diagrams/{diagramId}/studio/commands/validate":     {"StudioCommandBatch", "StudioCommandValidation", "StudioAction"},
+		"/diagrams/{diagramId}/studio/commands":              {"StudioCommandBatch", "StudioCommandResult", "StudioImageData"},
+		"/diagrams/{diagramId}/studio/commands/validate":     {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData"},
 		"/diagrams/{diagramId}/studio/runs/{runId}/controls": {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState"},
 	} {
 		output, err := endpointOpenAPI(data, path, "POST")

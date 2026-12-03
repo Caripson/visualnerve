@@ -2,6 +2,8 @@ package main
 
 const studioPath = "/diagrams/{diagramId}/studio"
 const studioActionLimit = 32
+const studioImageByteLimit = 2 << 20
+const studioImageEncodedLimit = 4 * ((studioImageByteLimit + 2) / 3)
 const studioDevPolicy = "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands."
 
 func studioUUID() object { return object{"type": "string", "format": "uuid"} }
@@ -71,6 +73,12 @@ func addStudioSchemas(schemas object) {
 		"encoding": behaviorChoice("base64"), "byteLength": behaviorInteger(1), "widthPx": behaviorInteger(1), "heightPx": behaviorInteger(1),
 		"sha256": object{"type": "string", "pattern": "^[0-9a-f]{64}$"},
 	})
+	schemas["StudioImageData"] = object{
+		"type": "string", "format": "byte", "minLength": 4, "maxLength": studioImageEncodedLimit,
+		"pattern":     `^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$`,
+		"not":         object{"pattern": `[^A-Za-z0-9+/=]`},
+		"description": "Canonical padded RFC 4648 standard base64 of the original PNG, JPEG or WebP bytes. Supply 1 to 2,097,152 decoded bytes without a data URL or whitespace. The browser detects MIME from the bytes and checks the raster before storing it. The entire batch must also fit the separate 32 MiB transport envelope.",
+	}
 	hexColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}$`}
 	shapeColor := object{"type": "string", "pattern": `^(transparent|#[0-9a-fA-F]{6})$`}
 	schemas["StudioTextStyle"] = strictObject(nil, object{
@@ -202,6 +210,8 @@ func addStudioSchemas(schemas object) {
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
+		behaviorAction("cast.image.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioImageData")}),
+		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
 		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
 		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
@@ -246,9 +256,12 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioCommandBatch"] = strictObject([]string{"baseVersion", "actions"}, object{
 		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": studioActionLimit, "items": ref("StudioAction")},
 	})
+	resultID, assetID := behaviorID(), studioUUID()
+	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID."
+	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
 	schemas["StudioCommandResult"] = strictObject([]string{"diagramId", "baseVersion", "results"}, object{
 		"diagramId": id, "baseVersion": revision,
-		"results": behaviorArray(strictObject([]string{"type", "id"}, object{"type": text, "id": behaviorID(), "trackId": id})),
+		"results": behaviorArray(strictObject([]string{"type", "id"}, object{"type": text, "id": resultID, "trackId": id, "assetId": assetID})),
 	})
 	schemas["StudioCommandValidation"] = strictObject([]string{"diagramId", "baseVersion", "actionCount"}, object{
 		"diagramId": id, "baseVersion": revision, "actionCount": object{"type": "integer", "minimum": 1, "maximum": studioActionLimit},
@@ -437,20 +450,22 @@ func addStudioRunSchemas(schemas object, signal object) {
 
 func addStudioPaths(add func(string, string, string, string, string, string), paths object) {
 	runs, run := studioPath+"/runs", studioPath+"/runs/{runId}"
-	validation := studioPath + "/commands/validate"
+	commands := studioPath + "/commands"
+	validation := commands + "/validate"
+	imageErrors := "Malformed image base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data."
 	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
-	add("POST", studioPath+"/commands", "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
+	add("POST", commands, "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
 	add("POST", validation, "Validate an ordered Studio authoring batch without saving", "StudioCommandBatch", "StudioCommandValidation", "200")
 	add("POST", runs, "Start a paused Studio development worker at a saved revision", "StudioRunInput", "StudioRun", "201")
 	add("GET", run, "Inspect the current Studio development run projection", "", "StudioRun", "200")
 	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
 	for path, policy := range map[string]string{
-		studioPath:               "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, authoring capabilities and the active run ID if present. Discover supported action types, the maximum batch size and validation support in capabilities. Original image bytes are omitted from this projection.",
-		studioPath + "/commands": "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
-		validation:               "Read + write. Validate the ordered batch against the current saved baseVersion using the commit rules. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
-		runs:                     "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
-		run:                      "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections.",
-		run + "/controls":        "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. An identical retry with the same retained operation ID returns the original response, including the accepted physics tick when present, without dispatching the control again.",
+		studioPath:        "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, authoring capabilities and the active run ID if present. Discover supported action types, the maximum batch size and validation support in capabilities. Original image bytes are omitted from this projection.",
+		commands:          "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.image.replace to store verified image bytes. An image result identifies the Cast member and its stored, possibly deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+		validation:        "Read + write. Validate the ordered batch, including any original image bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+		runs:              "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
+		run:               "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections.",
+		run + "/controls": "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. An identical retry with the same retained operation ID returns the original response, including the accepted physics tick when present, without dispatching the control again.",
 	} {
 		for _, raw := range paths[path].(object) {
 			op := raw.(object)
@@ -458,11 +473,15 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 			op["tags"] = []string{"Studio development"}
 			op["x-visual-nerve-dev-only"] = true
 			responses := op["responses"].(object)
+			sizeLimit := "Studio project or command limit exceeded"
+			if path == commands || path == validation {
+				sizeLimit = "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), image dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or project media budget or another Studio authoring limit exceeded (STUDIO_LIMIT)"
+			}
 			for code, description := range map[string]string{
 				"403": "Local source review, workspace permission or private-project requirement not met",
 				"404": "Studio development endpoint unavailable, diagram missing or requested live run unavailable",
 				"405": "Method unsupported for this Studio endpoint",
-				"413": "Studio project or command limit exceeded",
+				"413": sizeLimit,
 			} {
 				responses[code] = object{"description": description, "content": object{"application/json": object{"schema": ref("Error")}}}
 			}

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
@@ -449,6 +449,222 @@ test('REST and MCP validate Studio edits and replay reserved Studio starts, an i
     });
     await mcp(validate, 'POST', { ...update, baseVersion: saved.diagram.version }, 403);
     await mcp(runs, 'POST', start, 403);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP import, deduplicate, and replace Cast images shared by Stage sprites', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const images = await page.evaluate(() => {
+      function raster(mime: string, widthPx: number, heightPx: number, fill: string) {
+        const canvas = document.createElement('canvas');
+        canvas.width = widthPx;
+        canvas.height = heightPx;
+        const paint = canvas.getContext('2d')!;
+        paint.fillStyle = fill;
+        paint.fillRect(0, 0, widthPx, heightPx);
+        paint.fillStyle = '#ffffff';
+        paint.fillRect(10, 4, 8, 12);
+        const url = canvas.toDataURL(mime);
+        return { mime, widthPx, heightPx, url, data: url.split(',')[1] };
+      }
+      return {
+        original: raster('image/png', 48, 32, '#3d6588'),
+        replacement: raster('image/jpeg', 64, 40, '#8a4c26'),
+      };
+    });
+    const { original, replacement } = images;
+    const title = 'Studio media bridge';
+    const initial = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph(title) },
+      201,
+    );
+    const graphPath = `/diagrams/${initial.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const edits = `${studio}/commands`;
+    const validate = `${edits}/validate`;
+    const [castId, sharedCastId, firstSprite, secondSprite, thirdSprite] = Array.from(
+      { length: 5 },
+      () => randomUUID(),
+    );
+    const importImage = (id: string, name: string) => ({
+      type: 'cast.image.import',
+      castId: id,
+      name,
+      data: original.data,
+    });
+    const replaceImage = (data: string) => ({ type: 'cast.image.replace', castId, data });
+    const place = (id: string, spriteId: string, xPx: number) => ({
+      type: 'sprite.place',
+      castId: id,
+      spriteId,
+      position: { xPx, yPx: 20 },
+    });
+    const batch = {
+      baseVersion: initial.diagram.version,
+      actions: [
+        importImage(castId, 'Queue sketch'),
+        place(castId, firstSprite, 20),
+        place(castId, secondSprite, 100),
+      ],
+    };
+    const preview = {
+      diagramId: initial.diagram.id,
+      baseVersion: batch.baseVersion,
+      actionCount: 3,
+    };
+    expect(await mcp(validate, 'POST', batch)).toEqual(preview);
+    expect(await rest<Graph>(graphPath)).toEqual(initial);
+    const reserve = async () =>
+      (await rest<{ operationId: string }>('/operations', 'POST', {}, 201)).operationId;
+    const importId = await reserve();
+    const [imported, retried] = await Promise.all([
+      rest<AuthoringResult>(edits, 'POST', batch, 200, importId),
+      mcp<AuthoringResult>(edits, 'POST', batch, 200, importId),
+    ]);
+    expect(retried).toEqual(imported);
+    expect(imported).toMatchObject({
+      baseVersion: batch.baseVersion + 1,
+      results: [
+        { type: 'cast.image.import', id: castId, assetId: expect.any(String) },
+        { type: 'sprite.place', id: firstSprite },
+        { type: 'sprite.place', id: secondSprite },
+      ],
+    });
+    const originalId = imported.results[0].assetId!;
+    const deduped = await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: imported.baseVersion,
+      actions: [
+        importImage(sharedCastId, 'Original sketch'),
+        place(sharedCastId, thirdSprite, 180),
+      ],
+    });
+    expect(deduped.results[0]).toMatchObject({ id: sharedCastId, assetId: originalId });
+    const before = await rest<Graph>(graphPath);
+    const beforeStudio = getStudioProject(before)!;
+    expect(beforeStudio.assets.map(({ id }) => id)).toEqual([originalId]);
+    expect(beforeStudio.cast.map(({ content }) => content)).toEqual([
+      { kind: 'asset', assetId: originalId },
+      { kind: 'asset', assetId: originalId },
+    ]);
+
+    const damaged = Buffer.from(original.data, 'base64');
+    const imageData = damaged.indexOf('IDAT', 33);
+    expect(imageData).toBeGreaterThan(32);
+    damaged.writeUInt16BE(0, imageData + 4);
+    for (const [data, code] of [
+      [`${original.data}\n`, 'STUDIO_INVALID_INPUT'],
+      [damaged.toString('base64'), 'STUDIO_INVALID_ACTION'],
+    ]) {
+      const invalid = {
+        baseVersion: deduped.baseVersion,
+        actions: [
+          { type: 'sprite.update', spriteId: firstSprite, changes: { name: 'Must roll back' } },
+          replaceImage(data),
+        ],
+      };
+      const error = await rest(validate, 'POST', invalid, 422);
+      expect(error).toMatchObject({ code, issues: [{ path: 'actions.1.data' }] });
+      expect(await mcp(edits, 'POST', invalid, 422)).toEqual(error);
+      expect(await rest<Graph>(graphPath)).toEqual(before);
+    }
+    expect(
+      await mcp(
+        validate,
+        'POST',
+        {
+          baseVersion: deduped.baseVersion,
+          actions: [replaceImage(Buffer.alloc(2 * 1024 * 1024 + 1).toString('base64'))],
+        },
+        413,
+      ),
+    ).toMatchObject({ code: 'STUDIO_IMAGE_TOO_LARGE', issues: [{ path: 'actions.0.data' }] });
+    expect(await rest<Graph>(graphPath)).toEqual(before);
+
+    const updated = await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: deduped.baseVersion,
+      actions: [replaceImage(replacement.data)],
+    });
+    expect(updated.baseVersion).toBe(deduped.baseVersion + 1);
+    expect(updated.results[0]).toMatchObject({ type: 'cast.image.replace', id: castId });
+    const replacementId = updated.results[0].assetId!;
+    expect(replacementId).toBeTruthy();
+    expect(replacementId).not.toBe(originalId);
+    const saved = await rest<Graph>(graphPath);
+    const savedStudio = getStudioProject(saved)!;
+    expect(savedStudio.sprites).toEqual(beforeStudio.sprites);
+    expect(savedStudio.cast).toEqual([
+      { id: castId, name: 'Queue sketch', content: { kind: 'asset', assetId: replacementId } },
+      {
+        id: sharedCastId,
+        name: 'Original sketch',
+        content: { kind: 'asset', assetId: originalId },
+      },
+    ]);
+    const projection = await mcp<StudioDocument>(studio);
+    expect(projection.project?.assets).toHaveLength(2);
+    for (const [image, id] of [
+      [original, originalId],
+      [replacement, replacementId],
+    ] as const) {
+      const asset = projection.project?.assets.find((value) => value.id === id);
+      const bytes = Buffer.from(image.data, 'base64');
+      expect(asset).toMatchObject({
+        id,
+        mime: image.mime,
+        widthPx: image.widthPx,
+        heightPx: image.heightPx,
+        byteLength: bytes.length,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      });
+      expect(asset).not.toHaveProperty('data');
+    }
+    const same = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: updated.baseVersion,
+      actions: [replaceImage(replacement.data)],
+    });
+    expect(same).toEqual(updated);
+    expect(await mcp<Graph>(graphPath)).toEqual(saved);
+
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    for (const [id, image] of [
+      [firstSprite, replacement],
+      [secondSprite, replacement],
+      [thirdSprite, original],
+    ] as const) {
+      const stageImage = page.locator(`.studio-stage [data-sprite-id="${id}"] img`);
+      await expect(stageImage).toBeVisible();
+      await expect(stageImage).toHaveAttribute('src', image.url);
+      await expect
+        .poll(() =>
+          stageImage.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]),
+        )
+        .toEqual([image.widthPx, image.heightPx]);
+    }
+
+    await bridgeAccess(page, request, 'read');
+    const current = await rest<StudioDocument>(studio);
+    const denied = { baseVersion: current.baseVersion, actions: [replaceImage(original.data)] };
+    await rest(validate, 'POST', denied, 403);
+    await mcp(edits, 'POST', denied, 403);
+    expect(await rest<StudioDocument>(studio)).toEqual(current);
   } finally {
     await request.dispose();
   }

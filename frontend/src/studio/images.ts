@@ -280,12 +280,16 @@ function newImageSprite(
 export function importStudioImage(
   graph: Graph,
   image: PreparedStudioImage,
-  { name = image.name, position }: { name?: string; position?: StudioImagePosition } = {},
+  {
+    castId = crypto.randomUUID(),
+    name = image.name,
+    position,
+  }: { castId?: string; name?: string; position?: StudioImagePosition } = {},
 ): { graph: Graph; assetId: string; castId: string; spriteId?: string } {
   const studio = requireProject(graph);
   const { asset, assets } = attachAsset(studio.assets, image);
   const cast: CastMember = {
-    id: crypto.randomUUID(),
+    id: castId,
     name,
     content: { kind: 'asset', assetId: asset.id },
   };

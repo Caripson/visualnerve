@@ -2,6 +2,8 @@ package main
 
 import (
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -51,7 +53,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 31 {
+	if len(actions) != 33 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -230,6 +232,60 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		props := raw.(map[string]any)["properties"].(map[string]any)
 		if props["baseVersion"] != nil || props["source"] != nil || props["kind"] == nil {
 			t.Fatal("Studio runtime controls are scoped to a run ID and take no source or authored revision", props)
+		}
+	}
+}
+
+func TestStudioImageBatchContract(t *testing.T) {
+	doc := generatedCollaborationDocument(t)
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	paths := doc["paths"].(map[string]any)
+	data := schemas["StudioImageData"].(map[string]any)
+	if data["format"] != "byte" || data["minLength"] != float64(4) || data["maxLength"] != float64(2796204) {
+		t.Fatal("Studio images must use bounded standard base64", data)
+	}
+	pattern := regexp.MustCompile(data["pattern"].(string))
+	for _, encoded := range []string{"Zg==", "Zm8=", "Zm9v", "+/8="} {
+		if !pattern.MatchString(encoded) {
+			t.Errorf("canonical standard base64 rejected: %q", encoded)
+		}
+	}
+	for _, malformed := range []string{"Zg", "Zh==", "Zm9=", "-_8=", "Zm8=\n", "data:image/png;base64,Zm9v"} {
+		if pattern.MatchString(malformed) {
+			t.Errorf("noncanonical base64 matched: %q", malformed)
+		}
+	}
+
+	actions := map[string][]any{
+		"cast.image.import":  {"type", "castId", "name", "data"},
+		"cast.image.replace": {"type", "castId", "data"},
+	}
+	for _, raw := range schemas["StudioAction"].(map[string]any)["oneOf"].([]any) {
+		action := raw.(map[string]any)
+		fields := action["properties"].(map[string]any)
+		kind := fields["type"].(map[string]any)["enum"].([]any)[0].(string)
+		if required, ok := actions[kind]; ok {
+			if action["additionalProperties"] != false || !reflect.DeepEqual(action["required"], required) || len(fields) != len(required) ||
+				fields["castId"].(map[string]any)["format"] != "uuid" || fields["data"].(map[string]any)["$ref"] != "#/components/schemas/StudioImageData" {
+				t.Fatal("Studio image action must use the exact fields and shared image schema", action)
+			}
+			delete(actions, kind)
+		}
+	}
+	if len(actions) != 0 {
+		t.Fatal("Studio image authoring actions missing", actions)
+	}
+
+	results := schemas["StudioCommandResult"].(map[string]any)["properties"].(map[string]any)["results"].(map[string]any)["items"].(map[string]any)
+	assetID := results["properties"].(map[string]any)["assetId"].(map[string]any)
+	if assetID["format"] != "uuid" || !reflect.DeepEqual(results["required"], []any{"type", "id"}) {
+		t.Fatal("Studio batch results must retain their stable ID and optionally identify the stored asset", results)
+	}
+	for _, path := range []string{studioPath + "/commands", studioPath + "/commands/validate"} {
+		responses := paths[path].(map[string]any)["post"].(map[string]any)["responses"].(map[string]any)
+		limit := responses["413"].(map[string]any)
+		if !strings.Contains(limit["description"].(string), "project media budget") || responses["422"] == nil {
+			t.Fatal("Studio image size and validation errors must be documented at both endpoints", path)
 		}
 	}
 }

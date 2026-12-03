@@ -27,6 +27,7 @@ import {
   getStudioProject,
   isStudioKeyframeEasing,
   isStudioTrackProperty,
+  studioAssetLimits,
   studioStageFrameFields,
   validateStudioCastContent,
   validateStudioExplainStep,
@@ -51,6 +52,12 @@ import {
 import { removeStudioExploreControl, upsertStudioExploreControl } from './explore-controls';
 import { studioDevEnabled } from './feature';
 import {
+  importStudioImage,
+  prepareStudioImage,
+  replaceStudioCastImage,
+  type PreparedStudioImage,
+} from './images';
+import {
   enableStudioSpritePhysics,
   updateStudioPhysicsBody,
   updateStudioPhysicsGravity,
@@ -73,6 +80,8 @@ import { setStudioStageFrame } from './stage-frame-authoring';
 const actionFields = {
   'cast.upsert': ['member'],
   'cast.remove': ['castId'],
+  'cast.image.import': ['castId', 'name', 'data'],
+  'cast.image.replace': ['castId', 'data'],
   'sprite.place': ['spriteId', 'castId', 'position'],
   'sprite.update': ['spriteId', 'changes'],
   'scene.upsert': ['scene'],
@@ -111,6 +120,7 @@ export interface StudioBridgeActionResult {
   type: keyof typeof actionFields;
   id: string;
   trackId?: string;
+  assetId?: string;
 }
 
 export interface StudioBridgeProjection {
@@ -275,7 +285,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
   });
 }
 
-function applyAction(graph: Graph, value: unknown, path: string) {
+function applyAction(graph: Graph, value: unknown, path: string, image?: PreparedStudioImage) {
   const raw = object(value, path);
   if (typeof raw.type !== 'string' || !Object.hasOwn(actionFields, raw.type))
     invalid(`${path}.type`, 'Choose a supported Studio command.');
@@ -322,6 +332,24 @@ function applyAction(graph: Graph, value: unknown, path: string) {
     case 'cast.remove': {
       const id = stableId(input.castId, `${path}.castId`);
       return done(deleteStudioCastMember(graph, id), id);
+    }
+    case 'cast.image.import':
+    case 'cast.image.replace': {
+      const id = stableId(input.castId, `${path}.castId`);
+      if (!image || image.data !== input.data)
+        invalid(`${path}.data`, 'Read and verify a local image before applying this action.');
+      if (type === 'cast.image.import' && project.cast.some((member) => member.id === id))
+        throw new StudioBridgeCommandError(
+          409,
+          'STUDIO_ID_CONFLICT',
+          `${path}.castId`,
+          'This Cast member ID already exists.',
+        );
+      const { graph: next, assetId } =
+        type === 'cast.image.import'
+          ? importStudioImage(graph, image, { castId: id, name: text(input.name, `${path}.name`) })
+          : replaceStudioCastImage(graph, id, image);
+      return { graph: next, result: { type, id, assetId } satisfies StudioBridgeActionResult };
     }
     case 'sprite.place': {
       const id = stableId(input.spriteId, `${path}.spriteId`);
@@ -715,11 +743,7 @@ function applyAction(graph: Graph, value: unknown, path: string) {
   }
 }
 
-/** Prepare one graph post-image and a small receipt payload for the caller's committing transaction. */
-export function applyStudioBridgeCommands(
-  graph: Graph,
-  input: unknown,
-): { graph: Graph; results: StudioBridgeActionResult[] } {
+export function readStudioBridgeBatch(input: unknown) {
   const body = fields(input, 'body', ['actions'], ['baseVersion']);
   const version = body.baseVersion;
   if (!Object.hasOwn(body, 'baseVersion'))
@@ -731,6 +755,12 @@ export function applyStudioBridgeCommands(
     );
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1)
     invalid('baseVersion', 'Use a positive safe integer.');
+  if (!Array.isArray(body.actions) || !body.actions.length || body.actions.length > actionLimit)
+    invalid('actions', `Supply 1–${actionLimit} ordered Studio commands.`);
+  return { baseVersion: version, actions: body.actions as unknown[] };
+}
+
+export function assertStudioBridgeVersion(graph: Graph, version: number) {
   if (version !== graph.diagram.version)
     throw new StudioBridgeCommandError(
       409,
@@ -738,15 +768,100 @@ export function applyStudioBridgeCommands(
       'baseVersion',
       'The diagram changed. Read the current version and review the commands again.',
     );
-  if (!Array.isArray(body.actions) || !body.actions.length || body.actions.length > actionLimit)
-    invalid('actions', `Supply 1–${actionLimit} ordered Studio commands.`);
+}
+
+export function studioBridgeImageRequests(actions: readonly unknown[]) {
+  const requests: { index: number; data: string }[] = [];
+  for (const [index, raw] of actions.entries()) {
+    const type: unknown =
+      raw && typeof raw === 'object' && Object.getOwnPropertyDescriptor(raw, 'type')?.value;
+    if (type !== 'cast.image.import' && type !== 'cast.image.replace') continue;
+    const path = `actions.${index}`;
+    const input = fields(raw, path, ['type', ...actionFields[type]]);
+    stableId(input.castId, `${path}.castId`);
+    if (type === 'cast.image.import') text(input.name, `${path}.name`);
+    if (typeof input.data !== 'string') invalid(`${path}.data`, 'Provide image bytes as base64.');
+    requests.push({ index, data: input.data });
+  }
+  return requests;
+}
+
+function readImageBase64(data: string, path: string) {
+  if (data.length > 4 * Math.ceil(studioAssetLimits.assetBytes / 3))
+    throw new StudioBridgeCommandError(
+      413,
+      'STUDIO_IMAGE_TOO_LARGE',
+      path,
+      'A Studio image can be at most 2 MiB.',
+    );
+  const invalidBase64 = () =>
+    invalid(path, 'Provide padded standard base64 of the original image bytes.');
+  if (!data.length || data.length % 4) invalidBase64();
+  let decoded: string;
+  try {
+    decoded = atob(data);
+  } catch {
+    return invalidBase64();
+  }
+  if (btoa(decoded) !== data) return invalidBase64();
+  if (decoded.length > studioAssetLimits.assetBytes)
+    throw new StudioBridgeCommandError(
+      413,
+      'STUDIO_IMAGE_TOO_LARGE',
+      path,
+      'A Studio image can be at most 2 MiB.',
+    );
+  return Uint8Array.from(decoded, (value) => value.charCodeAt(0));
+}
+
+/** Decode off the storage transaction. Equal inputs share one verified original per request. */
+export async function prepareStudioBridgeImages(
+  requests: ReturnType<typeof studioBridgeImageRequests>,
+  signal: AbortSignal,
+) {
+  const prepared = new Map<number, PreparedStudioImage>();
+  const byData = new Map<string, PreparedStudioImage>();
+  for (const { index, data } of requests) {
+    signal.throwIfAborted();
+    const path = `actions.${index}.data`;
+    let image = byData.get(data);
+    if (!image) {
+      try {
+        const bytes = readImageBase64(data, path);
+        image = await prepareStudioImage(new File([bytes], 'Studio image'), signal);
+        byData.set(data, image);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof StorageError && !('code' in error))
+          throw new StudioBridgeCommandError(
+            error.status,
+            'STUDIO_INVALID_ACTION',
+            path,
+            error.message,
+          );
+        throw error;
+      }
+    }
+    prepared.set(index, image);
+  }
+  return prepared;
+}
+
+/** Prepare one graph post-image and a small receipt payload for the caller's committing transaction. */
+export function applyStudioBridgeCommands(
+  graph: Graph,
+  input: unknown,
+  preparedImages?: ReadonlyMap<number, PreparedStudioImage>,
+): { graph: Graph; results: StudioBridgeActionResult[] } {
+  const { baseVersion, actions } = readStudioBridgeBatch(input);
+  assertStudioBridgeVersion(graph, baseVersion);
 
   let next = graph;
   const results: StudioBridgeActionResult[] = [];
-  for (const [index, raw] of body.actions.entries()) {
+  for (const [index, raw] of actions.entries()) {
     const path = `actions.${index}`;
     try {
-      const applied = applyAction(next, raw, path);
+      const applied = applyAction(next, raw, path, preparedImages?.get(index));
       next = applied.graph;
       results.push(applied.result);
     } catch (error) {

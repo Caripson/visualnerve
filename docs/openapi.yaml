@@ -38459,6 +38459,59 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "data": {
+                "$ref": "#/components/schemas/StudioImageData"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "cast.image.import"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "name",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "data": {
+                "$ref": "#/components/schemas/StudioImageData"
+              },
+              "type": {
+                "enum": [
+                  "cast.image.replace"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
               "name": {
                 "minLength": 1,
                 "type": "string"
@@ -39226,6 +39279,8 @@
               "enum": [
                 "cast.upsert",
                 "cast.remove",
+                "cast.image.import",
+                "cast.image.replace",
                 "sprite.place",
                 "sprite.update",
                 "scene.upsert",
@@ -39931,8 +39986,13 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "assetId": {
+                  "description": "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset.",
+                  "format": "uuid",
+                  "type": "string"
+                },
                 "id": {
-                  "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
@@ -40762,6 +40822,17 @@
           "frame"
         ],
         "type": "object"
+      },
+      "StudioImageData": {
+        "description": "Canonical padded RFC 4648 standard base64 of the original PNG, JPEG or WebP bytes. Supply 1 to 2,097,152 decoded bytes without a data URL or whitespace. The browser detects MIME from the bytes and checks the raster before storing it. The entire batch must also fit the separate 32 MiB transport envelope.",
+        "format": "byte",
+        "maxLength": 2796204,
+        "minLength": 4,
+        "not": {
+          "pattern": "[^A-Za-z0-9+/=]"
+        },
+        "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+        "type": "string"
       },
       "StudioKeyframe": {
         "additionalProperties": false,
@@ -71574,7 +71645,7 @@
     },
     "/diagrams/{diagramId}/studio/commands": {
       "post": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.image.replace to store verified image bytes. An image result identifies the Cast member and its stored, possibly deduplicated asset. Malformed image base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
         "operationId": "post_diagrams_diagramId_studio_commands",
         "parameters": [
           {
@@ -71693,7 +71764,7 @@
                 }
               }
             },
-            "description": "Studio project or command limit exceeded"
+            "description": "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), image dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or project media budget or another Studio authoring limit exceeded (STUDIO_LIMIT)"
           },
           "422": {
             "$ref": "#/components/responses/OperationValidation"
@@ -71759,7 +71830,7 @@
     },
     "/diagrams/{diagramId}/studio/commands/validate": {
       "post": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Validate the ordered batch against the current saved baseVersion using the commit rules. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Validate the ordered batch, including any original image bytes, against the current saved baseVersion using the commit rules. Malformed image base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
         "operationId": "post_diagrams_diagramId_studio_commands_validate",
         "parameters": [
           {
@@ -71861,7 +71932,7 @@
                 }
               }
             },
-            "description": "Studio project or command limit exceeded"
+            "description": "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), image dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or project media budget or another Studio authoring limit exceeded (STUDIO_LIMIT)"
           },
           "422": {
             "content": {

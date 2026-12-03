@@ -500,6 +500,8 @@ Explicit authorized AI/API requests and ordinary exports expose readable content
 
 The loopback Studio workspace reports available authoring actions through `GET /diagrams/{diagramId}/studio`. Use a connected Studio dev tab and **Read + write** to validate a proposed batch through `POST /diagrams/{diagramId}/studio/commands/validate`. Use a reserved operation ID for the subsequent commit, start, or live control. A retry of the same physics impulse with the same reserved ID recovers its original acceptance tick. The Studio operations are marked dev-only in OpenAPI. [Studio MCP examples](STUDIO_DEV_MCP.md) · [Studio parity matrix](STUDIO_PARITY.md)
 
+To import or replace a Cast image, call `visual_nerve_request` with method `POST`, path `/diagrams/{diagramId}/studio/commands`, and `data: {baseVersion, actions}`. The batch action's own `data` field carries the original PNG, JPEG or WebP as bare, padded standard base64. Use `cast.image.import` with a new Cast UUID and name, or `cast.image.replace` with an existing image member's UUID. Both actions report the Cast `id` and the stored `assetId` on commit. Reuse the same batch and operation ID on retry. [Image action fields, limits and batch example](STUDIO_DEV_MCP.md#import-and-replace-cast-images)
+
 ## Parallel cases and background exports
 
 Bridge 0.11.0 bundles discoverable fork/join and asynchronous SVG contracts. The live browser must also be current. Inspect `GET /simulation/capabilities` and `GET /exports/capabilities`; transport health lists software, not grants. All supported MCP clients use the same `visual_nerve_request` tool and semantic endpoints.

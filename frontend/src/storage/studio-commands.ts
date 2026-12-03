@@ -10,7 +10,11 @@ import type { StudioControlCommand } from '../simulation/protocol';
 import {
   applyStudioBridgeCommands,
   assertStudioBridgeAccess,
+  assertStudioBridgeVersion,
+  prepareStudioBridgeImages,
+  readStudioBridgeBatch,
   readStudioBridgeProjection,
+  studioBridgeImageRequests,
 } from '../studio/bridge-commands';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
@@ -29,10 +33,10 @@ interface StudioValidationResult {
   actionCount: number;
 }
 
-type StudioInspect = (
-  validate: (graph: Graph) => StudioValidationResult,
+type StudioInspect = <Result>(
+  inspect: (graph: Graph) => Result,
   guard: (scope: WorkspaceStorage) => Promise<void>,
-) => Promise<StudioValidationResult>;
+) => Promise<Result>;
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
@@ -288,18 +292,31 @@ export async function studioCommand(
       throw new StorageError(403, 'Studio writes through MCP require Read + write access.');
     check();
   };
-  if (tail === '/commands/validate') {
-    return repo.inspect((graph) => {
+  if (tail === '/commands' || tail === '/commands/validate') {
+    const batch = readStudioBridgeBatch(payload);
+    const requests = studioBridgeImageRequests(batch.actions);
+    let images: Awaited<ReturnType<typeof prepareStudioBridgeImages>> | undefined;
+    if (requests.length) {
+      await repo.inspect(
+        (graph) => assertStudioBridgeVersion(graph, batch.baseVersion),
+        beforeWrite,
+      );
+      const signal = options.signal ? AbortSignal.any([grant, options.signal]) : grant;
+      images = await prepareStudioBridgeImages(requests, signal);
+    }
+    const apply = (graph: Graph) => {
       check();
-      const { results } = applyStudioBridgeCommands(graph, payload);
-      return { diagramId, baseVersion: graph.diagram.version, actionCount: results.length };
-    }, beforeWrite);
-  }
-  if (tail === '/commands') {
+      return applyStudioBridgeCommands(graph, batch, images);
+    };
+    if (tail === '/commands/validate') {
+      return repo.inspect((graph): StudioValidationResult => {
+        const { results } = apply(graph);
+        return { diagramId, baseVersion: graph.diagram.version, actionCount: results.length };
+      }, beforeWrite);
+    }
     let results: ReturnType<typeof applyStudioBridgeCommands>['results'] = [];
     const graph = await repo.mutate((current) => {
-      check();
-      const update = applyStudioBridgeCommands(current, payload);
+      const update = apply(current);
       results = update.results;
       return update.graph;
     }, beforeWrite);

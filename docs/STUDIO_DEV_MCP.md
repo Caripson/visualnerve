@@ -20,7 +20,7 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 | --- | --- |
 | `GET /studio` | Current `baseVersion`, v1 project and v4 definitions. `capabilities` lists the browser's `authoringActions`, `maxBatchActions` and `validateBatch` support. Assets expose their saved metadata and IDs. A diagram without Studio content returns `project: null`. `activeRunId` identifies the live Studio run if present. |
 | `POST /studio/commands/validate` | Validate the same batch at the saved `baseVersion` and return `diagramId`, `baseVersion` and `actionCount`. The command runs without changing the saved project or undo history. Use the same `baseVersion` when submitting the batch. |
-| `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and one ID per action. |
+| `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and ordered results with each action's `type` and `id`. Image actions also return `assetId`. |
 | `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
 | `GET /studio/runs/{runId}` | Read the worker's latest model, Score, traces, and any Behavior, physics or Explore projection. |
 | `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Poll the matching GET for the next projection. Stop releases the worker and subsequent reads of that run return 404. |
@@ -52,6 +52,40 @@ Create an Explore run with the saved `baseVersion` at `POST /diagrams/{diagramId
 Use `cast.upsert` with the member UUID to edit shared content. Text content can include `style` with `color`, `fontSizePx`, `fontWeight`, `fontStyle` and `textAlign`. Shape content can include `style` with `fill`, `stroke` and `strokeWidthPx`. For a button use `{"kind":"button","text":"Open details","action":{"kind":"goto","markerId":"<marker UUID>"}}` as the member's `content`. Save the target marker earlier in the batch or use a marker from `GET /studio`. Marker or scene removal reports any Cast buttons that still target its markers. Use `sprite.place` with this Cast UUID to add a first instance or reuse that content on Stage.
 
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
+
+## Import and replace Cast images
+
+Send one of these actions through the Studio batch endpoint. The fields listed for each action are required and form its complete payload.
+
+| Action `type` | Fields |
+| --- | --- |
+| `cast.image.import` | `castId` is a new UUID, `name` is the Cast display name, and `data` is the original image as base64. |
+| `cast.image.replace` | `castId` is an existing image member's UUID and `data` is the replacement original as base64. The Cast name and existing sprite IDs are retained. |
+
+Encode PNG, JPEG or WebP originals as bare, canonical RFC 4648 base64 using the standard alphabet and required `=` padding. Use a single string without line breaks. The browser detects the format from the bytes, fully decodes the image, and derives its dimensions and SHA-256 digest. The decoded byte limit is 2 MiB per original and 8 MiB for distinct saved originals in the project. Images can be up to 4096 pixels per side and 16 million decoded pixels. The full encoded request must fit the bridge's 32 MiB transport limit. [Browser image preparation](../frontend/src/studio/images.ts) · [Bridge request limits](../API.md#crud-and-graph-operations)
+
+Each committed image action returns `{type, id, assetId}`. The result's `id` is the supplied Cast UUID. The `assetId` identifies the saved original, which can be reused when the project already stores the same bytes. Replacement releases the previous original from the current revision when its last Cast reference is gone. Replacing with the same original keeps its `assetId` and leaves the revision unchanged if the batch makes no other edits. An ordered batch can import and place a sprite together using the new `castId`.
+
+With **Read + write**, run the same batch through `POST /diagrams/{diagramId}/studio/commands/validate` to check the image bytes and references. Both validation and commit return 422 for invalid image data and 413 when an image or project exceeds its media limits. Successful validation returns only `{diagramId, baseVersion, actionCount}`. Commit through `POST /diagrams/{diagramId}/studio/commands` and reuse its reserved operation ID and identical batch for a retry.
+
+Set `STUDIO_BASE_VERSION` from `GET /studio` and run this from the repository root to generate a batch using the example image. Save the output once because it contains newly generated UUIDs. Use that JSON as the MCP `data` argument or REST body.
+
+```bash
+node --input-type=module - "$STUDIO_BASE_VERSION" frontend/tests/fixtures/studio/checkout-whiteboard.png <<'JS'
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const [version, path] = process.argv.slice(2);
+const castId = randomUUID();
+const spriteId = randomUUID();
+const data = readFileSync(path).toString('base64');
+const actions = [
+  { type: 'cast.image.import', castId, name: 'Checkout sketch', data },
+  { type: 'sprite.place', spriteId, castId, position: { xPx: 40, yPx: 60 } },
+];
+console.log(JSON.stringify({ baseVersion: Number(version), actions }));
+JS
+```
 
 ## Create the checkout presentation through MCP
 
