@@ -36,11 +36,25 @@ func addStudioSchemas(schemas object) {
 		"encoding": behaviorChoice("base64"), "byteLength": behaviorInteger(1), "widthPx": behaviorInteger(1), "heightPx": behaviorInteger(1),
 		"sha256": object{"type": "string", "pattern": "^[0-9a-f]{64}$"},
 	})
+	hexColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}$`}
+	shapeColor := object{"type": "string", "pattern": `^(transparent|#[0-9a-fA-F]{6})$`}
+	schemas["StudioTextStyle"] = strictObject(nil, object{
+		"color": hexColor, "fontSizePx": studioNumber(6, 192),
+		"fontWeight": behaviorChoice("normal", "bold"), "fontStyle": behaviorChoice("normal", "italic"),
+		"textAlign": behaviorChoice("left", "center", "right"),
+	})
+	schemas["StudioShapeStyle"] = strictObject(nil, object{
+		"fill": shapeColor, "stroke": shapeColor, "strokeWidthPx": studioNumber(0, 64),
+	})
 	schemas["StudioCastMember"] = strictObject([]string{"id", "name", "content"}, object{
 		"id": id, "name": name, "content": object{"oneOf": []any{
 			studioShape("asset", []string{"assetId"}, object{"assetId": id}),
-			studioShape("shape", []string{"shape"}, object{"shape": behaviorChoice("rectangle", "ellipse")}),
-			studioShape("text", []string{"text"}, object{"text": text}),
+			studioShape("shape", []string{"shape"}, object{"shape": behaviorChoice("rectangle", "ellipse"), "style": ref("StudioShapeStyle")}),
+			studioShape("text", []string{"text"}, object{"text": text, "style": ref("StudioTextStyle")}),
+			studioShape("button", []string{"text", "action"}, object{
+				"text":   object{"type": "string", "pattern": `\S`, "description": "Nonblank visible button label."},
+				"action": studioShape("goto", []string{"markerId"}, object{"markerId": id}),
+			}),
 			studioShape("chartNode", nil, object{}),
 		}},
 	})

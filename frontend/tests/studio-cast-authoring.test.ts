@@ -1,0 +1,190 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { blankGraph } from '../src/model/types';
+import { useEditor } from '../src/state/editor';
+import {
+  addStudioKeyframe,
+  addStudioSpan,
+  placeStudioMember,
+  withStudioProject,
+} from '../src/studio/authoring';
+import { addStudioStageMember, updateStudioCastContent } from '../src/studio/cast-authoring';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  remapStudioGraph,
+  validateStudioCastContent,
+  type CastContent,
+} from '../src/studio/document';
+import { removeStudioMarker, removeStudioScene } from '../src/studio/score-authoring';
+import { decodeProjectTransfer, encodeProjectTransfer } from '../src/studio/transfer';
+
+vi.mock(import('../src/studio/feature'), async (load) => ({
+  ...(await load()),
+  studioDevEnabled: true,
+}));
+
+const id = () => crypto.randomUUID();
+const position = { xPx: 20, yPx: 30, widthPx: 90, heightPx: 60 };
+
+function fixture() {
+  const scene = { id: id(), name: 'Intro', frameCount: 60 };
+  const other = { id: id(), name: 'Details', frameCount: 60 };
+  const channel = { id: id(), name: 'Stage text', sceneId: scene.id };
+  const marker = { id: id(), name: 'Start', sceneId: scene.id, frame: 0 };
+  const otherMarker = { id: id(), name: 'Open details', sceneId: other.id, frame: 0 };
+  const graph = withStudioProject(blankGraph('Stage editor'), {
+    ...emptyStudioProject(),
+    scenes: [scene, other],
+    channels: [channel],
+    markers: [marker, otherMarker],
+  });
+  return { graph, scene, channel, marker, otherMarker };
+}
+
+afterEach(() => useEditor.getState().setGraph(null));
+
+it('creates a Stage member and its first sprite together and edits shared content through undo and transfer', () => {
+  const legacy = blankGraph('Blank Stage');
+  const shape = addStudioStageMember(legacy, {
+    name: '  Highlight  ',
+    content: {
+      kind: 'shape',
+      shape: 'rectangle',
+      style: { fill: 'transparent', stroke: '#c42329', strokeWidthPx: 2.5 },
+    },
+    position,
+  });
+  expect(getStudioProject(legacy)).toBeUndefined();
+  expect(getStudioProject(shape.graph)).toMatchObject({
+    scenes: [],
+    spans: [],
+    cast: [{ id: shape.castId, name: 'Highlight', content: { style: { strokeWidthPx: 2.5 } } }],
+    sprites: [
+      { id: shape.spriteId, castId: shape.castId, transform: { ...position, rotationRad: 0 } },
+    ],
+  });
+
+  const { graph, channel } = fixture();
+  const first = addStudioStageMember(graph, {
+    name: 'Shared title',
+    content: { kind: 'text', text: 'Start' },
+    position,
+  });
+  const second = placeStudioMember(
+    first.graph,
+    first.castId,
+    { ...position, xPx: 180, widthPx: 140 },
+    { name: 'Wide copy' },
+  );
+  const timed = addStudioSpan(second.graph, first.spriteId, channel.id);
+  const animated = addStudioKeyframe(timed.graph, timed.spanId, 'opacity', {
+    frame: 12,
+    value: 0.6,
+  });
+  const saved = getStudioProject(animated)!;
+  const styled: CastContent = {
+    kind: 'text',
+    text: 'Updated',
+    style: {
+      color: '#1244Aa',
+      fontSizePx: 24.5,
+      fontWeight: 'bold',
+      fontStyle: 'italic',
+      textAlign: 'center',
+    },
+  };
+  useEditor.getState().setGraph(animated);
+  useEditor
+    .getState()
+    .command('Edit Cast title', (current) =>
+      updateStudioCastContent(current, first.castId, styled),
+    );
+  const edited = useEditor.getState().graph!;
+  const updated = getStudioProject(edited)!;
+  expect(updated.cast[0]).toEqual({ ...saved.cast[0], content: styled });
+  expect(updated.sprites).toEqual(saved.sprites);
+  expect(updated.spans).toEqual(saved.spans);
+  expect(updated.tracks).toEqual(saved.tracks);
+  useEditor.getState().undo();
+  expect(getStudioProject(useEditor.getState().graph!)).toEqual(saved);
+  useEditor.getState().redo();
+  const reopened = decodeProjectTransfer(
+    JSON.parse(JSON.stringify(encodeProjectTransfer(useEditor.getState().graph!))),
+  );
+  expect(getStudioProject(reopened)).toEqual(updated);
+});
+
+it('keeps Cast buttons on their canonical marker through copy and protects their references during removal', () => {
+  const { graph, scene, marker, otherMarker } = fixture();
+  const { graph: linked, castId } = addStudioStageMember(graph, {
+    name: 'Read more',
+    content: { kind: 'button', text: 'Open', action: { kind: 'goto', markerId: marker.id } },
+    position,
+  });
+  const clone = getStudioProject(remapStudioGraph(linked, new Map(), { clone: true }))!;
+  expect(clone.cast[0]).toMatchObject({
+    id: expect.any(String),
+    content: { kind: 'button', action: { kind: 'goto', markerId: clone.markers![0].id } },
+  });
+  expect(clone.cast[0].id).not.toBe(castId);
+  expect(clone.markers![0].id).not.toBe(marker.id);
+  expect(clone.sprites[0].castId).toBe(clone.cast[0].id);
+  expect(() => removeStudioMarker(linked, marker.id)).toThrow('Cast button “Read more”');
+  expect(() => removeStudioScene(linked, scene.id)).toThrow('Cast button “Read more”');
+
+  const retargeted = updateStudioCastContent(linked, castId, {
+    kind: 'button',
+    text: 'Open details',
+    action: { kind: 'goto', markerId: otherMarker.id },
+  });
+  const removed = removeStudioScene(retargeted, scene.id);
+  expect(getStudioProject(removed)?.cast).toEqual(getStudioProject(retargeted)?.cast);
+  expect(getStudioProject(removed)?.sprites).toEqual(getStudioProject(linked)?.sprites);
+  expect(getStudioProject(removed)?.markers).toEqual([otherMarker]);
+  expect(() =>
+    updateStudioCastContent(removed, castId, {
+      kind: 'button',
+      text: 'Orphan',
+      action: { kind: 'goto', markerId: marker.id },
+    }),
+  ).toThrow('missing Score marker');
+});
+
+it('rejects invalid Cast style values and button targets at their exact fields', () => {
+  const malformed = [
+    [{ kind: 'text', text: 'A', style: { color: 'transparent' } }, 'style.color'],
+    [{ kind: 'text', text: 'A', style: { fontSizePx: 193 } }, 'style.fontSizePx'],
+    [{ kind: 'text', text: 'A', style: { fontWeight: 'light' } }, 'style.fontWeight'],
+    [{ kind: 'text', text: 'A', style: { fontStyle: 'oblique' } }, 'style.fontStyle'],
+    [{ kind: 'text', text: 'A', style: { textAlign: 'justify' } }, 'style.textAlign'],
+    [{ kind: 'shape', shape: 'ellipse', style: { fill: '#fff' } }, 'style.fill'],
+    [{ kind: 'shape', shape: 'ellipse', style: { stroke: 'red' } }, 'style.stroke'],
+    [{ kind: 'shape', shape: 'ellipse', style: { strokeWidthPx: -0.5 } }, 'style.strokeWidthPx'],
+    [{ kind: 'shape', shape: 'ellipse', style: { strokeWidthPx: 65 } }, 'style.strokeWidthPx'],
+    [{ kind: 'button', text: '  ', action: { kind: 'goto', markerId: id() } }, 'text'],
+    [{ kind: 'button', text: 'Open', action: { kind: 'loop', markerId: id() } }, 'action.kind'],
+    [
+      { kind: 'button', text: 'Open', action: { kind: 'goto', markerId: 'old name' } },
+      'action.markerId',
+    ],
+  ] as const;
+  for (const [content, field] of malformed)
+    expect(() => validateStudioCastContent(content, 'content')).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_INVALID',
+        issues: [expect.objectContaining({ path: `content.${field}` })],
+      }),
+    );
+  expect(() =>
+    validateStudioCastContent(
+      { kind: 'text', text: 'A', style: { color: '#1244AA', fontSizePx: 6 } },
+      'content',
+    ),
+  ).not.toThrow();
+  expect(() =>
+    validateStudioCastContent(
+      { kind: 'shape', shape: 'rectangle', style: { fill: 'transparent', strokeWidthPx: 64 } },
+      'content',
+    ),
+  ).not.toThrow();
+});

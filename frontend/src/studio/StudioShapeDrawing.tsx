@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import type { StudioShape } from './physics-authoring';
+import type { StudioStageTool } from './StudioStageTools';
 import './shape-drawing.css';
 
 export interface StudioShapeClientBounds {
@@ -18,7 +18,7 @@ export interface StudioShapeClientBounds {
 }
 
 interface StudioShapeDrawingProps {
-  shape: StudioShape;
+  shape: StudioStageTool;
   onDraw: (bounds: StudioShapeClientBounds) => void;
   onCancel: () => void;
 }
@@ -44,7 +44,7 @@ function localPoint(event: PointerEvent, surface: DOMRect): Point {
 }
 
 function drawBounds(
-  shape: StudioShape,
+  shape: StudioStageTool,
   start: Point,
   end: Point,
   surface: DOMRect,
@@ -68,16 +68,26 @@ function drawBounds(
   };
 }
 
-function keyboardStart(shape: StudioShape, { width, height }: DOMRect): StudioShapeClientBounds {
-  const boxWidth = shape === 'circle' ? Math.min(56, width, height) : Math.min(160, width);
-  const boxHeight = shape === 'circle' ? boxWidth : Math.min(32, height);
-  const left = (width - boxWidth) / 2;
-  const top = (height - boxHeight) / 2;
+function initialBounds(
+  shape: StudioStageTool,
+  { width, height }: DOMRect,
+  origin?: Point,
+): StudioShapeClientBounds {
+  const boxWidth =
+    shape === 'circle'
+      ? Math.min(56, width, height)
+      : Math.min(shape === 'button' ? 120 : 160, width);
+  const boxHeight =
+    shape === 'circle'
+      ? boxWidth
+      : Math.min(shape === 'button' ? 40 : shape === 'text' ? 56 : 32, height);
+  const left = clamp(origin?.x ?? (width - boxWidth) / 2, 0, width - boxWidth);
+  const top = clamp(origin?.y ?? (height - boxHeight) / 2, 0, height - boxHeight);
   return { left, top, right: left + boxWidth, bottom: top + boxHeight };
 }
 
 function changeWithArrows(
-  shape: StudioShape,
+  shape: StudioStageTool,
   current: StudioShapeClientBounds,
   area: DOMRect,
   dx: number,
@@ -110,6 +120,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
   const overlay = useRef<HTMLDivElement>(null);
   const drag = useRef<ShapeDrag>(undefined);
   const [outline, setOutline] = useState<StudioShapeClientBounds>();
+  const canInsertWithClick = shape === 'text' || shape === 'button';
 
   useLayoutEffect(() => {
     const previous = document.activeElement;
@@ -168,13 +179,18 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
       return;
     }
     const box = event.currentTarget.getBoundingClientRect();
-    commit(drawBounds(shape, active.start, localPoint(event, box), box), box);
+    const end = localPoint(event, box);
+    const result =
+      Math.hypot(end.x - active.start.x, end.y - active.start.y) < minExtent && canInsertWithClick
+        ? initialBounds(shape, box, active.start)
+        : drawBounds(shape, active.start, end, box);
+    commit(result, box);
   };
 
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
     if (drag.current || event.altKey || event.ctrlKey || event.metaKey) return;
     const area = event.currentTarget.getBoundingClientRect();
-    const current = outline ?? keyboardStart(shape, area);
+    const current = outline ?? initialBounds(shape, area);
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
@@ -192,6 +208,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
   return (
     <div
       className="studio-shape-drawing"
+      data-draw-tool={shape}
       ref={overlay}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
@@ -205,7 +222,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
         className="studio-shape-drawing-surface"
         role="group"
         tabIndex={0}
-        aria-label={`Draw ${shape} on Stage`}
+        aria-label={`${canInsertWithClick ? 'Place' : 'Draw'} ${shape} on Stage`}
         aria-describedby={help}
         onKeyDown={key}
         onPointerDown={(event) => {
@@ -244,7 +261,10 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
         )}
       </div>
       <div className="studio-shape-drawing-controls">
-        <p id={help}>Drag to draw. Arrow keys move, Shift + arrows resize and Enter places.</p>
+        <p id={help}>
+          {canInsertWithClick ? 'Click to place or drag to size.' : 'Drag to draw.'} Arrow keys
+          move, Shift + arrows resize and Enter places.
+        </p>
         <button type="button" onClick={onCancel}>
           <X size={14} aria-hidden="true" />
           Cancel drawing

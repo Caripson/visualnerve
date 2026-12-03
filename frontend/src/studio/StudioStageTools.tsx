@@ -1,14 +1,18 @@
-import { Circle, MousePointer2, Square } from 'lucide-react';
+import { Circle, MousePointer2, PanelTop, Square, Type } from 'lucide-react';
 import type { StudioShape } from './physics-authoring';
+
+export type StudioStageTool = StudioShape | 'text' | 'button';
 
 export function StudioStageTools({
   shape,
   disabled,
+  buttonEnabled,
   onChange,
 }: {
-  shape?: StudioShape;
+  shape?: StudioStageTool;
   disabled: boolean;
-  onChange: (shape: StudioShape | undefined) => void;
+  buttonEnabled: boolean;
+  onChange: (shape: StudioStageTool | undefined) => void;
 }) {
   return (
     <div className="studio-stage-tools" role="group" aria-label="Stage tools">
@@ -41,6 +45,27 @@ export function StudioStageTools({
         onClick={() => onChange('circle')}
       >
         <Circle size={17} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Add text"
+        aria-keyshortcuts="T"
+        title="Add text (T)"
+        aria-pressed={shape === 'text'}
+        disabled={disabled}
+        onClick={() => onChange('text')}
+      >
+        <Type size={17} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Add button"
+        title={buttonEnabled ? 'Add button' : 'Add a Score marker to create a button'}
+        aria-pressed={shape === 'button'}
+        disabled={disabled || !buttonEnabled}
+        onClick={() => onChange('button')}
+      >
+        <PanelTop size={17} aria-hidden="true" />
       </button>
     </div>
   );

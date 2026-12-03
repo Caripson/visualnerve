@@ -39302,6 +39302,9 @@
                       "ellipse"
                     ],
                     "type": "string"
+                  },
+                  "style": {
+                    "$ref": "#/components/schemas/StudioShapeStyle"
                   }
                 },
                 "required": [
@@ -39319,6 +39322,9 @@
                     ],
                     "type": "string"
                   },
+                  "style": {
+                    "$ref": "#/components/schemas/StudioTextStyle"
+                  },
                   "text": {
                     "type": "string"
                   }
@@ -39326,6 +39332,48 @@
                 "required": [
                   "kind",
                   "text"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "goto"
+                        ],
+                        "type": "string"
+                      },
+                      "markerId": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "markerId"
+                    ],
+                    "type": "object"
+                  },
+                  "kind": {
+                    "enum": [
+                      "button"
+                    ],
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "Nonblank visible button label.",
+                    "pattern": "\\S",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text",
+                  "action"
                 ],
                 "type": "object"
               },
@@ -40934,6 +40982,25 @@
         ],
         "type": "object"
       },
+      "StudioShapeStyle": {
+        "additionalProperties": false,
+        "properties": {
+          "fill": {
+            "pattern": "^(transparent|#[0-9a-fA-F]{6})$",
+            "type": "string"
+          },
+          "stroke": {
+            "pattern": "^(transparent|#[0-9a-fA-F]{6})$",
+            "type": "string"
+          },
+          "strokeWidthPx": {
+            "maximum": 64,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "StudioSpan": {
         "additionalProperties": false,
         "properties": {
@@ -41118,6 +41185,43 @@
           "heightPx",
           "background"
         ],
+        "type": "object"
+      },
+      "StudioTextStyle": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "fontSizePx": {
+            "maximum": 192,
+            "minimum": 6,
+            "type": "number"
+          },
+          "fontStyle": {
+            "enum": [
+              "normal",
+              "italic"
+            ],
+            "type": "string"
+          },
+          "fontWeight": {
+            "enum": [
+              "normal",
+              "bold"
+            ],
+            "type": "string"
+          },
+          "textAlign": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "StudioTrack": {

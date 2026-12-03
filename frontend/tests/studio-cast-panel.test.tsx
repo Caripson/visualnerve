@@ -358,3 +358,32 @@ it('searches and filters the canonical Behavior entries with the same discovery 
       .map((button) => button.getAttribute('aria-label')),
   ).toEqual(['Open in Behavior library · Arrival notice', 'Open in Behavior library · Rush check']);
 });
+
+it('finds buttons in Cast and opens the selected shared member by ID', () => {
+  const props = panelProps();
+  const onEditContent = vi.fn();
+  const id = 'shared-button';
+  props.project.cast.push({
+    id,
+    name: 'Start review',
+    content: { kind: 'button', text: 'Review', action: { kind: 'goto', markerId: 'review' } },
+  });
+  const { rerender } = render(
+    <StudioCastPanel {...props} onEditContent={onEditContent} selectedCastId={imageId} />,
+  );
+  expect(screen.queryByRole('button', { name: 'Edit content' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Cast type' }), {
+    target: { value: 'button' },
+  });
+  const list = within(screen.getByRole('list', { name: 'Cast members' }));
+  expect(list.getAllByRole('button')).toHaveLength(1);
+  const button = list.getByRole('button', { name: 'Start review' });
+  expect(button).toHaveAccessibleDescription('Button · 0 uses');
+  expect(button).toHaveAttribute('draggable', 'true');
+  fireEvent.click(button);
+  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(id);
+
+  rerender(<StudioCastPanel {...props} onEditContent={onEditContent} selectedCastId={id} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit content' }));
+  expect(onEditContent).toHaveBeenCalledExactlyOnceWith(id);
+});

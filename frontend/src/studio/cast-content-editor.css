@@ -1,0 +1,67 @@
+.studio-cast-content-editor,
+.studio-cast-content-editor fieldset {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.studio-cast-content-editor {
+  padding: 0.625rem;
+}
+
+.studio-cast-content-editor :is(h3, p, fieldset) {
+  margin: 0;
+}
+
+.studio-cast-content-editor h3 {
+  overflow-wrap: anywhere;
+}
+
+.studio-cast-content-editor p {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.studio-cast-content-editor fieldset {
+  padding: 0;
+  border: 0;
+}
+
+.studio-cast-content-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.studio-cast-content-color {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.25rem;
+}
+
+.studio-cast-content-editor :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.studio-cast-content-editor textarea {
+  resize: vertical;
+}
+
+.studio-cast-content-editor input[type='color'] {
+  width: 2rem;
+  min-height: 2rem;
+  padding: 0.125rem;
+}
+
+.studio-cast-content-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.studio-cast-content-editor .studio-cast-content-error {
+  color: var(--danger, var(--text));
+}

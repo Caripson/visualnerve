@@ -12,6 +12,10 @@
   touch-action: none;
 }
 
+.studio-shape-drawing[data-draw-tool='text'] .studio-shape-drawing-surface {
+  cursor: text;
+}
+
 .studio-shape-drawing-surface:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

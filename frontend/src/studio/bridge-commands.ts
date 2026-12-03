@@ -15,6 +15,7 @@ import {
   withStudioProject,
 } from './authoring';
 import { saveStudioBehaviorDefinition, setStudioBehaviorBinding } from './behavior-authoring';
+import { upsertStudioCastMember } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import {
   emptyStudioProject,
@@ -22,6 +23,7 @@ import {
   isStudioKeyframeEasing,
   isStudioTrackProperty,
   studioStageFrameFields,
+  validateStudioCastContent,
   type CastMember,
   type Scene,
   type ScoreChannel,
@@ -258,27 +260,14 @@ function applyAction(graph: Graph, value: unknown, path: string) {
     case 'cast.upsert': {
       const member = entity<CastMember>(input.member, `${path}.member`, ['name', 'content']);
       const contentPath = `${path}.member.content`;
-      const content = object(member.content, contentPath);
-      switch (content.kind) {
-        case 'asset':
-          fields(content, contentPath, ['kind', 'assetId']);
-          break;
-        case 'shape':
-          fields(content, contentPath, ['kind', 'shape']);
-          break;
-        case 'text':
-          fields(content, contentPath, ['kind', 'text']);
-          break;
-        case 'chartNode':
-          fields(content, contentPath, ['kind']);
-          break;
-        default:
-          invalid(`${contentPath}.kind`, 'Choose a supported Cast content kind.');
-      }
-      return done(
-        withStudioProject(graph, { ...project, cast: upsert(project.cast, member) }),
-        member.id,
-      );
+      validateStudioCastContent(member.content, contentPath, fields);
+      const { content } = member;
+      if (
+        content.kind === 'button' &&
+        !project.markers?.some(({ id }) => id === content.action.markerId)
+      )
+        invalid(`${contentPath}.action.markerId`, 'Choose a saved Score marker in this project.');
+      return done(upsertStudioCastMember(graph, member), member.id);
     }
     case 'sprite.place': {
       const id = stableId(input.spriteId, `${path}.spriteId`);

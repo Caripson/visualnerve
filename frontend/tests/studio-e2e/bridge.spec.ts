@@ -437,12 +437,29 @@ test('REST and MCP author one editable queue project and share reviewed Studio r
       'background-color',
       'rgb(18, 52, 86)',
     );
-    await mcp(edits, 'POST', {
+    const unframed = await mcp<AuthoringResult>(edits, 'POST', {
       baseVersion: framed.baseVersion,
       actions: [{ type: 'stageFrame.set', frame: null }],
     });
     expect((await rest<StudioDocument>(path)).project).toEqual(restored.project);
     await expect(page.locator('[data-stage-frame]')).toHaveCount(0);
+
+    const styledText = {
+      id: randomUUID(),
+      name: 'Checkout label',
+      content: { kind: 'text', text: 'Checkout', style: { color: '#004477', fontSizePx: 22 } },
+    };
+    const stageButton = {
+      id: randomUUID(),
+      name: 'Continue to checkpoint',
+      content: { kind: 'button', text: 'Continue', action: { kind: 'goto', markerId: marker.id } },
+    };
+    await mcp(edits, 'POST', {
+      baseVersion: unframed.baseVersion,
+      actions: [styledText, stageButton].map((member) => ({ type: 'cast.upsert', member })),
+    });
+    const styled = await rest<StudioDocument>(path);
+    expect(styled.project?.cast).toEqual(expect.arrayContaining([styledText, stageButton]));
   } finally {
     await request.dispose();
   }

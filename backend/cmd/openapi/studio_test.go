@@ -141,3 +141,33 @@ func TestStudioKeyframeContractDescribesRotationAndOutgoingEasing(t *testing.T) 
 		t.Fatal("Studio track property enum should match saved authoring support", track)
 	}
 }
+
+func TestStudioCastContractDescribesStylingAndMarkerButtons(t *testing.T) {
+	doc := generatedCollaborationDocument(t)
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	cast := schemas["StudioCastMember"].(map[string]any)["properties"].(map[string]any)
+	variants := cast["content"].(map[string]any)["oneOf"].([]any)
+	kinds := make(map[string]map[string]any)
+	for _, value := range variants {
+		item := value.(map[string]any)
+		if item["additionalProperties"] != false {
+			t.Fatal("Cast variants must be strict", item)
+		}
+		properties := item["properties"].(map[string]any)
+		kind := properties["kind"].(map[string]any)["enum"].([]any)[0].(string)
+		kinds[kind] = properties
+	}
+	for kind, schema := range map[string]string{"text": "StudioTextStyle", "shape": "StudioShapeStyle"} {
+		if kinds[kind]["style"].(map[string]any)["$ref"] != "#/components/schemas/"+schema ||
+			schemas[schema].(map[string]any)["additionalProperties"] != false {
+			t.Fatal("Cast appearance must use its declared optional style shape", kind)
+		}
+	}
+	button := kinds["button"]["action"].(map[string]any)
+	action := button["properties"].(map[string]any)
+	if button["additionalProperties"] != false ||
+		!reflect.DeepEqual(action["kind"].(map[string]any)["enum"], []any{"goto"}) ||
+		action["markerId"].(map[string]any)["format"] != "uuid" {
+		t.Fatal("Cast buttons must target a saved marker UUID through a typed action", button)
+	}
+}

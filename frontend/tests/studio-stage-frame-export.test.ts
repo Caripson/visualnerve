@@ -176,6 +176,85 @@ it('uses the captured body pose over Score motion while keeping the frame backgr
   );
 });
 
+it('keeps styled artwork and animated fill while exporting buttons as inert vector shapes', () => {
+  const input = source();
+  input.project.cast = [
+    {
+      id: 'shape',
+      name: 'Styled ellipse',
+      content: {
+        kind: 'shape',
+        shape: 'ellipse',
+        style: { fill: '#125634', stroke: '#ca3020', strokeWidthPx: 4 },
+      },
+    },
+    {
+      id: 'text',
+      name: 'Styled text',
+      content: {
+        kind: 'text',
+        text: 'Ready',
+        style: {
+          color: '#334499',
+          fontSizePx: 18,
+          fontWeight: 'bold',
+          fontStyle: 'italic',
+          textAlign: 'right',
+        },
+      },
+    },
+    {
+      id: 'button',
+      name: 'Continue',
+      content: {
+        kind: 'button',
+        text: 'Go <now>',
+        action: { kind: 'goto', markerId: 'target-marker' },
+      },
+    },
+  ];
+  const styledText = sprite('label', 'text', 70);
+  styledText.transform.widthPx = 56;
+  const button = sprite('action', 'button', 125);
+  button.transform.widthPx = 54;
+  const pastCorner = sprite('rotated away from the top-right corner', 'shape', 165, -6.5);
+  pastCorner.transform.widthPx = 40;
+  pastCorner.transform.heightPx = 3;
+  pastCorner.transform.rotationRad = Math.PI / 4;
+  input.project.sprites = [
+    sprite('still', 'shape', 0),
+    sprite('animated', 'shape', 35),
+    styledText,
+    button,
+    pastCorner,
+  ];
+  input.animation = new Map([
+    ['animated', pose('animated', { position: { xPx: 35, yPx: 0 }, color: '#223355' })],
+  ]);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
+  const svg = parse(input);
+  expect(svg.querySelectorAll('ellipse')).toHaveLength(2);
+  const [still, animated] = svg.querySelectorAll('ellipse');
+  expect(still.getAttribute('fill')).toBe('#125634');
+  expect(animated.getAttribute('fill')).toBe('#223355');
+  expect(animated.getAttribute('stroke')).toBe('#ca3020');
+  expect(animated.getAttribute('stroke-width')).toBe('4');
+  expect(animated.getAttribute('rx')).toBe('13');
+  const [caption, control] = svg.querySelectorAll('text');
+  expect(caption.getAttribute('fill')).toBe('#334499');
+  expect(caption.getAttribute('font-size')).toBe('18');
+  expect(caption.getAttribute('font-weight')).toBe('700');
+  expect(caption.getAttribute('font-style')).toBe('italic');
+  expect(caption.getAttribute('text-anchor')).toBe('end');
+  expect(caption.getAttribute('x')).toBe('47');
+  expect(control.textContent).toBe('Go <now>');
+  expect(control.getAttribute('font-weight')).toBe('600');
+  expect(control.previousElementSibling?.tagName).toBe('rect');
+  expect(svg.querySelector('button, a, script, foreignObject, [onclick]')).toBeNull();
+  expect(svg.documentElement.outerHTML).not.toContain('target-marker');
+});
+
 it('rejects invalid authored frames and checks authority before returning an export', async () => {
   const input = source();
   const controller = new AbortController();

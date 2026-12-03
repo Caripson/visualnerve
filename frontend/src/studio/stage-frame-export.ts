@@ -12,11 +12,17 @@ import {
   type StudioAssetV1,
   type StudioProjectV1,
   type StudioStageFrame,
+  type StudioTextStyle,
 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import type { StudioSpriteOpacityOverride } from './StudioStageSprites';
+import {
+  stageButtonFontWeight,
+  stageSpriteIntersectsFrame,
+  stageSpritePaint,
+} from './stage-sprite-rendering';
 
 export interface StudioStageFrameExportSource {
   frame: StudioStageFrame;
@@ -58,6 +64,8 @@ function stageTheme(source?: HTMLElement) {
     fill: color('--surface', '#ffffff'),
     border: color('--border', '#d2d7de'),
     text: color('--text', '#22252a'),
+    buttonFill: color('--accent-bg', '#e7f0e9'),
+    buttonBorder: color('--accent', '#23664d'),
   };
 }
 
@@ -85,7 +93,8 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
   const art = new SvgWriter();
-  let textLayout: SvgTextLayout | undefined;
+  let textContext: CanvasRenderingContext2D | null | undefined;
+  const textLayouts = new Map<string, SvgTextLayout>();
 
   const assetReference = (asset: StudioAssetV1) => {
     const saved = embedded.get(asset.id);
@@ -112,33 +121,56 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
     return id;
   };
 
-  const drawText = (text: string, w: number, h: number) => {
-    const textWidth = w - 18;
+  const drawText = (
+    text: string,
+    w: number,
+    h: number,
+    style?: StudioTextStyle,
+    button = false,
+  ) => {
+    const inset = 9;
+    const textWidth = w - inset * 2;
     if (textWidth <= 0 || !text.trim()) return;
-    if (!textLayout) {
-      const context =
+    const fontSize = style?.fontSizePx ?? theme.fontSize;
+    const fontWeight =
+      style?.fontWeight === 'bold'
+        ? 700
+        : style?.fontWeight === 'normal'
+          ? 400
+          : button
+            ? stageButtonFontWeight
+            : theme.fontWeight;
+    const fontStyle = style?.fontStyle ?? 'normal';
+    const lineHeight = style || button ? fontSize * 1.5 : theme.lineHeight;
+    const align = style?.textAlign ?? 'center';
+    const x = align === 'left' ? inset : align === 'right' ? w - inset : w / 2;
+    const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
+    let layout = textLayouts.get(fontStyle);
+    if (!layout) {
+      textContext ??=
         typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-      textLayout = new SvgTextLayout({
+      layout = new SvgTextLayout({
         measure: (text, size, weight) => {
-          if (!context) return Array.from(text).length * size * 0.6;
-          context.font = `${weight} ${size}px ${SVG_FONT}`;
-          return context.measureText(text).width;
+          if (!textContext) return Array.from(text).length * size * 0.6;
+          textContext.font = `${fontStyle} ${weight} ${size}px ${SVG_FONT}`;
+          return textContext.measureText(text).width;
         },
       });
+      textLayouts.set(fontStyle, layout);
     }
-    const lines = textLayout.wrap(
+    const lines = layout.wrap(
       text.replace(/[\t\n\f\r ]+/g, ' ').trim(),
       textWidth,
-      theme.fontSize,
-      theme.fontWeight,
+      fontSize,
+      fontWeight,
     );
-    const top = (h - (lines.length - 1) * theme.lineHeight) / 2;
+    const top = (h - (lines.length - 1) * lineHeight) / 2;
     art.add(
-      `<text ${attrs({ x: w / 2, 'font-size': theme.fontSize, 'font-weight': theme.fontWeight, 'font-family': SVG_FONT, fill: theme.text, 'text-anchor': 'middle', 'dominant-baseline': 'central' })}>`,
+      `<text ${attrs({ x, 'font-size': fontSize, 'font-weight': fontWeight, 'font-style': style?.fontStyle, 'font-family': SVG_FONT, fill: svgPaint(style?.color, theme.text), 'text-anchor': anchor, 'dominant-baseline': 'central' })}>`,
     );
     for (const [index, line] of lines.entries()) {
-      const y = top + index * theme.lineHeight;
-      art.add(`<tspan ${attrs({ x: w / 2, y })}>${xml(line)}</tspan>`);
+      const y = top + index * lineHeight;
+      art.add(`<tspan ${attrs({ x, y })}>${xml(line)}</tspan>`);
     }
     art.add('</text>');
   };
@@ -172,16 +204,13 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
 
     const cx = xPx + w / 2;
     const cy = yPx + h / 2;
-    const cos = Math.abs(Math.cos(rotationRad));
-    const sin = Math.abs(Math.sin(rotationRad));
-    const halfWidth = ((w * cos + h * sin) * scale) / 2;
-    const halfHeight = ((h * cos + w * sin) * scale) / 2;
     if (
       opacity <= 0 ||
-      cx + halfWidth <= 0 ||
-      cx - halfWidth >= width ||
-      cy + halfHeight <= 0 ||
-      cy - halfHeight >= height
+      !stageSpriteIntersectsFrame(
+        source.frame,
+        { xPx, yPx, widthPx: w, heightPx: h, rotationRad },
+        scale,
+      )
     )
       continue;
 
@@ -199,13 +228,22 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
         `<use ${attrs({ href: `#${assetReference(asset)}`, transform: `scale(${w} ${h})`, filter })}/>`,
       );
     } else {
-      const paint = { fill: color || theme.fill, stroke: theme.border };
+      const appearance = stageSpritePaint(content, w, h, color || undefined);
+      const button = content.kind === 'button';
+      const strokeWidth = appearance.strokeWidthPx ?? 1;
+      const inset = strokeWidth / 2;
+      const paint = {
+        fill: svgPaint(appearance.fill, button ? theme.buttonFill : theme.fill),
+        stroke: svgPaint(appearance.stroke, button ? theme.buttonBorder : theme.border),
+        'stroke-width': appearance.strokeWidthPx,
+      };
       art.add(
         content.kind === 'shape' && content.shape === 'ellipse'
-          ? `<ellipse ${attrs({ ...paint, cx: w / 2, cy: h / 2, rx: Math.max(0, (w - 1) / 2), ry: Math.max(0, (h - 1) / 2) })}/>`
-          : `<rect ${attrs({ ...paint, x: 0.5, y: 0.5, width: Math.max(0, w - 1), height: Math.max(0, h - 1), rx: 5 })}/>`,
+          ? `<ellipse ${attrs({ ...paint, cx: w / 2, cy: h / 2, rx: Math.max(0, w / 2 - inset), ry: Math.max(0, h / 2 - inset) })}/>`
+          : `<rect ${attrs({ ...paint, x: inset, y: inset, width: Math.max(0, w - strokeWidth), height: Math.max(0, h - strokeWidth), rx: 5 })}/>`,
       );
-      if (content.kind === 'text') drawText(content.text, w, h);
+      if (content.kind === 'text' || button)
+        drawText(content.text, w, h, appearance.textStyle, button);
       else if (content.kind === 'chartNode')
         drawText(nodes.get(sprite.nodeId ?? '')?.title ?? '', w, h);
     }

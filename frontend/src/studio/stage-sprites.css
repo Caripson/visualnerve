@@ -7,6 +7,43 @@
   cursor: grabbing;
 }
 
+.studio-stage-text-content {
+  width: 100%;
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.studio-stage-sprite > .studio-stage-shape.studio-stage-button {
+  position: relative;
+  inset: auto;
+  min-height: 0;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: var(--accent-bg);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.studio-stage-sprite > button.studio-stage-button:not(:disabled) {
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.studio-stage-sprite > button.studio-stage-button:hover {
+  background: var(--accent-bg);
+}
+
+.studio-stage-sprite > button.studio-stage-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
 .studio-stage-asset-tint {
   position: absolute;
   inset: 0;

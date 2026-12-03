@@ -60,10 +60,25 @@ interface StudioAssetV1 {
   sha256: string;
 }
 
+interface StudioTextStyle {
+  color?: string;
+  fontSizePx?: number;
+  fontWeight?: 'normal' | 'bold';
+  fontStyle?: 'normal' | 'italic';
+  textAlign?: 'left' | 'center' | 'right';
+}
+
+interface StudioShapeStyle {
+  fill?: string;
+  stroke?: string;
+  strokeWidthPx?: number;
+}
+
 type CastContent =
   | { kind: 'asset'; assetId: UUID }
-  | { kind: 'shape'; shape: 'rectangle' | 'ellipse' }
-  | { kind: 'text'; text: string }
+  | { kind: 'shape'; shape: 'rectangle' | 'ellipse'; style?: StudioShapeStyle }
+  | { kind: 'text'; text: string; style?: StudioTextStyle }
+  | { kind: 'button'; text: string; action: { kind: 'goto'; markerId: UUID } }
   | { kind: 'chartNode' };
 
 interface CastMember {
@@ -124,6 +139,7 @@ interface StudioProjectV1 {
 ```
 
 - The Cast owns reusable content. Its member list shows a preview, type and use count. The selected member shows which sprites use it. Renaming a member preserves its ID and each sprite's name. Deleting a member requires zero sprite references. Each Sprite owns authored position, dimensions, rotation, opacity and an optional editor lock. Validate finite transforms, positive dimensions and opacity in `[0, 1]`. The lock defaults to editable so a creator can keep a sketch in place on Stage. Replacing a Cast image changes only that Cast member's `assetId`. Instances keep their IDs, geometry, Score placement and Behavior parameters. An image's intrinsic dimensions are asset metadata.
+- Text and shape appearance belongs to Cast. Text supports six-digit hexadecimal color, font sizes from 6 to 192 pixels, weight, style and alignment. Shapes support hex or transparent fill and stroke, with stroke width from 0 to 64 pixels. Editing a member updates all its instances while their geometry, spans and animations keep their own authored values. A button label is nonblank and its `goto` action refers to a saved marker UUID. Copies remap this reference along with the marker. Removing a referenced marker or its scene reports the affected Cast buttons.
 - A Sprite may project a Chart node, a physics body, both or neither. A `chartNode` Cast representation requires `nodeId`. Decorative sprites require only visual content. Create a model entity through its own typed operation. Creating another sprite for a model entity adds a reference to the same state. Deleting a sprite removes its presentation relationships and leaves the referenced model entity available.
 - The optional `stageFrame` saves the presentation bounds in Stage world pixels at top-left `(0, 0)`. It contains integer `widthPx` and `heightPx` from 1 through 8192 and `background` set to `transparent` or a six-digit hexadecimal color. Build can show and edit sprites outside the frame. The Stage camera and panel layout are view preferences. A project without `stageFrame` uses the freely fitted Stage.
 - Score uses scene-local, zero-based integer frames at 30 logical frames per second in runtime version 1. Scene length is positive and scene-local frame and tick values must fit safe integers. Authoring sorts channel rows in stored channel order. A span is visible on the half-open interval `[firstFrame, endFrame)`, with `0 <= firstFrame < endFrame <= scene.frameCount`. Consecutive spans can meet at the same frame. Reject overlap in the same channel and simultaneous spans for the same sprite in a scene. A sprite can return later in a scene or appear in another scene. Stage transforms and Score ranges are independent authored properties.

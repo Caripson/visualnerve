@@ -3,6 +3,7 @@ import {
   Image,
   ImagePlus,
   List,
+  MousePointerClick,
   Pencil,
   Plus,
   Replace,
@@ -15,6 +16,7 @@ import { useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { Graph } from '../model/types';
 import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
 import type { SpriteInstance, StudioProjectV1 } from './document';
+import { isEditableStudioCastContent } from './StudioCastContentEditor';
 import './cast-panel.css';
 
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
@@ -26,6 +28,7 @@ const appearances = {
   ellipse: { icon: Circle, type: 'Ellipse' },
   rectangle: { icon: Square, type: 'Rectangle' },
   text: { icon: Type, type: 'Text' },
+  button: { icon: MousePointerClick, type: 'Button' },
   chartNode: { icon: Workflow, type: 'Chart node' },
 };
 const behaviorActions: Record<StudioCastBehaviorTarget['kind'], string> = {
@@ -39,6 +42,7 @@ const castTypes = {
   asset: 'Images',
   shape: 'Shapes',
   text: 'Text',
+  button: 'Buttons',
   chartNode: 'Chart nodes',
   behaviors: 'Behaviors',
 } as const;
@@ -84,6 +88,7 @@ interface StudioCastPanelProps {
   onReplace: (id: string, file: File) => void;
   onPlace: (id: string) => void;
   onRename?: (id: string, name: string) => void;
+  onEditContent?: (id: string) => void;
   onDelete?: (id: string) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
   onOpenBehaviorLibrary?: () => void;
@@ -101,6 +106,7 @@ export function StudioCastPanel({
   onReplace,
   onPlace,
   onRename,
+  onEditContent,
   onDelete,
   onOpenBehavior,
   onOpenBehaviorLibrary,
@@ -345,8 +351,25 @@ export function StudioCastPanel({
                           loading="lazy"
                           src={`data:${asset.mime};base64,${asset.data}`}
                         />
-                      ) : content.kind === 'text' && content.text.trim() ? (
-                        <span className="studio-cast-text-preview" aria-hidden="true">
+                      ) : (content.kind === 'text' || content.kind === 'button') &&
+                        content.text.trim() ? (
+                        <span
+                          className={
+                            content.kind === 'button'
+                              ? 'studio-cast-text-preview studio-cast-button-preview'
+                              : 'studio-cast-text-preview'
+                          }
+                          aria-hidden="true"
+                          style={
+                            content.kind === 'text'
+                              ? {
+                                  color: content.style?.color,
+                                  fontWeight: content.style?.fontWeight,
+                                  fontStyle: content.style?.fontStyle,
+                                }
+                              : undefined
+                          }
+                        >
                           {content.text}
                         </span>
                       ) : (
@@ -456,6 +479,19 @@ export function StudioCastPanel({
       )}
       {showMembers && members.length > 0 && (
         <footer className="studio-cast-actions">
+          {onEditContent && selected && isEditableStudioCastContent(selected.content) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setRename(undefined);
+                onEditContent(selected.id);
+              }}
+            >
+              <Pencil size={15} aria-hidden="true" />
+              Edit content
+            </button>
+          )}
           {onRename && (
             <button
               ref={renameButton}

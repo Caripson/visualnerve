@@ -5,14 +5,20 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
 import type { Graph } from '../model/types';
-import type { SpriteInstance, StudioProjectV1 } from './document';
+import type { SpriteInstance, StudioProjectV1, StudioStageFrame } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
+import {
+  stageButtonFontWeight,
+  stageSpriteIntersectsFrame,
+  stageSpritePaint,
+} from './stage-sprite-rendering';
 import './stage-sprites.css';
 
 type StagePosition = { xPx: number; yPx: number };
@@ -57,6 +63,9 @@ export function StudioStageSprites({
   animation,
   opacityOverrides,
   physics,
+  activateButton,
+  buttonAvailable,
+  interactionFrame,
 }: {
   graph: Graph;
   project: StudioProjectV1;
@@ -67,6 +76,9 @@ export function StudioStageSprites({
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   physics?: StudioPhysicsSnapshot;
+  activateButton?: (spriteId: string) => void;
+  buttonAvailable?: (spriteId: string) => boolean;
+  interactionFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
 }) {
   const flow = useReactFlow();
   const diagramId = graph.diagram.id;
@@ -259,7 +271,33 @@ export function StudioStageSprites({
             : (pose?.rotationRad ?? sprite.transform.rotationRad);
           const assetUrl = asset ? `data:${asset.mime};base64,${asset.data}` : undefined;
           const color = pose?.color;
+          const paint = stageSpritePaint(content, widthPx, heightPx, color);
+          const text = paint.textStyle;
+          const button = content.kind === 'button';
+          const activate = button ? activateButton : undefined;
           const scale = body ? 1 : (pose?.scale ?? 1);
+          const offFrame =
+            activate && interactionFrame
+              ? !stageSpriteIntersectsFrame(
+                  interactionFrame,
+                  { xPx, yPx, widthPx, heightPx, rotationRad },
+                  scale,
+                )
+              : false;
+          const label = content.kind === 'text' || button ? content.text : node?.title;
+          const artwork =
+            text || button ? <span className="studio-stage-text-content">{label}</span> : label;
+          const appearance: CSSProperties = {
+            backgroundColor: paint.fill,
+            borderColor: paint.stroke,
+            borderWidth: paint.strokeWidthPx,
+            padding: paint.paddingPx,
+            color: text?.color,
+            fontSize: text?.fontSizePx,
+            fontWeight: button ? stageButtonFontWeight : text?.fontWeight,
+            fontStyle: text?.fontStyle,
+            textAlign: text?.textAlign,
+          };
           const effect = behaviorOpacity.get(sprite.id);
           const opacity =
             effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
@@ -295,19 +333,36 @@ export function StudioStageSprites({
                     />
                   )}
                 </>
+              ) : activate ? (
+                <button
+                  type="button"
+                  className="studio-stage-shape studio-stage-button nodrag nopan"
+                  style={appearance}
+                  disabled={offFrame || buttonAvailable?.(sprite.id) === false}
+                  inert={offFrame || undefined}
+                  aria-hidden={offFrame || undefined}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    activate(sprite.id);
+                  }}
+                >
+                  {artwork}
+                </button>
               ) : (
                 <span
                   className={
                     content.kind === 'shape'
                       ? `studio-stage-shape studio-stage-${content.shape}`
-                      : 'studio-stage-shape'
+                      : button
+                        ? 'studio-stage-shape studio-stage-button'
+                        : 'studio-stage-shape'
                   }
-                  style={color ? { backgroundColor: color } : undefined}
+                  style={appearance}
                 >
-                  {content.kind === 'text' ? content.text : node?.title}
+                  {artwork}
                 </span>
               )}
-              {interactive && !sprite.locked && (
+              {interactive && !sprite.locked && !activate && (
                 <button
                   className="studio-stage-sprite-control nodrag nopan"
                   type="button"

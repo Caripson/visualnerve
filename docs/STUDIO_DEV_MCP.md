@@ -34,6 +34,8 @@ For `keyframe.upsert`, `property: "rotation"` accepts a signed numeric value in 
 
 Use `chartBinding.set` with `nodeId` and `markerId` to set the saved action a Chart node triggers in interactive Preview. Send `chartBinding.remove` with `nodeId` to clear it. A saved binding appears under `project.chartBindings`.
 
+Use `cast.upsert` with the member UUID to edit shared content. Text content can include `style` with `color`, `fontSizePx`, `fontWeight`, `fontStyle` and `textAlign`. Shape content can include `style` with `fill`, `stroke` and `strokeWidthPx`. For a button use `{"kind":"button","text":"Open details","action":{"kind":"goto","markerId":"<marker UUID>"}}` as the member's `content`. Save the target marker earlier in the batch or use a marker from `GET /studio`. Marker or scene removal reports any Cast buttons that still target its markers. Use `sprite.place` with this Cast UUID to add a first instance or reuse that content on Stage.
+
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
 
 ## Create the checkout presentation through MCP

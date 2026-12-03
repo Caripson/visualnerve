@@ -24,7 +24,7 @@ function upsert<T extends { id: string }>(items: readonly T[], item: T): T[] {
 
 function markerReferences(
   graph: Graph,
-  project: Pick<StudioProjectV1, 'scenes' | 'chartBindings' | 'cues'>,
+  project: Pick<StudioProjectV1, 'scenes' | 'chartBindings' | 'cues' | 'cast'>,
   markerIds: ReadonlySet<string>,
   removedSceneId?: string,
 ): string[] {
@@ -34,6 +34,11 @@ function markerReferences(
     ...(project.chartBindings ?? [])
       .filter(({ action }) => markerIds.has(action.markerId))
       .map(({ nodeId }) => `Chart node “${nodes.get(nodeId)?.trim() || nodeId}”`),
+    ...project.cast.flatMap(({ content, name }) =>
+      content.kind === 'button' && markerIds.has(content.action.markerId)
+        ? [`Cast button “${name}”`]
+        : [],
+    ),
     ...(project.cues ?? [])
       .filter(
         ({ sceneId, action }) =>

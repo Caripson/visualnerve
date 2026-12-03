@@ -109,6 +109,65 @@ function fixture() {
 }
 
 describe('Studio bridge edits', () => {
+  it('updates typed Cast styles and button references through the same authoring batch', () => {
+    const { graph, actions, member, marker } = fixture();
+    const source = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const styled = {
+      ...member,
+      content: {
+        ...member.content,
+        style: { fill: '#ffd023', stroke: 'transparent', strokeWidthPx: 1.5 },
+      },
+    };
+    const button = {
+      id: id(),
+      name: 'Review',
+      content: {
+        kind: 'button',
+        text: 'Open review',
+        action: { kind: 'goto', markerId: marker.id },
+      },
+    };
+    const text = {
+      id: id(),
+      name: 'Title',
+      content: {
+        kind: 'text',
+        text: 'Ready',
+        style: { color: '#123456', fontSizePx: 24, textAlign: 'right' },
+      },
+    };
+    const send = (...members: unknown[]) =>
+      applyStudioBridgeCommands(source, {
+        baseVersion: 9,
+        actions: members.map((member) => ({ type: 'cast.upsert', member })),
+      });
+    const saved = send(styled, button, text);
+    const members = readStudioBridgeProjection(saved.graph).project!.cast;
+    expect(members.find(({ id }) => id === member.id)).toEqual(styled);
+    expect(members.slice(-2)).toEqual([button, text]);
+    expect(getStudioProject(saved.graph)?.sprites).toEqual(getStudioProject(source)?.sprites);
+    expect(() =>
+      send({ ...button, content: { ...button.content, action: { kind: 'goto', markerId: id() } } }),
+    ).toThrow(
+      expect.objectContaining({
+        status: 422,
+        issues: [expect.objectContaining({ path: 'actions.0.member.content.action.markerId' })],
+      }),
+    );
+    expect(() =>
+      send(styled, { ...text, content: { ...text.content, style: { fontSizePx: 250 } } }),
+    ).toThrow(
+      expect.objectContaining({
+        status: 422,
+        issues: [expect.objectContaining({ path: 'actions.1.member.content.style.fontSizePx' })],
+      }),
+    );
+    expect(
+      readStudioBridgeProjection(source).project?.cast.find(({ id }) => id === member.id),
+    ).toEqual(member);
+  });
+
   it('sets and clears the Stage frame without exposing a mutable origin or creating a project on clear', () => {
     const { graph, actions } = fixture();
     const verb = 'stageFrame.set';

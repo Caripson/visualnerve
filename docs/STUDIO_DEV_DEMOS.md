@@ -22,6 +22,10 @@ Släpp en panel på en annan panelrubrik för att gruppera dem som flikar. Du ka
 
 Öppna **Stage settings** i Stage-rubriken för att ange presentationsramens bredd, höjd och bakgrund. I Build går det att markera och flytta sprites även utanför ramen. **Fit Stage** visar både ramen och objekten. **Preview Stage**, Score-förhandsvisning och Stage-helskärm visar ramen beskuren till projektets mått. I helskärm kan du spela, pausa och återställa Score när projektet har en scen. **Export Stage** sparar bildrutan som SVG eller PNG med ramens exakta mått. En enfärgad rambakgrund kan väljas bort i exportdialogen.
 
+Välj **Add text** i Stage-verktygen eller tryck **T** när Stage har fokus. Klicka för att placera texten, eller dra ut en ruta. Använd **Edit content** i Cast för att redigera delad text och typografi eller en forms fyllning och kontur. **Place on Stage** placerar ytterligare en instans av samma medlem.
+
+Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
+
 I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.
 
 ## 1. Från skiss till Normaldag och Rusning

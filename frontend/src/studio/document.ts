@@ -43,10 +43,31 @@ export interface StudioAssetV1 {
   sha256: string;
 }
 
+export interface StudioTextStyle {
+  color?: string;
+  fontSizePx?: number;
+  fontWeight?: 'normal' | 'bold';
+  fontStyle?: 'normal' | 'italic';
+  textAlign?: 'left' | 'center' | 'right';
+}
+
+export interface StudioShapeStyle {
+  fill?: string;
+  stroke?: string;
+  strokeWidthPx?: number;
+}
+
+export const studioCastStyleLimits = {
+  minFontSizePx: 6,
+  maxFontSizePx: 192,
+  maxStrokeWidthPx: 64,
+} as const;
+
 export type CastContent =
   | { kind: 'asset'; assetId: UUID }
-  | { kind: 'shape'; shape: 'rectangle' | 'ellipse' }
-  | { kind: 'text'; text: string }
+  | { kind: 'shape'; shape: 'rectangle' | 'ellipse'; style?: StudioShapeStyle }
+  | { kind: 'text'; text: string; style?: StudioTextStyle }
+  | { kind: 'button'; text: string; action: { kind: 'goto'; markerId: UUID } }
   | { kind: 'chartNode' };
 
 export interface CastMember {
@@ -243,6 +264,28 @@ type FieldCheck = (
   optional?: readonly string[],
 ) => Record<string, unknown>;
 
+function studioFields(onUnknownField: (key: string, path: string) => void): FieldCheck {
+  return (input, path, required, optional = []) => {
+    requireValue(record(input), path, 'Expected a Studio object.');
+    requireValue(
+      required.every((key) => Object.hasOwn(input, key)),
+      path,
+      `Expected ${required.join(', ')}.`,
+    );
+    for (const key of Object.keys(input))
+      if (!required.includes(key) && !optional.includes(key)) onUnknownField(key, path);
+    return input;
+  };
+}
+
+const strictStudioFields = studioFields((key, path) =>
+  requireValue(false, `${path}.${key}`, 'Unknown Studio field.'),
+);
+
+function isHexColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+}
+
 function identity(value: unknown, path: string): asserts value is UUID {
   requireValue(typeof value === 'string' && uuid.test(value), path, 'Expected a stable UUID.');
 }
@@ -371,36 +414,122 @@ function asset(value: unknown, path: string, fields: FieldCheck): asserts value 
   );
 }
 
+function textStyle(value: unknown, path: string, fields: FieldCheck) {
+  const style = fields(
+    value,
+    path,
+    [],
+    ['color', 'fontSizePx', 'fontWeight', 'fontStyle', 'textAlign'],
+  );
+  if (Object.hasOwn(style, 'color'))
+    requireValue(
+      isHexColor(style.color),
+      `${path}.color`,
+      'Use a six-digit hexadecimal text color.',
+    );
+  if (Object.hasOwn(style, 'fontSizePx')) {
+    const { minFontSizePx, maxFontSizePx } = studioCastStyleLimits;
+    finite(style.fontSizePx, `${path}.fontSizePx`);
+    requireValue(
+      style.fontSizePx >= minFontSizePx && style.fontSizePx <= maxFontSizePx,
+      `${path}.fontSizePx`,
+      `Choose a text size from ${minFontSizePx} to ${maxFontSizePx} pixels.`,
+    );
+  }
+  if (Object.hasOwn(style, 'fontWeight'))
+    requireValue(
+      style.fontWeight === 'normal' || style.fontWeight === 'bold',
+      `${path}.fontWeight`,
+      'Choose normal or bold text.',
+    );
+  if (Object.hasOwn(style, 'fontStyle'))
+    requireValue(
+      style.fontStyle === 'normal' || style.fontStyle === 'italic',
+      `${path}.fontStyle`,
+      'Choose normal or italic text.',
+    );
+  if (Object.hasOwn(style, 'textAlign'))
+    requireValue(
+      style.textAlign === 'left' || style.textAlign === 'center' || style.textAlign === 'right',
+      `${path}.textAlign`,
+      'Choose left, center or right alignment.',
+    );
+}
+
+function shapeStyle(value: unknown, path: string, fields: FieldCheck) {
+  const style = fields(value, path, [], ['fill', 'stroke', 'strokeWidthPx']);
+  for (const key of ['fill', 'stroke'] as const) {
+    if (Object.hasOwn(style, key))
+      requireValue(
+        style[key] === 'transparent' || isHexColor(style[key]),
+        `${path}.${key}`,
+        'Use transparent or a six-digit hexadecimal color.',
+      );
+  }
+  if (Object.hasOwn(style, 'strokeWidthPx')) {
+    const { maxStrokeWidthPx } = studioCastStyleLimits;
+    finite(style.strokeWidthPx, `${path}.strokeWidthPx`);
+    requireValue(
+      style.strokeWidthPx >= 0 && style.strokeWidthPx <= maxStrokeWidthPx,
+      `${path}.strokeWidthPx`,
+      `Choose a stroke width from 0 to ${maxStrokeWidthPx} pixels.`,
+    );
+  }
+}
+
+function markerAction(value: unknown, path: string, fields: FieldCheck) {
+  const action = fields(value, path, ['kind', 'markerId']);
+  requireValue(action.kind === 'goto', `${path}.kind`, 'Choose Go to marker.');
+  identity(action.markerId, `${path}.markerId`);
+}
+
+export function validateStudioCastContent(
+  content: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts content is CastContent {
+  requireValue(record(content), path, 'Choose a Cast content type.');
+  switch (content.kind) {
+    case 'asset':
+      fields(content, path, ['kind', 'assetId']);
+      identity(content.assetId, `${path}.assetId`);
+      return;
+    case 'shape':
+      fields(content, path, ['kind', 'shape'], ['style']);
+      requireValue(
+        content.shape === 'rectangle' || content.shape === 'ellipse',
+        `${path}.shape`,
+        'Choose a rectangle or ellipse.',
+      );
+      if (Object.hasOwn(content, 'style')) shapeStyle(content.style, `${path}.style`, fields);
+      return;
+    case 'text':
+      fields(content, path, ['kind', 'text'], ['style']);
+      requireValue(typeof content.text === 'string', `${path}.text`, 'Expected text.');
+      if (Object.hasOwn(content, 'style')) textStyle(content.style, `${path}.style`, fields);
+      return;
+    case 'button':
+      fields(content, path, ['kind', 'text', 'action']);
+      requireValue(
+        typeof content.text === 'string' && content.text.trim().length > 0,
+        `${path}.text`,
+        'Enter a button label.',
+      );
+      markerAction(content.action, `${path}.action`, fields);
+      return;
+    case 'chartNode':
+      fields(content, path, ['kind']);
+      return;
+    default:
+      requireValue(false, `${path}.kind`, 'Unknown Cast content type.');
+  }
+}
+
 function castMember(value: unknown, path: string, fields: FieldCheck): asserts value is CastMember {
   const item = fields(value, path, ['id', 'name', 'content']);
   identity(item.id, `${path}.id`);
   name(item.name, `${path}.name`);
-  const content = item.content;
-  const contentPath = `${path}.content`;
-  requireValue(record(content), contentPath, 'Choose a Cast content type.');
-  switch (content.kind) {
-    case 'asset':
-      fields(content, contentPath, ['kind', 'assetId']);
-      identity(content.assetId, `${contentPath}.assetId`);
-      return;
-    case 'shape':
-      fields(content, contentPath, ['kind', 'shape']);
-      requireValue(
-        content.shape === 'rectangle' || content.shape === 'ellipse',
-        `${contentPath}.shape`,
-        'Choose a rectangle or ellipse.',
-      );
-      return;
-    case 'text':
-      fields(content, contentPath, ['kind', 'text']);
-      requireValue(typeof content.text === 'string', `${contentPath}.text`, 'Expected text.');
-      return;
-    case 'chartNode':
-      fields(content, contentPath, ['kind']);
-      return;
-    default:
-      requireValue(false, `${contentPath}.kind`, 'Unknown Cast content type.');
-  }
+  validateStudioCastContent(item.content, `${path}.content`, fields);
 }
 
 function sprite(value: unknown, path: string, fields: FieldCheck): asserts value is SpriteInstance {
@@ -572,11 +701,7 @@ function validateKeyframeValue(
       finite(value, path);
       return;
     case 'color':
-      requireValue(
-        typeof value === 'string' && /^#[\da-f]{6}$/i.test(value),
-        path,
-        'Use a six-digit hexadecimal color.',
-      );
+      requireValue(isHexColor(value), path, 'Use a six-digit hexadecimal color.');
       return;
     case 'opacity':
       finite(value, path);
@@ -712,10 +837,7 @@ function chartBinding(
   identity(item.id, `${path}.id`);
   identity(item.nodeId, `${path}.nodeId`);
   requireValue(item.trigger === 'activate', `${path}.trigger`, 'Choose Chart activation.');
-  const actionPath = `${path}.action`;
-  const action = fields(item.action, actionPath, ['kind', 'markerId']);
-  requireValue(action.kind === 'goto', `${actionPath}.kind`, 'Choose Go to marker.');
-  identity(action.markerId, `${actionPath}.markerId`);
+  markerAction(item.action, `${path}.action`, fields);
 }
 
 function requireScoreFrame(
@@ -768,9 +890,10 @@ function validateScoreControls(
       boundNodes.add(binding.nodeId);
     }
   }
-  if (!Object.hasOwn(project, 'cues')) return;
-  const cues = readCollection(project.cues, 'cues', cue, fields);
-  for (const [index, item] of [...cues.values()].entries()) {
+  const cues = Object.hasOwn(project, 'cues')
+    ? readCollection(project.cues, 'cues', cue, fields)
+    : undefined;
+  for (const [index, item] of [...(cues?.values() ?? [])].entries()) {
     const path = `${projectPath}.cues.${index}`;
     requireScoreFrame(item, scenes, path);
     requireValue(
@@ -779,6 +902,7 @@ function validateScoreControls(
       'Choose a marker in this project.',
     );
   }
+  return markers;
 }
 
 const behaviorConfigurationFields = ['id', 'definitionId', 'enabled', 'parameters'] as const;
@@ -917,17 +1041,9 @@ function validateProject(
 ): StudioProjectV1 | undefined {
   const nodeIds = verifyChartNodes ? new Set(graph.nodes.map(({ id }) => id)) : undefined;
   let recognized = true;
-  const fields: FieldCheck = (input, path, required, optional = []) => {
-    requireValue(record(input), path, 'Expected a Studio object.');
-    requireValue(
-      required.every((key) => Object.hasOwn(input, key)),
-      path,
-      `Expected ${required.join(', ')}.`,
-    );
-    if (Object.keys(input).some((key) => !required.includes(key) && !optional.includes(key)))
-      recognized = false;
-    return input;
-  };
+  const fields = studioFields(() => {
+    recognized = false;
+  });
   const project = fields(
     value,
     projectPath,
@@ -942,7 +1058,7 @@ function validateProject(
   const scenes = readCollection<Scene>(project.scenes, 'scenes', scene, fields);
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
-  validateScoreControls(project, scenes, fields, nodeIds);
+  const markers = validateScoreControls(project, scenes, fields, nodeIds);
   validateBehaviorInstances(project, sprites, scenes, graph, fields, nodeIds);
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
@@ -974,13 +1090,20 @@ function validateProject(
   if (total > studioAssetLimits.projectBytes)
     limit(`${projectPath}.assets`, 'Studio projects support at most 8 MiB of original images.');
 
-  for (const [index, member] of [...cast.values()].entries())
+  for (const [index, member] of [...cast.values()].entries()) {
     if (member.content.kind === 'asset')
       requireValue(
         assets.has(member.content.assetId),
         `${projectPath}.cast.${index}.content.assetId`,
         'Choose an asset in this project.',
       );
+    if (member.content.kind === 'button')
+      requireValue(
+        markers?.has(member.content.action.markerId),
+        `${projectPath}.cast.${index}.content.action.markerId`,
+        'The Cast button references a missing Score marker. Choose another marker or remove the button.',
+      );
+  }
   for (const [index, item] of [...sprites.values()].entries()) {
     const path = `${projectPath}.sprites.${index}`;
     const member = cast.get(item.castId);
@@ -1170,9 +1293,12 @@ export function remapStudioGraph(
     for (const item of studio[key] ?? []) item.id = remap(key, item.id);
   if (studio.physics) studio.physics.id = remap('physics', studio.physics.id);
   for (const body of studio.bodies ?? []) body.collider.id = remap('colliders', body.collider.id);
-  for (const member of studio.cast)
+  for (const member of studio.cast) {
     if (member.content.kind === 'asset')
       member.content.assetId = remap('assets', member.content.assetId);
+    if (member.content.kind === 'button')
+      member.content.action.markerId = remap('markers', member.content.action.markerId);
+  }
   for (const instance of studio.sprites) {
     instance.castId = remap('cast', instance.castId);
     if (instance.bodyId !== undefined) instance.bodyId = remap('bodies', instance.bodyId);

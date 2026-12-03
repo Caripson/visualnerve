@@ -172,6 +172,13 @@
   white-space: nowrap;
 }
 
+.studio-cast-button-preview {
+  margin-inline: 0.125rem;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+}
+
 .studio-cast-member-text {
   display: grid;
   gap: 0.25rem;

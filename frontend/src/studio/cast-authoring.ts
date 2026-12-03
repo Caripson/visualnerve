@@ -1,7 +1,15 @@
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
-import { withStudioProject } from './authoring';
-import { getStudioProject } from './document';
+import { placeStudioMember, withStudioProject } from './authoring';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  validateStudioCastContent,
+  type CastContent,
+  type CastMember,
+  type SpriteInstance,
+  type StudioProjectV1,
+} from './document';
 import { removeUnusedStudioAsset } from './images';
 
 function castMember(graph: Graph, id: string) {
@@ -9,6 +17,56 @@ function castMember(graph: Graph, id: string) {
   const member = project?.cast.find((item) => item.id === id);
   if (!project || !member) throw new StorageError(422, 'Choose a member from this project’s Cast.');
   return { project, member };
+}
+
+function saveCastMember(graph: Graph, project: StudioProjectV1, member: CastMember): Graph {
+  const index = project.cast.findIndex(({ id }) => id === member.id);
+  validateStudioCastContent(
+    member.content,
+    `diagram.settings.studio.cast.${index < 0 ? project.cast.length : index}.content`,
+  );
+  const previous = project.cast[index];
+  if (
+    previous?.name === member.name &&
+    JSON.stringify(previous.content) === JSON.stringify(member.content)
+  )
+    return graph;
+  const cast = [...project.cast];
+  if (index < 0) cast.push(structuredClone(member));
+  else cast[index] = structuredClone(member);
+  return withStudioProject(graph, { ...project, cast });
+}
+
+export function upsertStudioCastMember(graph: Graph, member: CastMember): Graph {
+  const project = getStudioProject(graph);
+  if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
+  return saveCastMember(graph, project, member);
+}
+
+export function updateStudioCastContent(graph: Graph, id: string, content: CastContent): Graph {
+  const { project, member } = castMember(graph, id);
+  return saveCastMember(graph, project, { ...member, content });
+}
+
+export function addStudioStageMember(
+  graph: Graph,
+  {
+    name,
+    content,
+    position,
+  }: {
+    name: string;
+    content: Extract<CastContent, { kind: 'text' | 'shape' | 'button' }>;
+    position: Pick<SpriteInstance['transform'], 'xPx' | 'yPx' | 'widthPx' | 'heightPx'>;
+  },
+): { graph: Graph; castId: string; spriteId: string } {
+  const project = Object.hasOwn(graph.diagram.settings, 'studio')
+    ? getStudioProject(graph)
+    : emptyStudioProject();
+  if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
+  const castId = crypto.randomUUID();
+  const withMember = saveCastMember(graph, project, { id: castId, name: name.trim(), content });
+  return { ...placeStudioMember(withMember, castId, position), castId };
 }
 
 export function renameStudioCastMember(graph: Graph, id: string, name: string): Graph {
