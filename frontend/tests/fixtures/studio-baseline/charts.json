@@ -1,0 +1,72 @@
+{
+  "format": "visual-nerve",
+  "formatVersion": 1,
+  "diagram": {
+    "id": "cab00000-0000-4000-8000-000000000001",
+    "version": 1,
+    "createdAt": "2026-12-03T00:00:00.000Z",
+    "updatedAt": "2026-12-03T00:00:00.000Z",
+    "name": "Studio baseline · Charts",
+    "type": "flowchart",
+    "favorite": false,
+    "tags": [],
+    "metadata": {},
+    "settings": {
+      "grid": true,
+      "snap": false
+    }
+  },
+  "nodes": [
+    {
+      "id": "cab00001-0000-4000-8000-000000000001",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000001",
+      "title": "Intake",
+      "nodeType": "process",
+      "x": 80,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {}
+    },
+    {
+      "id": "cab00001-0000-4000-8000-000000000002",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000001",
+      "title": "Review",
+      "nodeType": "process",
+      "x": 400,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "cab00002-0000-4000-8000-000000000001",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000001",
+      "sourceNodeId": "cab00001-0000-4000-8000-000000000001",
+      "targetNodeId": "cab00001-0000-4000-8000-000000000002",
+      "edgeType": "relationship",
+      "direction": "forward",
+      "style": "solid",
+      "metadata": {},
+      "label": "Next"
+    }
+  ],
+  "owners": []
+}

@@ -1,0 +1,181 @@
+{
+  "format": "visual-nerve",
+  "formatVersion": 1,
+  "diagram": {
+    "id": "cab00000-0000-4000-8000-000000000002",
+    "version": 1,
+    "createdAt": "2026-12-03T00:00:00.000Z",
+    "updatedAt": "2026-12-03T00:00:00.000Z",
+    "name": "Studio baseline · Queue",
+    "type": "process-simulator",
+    "favorite": false,
+    "tags": [],
+    "metadata": {},
+    "settings": {
+      "grid": true,
+      "snap": false
+    }
+  },
+  "nodes": [
+    {
+      "id": "cab00001-0000-4000-8000-000000000007",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000002",
+      "title": "Arrivals",
+      "nodeType": "start",
+      "x": 80,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {},
+      "externalId": "source"
+    },
+    {
+      "id": "cab00001-0000-4000-8000-000000000008",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000002",
+      "title": "Work",
+      "nodeType": "process",
+      "x": 400,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {},
+      "externalId": "work"
+    },
+    {
+      "id": "cab00001-0000-4000-8000-000000000009",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000002",
+      "title": "Revenue",
+      "nodeType": "end",
+      "x": 720,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {},
+      "externalId": "outcome"
+    }
+  ],
+  "edges": [
+    {
+      "id": "cab00002-0000-4000-8000-000000000007",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000002",
+      "sourceNodeId": "cab00001-0000-4000-8000-000000000007",
+      "targetNodeId": "cab00001-0000-4000-8000-000000000008",
+      "edgeType": "relationship",
+      "direction": "forward",
+      "style": "solid",
+      "metadata": {},
+      "externalId": "source-work"
+    },
+    {
+      "id": "cab00002-0000-4000-8000-000000000008",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000002",
+      "sourceNodeId": "cab00001-0000-4000-8000-000000000008",
+      "targetNodeId": "cab00001-0000-4000-8000-000000000009",
+      "edgeType": "relationship",
+      "direction": "forward",
+      "style": "solid",
+      "metadata": {},
+      "externalId": "work-outcome"
+    }
+  ],
+  "owners": [],
+  "simulation": {
+    "type": "process-simulator",
+    "schemaVersion": 1,
+    "currency": "SEK",
+    "particleTypes": [
+      {
+        "id": "work-item",
+        "name": "Work item",
+        "color": "#2563eb",
+        "revenue": 100,
+        "complexity": {
+          "min": 1,
+          "max": 1
+        },
+        "priority": 1
+      }
+    ],
+    "nodes": [
+      {
+        "id": "cab00001-0000-4000-8000-000000000007",
+        "name": "Arrivals",
+        "type": "source",
+        "source": {
+          "particleTypeId": "work-item",
+          "burst": 4,
+          "maxCount": 4
+        }
+      },
+      {
+        "id": "cab00001-0000-4000-8000-000000000008",
+        "name": "Work",
+        "type": "work",
+        "work": {
+          "processingSeconds": 30,
+          "capacity": 1,
+          "queueDiscipline": "fifo"
+        }
+      },
+      {
+        "id": "cab00001-0000-4000-8000-000000000009",
+        "name": "Revenue",
+        "type": "outcome",
+        "outcome": {
+          "status": "completed",
+          "revenue": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "cab00002-0000-4000-8000-000000000007",
+        "sourceNodeId": "cab00001-0000-4000-8000-000000000007",
+        "targetNodeId": "cab00001-0000-4000-8000-000000000008",
+        "travelSeconds": 0
+      },
+      {
+        "id": "cab00002-0000-4000-8000-000000000008",
+        "sourceNodeId": "cab00001-0000-4000-8000-000000000008",
+        "targetNodeId": "cab00001-0000-4000-8000-000000000009",
+        "travelSeconds": 0
+      }
+    ],
+    "resources": [],
+    "improvements": [],
+    "scenarios": [],
+    "defaults": {
+      "durationSeconds": 95,
+      "seed": 42
+    },
+    "retention": {
+      "particles": 300,
+      "events": 2000,
+      "checkpoints": 20
+    }
+  }
+}

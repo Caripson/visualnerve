@@ -1,0 +1,95 @@
+{
+  "format": "visual-nerve",
+  "formatVersion": 1,
+  "diagram": {
+    "id": "cab00000-0000-4000-8000-000000000003",
+    "version": 1,
+    "createdAt": "2026-12-03T00:00:00.000Z",
+    "updatedAt": "2026-12-03T00:00:00.000Z",
+    "name": "Studio baseline · Behaviors",
+    "type": "flowchart",
+    "favorite": false,
+    "tags": [],
+    "metadata": {},
+    "settings": {
+      "grid": true,
+      "snap": false,
+      "behaviors": {
+        "definitions": [
+          {
+            "id": "cab00003-0000-4000-8000-000000000001",
+            "name": "Rename on connection",
+            "version": 1,
+            "source": "on connectionAdded\n  rename event.target to \"Quality check\"\nend"
+          },
+          {
+            "id": "cab00003-0000-4000-8000-000000000002",
+            "name": "Set status on connection",
+            "version": 2,
+            "source": "on connectionAdded\n  set status of event.target to \"in-progress\"\nend"
+          },
+          {
+            "id": "cab00003-0000-4000-8000-000000000003",
+            "name": "Create a note",
+            "version": 3,
+            "source": "on run\n  create node \"note\" named \"Studio follow-up\" at 240 180 as card\nend"
+          }
+        ],
+        "bindings": [
+          {
+            "id": "cab00004-0000-4000-8000-000000000001",
+            "nodeId": "cab0001b-0000-4000-8000-000000000001",
+            "definitionId": "cab00003-0000-4000-8000-000000000001",
+            "enabled": true,
+            "parameters": {}
+          },
+          {
+            "id": "cab00004-0000-4000-8000-000000000002",
+            "nodeId": "cab0001b-0000-4000-8000-000000000001",
+            "definitionId": "cab00003-0000-4000-8000-000000000002",
+            "enabled": true,
+            "parameters": {}
+          }
+        ]
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "cab0001b-0000-4000-8000-000000000001",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000003",
+      "title": "Intake",
+      "nodeType": "process",
+      "x": 80,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {}
+    },
+    {
+      "id": "cab0001b-0000-4000-8000-000000000002",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000003",
+      "title": "Review",
+      "nodeType": "process",
+      "x": 400,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {}
+    }
+  ],
+  "edges": [],
+  "owners": []
+}

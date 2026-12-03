@@ -94,7 +94,7 @@ async function setBridgeAccess(page: Page, request: APIRequestContext, grant: 'r
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 }
 
-test('REST and MCP run and replay the same reviewed Behavior scenario in the browser Worker', async ({
+test('concurrent REST and MCP starts run and replay the same reviewed scenario in the browser Worker', async ({
   page,
   request,
 }) => {
@@ -141,8 +141,11 @@ test('REST and MCP run and replay the same reviewed Behavior scenario in the bro
   expect(await rest(runs)).toEqual([]);
 
   await reviewCheckoutSources(page);
-  const restRun = await rest<SimulationRunInfo>(runs, 'POST', optedIn, 201);
-  const mcpRun = await mcp<SimulationRunInfo>(runs, 'POST', optedIn, 201);
+  const [restRun, mcpRun] = await Promise.all([
+    rest<SimulationRunInfo>(runs, 'POST', optedIn, 201),
+    mcp<SimulationRunInfo>(runs, 'POST', optedIn, 201),
+  ]);
+  expect(restRun.id).not.toBe(mcpRun.id);
   const plainRun = await mcp<SimulationRunInfo>(
     runs,
     'POST',

@@ -1,0 +1,111 @@
+{
+  "format": "visual-nerve",
+  "formatVersion": 1,
+  "diagram": {
+    "id": "cab00000-0000-4000-8000-000000000004",
+    "version": 1,
+    "createdAt": "2026-12-03T00:00:00.000Z",
+    "updatedAt": "2026-12-03T00:00:00.000Z",
+    "name": "Studio baseline · Presentation",
+    "type": "flowchart",
+    "favorite": false,
+    "tags": [],
+    "metadata": {},
+    "settings": {
+      "grid": true,
+      "snap": false,
+      "storyboard": {
+        "version": 1,
+        "scenes": [
+          {
+            "id": "cab00005-0000-4000-8000-000000000001",
+            "name": "Intake",
+            "nodeIds": ["cab0001c-0000-4000-8000-000000000001"],
+            "edgeIds": [],
+            "narration": "Follow incoming requests.",
+            "seconds": 2,
+            "transitionMs": 200,
+            "view": {
+              "mode": "2d",
+              "viewport": {
+                "x": 0,
+                "y": 0,
+                "zoom": 1
+              }
+            }
+          },
+          {
+            "id": "cab00005-0000-4000-8000-000000000002",
+            "name": "Review",
+            "nodeIds": ["cab0001c-0000-4000-8000-000000000002"],
+            "edgeIds": ["cab0002c-0000-4000-8000-000000000001"],
+            "narration": "Review each request.",
+            "seconds": 3,
+            "transitionMs": 200,
+            "view": {
+              "mode": "2d",
+              "viewport": {
+                "x": -320,
+                "y": 0,
+                "zoom": 1
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "cab0001c-0000-4000-8000-000000000001",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000004",
+      "title": "Intake",
+      "nodeType": "process",
+      "x": 80,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {}
+    },
+    {
+      "id": "cab0001c-0000-4000-8000-000000000002",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000004",
+      "title": "Review",
+      "nodeType": "process",
+      "x": 400,
+      "y": 120,
+      "width": 200,
+      "height": 86,
+      "tags": [],
+      "ownerIds": [],
+      "collapsed": false,
+      "metadata": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "cab0002c-0000-4000-8000-000000000001",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "diagramId": "cab00000-0000-4000-8000-000000000004",
+      "sourceNodeId": "cab0001c-0000-4000-8000-000000000001",
+      "targetNodeId": "cab0001c-0000-4000-8000-000000000002",
+      "edgeType": "relationship",
+      "direction": "forward",
+      "style": "solid",
+      "metadata": {},
+      "label": "Next"
+    }
+  ],
+  "owners": []
+}
