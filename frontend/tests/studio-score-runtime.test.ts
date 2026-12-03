@@ -9,6 +9,7 @@ import {
   type StudioScoreProgram,
   type StudioScoreTraceRow,
 } from '../src/studio/score-runtime';
+import { suggestedStudioScoreDurationSeconds, studioTempoRates } from '../src/studio/score-tempo';
 
 const normal = (frame: number) => ({ sceneId: 'normal', frame });
 const rush = (frame: number) => ({ sceneId: 'rush', frame });
@@ -45,6 +46,75 @@ function arrivals(rows: StudioScoreTraceRow[]) {
 }
 
 describe('Studio Score runtime', () => {
+  it.each(studioTempoRates)('uses an integral automatic delay at %sx', (rate) => {
+    const tempoPoints = [{ id: 'start-tempo', ...normal(0), rate }];
+    const runtime = new StudioScoreRuntime({ ...program(), tempoPoints });
+    const delay = 100 / rate;
+
+    expect(Number.isInteger(delay)).toBe(true);
+    expect(runtime.step(0).snapshot.nextBoundaryTick).toBe(delay);
+    expect(runtime.step(delay - 1).snapshot.position).toEqual(normal(0));
+    expect(runtime.step(delay).events).toMatchObject([
+      { kind: 'arrival', via: 'automatic', tick: delay, position: normal(1) },
+    ]);
+  });
+
+  it('uses the captured current-frame tempo after a hold, wait and cross-scene jump', () => {
+    const score = program([
+      { id: 'await-confirmation', ...normal(2), action: { kind: 'wait', signal: 'confirmed' } },
+    ]);
+    score.tempoPoints = [
+      { id: 'slow', ...normal(2), rate: 0.5 },
+      { id: 'slower', ...rush(1), rate: 0.25 },
+      { id: 'faster', ...normal(1), rate: 2 },
+    ];
+    const runtime = new StudioScoreRuntime(score);
+    score.tempoPoints[2].rate = 4;
+
+    const play = () => {
+      expect(runtime.step(0).snapshot.nextBoundaryTick).toBe(100);
+      expect(runtime.step(100).snapshot.nextBoundaryTick).toBe(150);
+      const held = runtime.step(150, [{ kind: 'hold' }]).snapshot;
+      expect(held).toMatchObject({ held: true, position: normal(1) });
+      expect(held.nextBoundaryTick).toBeUndefined();
+      expect(runtime.step(180, [{ kind: 'resume' }]).snapshot.nextBoundaryTick).toBe(230);
+      const waiting = runtime.step(230).snapshot;
+      expect(waiting.position).toEqual(normal(2));
+      expect(waiting.nextBoundaryTick).toBeUndefined();
+      expect(
+        runtime.step(250, [{ kind: 'signal', signal: 'confirmed' }]).snapshot.nextBoundaryTick,
+      ).toBe(450);
+      expect(runtime.step(260, [{ kind: 'goto', markerId: 'peak' }]).snapshot).toMatchObject({
+        position: rush(2),
+        nextBoundaryTick: 660,
+      });
+      expect(runtime.step(660).snapshot.position).toEqual(rush(3));
+      expect(runtime.nextBoundaryTick()).toBeUndefined();
+      return runtime.trace();
+    };
+
+    const first = play();
+    expect(arrivals(first).map(({ tick }) => tick)).toEqual([0, 100, 230, 260, 660]);
+    runtime.reset();
+    expect(play()).toEqual(first);
+  });
+
+  it('suggests enough model-free time for the authored tempo and the last frames', () => {
+    const scenes = [
+      { id: 'normal', frameCount: 60 },
+      { id: 'rush', frameCount: 60 },
+    ];
+    expect(suggestedStudioScoreDurationSeconds(scenes)).toBe(4);
+    expect(suggestedStudioScoreDurationSeconds([])).toBe(1);
+    expect(
+      suggestedStudioScoreDurationSeconds(scenes, [
+        { id: 'faster', ...normal(30), rate: 1.25 },
+        { id: 'slower', ...normal(0), rate: 0.25 },
+        { id: 'closing', ...rush(59), rate: 0.5 },
+      ]),
+    ).toBe((30 * 400 + 30 * 80 + 59 * 100 + 200) / 3000);
+  });
+
   it('uses the 30 Hz worker clock, skips intervening cues on a jump and orders visual span changes', () => {
     const runtime = new StudioScoreRuntime(
       program([

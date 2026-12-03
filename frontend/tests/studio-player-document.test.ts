@@ -382,6 +382,36 @@ it('retains each span Behavior and its marker closure only when that exact span 
   ]);
 });
 
+it('retains and plays tempo for selected and dependent scenes without leaking omitted points', () => {
+  const { graph, studio, opening, waitTarget, omitted } = projectedFixture();
+  const openingTempo = { id: id(), sceneId: opening.id, frame: 0, rate: 2 } as const;
+  const dependentTempo = { id: id(), sceneId: waitTarget.id, frame: 2, rate: 0.5 } as const;
+  const omittedTempo = { id: id(), sceneId: omitted.id, frame: 1, rate: 0.25 } as const;
+  studio.tempoPoints = [omittedTempo, dependentTempo, openingTempo];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [opening.id], explainStepIds: [], controlIds: [] },
+    { ...defaultRun, start: { sceneId: opening.id, frame: 0 } },
+  );
+  const portable = validateStudioPlayerContent(JSON.parse(JSON.stringify(content)));
+  const capture = createStudioPlayerCapture(portable, 'with-tempo');
+  expect(capture.project.tempoPoints).toEqual([dependentTempo, openingTempo]);
+  expect(studio.tempoPoints).toEqual([omittedTempo, dependentTempo, openingTempo]);
+
+  const run = new StudioWorkerRun(capture);
+  run.play();
+  expect(run.advance(50)).toBe(true);
+  expect(run.state().trace.filter(({ kind }) => kind === 'arrival')).toMatchObject([
+    { tick: 0, position: { sceneId: opening.id, frame: 0 } },
+    { tick: 50, position: { sceneId: opening.id, frame: 1 } },
+  ]);
+  expect(run.state().score.waits).toMatchObject([{ signal: 'go' }]);
+
+  const leaked = structuredClone(content);
+  getStudioProject(leaked.graph)!.tempoPoints!.push(omittedTempo);
+  expect(() => validateStudioPlayerContent(leaked)).toThrow('Choose a scene in this project.');
+});
+
 it('retains the complete cue, Stage button and Chart dependency chain without unpublished sprites or metadata', () => {
   const fixture = projectedFixture();
   const {

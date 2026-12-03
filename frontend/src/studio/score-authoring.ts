@@ -11,6 +11,7 @@ import {
   type StudioProjectV1,
   type StudioScoreCue,
 } from './document';
+import type { StudioTempoPoint } from './score-tempo';
 
 function scoreProject(graph: Graph) {
   const project = getStudioProject(graph);
@@ -91,7 +92,12 @@ export function upsertStudioScene(graph: Graph, scene: Scene): Graph {
     for (const span of project.spans) {
       if (channelIds.has(span.channelId)) minimum = Math.max(minimum, span.endFrame);
     }
-    for (const entries of [project.markers, project.cues, project.frameBehaviors]) {
+    for (const entries of [
+      project.markers,
+      project.cues,
+      project.frameBehaviors,
+      project.tempoPoints,
+    ]) {
       for (const item of entries ?? []) {
         if (item.sceneId === scene.id) minimum = Math.max(minimum, item.frame + 1);
       }
@@ -101,7 +107,7 @@ export function upsertStudioScene(graph: Graph, scene: Scene): Graph {
         422,
         'STUDIO_SCENE_TOO_SHORT',
         'diagram.settings.studio.scenes.frameCount',
-        `“${previous.name}” needs at least ${minimum} frames for its spans, markers, cues and frame Behaviors. Move or remove the items at the end first.`,
+        `“${previous.name}” needs at least ${minimum} frames for its Score items. Move or remove the items at the end first.`,
       );
   }
   return withStudioProject(graph, { ...project, scenes: upsert(project.scenes, scene) });
@@ -142,14 +148,17 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
       `Markers in “${scene.name}” are used by ${references.join(', ')}. Retarget or remove those references first.`,
     );
 
+  const { tempoPoints, ...remainingProject } = withoutSpans;
+  const survivingTempo = tempoPoints?.filter((point) => point.sceneId !== sceneId);
   return withStudioProject(graph, {
-    ...withoutSpans,
+    ...remainingProject,
     scenes: project.scenes.filter(({ id }) => id !== sceneId),
     channels: project.channels.filter((channel) => channel.sceneId !== sceneId),
     ...(project.markers
       ? { markers: project.markers.filter((marker) => marker.sceneId !== sceneId) }
       : {}),
     ...(project.cues ? { cues: project.cues.filter((cue) => cue.sceneId !== sceneId) } : {}),
+    ...(survivingTempo?.length ? { tempoPoints: survivingTempo } : {}),
     ...(project.frameBehaviors
       ? {
           frameBehaviors: project.frameBehaviors.filter((behavior) => behavior.sceneId !== sceneId),
@@ -214,4 +223,28 @@ export function removeStudioCue(graph: Graph, cueId: string): Graph {
   const remaining = cues.filter(({ id }) => id !== cueId);
   if (remaining.length === cues.length) return graph;
   return withStudioProject(graph, { ...project, ...(remaining.length ? { cues: remaining } : {}) });
+}
+
+export function upsertStudioTempoPoint(graph: Graph, point: StudioTempoPoint): Graph {
+  const project = scoreProject(graph);
+  const points = project.tempoPoints ?? [];
+  const previous = points.find(({ id }) => id === point.id);
+  if (
+    previous?.sceneId === point.sceneId &&
+    previous.frame === point.frame &&
+    previous.rate === point.rate
+  )
+    return graph;
+  return withStudioProject(graph, { ...project, tempoPoints: upsert(points, point) });
+}
+
+export function removeStudioTempoPoint(graph: Graph, pointId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const { tempoPoints = [], ...project } = scoreProject(graph);
+  const remaining = tempoPoints.filter(({ id }) => id !== pointId);
+  if (remaining.length === tempoPoints.length) return graph;
+  return withStudioProject(graph, {
+    ...project,
+    ...(remaining.length ? { tempoPoints: remaining } : {}),
+  });
 }

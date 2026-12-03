@@ -2,9 +2,15 @@ import { BoundedRing } from '../simulation/ring';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { StudioBehaviorFault } from './behavior-runtime';
 import type { Scene, ScoreChannel, ScoreSpan } from './document';
+import {
+  indexStudioTempoPoints,
+  studioScoreFrameTicks,
+  studioTempoRateAt,
+  studioTempoRates,
+  type StudioTempoPoint,
+} from './score-tempo';
 
-export const studioScoreTicksPerSecond = 3_000;
-export const studioScoreFrameTicks = 100;
+export { studioScoreFrameTicks, studioScoreTicksPerSecond } from './score-tempo';
 
 export const studioScoreLimits = {
   cueHopsPerTick: 64,
@@ -34,6 +40,7 @@ export interface StudioScoreProgram {
   spans?: readonly ScoreSpan[];
   markers?: readonly StudioMarker[];
   cues?: readonly StudioScoreCue[];
+  tempoPoints?: readonly StudioTempoPoint[];
 }
 
 type StudioScoreGoto = { kind: 'goto'; markerId: string };
@@ -166,6 +173,7 @@ export class StudioScoreRuntime {
   private readonly markers = new Map<string, StudioScorePosition>();
   private readonly cues = new Map<string, Map<number, StudioScoreCue[]>>();
   private readonly spans = new Map<string, ScoreSpan[]>();
+  private readonly tempoPoints: ReadonlyMap<string, readonly StudioTempoPoint[]>;
   private readonly initial: StudioScoreProjection;
   private readonly initialMarker?: string;
   private readonly initialHold: boolean;
@@ -199,6 +207,18 @@ export class StudioScoreRuntime {
       }
       if (this.scenes.has(scene.id)) throw new Error(`Duplicate Score scene "${scene.id}".`);
       this.scenes.set(scene.id, scene.frameCount);
+    }
+    this.tempoPoints = indexStudioTempoPoints(program.tempoPoints);
+    for (const points of this.tempoPoints.values()) {
+      for (const [index, point] of points.entries()) {
+        this.checkedPosition(point);
+        if (!studioTempoRates.includes(point.rate))
+          throw new RangeError(`Unsupported Score tempo rate "${point.rate}".`);
+        if (points[index - 1]?.frame === point.frame)
+          throw new Error(
+            `Duplicate Score tempo at frame ${point.frame} in scene "${point.sceneId}".`,
+          );
+      }
     }
     for (const marker of program.markers ?? []) {
       if (this.markers.has(marker.id)) throw new Error(`Duplicate Score marker "${marker.id}".`);
@@ -391,7 +411,8 @@ export class StudioScoreRuntime {
     const { sceneId, frame } = this.projection.position;
     this.automaticTick = undefined;
     if (this.held || this.liveWaits.length || frame + 1 >= this.scenes.get(sceneId)!) return;
-    const nextTick = this.tick + studioScoreFrameTicks;
+    const rate = studioTempoRateAt(this.tempoPoints.get(sceneId), frame);
+    const nextTick = this.tick + studioScoreFrameTicks / rate;
     if (Number.isSafeInteger(nextTick)) this.automaticTick = nextTick;
     else
       this.fail(boundary, {

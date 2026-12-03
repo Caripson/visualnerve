@@ -34,6 +34,7 @@ import {
   type StudioPhysicsSettings,
 } from './physics-definition';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
+import { studioTempoRates, type StudioTempoPoint } from './score-tempo';
 import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
 
 export type { StudioPhysicsBody, StudioPhysicsSettings } from './physics-definition';
@@ -223,6 +224,7 @@ export interface StudioProjectV1 {
   tracks?: StudioTrack[];
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
+  tempoPoints?: StudioTempoPoint[];
   chartBindings?: StudioChartBinding[];
   explainSteps?: StudioExplainStep[];
   exploreControls?: StudioExploreControl[];
@@ -258,6 +260,7 @@ const optionalCollections = [
   'frameBehaviors',
   'markers',
   'cues',
+  'tempoPoints',
   'chartBindings',
   'explainSteps',
   'exploreControls',
@@ -1233,6 +1236,50 @@ function requireScoreFrame(
   requireValue(item.frame < scene.frameCount, `${path}.frame`, 'Choose a frame within the scene.');
 }
 
+export function validateStudioTempoPoint(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioTempoPoint {
+  const point = fields(value, path, ['id', 'sceneId', 'frame', 'rate']);
+  identity(point.id, `${path}.id`);
+  identity(point.sceneId, `${path}.sceneId`);
+  integer(point.frame, 0, `${path}.frame`);
+  requireValue(
+    studioTempoRates.some((rate) => rate === point.rate),
+    `${path}.rate`,
+    'Choose a supported Score tempo.',
+  );
+}
+
+function validateTempoPoints(
+  project: Record<string, unknown>,
+  scenes: ReadonlyMap<UUID, Scene>,
+  fields: FieldCheck,
+) {
+  if (!Object.hasOwn(project, 'tempoPoints')) return;
+  const points = readCollection(
+    project.tempoPoints,
+    'tempoPoints',
+    validateStudioTempoPoint,
+    fields,
+  );
+  const positions = new Set<string>();
+  for (const [index, point] of [...points.values()].entries()) {
+    const path = `${projectPath}.tempoPoints.${index}`;
+    requireScoreFrame(point, scenes, path);
+    const position = `${point.sceneId}:${point.frame}`;
+    if (positions.has(position))
+      throw new StudioDocumentError(
+        422,
+        'STUDIO_TEMPO_FRAME_IN_USE',
+        `${path}.frame`,
+        'This frame already has a tempo point in the scene. Edit that point or choose another frame.',
+      );
+    positions.add(position);
+  }
+}
+
 function validateScoreControls(
   project: Record<string, unknown>,
   scenes: ReadonlyMap<UUID, Scene>,
@@ -1465,6 +1512,7 @@ function validateProject(
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
+  validateTempoPoints(project, scenes, fields);
   validateExplainSteps(project, graph, markers, fields);
   validateExploreControls(project, fields);
   validateBehaviorInstances(project, sprites, spans, scenes, markers, graph, fields, nodeIds);
@@ -1644,6 +1692,7 @@ export function createStudioIdMap(): StudioIdMap {
     frameBehaviors: new Map(),
     markers: new Map(),
     cues: new Map(),
+    tempoPoints: new Map(),
     chartBindings: new Map(),
     explainSteps: new Map(),
     exploreControls: new Map(),
@@ -1728,6 +1777,7 @@ export function remapStudioGraph(
     for (const keyframe of item.keyframes) keyframe.id = remap('keyframes', keyframe.id);
   }
   for (const item of studio.markers ?? []) item.sceneId = remap('scenes', item.sceneId);
+  for (const point of studio.tempoPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
   for (const item of studio.cues ?? []) {
     item.sceneId = remap('scenes', item.sceneId);
     if (item.action.markerId !== undefined)

@@ -58,6 +58,8 @@ A span-scoped attachment travels with that exact retained span. A sprite reused 
 
 The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Package preparation checks each attachment's source, scope and required parameters before the ZIP is ready for review.
 
+The package includes the saved Tempo points in its retained scenes. The Tempo track determines when Score automatically advances. The selected run duration remains the shared horizon for the model and presentation.
+
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.
 
 A version 4 Behavior fault pauses the current run and shows the failing attachment and code location. Use **Reset** to rebuild the captured scene and scenario, or **Stop** to end that run.

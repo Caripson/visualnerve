@@ -22,6 +22,7 @@ import {
   openScriptedStage,
   scriptedStageFixture,
 } from './scripted-stage';
+import { tempoScoreFixture } from './tempo-score-fixture';
 
 const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -2590,6 +2591,195 @@ test('Score, REST and MCP scale animation and preserve keyframes through Undo an
     await page.getByRole('button', { name: 'Unlock', exact: true }).click();
     await expect(firstButton).toHaveAccessibleName('Rotation card, Artwork, frames 4 through 11');
     expect(authored(await exportStudio(page))).toEqual(scaled);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('Score tempo changes presentation arrivals while REST and MCP preserve the native clock', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const { envelope, point, seed, durationSeconds, title, scenarioId, workId } =
+    await tempoScoreFixture();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-tempo.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const heading = page.getByRole('heading', { name: title, exact: true, level: 1 });
+  await expect(heading).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${envelope.graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const readStudio = () => rest<StudioDocument>(studio);
+    const baseline = await readStudio();
+    expect(baseline.project?.tempoPoints ?? []).toEqual([]);
+    expect(baseline.capabilities.authoringActions).toEqual(
+      expect.arrayContaining(['tempo.upsert', 'tempo.remove']),
+    );
+    const runToHorizon = async (send: typeof rest, inspect: typeof rest, baseVersion: number) => {
+      const start = {
+        baseVersion,
+        durationSeconds,
+        seed,
+        scenarioId,
+        start: { sceneId: point.sceneId, frame: 0 },
+      };
+      const run = await send<Run>(`${studio}/runs`, 'POST', start, 201);
+      expect(run).toMatchObject({
+        baseVersion,
+        durationSeconds,
+        seed,
+        scenarioId,
+        status: 'paused',
+      });
+      const runPath = `${studio}/runs/${run.id}`;
+      const controls = `${runPath}/controls`;
+      await inspect(controls, 'POST', { kind: 'signal', signal: 'tempo-test-probe' });
+      await inspect(controls, 'POST', { kind: 'play' });
+      await expect.poll(async () => (await send<Run>(runPath)).status).toBe('completed');
+      const { state } = await send<Run>(runPath);
+      expect(state?.tick).toBe(3150);
+      expect(state?.inputs).toEqual([
+        { tick: 0, sequence: 1, intent: { kind: 'signal', signal: 'tempo-test-probe' } },
+      ]);
+      await inspect(controls, 'POST', { kind: 'stop' });
+      await expect.poll(async () => (await readStudio()).activeRunId).toBeUndefined();
+      return state!;
+    };
+    const normal = await runToHorizon(rest, mcp, baseline.baseVersion);
+    expect(normal.score.position).toEqual({ sceneId: point.sceneId, frame: 31 });
+    expect(normal.model.timeSeconds).toBeCloseTo(durationSeconds, 7);
+    expect(normal.model.nodes[workId].capacity).toBe(2);
+    expect(normal.model.metrics.created).toBe(24);
+    expect(normal.model.metrics.completed).toBeGreaterThan(0);
+    expect(normal.model.events).toContainEqual(
+      expect.objectContaining({ type: 'PROCESS_COMPLETED', nodeId: workId }),
+    );
+
+    const score = page.getByRole('region', { name: 'Score', exact: true });
+    const tempoLane = score.getByRole('group', { name: 'Score tempo', exact: true });
+    const tempoAt = (rate: number, frame: number) =>
+      tempoLane.getByRole('button', { name: `Tempo ${rate}× at frame ${frame}`, exact: true });
+    const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+    await ruler.press('Home');
+    for (let frame = 0; frame < point.frame; frame++) await ruler.press('ArrowRight');
+    await score.getByRole('button', { name: 'Add tempo point', exact: true }).press('Enter');
+    const pointForm = score.getByRole('form', { name: 'Tempo point', exact: true });
+    const frameField = pointForm.getByRole('spinbutton', { name: 'Tempo frame', exact: true });
+    const rateField = pointForm.getByRole('combobox', { name: 'Tempo rate', exact: true });
+    const savePoint = pointForm.getByRole('button', { name: 'Save tempo point', exact: true });
+    await expect(frameField).toHaveValue(String(point.frame));
+    await rateField.selectOption('1.25');
+    await savePoint.press('Enter');
+    await expect(tempoAt(1.25, point.frame)).toBeVisible();
+    await expect.poll(readStudio).toMatchObject({
+      baseVersion: baseline.baseVersion + 1,
+      project: { tempoPoints: [{ sceneId: point.sceneId, frame: point.frame, rate: 1.25 }] },
+    });
+    const first = await readStudio();
+    const [authoredPoint] = first.project!.tempoPoints!;
+    const doubled = { ...authoredPoint, rate: point.rate };
+    const upsert = (value: object) => ({ type: 'tempo.upsert', point: value });
+    const batch = (baseVersion: number, action: object) => ({ baseVersion, actions: [action] });
+    const untouched = await rest<Graph>(graphPath);
+    const invalid = batch(first.baseVersion, upsert({ ...doubled, rate: 3 }));
+    expect(await mcp(commands, 'POST', invalid, 422)).toEqual(
+      await rest(validate, 'POST', invalid, 422),
+    );
+    expect(await rest<Graph>(graphPath)).toEqual(untouched);
+    const change = batch(first.baseVersion, upsert(doubled));
+    expect(await rest(validate, 'POST', change)).toEqual({
+      diagramId: envelope.graph.diagram.id,
+      baseVersion: first.baseVersion,
+      actionCount: 1,
+    });
+    expect(await mcp(studio)).toEqual(first);
+    const committed = await mcp<AuthoringResult>(commands, 'POST', change);
+    expect(committed).toMatchObject({
+      baseVersion: first.baseVersion + 1,
+      results: [{ type: 'tempo.upsert', id: doubled.id }],
+    });
+    await expect(tempoAt(point.rate, point.frame)).toBeVisible();
+
+    const moved = { ...doubled, frame: 5, rate: 4 };
+    await tempoAt(point.rate, point.frame).press('Enter');
+    await expect(frameField).toHaveValue(String(point.frame));
+    await expect(rateField).toHaveValue(String(point.rate));
+    await frameField.fill(String(moved.frame));
+    await rateField.selectOption(String(moved.rate));
+    await savePoint.press('Enter');
+    await expect(tempoAt(moved.rate, moved.frame)).toBeVisible();
+    await expect.poll(readStudio).toMatchObject({
+      baseVersion: committed.baseVersion + 1,
+      project: { tempoPoints: [moved] },
+    });
+    const undoPoint = async () => {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(tempoAt(point.rate, point.frame)).toBeVisible();
+      await expect.poll(async () => (await readStudio()).project?.tempoPoints).toEqual([doubled]);
+    };
+    await undoPoint();
+
+    const beforeRemove = await readStudio();
+    const remove = batch(beforeRemove.baseVersion, { type: 'tempo.remove', pointId: doubled.id });
+    await mcp(validate, 'POST', remove);
+    expect(await readStudio()).toEqual(beforeRemove);
+    expect(await rest(commands, 'POST', remove)).toMatchObject({
+      baseVersion: beforeRemove.baseVersion + 1,
+      results: [{ type: 'tempo.remove', id: doubled.id }],
+    });
+    await expect(tempoAt(point.rate, point.frame)).toHaveCount(0);
+    await undoPoint();
+
+    await page.reload();
+    await page.getByLabel('Workspace password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(heading).toBeVisible();
+    await expect(tempoAt(point.rate, point.frame)).toBeVisible();
+    await bridgeAccess(page, request, 'write');
+    const restored = await mcp<StudioDocument>(studio);
+    expect(restored.project?.tempoPoints).toEqual([doubled]);
+    const faster = await runToHorizon(mcp, rest, restored.baseVersion);
+    const arrivalTicks = (state: StudioRunState) =>
+      state.trace
+        .filter(({ kind }) => kind === 'arrival')
+        .slice(0, 7)
+        .map(({ position, tick }) => [position.frame, tick]);
+    expect(arrivalTicks(normal)).toEqual([
+      [0, 0],
+      [1, 100],
+      [2, 200],
+      [3, 300],
+      [4, 400],
+      [5, 500],
+      [6, 600],
+    ]);
+    expect(arrivalTicks(faster)).toEqual([
+      [0, 0],
+      [1, 100],
+      [2, 200],
+      [3, 300],
+      [4, 400],
+      [5, 450],
+      [6, 500],
+    ]);
+    expect(faster.score.position).toEqual({ sceneId: point.sceneId, frame: 59 });
+    expect(faster.model).toEqual(normal.model);
+    expect(faster.inputs).toEqual(normal.inputs);
   } finally {
     await request.dispose();
   }

@@ -18,6 +18,7 @@ import {
 } from './player/preparations';
 import { openStudioPlayerPreview } from './player/preview';
 import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
+import { suggestedStudioScoreDurationSeconds } from './score-tempo';
 import './player-export-dialog.css';
 
 type Request = { cancel: AbortController; operation?: WorkspaceOperation };
@@ -122,7 +123,7 @@ export function StudioPlayerExportDialog({
     String(
       initial.durationSeconds ??
         graph.simulation?.defaults.durationSeconds ??
-        Math.max(1, project.scenes.reduce((frames, scene) => frames + scene.frameCount, 0) / 30),
+        suggestedStudioScoreDurationSeconds(project.scenes, project.tempoPoints),
     ),
   );
   const [reviewed, setReviewed] = useState<ReviewedStudioPlayerPackage>();

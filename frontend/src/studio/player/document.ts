@@ -637,6 +637,9 @@ export function projectStudioPlayer(
     ...(original.cues
       ? { cues: original.cues.filter(({ sceneId }) => includedScenes.has(sceneId)) }
       : {}),
+    ...(original.tempoPoints
+      ? { tempoPoints: original.tempoPoints.filter(({ sceneId }) => includedScenes.has(sceneId)) }
+      : {}),
     ...(original.chartBindings
       ? { chartBindings: original.chartBindings.filter(({ nodeId }) => includedNodes.has(nodeId)) }
       : {}),

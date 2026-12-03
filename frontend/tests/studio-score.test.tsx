@@ -417,3 +417,75 @@ it('shows frame-aligned, individually selectable marker and cue points alongside
   expect(props.onSelectFrameBehavior).toHaveBeenCalledExactlyOnceWith(11);
   expect(props.onUpdateSpan).not.toHaveBeenCalled();
 });
+
+it('authors a tempo point at the visible cursor and retains its draft on rejected save', () => {
+  const props = { ...scoreProps(), onUpsertTempoPoint: vi.fn().mockReturnValueOnce(false) };
+  const { rerender } = render(<StudioScore {...props} playheadFrame={10} previewFrame={14} />);
+  const lane = screen.getByRole('group', { name: 'Score tempo' });
+  const add = screen.getByRole('button', { name: 'Add tempo point' });
+  expect(lane).toBeVisible();
+  fireEvent.click(add);
+  const form = screen.getByRole('form', { name: 'Tempo point' });
+  const frame = within(form).getByRole('spinbutton', { name: 'Tempo frame' });
+  const rate = within(form).getByRole('combobox', { name: 'Tempo rate' });
+  const save = within(form).getByRole('button', { name: 'Save tempo point' });
+  expect(frame).toHaveFocus();
+  expect(frame).toHaveValue(14);
+  expect(rate).toHaveValue('1');
+  expect(
+    within(rate)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['0.25×', '0.5×', '1×', '1.25×', '2×', '4×']);
+  fireEvent.change(rate, { target: { value: '1.25' } });
+  rerender(<StudioScore {...props} playheadFrame={20} previewFrame={23} />);
+  expect(frame).toHaveValue(14);
+  fireEvent.change(frame, { target: { value: '60' } });
+  expect(save).toBeDisabled();
+  fireEvent.change(frame, { target: { value: '16' } });
+  fireEvent.click(save);
+  expect(form).toBeVisible();
+  expect(frame).toHaveValue(16);
+  expect(rate).toHaveValue('1.25');
+  const [submitted] = props.onUpsertTempoPoint.mock.calls[0];
+  expect(submitted).toEqual({ id: expect.any(String), sceneId, frame: 16, rate: 1.25 });
+  fireEvent.click(save);
+  expect(props.onUpsertTempoPoint).toHaveBeenNthCalledWith(2, submitted);
+  expect(form).not.toBeInTheDocument();
+  expect(add).toHaveFocus();
+});
+
+it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate or is removed', () => {
+  const props = { ...scoreProps(), onUpsertTempoPoint: vi.fn(), onRemoveTempoPoint: vi.fn() };
+  props.project.tempoPoints = [
+    { id: 'later', sceneId: 'other', frame: 5, rate: 0.25 },
+    { id: 'faster', sceneId, frame: 6, rate: 2 },
+  ];
+  render(<StudioScore {...props} />);
+  const lane = within(screen.getByRole('group', { name: 'Score tempo' }));
+  const mark = lane.getByRole('button', { name: 'Tempo 2× at frame 6' });
+  expect(mark).toHaveStyle({ left: '108px' });
+  expect(lane.getAllByRole('button')).toEqual([mark]);
+  fireEvent.click(mark);
+  expect(props.onPreviewFrame).toHaveBeenCalledExactlyOnceWith(6);
+  expect(mark).toHaveAttribute('aria-pressed', 'true');
+  const form = within(screen.getByRole('form', { name: 'Tempo point' }));
+  const frame = form.getByRole('spinbutton', { name: 'Tempo frame' });
+  const rate = form.getByRole('combobox', { name: 'Tempo rate' });
+  expect(frame).toHaveValue(6);
+  expect(rate).toHaveValue('2');
+  fireEvent.change(frame, { target: { value: '8' } });
+  fireEvent.change(rate, { target: { value: '0.5' } });
+  fireEvent.click(form.getByRole('button', { name: 'Save tempo point' }));
+  expect(props.onUpsertTempoPoint).toHaveBeenCalledExactlyOnceWith({
+    id: 'faster',
+    sceneId,
+    frame: 8,
+    rate: 0.5,
+  });
+
+  fireEvent.click(mark);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove tempo point' }));
+  expect(props.onRemoveTempoPoint).toHaveBeenCalledExactlyOnceWith('faster');
+  expect(screen.queryByRole('form', { name: 'Tempo point' })).not.toBeInTheDocument();
+});

@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 40 {
+	if len(actions) != 42 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -83,6 +83,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"sprite.reorder":          {"type", "spriteId", "order"},
 		"span.ranges.update":      {"type", "sceneId", "edits"},
 		"span.ranges.scale":       {"type", "sceneId", "edits"},
+		"tempo.upsert":            {"type", "point"},
+		"tempo.remove":            {"type", "pointId"},
 		"keyframe.remove":         {"type", "trackId", "keyframeId"},
 		"behavior.binding.remove": {"type", "target", "bindingId"},
 		"physics.body.update":     {"type", "bodyId", "changes"},
@@ -117,6 +119,10 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			}
 			if name == "span.ranges.scale" && !strings.Contains(action["description"].(string), "422 STUDIO_KEYFRAME_COLLISION") {
 				t.Fatal("Scaling must document the keyframe collision error", action)
+			}
+			if name == "tempo.upsert" && (props["point"].(map[string]any)["$ref"] != "#/components/schemas/StudioTempoPoint" ||
+				!strings.Contains(action["description"].(string), "STUDIO_TEMPO_FRAME_IN_USE")) {
+				t.Fatal("Score tempo must expose its strict point and collision error", action)
 			}
 			if name == "behavior.binding.remove" && props["target"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorTarget" {
 				t.Fatal("Behavior removal must use the same target as binding", action)
@@ -289,6 +295,22 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		if props["baseVersion"] != nil || props["source"] != nil || props["kind"] == nil {
 			t.Fatal("Studio runtime controls are scoped to a run ID and take no source or authored revision", props)
 		}
+	}
+}
+
+func TestStudioTempoPointContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	tempo := schemas["StudioTempoPoint"].(map[string]any)
+	fields := tempo["properties"].(map[string]any)
+	rate := fields["rate"].(map[string]any)
+	project := schemas["StudioProjectRecord"].(map[string]any)
+	points := project["properties"].(map[string]any)["tempoPoints"].(map[string]any)
+	if tempo["additionalProperties"] != false ||
+		!reflect.DeepEqual(tempo["required"], []any{"id", "sceneId", "frame", "rate"}) ||
+		!reflect.DeepEqual(rate["enum"], []any{0.25, 0.5, float64(1), 1.25, float64(2), float64(4)}) ||
+		points["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioTempoPoint" ||
+		slices.Contains(project["required"].([]any), "tempoPoints") {
+		t.Fatal("Score tempo points must be typed and optional in saved projects", tempo, points)
 	}
 }
 

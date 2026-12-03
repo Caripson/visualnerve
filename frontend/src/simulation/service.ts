@@ -56,6 +56,7 @@ import { studioDevEnabled } from '../studio/feature';
 import { studioBridgeGrant } from '../studio/bridge-authority';
 import { getStudioExploreTargetIssue } from '../studio/explore-controls';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
+import { suggestedStudioScoreDurationSeconds } from '../studio/score-tempo';
 import { createEmptySimulationModel } from './starter';
 
 export type SimulationStartOptions = RunOptions & {
@@ -336,7 +337,7 @@ export class SimulationService {
     const durationSeconds =
       input.durationSeconds ??
       graph.simulation?.defaults.durationSeconds ??
-      Math.max(1, project.scenes.reduce((frames, scene) => frames + scene.frameCount, 0) / 30);
+      suggestedStudioScoreDurationSeconds(project.scenes, project.tempoPoints);
     const seed = input.seed ?? model.defaults.seed;
     if (
       !Number.isSafeInteger(seed) ||

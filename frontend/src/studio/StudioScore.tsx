@@ -1,4 +1,4 @@
-import { ArrowRight, Code2, Eye, EyeOff, Flag, Focus, Plus } from 'lucide-react';
+import { ArrowRight, Code2, Eye, EyeOff, Flag, Focus, Gauge, Plus } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -20,6 +20,7 @@ import {
 import type { ScoreChannel, ScoreSpan, StudioProjectV1 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastDragType } from './StudioCastPanel';
+import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import './score.css';
 
 type SpanEdge = 'start' | 'end';
@@ -51,6 +52,8 @@ interface StudioScoreProps {
   ) => void;
   onPreviewFrame?: (frame: number) => void;
   onSelectFrameBehavior?: (frame: number) => void;
+  onUpsertTempoPoint?: (point: StudioTempoPoint) => boolean | void;
+  onRemoveTempoPoint?: (id: string) => boolean | void;
 }
 
 interface SpanDrag {
@@ -85,7 +88,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const zoomLevels = [50, 100, 150, 200, 300];
 const pointSize = 24;
 
-type PointKind = 'markers' | 'cues' | 'frameCode';
+type PointKind = 'markers' | 'cues' | 'frameCode' | 'tempo';
 type BehaviorDropLane = 'ruler' | 'code';
 type BehaviorDropPreview = { spanId: string } | { lane: BehaviorDropLane; frame: number };
 interface FrameBehaviorDrop {
@@ -99,6 +102,7 @@ const pointLanes = {
   markers: { name: 'Markers', icon: Flag },
   cues: { name: 'Cues', icon: ArrowRight },
   frameCode: { name: 'Frame code', icon: Code2 },
+  tempo: { name: 'Tempo', icon: Gauge },
 };
 
 interface ScorePoint {
@@ -135,6 +139,13 @@ function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKin
       frame,
       label: `Frame code at frame ${frame}`,
     })),
+    tempo: (project.tempoPoints ?? [])
+      .filter((point) => point.sceneId === sceneId)
+      .map(({ id, frame, rate }) => ({
+        id,
+        frame,
+        label: `Tempo ${rate}× at frame ${frame}`,
+      })),
   };
 }
 
@@ -145,6 +156,7 @@ function ScorePointLane({
   selected,
   onSelect,
   frameDrop,
+  showEmpty,
 }: {
   kind: PointKind;
   points: ScorePoint[];
@@ -152,6 +164,7 @@ function ScorePointLane({
   selected: string | undefined;
   onSelect: (point: ScorePoint) => void;
   frameDrop?: FrameBehaviorDrop;
+  showEmpty?: boolean;
 }) {
   const { name, icon: Icon } = pointLanes[kind];
   const { layout, height } = useMemo(() => {
@@ -167,7 +180,7 @@ function ScorePointLane({
       });
     return { layout, height: rowEnds.length * pointSize + 1 };
   }, [points, pixelsPerFrame]);
-  if (!layout.length) return null;
+  if (!layout.length && !showEmpty) return null;
   return (
     <div
       className="studio-score-row studio-score-point-lane"
@@ -554,6 +567,96 @@ function ScoreGroupEditor({
   );
 }
 
+function ScoreTempoEditor({
+  sceneId,
+  initialFrame,
+  frameCount,
+  point,
+  onSave,
+  onRemove,
+  onClose,
+}: {
+  sceneId: string;
+  initialFrame: number;
+  frameCount: number;
+  point?: StudioTempoPoint;
+  onSave: (point: StudioTempoPoint) => boolean | void;
+  onRemove?: (id: string) => boolean | void;
+  onClose: () => void;
+}) {
+  const [frame, setFrame] = useState(String(point?.frame ?? initialFrame));
+  const [rate, setRate] = useState<StudioTempoRate>(point?.rate ?? 1);
+  const newPointId = useRef<string>(undefined);
+  const parsedFrame = Number(frame);
+  const valid =
+    frame !== '' &&
+    Number.isSafeInteger(parsedFrame) &&
+    parsedFrame >= 0 &&
+    parsedFrame < frameCount;
+  return (
+    <form
+      className="studio-score-range"
+      aria-label="Tempo point"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!valid) return;
+        const id = point?.id ?? (newPointId.current ??= crypto.randomUUID());
+        if (onSave({ id, sceneId, frame: parsedFrame, rate }) !== false) onClose();
+      }}
+    >
+      <label>
+        Tempo frame
+        <input
+          type="number"
+          min={0}
+          max={frameCount - 1}
+          step={1}
+          required
+          autoFocus
+          value={frame}
+          onChange={(event) => setFrame(event.currentTarget.value)}
+        />
+      </label>
+      <label>
+        Tempo rate
+        <select
+          value={rate}
+          onChange={(event) => {
+            const value = Number(event.currentTarget.value);
+            const next = studioTempoRates.find((candidate) => candidate === value);
+            if (next !== undefined) setRate(next);
+          }}
+        >
+          {studioTempoRates.map((rateChoice) => (
+            <option key={rateChoice} value={rateChoice}>
+              {rateChoice}×
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="submit"
+        disabled={!valid || (point?.frame === parsedFrame && point.rate === rate)}
+      >
+        Save tempo point
+      </button>
+      {point && onRemove && (
+        <button
+          type="button"
+          onClick={() => {
+            if (onRemove(point.id) !== false) onClose();
+          }}
+        >
+          Remove tempo point
+        </button>
+      )}
+      <button type="button" onClick={onClose}>
+        Cancel tempo edit
+      </button>
+    </form>
+  );
+}
+
 export function StudioScore({
   project,
   diagramId,
@@ -577,10 +680,13 @@ export function StudioScore({
   onDropBehavior,
   onPreviewFrame,
   onSelectFrameBehavior,
+  onUpsertTempoPoint,
+  onRemoveTempoPoint,
 }: StudioScoreProps) {
   const heading = useId();
   const shortcuts = useId();
   const rulerHelp = useId();
+  const addTempoButton = useRef<HTMLButtonElement>(null);
   const scrollport = useRef<HTMLDivElement>(null);
   const tracks = useRef(new Map<string, HTMLDivElement>());
   const gesture = useRef<SpanDrag>(undefined);
@@ -589,6 +695,11 @@ export function StudioScore({
   const zoomScroll = useRef<number>(undefined);
   const [zoom, setZoom] = useState(100);
   const [selectedPoint, setSelectedPoint] = useState<{ kind: PointKind; id: string }>();
+  const [tempoEditor, setTempoEditor] = useState<{
+    sceneId: string;
+    initialFrame: number;
+    pointId?: string;
+  }>();
   const [selectedChannelId, setSelectedChannelId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
   const [spanSelection, setSpanSelection] = useState<SpanSelection>();
@@ -643,10 +754,17 @@ export function StudioScore({
   const previewSolo = channels.find(({ id }) => id === soloChannelId)?.id;
   const frameCount = scene?.frameCount ?? 1;
   const displayedFrame = clamp(previewFrame ?? playheadFrame ?? 0, 0, frameCount - 1);
+  const tempoDraft = tempoEditor?.sceneId === sceneId ? tempoEditor : undefined;
+  const tempoPoint = tempoDraft?.pointId
+    ? project.tempoPoints?.find(
+        ({ id, sceneId: pointScene }) => id === tempoDraft.pointId && pointScene === sceneId,
+      )
+    : undefined;
   const hasTimeline =
     channels.length > 0 ||
     !!onPreviewFrame ||
     !!onDropBehavior ||
+    !!onUpsertTempoPoint ||
     Object.values(lanePoints).some((points) => points.length);
 
   // Keep the ruler renderable for long imported scenes; the range fields retain frame precision.
@@ -986,6 +1104,11 @@ export function StudioScore({
   };
   const rulerDrop = frameDrop('ruler');
 
+  const closeTempoEditor = () => {
+    setTempoEditor(undefined);
+    addTempoButton.current?.focus({ preventScroll: true });
+  };
+
   if (!scene) return null;
 
   return (
@@ -1029,6 +1152,19 @@ export function StudioScore({
         {onUpdateSpans && spans.size > 0 && (
           <button type="button" aria-pressed={multiple} onClick={() => setMultiple(!multiple)}>
             Select multiple spans
+          </button>
+        )}
+        {onUpsertTempoPoint && (
+          <button
+            ref={addTempoButton}
+            type="button"
+            onClick={() => {
+              setSelectedPoint(undefined);
+              setTempoEditor({ sceneId, initialFrame: displayedFrame });
+            }}
+          >
+            <Plus size={15} aria-hidden="true" />
+            Add tempo point
           </button>
         )}
         <button type="button" onClick={onAddChannel}>
@@ -1120,8 +1256,11 @@ export function StudioScore({
                 pixelsPerFrame={pixelsPerFrame}
                 selected={selectedPoint?.kind === kind ? selectedPoint.id : undefined}
                 frameDrop={kind === 'frameCode' ? frameDrop('code') : undefined}
+                showEmpty={kind === 'tempo' && !!onUpsertTempoPoint}
                 onSelect={(point) => {
                   setSelectedPoint({ kind, id: point.id });
+                  if (kind === 'tempo' && onUpsertTempoPoint)
+                    setTempoEditor({ sceneId, initialFrame: point.frame, pointId: point.id });
                   if (kind === 'frameCode' && onSelectFrameBehavior)
                     onSelectFrameBehavior(point.frame);
                   else onPreviewFrame?.(point.frame);
@@ -1302,6 +1441,22 @@ export function StudioScore({
           Use arrow keys to preview frames, Page Up or Page Down to move ten frames, and Home or End
           to preview the first or last frame.
         </span>
+      )}
+      {onUpsertTempoPoint && tempoDraft && (!tempoDraft.pointId || tempoPoint) && (
+        <ScoreTempoEditor
+          key={`${sceneId}/${tempoPoint?.id ?? 'new'}/${tempoPoint?.frame ?? tempoDraft.initialFrame}/${tempoPoint?.rate ?? ''}`}
+          sceneId={sceneId}
+          initialFrame={tempoDraft.initialFrame}
+          frameCount={frameCount}
+          point={tempoPoint}
+          onSave={(point) => {
+            const result = onUpsertTempoPoint(point);
+            if (result !== false) setSelectedPoint({ kind: 'tempo', id: point.id });
+            return result;
+          }}
+          onRemove={onRemoveTempoPoint}
+          onClose={closeTempoEditor}
+        />
       )}
       <span className="studio-score-shortcuts" id={shortcuts}>
         Use the arrow keys to move in time or between channels. Select the span to enter exact

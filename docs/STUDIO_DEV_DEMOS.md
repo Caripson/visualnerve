@@ -54,6 +54,8 @@ Slå på **Select multiple spans** i Score och välj de spann du vill redigera t
 
 Välj ett animerat spann i Score och ändra dess start eller slut. **Apply range** behåller nyckelbildernas avstånd från spannets början. **Scale animation** fördelar dem över spannets nya längd. För flera valda spann anger du kant och antal bildrutor under **Scale edge** och **Scale by frames** och väljer **Apply scale**. Nyckelbildernas värden och easing följer med. Om två nyckelbilder på samma spår skulle hamna på samma bildruta avvisas hela ändringen. Prova ändringen med Score-spelhuvudet. Ett **Undo** återställer både spannet och nyckelbildernas timing.
 
+Flytta Score-spelhuvudet till bildruta 10, välj **Add tempo point** och spara **2×**. Bildruta 10 visas vid den ordinarie tidpunkten. Därefter tar varje steg hälften så lång tid fram till nästa tempopunkt. Lägg **1×** vid bildruta 20 för att återgå till normal takt. Testa genom att starta om uppspelningen med de sparade punkterna. Samma simuleringsscenario behåller sin egen klocka, kö och fysik. Välj en punkt på **Tempo**-spåret för att flytta, ändra eller ta bort den.
+
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
 ## Guidad förklaring med Explain

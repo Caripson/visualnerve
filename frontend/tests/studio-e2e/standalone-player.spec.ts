@@ -17,6 +17,7 @@ import {
   scriptedStageFixture,
   title as scriptedStageTitle,
 } from './scripted-stage';
+import { tempoScoreFixture } from './tempo-score-fixture';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 const countdown = fileURLToPath(new URL('../fixtures/studio/countdown.json', import.meta.url));
@@ -34,11 +35,15 @@ async function openStudio(page: Page, fixture = queue, title = 'Studio · Normal
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
 }
 
-async function downloadPackage(page: Page, controls: string[] = []) {
+async function downloadPackage(page: Page, controls: string[] = [], scenarioId?: string) {
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Export Player package', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export Player package', exact: true });
   for (const name of controls) await dialog.getByRole('checkbox', { name, exact: true }).check();
+  if (scenarioId)
+    await dialog
+      .getByRole('combobox', { name: 'Start scenario', exact: true })
+      .selectOption(scenarioId);
   await dialog.getByRole('button', { name: 'Review package', exact: true }).click();
   const review = dialog.getByRole('region', { name: 'Package content', exact: true });
   await expect(review).toBeVisible();
@@ -102,6 +107,57 @@ async function expectOfflineAudience(page: Page, requests: string[]) {
   expect(requests).toEqual([]);
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 }
+
+test('plays saved Score tempo from an offline Player ZIP without speeding up simulation time', async ({
+  browser,
+  page,
+}) => {
+  const { envelope, point, seed, durationSeconds, title, scenarioId, scenarioName } =
+    await tempoScoreFixture();
+  getStudioProject(envelope.graph)!.tempoPoints = [point];
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-tempo.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const archive = await downloadPackage(page, [], scenarioId);
+  const content = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  expect(getStudioProject(content.graph)?.tempoPoints).toEqual([point]);
+  expect(content.options).toMatchObject({ durationSeconds, seed, scenarioId });
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer);
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    const status = player.getByLabel('Playback status', { exact: true });
+    await expect(status).toHaveText('Ready');
+    await playerButton(player, 'Play').click();
+    await expect(status).toHaveText('Completed');
+    await expect(player.getByLabel('Active scenario', { exact: true })).toHaveText(scenarioName);
+    await expect(player.getByText('Live frame 59', { exact: true })).toBeVisible();
+    await expect(player.getByText('Simulation 1.050 s', { exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
 
 test('preserves authored layers and clipped interactive Stage artwork in a local Player ZIP', async ({
   browser,

@@ -149,9 +149,11 @@ import {
   removeStudioMarker,
   removeStudioScene,
   removeStudioSpan,
+  removeStudioTempoPoint,
   upsertStudioCue,
   upsertStudioMarker,
   upsertStudioScene,
+  upsertStudioTempoPoint,
 } from './score-authoring';
 import {
   addStudioChannel,
@@ -2317,6 +2319,26 @@ export default function StudioWorkspace({
           }
           previewFrame={previewPosition?.sceneId === scene.id ? previewPosition.frame : undefined}
           onPreviewFrame={(frame) => previewScore({ sceneId: scene.id, frame })}
+          onUpsertTempoPoint={
+            editable
+              ? (point) =>
+                  editAndReport(
+                    'Save Score tempo point',
+                    (current) => ({ graph: upsertStudioTempoPoint(current, point) }),
+                    setScoreEditError,
+                  )
+              : undefined
+          }
+          onRemoveTempoPoint={
+            editable
+              ? (id) =>
+                  editAndReport(
+                    'Remove Score tempo point',
+                    (current) => ({ graph: removeStudioTempoPoint(current, id) }),
+                    setScoreEditError,
+                  )
+              : undefined
+          }
           onSelectFrameBehavior={(frame) => {
             const bindings = project.frameBehaviors?.filter(
               (binding) => binding.sceneId === scene.id && binding.frame === frame,
