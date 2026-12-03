@@ -9,19 +9,42 @@ Package authoring is available in the local Studio development preview. Start th
 1. Open **Window → Export Player package**.
 2. Select the Score scenes, Explain steps, and Explore controls to publish. Choose the run seed, duration, and optional start marker or scenario. Select **Include saved model Behaviors** if the model should run its scripts.
 3. Choose **Review package**. Check the saved revision, included and referenced scenes, Explain steps, audience controls, images, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
-4. Choose **Download Player package** to save `<project>-player.zip`.
+4. Choose **Open audience preview** to open the reviewed package in a separate Player tab. The tab receives the exact ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
+5. Choose **Download Player package** to save the same reviewed ZIP as `<project>-player.zip`.
 
 The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it. Internal Explore controls can be included for model or script dependencies. Only controls selected in the export dialog appear as viewer inputs.
 
-The archive contains readable project data and any included script source. Workspace keys, permissions, sessions, revision history, and other projects are excluded. Export downloads the ZIP to the author’s device.
+The archive contains readable project data and any included script source. Workspace keys, permissions, sessions, revision history, and other projects are excluded. Saving the project, reviewing it, opening the audience preview, and downloading the ZIP all keep package content on the author’s device. A hosted URL exists once you publish the extracted files yourself.
 
 ## Open or publish
-
-**Static HTTPS hosting.** Extract the whole ZIP and upload the extracted files to a directory on your static HTTPS host. Keep `index.html`, `runtime.json`, `manifest.json`, `content.json`, and `assets/` together. Open the directory URL with a trailing slash, or its `index.html`. Serve the JavaScript, CSS, and JSON with their usual MIME types. Use a separate static origin and publish packages from a trusted source, since a hosted package runs the Player build shipped with it.
 
 **Local ZIP import.** Open `/player-runtime/` on a host that provides the standalone Player. Use **Open Player package** to select the ZIP from your device. This route uses the Player already loaded in the browser and checks that its runtime identity matches the archive. If it reports a mismatch, host the extracted package with its bundled runtime. In the local Studio development preview, the installed Player is served on the same origin. [Local Player](http://127.0.0.1:5183/player-runtime/)
 
 Once the Player finishes loading and checking the package, keep that tab open to continue playing offline. The package supplies the model, images, and runtime without external content requests during playback. Opening the hosted page in a new tab or reloading it requires access to the hosting origin.
+
+### Publish on a static HTTPS host
+
+1. Choose a directory on a separate static HTTPS origin you control. For example, publish under `/workshops/queue/` at `https://examples.example.org/workshops/queue/`.
+2. Extract the whole ZIP. Upload the extracted `index.html`, `runtime.json`, `manifest.json`, `content.json`, and `assets/` together at that directory. Serve JavaScript, CSS, and JSON with their usual MIME types. Publish only packages from a trusted source because the hosted page runs the Player bundled with the ZIP.
+3. Open the directory URL with its trailing slash, or open its `index.html` directly, in a fresh browser profile. Compare the audience view with your review and confirm that the hosted `manifest.json` shows the saved revision you chose. Share the tested directory URL.
+
+The saved project is your editable source. The downloaded ZIP is a snapshot of one reviewed revision. The hosted directory serves the revision you explicitly place there. Visual Nerve’s app deployment serves the application files. The app has no user-content hosting or managed links.
+
+### Replace or remove a publication
+
+To replace a publication, review and download a new ZIP, extract it to a staging directory, and replace the whole hosted directory in one publication step if your host supports it. A host without directory switching can serve the complete replacement from a new versioned path such as `/workshops/queue-v2/`. If you reuse the existing URL, revalidate or invalidate any cached copies of that path on your host and CDN. Open the URL in a fresh profile and confirm the new revision in `manifest.json`. Later edits to the Studio project take effect on the hosted URL only after another manual publication.
+
+To remove a publication, delete its hosted directory, including its JSON files and assets. Purge cached responses for the directory and its files from any CDN you control. In a fresh profile, check that the page and its `manifest.json` and `content.json` return 404 or 410. Tabs that already loaded the presentation can keep playing. Downloaded ZIPs and copies cached outside your control remain available to their holders.
+
+### Rehearse on loopback
+
+For a local test on an origin separate from the Studio editor, extract the ZIP into `player-test/queue/`. From the directory containing `player-test/`, run:
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory player-test
+```
+
+Open `http://127.0.0.1:8765/queue/` in a fresh browser profile. Keep the first view open while you replace the directory with a second extracted ZIP, then check the URL in a fresh profile. Move the hosted directory out of `player-test/` and check that a new visit returns 404. The first tab and its original ZIP remain usable.
 
 ## Play and inspect
 

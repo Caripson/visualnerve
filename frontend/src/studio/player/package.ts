@@ -401,12 +401,15 @@ export async function buildStudioPlayerPackage(
     { level: 0 },
   );
   assertPlayerBytes(zip.length, packageLimit, 'Player package');
-  return new Blob([Uint8Array.from(zip).buffer], { type: 'application/zip' });
+  return {
+    archive: new Blob([Uint8Array.from(zip).buffer], { type: 'application/zip' }),
+    manifest,
+  };
 }
 
 /** Read only validated data from the ZIP. Playback uses the Player already loaded in the page. */
 export async function openStudioPlayerPackage(
-  file: File,
+  file: Blob,
   installed: StudioPlayerRuntime,
   signal?: AbortSignal,
 ) {

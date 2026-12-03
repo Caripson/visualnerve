@@ -36,7 +36,7 @@ I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, änd
 
 ## Dela en körning i den fristående Playern
 
-Öppna **Window → Export Player package** i Studio. Välj vilka Score-scener, Explain-steg och Explore-reglage som ska delas. Tryck **Review package** för att se projektets sparade revision, inkopplade scener och skript före **Download Player package**.
+Öppna **Window → Export Player package** i Studio. Välj vilka Score-scener, Explain-steg och Explore-reglage som ska delas. Tryck **Review package** för att granska den sparade revisionen, beroenden, skript och körinställningar. **Open audience preview** öppnar den riktiga Playern i en egen flik. **Download Player package** sparar samma ZIP som du just har förhandsvisat.
 
 Öppna ZIP-filen från en Player med samma runtime, eller publicera den uppackade katalogen på en statisk HTTPS-adress. När paketet har lästs in fungerar uppspelningen utan nätåtkomst. Mottagaren granskar och godkänner medföljande Behavior-källor i sin egen session. [Player lokalt](http://127.0.0.1:5183/player-runtime/index.html) · [Så fungerar Player-paketet](STUDIO_PLAYER_PACKAGE.md)
 

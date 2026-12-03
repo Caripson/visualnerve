@@ -22,6 +22,10 @@
   margin: 0;
 }
 
+.studio-player-export details {
+  min-inline-size: 0;
+}
+
 .studio-player-export pre {
   overflow: auto;
   max-block-size: 12rem;

@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
-import { checkExportActive, type ExportGuard } from '../export/guard';
+import { assertExportActive, checkExportActive, type ExportGuard } from '../export/guard';
 import { download, safeName } from '../export/semantic';
 import type { Graph } from '../model/types';
 import type { StudioSimulationStart } from '../simulation/service';
@@ -16,9 +16,11 @@ import {
   type StudioPlayerSelection,
 } from './player/document';
 import { buildStudioPlayerPackage } from './player/package';
+import { openStudioPlayerPreview } from './player/preview';
 import './player-export-dialog.css';
 
-type Reviewed = ReturnType<typeof projectStudioPlayer>;
+type Reviewed = ReturnType<typeof projectStudioPlayer> &
+  Awaited<ReturnType<typeof buildStudioPlayerPackage>>;
 type Request = { cancel: AbortController; operation?: WorkspaceOperation };
 
 function PickList({
@@ -56,6 +58,46 @@ function PickList({
   );
 }
 
+function PackageData({ reviewed }: { reviewed: Reviewed }) {
+  const [open, setOpen] = useState(false);
+  const data = useMemo(() => {
+    if (!open) return;
+    const { content, manifest, archive } = reviewed;
+    const { graph } = content;
+    const project = getStudioProject(graph)!;
+    return JSON.stringify(
+      {
+        manifest,
+        archiveBytes: archive.size,
+        content: {
+          ...content,
+          graph: {
+            ...graph,
+            diagram: {
+              ...graph.diagram,
+              settings: {
+                ...graph.diagram.settings,
+                studio: {
+                  ...project,
+                  assets: project.assets.map(({ data, ...asset }) => asset),
+                },
+              },
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+  }, [open, reviewed]);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Inspect package data and manifest</summary>
+      {data && <pre>{data}</pre>}
+    </details>
+  );
+}
+
 export function StudioPlayerExportDialog({
   graph,
   initial,
@@ -83,9 +125,11 @@ export function StudioPlayerExportDialog({
     ),
   );
   const [reviewed, setReviewed] = useState<Reviewed>();
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<'review' | 'preview' | 'download'>();
+  const busy = activity !== undefined;
   const [error, setError] = useState('');
   const request = useRef<Request | undefined>(undefined);
+  const reviewRegion = useRef<HTMLElement>(null);
 
   function cancel() {
     const active = request.current;
@@ -94,6 +138,9 @@ export function StudioPlayerExportDialog({
     active?.operation?.dispose();
   }
   useLayoutEffect(() => cancel, []);
+  useLayoutEffect(() => {
+    if (reviewed) reviewRegion.current?.focus();
+  }, [reviewed]);
 
   function guardFor(active: Request, operation: WorkspaceOperation): ExportGuard {
     return {
@@ -113,7 +160,7 @@ export function StudioPlayerExportDialog({
     if (request.current) return;
     const active: Request = { cancel: new AbortController() };
     request.current = active;
-    setBusy(true);
+    setActivity('review');
     setError('');
     try {
       const operation = await workspace.repo.db.captureOperation();
@@ -150,7 +197,13 @@ export function StudioPlayerExportDialog({
       };
       const result = projectStudioPlayer(saved, selection, options);
       await checkExportActive(guard);
-      setReviewed(result);
+      const built = await buildStudioPlayerPackage(
+        result.content,
+        new URL('/player-runtime/', location.origin),
+        guard.signal,
+      );
+      await checkExportActive(guard);
+      setReviewed({ ...result, ...built });
     } catch (cause) {
       if (request.current === active) {
         setError(
@@ -159,7 +212,26 @@ export function StudioPlayerExportDialog({
         cancel();
       }
     } finally {
-      if (request.current === active || request.current === undefined) setBusy(false);
+      if (request.current === active || request.current === undefined) setActivity(undefined);
+    }
+  }
+
+  async function preview() {
+    const active = request.current;
+    if (busy || !reviewed || !active?.operation) return;
+    const guard = guardFor(active, active.operation);
+    setActivity('preview');
+    setError('');
+    try {
+      assertExportActive(guard);
+      await openStudioPlayerPreview(reviewed.archive, () => checkExportActive(guard), guard.signal);
+    } catch (cause) {
+      if (request.current === active)
+        setError(
+          cause instanceof Error ? cause.message : 'The audience preview could not be opened.',
+        );
+    } finally {
+      if (request.current === active) setActivity(undefined);
     }
   }
 
@@ -167,17 +239,11 @@ export function StudioPlayerExportDialog({
     const active = request.current;
     if (busy || !reviewed || !active?.operation) return;
     const guard = guardFor(active, active.operation);
-    setBusy(true);
+    setActivity('download');
     setError('');
     try {
       await checkExportActive(guard);
-      const blob = await buildStudioPlayerPackage(
-        reviewed.content,
-        new URL('/player-runtime/', location.origin),
-        guard.signal,
-      );
-      await checkExportActive(guard);
-      download(`${safeName(reviewed.content.graph.diagram.name)}-player.zip`, blob);
+      download(`${safeName(reviewed.content.graph.diagram.name)}-player.zip`, reviewed.archive);
       cancel();
       close();
     } catch (cause) {
@@ -186,18 +252,23 @@ export function StudioPlayerExportDialog({
           cause instanceof Error ? cause.message : 'The Player package could not be exported.',
         );
     } finally {
-      if (request.current === active) setBusy(false);
+      if (request.current === active) setActivity(undefined);
     }
   }
 
   const prepared = reviewed && getStudioProject(reviewed.content.graph)!;
   const scripts = reviewed ? getBehaviorLibrary(reviewed.content.graph).definitions : [];
+  const exposed = reviewed?.content.exposedControlIds ?? [];
   const receiverControls =
-    prepared?.exploreControls?.filter(({ id }) => selection.controlIds.includes(id)) ?? [];
+    prepared?.exploreControls?.filter(({ id }) => exposed.includes(id)) ?? [];
+  const internalControls =
+    prepared?.exploreControls?.filter(({ id }) => !exposed.includes(id)) ?? [];
+  const model = reviewed?.content.graph.simulation;
 
   return (
     <Modal
       title="Export Player package"
+      wide={!!reviewed}
       close={() => {
         cancel();
         close();
@@ -212,9 +283,9 @@ export function StudioPlayerExportDialog({
         }}
       >
         {reviewed && prepared ? (
-          <section aria-label="Package content">
+          <section ref={reviewRegion} aria-label="Package content" tabIndex={-1}>
             <h3>{reviewed.content.graph.diagram.name}</h3>
-            <p>Saved revision {reviewed.content.graph.diagram.version}</p>
+            <p>Saved revision {reviewed.manifest.revision.version}</p>
             {!!prepared.scenes.length && (
               <p>Scenes included · {prepared.scenes.map(({ name }) => name).join(', ')}</p>
             )}
@@ -233,13 +304,34 @@ export function StudioPlayerExportDialog({
                 {prepared.explainSteps.map(({ title }) => title).join(', ')}
               </p>
             )}
-            {reviewed.content.graph.simulation && (
-              <p>Simulation model and its selected scenarios included.</p>
+            {model && (
+              <p>
+                Model included · {model.nodes.length} nodes, {model.edges.length} connections
+                {model.scenarios.length > 0 &&
+                  ` · ${model.scenarios.map(({ name }) => name).join(', ')}`}
+              </p>
             )}
             {receiverControls.length > 0 && (
               <p>Viewer controls · {receiverControls.map(({ label }) => label).join(', ')}</p>
             )}
-            {!!prepared.assets.length && <p>Images included · {prepared.assets.length}</p>}
+            {internalControls.length > 0 && (
+              <p>Internal controls · {internalControls.map(({ label }) => label).join(', ')}</p>
+            )}
+            {!!prepared.assets.length && (
+              <p>
+                Images included · {prepared.assets.length} ·{' '}
+                {prepared.cast
+                  .filter(({ content }) => content.kind === 'asset')
+                  .map(({ name }) => name)
+                  .join(', ')}
+              </p>
+            )}
+            <p>
+              Seed {reviewed.content.options.seed} · {reviewed.content.options.durationSeconds} s
+              {' · '}
+              {model?.scenarios.find(({ id }) => id === reviewed.content.options.scenarioId)
+                ?.name ?? 'Default scenario'}
+            </p>
             {!!scripts.length && (
               <details>
                 <summary>Included Behavior sources</summary>
@@ -253,6 +345,7 @@ export function StudioPlayerExportDialog({
                 ))}
               </details>
             )}
+            <PackageData reviewed={reviewed} />
           </section>
         ) : (
           <fieldset
@@ -345,6 +438,15 @@ export function StudioPlayerExportDialog({
             {error}
           </p>
         )}
+        {activity && (
+          <p role="status">
+            {activity === 'review'
+              ? 'Preparing package for review…'
+              : activity === 'preview'
+                ? 'Connecting to the Player tab…'
+                : 'Preparing download…'}
+          </p>
+        )}
         <div className="modal-actions">
           {reviewed && (
             <button
@@ -368,12 +470,13 @@ export function StudioPlayerExportDialog({
           >
             Cancel
           </button>
+          {reviewed && (
+            <button type="button" disabled={busy} onClick={() => void preview()}>
+              Open audience preview
+            </button>
+          )}
           <button type="submit" className="primary" disabled={busy}>
-            {reviewed
-              ? busy
-                ? 'Preparing download…'
-                : 'Download Player package'
-              : 'Review package'}
+            {reviewed ? 'Download Player package' : 'Review package'}
           </button>
         </div>
       </form>

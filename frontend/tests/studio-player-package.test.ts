@@ -69,7 +69,7 @@ async function bundle() {
   );
   const { files, descriptor } = displayRuntime();
   serve(files);
-  const archive = await buildStudioPlayerPackage(content, base);
+  const { archive } = await buildStudioPlayerPackage(content, base);
   const bytes = new Uint8Array(await archive.arrayBuffer());
   const runtime = await validateStudioPlayerRuntime(descriptor);
   return { content, runtime, bytes, entries: unzipSync(bytes) };

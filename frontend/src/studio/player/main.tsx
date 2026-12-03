@@ -8,6 +8,7 @@ import {
   openStudioPlayerPackage,
   type StudioPlayerRuntime,
 } from './package';
+import { receiveStudioPlayerPreview, takeStudioPlayerPreviewId } from './preview';
 import './shell.css';
 
 const base = new URL('./', location.href);
@@ -48,10 +49,15 @@ function PlayerApp() {
   }
 
   useEffect(() => {
+    const previewId = takeStudioPlayerPreviewId();
     load(async (signal) => {
       const available = await loadStudioPlayerRuntime(base, signal);
       signal.throwIfAborted();
       setRuntime(available);
+      if (previewId) {
+        const archive = await receiveStudioPlayerPreview(previewId, signal);
+        return openStudioPlayerPackage(archive, available, signal);
+      }
       return openHostedStudioPlayer(base, available, signal);
     });
     return () => pending.current?.abort();
