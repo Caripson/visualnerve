@@ -345,10 +345,13 @@ export class SimulationService {
       )
       .map(({ id, version, name, source }) => ({ id, version, name, source }));
     const savedModelBehaviors = input.useModelBehaviors
-      ? captureSimulationBehaviors(graph)
+      ? captureSimulationBehaviors(graph, undefined, input.scenarioId)
       : undefined;
     const modelBehaviors = savedModelBehaviors
-      ? initializeSimulationBehaviorSnapshot(savedModelBehaviors, model)
+      ? initializeSimulationBehaviorSnapshot(
+          savedModelBehaviors,
+          resolveScenario(model, input.scenarioId),
+        )
       : undefined;
     const reviewedSources = [...behaviorSources, ...(modelBehaviors?.definitions ?? [])];
     if (
@@ -426,8 +429,7 @@ export class SimulationService {
           409,
           'The saved Studio project changed. Resume from its current revision.',
         );
-      let behaviorAuthority: BehaviorAuthority | undefined;
-      if (reviewedSources.length) {
+      if (reviewedSources.length || input.useModelBehaviors) {
         const saved = new Map(
           getBehaviorLibrary(current).definitions.map((definition) => [definition.id, definition]),
         );
@@ -437,13 +439,16 @@ export class SimulationService {
               saved.get(id)?.source !== source || saved.get(id)?.version !== version,
           ) ||
           (input.useModelBehaviors &&
-            JSON.stringify(captureSimulationBehaviors(current)) !==
+            JSON.stringify(captureSimulationBehaviors(current, undefined, input.scenarioId)) !==
               JSON.stringify(savedModelBehaviors))
         )
           throw new StorageError(
             409,
             'A saved Studio Behavior changed. Play the current project again.',
           );
+      }
+      let behaviorAuthority: BehaviorAuthority | undefined;
+      if (reviewedSources.length) {
         behaviorAuthority = captureBehaviorAuthority(diagramId, reviewedSources);
         assertBehaviorAuthority(diagramId, behaviorAuthority);
         this.watchBehaviorAuthority();

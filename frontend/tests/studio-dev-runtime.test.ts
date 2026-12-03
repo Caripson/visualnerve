@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mcpSetupNote } from '../src/integration/setup';
-import type { StudioWorkerCommand } from '../src/simulation/protocol';
+import type { StudioRunCapture, StudioWorkerCommand } from '../src/simulation/protocol';
 
 const studioUrl = 'http://127.0.0.1:5183/?studio=1';
 
@@ -164,6 +164,166 @@ it('admits only captured Chart activations without writing the diagram', async (
     expect(commands.at(-1)).toEqual(activate);
     expect(await db.graph(graph.diagram.id)).toEqual(before);
   } finally {
+    service.dispose();
+    await db.delete();
+  }
+});
+
+it('freezes the selected scenario’s active reviewed native Behaviors in the Studio worker', async () => {
+  configure(true, '1', studioUrl);
+  const { approveBehaviorSource, resetBehaviorTrust, revokeBehaviorSource } =
+    await import('../src/behaviors/trust');
+  const { createSimulationGraph } = await import('../src/simulation/document');
+  const { createBasicModel } = await import('../src/simulation/examples');
+  const { SimulationService } = await import('../src/simulation/service');
+  const { StudioWorkerRun } = await import('../src/simulation/studio-worker');
+  const { WorkspaceDatabase } = await import('../src/storage/database');
+  const { Repository } = await import('../src/storage/repository');
+  const { emptyStudioProject } = await import('../src/studio/document');
+  const starts: StudioRunCapture[] = [];
+  vi.stubGlobal(
+    'Worker',
+    class {
+      postMessage(command: StudioWorkerCommand) {
+        if (command.kind === 'studio-start') starts.push(structuredClone(command.capture));
+      }
+      terminate() {}
+    },
+  );
+  const db = new WorkspaceDatabase(`studio-scenario-behaviors-${crypto.randomUUID()}`);
+  const service = new SimulationService(db);
+  try {
+    await db.initialize();
+    await db.settings.put({ key: 'storage-consent', value: true });
+    await db.settings.put({ key: 'mcp-access', value: 'write' });
+    const graph = createSimulationGraph('Rush hour', createBasicModel({ particles: 4 }));
+    const { id: diagramId } = graph.diagram;
+    const workId = graph.simulation!.nodes.find(({ type }) => type === 'work')!.id;
+    const base = {
+      id: 'base',
+      name: 'Default Behavior',
+      version: 2,
+      source: 'property visits as number = 0\non queueChanged\n  set visits to visits + 1\nend',
+    };
+    const scoped = {
+      id: 'scoped',
+      name: 'Scenario Behavior',
+      version: 2,
+      source: `parameter receiver as node
+parameter threshold as number
+property visits as number = 0
+on queueChanged
+  if queue.previousLength <= threshold and queue.length > threshold then
+    set visits to visits + 1
+    send "rush" to node receiver
+  end if
+end`,
+    };
+    graph.diagram.settings.behaviors = {
+      definitions: [base, scoped],
+      bindings: [
+        { id: 'normal', definitionId: base.id, nodeId: workId, enabled: true, parameters: {} },
+        {
+          id: 'rush',
+          definitionId: scoped.id,
+          nodeId: workId,
+          enabled: false,
+          parameters: { receiver: workId, threshold: 100 },
+        },
+      ],
+    };
+    const sceneId = crypto.randomUUID();
+    graph.diagram.settings.studio = {
+      ...emptyStudioProject(),
+      scenes: [{ id: sceneId, name: 'Queue', frameCount: 6 }],
+    };
+    graph.simulation!.scenarios = [
+      {
+        id: 'rush',
+        name: 'Rush',
+        overrides: {
+          nodes: { [workId]: { work: { capacity: 2 } } },
+          behaviors: {
+            normal: { enabled: false },
+            rush: { enabled: true, parameters: { threshold: 1 } },
+          },
+        },
+      },
+      { id: 'silent', name: 'Silent', overrides: { behaviors: { normal: { enabled: false } } } },
+    ];
+    const repo = new Repository(db);
+    const saved = await repo.importGraph(graph);
+    resetBehaviorTrust(diagramId);
+    const options = { useModelBehaviors: true, durationSeconds: 0.2, origin: 'api' as const };
+    await expect(
+      service.startStudio(saved, { ...options, scenarioId: 'rush' }),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+    });
+    expect(starts).toEqual([]);
+    approveBehaviorSource(diagramId, scoped);
+    await service.startStudio(saved, { ...options, scenarioId: 'rush' });
+    expect(starts).toHaveLength(1);
+    const [captured] = starts;
+    expect(captured.options.scenarioId).toBe('rush');
+    expect(captured.options.behaviors).toEqual({
+      definitions: [scoped],
+      bindings: [
+        {
+          id: 'rush',
+          definitionId: scoped.id,
+          nodeId: workId,
+          parameters: { receiver: workId, threshold: 1 },
+        },
+      ],
+      initialState: { rush: { visits: 0 } },
+    });
+    const worker = new StudioWorkerRun(captured);
+    worker.play();
+    while (!worker.advance(600)) {}
+    expect(worker.state().model.nodes[workId].capacity).toBe(2);
+    expect(worker.state().model.behaviorTrace).toContainEqual(
+      expect.objectContaining({ kind: 'send', bindingId: 'rush', message: 'rush' }),
+    );
+    revokeBehaviorSource(diagramId, scoped.id);
+    expect(service.studioView(diagramId)).toBeUndefined();
+    await expect(service.startStudio(saved, options)).rejects.toMatchObject({
+      status: 403,
+      code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+    });
+
+    const silent = await service.startStudio(saved, { ...options, scenarioId: 'silent' });
+    expect(starts.at(-1)?.options.behaviors).toBeUndefined();
+    service.stopStudio(diagramId, silent.id);
+    const library = saved.diagram.settings.behaviors!;
+    await repo.saveGraph(
+      {
+        ...saved,
+        diagram: {
+          ...saved.diagram,
+          settings: {
+            ...saved.diagram.settings,
+            behaviors: {
+              ...library,
+              bindings: library.bindings.map((binding) =>
+                binding.id === 'rush' ? { ...binding, enabled: true } : binding,
+              ),
+            },
+          },
+        },
+      },
+      saved.diagram.version,
+    );
+    await expect(
+      service.startStudio(saved, { ...options, scenarioId: 'silent' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('saved Studio Behavior changed'),
+    });
+    expect(starts).toHaveLength(2);
+  } finally {
+    resetBehaviorTrust();
     service.dispose();
     await db.delete();
   }
