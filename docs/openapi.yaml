@@ -38779,6 +38779,37 @@
           },
           {
             "additionalProperties": false,
+            "description": "Replace the listed Score ranges and proportionally retime their span-relative keyframes in the same edit. Frame offsets map between the first and last included frames and round to the nearest frame, with ties rounded up. A key on a one-frame source span stays at offset zero. Track and keyframe IDs, values and easing stay intact. If two keys of one track map to the same frame, the batch returns 422 STUDIO_KEYFRAME_COLLISION. The result id is the scene UUID. Identical ranges are a no-op. Existing run captures retain their saved timing.",
+            "properties": {
+              "edits": {
+                "description": "Each spanId must appear once. The existing span and its target channel must belong to sceneId.",
+                "items": {
+                  "$ref": "#/components/schemas/StudioSpanRangeEdit"
+                },
+                "maxItems": 256,
+                "minItems": 1,
+                "type": "array"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "span.ranges.scale"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId",
+              "edits"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Remove the Score span, its keyframes and span-scoped Behavior bindings. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "spanId": {
@@ -39439,6 +39470,7 @@
                 "channel.remove",
                 "span.upsert",
                 "span.ranges.update",
+                "span.ranges.scale",
                 "span.remove",
                 "stageFrame.set",
                 "marker.upsert",

@@ -52,6 +52,8 @@ För att prova samma fel i uppspelning fäster du källan på en Stage-sprite, a
 
 Slå på **Select multiple spans** i Score och välj de spann du vill redigera tillsammans. Du kan också växla markeringen för ett spann med Skift-klick. Dra i mitten av ett markerat spann för att flytta gruppen i tid eller mellan kanaler. Dra i en kant för att trimma samma kant på alla valda spann. Under **Selected Score spans** kan du också ange ändringen i bildrutor och kanaler. **Undo** återställer hela gruppen. En ändring som krockar med ett annat spann eller gör att en nyckelbild hamnar utanför sitt spann avvisas.
 
+Välj ett animerat spann i Score och ändra dess start eller slut. **Apply range** behåller nyckelbildernas avstånd från spannets början. **Scale animation** fördelar dem över spannets nya längd. För flera valda spann anger du kant och antal bildrutor under **Scale edge** och **Scale by frames** och väljer **Apply scale**. Nyckelbildernas värden och easing följer med. Om två nyckelbilder på samma spår skulle hamna på samma bildruta avvisas hela ändringen. Prova ändringen med Score-spelhuvudet. Ett **Undo** återställer både spannet och nyckelbildernas timing.
+
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
 ## Guidad förklaring med Explain

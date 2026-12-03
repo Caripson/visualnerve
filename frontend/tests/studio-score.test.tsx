@@ -209,6 +209,96 @@ it('submits one explicit range from a selected sprite and supports keyboard move
   });
 });
 
+it('offers a separate animation scale for a changed duration on a keyframed span', () => {
+  const props = { ...scoreProps(), onScaleSpans: vi.fn() };
+  props.project.tracks = [
+    {
+      id: 'fade',
+      spanId: firstSpan,
+      property: 'opacity',
+      keyframes: [
+        { id: 'dim', frame: 0, value: 0.25 },
+        { id: 'bright', frame: 6, value: 1 },
+      ],
+    },
+  ];
+  const { rerender } = render(<StudioScore {...props} selectedSpanId={firstSpan} />);
+  const form = within(screen.getByRole('form', { name: 'Selected Score span' }));
+  const firstFrame = form.getByRole('spinbutton', { name: 'First frame' });
+  const endFrame = form.getByRole('spinbutton', { name: 'End frame (exclusive)' });
+  const animate = form.getByRole('button', { name: 'Scale animation' });
+  expect(animate).toBeDisabled();
+  fireEvent.change(firstFrame, { target: { value: '6' } });
+  fireEvent.change(endFrame, { target: { value: '13' } });
+  expect(animate).toBeDisabled();
+  fireEvent.change(endFrame, { target: { value: '10' } });
+
+  expect(animate).toBeEnabled();
+  fireEvent.click(animate);
+  expect(props.onScaleSpans).toHaveBeenCalledExactlyOnceWith([
+    { spanId: firstSpan, channelId: firstTrack, firstFrame: 6, endFrame: 10 },
+  ]);
+  expect(props.onUpdateSpan).not.toHaveBeenCalled();
+  fireEvent.click(form.getByRole('button', { name: 'Apply range' }));
+  expect(props.onUpdateSpan).toHaveBeenCalledExactlyOnceWith(firstSpan, {
+    channelId: firstTrack,
+    firstFrame: 6,
+    endFrame: 10,
+  });
+  expect(props.onScaleSpans).toHaveBeenCalledOnce();
+
+  rerender(<StudioScore {...props} selectedSpanId="span-later" />);
+  fireEvent.change(form.getByRole('spinbutton', { name: 'End frame (exclusive)' }), {
+    target: { value: '15' },
+  });
+  expect(form.queryByRole('button', { name: 'Scale animation' })).not.toBeInTheDocument();
+});
+
+it('sends an exact Scale delta for all selected spans and keeps group trim separate', () => {
+  const props = { ...scoreProps(), onUpdateSpans: vi.fn(), onScaleSpans: vi.fn() };
+  props.project.tracks = [
+    {
+      id: 'fade',
+      spanId: firstSpan,
+      property: 'opacity',
+      keyframes: [{ id: 'dim', frame: 0, value: 0.25 }],
+    },
+  ];
+  const { rerender } = render(<StudioScore {...props} selectedSpanId={firstSpan} />);
+  fireEvent.click(screen.getByRole('button', { name: /frames 12 through 13/ }), { shiftKey: true });
+  rerender(<StudioScore {...props} selectedSpanId="span-later" />);
+  const group = within(screen.getByRole('group', { name: 'Selected Score spans' }));
+  const scale = group.getByRole('button', { name: 'Apply scale' });
+  fireEvent.click(scale);
+  expect(props.onScaleSpans).not.toHaveBeenCalled();
+
+  fireEvent.change(group.getByRole('combobox', { name: 'Scale edge' }), {
+    target: { value: 'end' },
+  });
+  fireEvent.change(group.getByRole('spinbutton', { name: 'Scale by frames' }), {
+    target: { value: '-3' },
+  });
+  fireEvent.click(scale);
+  expect(props.onScaleSpans).toHaveBeenCalledExactlyOnceWith([
+    { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 9 },
+    { spanId: 'span-later', channelId: firstTrack, firstFrame: 12, endFrame: 11 },
+  ]);
+  expect(props.onUpdateSpans).not.toHaveBeenCalled();
+
+  fireEvent.change(group.getByRole('combobox', { name: 'Trim edge' }), {
+    target: { value: 'end' },
+  });
+  fireEvent.change(group.getByRole('spinbutton', { name: 'Trim by frames' }), {
+    target: { value: '-3' },
+  });
+  fireEvent.click(group.getByRole('button', { name: 'Apply trim' }));
+  expect(props.onUpdateSpans).toHaveBeenCalledExactlyOnceWith([
+    { spanId: firstSpan, channelId: firstTrack, firstFrame: 5, endFrame: 11 },
+    { spanId: 'span-later', channelId: firstTrack, firstFrame: 12, endFrame: 13 },
+  ]);
+  expect(props.onScaleSpans).toHaveBeenCalledOnce();
+});
+
 it('places a dragged Cast original at the zero-based frame within its channel', () => {
   const props = scoreProps();
   const { container } = render(<StudioScore {...props} />);

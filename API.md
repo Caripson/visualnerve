@@ -408,6 +408,8 @@ Use `sprite.reorder` with `spriteId` and `order` to update the saved back-to-fro
 
 Use `span.ranges.update` with `sceneId` and `edits` to replace up to 256 existing Score ranges in one saved batch action. The final state is validated together, which allows swaps across occupied ranges in one scene. Span and keyframe identities are preserved. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+`span.ranges.scale` uses the same fields and saves the proportional keyframe timing change in the same edit. If any two keys on one track would share a frame, the batch returns 422 `STUDIO_KEYFRAME_COLLISION`. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 Where `capabilities.spanBehaviorBindings` is available, a `{spanId}` target in `behavior.binding.upsert` or `behavior.binding.remove` addresses an exact saved Score span. The browser derives the sprite from the span. [Behavior binding targets](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `POST /diagrams/{diagramId}/studio/runs` validates the enabled Studio v4 attachment scopes and parameters at the saved revision before reserving a worker. A capture supports up to 500 sprite, span and frame attachments. Invalid source, parameters or excess attachments return 422 with a structured issue. [Run start validation](docs/STUDIO_DEV_MCP.md#start-a-studio-run)

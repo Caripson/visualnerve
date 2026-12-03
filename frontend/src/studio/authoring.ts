@@ -275,30 +275,102 @@ export function updateStudioSpanRanges(
   path = 'spanRanges',
 ): Graph {
   const studio = editableProject(graph);
-  const invalid = (field: string, message: string): never => {
-    throw new StudioDocumentError(422, 'STUDIO_INVALID_INPUT', `${path}.${field}`, message);
-  };
-  if (!studio.scenes.some(({ id }) => id === sceneId))
-    invalid('sceneId', 'Choose a scene in this Score.');
+  const { ranges } = readStudioSpanRangeGroup(studio, sceneId, edits, path);
+  return replaceStudioSpanRanges(graph, studio, ranges);
+}
+
+interface CheckedSpanRange extends ScoreRange {
+  span: ScoreSpan;
+  editIndex: number;
+}
+
+function invalidSpanRange(path: string, message: string): never {
+  throw new StudioDocumentError(422, 'STUDIO_INVALID_INPUT', path, message);
+}
+
+function readStudioSpanRangeGroup(
+  studio: StudioProjectV1,
+  sceneId: string,
+  edits: readonly StudioSpanRangeEdit[],
+  path: string,
+) {
+  const scene = studio.scenes.find(({ id }) => id === sceneId);
+  if (!scene) invalidSpanRange(`${path}.sceneId`, 'Choose a scene in this Score.');
   if (edits.length < 1 || edits.length > studioSpanRangeEditLimit)
-    invalid('edits', `Provide 1–${studioSpanRangeEditLimit} span range edits.`);
+    invalidSpanRange(`${path}.edits`, `Provide 1–${studioSpanRangeEditLimit} span range edits.`);
 
   const channels = new Set(
     studio.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
   );
-  const spans = new Set(
-    studio.spans.filter(({ channelId }) => channels.has(channelId)).map(({ id }) => id),
+  const spans = new Map(
+    studio.spans.filter(({ channelId }) => channels.has(channelId)).map((span) => [span.id, span]),
   );
-  const ranges = new Map<string, ScoreRange>();
-  for (const [index, edit] of edits.entries()) {
+  const ranges = new Map<string, CheckedSpanRange>();
+  for (const [editIndex, edit] of edits.entries()) {
     const { spanId, channelId, firstFrame, endFrame } = edit;
-    if (!spans.has(spanId)) invalid(`edits.${index}.spanId`, 'Choose a span in this scene.');
-    if (ranges.has(spanId)) invalid(`edits.${index}.spanId`, 'Edit each span once per group.');
+    const span = spans.get(spanId);
+    const editPath = `${path}.edits.${editIndex}`;
+    if (!span) invalidSpanRange(`${editPath}.spanId`, 'Choose a span in this scene.');
+    if (ranges.has(spanId))
+      invalidSpanRange(`${editPath}.spanId`, 'Edit each span once per group.');
     if (!channels.has(channelId))
-      invalid(`edits.${index}.channelId`, 'Choose a destination channel in this scene.');
-    ranges.set(spanId, { channelId, firstFrame, endFrame });
+      invalidSpanRange(`${editPath}.channelId`, 'Choose a destination channel in this scene.');
+    ranges.set(spanId, { span, editIndex, channelId, firstFrame, endFrame });
   }
-  return replaceStudioSpanRanges(graph, studio, ranges);
+  return { scene, ranges };
+}
+
+function scaleStudioSpanTrack(
+  track: StudioTrack,
+  range: CheckedSpanRange,
+  path: string,
+): StudioTrack {
+  const oldLastFrame = range.span.endFrame - range.span.firstFrame - 1;
+  const newLastFrame = range.endFrame - range.firstFrame - 1;
+  if (oldLastFrame === 0 || oldLastFrame === newLastFrame) return track;
+  const oldExtent = BigInt(oldLastFrame);
+  const newExtent = BigInt(newLastFrame);
+  const frames = new Set<number>();
+  const keyframes = track.keyframes.map((keyframe) => {
+    // Double the numerator and denominator to round half up without floating-point loss.
+    const frame = Number((2n * BigInt(keyframe.frame) * newExtent + oldExtent) / (2n * oldExtent));
+    if (frames.has(frame))
+      throw new StudioDocumentError(
+        422,
+        'STUDIO_KEYFRAME_COLLISION',
+        `${path}.edits.${range.editIndex}`,
+        `Scaling would move multiple ${track.property} keyframes to frame ${range.firstFrame + frame}. Choose a longer range.`,
+      );
+    frames.add(frame);
+    return frame === keyframe.frame ? keyframe : { ...keyframe, frame };
+  });
+  return { ...track, keyframes };
+}
+
+export function scaleStudioSpanRanges(
+  graph: Graph,
+  sceneId: string,
+  edits: readonly StudioSpanRangeEdit[],
+  path = 'spanRanges',
+): Graph {
+  const studio = editableProject(graph);
+  const { scene, ranges } = readStudioSpanRangeGroup(studio, sceneId, edits, path);
+  for (const { editIndex, firstFrame, endFrame } of ranges.values()) {
+    const editPath = `${path}.edits.${editIndex}`;
+    if (!Number.isSafeInteger(firstFrame) || firstFrame < 0 || firstFrame >= scene.frameCount)
+      invalidSpanRange(`${editPath}.firstFrame`, 'Choose a start frame within the Score scene.');
+    if (!Number.isSafeInteger(endFrame) || endFrame <= firstFrame || endFrame > scene.frameCount)
+      invalidSpanRange(
+        `${editPath}.endFrame`,
+        'Choose an end frame after the start within the Score scene.',
+      );
+  }
+  if (!studio.tracks) return replaceStudioSpanRanges(graph, studio, ranges);
+  const tracks = studio.tracks.map((track) => {
+    const range = ranges.get(track.spanId);
+    return range ? scaleStudioSpanTrack(track, range, path) : track;
+  });
+  return replaceStudioSpanRanges(graph, { ...studio, tracks }, ranges);
 }
 
 export function addStudioKeyframe(

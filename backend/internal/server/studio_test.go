@@ -203,7 +203,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 			}
 		}
 		if action, ok := schemas["StudioAction"].(map[string]any); ok {
-			wanted := map[string]bool{"sprite.reorder": true, "span.ranges.update": true}
+			wanted := map[string]bool{"sprite.reorder": true, "span.ranges.update": true, "span.ranges.scale": true}
 			for _, raw := range action["oneOf"].([]any) {
 				properties := raw.(map[string]any)["properties"].(map[string]any)
 				name := properties["type"].(map[string]any)["enum"].([]any)[0].(string)

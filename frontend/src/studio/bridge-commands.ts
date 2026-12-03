@@ -13,6 +13,7 @@ import {
   removeStudioKeyframe,
   removeStudioSprite,
   reorderStudioSprite,
+  scaleStudioSpanRanges,
   studioSpanRangeEditLimit,
   studioSpriteOrders,
   updateStudioKeyframe,
@@ -102,6 +103,7 @@ const actionFields = {
   'channel.remove': ['channelId'],
   'span.upsert': ['span'],
   'span.ranges.update': ['sceneId', 'edits'],
+  'span.ranges.scale': ['sceneId', 'edits'],
   'span.remove': ['spanId'],
   'stageFrame.set': ['frame'],
   'marker.upsert': ['marker'],
@@ -507,7 +509,8 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
         : withStudioProject(graph, { ...project, spans: [...project.spans, span] });
       return done(next, span.id);
     }
-    case 'span.ranges.update': {
+    case 'span.ranges.update':
+    case 'span.ranges.scale': {
       const sceneId = stableId(input.sceneId, `${path}.sceneId`);
       const edits = input.edits;
       if (!Array.isArray(edits) || edits.length < 1 || edits.length > studioSpanRangeEditLimit)
@@ -522,7 +525,8 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
           endFrame: number(range.endFrame, `${editPath}.endFrame`),
         };
       });
-      return done(updateStudioSpanRanges(graph, sceneId, ranges, path), sceneId);
+      const update = type === 'span.ranges.scale' ? scaleStudioSpanRanges : updateStudioSpanRanges;
+      return done(update(graph, sceneId, ranges, path), sceneId);
     }
     case 'span.remove': {
       const id = stableId(input.spanId, `${path}.spanId`);

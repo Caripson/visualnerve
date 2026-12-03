@@ -163,6 +163,7 @@ import {
   removeStudioKeyframe,
   removeStudioSprite,
   reorderStudioSprite,
+  scaleStudioSpanRanges,
   updateStudioKeyframe,
   updateStudioSpan,
   updateStudioSpanRanges,
@@ -2357,6 +2358,16 @@ export default function StudioWorkspace({
                   editAndReport(
                     'Edit Score spans',
                     (current) => ({ graph: updateStudioSpanRanges(current, scene.id, edits) }),
+                    setScoreEditError,
+                  )
+              : undefined
+          }
+          onScaleSpans={
+            editable
+              ? (edits) =>
+                  editAndReport(
+                    'Scale Score animation',
+                    (current) => ({ graph: scaleStudioSpanRanges(current, scene.id, edits) }),
                     setScoreEditError,
                   )
               : undefined

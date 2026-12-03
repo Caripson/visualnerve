@@ -230,12 +230,17 @@ func addStudioSchemas(schemas object) {
 	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
 	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
 	reorderSprite["description"] = "Change the saved back-to-front drawing order. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order."
-	updateSpanRanges := behaviorAction("span.ranges.update", []string{"sceneId", "edits"}, object{
-		"sceneId": id,
-		"edits": object{"type": "array", "minItems": 1, "maxItems": studioSpanRangeEditLimit, "items": ref("StudioSpanRangeEdit"),
-			"description": "Each spanId must appear once. The existing span and its target channel must belong to sceneId."},
-	})
+	spanRangeAction := func(kind string) object {
+		return behaviorAction(kind, []string{"sceneId", "edits"}, object{
+			"sceneId": id,
+			"edits": object{"type": "array", "minItems": 1, "maxItems": studioSpanRangeEditLimit, "items": ref("StudioSpanRangeEdit"),
+				"description": "Each spanId must appear once. The existing span and its target channel must belong to sceneId."},
+		})
+	}
+	updateSpanRanges := spanRangeAction("span.ranges.update")
 	updateSpanRanges["description"] = "Replace the listed Score ranges together and validate the final scene. The start frame is inclusive and the end frame is exclusive. Each end must be after its start and within the saved scene. Invalid ranges, duplicate span IDs and unknown targets return 422. Spans keep their identities and keyframe tracks. The result id is the scene UUID. Identical ranges are a no-op. Changed ranges join the undoable batch, and existing run captures retain their saved ranges."
+	scaleSpanRanges := spanRangeAction("span.ranges.scale")
+	scaleSpanRanges["description"] = "Replace the listed Score ranges and proportionally retime their span-relative keyframes in the same edit. Frame offsets map between the first and last included frames and round to the nearest frame, with ties rounded up. A key on a one-frame source span stays at offset zero. Track and keyframe IDs, values and easing stay intact. If two keys of one track map to the same frame, the batch returns 422 STUDIO_KEYFRAME_COLLISION. The result id is the scene UUID. Identical ranges are a no-op. Existing run captures retain their saved timing."
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
@@ -252,6 +257,7 @@ func addStudioSchemas(schemas object) {
 		remove("channel.remove", "channelId", "Remove the Score channel, its spans, their keyframes and span-scoped Behavior bindings."),
 		behaviorAction("span.upsert", []string{"span"}, object{"span": ref("StudioSpan")}),
 		updateSpanRanges,
+		scaleSpanRanges,
 		remove("span.remove", "spanId", "Remove the Score span, its keyframes and span-scoped Behavior bindings."),
 		behaviorAction("stageFrame.set", []string{"frame"}, object{"frame": stageFrameInput}),
 		behaviorAction("marker.upsert", []string{"marker"}, object{"marker": ref("StudioMarker")}),

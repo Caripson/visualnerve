@@ -4,12 +4,18 @@ import { useEditor } from '../src/state/editor';
 import { WorkspaceDatabase } from '../src/storage/database';
 import { Repository } from '../src/storage/repository';
 import {
+  scaleStudioSpanRanges,
   updateStudioSpan,
   updateStudioSpanRanges,
   withStudioProject,
 } from '../src/studio/authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from '../src/studio/chart-authoring';
-import { emptyStudioProject, getStudioProject, type StudioScoreCue } from '../src/studio/document';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type StudioScoreCue,
+  type StudioTrack,
+} from '../src/studio/document';
 import {
   moveStudioScene,
   removeStudioCue,
@@ -47,6 +53,38 @@ function fixture() {
     marker,
     second,
     cue,
+  };
+}
+
+function animationFixture(ranges: readonly (readonly [number, number])[], frameCount = 60) {
+  const { graph } = fixture();
+  const project = getStudioProject(graph)!;
+  const scene = { ...project.scenes[0], frameCount };
+  const channel = { id: id(), sceneId: scene.id, name: 'Animation' };
+  const member = {
+    id: id(),
+    name: 'Tile',
+    content: { kind: 'shape', shape: 'rectangle' } as const,
+  };
+  const sprites = ranges.map((_, index) => ({
+    id: id(),
+    castId: member.id,
+    name: `Tile ${index + 1}`,
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 32, heightPx: 32, rotationRad: 0 },
+  }));
+  const spans = ranges.map(([firstFrame, endFrame], index) => ({
+    id: id(),
+    spriteId: sprites[index].id,
+    channelId: channel.id,
+    firstFrame,
+    endFrame,
+  }));
+  return {
+    graph,
+    sceneId: scene.id,
+    channelId: channel.id,
+    project: { ...project, scenes: [scene], channels: [channel], cast: [member], sprites, spans },
   };
 }
 
@@ -145,6 +183,143 @@ it('validates group ranges together while retaining span-relative keyframes and 
   expect(getStudioProject(before)?.spans).toEqual([...spans, repeated]);
   const singleToLater = updateStudioSpan(before, first.id, { ...edits[0], channelId: later.id });
   expect(getStudioProject(singleToLater)?.spans[0]).toMatchObject({ channelId: later.id });
+});
+
+it('scales swapped span ranges atomically while preserving animation identities and easing', () => {
+  const { graph, sceneId, channelId, project } = animationFixture([
+    [0, 5],
+    [5, 8],
+    [8, 9],
+  ]);
+  const [first, second, oneFrame] = project.spans;
+  const tracks: StudioTrack[] = [
+    {
+      id: id(),
+      spanId: first.id,
+      property: 'opacity',
+      keyframes: [
+        { id: id(), frame: 4, value: 1 },
+        { id: id(), frame: 2, value: 0.5, easing: 'ease-out' },
+        { id: id(), frame: 0, value: 0, easing: 'ease-in-out' },
+      ],
+    },
+    {
+      id: id(),
+      spanId: second.id,
+      property: 'position',
+      keyframes: [
+        { id: id(), frame: 0, value: { xPx: 10, yPx: 20 } },
+        { id: id(), frame: 1, value: { xPx: 20, yPx: 10 }, easing: 'linear' },
+        { id: id(), frame: 2, value: { xPx: 30, yPx: 40 } },
+      ],
+    },
+    {
+      id: id(),
+      spanId: oneFrame.id,
+      property: 'color',
+      keyframes: [{ id: id(), frame: 0, value: '#123456' }],
+    },
+  ];
+  const before = withStudioProject(graph, { ...project, tracks });
+  const edits = [
+    { spanId: first.id, channelId, firstFrame: 4, endFrame: 8 },
+    { spanId: second.id, channelId, firstFrame: 0, endFrame: 4 },
+    { spanId: oneFrame.id, channelId, firstFrame: 8, endFrame: 11 },
+  ];
+  expect(() => scaleStudioSpanRanges(before, sceneId, edits.slice(0, 1))).toThrow('cannot overlap');
+  const scaled = scaleStudioSpanRanges(before, sceneId, edits);
+  expect(getStudioProject(scaled)).toMatchObject({
+    spans: [
+      { ...first, firstFrame: 4, endFrame: 8 },
+      { ...second, firstFrame: 0, endFrame: 4 },
+      { ...oneFrame, endFrame: 11 },
+    ],
+    tracks: [
+      {
+        ...tracks[0],
+        keyframes: tracks[0].keyframes.map((key, index) => ({ ...key, frame: [3, 2, 0][index] })),
+      },
+      {
+        ...tracks[1],
+        keyframes: tracks[1].keyframes.map((key, index) => ({ ...key, frame: [0, 2, 3][index] })),
+      },
+      tracks[2],
+    ],
+  });
+  expect(getStudioProject(before)?.tracks).toEqual(tracks);
+  expect(scaleStudioSpanRanges(scaled, sceneId, edits)).toBe(scaled);
+});
+
+it('rejects a collapsed track with an indexed error and leaves all ranges and keys unchanged', () => {
+  const { graph, sceneId, channelId, project } = animationFixture([
+    [0, 5],
+    [5, 10],
+  ]);
+  const [first, second] = project.spans;
+  const tracks: StudioTrack[] = [
+    {
+      id: id(),
+      spanId: first.id,
+      property: 'opacity',
+      keyframes: [{ id: id(), frame: 2, value: 0.5 }],
+    },
+    {
+      id: id(),
+      spanId: second.id,
+      property: 'color',
+      keyframes: [
+        { id: id(), frame: 1, value: '#123456' },
+        { id: id(), frame: 4, value: '#abcdef' },
+      ],
+    },
+  ];
+  const before = withStudioProject(graph, { ...project, tracks });
+  const original = structuredClone(before);
+  const edits = [
+    { spanId: first.id, channelId, firstFrame: 10, endFrame: 20 },
+    { spanId: second.id, channelId, firstFrame: 0, endFrame: 1 },
+  ];
+  expect(() => scaleStudioSpanRanges(before, sceneId, edits, 'actions.3')).toThrow(
+    expect.objectContaining({
+      status: 422,
+      code: 'STUDIO_KEYFRAME_COLLISION',
+      issues: [expect.objectContaining({ path: 'actions.3.edits.1' })],
+    }),
+  );
+  expect(() =>
+    scaleStudioSpanRanges(before, sceneId, [edits[1], { ...edits[0], endFrame: Infinity }]),
+  ).toThrow(
+    expect.objectContaining({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [expect.objectContaining({ path: 'spanRanges.edits.1.endFrame' })],
+    }),
+  );
+  expect(before).toEqual(original);
+});
+
+it('places safe-integer frame offsets exactly near a rounding boundary', () => {
+  const maximum = Number.MAX_SAFE_INTEGER;
+  const { graph, sceneId, channelId, project } = animationFixture([[0, maximum - 1]], maximum);
+  const [span] = project.spans;
+  // The mapped middle key is just below a half-frame even though floating point rounds it to a tie.
+  const middle = (maximum - 3) / 2;
+  const track: StudioTrack = {
+    id: id(),
+    spanId: span.id,
+    property: 'opacity',
+    keyframes: [
+      { id: id(), frame: middle, value: 0.5 },
+      { id: id(), frame: maximum - 2, value: 1 },
+    ],
+  };
+  const before = withStudioProject(graph, { ...project, tracks: [track] });
+  const scaled = scaleStudioSpanRanges(before, sceneId, [
+    { spanId: span.id, channelId, firstFrame: 0, endFrame: maximum },
+  ]);
+  expect(getStudioProject(scaled)?.tracks?.[0].keyframes.map(({ frame }) => frame)).toEqual([
+    middle,
+    maximum - 1,
+  ]);
 });
 
 it('keeps marker and cue edits undoable and persists existing IDs after reopen', async () => {

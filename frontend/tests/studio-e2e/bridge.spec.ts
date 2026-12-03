@@ -12,7 +12,7 @@ import type {
   StudioBridgeActionResult,
   StudioBridgeProjection,
 } from '../../src/studio/bridge-commands';
-import { openWorkspace, whiteboard } from './fixtures';
+import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 import {
   actor,
   approveScriptedStageSource,
@@ -2332,6 +2332,264 @@ test('REST, MCP and Score apply occupied range changes as one undoable edit', as
       });
       await undo();
     });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('Score, REST and MCP scale animation and preserve keyframes through Undo and reload', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const password = await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const title = 'Timed rotation';
+    const { diagram } = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph(title) },
+      201,
+    );
+    const graphPath = `/diagrams/${diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const sceneId = randomUUID();
+    const channelId = randomUUID();
+    const castId = randomUUID();
+    const first = {
+      id: randomUUID(),
+      spriteId: randomUUID(),
+      channelId,
+      firstFrame: 2,
+      endFrame: 7,
+    };
+    const second = {
+      id: randomUUID(),
+      spriteId: randomUUID(),
+      channelId,
+      firstFrame: 14,
+      endFrame: 19,
+    };
+    const key = (
+      spanId: string,
+      property: string,
+      frame: number,
+      value: number,
+      easing?: string,
+    ) => ({
+      type: 'keyframe.upsert',
+      spanId,
+      property,
+      keyframe: { id: randomUUID(), frame, value, ...(easing ? { easing } : {}) },
+    });
+    const middleAngle = Math.PI / 2;
+    const endAngle = (Math.PI * 3) / 4;
+    await mcp(commands, 'POST', {
+      baseVersion: diagram.version,
+      actions: [
+        { type: 'scene.upsert', scene: { id: sceneId, name: 'Rotation', frameCount: 34 } },
+        { type: 'channel.upsert', channel: { id: channelId, sceneId, name: 'Artwork' } },
+        {
+          type: 'cast.upsert',
+          member: {
+            id: castId,
+            name: 'Reusable artwork',
+            content: { kind: 'shape', shape: 'rectangle', style: { fill: '#266494' } },
+          },
+        },
+        ...[first, second].flatMap((span, index) => [
+          {
+            type: 'sprite.place',
+            spriteId: span.spriteId,
+            castId,
+            name: index === 0 ? 'Rotation card' : 'Second card',
+            position: { xPx: 20 + 100 * index, yPx: 20, widthPx: 80, heightPx: 60 },
+          },
+          { type: 'span.upsert', span },
+        ]),
+        key(first.id, 'rotation', 0, 0, 'ease-in'),
+        key(first.id, 'rotation', 2, middleAngle, 'ease-out'),
+        key(first.id, 'rotation', 4, endAngle),
+        key(first.id, 'opacity', 1, 0.25, 'ease-in-out'),
+        key(first.id, 'opacity', 3, 0.85),
+        key(second.id, 'opacity', 0, 0.4, 'ease-in'),
+        key(second.id, 'opacity', 4, 0.8),
+      ],
+    });
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    const readStudio = () => rest<StudioDocument>(studio);
+    const initial = await readStudio();
+    expect(initial.capabilities.authoringActions).toContain('span.ranges.scale');
+    const original = initial.project!;
+    expect(original.tracks).toHaveLength(3);
+
+    const score = page.getByRole('region', { name: 'Score', exact: true });
+    const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
+    const firstButton = spanButton(first.id);
+    const secondButton = spanButton(second.id);
+    const spanForm = score.getByRole('form', { name: 'Selected Score span', exact: true });
+    const scale = spanForm.getByRole('button', { name: 'Scale animation', exact: true });
+    const undo = async () => {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect.poll(async () => (await readStudio()).project).toEqual(original);
+      await expect(firstButton).toHaveAccessibleName('Rotation card, Artwork, frames 2 through 6');
+    };
+    const draftRange = async (firstFrame: number, endFrame: number) => {
+      await firstButton.press('Enter');
+      await spanForm.getByLabel('First frame', { exact: true }).fill(String(firstFrame));
+      await spanForm.getByLabel('End frame (exclusive)', { exact: true }).fill(String(endFrame));
+    };
+    const draftFirst = { ...first, firstFrame: 4, endFrame: 12 };
+    const firstTracksScaled = original.tracks!.map((track) => ({
+      ...track,
+      keyframes: track.keyframes.map((keyframe, index) => ({
+        ...keyframe,
+        frame:
+          track.spanId !== first.id
+            ? keyframe.frame
+            : (track.property === 'rotation' ? [0, 4, 7] : [2, 5])[index],
+      })),
+    }));
+    const scaled = { ...original, spans: [draftFirst, second], tracks: firstTracksScaled };
+    const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+    const sprite = page.locator(`.studio-stage [data-sprite-id="${first.spriteId}"]`);
+    const expectAngle = async (frame: number, angle: number) => {
+      await controls.getByLabel('Preview frame', { exact: true }).fill(String(frame));
+      await controls.getByRole('button', { name: 'Preview', exact: true }).click();
+      await expect(
+        controls.getByText(`Previewing Rotation, frame ${frame}`, { exact: true }),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          sprite.evaluate((element) => {
+            const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+            return Math.atan2(matrix.b, matrix.a);
+          }),
+        )
+        .toBeCloseTo(angle, 5);
+    };
+    const leavePreview = () =>
+      controls.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+
+    await test.step('ordinary Range keeps key offsets when expanding the span', async () => {
+      await draftRange(draftFirst.firstFrame, draftFirst.endFrame);
+      await expect(scale).toBeEnabled();
+      await spanForm.getByRole('button', { name: 'Apply range', exact: true }).click();
+      await expect.poll(readStudio).toMatchObject({
+        baseVersion: initial.baseVersion + 1,
+        project: { ...original, spans: [draftFirst, second] },
+      });
+      await expectAngle(8, endAngle);
+      await leavePreview();
+      await undo();
+    });
+
+    await test.step('Scale retimes all tracks and keeps each eased endpoint', async () => {
+      const before = await readStudio();
+      await draftRange(draftFirst.firstFrame, draftFirst.endFrame);
+      await scale.click();
+      await expect
+        .poll(readStudio)
+        .toMatchObject({ baseVersion: before.baseVersion + 1, project: scaled });
+      expect((await readStudio()).project).toEqual(scaled);
+      await expectAngle(8, middleAngle);
+      await expectAngle(11, endAngle);
+      await leavePreview();
+      await undo();
+    });
+
+    await test.step('Scale the selected group and Undo it as one change', async () => {
+      await firstButton.click();
+      await secondButton.click({ modifiers: ['Shift'] });
+      const group = score.getByRole('group', { name: 'Selected Score spans', exact: true });
+      await expect(group.getByRole('status')).toHaveText('2 spans selected');
+      await group.getByRole('combobox', { name: 'Scale edge', exact: true }).selectOption('end');
+      await group.getByRole('spinbutton', { name: 'Scale by frames', exact: true }).fill('3');
+      const before = await readStudio();
+      await group.getByRole('button', { name: 'Apply scale', exact: true }).click();
+      await expect.poll(readStudio).toMatchObject({
+        baseVersion: before.baseVersion + 1,
+        project: {
+          ...original,
+          spans: [
+            { ...first, endFrame: 10 },
+            { ...second, endFrame: 22 },
+          ],
+          tracks: firstTracksScaled.map((track) =>
+            track.spanId === second.id
+              ? {
+                  ...track,
+                  keyframes: track.keyframes.map((keyframe, index) => ({
+                    ...keyframe,
+                    frame: 7 * index,
+                  })),
+                }
+              : track,
+          ),
+        },
+      });
+      await undo();
+    });
+
+    await test.step('REST and MCP reject collapse, then store the same scaling result as Score', async () => {
+      const before = await readStudio();
+      const untouched = await rest<Graph>(graphPath);
+      const batch = (firstFrame: number, endFrame: number, baseVersion = before.baseVersion) => ({
+        baseVersion,
+        actions: [
+          {
+            type: 'span.ranges.scale',
+            sceneId,
+            edits: [{ spanId: first.id, channelId, firstFrame, endFrame }],
+          },
+        ],
+      });
+      const collapse = batch(2, 4);
+      const collision = await rest(validate, 'POST', collapse, 422);
+      expect(collision).toMatchObject({ code: 'STUDIO_KEYFRAME_COLLISION' });
+      expect(await mcp(commands, 'POST', collapse, 422)).toEqual(collision);
+      expect(await rest<Graph>(graphPath)).toEqual(untouched);
+
+      const change = batch(draftFirst.firstFrame, draftFirst.endFrame);
+      expect(await mcp(validate, 'POST', change)).toEqual({
+        diagramId: diagram.id,
+        baseVersion: before.baseVersion,
+        actionCount: 1,
+      });
+      expect(await readStudio()).toEqual(before);
+      const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+      const applied = await mcp<AuthoringResult>(commands, 'POST', change, 200, operationId);
+      expect(applied).toMatchObject({
+        baseVersion: before.baseVersion + 1,
+        results: [{ type: 'span.ranges.scale', id: sceneId }],
+      });
+      expect(await rest(commands, 'POST', change, 200, operationId)).toEqual(applied);
+      expect(
+        await rest(
+          commands,
+          'POST',
+          batch(draftFirst.firstFrame, draftFirst.endFrame, applied.baseVersion),
+        ),
+      ).toEqual(applied);
+      expect((await readStudio()).project).toEqual(scaled);
+    });
+
+    await page.reload();
+    await page.getByLabel('Workspace password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(firstButton).toHaveAccessibleName('Rotation card, Artwork, frames 4 through 11');
+    expect(authored(await exportStudio(page))).toEqual(scaled);
   } finally {
     await request.dispose();
   }

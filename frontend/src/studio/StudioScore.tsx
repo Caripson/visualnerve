@@ -22,7 +22,8 @@ import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag
 import { studioCastDragType } from './StudioCastPanel';
 import './score.css';
 
-type DragMode = 'move' | 'start' | 'end';
+type SpanEdge = 'start' | 'end';
+type DragMode = 'move' | SpanEdge;
 
 interface StudioScoreProps {
   project: StudioProjectV1;
@@ -38,6 +39,7 @@ interface StudioScoreProps {
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange) => void;
   onUpdateSpans?: (edits: StudioSpanRangeEdit[]) => void;
+  onScaleSpans?: (edits: StudioSpanRangeEdit[]) => void;
   onRemoveSpan?: (spanId: string) => void;
   onRemoveChannel?: (channelId: string) => void;
   onToggleChannelHidden?: (channelId: string) => void;
@@ -277,6 +279,20 @@ function sameRange(a: SpanRange, b: SpanRange): boolean {
   return a.channelId === b.channelId && a.firstFrame === b.firstFrame && a.endFrame === b.endFrame;
 }
 
+function offsetSpanRange(
+  span: ScoreSpan,
+  mode: DragMode,
+  frames: number,
+  channelId = span.channelId,
+): StudioSpanRangeEdit {
+  return {
+    spanId: span.id,
+    channelId,
+    firstFrame: span.firstFrame + (mode === 'end' ? 0 : frames),
+    endFrame: span.endFrame + (mode === 'start' ? 0 : frames),
+  };
+}
+
 function offsetRanges(
   timeline: ScoreTimeline,
   spans: ScoreSpan[],
@@ -302,12 +318,9 @@ function offsetRanges(
     mode === 'move'
       ? clamp(rows, -Math.min(...rowIndices), channels.length - 1 - Math.max(...rowIndices))
       : 0;
-  return spans.map(({ id, firstFrame, endFrame }, index) => ({
-    spanId: id,
-    channelId: channels[rowIndices[index] + rowOffset].id,
-    firstFrame: firstFrame + (mode === 'end' ? 0 : frameOffset),
-    endFrame: endFrame + (mode === 'start' ? 0 : frameOffset),
-  }));
+  return spans.map((span, index) =>
+    offsetSpanRange(span, mode, frameOffset, channels[rowIndices[index] + rowOffset].id),
+  );
 }
 
 function scoreTimeline(
@@ -342,12 +355,14 @@ function ScoreRangeEditor({
   channels,
   frameCount,
   onUpdateSpan,
+  onScaleSpans,
   onRemoveSpan,
 }: {
   span: ScoreSpan;
   channels: ScoreChannel[];
   frameCount: number;
   onUpdateSpan: StudioScoreProps['onUpdateSpan'];
+  onScaleSpans?: StudioScoreProps['onScaleSpans'];
   onRemoveSpan?: StudioScoreProps['onRemoveSpan'];
 }) {
   const key = `${span.id}/${span.channelId}/${span.firstFrame}/${span.endFrame}`;
@@ -372,6 +387,14 @@ function ScoreRangeEditor({
     endFrame: Number(fields.endFrame),
   };
   const changed = !sameRange(span, range);
+  const canScale =
+    fields.firstFrame !== '' &&
+    Number.isSafeInteger(range.firstFrame) &&
+    Number.isSafeInteger(range.endFrame) &&
+    range.firstFrame >= 0 &&
+    range.firstFrame < range.endFrame &&
+    range.endFrame <= frameCount &&
+    range.endFrame - range.firstFrame !== span.endFrame - span.firstFrame;
 
   return (
     <form
@@ -417,9 +440,23 @@ function ScoreRangeEditor({
           onChange={(event) => setDraft({ ...fields, endFrame: event.target.value })}
         />
       </label>
-      <button type="submit" disabled={!changed}>
+      <button
+        type="submit"
+        disabled={!changed}
+        title={onScaleSpans ? 'Change the span range and keep its keyframe offsets' : undefined}
+      >
         Apply range
       </button>
+      {onScaleSpans && (
+        <button
+          type="button"
+          disabled={!canScale}
+          title="Fit the keyframes to the new span duration"
+          onClick={() => onScaleSpans([{ spanId: span.id, ...range }])}
+        >
+          Scale animation
+        </button>
+      )}
       {onRemoveSpan && (
         <button type="button" onClick={() => onRemoveSpan(span.id)}>
           Remove span
@@ -429,14 +466,51 @@ function ScoreRangeEditor({
   );
 }
 
+function ScoreEdgeOffsetForm({
+  action,
+  onEdit,
+}: {
+  action: 'Trim' | 'Scale';
+  onEdit: (edge: SpanEdge, frames: number) => void;
+}) {
+  return (
+    <form
+      className="studio-score-range"
+      aria-label={`${action} selected spans`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const frames = Number(fields.get('frames'));
+        if (Number.isSafeInteger(frames))
+          onEdit(fields.get('edge') === 'start' ? 'start' : 'end', frames);
+      }}
+    >
+      <label>
+        {action} edge
+        <select name="edge">
+          <option value="start">Start</option>
+          <option value="end">End</option>
+        </select>
+      </label>
+      <label>
+        {action} by frames
+        <input type="number" name="frames" step="1" defaultValue="0" required />
+      </label>
+      <button type="submit">Apply {action.toLowerCase()}</button>
+    </form>
+  );
+}
+
 function ScoreGroupEditor({
   count,
   onEdit,
+  onScale,
   onClear,
   onRemovePrimary,
 }: {
   count: number;
   onEdit: (mode: DragMode, frames: number, rows: number) => void;
+  onScale?: (edge: SpanEdge, frames: number) => void;
   onClear: () => void;
   onRemovePrimary?: () => void;
 }) {
@@ -474,29 +548,8 @@ function ScoreGroupEditor({
         </label>
         <button type="submit">Apply move</button>
       </form>
-      <form
-        className="studio-score-range"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          const frames = Number(fields.get('frames'));
-          if (Number.isSafeInteger(frames))
-            onEdit(fields.get('edge') === 'start' ? 'start' : 'end', frames, 0);
-        }}
-      >
-        <label>
-          Trim edge
-          <select name="edge">
-            <option value="start">Start</option>
-            <option value="end">End</option>
-          </select>
-        </label>
-        <label>
-          Trim by frames
-          <input type="number" name="frames" step="1" defaultValue="0" required />
-        </label>
-        <button type="submit">Apply trim</button>
-      </form>
+      <ScoreEdgeOffsetForm action="Trim" onEdit={(edge, frames) => onEdit(edge, frames, 0)} />
+      {onScale && <ScoreEdgeOffsetForm action="Scale" onEdit={onScale} />}
     </div>
   );
 }
@@ -515,6 +568,7 @@ export function StudioScore({
   onAddChannel,
   onUpdateSpan,
   onUpdateSpans,
+  onScaleSpans,
   onRemoveSpan,
   onRemoveChannel,
   onToggleChannelHidden,
@@ -573,6 +627,9 @@ export function StudioScore({
         ? [selectedSpan]
         : [];
   const selectedIds = new Set(selectedSpans.map(({ id }) => id));
+  const canScaleSelection =
+    !!onScaleSpans &&
+    projectTracks?.some(({ spanId, keyframes }) => selectedIds.has(spanId) && keyframes.length > 0);
   const previewIds = new Set(preview?.map(({ spanId }) => spanId));
   const previewByChannel = new Map<string, StudioSpanRangeEdit[]>();
   for (const edit of preview ?? []) {
@@ -748,6 +805,12 @@ export function StudioScore({
       const [{ spanId, ...range }] = edits;
       onUpdateSpan(spanId, range);
     }
+  };
+
+  const scaleRanges = (edits: StudioSpanRangeEdit[]) => {
+    if (!edits.some((edit) => !sameRange(spans.get(edit.spanId)!, edit))) return;
+    cancelDrag();
+    onScaleSpans?.(edits);
   };
 
   const begin = (event: PointerEvent<HTMLElement>, span: ScoreSpan, mode: DragMode) => {
@@ -1256,6 +1319,12 @@ export function StudioScore({
               cancelDrag();
               commitRanges(offsetRanges(timeline, selectedSpans, mode, frames, rows));
             }}
+            onScale={
+              canScaleSelection
+                ? (edge, frames) =>
+                    scaleRanges(selectedSpans.map((span) => offsetSpanRange(span, edge, frames)))
+                : undefined
+            }
           />
         ) : (
           <ScoreRangeEditor
@@ -1263,6 +1332,7 @@ export function StudioScore({
             channels={channels}
             frameCount={frameCount}
             onUpdateSpan={onUpdateSpan}
+            onScaleSpans={canScaleSelection ? scaleRanges : undefined}
             onRemoveSpan={onRemoveSpan}
           />
         ))}
