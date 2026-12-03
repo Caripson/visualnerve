@@ -1,5 +1,6 @@
 import {
   Circle,
+  FolderOpen,
   Image,
   ImagePlus,
   List,
@@ -113,6 +114,7 @@ interface StudioCastPanelProps {
   onDelete?: (id: string) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
   onOpenBehaviorLibrary?: () => void;
+  onOpenCollections?: () => void;
   onAttachBehavior?: (id: string, scopes: readonly ('sprite' | 'frame')[]) => void;
   compact?: boolean;
   busy: boolean;
@@ -134,6 +136,7 @@ export function StudioCastPanel({
   onDelete,
   onOpenBehavior,
   onOpenBehaviorLibrary,
+  onOpenCollections,
   onAttachBehavior,
   compact,
   busy,
@@ -266,6 +269,17 @@ export function StudioCastPanel({
     >
       <header className="studio-cast-header">
         <h2 id={heading}>Cast</h2>
+        {onOpenCollections && (
+          <button
+            type="button"
+            aria-label="Cast collections"
+            disabled={busy}
+            onClick={onOpenCollections}
+          >
+            <FolderOpen size={16} aria-hidden="true" />
+            Collections
+          </button>
+        )}
         <button type="button" disabled={busy} onClick={() => importInput.current?.click()}>
           <ImagePlus size={16} aria-hidden="true" />
           Add image
@@ -733,7 +747,7 @@ function CastScorePlacementControl({
   );
 }
 
-function CastMediaPreview({ asset }: { asset: StudioMediaAssetV1 }) {
+export function CastMediaPreview({ asset }: { asset: StudioMediaAssetV1 }) {
   const url = useStudioMediaUrl(asset);
   const media = useRef<HTMLMediaElement | null>(null);
   useEffect(() => {

@@ -78,6 +78,13 @@ Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappe
 
 I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.
 
+## Återanvänd Cast i ett annat projekt
+
+1. Öppna **Collections** i Cast och välj **Save selection**. Ge samlingen ett namn och markera till exempel en bild, en form och en Behavior-definition. Välj **Save collection** för att spara urvalet i den krypterade arbetsytan.
+2. Öppna ett annat Studio-projekt i samma arbetsyta. Välj **Collections → Import from collection** och välj samlingen. Klicka på en rad för att granska innehåll, källversion och sparade referenser. Markera de medlemmar och definitioner som du vill kopiera.
+3. Välj motsvarande sparad markör i målprojektet för varje vald knapp. För en Behavior med projektreferenser visar förhandsvisningen vilka värden du behöver kontrollera när du fäster definitionen. Välj **Import selected**. Ett namn som redan används får ett suffix så att båda posterna går att hitta.
+4. Placera en kopierad medlem på Stage och fäst en kopierad Behavior. Granska den sparade källan i målprojektet genom **Review saved source** och **Allow saved source**. **Undo** efter importen återställer hela importsteget. Målprojektets JSON-export innehåller de kopierade originalbyten och definitionerna.
+
 ## Dela en körning i den fristående Playern
 
 Öppna **Window → Export Player package** i Studio. Välj vilka Score-scener, Explain-steg och Explore-reglage som ska delas. Tryck **Review package** för att granska den sparade revisionen, beroenden, skript och körinställningar. **Open audience preview** öppnar den riktiga Playern i en egen flik. **Download Player package** sparar samma ZIP som du just har förhandsvisat.

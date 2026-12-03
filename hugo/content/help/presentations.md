@@ -130,6 +130,14 @@ Use **Cancel video** to stop export. Manual camera movement, diagram edits or cl
 
 The file downloads in the connected browser. API/MCP can start, inspect and cancel export but receives state rather than video bytes. Temporary frames, audio and encoded buffers are not saved in IndexedDB or backups. The editable diagram and saved sequence remain intact.
 
+## Reuse Cast in another Studio project
+
+In the local Studio preview, choose **Collections → Save selection** in Cast. Name the collection, select the Cast members and Behavior definitions you want, then choose **Save collection**. The encrypted workspace stores the selection for reuse in its Studio projects.
+
+Open the destination project and choose **Collections → Import from collection**. Select the collection, then select an item to preview its contents and references. Check the entries to import. For a selected button, pick its destination Score marker. Choose **Import selected** to copy the entries in one undoable edit. Each copy has its own identity in the destination, and conflicting names get a suffix.
+
+When you attach a copied Behavior, check its project references and review its saved source in the destination project. The project export includes copied image originals and Behavior definitions.
+
 ## Animate a sprite in Studio
 
 In the local Studio development preview, open **Score** and **Stage** from **Window**. Select the sprite's span in Score. Each animated property has its own row. Select a keyframe to edit its value, **Frame offset**, or **Easing to next keyframe**. The ruler displays scene frames. The frame offset is counted from the start of the selected span.

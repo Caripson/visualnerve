@@ -1,6 +1,7 @@
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import type { WorkspaceBackup } from '../storage/database';
+import { studioCastCollectionsPreference } from '../storage/studio-cast-collections-preference';
 import { studioDevEnabled } from './feature';
 import { getStudioProject, validateStudioGraph, type StudioEnvelope } from './document';
 
@@ -120,6 +121,7 @@ function embeddedGraphs(backup: WorkspaceBackup): Graph[] {
 export function workspaceBackupContainsStudio(backup: WorkspaceBackup): boolean {
   return (
     backup.diagrams.some(hasStudio) ||
+    backup.settings.some((setting) => setting?.key === studioCastCollectionsPreference) ||
     embeddedGraphs(backup).some((graph) => hasStudio(graph.diagram))
   );
 }

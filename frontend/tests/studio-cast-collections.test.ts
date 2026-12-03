@@ -1,0 +1,289 @@
+import { createHash } from 'node:crypto';
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  getBehaviorLibrary,
+  setBehaviorLibrary,
+  type BehaviorDefinition,
+} from '../src/behaviors/document';
+import { approveBehaviorSource, canRunBehavior, resetBehaviorTrust } from '../src/behaviors/trust';
+import { blankGraph } from '../src/model/types';
+import { useEditor } from '../src/state/editor';
+import { withStudioProject } from '../src/studio/authoring';
+import {
+  createStudioCastCollection,
+  importStudioCastCollection,
+  previewStudioCastCollectionImport,
+  readStudioCastCollections,
+  validateStudioCastCollection,
+} from '../src/studio/cast-collections';
+import { emptyStudioProject, getStudioProject, type StudioAssetV1 } from '../src/studio/document';
+import { decodeProjectTransfer, encodeProjectTransfer } from '../src/studio/transfer';
+
+vi.mock(import('../src/studio/feature'), async (load) => ({
+  ...(await load()),
+  studioDevEnabled: true,
+}));
+
+const id = () => crypto.randomUUID();
+const bytes =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRygAAAAASUVORK5CYII=';
+const wavBytes = 'UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==';
+
+function fixture() {
+  const sceneId = id();
+  const otherSceneId = id();
+  const markerId = id();
+  const otherMarkerId = id();
+  const asset: StudioAssetV1 = {
+    id: id(),
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    data: bytes,
+    byteLength: Buffer.from(bytes, 'base64').length,
+    sha256: createHash('sha256').update(Buffer.from(bytes, 'base64')).digest('hex'),
+    widthPx: 1,
+    heightPx: 1,
+  };
+  const media = {
+    id: id(),
+    kind: 'audio' as const,
+    formatVersion: 1 as const,
+    mime: 'audio/wav' as const,
+    encoding: 'base64' as const,
+    data: wavBytes,
+    sha256: createHash('sha256').update(Buffer.from(wavBytes, 'base64')).digest('hex'),
+    byteLength: Buffer.from(wavBytes, 'base64').length,
+    durationMs: 1,
+  };
+  const project = {
+    ...emptyStudioProject(),
+    scenes: [
+      { id: sceneId, name: 'Opening', frameCount: 20 },
+      { id: otherSceneId, name: 'Details', frameCount: 20 },
+    ],
+    markers: [
+      { id: markerId, name: 'Start', sceneId, frame: 2 },
+      { id: otherMarkerId, name: 'Start', sceneId: otherSceneId, frame: 3 },
+    ],
+    assets: [asset],
+    mediaAssets: [media],
+    cast: [
+      { id: id(), name: 'Logo', content: { kind: 'asset' as const, assetId: asset.id } },
+      { id: id(), name: 'Logo background', content: { kind: 'asset' as const, assetId: asset.id } },
+      {
+        id: id(),
+        name: 'Read more',
+        content: {
+          kind: 'button' as const,
+          text: 'Read',
+          action: { kind: 'goto' as const, markerId },
+        },
+      },
+      {
+        id: id(),
+        name: 'Next',
+        content: {
+          kind: 'button' as const,
+          text: 'Next',
+          action: { kind: 'goto' as const, markerId: otherMarkerId },
+        },
+      },
+      { id: id(), name: 'Sound', content: { kind: 'media' as const, assetId: media.id } },
+      { id: id(), name: 'Omitted', content: { kind: 'text' as const, text: 'Do not copy' } },
+    ],
+  };
+  const definitions: BehaviorDefinition[] = [
+    {
+      id: id(),
+      name: 'Read more',
+      version: 4,
+      source: 'parameter destination as text\non spriteActivated\n  go to marker destination\nend',
+      draftSource: 'on spriteActivated\n  apply impulse 1 4 to body "draft-body"\nend',
+    },
+    {
+      id: id(),
+      name: 'Queue notice',
+      version: 2,
+      source: 'parameter receiver as node\non queueChanged\n  send "ready" to node receiver\nend',
+    },
+    { id: id(), name: 'Future source', version: 90, source: 'Future language remains editable.' },
+  ];
+  const graph = setBehaviorLibrary(withStudioProject(blankGraph('Source project'), project), {
+    definitions,
+    bindings: [],
+  });
+  const selection = {
+    memberIds: project.cast.slice(0, -1).map(({ id }) => id),
+    behaviorIds: definitions.map(({ id }) => id),
+  };
+  return { graph, project, definitions, selection };
+}
+
+afterEach(() => {
+  useEditor.getState().setGraph(null);
+  resetBehaviorTrust();
+});
+
+it('keeps only an explicit selection and previews external references and name conflicts', () => {
+  const { graph, project, definitions, selection } = fixture();
+  const collection = createStudioCastCollection(graph, '  Reusable parts  ', selection);
+  expect(collection.name).toBe('Reusable parts');
+  expect(collection.members).toEqual(project.cast.slice(0, -1));
+  expect(collection.assets).toEqual(project.assets);
+  expect(collection.mediaAssets).toEqual(project.mediaAssets);
+  expect(collection.markers).toEqual(project.markers.map(({ id, name }) => ({ id, name })));
+  expect(collection.behaviors).toEqual(definitions);
+  expect(collection).not.toHaveProperty('scenes');
+  expect(collection).not.toHaveProperty('bindings');
+  expect(
+    readStudioCastCollections(
+      JSON.parse(JSON.stringify({ formatVersion: 1, collections: [collection] })),
+    ),
+  ).toEqual([collection]);
+
+  const target = setBehaviorLibrary(
+    withStudioProject(blankGraph('Target project'), {
+      ...emptyStudioProject(),
+      cast: [{ id: id(), name: 'logo', content: { kind: 'text', text: 'Already here' } }],
+    }),
+    { definitions: [{ ...definitions[0], name: 'read more' }], bindings: [] },
+  );
+  const preview = previewStudioCastCollectionImport(target, collection, selection);
+  expect(preview.members[0].name).toBe('Logo (2)');
+  expect(preview.members[2].marker).toEqual(collection.markers[0]);
+  expect(preview.behaviors[0]).toMatchObject({
+    name: 'Read more (2)',
+    references: expect.arrayContaining([
+      { kind: 'marker', name: 'destination' },
+      { kind: 'body', name: 'draft-body', value: 'draft-body', draft: true },
+    ]),
+  });
+  expect(preview.behaviors[1].references).toEqual([{ kind: 'node', name: 'receiver' }]);
+  expect(preview.behaviors[2].references).toMatchObject([{ kind: 'unknown' }]);
+  expect(
+    previewStudioCastCollectionImport(blankGraph('New project'), collection, {
+      memberIds: [],
+      behaviorIds: [],
+    }),
+  ).toEqual({ members: [], behaviors: [] });
+});
+
+it('imports atomically with fresh IDs, explicit destination markers and independent source review', () => {
+  const { graph, project, definitions, selection } = fixture();
+  const collection = createStudioCastCollection(graph, 'Reusable parts', selection);
+  const sceneId = id();
+  const markerId = id();
+  const memberId = project.cast[0].id;
+  const target = setBehaviorLibrary(
+    withStudioProject(blankGraph('Target project'), {
+      ...emptyStudioProject(),
+      cast: [{ ...project.cast[0], content: { kind: 'text', text: 'Destination original' } }],
+      assets: [{ ...project.assets[0], id: id(), sha256: project.assets[0].sha256.toUpperCase() }],
+      scenes: [{ id: sceneId, name: 'Target scene', frameCount: 20 }],
+      markers: [{ id: markerId, name: 'Target marker', sceneId, frame: 6 }],
+    }),
+    { definitions: [definitions[0]], bindings: [] },
+  );
+  const initial = structuredClone(target);
+  expect(() =>
+    importStudioCastCollection(target, collection, selection, {
+      [project.cast[2].id]: project.markers[0].id,
+    }),
+  ).toThrow('Choose a destination Score marker');
+  expect(target).toEqual(initial);
+  const destinations = { [project.cast[2].id]: markerId, [project.cast[3].id]: markerId };
+  useEditor.getState().setGraph(target);
+  approveBehaviorSource(target.diagram.id, definitions[0]);
+  useEditor
+    .getState()
+    .command(
+      'Import Cast collection',
+      (current) => importStudioCastCollection(current, collection, selection, destinations).graph,
+    );
+  const imported = useEditor.getState().graph!;
+  const next = getStudioProject(imported)!;
+  expect(next.cast[0]).toEqual(getStudioProject(target)!.cast[0]);
+  expect(next.cast[1]).toMatchObject({ name: 'Logo (2)', content: { assetId: next.assets[0].id } });
+  expect(next.cast[1].id).not.toBe(memberId);
+  expect(next.cast[2].content).toEqual(next.cast[1].content);
+  expect(next.assets).toEqual(getStudioProject(target)!.assets);
+  expect(next.cast.slice(3, 5).map(({ content }) => content)).toMatchObject([
+    { kind: 'button', action: { markerId } },
+    { kind: 'button', action: { markerId } },
+  ]);
+  expect(next.mediaAssets?.[0]).toEqual({
+    ...project.mediaAssets[0],
+    id: next.mediaAssets?.[0].id,
+  });
+  expect(next.mediaAssets?.[0].id).not.toBe(project.mediaAssets[0].id);
+  expect(next.sprites).toEqual([]);
+  expect(next.markers).toEqual(getStudioProject(target)!.markers);
+  const library = getBehaviorLibrary(imported);
+  expect(library.definitions[1]).toEqual({
+    ...definitions[0],
+    id: library.definitions[1].id,
+    name: 'Read more (2)',
+  });
+  expect(library.definitions[1].id).not.toBe(definitions[0].id);
+  expect(library.definitions[3]).toMatchObject({ version: 90, source: definitions[2].source });
+  expect(canRunBehavior(target.diagram.id, definitions[0])).toBe(true);
+  expect(canRunBehavior(target.diagram.id, library.definitions[1])).toBe(false);
+  expect(library.bindings).toEqual([]);
+
+  useEditor.getState().undo();
+  expect(getStudioProject(useEditor.getState().graph!)).toEqual(getStudioProject(target));
+  expect(getBehaviorLibrary(useEditor.getState().graph!)).toEqual(getBehaviorLibrary(target));
+  useEditor.getState().redo();
+  const reopened = decodeProjectTransfer(
+    JSON.parse(JSON.stringify(encodeProjectTransfer(useEditor.getState().graph!))),
+  );
+  expect(getStudioProject(reopened)).toEqual(next);
+  expect(getBehaviorLibrary(reopened)).toEqual(library);
+});
+
+it('rejects unknown selection, missing or inconsistent originals, duplicate names and extra authority fields', () => {
+  const { graph, project, definitions, selection } = fixture();
+  const collection = createStudioCastCollection(graph, 'Reusable', selection);
+  expect(() =>
+    createStudioCastCollection(graph, 'No selection', { memberIds: [], behaviorIds: [] }),
+  ).toThrow('at least one');
+  expect(() =>
+    createStudioCastCollection(graph, 'Missing member', { memberIds: [id()], behaviorIds: [] }),
+  ).toThrow('no longer available');
+  expect(() => validateStudioCastCollection({ ...collection, assets: [] })).toThrow(
+    'invalid member, original or source marker',
+  );
+  expect(() =>
+    readStudioCastCollections({
+      formatVersion: 1,
+      collections: [collection, { ...collection, id: id(), name: 'reusable' }],
+    }),
+  ).toThrow('unique');
+  expect(() =>
+    validateStudioCastCollection({
+      ...collection,
+      behaviors: [{ ...definitions[0], approved: true }],
+    }),
+  ).toThrow('Invalid Cast collection fields');
+
+  const destination = withStudioProject(blankGraph('Target project'), {
+    ...emptyStudioProject(),
+    assets: [{ ...project.assets[0], id: id(), widthPx: 2 }],
+  });
+  expect(() =>
+    importStudioCastCollection(destination, collection, {
+      memberIds: [project.cast[0].id],
+      behaviorIds: [],
+    }),
+  ).toThrow('inconsistent data or metadata');
+  expect(getStudioProject(destination)?.cast).toEqual([]);
+  const fromNew = importStudioCastCollection(blankGraph('New project'), collection, {
+    memberIds: [],
+    behaviorIds: [definitions[0].id],
+  });
+  const newDefinition = getBehaviorLibrary(fromNew.graph).definitions[0];
+  expect(newDefinition.id).not.toBe(definitions[0].id);
+  expect(newDefinition.source).toBe(definitions[0].source);
+  expect(getStudioProject(fromNew.graph)).toEqual(emptyStudioProject());
+});

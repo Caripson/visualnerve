@@ -38,6 +38,8 @@ import { collaborationDocumentHooks } from '../collaboration/document-hooks';
 import { collaborationPermissions, type SharedProjectionAuthority } from '../collaboration/access';
 import { clearChangedBehaviorTrust, resetBehaviorTrust } from '../behaviors/trust';
 import { WORKSPACE_MIGRATION_SETTING } from './migration-settings';
+import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
+import type { StudioCastCollection } from '../studio/cast-collections';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
 export function flushSpatialCamera() {
@@ -1142,6 +1144,42 @@ export class Workspace {
         return value;
       }),
     );
+  }
+  async readStudioCastCollections(): Promise<StudioCastCollection[]> {
+    if (!import.meta.env.DEV) throw new StorageError(404, 'Open the Studio development workspace.');
+    return this.withOperation(async (job) => {
+      const { readStudioCastCollections } = await import('../studio/cast-collections');
+      await job.check();
+      return job.operation.storage.atomic('r', ['settings'], async (scope) => {
+        await this.requireStorageConsent(scope);
+        return readStudioCastCollections(
+          (await scope.settings.get(studioCastCollectionsPreference))?.value,
+        );
+      });
+    });
+  }
+  async updateStudioCastCollections(
+    change: (stored: StudioCastCollection[]) => StudioCastCollection[],
+  ): Promise<StudioCastCollection[]> {
+    if (!import.meta.env.DEV) throw new StorageError(404, 'Open the Studio development workspace.');
+    return this.withOperation(async (job) => {
+      const { readStudioCastCollections } = await import('../studio/cast-collections');
+      await job.check();
+      return job.operation.storage.atomic('rw', ['settings'], async (scope) => {
+        await this.requireStorageConsent(scope);
+        const key = studioCastCollectionsPreference;
+        const current = readStudioCastCollections((await scope.settings.get(key))?.value);
+        const collections = readStudioCastCollections({
+          formatVersion: 1,
+          collections: change(current),
+        });
+        await job.check();
+        if (collections.length)
+          await scope.settings.put({ key, value: { formatVersion: 1, collections } });
+        else await scope.settings.delete(key);
+        return collections;
+      });
+    });
   }
   async setPreference(key: string, value: unknown, originatingOperation?: WorkspaceOperation) {
     if (key === 'bridge-url') localBridgeUrl(String(value));

@@ -42,6 +42,7 @@ import type { WorkspaceStorage } from './contracts';
 import { workspaceStoreNames } from './contracts';
 import { asWorkspaceStorage } from './adapter';
 import { workspaceStorage } from './runtime';
+import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import { isWorkspaceSecurityDiscovery, workspaceSecurityStatus } from './security-status';
 import { setSpatialView } from '../spatial/types';
 import { syncSpatialPositions } from '../spatial/movement';
@@ -112,6 +113,7 @@ export type CommandOptions = AnalysisCommandOptions & {
 
 type Patch = Record<string, unknown>;
 type WriteGuard = (scope: WorkspaceStorage) => Promise<void>;
+const privateSettings = new Set([BEHAVIOR_TEMPLATE_SETTING, studioCastCollectionsPreference]);
 function writeGuards(...guards: Array<WriteGuard | undefined>): WriteGuard | undefined {
   const selected = [...new Set(guards.filter((guard): guard is WriteGuard => !!guard))];
   return selected.length
@@ -746,17 +748,35 @@ export class Repository {
       )
     )
       throw new StorageError(422, 'Invalid workspace backup.');
-    if (import.meta.env.DEV && workspaceBackupHasStudioMedia(backup)) {
+    const castCollections = backup.settings.some(
+      (entry) => entry?.key === studioCastCollectionsPreference,
+    );
+    if (import.meta.env.DEV && (castCollections || workspaceBackupHasStudioMedia(backup))) {
       const operation = await this.db.captureOperation();
       try {
         const snapshot = structuredClone(backup);
         await verifyStudioWorkspaceTransferMedia(snapshot, operation.signal);
+        const mergeCastCollections = castCollections
+          ? await (
+              await import('./studio-cast-collections-backup')
+            ).prepareStudioCastCollectionsRestore(snapshot.settings, operation.signal)
+          : undefined;
         await operation.check();
-        return await new Repository(operation.storage).restorePrepared(snapshot, mode, beforeWrite);
+        return await new Repository(operation.storage).restorePrepared(
+          snapshot,
+          mode,
+          beforeWrite,
+          mergeCastCollections,
+        );
       } finally {
         operation.dispose();
       }
     }
+    if (castCollections)
+      throw new StorageError(
+        422,
+        'Open the Studio development workspace to restore Cast collections.',
+      );
     return this.restorePrepared(backup, mode, beforeWrite);
   }
 
@@ -764,6 +784,7 @@ export class Repository {
     backup: WorkspaceBackup,
     mode: 'merge' | 'replace',
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+    mergeCastCollections?: WriteGuard,
   ): Promise<Graph[]> {
     // Optional example code must load before opening the native restore transaction.
     await prepareTemplateFactory();
@@ -904,10 +925,11 @@ export class Repository {
           value: mergeUserBehaviorTemplates(existing, value),
         });
       }
+      await mergeCastCollections?.(scope);
       await scope.settings.bulkPut(
         backup.settings.filter(
           (setting) =>
-            setting.key !== BEHAVIOR_TEMPLATE_SETTING &&
+            !privateSettings.has(setting.key) &&
             !setting.key.startsWith('vault-') &&
             !setting.key.startsWith('collaboration-profile:') &&
             ![
@@ -1297,8 +1319,7 @@ export class Repository {
     if (collection === 'search' && read)
       return (await this.search(url.searchParams.get('q') ?? '')) as T;
     if (collection === 'settings') {
-      if (id === BEHAVIOR_TEMPLATE_SETTING)
-        throw new StorageError(404, 'Unknown settings endpoint.');
+      if (privateSettings.has(id)) throw new StorageError(404, 'Unknown settings endpoint.');
       if (id === PROJECT_SOURCE_FILE_LIMIT_SETTING) {
         if (parts.length !== 2 || url.search || url.hash)
           throw new StorageError(404, 'Unknown ZIP project source-file limit endpoint.');
@@ -1317,9 +1338,10 @@ export class Repository {
         return (
           id
             ? (await this.db.settings.get(id))?.value
-            : (await this.db.settings.toArray()).filter(
-                ({ key }) => key !== BEHAVIOR_TEMPLATE_SETTING,
-              )
+            : await this.db.atomic('r', ['settings'], async ({ settings }) => {
+                const keys = await settings.orderBy('key').primaryKeys();
+                return settings.bulkGet(keys.filter((key) => !privateSettings.has(key)));
+              })
         ) as T;
       if (!id) throw new StorageError(400, 'Setting key is required.');
       if (id.startsWith('vault-'))

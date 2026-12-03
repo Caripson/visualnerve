@@ -51,6 +51,8 @@ import {
   studioCastDragType,
   type StudioCastBehaviorTarget,
 } from './StudioCastPanel';
+import { StudioCastCollections } from './StudioCastCollections';
+import { importStudioCastCollection } from './cast-collections';
 import {
   StudioCastContentEditor,
   isEditableStudioCastContent,
@@ -464,6 +466,7 @@ function StudioWorkspaceView({
   const layoutSets = [...builtInStudioLayoutSets, ...customLayoutSets];
   const [layoutSetError, setLayoutSetError] = useState('');
   const [castId, setCastId] = useState<string>();
+  const [castCollectionsOpen, setCastCollectionsOpen] = useState(false);
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [inspectorTarget, setInspectorTarget] = useState<
     'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore' | 'physics'
@@ -1983,6 +1986,7 @@ function StudioWorkspaceView({
       onEditContent={editable && !run ? editCastContent : undefined}
       onOpenBehavior={openCastBehavior}
       onOpenBehaviorLibrary={openBehaviorLibrary}
+      onOpenCollections={editable ? () => setCastCollectionsOpen(true) : undefined}
       onAttachBehavior={
         editable && project
           ? (definitionId, scopes) => setBehaviorAttachment({ definitionId, scopes })
@@ -3182,6 +3186,26 @@ function StudioWorkspaceView({
             onCancel={() => setStageMemberDraft(undefined)}
           />
         </Modal>
+      )}
+      {editable && castCollectionsOpen && (
+        <StudioCastCollections
+          key={diagramId}
+          graph={graph}
+          project={project}
+          selectedCastId={castId}
+          close={() => setCastCollectionsOpen(false)}
+          onImport={(collection, selection, markerTargets) =>
+            edit('Import Cast collection', (current) => {
+              const copied = importStudioCastCollection(
+                current,
+                collection,
+                selection,
+                markerTargets,
+              );
+              return { graph: copied.graph, castId: copied.memberIds[0] };
+            })
+          }
+        />
       )}
       {editable && project && keyframeEditor && (
         <StudioKeyframeDialog

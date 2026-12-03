@@ -9,6 +9,7 @@ import {
 } from './contracts';
 import { VaultStorageError } from '../security/vault-storage';
 import { prepareWorkspaceMigration, assertMigrationRecordKeys } from './migration-preflight';
+import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import {
   migrationCounts,
   migrationDigest,
@@ -178,7 +179,11 @@ export async function migrateWorkspace(
   encrypted(db);
   const operation = await db.captureOperation();
   try {
-    const prepared = await prepareWorkspaceMigration(backup, () => operation.check());
+    const prepared = await prepareWorkspaceMigration(
+      backup,
+      () => operation.check(),
+      operation.signal,
+    );
     const sourceCounts = migrationCounts(prepared.records);
     const sourceDigest = await migrationDigest(prepared.records, () => operation.check());
     await operation.storage.atomic('rw', workspaceStoreNames, async (scope) => {
@@ -199,7 +204,13 @@ export async function migrateWorkspace(
       const customTemplates = (await scope.templates.toArray()).some(
         (template) => !template.builtin,
       );
-      if (!options.replaceExisting && (existing.some(Boolean) || customTemplates))
+      const castCollections = destinationSettings.some(
+        ({ key }) => key === studioCastCollectionsPreference,
+      );
+      if (
+        !options.replaceExisting &&
+        (existing.some(Boolean) || customTemplates || castCollections)
+      )
         throw new VaultStorageError(
           409,
           'MIGRATION_REPLACE_CONFIRMATION_REQUIRED',

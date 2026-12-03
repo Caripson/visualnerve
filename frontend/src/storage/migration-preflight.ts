@@ -16,6 +16,7 @@ import { logicalJsonChunks, logicalJsonLimits } from '../security/vault-logical-
 import { encodeWorkspaceIndexKey, projectWorkspaceIndexes } from '../security/vault-indexes';
 import type { MigrationRecords } from './migration-digest';
 import { isMigrationTechnicalSetting } from './migration-settings';
+import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import { BEHAVIOR_TEMPLATE_SETTING, readUserBehaviorTemplates } from '../behaviors/templates';
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -189,6 +190,7 @@ function simulationReferences(backup: WorkspaceBackup, graphs: Graph[]) {
 export async function prepareWorkspaceMigration(
   input: WorkspaceBackup,
   check: () => Promise<void>,
+  signal?: AbortSignal,
 ) {
   await check();
   const backup = snapshot(input);
@@ -270,6 +272,20 @@ export async function prepareWorkspaceMigration(
         ? { ...setting, value: readUserBehaviorTemplates(setting.value) }
         : setting,
     );
+  const castCollections = records.settings.find(
+    ({ key }) => key === studioCastCollectionsPreference,
+  );
+  if (castCollections) {
+    if (!import.meta.env.DEV)
+      throw new StorageError(
+        422,
+        'Open the Studio development workspace to restore Cast collections.',
+      );
+    const { readStudioCastCollectionsBackup } = await import('./studio-cast-collections-backup');
+    const collections = await readStudioCastCollectionsBackup(records.settings, signal);
+    castCollections.value = { formatVersion: 1, collections };
+    await check();
+  }
   const graphs: Graph[] = [];
   for (const diagram of records.diagrams) {
     const sources = records.datasets.filter((dataset) => dataset.diagramId === diagram.id);

@@ -1,0 +1,486 @@
+import {
+  behaviorDocumentLimits,
+  getBehaviorLibrary,
+  setBehaviorLibrary,
+  validateBehaviorLibrary,
+  type BehaviorDefinition,
+} from '../behaviors/document';
+import {
+  BEHAVIOR_STUDIO_VERSION,
+  compileBehavior,
+  compileStudioBehavior,
+  type BehaviorProgram,
+} from '../behaviors/language';
+import { StorageError } from '../model/errors';
+import { blankGraph, type Graph } from '../model/types';
+import { withStudioProject } from './authoring';
+import { studioBehaviorStatements } from './behavior-references';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type CastMember,
+  type StudioAssetV1,
+  type StudioProjectV1,
+} from './document';
+import type { StudioMediaAssetV1 } from './media-definition';
+
+type CollectionMarker = { id: string; name: string };
+
+export interface StudioCastCollection {
+  formatVersion: 1;
+  id: string;
+  name: string;
+  members: CastMember[];
+  assets: StudioAssetV1[];
+  mediaAssets: StudioMediaAssetV1[];
+  behaviors: BehaviorDefinition[];
+  /** Source marker labels for rebinding only. No scenes or playback state are saved. */
+  markers: CollectionMarker[];
+}
+
+export interface StudioCastCollectionSelection {
+  memberIds: readonly string[];
+  behaviorIds: readonly string[];
+}
+
+export interface StudioCastCollectionBehaviorReference {
+  kind: 'node' | 'resource' | 'marker' | 'body' | 'control' | 'unknown';
+  name: string;
+  value?: string;
+  draft?: boolean;
+}
+
+export interface StudioCastCollectionImportPreview {
+  members: { source: CastMember; name: string; marker?: CollectionMarker }[];
+  behaviors: {
+    source: BehaviorDefinition;
+    name: string;
+    references: StudioCastCollectionBehaviorReference[];
+  }[];
+}
+
+export const studioCastCollectionLimits = { name: 120 } as const;
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const placeholderSceneId = '00000000-0000-0000-0000-000000000000';
+
+function requireValue(value: unknown, message: string): asserts value {
+  if (!value) throw new StorageError(422, message);
+}
+
+function readFields(value: unknown, required: readonly string[], optional: readonly string[] = []) {
+  requireValue(
+    value &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      [Object.prototype, null].includes(Object.getPrototypeOf(value)) &&
+      required.every((key) => Object.hasOwn(value, key)) &&
+      Object.keys(value).every((key) => required.includes(key) || optional.includes(key)),
+    'Invalid Cast collection fields.',
+  );
+  return value as Record<string, unknown>;
+}
+
+function collectionName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim() : '';
+  requireValue(
+    name && name.length <= studioCastCollectionLimits.name,
+    `Enter a Cast collection name of up to ${studioCastCollectionLimits.name} characters.`,
+  );
+  return name;
+}
+
+export function studioCastCollectionNameKey(name: string) {
+  return name.trim().normalize('NFC').toLowerCase();
+}
+
+function destinationName(source: string, names: Set<string>, limit?: number) {
+  const base = source.trim();
+  let candidate = base;
+  for (let index = 2; names.has(studioCastCollectionNameKey(candidate)); index++) {
+    const suffix = ` (${index})`;
+    const stem =
+      limit === undefined
+        ? base
+        : base
+            .slice(0, limit - suffix.length)
+            .replace(/[\uD800-\uDBFF]$/, '')
+            .trimEnd();
+    candidate = stem + suffix;
+  }
+  names.add(studioCastCollectionNameKey(candidate));
+  return candidate;
+}
+
+export function uniqueStudioCastCollectionName(name: string, usedKeys: Set<string>) {
+  return destinationName(name, usedKeys, studioCastCollectionLimits.name);
+}
+
+function supportedProject(graph: Graph): StudioProjectV1 {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return emptyStudioProject();
+  const project = getStudioProject(graph);
+  requireValue(project, 'Open a supported Studio project first.');
+  return project;
+}
+
+function requireSelection<T extends { id: string }>(
+  available: readonly T[],
+  selection: readonly string[],
+  label: string,
+): T[] {
+  const ids = new Set(selection);
+  const chosen = available.filter(({ id }) => ids.has(id));
+  requireValue(chosen.length === ids.size, `A selected ${label} is no longer available.`);
+  return chosen;
+}
+
+function readDependencyIds(members: readonly CastMember[]) {
+  const assets = new Set<string>();
+  const mediaAssets = new Set<string>();
+  const markers = new Set<string>();
+  for (const { content } of members) {
+    if (content.kind === 'asset') assets.add(content.assetId);
+    if (content.kind === 'media') mediaAssets.add(content.assetId);
+    if (content.kind === 'button') markers.add(content.action.markerId);
+  }
+  return { assets, mediaAssets, markers };
+}
+
+export function validateStudioCastCollection(
+  value: unknown,
+): asserts value is StudioCastCollection {
+  const collection = readFields(value, [
+    'formatVersion',
+    'id',
+    'name',
+    'members',
+    'assets',
+    'mediaAssets',
+    'behaviors',
+    'markers',
+  ]);
+  requireValue(collection.formatVersion === 1, 'Unsupported Cast collection version.');
+  requireValue(
+    typeof collection.id === 'string' && uuid.test(collection.id),
+    'Invalid Cast collection ID.',
+  );
+  collectionName(collection.name);
+  const { members, behaviors, assets, mediaAssets, markers } = collection;
+  requireValue(
+    Array.isArray(members) &&
+      Array.isArray(behaviors) &&
+      Array.isArray(assets) &&
+      Array.isArray(mediaAssets) &&
+      Array.isArray(markers),
+    'Invalid Cast collection contents.',
+  );
+  requireValue(members.length || behaviors.length, 'Choose at least one Cast member or Behavior.');
+  validateBehaviorLibrary({ definitions: behaviors, bindings: [] });
+  for (const definition of behaviors)
+    readFields(definition, ['id', 'name', 'version', 'source'], ['draftSource']);
+  const markerEntries = markers.map((entry) => {
+    const { id, name } = readFields(entry, ['id', 'name']);
+    requireValue(
+      typeof id === 'string' && uuid.test(id) && typeof name === 'string' && name.trim(),
+      'Invalid source marker in Cast collection.',
+    );
+    return { id, name: id, sceneId: placeholderSceneId, frame: 0 };
+  });
+
+  // Use the canonical Studio schema for Cast content, original size/shape and dependency validation.
+  // Marker labels are validated with a temporary scene that never leaves this check.
+  const graph = blankGraph('Cast collection');
+  graph.diagram.settings.studio = {
+    ...emptyStudioProject(),
+    assets,
+    mediaAssets,
+    cast: members,
+    scenes: [{ id: placeholderSceneId, name: 'Source markers', frameCount: 1 }],
+    markers: markerEntries,
+  };
+  const project = getStudioProject(graph);
+  requireValue(project, 'The Cast collection has an invalid member, original or source marker.');
+  const used = readDependencyIds(project.cast);
+  requireValue(
+    used.assets.size === assets.length &&
+      used.mediaAssets.size === mediaAssets.length &&
+      used.markers.size === markers.length,
+    'The Cast collection includes an unused original or source marker.',
+  );
+}
+
+export function readStudioCastCollections(value: unknown): StudioCastCollection[] {
+  if (value === undefined) return [];
+  const { formatVersion, collections } = readFields(value, ['formatVersion', 'collections']);
+  requireValue(
+    formatVersion === 1 && Array.isArray(collections),
+    'Unsupported Cast collections format.',
+  );
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  for (const entry of collections) {
+    validateStudioCastCollection(entry);
+    const name = studioCastCollectionNameKey(entry.name);
+    if (ids.has(entry.id) || names.has(name))
+      throw new StorageError(409, 'Choose a unique Cast collection name and ID.');
+    ids.add(entry.id);
+    names.add(name);
+  }
+  return collections;
+}
+
+export function createStudioCastCollection(
+  graph: Graph,
+  name: string,
+  selection: StudioCastCollectionSelection,
+): StudioCastCollection {
+  const project = supportedProject(graph);
+  const members = requireSelection(project.cast, selection.memberIds, 'Cast member');
+  const definitions = requireSelection(
+    getBehaviorLibrary(graph).definitions,
+    selection.behaviorIds,
+    'Behavior',
+  );
+  const used = readDependencyIds(members);
+  const collection: StudioCastCollection = {
+    formatVersion: 1,
+    id: crypto.randomUUID(),
+    name: collectionName(name),
+    members: structuredClone(members),
+    assets: structuredClone(project.assets.filter(({ id }) => used.assets.has(id))),
+    mediaAssets: structuredClone(
+      (project.mediaAssets ?? []).filter(({ id }) => used.mediaAssets.has(id)),
+    ),
+    behaviors: definitions.map(({ id, name, version, source, draftSource }) => ({
+      id,
+      name,
+      version,
+      source,
+      ...(draftSource === undefined ? {} : { draftSource }),
+    })),
+    markers: (project.markers ?? [])
+      .filter(({ id }) => used.markers.has(id))
+      .map(({ id, name }) => ({ id, name })),
+  };
+  validateStudioCastCollection(collection);
+  return collection;
+}
+
+type ReferenceKind = Exclude<StudioCastCollectionBehaviorReference['kind'], 'unknown'>;
+type Operand = Extract<
+  BehaviorProgram['handlers'][number]['body'][number],
+  { kind: 'rename' }
+>['target'];
+
+function behaviorReferences({ name, source, draftSource, version }: BehaviorDefinition) {
+  const references = new Map<string, StudioCastCollectionBehaviorReference>();
+  for (const [text, draft] of [
+    [source, false],
+    [draftSource, true],
+  ] as const) {
+    if (!text?.trim()) continue;
+    const result =
+      version === BEHAVIOR_STUDIO_VERSION
+        ? compileStudioBehavior(text, version)
+        : compileBehavior(text, version);
+    const add = (
+      kind: StudioCastCollectionBehaviorReference['kind'],
+      name: string,
+      value?: string,
+    ) => {
+      references.set(JSON.stringify([kind, name, value, draft]), {
+        kind,
+        name,
+        ...(value === undefined ? {} : { value }),
+        ...(draft ? { draft } : {}),
+      });
+    };
+    if (!result.ok) {
+      add('unknown', name, result.error.message);
+      continue;
+    }
+    const { program } = result;
+    const parameters = new Map(program.parameters.map((parameter) => [parameter.name, parameter]));
+    const stringDefault = (name: string) => {
+      const value = parameters.get(name)?.defaultValue;
+      return typeof value === 'string' ? value : undefined;
+    };
+    const operand = (kind: ReferenceKind, target: Operand) => {
+      if (target.kind === 'parameter') add(kind, target.name, stringDefault(target.name));
+      else if (target.kind === 'literal' && typeof target.value === 'string')
+        add(kind, target.value, target.value);
+      else if (target.kind === 'property' || target.kind === 'local')
+        add(kind, target.kind === 'property' ? target.name : 'Computed value');
+    };
+    for (const { name, type } of program.parameters)
+      if (type === 'node' || type === 'resource') add(type, name, stringDefault(name));
+    for (const { body } of program.handlers) {
+      for (const statement of studioBehaviorStatements(body)) {
+        switch (statement.kind) {
+          case 'gotoScoreMarker':
+            add('marker', statement.target.name, stringDefault(statement.target.name));
+            break;
+          case 'physics':
+          case 'physicsMembership':
+            operand('body', statement.bodyId);
+            break;
+          case 'setExploreControl':
+            operand('control', statement.control);
+            break;
+          case 'openReserve':
+            operand('resource', statement.resource);
+            break;
+          case 'rename':
+          case 'setStatus':
+          case 'send':
+            operand('node', statement.target);
+            break;
+          case 'connectNodes':
+            operand('node', statement.source);
+            operand('node', statement.target);
+            break;
+        }
+      }
+    }
+  }
+  return [...references.values()];
+}
+
+export function previewStudioCastCollectionImport(
+  graph: Graph,
+  collection: StudioCastCollection,
+  selection: StudioCastCollectionSelection,
+): StudioCastCollectionImportPreview {
+  const project = supportedProject(graph);
+  const library = getBehaviorLibrary(graph);
+  const memberNames = new Set(project.cast.map(({ name }) => studioCastCollectionNameKey(name)));
+  const behaviorNames = new Set(
+    library.definitions.map(({ name }) => studioCastCollectionNameKey(name)),
+  );
+  const markers = new Map(collection.markers.map((marker) => [marker.id, marker]));
+  return {
+    members: requireSelection(collection.members, selection.memberIds, 'Cast member').map(
+      (source) => {
+        const marker =
+          source.content.kind === 'button'
+            ? markers.get(source.content.action.markerId)
+            : undefined;
+        return {
+          source,
+          name: destinationName(source.name, memberNames),
+          ...(marker ? { marker } : {}),
+        };
+      },
+    ),
+    behaviors: requireSelection(collection.behaviors, selection.behaviorIds, 'Behavior').map(
+      (source) => ({
+        source,
+        name: destinationName(source.name, behaviorNames, behaviorDocumentLimits.name),
+        references: behaviorReferences(source),
+      }),
+    ),
+  };
+}
+
+function copyOriginals<T extends StudioAssetV1 | StudioMediaAssetV1>(
+  originals: readonly T[],
+  used: ReadonlySet<string>,
+  destination: T[],
+  nextId: () => string,
+) {
+  const copied = new Map<string, string>();
+  for (const original of originals) {
+    if (!used.has(original.id)) continue;
+    const existing = destination.find(
+      ({ sha256, data }) =>
+        sha256.toLowerCase() === original.sha256.toLowerCase() || data === original.data,
+    );
+    if (existing) {
+      requireValue(
+        Object.keys(existing).length === Object.keys(original).length &&
+          (Object.keys(original) as (keyof T)[]).every(
+            (key) =>
+              key === 'id' ||
+              (key === 'sha256'
+                ? existing.sha256.toLowerCase() === original.sha256.toLowerCase()
+                : existing[key] === original[key]),
+          ),
+        'An existing Studio original has inconsistent data or metadata.',
+      );
+      copied.set(original.id, existing.id);
+    } else {
+      const id = nextId();
+      destination.push({ ...original, id });
+      copied.set(original.id, id);
+    }
+  }
+  return copied;
+}
+
+export function importStudioCastCollection(
+  graph: Graph,
+  collection: StudioCastCollection,
+  selection: StudioCastCollectionSelection,
+  markerTargets: Readonly<Record<string, string>> = {},
+): { graph: Graph; memberIds: string[]; behaviorIds: string[] } {
+  validateStudioCastCollection(collection);
+  const project = supportedProject(graph);
+  const library = getBehaviorLibrary(graph);
+  const preview = previewStudioCastCollectionImport(graph, collection, selection);
+  requireValue(
+    preview.members.length || preview.behaviors.length,
+    'Choose at least one Cast member or Behavior.',
+  );
+  const markers = new Set(project.markers?.map(({ id }) => id));
+  for (const { source } of preview.members)
+    if (source.content.kind === 'button')
+      requireValue(
+        Object.hasOwn(markerTargets, source.id) && markers.has(markerTargets[source.id]),
+        `Choose a destination Score marker for “${source.name}”.`,
+      );
+
+  const used = readDependencyIds(preview.members.map(({ source }) => source));
+  const ids = new Set(
+    [
+      ...project.cast,
+      ...project.assets,
+      ...(project.mediaAssets ?? []),
+      ...library.definitions,
+      ...collection.members,
+      ...collection.assets,
+      ...collection.mediaAssets,
+      ...collection.behaviors,
+    ].map(({ id }) => id),
+  );
+  const nextId = () => {
+    let id = crypto.randomUUID();
+    while (ids.has(id)) id = crypto.randomUUID();
+    ids.add(id);
+    return id;
+  };
+  const assets = [...project.assets];
+  const mediaAssets = [...(project.mediaAssets ?? [])];
+  const images = copyOriginals(collection.assets, used.assets, assets, nextId);
+  const media = copyOriginals(collection.mediaAssets, used.mediaAssets, mediaAssets, nextId);
+  const cast = preview.members.map(({ source, name }): CastMember => {
+    const content = structuredClone(source.content);
+    if (content.kind === 'asset') content.assetId = images.get(content.assetId)!;
+    if (content.kind === 'media') content.assetId = media.get(content.assetId)!;
+    if (content.kind === 'button') content.action.markerId = markerTargets[source.id];
+    return { id: nextId(), name, content };
+  });
+  const definitions = preview.behaviors.map(
+    ({ source, name }): BehaviorDefinition => ({ ...source, id: nextId(), name }),
+  );
+  const nextLibrary = { ...library, definitions: [...library.definitions, ...definitions] };
+  validateBehaviorLibrary(nextLibrary);
+  return {
+    graph: withStudioProject(definitions.length ? setBehaviorLibrary(graph, nextLibrary) : graph, {
+      ...project,
+      cast: [...project.cast, ...cast],
+      assets,
+      ...(project.mediaAssets || mediaAssets.length ? { mediaAssets } : {}),
+    }),
+    memberIds: cast.map(({ id }) => id),
+    behaviorIds: definitions.map(({ id }) => id),
+  };
+}
