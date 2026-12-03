@@ -7,7 +7,7 @@ import type {
   StudioWorkerUpdate,
 } from '../src/simulation/protocol';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
-import { emptyStudioProject } from '../src/studio/document';
+import { emptyStudioProject, type StudioChartBinding } from '../src/studio/document';
 import type { StudioScoreCue } from '../src/studio/score-runtime';
 import { parallelModel } from './helpers/parallel-model';
 
@@ -38,6 +38,17 @@ const cueAtNormal = (frame: number): StudioScoreCue => ({
   id: 'arm',
   action: { kind: 'wait', signal: 'busy', markerId: 'rush' },
 });
+
+function bindChart(value: StudioRunCapture): StudioChartBinding {
+  const binding: StudioChartBinding = {
+    id: 'checkout-activation',
+    nodeId: value.model.nodes.find(({ type }) => type === 'work')!.id,
+    trigger: 'activate',
+    action: { kind: 'goto', markerId: 'rush' },
+  };
+  value.project.chartBindings = [binding];
+  return binding;
+}
 
 describe('Studio worker boundary adapter', () => {
   it('keeps fractional Score deadlines separate from the next native millisecond', () => {
@@ -76,6 +87,85 @@ describe('Studio worker boundary adapter', () => {
     expect(run.state().trace.filter((row) => row.tick === 300)).toMatchObject([
       { kind: 'arrival', via: 'goto', position: rush(4) },
     ]);
+  });
+
+  it('orders Chart activation with ordinary inputs and runs the destination handler once under Hold', () => {
+    const value = capture([], 0.1);
+    const binding = bindChart(value);
+    value.project.frameBehaviors = [
+      {
+        id: 'rush-frame',
+        ...rush(4),
+        definitionId: 'announce',
+        enabled: true,
+        parameters: {},
+      },
+    ];
+    value.behaviorSources = [
+      {
+        id: 'announce',
+        name: 'Announce rush',
+        version: 4,
+        source: 'on frameEntered\n  signal score "rush-appeared"\nend',
+      },
+    ];
+    const replayCapture = structuredClone(value);
+    const run = new StudioWorkerRun(value);
+    binding.action.markerId = 'normal';
+    run.play();
+    run.advance(299);
+    const before = run.state();
+    expect(() => run.input({ kind: 'chart-activate', nodeId: 'unbound-node' })).toThrow(
+      'no Score activation binding in the captured run',
+    );
+    expect(run.state()).toEqual(before);
+
+    const activation = { kind: 'chart-activate', nodeId: binding.nodeId } as const;
+    const origin = { nodeId: binding.nodeId, bindingId: binding.id };
+    run.input({ kind: 'hold' });
+    run.input(activation);
+    run.input({ kind: 'next' });
+    run.advance(300);
+    const reached = run.state();
+
+    expect(reached.score).toMatchObject({ held: true, position: rush(5) });
+    expect(reached.score.nextBoundaryTick).toBeUndefined();
+    expect(reached.trace.filter(({ tick }) => tick === 300)).toMatchObject([
+      { kind: 'control', control: 'hold' },
+      {
+        kind: 'arrival',
+        via: 'goto',
+        markerId: 'rush',
+        position: rush(4),
+        chartActivation: origin,
+      },
+      { kind: 'arrival', via: 'next', position: rush(5) },
+      { kind: 'signal', signal: 'rush-appeared', outcome: 'ignored' },
+    ]);
+    expect(reached.inputs).toEqual([
+      { tick: 300, sequence: 1, intent: { kind: 'hold' } },
+      {
+        tick: 300,
+        sequence: 2,
+        intent: activation,
+        chartActivation: { ...origin, markerId: 'rush' },
+      },
+      { tick: 300, sequence: 3, intent: { kind: 'next' } },
+    ]);
+    expect(reached.behaviors?.trace.filter(({ outcome }) => outcome === 'handled')).toMatchObject([
+      { instanceId: 'rush-frame', event: { kind: 'frameEntered', frame: 4, tick: 300 } },
+    ]);
+    expect(run.state()).toEqual(reached);
+    run.advance(500);
+    expect(run.state().score.position).toEqual(rush(5));
+    expect(run.state().behaviors).toEqual(reached.behaviors);
+
+    const replay = new StudioWorkerRun(replayCapture);
+    replay.play();
+    replay.advance(299);
+    for (const { intent } of reached.inputs) replay.input(intent);
+    replay.advance(300);
+    expect(replay.state()).toEqual(reached);
   });
 
   it('keeps both hysteresis crossings when one native timestamp ends with an empty queue', () => {
@@ -197,8 +287,9 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     return update.state;
   };
 
-  it('starts paused, keeps model and Score frozen during preview, and queues input for Play', async () => {
+  it('starts paused, keeps model and Score frozen during preview, and queues Chart activation for Play', async () => {
     const value = capture();
+    const binding = bindChart(value);
     send({ kind: 'studio-start', capture: value });
     const initial = state();
     await vi.advanceTimersByTimeAsync(500);
@@ -219,17 +310,33 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     expect(state().score).toEqual(paused.score);
     expect(state().model).toEqual(paused.model);
     expect(state().trace).toEqual(paused.trace);
-    send({ kind: 'studio-input', intent: { kind: 'goto', markerId: 'rush' } });
+    const intent = { kind: 'chart-activate', nodeId: binding.nodeId } as const;
+    send({ kind: 'studio-input', intent });
     await vi.advanceTimersByTimeAsync(500);
     expect(state().pendingInputs).toBe(1);
+    expect(state().inputs).toEqual([]);
     send({ kind: 'studio-leave-preview' });
     expect(state()).toEqual({ ...paused, pendingInputs: 1 });
     send({ kind: 'studio-play' });
     await vi.runAllTimersAsync();
     expect(state().status).toBe('completed');
     expect(state().trace).toContainEqual(
-      expect.objectContaining({ tick: 76, position: rush(4), kind: 'arrival', via: 'goto' }),
+      expect.objectContaining({
+        tick: 76,
+        position: rush(4),
+        kind: 'arrival',
+        via: 'goto',
+        chartActivation: { nodeId: binding.nodeId, bindingId: binding.id },
+      }),
     );
+    expect(state().inputs).toEqual([
+      {
+        tick: 76,
+        sequence: 1,
+        intent,
+        chartActivation: { nodeId: binding.nodeId, bindingId: binding.id, markerId: 'rush' },
+      },
+    ]);
     send({ kind: 'studio-reset' });
     expect(state()).toEqual(initial);
   });

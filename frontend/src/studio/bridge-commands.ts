@@ -15,6 +15,7 @@ import {
   withStudioProject,
 } from './authoring';
 import { saveStudioBehaviorDefinition, setStudioBehaviorBinding } from './behavior-authoring';
+import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -34,15 +35,30 @@ import {
   updateStudioPhysicsGravity,
   updateStudioPhysicsMaterial,
 } from './physics-authoring';
+import {
+  moveStudioScene,
+  removeStudioCue,
+  removeStudioMarker,
+  removeStudioScene,
+  upsertStudioCue,
+  upsertStudioMarker,
+  upsertStudioScene,
+} from './score-authoring';
 
 const actionFields = {
   'cast.upsert': ['member'],
   'sprite.place': ['spriteId', 'castId', 'position'],
   'scene.upsert': ['scene'],
+  'scene.move': ['sceneId', 'index'],
+  'scene.remove': ['sceneId'],
   'channel.upsert': ['channel'],
   'span.upsert': ['span'],
   'marker.upsert': ['marker'],
+  'marker.remove': ['markerId'],
+  'chartBinding.set': ['nodeId', 'markerId'],
+  'chartBinding.remove': ['nodeId'],
   'cue.upsert': ['cue'],
+  'cue.remove': ['cueId'],
   'keyframe.upsert': ['spanId', 'property', 'keyframe'],
   'behavior.definition.upsert': ['scope', 'definition'],
   'behavior.binding.upsert': ['target', 'binding'],
@@ -211,7 +227,9 @@ function applyAction(graph: Graph, value: unknown, path: string) {
     ['type', ...actionFields[type]],
     type === 'sprite.place' ? ['name', 'nodeId'] : [],
   );
-  const project = studioProject(graph)!;
+  const project = studioProject(graph) ?? emptyStudioProject();
+  if (graph.diagram.settings.studio === undefined && !type.endsWith('.remove'))
+    graph = withStudioProject(graph, project);
   const done = (next: Graph, id: string, trackId?: string) => ({
     graph: next,
     result: { type, id, ...(trackId ? { trackId } : {}) } satisfies StudioBridgeActionResult,
@@ -283,10 +301,15 @@ function applyAction(graph: Graph, value: unknown, path: string) {
     }
     case 'scene.upsert': {
       const scene = entity<Scene>(input.scene, `${path}.scene`, ['name', 'frameCount']);
-      return done(
-        withStudioProject(graph, { ...project, scenes: upsert(project.scenes, scene) }),
-        scene.id,
-      );
+      return done(upsertStudioScene(graph, scene), scene.id);
+    }
+    case 'scene.move': {
+      const sceneId = stableId(input.sceneId, `${path}.sceneId`);
+      return done(moveStudioScene(graph, sceneId, number(input.index, `${path}.index`)), sceneId);
+    }
+    case 'scene.remove': {
+      const sceneId = stableId(input.sceneId, `${path}.sceneId`);
+      return done(removeStudioScene(graph, sceneId), sceneId);
     }
     case 'channel.upsert': {
       const channel = entity<ScoreChannel>(input.channel, `${path}.channel`, ['name', 'sceneId']);
@@ -325,10 +348,29 @@ function applyAction(graph: Graph, value: unknown, path: string) {
         'frame',
         'name',
       ]);
-      return done(
-        withStudioProject(graph, { ...project, markers: upsert(project.markers ?? [], marker) }),
-        marker.id,
-      );
+      return done(upsertStudioMarker(graph, marker), marker.id);
+    }
+    case 'marker.remove': {
+      const markerId = stableId(input.markerId, `${path}.markerId`);
+      return done(removeStudioMarker(graph, markerId), markerId);
+    }
+    case 'chartBinding.set': {
+      const nodeId = stableId(input.nodeId, `${path}.nodeId`);
+      const markerId = stableId(input.markerId, `${path}.markerId`);
+      if (!graph.nodes.some(({ id }) => id === nodeId))
+        invalid(`${path}.nodeId`, 'Choose a Chart node in this diagram.');
+      if (!project.markers?.some(({ id }) => id === markerId))
+        invalid(`${path}.markerId`, 'Choose a saved Score marker in this project.');
+      const next = setStudioChartBinding(graph, nodeId, markerId);
+      const binding = studioProject(next)?.chartBindings?.find((item) => item.nodeId === nodeId);
+      return done(next, binding!.id);
+    }
+    case 'chartBinding.remove': {
+      const nodeId = stableId(input.nodeId, `${path}.nodeId`);
+      if (!graph.nodes.some(({ id }) => id === nodeId))
+        invalid(`${path}.nodeId`, 'Choose a Chart node in this diagram.');
+      const binding = project.chartBindings?.find((item) => item.nodeId === nodeId);
+      return done(removeStudioChartBinding(graph, nodeId), binding?.id ?? nodeId);
     }
     case 'cue.upsert': {
       const cue = entity<StudioScoreCue>(input.cue, `${path}.cue`, ['sceneId', 'frame', 'action']);
@@ -338,10 +380,11 @@ function applyAction(graph: Graph, value: unknown, path: string) {
       else if (action.kind === 'goto' || action.kind === 'loop')
         fields(action, actionPath, ['kind', 'markerId']);
       else invalid(`${actionPath}.kind`, 'Choose goto, loop or wait.');
-      return done(
-        withStudioProject(graph, { ...project, cues: upsert(project.cues ?? [], cue) }),
-        cue.id,
-      );
+      return done(upsertStudioCue(graph, cue), cue.id);
+    }
+    case 'cue.remove': {
+      const cueId = stableId(input.cueId, `${path}.cueId`);
+      return done(removeStudioCue(graph, cueId), cueId);
     }
     case 'keyframe.upsert': {
       const spanId = stableId(input.spanId, `${path}.spanId`);
@@ -490,7 +533,7 @@ export function applyStudioBridgeCommands(
   if (!Array.isArray(body.actions) || !body.actions.length || body.actions.length > actionLimit)
     invalid('actions', `Supply 1–${actionLimit} ordered Studio commands.`);
 
-  let next = studioProject(graph) ? graph : withStudioProject(graph, emptyStudioProject());
+  let next = graph;
   const results: StudioBridgeActionResult[] = [];
   for (const [index, raw] of body.actions.entries()) {
     const path = `actions.${index}`;

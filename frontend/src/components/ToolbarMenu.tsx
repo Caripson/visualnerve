@@ -11,6 +11,7 @@ export function ToolbarMenu({
   className = '',
   text = true,
   closeOnAction = true,
+  openRequest,
 }: {
   label: string;
   icon: ReactNode;
@@ -18,6 +19,7 @@ export function ToolbarMenu({
   className?: string;
   text?: boolean;
   closeOnAction?: boolean;
+  openRequest?: object;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -28,6 +30,9 @@ export function ToolbarMenu({
     setOpen(false);
     if (focus) trigger.current?.focus();
   }, []);
+  useLayoutEffect(() => {
+    if (openRequest) setOpen(true);
+  }, [openRequest]);
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {

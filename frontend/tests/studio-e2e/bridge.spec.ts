@@ -410,7 +410,22 @@ test('REST and MCP author one editable queue project and share reviewed Studio r
     await expect.poll(async () => (await rest<StudioDocument>(path)).activeRunId).toBeUndefined();
     await rest(`${path}/runs/${repeated.id}`, 'GET', undefined, 404);
     await bridgeAccess(page, request, 'write');
-    expect((await mcp<StudioDocument>(path)).activeRunId).toBeUndefined();
+    const editable = await mcp<StudioDocument>(path);
+    expect(editable.activeRunId).toBeUndefined();
+    const extraScene = { id: randomUUID(), name: 'Checkout review', frameCount: 90 };
+    const reordered = await mcp<AuthoringResult>(`${path}/commands`, 'POST', {
+      baseVersion: editable.baseVersion,
+      actions: [
+        { type: 'scene.upsert', scene: extraScene },
+        { type: 'scene.move', sceneId: extraScene.id, index: 0 },
+      ],
+    });
+    expect((await rest<StudioDocument>(path)).project?.scenes[0]).toEqual(extraScene);
+    await rest(`${path}/commands`, 'POST', {
+      baseVersion: reordered.baseVersion,
+      actions: [{ type: 'scene.remove', sceneId: extraScene.id }],
+    });
+    expect((await mcp<StudioDocument>(path)).project).toEqual(editable.project);
   } finally {
     await request.dispose();
   }

@@ -1,6 +1,8 @@
-import { Plus } from 'lucide-react';
+import { ArrowRight, Code2, Flag, Plus } from 'lucide-react';
 import {
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -19,12 +21,15 @@ interface StudioScoreProps {
   project: StudioProjectV1;
   sceneId: string;
   playheadFrame?: number;
+  previewFrame?: number;
   selectedSpriteId?: string;
   selectedSpanId?: string;
   onSelect: (spriteId: string, spanId: string) => void;
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
+  onPreviewFrame?: (frame: number) => void;
+  onSelectFrameBehavior?: (frame: number) => void;
 }
 
 interface SpanDrag {
@@ -37,6 +42,109 @@ interface SpanDrag {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const zoomLevels = [50, 100, 150, 200, 300];
+const pointSize = 24;
+
+type PointKind = 'markers' | 'cues' | 'frameCode';
+
+const pointLanes = {
+  markers: { name: 'Markers', icon: Flag },
+  cues: { name: 'Cues', icon: ArrowRight },
+  frameCode: { name: 'Frame code', icon: Code2 },
+};
+
+interface ScorePoint {
+  id: string;
+  frame: number;
+  label: string;
+}
+
+function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKind, ScorePoint[]> {
+  const markers = project.markers ?? [];
+  const markerNames = new Map(markers.map(({ id, name }) => [id, name]));
+  return {
+    markers: markers
+      .filter((marker) => marker.sceneId === sceneId)
+      .map(({ id, frame, name }) => ({ id, frame, label: `Marker ${name} at frame ${frame}` })),
+    cues: (project.cues ?? [])
+      .filter((cue) => cue.sceneId === sceneId)
+      .map(({ id, frame, action }) => {
+        const marker = markerNames.get(action.markerId ?? '');
+        const description =
+          action.kind === 'wait'
+            ? `Wait for ${action.signal}${marker ? `, then go to ${marker}` : ''}`
+            : `${action.kind === 'loop' ? 'Loop to' : 'Go to'} ${marker ?? 'marker'}`;
+        return { id, frame, label: `Cue at frame ${frame}, ${description}` };
+      }),
+    frameCode: [
+      ...new Set(
+        (project.frameBehaviors ?? [])
+          .filter((binding) => binding.sceneId === sceneId)
+          .map(({ frame }) => frame),
+      ),
+    ].map((frame) => ({
+      id: `${sceneId}/${frame}`,
+      frame,
+      label: `Frame code at frame ${frame}`,
+    })),
+  };
+}
+
+function ScorePointLane({
+  kind,
+  points,
+  pixelsPerFrame,
+  selected,
+  onSelect,
+}: {
+  kind: PointKind;
+  points: ScorePoint[];
+  pixelsPerFrame: number;
+  selected: string | undefined;
+  onSelect: (point: ScorePoint) => void;
+}) {
+  const { name, icon: Icon } = pointLanes[kind];
+  const { layout, height } = useMemo(() => {
+    const rowEnds: number[] = [];
+    const layout = [...points]
+      .sort((a, b) => a.frame - b.frame)
+      .map((point) => {
+        const left = point.frame * pixelsPerFrame;
+        const freeRow = rowEnds.findIndex((end) => end <= left);
+        const row = freeRow < 0 ? rowEnds.length : freeRow;
+        rowEnds[row] = left + pointSize;
+        return { point, left, top: row * pointSize };
+      });
+    return { layout, height: rowEnds.length * pointSize + 1 };
+  }, [points, pixelsPerFrame]);
+  if (!layout.length) return null;
+  return (
+    <div
+      className="studio-score-row studio-score-point-lane"
+      role="group"
+      aria-label={`Score ${name.toLowerCase()}`}
+    >
+      <span className="studio-score-track-label">{name}</span>
+      <div className="studio-score-track" style={{ height }}>
+        {layout.map(({ point, left, top }) => (
+          <button
+            key={point.id}
+            className="studio-score-point"
+            type="button"
+            data-score-frame={point.frame}
+            style={{ left, top, width: pointSize, height: pointSize }}
+            aria-label={point.label}
+            title={point.label}
+            aria-pressed={selected === point.id}
+            onClick={() => onSelect(point)}
+          >
+            <Icon aria-hidden="true" size={14} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function sameRange(a: SpanRange, b: SpanRange): boolean {
   return a.channelId === b.channelId && a.firstFrame === b.firstFrame && a.endFrame === b.endFrame;
@@ -163,20 +271,35 @@ export function StudioScore({
   project,
   sceneId,
   playheadFrame,
+  previewFrame,
   selectedSpriteId,
   selectedSpanId,
   onSelect,
   onAddChannel,
   onUpdateSpan,
   onDropCast,
+  onPreviewFrame,
+  onSelectFrameBehavior,
 }: StudioScoreProps) {
   const heading = useId();
   const shortcuts = useId();
+  const rulerHelp = useId();
   const scrollport = useRef<HTMLDivElement>(null);
   const tracks = useRef(new Map<string, HTMLDivElement>());
   const gesture = useRef<SpanDrag>(undefined);
+  const scrub = useRef<{ sceneId: string; pointerId: number; frame: number }>(undefined);
+  const keyboardFrame = useRef<{ sceneId: string; frame: number }>(undefined);
+  const zoomScroll = useRef<number>(undefined);
+  const [zoom, setZoom] = useState(100);
+  const [selectedPoint, setSelectedPoint] = useState<{ kind: PointKind; id: string }>();
   const [preview, setPreview] = useState<{ spanId: string; range: SpanRange }>();
   const [castPreview, setCastPreview] = useState<{ channelId: string; firstFrame: number }>();
+  const lanePoints = useMemo(() => scorePoints(project, sceneId), [project, sceneId]);
+  useLayoutEffect(() => {
+    if (zoomScroll.current === undefined || !scrollport.current) return;
+    scrollport.current.scrollLeft = zoomScroll.current;
+    zoomScroll.current = undefined;
+  }, [zoom]);
   const scene = project.scenes.find(({ id }) => id === sceneId);
   const channels = project.channels.filter((channel) => channel.sceneId === sceneId);
   const spansByChannel = new Map<string, ScoreSpan[]>(channels.map(({ id }) => [id, []]));
@@ -195,8 +318,14 @@ export function StudioScore({
   if (!scene) return null;
 
   const { frameCount } = scene;
+  const displayedFrame = clamp(previewFrame ?? playheadFrame ?? 0, 0, frameCount - 1);
+  const hasTimeline =
+    channels.length > 0 ||
+    !!onPreviewFrame ||
+    Object.values(lanePoints).some((points) => points.length);
+
   // Keep the ruler renderable for long imported scenes; the range fields retain frame precision.
-  const timelineWidth = clamp(frameCount * 18, 336, 24000);
+  const timelineWidth = (clamp(frameCount * 18, 336, 24000) * zoom) / 100;
   const pixelsPerFrame = timelineWidth / frameCount;
   const tickStep = Math.max(5, Math.ceil(frameCount / Math.min(120, timelineWidth / 64) / 5) * 5);
   const ticks = Array.from(
@@ -208,8 +337,101 @@ export function StudioScore({
     '--score-frame-width': `${pixelsPerFrame >= 5 ? pixelsPerFrame : pixelsPerFrame * tickStep}px`,
   } as CSSProperties;
 
+  const frameAt = (clientX: number, track: Element) =>
+    clamp(
+      Math.floor((clientX - track.getBoundingClientRect().left) / pixelsPerFrame),
+      0,
+      frameCount - 1,
+    );
+
+  const beginScrub = (event: PointerEvent<HTMLDivElement>) => {
+    if (
+      !onPreviewFrame ||
+      event.button !== 0 ||
+      gesture.current?.sceneId === sceneId ||
+      scrub.current?.sceneId === sceneId
+    )
+      return;
+    const frame = frameAt(event.clientX, event.currentTarget);
+    scrub.current = { sceneId, pointerId: event.pointerId, frame };
+    keyboardFrame.current = undefined;
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    onPreviewFrame(frame);
+  };
+
+  const scrubbing = (event: PointerEvent<HTMLDivElement>) => {
+    const active = scrub.current;
+    if (!active || active.sceneId !== sceneId || active.pointerId !== event.pointerId) return;
+    const frame = frameAt(event.clientX, event.currentTarget);
+    if (active.frame === frame) return;
+    active.frame = frame;
+    onPreviewFrame?.(frame);
+  };
+
+  const finishScrub = (event: PointerEvent<HTMLDivElement>, apply: boolean) => {
+    if (scrub.current?.pointerId !== event.pointerId) return;
+    if (apply) scrubbing(event);
+    if (scrub.current?.sceneId === sceneId)
+      keyboardFrame.current = { sceneId, frame: scrub.current.frame };
+    scrub.current = undefined;
+  };
+
+  const previewOnKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!onPreviewFrame || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const from =
+      keyboardFrame.current?.sceneId === sceneId ? keyboardFrame.current.frame : displayedFrame;
+    let target: number;
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        target = from - 1;
+        break;
+      case 'ArrowRight':
+      case 'ArrowUp':
+        target = from + 1;
+        break;
+      case 'PageDown':
+        target = from - 10;
+        break;
+      case 'PageUp':
+        target = from + 10;
+        break;
+      case 'Home':
+        target = 0;
+        break;
+      case 'End':
+        target = frameCount - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const frame = clamp(target, 0, frameCount - 1);
+    keyboardFrame.current = { sceneId, frame };
+    const scroll = scrollport.current;
+    if (scroll) {
+      const bounds = scroll.getBoundingClientRect();
+      const labelWidth =
+        event.currentTarget.previousElementSibling?.getBoundingClientRect().width ?? 0;
+      const x = event.currentTarget.getBoundingClientRect().left + frame * pixelsPerFrame;
+      const left = bounds.left + labelWidth;
+      const right = bounds.left + scroll.clientWidth - 2;
+      if (x < left) scroll.scrollLeft += x - left;
+      else if (x > right) scroll.scrollLeft += x - right;
+    }
+    onPreviewFrame(frame);
+  };
+
   const begin = (event: PointerEvent<HTMLElement>, span: ScoreSpan, mode: DragMode) => {
-    if (event.button !== 0 || (gesture.current && gesture.current.sceneId === sceneId)) return;
+    if (
+      event.button !== 0 ||
+      gesture.current?.sceneId === sceneId ||
+      scrub.current?.sceneId === sceneId
+    )
+      return;
     gesture.current = {
       sceneId,
       span,
@@ -305,14 +527,7 @@ export function StudioScore({
       });
   };
 
-  const dropFrame = (event: DragEvent) =>
-    clamp(
-      Math.floor(
-        (event.clientX - event.currentTarget.getBoundingClientRect().left) / pixelsPerFrame,
-      ),
-      0,
-      frameCount - 1,
-    );
+  const dropFrame = (event: DragEvent) => frameAt(event.clientX, event.currentTarget);
 
   return (
     <section className="studio-score" aria-labelledby={heading}>
@@ -321,14 +536,35 @@ export function StudioScore({
         <span className="studio-score-scene" title={scene.name}>
           {scene.name}
         </span>
+        {hasTimeline && (
+          <label className="studio-score-zoom">
+            Zoom
+            <select
+              aria-label="Score zoom"
+              value={zoom}
+              onChange={(event) => {
+                const next = Number(event.currentTarget.value);
+                zoomScroll.current = ((scrollport.current?.scrollLeft ?? 0) * next) / zoom;
+                setZoom(next);
+              }}
+            >
+              {zoomLevels.map((level) => (
+                <option key={level} value={level}>
+                  {level}%
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button type="button" onClick={onAddChannel}>
           <Plus size={15} aria-hidden="true" />
           Add channel
         </button>
       </header>
-      {channels.length === 0 ? (
+      {channels.length === 0 && (
         <p className="studio-score-empty">Add a channel to arrange sprites in this scene.</p>
-      ) : (
+      )}
+      {hasTimeline && (
         <div
           className="studio-score-scroll"
           role="region"
@@ -337,9 +573,33 @@ export function StudioScore({
           ref={scrollport}
         >
           <div className="studio-score-grid" style={rulerStyle}>
-            <div className="studio-score-ruler" aria-hidden="true">
+            <div className="studio-score-ruler">
               <span className="studio-score-track-label">Channels</span>
-              <div className="studio-score-time-labels">
+              <div
+                className="studio-score-time-labels"
+                aria-hidden={!onPreviewFrame}
+                role={onPreviewFrame ? 'slider' : undefined}
+                tabIndex={onPreviewFrame ? 0 : undefined}
+                aria-label={onPreviewFrame ? 'Score playhead' : undefined}
+                aria-describedby={onPreviewFrame ? rulerHelp : undefined}
+                aria-valuemin={onPreviewFrame ? 0 : undefined}
+                aria-valuemax={onPreviewFrame ? frameCount - 1 : undefined}
+                aria-valuenow={onPreviewFrame ? displayedFrame : undefined}
+                aria-valuetext={
+                  onPreviewFrame
+                    ? `${previewFrame === undefined ? 'Frame' : 'Preview frame'} ${displayedFrame}`
+                    : undefined
+                }
+                onPointerDown={beginScrub}
+                onPointerMove={scrubbing}
+                onPointerUp={(event) => finishScrub(event, true)}
+                onPointerCancel={(event) => finishScrub(event, false)}
+                onLostPointerCapture={(event) => finishScrub(event, false)}
+                onKeyDown={previewOnKey}
+                onBlur={() => {
+                  keyboardFrame.current = undefined;
+                }}
+              >
                 {ticks.map((frame) => (
                   <span key={frame} style={{ left: frame * pixelsPerFrame }}>
                     {frame}
@@ -352,8 +612,30 @@ export function StudioScore({
                     style={{ left: playheadFrame * pixelsPerFrame }}
                   />
                 )}
+                {previewFrame !== undefined && previewFrame < frameCount && (
+                  <i
+                    className="studio-score-playhead studio-score-preview-playhead"
+                    data-preview-frame={previewFrame}
+                    style={{ left: previewFrame * pixelsPerFrame }}
+                  />
+                )}
               </div>
             </div>
+            {(Object.keys(pointLanes) as PointKind[]).map((kind) => (
+              <ScorePointLane
+                key={kind}
+                kind={kind}
+                points={lanePoints[kind]}
+                pixelsPerFrame={pixelsPerFrame}
+                selected={selectedPoint?.kind === kind ? selectedPoint.id : undefined}
+                onSelect={(point) => {
+                  setSelectedPoint({ kind, id: point.id });
+                  if (kind === 'frameCode' && onSelectFrameBehavior)
+                    onSelectFrameBehavior(point.frame);
+                  else onPreviewFrame?.(point.frame);
+                }}
+              />
+            ))}
             <ul className="studio-score-channels" aria-label="Channels">
               {channels.map((channel, index) => (
                 <li className="studio-score-row" key={channel.id}>
@@ -456,6 +738,12 @@ export function StudioScore({
             </ul>
           </div>
         </div>
+      )}
+      {onPreviewFrame && (
+        <span className="studio-score-shortcuts" id={rulerHelp}>
+          Use arrow keys to preview frames, Page Up or Page Down to move ten frames, and Home or End
+          to preview the first or last frame.
+        </span>
       )}
       <span className="studio-score-shortcuts" id={shortcuts}>
         Use the arrow keys to move in time or between channels. Select the span to enter exact

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useStore } from 'zustand';
 import { BehaviorParameter } from '../behaviors/BehaviorBindings';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
@@ -40,6 +40,7 @@ export interface StudioBehaviorEditorProps {
   targetLabel: string;
   bindings: readonly StudioBehaviorBindingInput[];
   disabled?: boolean;
+  selectionRequest?: { definitionId: string };
   onSaveDefinition: (definition: BehaviorDefinition) => void | Promise<void>;
   onSetBinding: (binding: StudioBehaviorBindingInput) => void | Promise<void>;
   onRemoveBinding: (id: string) => void | Promise<void>;
@@ -108,6 +109,7 @@ export function StudioBehaviorEditor({
   targetLabel,
   bindings,
   disabled = false,
+  selectionRequest,
   onSaveDefinition,
   onSetBinding,
   onRemoveBinding,
@@ -139,6 +141,11 @@ export function StudioBehaviorEditor({
   const [review, setReview] = useState<BehaviorDefinition>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const savedBehavior = useRef<HTMLSelectElement>(null);
+  const handledSelection = useRef<StudioBehaviorEditorProps['selectionRequest']>(undefined);
+  const requestedId = choices.find(
+    ({ definition }) => definition.id === selectionRequest?.definitionId,
+  )?.definition.id;
   const selected = choices.find(({ definition }) => definition.id === selectedId);
   const selectedDefinition = selected?.definition;
   const approved = !!selectedDefinition && canRunBehavior(diagramId, selectedDefinition);
@@ -147,6 +154,17 @@ export function StudioBehaviorEditor({
     [draft?.source, scope],
   );
   const busy = disabled || pending;
+
+  useLayoutEffect(() => {
+    if (!requestedId || pending || selectionRequest === handledSelection.current) return;
+    handledSelection.current = selectionRequest;
+    setSelectedId(requestedId);
+    setDraft(undefined);
+    setReview(undefined);
+    setError('');
+    const target = savedBehavior.current;
+    if (target && !target.disabled && !target.closest('[hidden], [inert]')) target.focus();
+  }, [pending, requestedId, selectionRequest]);
 
   function perform(action: () => void | Promise<void>) {
     if (busy) return;
@@ -212,6 +230,8 @@ export function StudioBehaviorEditor({
       <label>
         Saved Behavior
         <select
+          ref={savedBehavior}
+          data-studio-request-focus={requestedId ? '' : undefined}
           value={selectedDefinition?.id ?? ''}
           disabled={busy}
           onChange={(event) => {

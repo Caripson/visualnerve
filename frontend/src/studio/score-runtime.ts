@@ -34,12 +34,23 @@ export interface StudioScoreProgram {
   cues?: readonly StudioScoreCue[];
 }
 
+type StudioScoreGoto = { kind: 'goto'; markerId: string };
+
 export type StudioScoreIntent =
   | { kind: 'hold' }
   | { kind: 'resume' }
   | { kind: 'next' }
-  | { kind: 'goto'; markerId: string }
+  | StudioScoreGoto
   | { kind: 'signal'; signal: string; arrivalOrdinal?: number };
+
+export interface StudioChartActivation {
+  nodeId: string;
+  bindingId: string;
+}
+
+export type StudioScoreBoundaryIntent =
+  | Exclude<StudioScoreIntent, StudioScoreGoto>
+  | (StudioScoreGoto & { chartActivation?: StudioChartActivation });
 
 export interface StudioScoreWait {
   cueId: string;
@@ -74,7 +85,7 @@ export interface StudioScoreSnapshot extends StudioScoreProjection {
 type ArrivalCause =
   | { via: 'start'; markerId?: string }
   | { via: 'automatic' | 'next' }
-  | { via: 'goto'; markerId: string; cueId?: string }
+  | { via: 'goto'; markerId: string; cueId?: string; chartActivation?: StudioChartActivation }
   | { via: 'loop' | 'signal'; markerId: string; cueId: string };
 
 type TraceDetail =
@@ -118,7 +129,7 @@ type BehaviorSignal = {
 };
 
 interface Boundary {
-  work: (StudioScoreIntent | CueJump | BehaviorSignal)[];
+  work: (StudioScoreBoundaryIntent | CueJump | BehaviorSignal)[];
   events: StudioScoreTraceRow[];
   cueHops: number;
 }
@@ -247,7 +258,7 @@ export class StudioScoreRuntime {
   /** Process one worker boundary. Every due Score frame must be visited explicitly. */
   step(
     tick: number,
-    intents: readonly StudioScoreIntent[] = [],
+    intents: readonly StudioScoreBoundaryIntent[] = [],
     contactSignals: readonly string[] = [],
   ): StudioScoreStep {
     if (this.fault) return { snapshot: this.snapshot(), events: [] };
@@ -435,7 +446,7 @@ export class StudioScoreRuntime {
     }
   }
 
-  private apply(boundary: Boundary, intent: StudioScoreIntent | CueJump | BehaviorSignal) {
+  private apply(boundary: Boundary, intent: StudioScoreBoundaryIntent | CueJump | BehaviorSignal) {
     switch (intent.kind) {
       case 'hold':
       case 'resume': {
@@ -451,7 +462,11 @@ export class StudioScoreRuntime {
         this.advance(boundary, 'next');
         break;
       case 'goto':
-        this.jump(boundary, { via: 'goto', markerId: intent.markerId });
+        this.jump(boundary, {
+          via: 'goto',
+          markerId: intent.markerId,
+          ...(intent.chartActivation ? { chartActivation: intent.chartActivation } : {}),
+        });
         break;
       case 'cue-jump':
         this.jump(

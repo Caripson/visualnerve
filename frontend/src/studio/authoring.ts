@@ -36,11 +36,22 @@ export function ensureStudioScene(graph: Graph): Graph {
   const studio =
     graph.diagram.settings.studio === undefined ? emptyStudioProject() : editableProject(graph);
   if (studio.scenes.length) return graph;
-  const sceneId = crypto.randomUUID();
+  return addStudioScene(graph, crypto.randomUUID());
+}
+
+export function addStudioScene(graph: Graph, sceneId: string): Graph {
+  const studio =
+    graph.diagram.settings.studio === undefined ? emptyStudioProject() : editableProject(graph);
+  const sceneNames = new Set(studio.scenes.map(({ name }) => name));
+  let ordinal = studio.scenes.length + 1;
+  while (sceneNames.has(`Scene ${ordinal}`)) ordinal++;
   return withStudioProject(graph, {
     ...studio,
-    scenes: [{ id: sceneId, name: 'Scene 1', frameCount: defaultSceneFrames }],
-    channels: [{ id: crypto.randomUUID(), sceneId, name: 'Channel 1' }],
+    scenes: [
+      ...studio.scenes,
+      { id: sceneId, name: `Scene ${ordinal}`, frameCount: defaultSceneFrames },
+    ],
+    channels: [...studio.channels, { id: crypto.randomUUID(), sceneId, name: 'Channel 1' }],
   });
 }
 

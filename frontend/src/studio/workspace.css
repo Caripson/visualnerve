@@ -6,6 +6,46 @@
   grid-template-columns: 236px minmax(0, 1fr);
 }
 
+.site-shell:has(> .studio-top-menu:not(:empty)) {
+  z-index: 31;
+  gap: 12px;
+}
+
+.studio-top-menu {
+  margin-inline-end: auto;
+}
+
+.studio-top-menu:empty,
+.studio-compact-menu-bar:empty {
+  display: none;
+}
+
+.studio-top-menu .studio-dock-window > button {
+  min-height: 28px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.78rem;
+}
+
+.studio-top-menu .studio-dock-window > button:is(:hover, [aria-expanded='true']) {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.studio-compact-menu-bar {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex: none;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.studio-compact-menu-bar .studio-dock-window > button {
+  min-height: 44px;
+}
+
 .studio-workspace {
   position: relative;
   display: flex;
@@ -142,6 +182,45 @@
   color: var(--accent);
 }
 
+.studio-chart-behaviors {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+
+.studio-chart-behaviors :is(h3, p) {
+  margin: 0;
+}
+
+.studio-chart-behaviors label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-mode-controls {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.studio-mode-controls button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--text);
+}
+
+[data-studio-activation] {
+  cursor: pointer;
+}
+
+[data-studio-activation]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .studio-dock-panel .properties {
   border-left: none;
 }
@@ -253,4 +332,41 @@
 .studio-behavior-trace small {
   display: block;
   overflow-wrap: anywhere;
+}
+.studio-scene-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.studio-scene-picker label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.studio-scene-picker > details[open] {
+  flex-basis: 100%;
+}
+
+.studio-scene-picker summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+
+.studio-scene-picker form,
+.studio-scene-order,
+.studio-scene-remove {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.studio-scene-remove p {
+  flex-basis: 100%;
+  margin: 0;
 }

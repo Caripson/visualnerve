@@ -240,11 +240,31 @@ export function App() {
   };
   const [filters, setFilters] = useState(false);
   const [studioCastHost, setStudioCastHost] = useState<HTMLDivElement | null>(null);
+  const [desktopWindowHost, setDesktopWindowHost] = useState<HTMLElement | null>(null);
+  const [compactWindowHost, setCompactWindowHost] = useState<HTMLDivElement | null>(null);
+  const [behaviorLibraryRequest, setBehaviorLibraryRequest] = useState<{
+    diagramId: string;
+    definitionId?: string;
+  }>();
   const theme = useEditor((state) => state.theme);
   const updateTheme = (value: string) => {
     reportFailure(() => workspace.setPreference('theme', value), 'error');
   };
   const graph = useEditor((s) => s.graph);
+  const studioOpen = !!(StudioWorkspace && graph && !graph.diagram.analytics);
+  useEffect(() => {
+    if (!acknowledged || !studioOpen || compact) return;
+    const brand = document.querySelector('body > .site-shell > .site-brand');
+    if (!brand) return;
+    const host = document.createElement('div');
+    host.className = 'studio-top-menu';
+    brand.after(host);
+    setDesktopWindowHost(host);
+    return () => {
+      host.remove();
+      setDesktopWindowHost(null);
+    };
+  }, [acknowledged, compact, studioOpen]);
   const explorationResult = useEditor((s) => s.explorationResult);
   const viewCounts = useMemo(() => {
     if (!graph) return { nodes: 0, edges: 0, hidden: 0 };
@@ -598,7 +618,12 @@ export function App() {
         open('new');
         return;
       }
-      if (!modifier && target?.closest('.studio-stage, .studio-dock-panel, .studio-dock-switcher'))
+      if (
+        !modifier &&
+        target?.closest(
+          '.studio-stage, .studio-dock-panel, .studio-dock-switcher, .studio-dock-window, [data-studio-chart-preview]',
+        )
+      )
         return;
       const s = useEditor.getState();
       if (key === 'escape' && s.canvasTool === 'fill') {
@@ -820,6 +845,9 @@ export function App() {
           />
         </MobileWorkspacePanel>
         <main className="main-workspace" inert={compact && !!mobilePanel ? true : undefined}>
+          {studioOpen && compact && (
+            <div className="studio-compact-menu-bar" ref={setCompactWindowHost} />
+          )}
           <PreferenceSaveNotice settings={() => open('settings')} />
           {graph ? (
             <>
@@ -830,6 +858,7 @@ export function App() {
                   open={open}
                   showFilters={filters}
                   toggleFilters={() => setFilters((v) => !v)}
+                  behaviorLibraryRequest={behaviorLibraryRequest}
                 />
               )}
               {filters && <FilterBar />}
@@ -885,6 +914,10 @@ export function App() {
                         graph={graph}
                         castHost={studioCastHost}
                         chartProperties={studioDesk ? properties : undefined}
+                        windowHost={compact ? compactWindowHost : desktopWindowHost}
+                        onOpenBehaviorLibrary={(definitionId) =>
+                          setBehaviorLibraryRequest({ diagramId: graph.diagram.id, definitionId })
+                        }
                       />
                     </Suspense>
                   ) : (

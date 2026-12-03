@@ -14,7 +14,16 @@ import {
 import { useEditor } from '../src/state/editor';
 import { WorkspaceDatabase, type WorkspaceBackup } from '../src/storage/database';
 import { Repository } from '../src/storage/repository';
-import { getStudioProject, type StudioProjectExtension } from '../src/studio/document';
+import { withStudioProject } from '../src/studio/authoring';
+import type {
+  StudioBridgeActionResult,
+  StudioBridgeProjection,
+} from '../src/studio/bridge-commands';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type StudioProjectExtension,
+} from '../src/studio/document';
 import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/transfer';
 import { instantiate } from '../src/templates/templates';
 import fixture from './fixtures/studio/project.json?raw';
@@ -113,6 +122,81 @@ it('remaps shared references on template copy and uses the same identities in im
   expect(copied.sprites[0].id).not.toBe(studio.sprites[0].id);
   expect(archived).toEqual(copied);
   expect(copied.sprites.map(({ nodeId }) => nodeId)).toEqual([copy.nodes[0].id, copy.nodes[0].id]);
+});
+
+it('preserves one Chart binding through REST retargeting, template cloning and history restore', async () => {
+  const graph = blankGraph('Signing workflow');
+  const node = newNode(graph.diagram.id, { title: 'Sign' });
+  graph.nodes.push(node);
+  const scene = { id: crypto.randomUUID(), name: 'Signing', frameCount: 60 };
+  const markers = [
+    { id: crypto.randomUUID(), sceneId: scene.id, name: 'Review', frame: 9 },
+    { id: crypto.randomUUID(), sceneId: scene.id, name: 'Signed', frame: 24 },
+  ];
+  const saved = await repo.importGraph(
+    withStudioProject(graph, { ...emptyStudioProject(), scenes: [scene], markers }),
+  );
+  const diagramId = saved.diagram.id;
+  const route = `/diagrams/${diagramId}/studio`;
+  const set = (baseVersion: number, markerId: string) =>
+    repo.request<{ baseVersion: number; results: StudioBridgeActionResult[] }>(
+      `${route}/commands`,
+      'POST',
+      {
+        baseVersion,
+        actions: [{ type: 'chartBinding.set', nodeId: node.id, markerId }],
+      },
+    );
+
+  await db.settings.put({ key: 'mcp-access', value: 'read' });
+  await expect(set(saved.diagram.version, markers[0].id)).rejects.toMatchObject({ status: 403 });
+  await db.settings.put({ key: 'mcp-access', value: 'write' });
+  const initial = await set(saved.diagram.version, markers[0].id);
+  await repo.history.create(diagramId, {
+    name: 'Before retargeting',
+    baseVersion: initial.baseVersion,
+  });
+  const changed = await set(initial.baseVersion, markers[1].id);
+  expect(changed.results).toEqual(initial.results);
+  const current = await repo.getGraph(diagramId);
+  const [binding] = (await repo.request<StudioBridgeProjection>(route)).project!.chartBindings!;
+  expect(binding).toMatchObject({
+    nodeId: node.id,
+    action: { markerId: markers[1].id },
+    id: initial.results[0].id,
+  });
+  await expect(repo.request(`/nodes/${node.id}`, 'DELETE')).rejects.toThrow('remove its binding');
+  expect(await repo.getGraph(diagramId)).toEqual(current);
+
+  const template = instantiate('signing', 'Copy of signing workflow', current);
+  const templateProject = getStudioProject(template)!;
+  expect(templateProject.chartBindings).toEqual([
+    {
+      ...binding,
+      id: expect.any(String),
+      nodeId: template.nodes[0].id,
+      action: { kind: 'goto', markerId: templateProject.markers![1].id },
+    },
+  ]);
+  expect(templateProject.chartBindings![0].id).not.toBe(binding.id);
+
+  const [copy] = await repo.restore(await db.backup(), 'merge');
+  const live = getStudioProject(copy)!;
+  const [snapshot] = await repo.history.list(copy.diagram.id);
+  const archive = getStudioProject((await repo.history.read(copy.diagram.id, snapshot.id)).graph)!;
+  expect(archive.chartBindings![0].id).toBe(live.chartBindings![0].id);
+  expect(archive.chartBindings![0].nodeId).toBe(copy.nodes[0].id);
+  expect(archive.chartBindings![0].action.markerId).toBe(live.markers![0].id);
+  expect(live.chartBindings![0].action.markerId).toBe(live.markers![1].id);
+
+  await repo.request(`${route}/commands`, 'POST', {
+    baseVersion: changed.baseVersion,
+    actions: [{ type: 'chartBinding.remove', nodeId: node.id }],
+  });
+  await repo.request(`/nodes/${node.id}`, 'DELETE');
+  const after = await repo.getGraph(diagramId);
+  expect(after.nodes).toEqual([]);
+  expect(getStudioProject(after)?.chartBindings).toBeUndefined();
 });
 
 it('preserves Studio across older API edits and rejects detached or unwrapped transfers', async () => {

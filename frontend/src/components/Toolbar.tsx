@@ -50,23 +50,28 @@ import { LazyIbmSymbolPalette } from '../flowchart/LazyControls';
 import { LazyNotationPalette } from '../notation/LazyControls';
 import { canUseFlowchartSymbols } from '../flowchart/availability';
 import { behaviorsEnabled } from '../behaviors/feature';
+import type { BehaviorLibraryRequest } from '../behaviors/BehaviorLibrary';
+import { studioDevEnabled } from '../studio/feature';
 
-const LazyBehaviorLibrary = behaviorsEnabled
-  ? lazy(() =>
-      import('../behaviors/BehaviorLibrary').then((module) => ({
-        default: module.BehaviorLibrary,
-      })),
-    )
-  : null;
+const LazyBehaviorLibrary =
+  behaviorsEnabled || studioDevEnabled
+    ? lazy(() =>
+        import('../behaviors/BehaviorLibrary').then((module) => ({
+          default: module.BehaviorLibrary,
+        })),
+      )
+    : null;
 
 export function Toolbar({
   open,
   showFilters,
   toggleFilters,
+  behaviorLibraryRequest,
 }: {
   open: (name: DialogName) => void;
   showFilters: boolean;
   toggleFilters: () => void;
+  behaviorLibraryRequest?: BehaviorLibraryRequest;
 }) {
   const { t } = useI18n();
   const graph = useEditor((s) => s.graph);
@@ -79,6 +84,7 @@ export function Toolbar({
   const [kind, setKind] = useState<NodeKind>('generic');
   const [direction, setDirection] = useState<Direction>('RIGHT');
   const [busy, setBusy] = useState(false);
+  const [handledBehaviorRequest, setHandledBehaviorRequest] = useState<BehaviorLibraryRequest>();
   const flow = useReactFlow();
   const flowStore = useStoreApi();
   useEffect(
@@ -88,6 +94,10 @@ export function Toolbar({
   if (!graph) return null;
   const mindmap = graph.diagram.type === 'mindmap';
   const spatial = getSpatialView(graph).mode === '3d';
+  const studioLibraryRequest =
+    studioDevEnabled && behaviorLibraryRequest?.diagramId === graph.diagram.id
+      ? behaviorLibraryRequest
+      : undefined;
   const switchView = (mode: '2d' | '3d') => {
     window.dispatchEvent(new Event('visualnerve:spatial-camera-flush'));
     const state = useEditor.getState();
@@ -188,9 +198,15 @@ export function Toolbar({
           <LazyNotationPalette compact add={addSymbol} graph={graph} />
         </>
       )}
-      {LazyBehaviorLibrary && !spatial && (
+      {LazyBehaviorLibrary && !spatial && (behaviorsEnabled || studioLibraryRequest) && (
         <Suspense fallback={null}>
-          <LazyBehaviorLibrary key={graph.diagram.id} />
+          <LazyBehaviorLibrary
+            key={graph.diagram.id}
+            request={
+              studioLibraryRequest !== handledBehaviorRequest ? studioLibraryRequest : undefined
+            }
+            onRequestHandled={setHandledBehaviorRequest}
+          />
         </Suspense>
       )}
     </>

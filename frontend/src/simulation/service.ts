@@ -499,6 +499,14 @@ export class SimulationService {
     requestGrant?.throwIfAborted();
     live.bridgeGrant?.throwIfAborted();
     if (live.behaviorAuthority) assertBehaviorAuthority(diagramId, live.behaviorAuthority);
+    if (command.kind === 'studio-input' && command.intent.kind === 'chart-activate') {
+      const { nodeId } = command.intent;
+      if (!live.view.project.chartBindings?.some((binding) => binding.nodeId === nodeId))
+        throw new StorageError(
+          422,
+          'This Chart node has no Score activation binding in the captured run.',
+        );
+    }
     if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
     else live.client.send(command);
   }

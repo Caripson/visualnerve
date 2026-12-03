@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
 import { compileBehavior } from '../behaviors/language';
@@ -13,6 +13,7 @@ export function StudioModelBehaviors({
   reserveNode,
   state,
   locked,
+  selectionRequest,
   onEnable,
   onReserveNode,
 }: {
@@ -21,6 +22,7 @@ export function StudioModelBehaviors({
   reserveNode: string;
   state?: SimulationState;
   locked: boolean;
+  selectionRequest?: { definitionId: string };
   onEnable: (enabled: boolean) => void;
   onReserveNode: (id: string) => void;
 }) {
@@ -38,12 +40,36 @@ export function StudioModelBehaviors({
   const [review, setReview] = useState<BehaviorDefinition>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const details = useRef<HTMLDetailsElement>(null);
+  const reviewSource = useRef<HTMLPreElement>(null);
+  const handledSelection = useRef<typeof selectionRequest>(undefined);
+  const wantsReviewFocus = useRef(false);
   const diagramId = graph.diagram.id;
   useStore(behaviorTrust, ({ grants }) => grants);
   const reserveRows = state?.behaviorTrace?.filter(({ kind }) => kind === 'reserve') ?? [];
+
+  useLayoutEffect(() => {
+    if (!selectionRequest || selectionRequest === handledSelection.current || busy) return;
+    const definition = sources.find(({ id }) => id === selectionRequest.definitionId);
+    if (!definition || !details.current) return;
+    handledSelection.current = selectionRequest;
+    wantsReviewFocus.current = true;
+    details.current.open = true;
+    setReview(definition);
+    setError('');
+  }, [busy, selectionRequest, sources]);
+
+  useLayoutEffect(() => {
+    const source = reviewSource.current;
+    if (!wantsReviewFocus.current || !source || review?.id !== selectionRequest?.definitionId)
+      return;
+    wantsReviewFocus.current = false;
+    if (!source.closest('[hidden], [inert], details:not([open])')) source.focus();
+  }, [review, selectionRequest]);
+
   if (!sources.length && !reserveRows.length) return null;
   return (
-    <details className="studio-frame-code">
+    <details ref={details} className="studio-frame-code">
       <summary>Model Behaviors</summary>
       <div className="studio-behavior-editor">
         <label className="studio-behavior-checkbox">
@@ -72,7 +98,16 @@ export function StudioModelBehaviors({
             </div>
             {review?.id === definition.id && (
               <>
-                <pre aria-label={`Saved source for ${definition.name}`}>{review.source}</pre>
+                <pre
+                  ref={reviewSource}
+                  tabIndex={-1}
+                  data-studio-request-focus={
+                    review.id === selectionRequest?.definitionId ? '' : undefined
+                  }
+                  aria-label={`Saved source for ${definition.name}`}
+                >
+                  {review.source}
+                </pre>
                 <button
                   type="button"
                   disabled={busy}

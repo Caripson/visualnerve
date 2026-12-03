@@ -1,6 +1,7 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mcpSetupNote } from '../src/integration/setup';
+import type { StudioWorkerCommand } from '../src/simulation/protocol';
 
 const studioUrl = 'http://127.0.0.1:5183/?studio=1';
 
@@ -97,4 +98,73 @@ it('links the MCP setup instructions to the opted-in Studio workspace on the sam
   const instructions = mcpSetupNote(studioUrl, 'ws://127.0.0.1:47417/bridge', true, '?studio=1');
   expect(instructions).toContain(`Browser workspace: ${studioUrl}`);
   expect(instructions).toContain('Required bridge origin: --allowed-origin http://127.0.0.1:5183');
+});
+
+it('admits only captured Chart activations without writing the diagram', async () => {
+  configure(true, '1', studioUrl);
+  const { blankGraph, newNode } = await import('../src/model/types');
+  const { WorkspaceDatabase } = await import('../src/storage/database');
+  const { SimulationService } = await import('../src/simulation/service');
+  const { emptyStudioProject } = await import('../src/studio/document');
+  const commands: StudioWorkerCommand[] = [];
+  vi.stubGlobal(
+    'Worker',
+    class {
+      postMessage(command: StudioWorkerCommand) {
+        commands.push(structuredClone(command));
+      }
+      terminate() {}
+    },
+  );
+  const db = new WorkspaceDatabase(`studio-activation-runtime-${crypto.randomUUID()}`);
+  const service = new SimulationService(db);
+  try {
+    await db.initialize();
+    await db.settings.put({ key: 'storage-consent', value: true });
+    const graph = blankGraph('Chart activation', 'flowchart');
+    const source = newNode(graph.diagram.id);
+    const unbound = newNode(graph.diagram.id);
+    graph.nodes = [source, unbound];
+    const sceneId = crypto.randomUUID();
+    const markerId = crypto.randomUUID();
+    graph.diagram.settings.studio = {
+      ...emptyStudioProject(),
+      scenes: [{ id: sceneId, name: 'Intro', frameCount: 20 }],
+      markers: [{ id: markerId, sceneId, frame: 4, name: 'Reveal' }],
+      chartBindings: [
+        {
+          id: crypto.randomUUID(),
+          nodeId: source.id,
+          trigger: 'activate',
+          action: { kind: 'goto', markerId },
+        },
+      ],
+    };
+    await db.diagrams.put(graph.diagram);
+    await db.nodes.bulkPut(graph.nodes);
+    const before = await db.graph(graph.diagram.id);
+    const live = await service.startStudio(graph);
+
+    await expect(
+      service.controlStudio(graph.diagram.id, live.id, {
+        kind: 'studio-input',
+        intent: { kind: 'chart-activate', nodeId: unbound.id },
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: expect.stringContaining('no Score activation binding'),
+    });
+    expect(commands.map(({ kind }) => kind)).toEqual(['studio-start']);
+
+    const activate = {
+      kind: 'studio-input',
+      intent: { kind: 'chart-activate', nodeId: source.id },
+    } as const;
+    await service.controlStudio(graph.diagram.id, live.id, activate);
+    expect(commands.at(-1)).toEqual(activate);
+    expect(await db.graph(graph.diagram.id)).toEqual(before);
+  } finally {
+    service.dispose();
+    await db.delete();
+  }
 });

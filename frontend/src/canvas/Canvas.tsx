@@ -31,6 +31,7 @@ import {
   type NodeChange,
   type EdgeChange,
   type Edge,
+  type Viewport,
 } from '@xyflow/react';
 import { Maximize } from 'lucide-react';
 import { CanvasTools } from './CanvasTools';
@@ -138,7 +139,15 @@ function toggleRulers() {
     );
 }
 
-export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisplayView } = {}) {
+export function Canvas({
+  studioSimulation,
+  chartPreview,
+  studioDocked = false,
+}: {
+  studioSimulation?: SimulationDisplayView;
+  chartPreview?: { targets: ReadonlySet<string>; activate: (nodeId: string) => void };
+  studioDocked?: boolean;
+} = {}) {
   const { t, plural } = useI18n();
   const ariaLabels = useMemo(() => canvasAriaLabels(t), [t]);
   const nodeAriaLabel = useCallback((node: GraphNode) => canvasNodeAriaLabel(t, node), [t]);
@@ -425,11 +434,14 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
     [renderGraph, baseProjected, preview, zoomLevel],
   );
   const projected = overview ?? baseProjected;
+  const previewingChart = chartPreview !== undefined;
+  const activationTargets = chartPreview?.targets;
   const editingToolsAvailable =
     !spatial &&
     !overview?.active &&
     !processProjection?.active &&
     !presentationOpen &&
+    !previewingChart &&
     !exploration;
   const showRulers = editingToolsAvailable && graph?.diagram.settings.showRulers !== false;
   const filling = editingToolsAvailable && canvasTool === 'fill';
@@ -475,10 +487,32 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
   );
   const [nodes, setNodes] = useState<CanvasNode[]>(projected.nodes);
   const [edges, setEdges] = useState<Edge[]>(projected.edges);
+  const flowNodes = useMemo<CanvasNode[]>(
+    () =>
+      activationTargets
+        ? nodes.map((node) => {
+            const nodeId = logicalNodeId(node.data.node);
+            const bound = activationTargets.has(nodeId);
+            const domAttributes = { ...node.domAttributes, 'data-studio-activation': nodeId };
+            return {
+              ...node,
+              selectable: false,
+              selected: false,
+              draggable: false,
+              connectable: false,
+              focusable: bound,
+              ...(bound ? { ariaRole: 'button', domAttributes } : {}),
+            };
+          })
+        : nodes,
+    [activationTargets, nodes],
+  );
   const renderedEdges = useMemo(
     () =>
-      filling ? edges.map((edge) => ({ ...edge, selectable: false, reconnectable: false })) : edges,
-    [edges, filling],
+      filling || previewingChart
+        ? edges.map((edge) => ({ ...edge, selectable: false, reconnectable: false }))
+        : edges,
+    [edges, filling, previewingChart],
   );
   useEffect(() => setNodes(projected.nodes), [projected.nodes]);
   useEffect(() => setEdges(projected.edges), [projected.edges]);
@@ -831,11 +865,16 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
         return;
       }
       if (s.canvasTool !== 'none') return;
-      if (target?.closest('.studio-stage, .studio-dock-panel, .studio-dock-switcher')) return;
+      if (
+        target?.closest(
+          '.studio-stage, .studio-dock-panel, .studio-dock-switcher, .studio-dock-window',
+        )
+      )
+        return;
       if (e.key.startsWith('Arrow') && target?.closest('.canvas-guide')) return;
       if (e.key.startsWith('Arrow') || e.key.toLowerCase() === 'f') interruptPresentation.current();
       if (e.key.startsWith('Arrow') && s.selectedNodes.length && !e.ctrlKey && !e.metaKey) {
-        if (overview?.active) return;
+        if (overview?.active || previewingChart) return;
         e.preventDefault();
         e.stopPropagation();
         const step = e.shiftKey ? 50 : 10;
@@ -878,6 +917,7 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
     processProjection?.active,
     fitProcessNodes,
     editingToolsAvailable,
+    previewingChart,
     touch,
     renderGraph?.nodes,
   ]);
@@ -908,10 +948,19 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
     () => presentationViewport.current || !!processProjection?.active,
     [processProjection?.active],
   );
+  const ignoreDockResize = useCallback(
+    (viewport: Viewport) => {
+      const ignored = presentationViewports.current;
+      ignored.add(`${diagramId}:${presentationViewportKey(viewport)}`);
+      while (ignored.size > 8) ignored.delete(ignored.values().next().value!);
+    },
+    [diagramId],
+  );
   useResponsiveCanvasViewport(
-    (touch || !!graph?.simulation) && !spatial && !overview?.active,
+    (studioDocked || touch || !!graph?.simulation) && !spatial && !overview?.active,
     diagramId,
     cameraOwned,
+    studioDocked ? ignoreDockResize : undefined,
   );
   const previousOverview = useRef({ id: diagramId, enabled: overviewEnabled });
   useEffect(() => {
@@ -1005,9 +1054,10 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
       style={showRulers ? { ['--canvas-ruler-size' as string]: `${canvasRulerSize}px` } : undefined}
       data-testid="canvas"
       data-canvas-editing-shortcuts={editingToolsAvailable ? 'true' : undefined}
+      data-studio-chart-preview={previewingChart ? '' : undefined}
       tabIndex={filling ? -1 : undefined}
       onDragOver={
-        behaviorsEnabled
+        behaviorsEnabled && !previewingChart
           ? (event) => {
               if (
                 !event.dataTransfer.types.includes(behaviorDragType) ||
@@ -1020,7 +1070,7 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
           : undefined
       }
       onDrop={
-        behaviorsEnabled
+        behaviorsEnabled && !previewingChart
           ? (event) => {
               if (!event.dataTransfer.types.includes(behaviorDragType)) return;
               event.preventDefault();
@@ -1062,6 +1112,18 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
         if (fillPress.current?.pointerId === event.pointerId) fillPress.current = null;
       }}
       onClickCapture={(event) => {
+        if (chartPreview && event.button === 0 && event.target instanceof Element) {
+          const target = event.target;
+          if (target.closest('a,button,input,textarea,select,[contenteditable="true"]')) return;
+          const id = target.closest<HTMLElement>('[data-studio-activation]')?.dataset
+            .studioActivation;
+          if (id) {
+            event.preventDefault();
+            event.stopPropagation();
+            chartPreview.activate(id);
+          }
+          return;
+        }
         if (!filling || event.button !== 0 || !(event.target instanceof Element)) return;
         const node = event.target.closest<HTMLElement>('.react-flow__node');
         if (!node) return;
@@ -1083,9 +1145,22 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
         if (event.key !== 'Enter' && event.key !== ' ') return;
         const target = event.target as HTMLElement;
         if (
-          target.closest('input,textarea,select,button,[contenteditable="true"],[data-node-scroll]')
+          target.closest(
+            'a,input,textarea,select,button,[contenteditable="true"],[data-node-scroll]',
+          )
         )
           return;
+        if (chartPreview) {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          const id = target.closest<HTMLElement>('[data-studio-activation]')?.dataset
+            .studioActivation;
+          if (id) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) chartPreview.activate(id);
+          }
+          return;
+        }
         if (filling) {
           const node = target.closest<HTMLElement>('.react-flow__node');
           if (!node) return;
@@ -1121,7 +1196,7 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
         ariaLabelConfig={ariaLabels}
         className={filling ? 'canvas-fill-active' : undefined}
         style={showProcessNavigation ? { flex: 1, minHeight: 0, height: 'auto' } : undefined}
-        nodes={nodes}
+        nodes={flowNodes}
         edges={renderedEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
@@ -1134,12 +1209,13 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
           if (readonlyNodes.current.size) useEditor.getState().select([]);
         }}
         onNodeClick={(_, node) => {
+          if (previewingChart) return;
           if (getSimulationProcessId(node.data.node)) return;
           if (node.data.node.metadata.simulationProjected && isReadonlyCanvasNode(node.data.node))
             useEditor.getState().select([logicalNodeId(node.data.node)]);
         }}
         onNodeDoubleClick={(event, node) => {
-          if (filling) return;
+          if (filling || previewingChart) return;
           const processId = getSimulationProcessId(node.data.node);
           if (processId) openSimulationProcess(graph.diagram.id, processId);
           else if (!isReadonlyNodeTitle(node.data.node)) {
@@ -1189,10 +1265,10 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
           persistViewport(viewport);
         }}
         deleteKeyCode={null}
-        nodesDraggable={!filling}
-        nodesConnectable={!filling}
-        elementsSelectable={!filling}
-        selectionOnDrag={!touch && !filling}
+        nodesDraggable={!filling && !previewingChart}
+        nodesConnectable={!filling && !previewingChart}
+        elementsSelectable={!filling && !previewingChart}
+        selectionOnDrag={!touch && !filling && !previewingChart}
         selectionMode={SelectionMode.Partial}
         panOnDrag={touch ? true : [1, 2]}
         panActivationKeyCode="Space"
@@ -1203,9 +1279,12 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
         maxZoom={canvasZoomRange.max}
         onlyRenderVisibleElements
         nodesFocusable
-        edgesFocusable={!filling}
+        edgesFocusable={!filling && !previewingChart}
         zoomOnDoubleClick={
-          !filling && graph.diagram.type !== 'mindmap' && !processProjection?.active
+          !filling &&
+          !previewingChart &&
+          graph.diagram.type !== 'mindmap' &&
+          !processProjection?.active
         }
       >
         {!overview?.active && (
@@ -1223,13 +1302,15 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
         {graph.diagram.settings.grid !== false && (
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--grid)" />
         )}
-        {!presentationOpen && (selectedNodes.length > 0 || selectedEdges.length > 0) && (
-          <Panel position="top-center" className="selection-panel">
-            <div className="context-toolbar">
-              <SelectionTools />
-            </div>
-          </Panel>
-        )}
+        {!presentationOpen &&
+          !previewingChart &&
+          (selectedNodes.length > 0 || selectedEdges.length > 0) && (
+            <Panel position="top-center" className="selection-panel">
+              <div className="context-toolbar">
+                <SelectionTools />
+              </div>
+            </Panel>
+          )}
         <Controls showInteractive={false} showFitView={false}>
           {processProjection?.active && (
             <ControlButton
@@ -1273,7 +1354,7 @@ export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisp
             </ControlButton>
           )}
         </Controls>
-        {!overview?.active && <DrawingOverlay />}
+        {!overview?.active && <DrawingOverlay readOnly={previewingChart} />}
         {!!exploration && (
           <Panel position="top-left" className="analysis-canvas-notice">
             <strong>

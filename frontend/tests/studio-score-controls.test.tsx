@@ -169,6 +169,73 @@ it('authors a marker and typed wait, loop and goto cues', () => {
   expect(within(track).getByText('Wait for queue.rush, then go to Rush hour')).toBeVisible();
 });
 
+it('edits saved marker and cue IDs and routes removal through accessible controls', () => {
+  const props = {
+    ...controlsProps(),
+    onUpdateMarker: vi.fn(),
+    onRemoveMarker: vi.fn(),
+    onUpdateCue: vi.fn(),
+    onRemoveCue: vi.fn(),
+  };
+  render(<StudioScoreControls {...props} />);
+  fireEvent.click(screen.getByText('Markers and cues'));
+  const editMarker = screen.getByRole('button', { name: 'Edit marker Normal day' });
+  fireEvent.click(editMarker);
+  const marker = within(screen.getByRole('form', { name: 'Edit Score marker' }));
+  const name = marker.getByRole('textbox', { name: 'Marker name' });
+  expect(name).toHaveValue('Normal day');
+  expect(name).toHaveFocus();
+  fireEvent.change(name, { target: { value: '  Opening check  ' } });
+  fireEvent.change(marker.getByRole('spinbutton', { name: 'Marker frame' }), {
+    target: { value: '8' },
+  });
+  fireEvent.click(marker.getByRole('button', { name: 'Save marker' }));
+  expect(props.onUpdateMarker).toHaveBeenCalledExactlyOnceWith('normal', 'Opening check', 8);
+  fireEvent.click(marker.getByRole('button', { name: 'Close marker editor' }));
+  expect(editMarker).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove marker Normal day' }));
+  expect(props.onRemoveMarker).toHaveBeenCalledExactlyOnceWith('normal');
+
+  fireEvent.click(screen.getByRole('button', { name: /Edit cue at frame 11/ }));
+  const cue = within(screen.getByRole('form', { name: 'Edit Score cue' }));
+  expect(cue.getByRole('spinbutton', { name: 'Cue frame' })).toHaveValue(11);
+  expect(cue.getByRole('textbox', { name: 'Signal name' })).toHaveValue('queue.rush');
+  expect(cue.getByRole('combobox', { name: 'Cue destination' })).toHaveValue('rush');
+  fireEvent.change(cue.getByRole('combobox', { name: 'Cue action' }), {
+    target: { value: 'goto' },
+  });
+  fireEvent.change(cue.getByRole('combobox', { name: 'Cue destination' }), {
+    target: { value: 'normal' },
+  });
+  fireEvent.click(cue.getByRole('button', { name: 'Save cue' }));
+  expect(props.onUpdateCue).toHaveBeenCalledExactlyOnceWith('wait', 11, {
+    kind: 'goto',
+    markerId: 'normal',
+  });
+  fireEvent.click(screen.getByRole('button', { name: /Remove cue at frame 11/ }));
+  expect(props.onRemoveCue).toHaveBeenCalledExactlyOnceWith('wait');
+  expect(props.onAddMarker).not.toHaveBeenCalled();
+  expect(props.onAddCue).not.toHaveBeenCalled();
+});
+
+it('preserves an existing exact signal name when its cue frame changes', () => {
+  const props = { ...controlsProps(), onUpdateCue: vi.fn() };
+  props.project.cues![0].action = { kind: 'wait', signal: ' queue.rush ', markerId: 'rush' };
+  render(<StudioScoreControls {...props} />);
+  fireEvent.click(screen.getByText('Markers and cues'));
+  fireEvent.click(screen.getByRole('button', { name: /Edit cue at frame 11/ }));
+  const form = within(screen.getByRole('form', { name: 'Edit Score cue' }));
+  fireEvent.change(form.getByRole('spinbutton', { name: 'Cue frame' }), {
+    target: { value: '12' },
+  });
+  fireEvent.click(form.getByRole('button', { name: 'Save cue' }));
+  expect(props.onUpdateCue).toHaveBeenCalledExactlyOnceWith('wait', 12, {
+    kind: 'wait',
+    signal: ' queue.rush ',
+    markerId: 'rush',
+  });
+});
+
 it('targets a wait by its arrival and shows faults from the captured run', () => {
   const props = controlsProps();
   const waiting = snapshot({

@@ -10,7 +10,11 @@ VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
 
 Öppna Studio och importera exempelfilerna via **Import** i vänsterspalten. Filerna innehåller syntetiska data. [Studio lokalt](http://127.0.0.1:5183/?studio=1)
 
-Använd **Charts** för diagram och processmodell. **Stage** visar sprites, inklusive skisser och Score-presentationer, i en egen vy. Öppna de paneler du behöver via **Window**, till exempel **Cast**, **Inspector**, **Score** och den separata **Code**-panelen. På smala skärmar växlar knapparna **Charts** och **Stage** mellan arbetsytorna.
+Använd **Charts** för diagram och processmodell. **Stage** visar sprites, inklusive skisser och Score-presentationer, i en egen vy. Öppna de paneler du behöver via **Window** i översta menyraden, till exempel **Cast**, **Inspector**, **Score** och den separata **Code**-panelen. På smala skärmar växlar knapparna **Charts** och **Stage** mellan arbetsytorna.
+
+Dra i panelens grepp och släpp vid den markerade kanten för att docka den. Släpp inne i arbetsytan för att låta panelen flyta. **Window → Arrange panels** väljer också placering. När greppet har fokus dockar **Alt + piltangent** panelen åt det hållet, och **Alt + F** gör den flytande. Ändringar av arbetsytan sparas separat från diagrammet.
+
+I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.
 
 ## 1. Från skiss till Normaldag och Rusning
 
@@ -27,9 +31,11 @@ Importera kön med Behaviors för att se en faktisk reservkassa. De två sprites
 ## 2. Nedräkning i Stage-helskärm
 
 1. Importera nedräkningsexemplet. [Nedräkning](../frontend/tests/fixtures/studio/countdown.json)
-2. Välj en frame under **Preview frame** och tryck **Preview**. Rutan ändrar position, storlek, färg och opacitet längs de sparade nyckelbilderna. Välj **Stage fullscreen** i Stage-rubriken och använd **Exit fullscreen** eller Escape för att återställa fokus.
+2. Klicka eller dra i tidslinjalen i Score. **Score zoom** ändrar tidslinjens skala. Det går också att välja en frame under **Preview frame** och trycka **Preview**. Rutan ändrar position, storlek, färg och opacitet längs de sparade nyckelbilderna. Välj **Stage fullscreen** i Stage-rubriken och använd **Exit fullscreen** eller Escape för att återställa fokus.
 3. Återgå till Score, tryck **Play** och sedan **Pause**. Siffran följer Score-klockan. **Reset** återställer startläget. För att prova redigering, välj ett sprite-intervall i Score och ändra en nyckelbild i Inspector. Spara, ångra och ladda om för att verifiera ändringen.
 4. Prova **Animate keyframes** i köexemplet. Växlingen styr vad som renderas på Stage. Samma seed och indata ger samma modellvärden.
+
+Välj **Scene to edit** för att redigera en scen oberoende av körningen, eller **Follow playhead** för att följa den scen som visas. Under **Scene settings** kan du byta namn, ändra längd, flytta scenen i ordningen eller ta bort den. Markörer, cues och frame-Behaviors ligger på egna spår. Välj en punkt i kodspåret för att öppna motsvarande bildruta i Code.
 
 ## 3. Bygg kövarianten via MCP
 

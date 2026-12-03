@@ -49,6 +49,10 @@ func addStudioSchemas(schemas object) {
 		"id": id, "channelId": id, "spriteId": id, "firstFrame": frame, "endFrame": behaviorInteger(1),
 	})
 	schemas["StudioMarker"] = strictObject([]string{"id", "sceneId", "name", "frame"}, object{"id": id, "sceneId": id, "name": name, "frame": frame})
+	schemas["StudioChartBinding"] = strictObject([]string{"id", "nodeId", "trigger", "action"}, object{
+		"id": id, "nodeId": id, "trigger": behaviorChoice("activate"),
+		"action": studioShape("goto", []string{"markerId"}, object{"markerId": id}),
+	})
 	schemas["StudioCueAction"] = object{"oneOf": []any{
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("loop", []string{"markerId"}, object{"markerId": id}),
@@ -88,6 +92,7 @@ func addStudioSchemas(schemas object) {
 		"cast": behaviorArray(ref("StudioCastMember")), "sprites": behaviorArray(ref("StudioSprite")),
 		"scenes": behaviorArray(ref("StudioScene")), "channels": behaviorArray(ref("StudioChannel")), "spans": behaviorArray(ref("StudioSpan")),
 		"markers": behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
+		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
 		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
 		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
 	})
@@ -106,10 +111,16 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
 		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
+		behaviorAction("scene.move", []string{"sceneId", "index"}, object{"sceneId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored scene order."}}),
+		behaviorAction("scene.remove", []string{"sceneId"}, object{"sceneId": id}),
 		behaviorAction("channel.upsert", []string{"channel"}, object{"channel": ref("StudioChannel")}),
 		behaviorAction("span.upsert", []string{"span"}, object{"span": ref("StudioSpan")}),
 		behaviorAction("marker.upsert", []string{"marker"}, object{"marker": ref("StudioMarker")}),
+		behaviorAction("marker.remove", []string{"markerId"}, object{"markerId": id}),
+		behaviorAction("chartBinding.set", []string{"nodeId", "markerId"}, object{"nodeId": id, "markerId": id}),
+		behaviorAction("chartBinding.remove", []string{"nodeId"}, object{"nodeId": id}),
 		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
+		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
 		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
 		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame"), "definition": ref("StudioDefinitionInput")}),
 		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": object{"oneOf": []any{strictObject([]string{"spriteId"}, object{"spriteId": id}), position}}, "binding": ref("StudioBindingInput")}),

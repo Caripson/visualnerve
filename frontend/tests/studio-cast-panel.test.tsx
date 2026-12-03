@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
+import { blankGraph, newNode } from '../src/model/types';
 import { StudioCastPanel, studioCastDragType } from '../src/studio/StudioCastPanel';
 import { emptyStudioProject, type StudioAssetV1 } from '../src/studio/document';
 
@@ -150,4 +152,209 @@ it('captures file drops during import and emits Cast drags as copy operations', 
   } finally {
     window.removeEventListener('drop', globalDrop);
   }
+});
+
+it('shows canonical Behavior types and attachments and opens the corresponding editors by ID', () => {
+  const props = panelProps();
+  const { project } = props;
+  const [first, second] = project.sprites;
+  project.scenes = [{ id: 'rush', name: 'Rush hour', frameCount: 8 }];
+  project.behaviorInstances = [first, second].map((sprite, index) => ({
+    id: `sprite-binding-${index}`,
+    definitionId: 'dim',
+    spriteId: sprite.id,
+    enabled: index === 0,
+    parameters: {},
+  }));
+  project.frameBehaviors = [
+    {
+      id: 'frame-binding',
+      definitionId: 'notify',
+      sceneId: 'rush',
+      frame: 4,
+      enabled: true,
+      parameters: {},
+    },
+  ];
+  const baseGraph = blankGraph('Checkout');
+  const node = newNode(baseGraph.diagram.id, { title: 'Cash desk' });
+  baseGraph.nodes.push(node);
+  const graph = setBehaviorLibrary(baseGraph, {
+    definitions: [
+      {
+        id: 'dim',
+        name: 'Fade card',
+        version: 4,
+        source: 'on spriteEntered\n  set opacity of sprite to 50\nend',
+      },
+      {
+        id: 'notify',
+        name: 'Notify queue',
+        version: 4,
+        source: 'on frameEntered\n  signal score "rush"\nend',
+      },
+      {
+        id: 'status',
+        name: 'Set status',
+        version: 2,
+        source: 'on connectionAdded\n  set status of event.target to "done"\nend',
+      },
+      { id: 'future', name: 'Future definition', version: 50, source: 'future source' },
+    ],
+    bindings: [
+      { id: 'native-bind', definitionId: 'status', nodeId: node.id, enabled: true, parameters: {} },
+    ],
+  });
+  const original = JSON.stringify({ library: getBehaviorLibrary(graph), project });
+  const onOpenBehavior = vi.fn();
+  const onOpenBehaviorLibrary = vi.fn();
+  render(
+    <StudioCastPanel
+      {...props}
+      graph={graph}
+      onOpenBehavior={onOpenBehavior}
+      onOpenBehaviorLibrary={onOpenBehaviorLibrary}
+      compact
+    />,
+  );
+  fireEvent.click(screen.getByText('Behaviors (4)'));
+  const list = within(screen.getByRole('list', { name: 'Behavior definitions' }));
+  expect(list.getByText('v4 · Sprite')).toBeVisible();
+  expect(list.getByText('v4 · Frame')).toBeVisible();
+  expect(list.getByText('v2 · Diagram')).toBeVisible();
+  expect(list.getByText('v50 · Unsupported language')).toBeVisible();
+  expect(list.getByText('Unused')).toBeVisible();
+
+  fireEvent.click(list.getByText('2 uses'));
+  const uses = within(list.getByRole('list', { name: 'Uses of Fade card' }));
+  expect(uses.getByText('Sprite · Placed image 1')).toBeVisible();
+  expect(uses.getByText('Sprite · Placed image 2 · Disabled')).toBeVisible();
+  list
+    .getAllByText('1 use', { selector: 'summary' })
+    .forEach((summary) => fireEvent.click(summary));
+  expect(list.getByText('Rush hour · Frame 4')).toBeVisible();
+  expect(list.getByText('Node · Cash desk')).toBeVisible();
+
+  fireEvent.click(list.getByRole('button', { name: 'Open in Inspector · Fade card' }));
+  fireEvent.click(list.getByRole('button', { name: 'Open in Code · Notify queue' }));
+  fireEvent.click(list.getByRole('button', { name: 'Open in Behavior library · Set status' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open Behavior library' }));
+  expect(onOpenBehavior.mock.calls).toEqual([
+    ['dim', { kind: 'sprite', spriteId: first.id }],
+    ['notify', { kind: 'frame', sceneId: 'rush', frame: 4 }],
+    ['status', { kind: 'library' }],
+  ]);
+  expect(onOpenBehaviorLibrary).toHaveBeenCalledOnce();
+  expect(JSON.stringify({ library: getBehaviorLibrary(graph), project })).toBe(original);
+});
+
+it('shows missing Studio targets without offering navigation to another sprite', () => {
+  const props = panelProps();
+  props.project.behaviorInstances = [
+    {
+      id: 'missing-binding',
+      definitionId: 'dim',
+      spriteId: 'missing-sprite',
+      enabled: true,
+      parameters: {},
+    },
+  ];
+  const graph = setBehaviorLibrary(blankGraph('Cast'), {
+    definitions: [
+      {
+        id: 'dim',
+        name: 'Fade card',
+        version: 4,
+        source: 'on spriteEntered\n  set opacity of sprite to 50\nend',
+      },
+    ],
+    bindings: [],
+  });
+  const onOpenBehavior = vi.fn();
+  render(<StudioCastPanel {...props} graph={graph} onOpenBehavior={onOpenBehavior} />);
+  fireEvent.click(screen.getByText('Behaviors (1)'));
+  fireEvent.click(screen.getByText('1 use', { selector: 'summary' }));
+  const list = within(screen.getByRole('list', { name: 'Behavior definitions' }));
+  expect(list.getByText('Missing sprite')).toBeVisible();
+  expect(list.queryByRole('button', { name: /Fade card/ })).not.toBeInTheDocument();
+  expect(onOpenBehavior).not.toHaveBeenCalled();
+});
+
+it('filters and sorts members while preserving the original selection, actions and preview toggle', () => {
+  const props = panelProps();
+  render(<StudioCastPanel {...props} selectedCastId={imageId} compact />);
+  const members = within(screen.getByRole('list', { name: 'Cast members' }));
+  const names = () =>
+    members.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+  const type = screen.getByRole('combobox', { name: 'Cast type' });
+  const sort = screen.getByRole('combobox', { name: 'Sort Cast' });
+  const query = screen.getByRole('searchbox', { name: 'Search Cast by name' });
+  expect(names()).toEqual(['Whiteboard', 'Circle']);
+
+  fireEvent.change(sort, { target: { value: 'name' } });
+  expect(names()).toEqual(['Circle', 'Whiteboard']);
+  fireEvent.change(sort, { target: { value: 'usage' } });
+  expect(names()).toEqual(['Whiteboard', 'Circle']);
+  fireEvent.change(type, { target: { value: 'shape' } });
+  expect(names()).toEqual(['Circle']);
+  expect(screen.getByText('Selected outside filters:')).toBeVisible();
+  expect(screen.getByRole('button', { name: /^Replace$/ })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Place on Stage' }));
+  expect(props.onPlace).toHaveBeenCalledExactlyOnceWith(imageId);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Show selection' }));
+  const selected = members.getByRole('button', { name: 'Whiteboard' });
+  expect(selected).toHaveFocus();
+  expect(selected).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.change(query, { target: { value: '  WHItE ' } });
+  expect(names()).toEqual(['Whiteboard']);
+  expect(props.onSelect).not.toHaveBeenCalled();
+
+  const compact = screen.getByRole('button', { name: 'Compact Cast rows' });
+  expect(selected.querySelector('img')).not.toBeNull();
+  fireEvent.click(compact);
+  expect(compact).toHaveAttribute('aria-pressed', 'true');
+  expect(selected.querySelector('img')).toBeNull();
+  expect(selected).toHaveAttribute('draggable', 'true');
+  fireEvent.click(compact);
+  expect(selected.querySelector('img')).not.toBeNull();
+  expect(props.project.cast.map(({ id }) => id)).toEqual([imageId, shapeId]);
+});
+
+it('searches and filters the canonical Behavior entries with the same discovery controls', () => {
+  const props = panelProps();
+  const onOpenBehavior = vi.fn();
+  const graph = setBehaviorLibrary(blankGraph('Cast discovery'), {
+    definitions: [
+      { id: 'rush', name: 'Rush check', version: 2, source: '' },
+      { id: 'arrive', name: 'Arrival notice', version: 2, source: '' },
+    ],
+    bindings: [],
+  });
+  render(<StudioCastPanel {...props} graph={graph} onOpenBehavior={onOpenBehavior} />);
+  const query = screen.getByRole('searchbox', { name: 'Search Cast by name' });
+  fireEvent.change(query, { target: { value: 'arrival' } });
+  const list = screen.getByRole('list', { name: 'Behavior definitions' });
+  expect(screen.queryByRole('list', { name: 'Cast members' })).not.toBeInTheDocument();
+  expect(list).toHaveTextContent('Arrival notice');
+  expect(list).not.toHaveTextContent('Rush check');
+  fireEvent.click(
+    within(list).getByRole('button', { name: 'Open in Behavior library · Arrival notice' }),
+  );
+  expect(onOpenBehavior).toHaveBeenCalledExactlyOnceWith('arrive', { kind: 'library' });
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Cast type' }), {
+    target: { value: 'behaviors' },
+  });
+  fireEvent.change(query, { target: { value: 'missing' } });
+  expect(screen.getByText('No matching Behaviors.')).toBeVisible();
+  fireEvent.change(query, { target: { value: '' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Sort Cast' }), {
+    target: { value: 'name' },
+  });
+  expect(
+    within(screen.getByRole('list', { name: 'Behavior definitions' }))
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label')),
+  ).toEqual(['Open in Behavior library · Arrival notice', 'Open in Behavior library · Rush check']);
 });

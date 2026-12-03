@@ -3,6 +3,7 @@ import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/documen
 import { BEHAVIOR_STUDIO_VERSION } from '../src/behaviors/language';
 import { blankGraph, newNode, type Graph } from '../src/model/types';
 import { backupGraphIdentity } from '../src/storage/backup-identity';
+import { removeStudioChartBinding, setStudioChartBinding } from '../src/studio/chart-authoring';
 import {
   createStudioIdMap,
   emptyStudioProject,
@@ -11,6 +12,7 @@ import {
   studioAssetLimits,
   validateStudioGraph,
   type StudioAssetV1,
+  type StudioChartBinding,
   type StudioEnvelope,
   type StudioFrameBehaviorInstance,
   type StudioMarker,
@@ -651,6 +653,70 @@ describe('Studio document', () => {
     expect(first.cues!.at(-1)?.id).not.toBe(previousCue.id);
     expect(remapArchive()).toEqual(first);
     expect(getStudioProject(source)).toEqual(project);
+  });
+
+  it('creates one Chart activation, keeps its ID when retargeted and removes it explicitly', () => {
+    const { graph, project } = scoreFixture();
+    const nodeId = graph.nodes[0].id;
+    const [opening, arriving] = project.markers;
+    const source = withStudio(graph, project);
+    expect(getStudioProject(source)?.chartBindings).toBeUndefined();
+    const linked = setStudioChartBinding(source, nodeId, opening.id);
+    const [binding] = getStudioProject(linked)!.chartBindings!;
+    expect(binding).toMatchObject({
+      nodeId,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: opening.id },
+    });
+    expect(setStudioChartBinding(linked, nodeId, opening.id)).toBe(linked);
+    const retargeted = setStudioChartBinding(linked, nodeId, arriving.id);
+    expect(getStudioProject(retargeted)?.chartBindings).toEqual([
+      { ...binding, action: { kind: 'goto', markerId: arriving.id } },
+    ]);
+    expect(getStudioProject(linked)?.chartBindings).toEqual([binding]);
+    const removed = removeStudioChartBinding(retargeted, nodeId);
+    expect(removed).toEqual(source);
+    expect(removeStudioChartBinding(removed, nodeId)).toBe(removed);
+  });
+
+  it('rejects invalid Chart binding shapes and deletion of either referenced record', () => {
+    const { graph, project } = scoreFixture();
+    const binding: StudioChartBinding = {
+      id: id(),
+      nodeId: graph.nodes[0].id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: project.markers[0].id },
+    };
+    const invalid = (chartBindings: unknown, field: string) => {
+      expect(() => validateStudioGraph(withStudio(graph, { ...project, chartBindings }))).toThrow(
+        expect.objectContaining({
+          code: 'STUDIO_INVALID',
+          issues: [expect.objectContaining({ path: `${path}.chartBindings.${field}` })],
+        }),
+      );
+    };
+    invalid([binding, binding], '1.id');
+    invalid([binding, { ...binding, id: id() }], '1.nodeId');
+    invalid([{ ...binding, trigger: 'hover' }], '0.trigger');
+    invalid([{ ...binding, action: { ...binding.action, kind: 'signal' } }], '0.action.kind');
+    invalid([{ ...binding, nodeId: 'stale-alias' }], '0.nodeId');
+    invalid([{ ...binding, action: { kind: 'goto', markerId: id() } }], '0.action.markerId');
+
+    const linked = withStudio(graph, { ...project, chartBindings: [binding] });
+    expect(() => validateStudioGraph({ ...linked, nodes: [] })).toThrow('remove its binding');
+    expect(() =>
+      validateStudioGraph(
+        withStudio(linked, { ...project, markers: [], chartBindings: [binding] }),
+      ),
+    ).toThrow('Choose another marker or remove the binding');
+
+    const future = withStudio(graph, { ...project, chartBindings: [{ ...binding, extra: true }] });
+    validateStudioGraph(future);
+    expect(getStudioProject(future)).toBeUndefined();
+    expect(remapStudioGraph(future, new Map())).toBe(future);
+    expect(() => remapStudioGraph(future, new Map(), { clone: true })).toThrow(
+      expect.objectContaining({ code: 'STUDIO_UNSUPPORTED_VERSION' }),
+    );
   });
 
   it('round-trips optional typed keyframe tracks with authored order and span-relative frames', () => {

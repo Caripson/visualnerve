@@ -38485,6 +38485,53 @@
           {
             "additionalProperties": false,
             "properties": {
+              "index": {
+                "description": "Zero-based position in the authored scene order.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "scene.move"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId",
+              "index"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "scene.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sceneId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "channel": {
                 "$ref": "#/components/schemas/StudioChannel"
               },
@@ -38542,6 +38589,71 @@
           {
             "additionalProperties": false,
             "properties": {
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "marker.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "nodeId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "chartBinding.set"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "nodeId",
+              "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "nodeId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "chartBinding.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "nodeId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "cue": {
                 "$ref": "#/components/schemas/StudioCue"
               },
@@ -38555,6 +38667,26 @@
             "required": [
               "type",
               "cue"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "cueId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "cue.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "cueId"
             ],
             "type": "object"
           },
@@ -39206,6 +39338,52 @@
           "id",
           "sceneId",
           "name"
+        ],
+        "type": "object"
+      },
+      "StudioChartBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "goto"
+                ],
+                "type": "string"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "markerId"
+            ],
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nodeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "activate"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nodeId",
+          "trigger",
+          "action"
         ],
         "type": "object"
       },
@@ -39970,6 +40148,12 @@
           "channels": {
             "items": {
               "$ref": "#/components/schemas/StudioChannel"
+            },
+            "type": "array"
+          },
+          "chartBindings": {
+            "items": {
+              "$ref": "#/components/schemas/StudioChartBinding"
             },
             "type": "array"
           },

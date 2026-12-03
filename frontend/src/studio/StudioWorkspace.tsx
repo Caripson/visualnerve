@@ -16,16 +16,23 @@ import { getSpatialView } from '../spatial/types';
 import { useEditor } from '../state/editor';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { workspace } from '../storage/workspace';
-import { simulationService } from '../simulation/service';
+import { simulationService, type StudioSimulationView } from '../simulation/service';
 import type { StudioWorkerCommand } from '../simulation/protocol';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { emptyStudioProject, getStudioProject, type SpriteInstance } from './document';
 import { importStudioImage, prepareStudioImage, replaceStudioCastImage } from './images';
-import { StudioCastPanel, studioCastDragType } from './StudioCastPanel';
+import {
+  StudioCastPanel,
+  studioCastDragType,
+  type StudioCastBehaviorTarget,
+} from './StudioCastPanel';
 import { deleteStudioCastMember, renameStudioCastMember } from './cast-authoring';
+import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
+import { StudioChartInteractions } from './StudioChartInteractions';
 import { StudioScore } from './StudioScore';
 import { StudioScoreControls } from './StudioScoreControls';
+import { StudioScenePicker } from './StudioScenePicker';
 import { StudioKeyframesPanel } from './StudioKeyframesPanel';
 import { StudioStageSprites } from './StudioStageSprites';
 import { StudioStageTools } from './StudioStageTools';
@@ -59,8 +66,18 @@ import { useStudioFullscreen } from './useStudioFullscreen';
 import { projectStudioKeyframes } from './keyframes';
 import type { StudioScorePosition } from './score-runtime';
 import {
+  moveStudioScene,
+  removeStudioCue,
+  removeStudioMarker,
+  removeStudioScene,
+  upsertStudioCue,
+  upsertStudioMarker,
+  upsertStudioScene,
+} from './score-authoring';
+import {
   addStudioChannel,
   addStudioKeyframe,
+  addStudioScene,
   addStudioSpan,
   ensureStudioScene,
   placeStudioMember,
@@ -84,6 +101,12 @@ type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked
 
 const layoutPreference = 'studio-panel-layout';
 
+function reusableRun(run?: StudioSimulationView) {
+  return run && !run.error && run.state?.status !== 'completed' && run.state?.status !== 'failed'
+    ? run
+    : undefined;
+}
+
 function initialLayout(graph: Graph): StudioPanelLayoutV1 {
   const project = getStudioProject(graph);
   const layout = defaultStudioPanelLayout();
@@ -98,10 +121,14 @@ export default function StudioWorkspace({
   graph,
   castHost,
   chartProperties,
+  windowHost,
+  onOpenBehaviorLibrary,
 }: {
   graph: Graph;
   castHost: HTMLElement | null;
   chartProperties?: ReactNode;
+  windowHost: HTMLElement | null;
+  onOpenBehaviorLibrary: (definitionId?: string) => void;
 }) {
   const diagramId = graph.diagram.id;
   const project = useMemo(() => getStudioProject(graph), [graph]);
@@ -124,23 +151,39 @@ export default function StudioWorkspace({
     [graph.simulation, live, run],
   );
   const [editorPreview, setEditorPreview] = useState<StudioScorePosition>();
+  const [editingSceneId, setEditingSceneId] = useState<string>();
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
+  const [chartPreview, setChartPreview] = useState(false);
   const [shapeTool, setShapeTool] = useState<StudioShape>();
   const lastShape = useRef<StudioShape>('rectangle');
   const preview = live?.preview;
-  const previewPosition = preview?.position ?? (!run ? editorPreview : undefined);
+  const validEditorPreview =
+    !run &&
+    editorPreview &&
+    project?.scenes.some(
+      ({ id, frameCount }) => id === editorPreview.sceneId && editorPreview.frame < frameCount,
+    )
+      ? editorPreview
+      : undefined;
+  const previewPosition = preview?.position ?? validEditorPreview;
   const livePosition = previewPosition ?? live?.score.position;
   const [runError, setRunError] = useState('');
   const [signals, setSignals] = useState({ upper: '20', lower: '10' });
   const [runModelBehaviors, setRunModelBehaviors] = useState(false);
   const [reserveNode, setReserveNode] = useState('');
   const [codeFrame, setCodeFrame] = useState('0');
+  const [codeSceneId, setCodeSceneId] = useState<string>();
   const [layout, setLayout] = useState(() => initialLayout(graph));
   const currentLayout = useRef(layout);
   const [layoutStatus, setLayoutStatus] = useState<'saving' | 'saved'>();
   const [castId, setCastId] = useState<string>();
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [inspectorTarget, setInspectorTarget] = useState<'chart' | 'sprite'>('sprite');
+  const [panelRequest, setPanelRequest] = useState<{ id: 'inspector' | 'score' | 'code' }>();
+  const [behaviorRequest, setBehaviorRequest] = useState<
+    { definitionId: string } & StudioCastBehaviorTarget
+  >();
+  const [scoreEditError, setScoreEditError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const surface = useRef<HTMLDivElement>(null);
@@ -149,12 +192,15 @@ export default function StudioWorkspace({
   const fullscreenExit = useRef<HTMLButtonElement>(null);
   const fullscreen = useStudioFullscreen(root);
   const pending = useRef<AbortController | undefined>(undefined);
-  const starting = useRef(false);
+  const playbackQueue = useRef(Promise.resolve());
+  const playbackSession = useRef(Symbol());
+  const previewRevision = useRef(0);
   const userSelected = useRef(false);
   const userArrangedPanels = useRef(false);
   const layoutWrite = useRef(Promise.resolve());
   const layoutRevision = useRef(0);
   const hasScene = !!project?.scenes.length;
+  const scoreAvailable = hasScene || !!run;
   const hasProject = !!project;
   const selectionKey = `studio-selection:${diagramId}`;
   const selectedNodeId = useEditor((state) => state.selectedNodes[0]);
@@ -169,7 +215,13 @@ export default function StudioWorkspace({
     },
     [],
   );
-  useEffect(() => () => simulationService.stopStudio(diagramId), [diagramId]);
+  useEffect(
+    () => () => {
+      playbackSession.current = Symbol();
+      simulationService.stopStudio(diagramId);
+    },
+    [diagramId],
+  );
   useEffect(() => {
     let active = true;
     void workspace.repo.db.settings
@@ -180,8 +232,8 @@ export default function StudioWorkspace({
         if (!hasProject) {
           saved.panels.cast.open = false;
           saved.panels.inspector.open = false;
+          if (!scoreAvailable) saved.panels.score.open = false;
         }
-        if (!hasScene) saved.panels.score.open = false;
         currentLayout.current = saved;
         setLayout(saved);
       })
@@ -189,7 +241,7 @@ export default function StudioWorkspace({
     return () => {
       active = false;
     };
-  }, [hasProject, hasScene]);
+  }, [hasProject, scoreAvailable]);
   useEffect(() => {
     if (fullscreen.mode) fullscreenExit.current?.focus({ preventScroll: true });
   }, [fullscreen.mode]);
@@ -214,11 +266,21 @@ export default function StudioWorkspace({
   const selected = project?.sprites.find((sprite) => sprite.id === selection.spriteId);
   const selectedMember = project?.cast.find((member) => member.id === selected?.castId);
   const selectedBody = project?.bodies?.find(({ id }) => id === selected?.bodyId);
+  const selectedChartNode = graph.nodes.find(({ id }) => id === selectedNodeId);
+  const previewBindings = (reusableRun(run)?.project ?? project)?.chartBindings;
+  const chartTargets = useMemo(
+    () => new Set(previewBindings?.map(({ nodeId }) => nodeId)),
+    [previewBindings],
+  );
   const linkedSprite = selectedNodeId
     ? project?.sprites.find((sprite) => sprite.nodeId === selectedNodeId)
     : undefined;
+  const editingScene = project?.scenes.find(({ id }) => id === editingSceneId);
   const scene =
-    project?.scenes.find(({ id }) => id === livePosition?.sceneId) ?? project?.scenes[0];
+    editingScene ??
+    project?.scenes.find(({ id }) => id === livePosition?.sceneId) ??
+    project?.scenes[0];
+  const codeScene = project?.scenes.find(({ id }) => id === codeSceneId) ?? scene;
   const firstChannel = scene && project?.channels.find(({ sceneId }) => sceneId === scene.id);
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
@@ -236,12 +298,12 @@ export default function StudioWorkspace({
       .map(({ id }) => id),
   );
   const frameTarget =
-    scene &&
+    codeScene &&
     codeFrame.trim() &&
     Number.isSafeInteger(Number(codeFrame)) &&
     Number(codeFrame) >= 0 &&
-    Number(codeFrame) < scene.frameCount
-      ? { sceneId: scene.id, frame: Number(codeFrame) }
+    Number(codeFrame) < codeScene.frameCount
+      ? { sceneId: codeScene.id, frame: Number(codeFrame) }
       : undefined;
   const capture = live && run ? run.project : project;
   const frame = livePosition?.frame;
@@ -315,12 +377,18 @@ export default function StudioWorkspace({
       rearrangePanels({ ...currentPanels, stageOpen: true });
   }
 
-  function editAndReport(label: string, change: (current: Graph) => StudioEdit) {
-    setError('');
+  function editAndReport(
+    label: string,
+    change: (current: Graph) => StudioEdit,
+    reportError = setError,
+  ) {
+    reportError('');
     try {
       edit(label, change);
+      return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      reportError(cause instanceof Error ? cause.message : String(cause));
+      return false;
     }
   }
 
@@ -468,6 +536,62 @@ export default function StudioWorkspace({
     useEditor.setState({ focusNode: id });
   }
 
+  function revealPanel(id: 'inspector' | 'score' | 'code') {
+    const saved = currentLayout.current;
+    if (!saved.panels[id].open)
+      rearrangePanels({
+        ...saved,
+        panels: { ...saved.panels, [id]: { ...saved.panels[id], open: true } },
+      });
+    setPanelRequest({ id });
+  }
+
+  function openBehaviorLibrary(definitionId?: string) {
+    if (fullscreen.mode) fullscreen.exit();
+    onOpenBehaviorLibrary(definitionId);
+  }
+
+  function openCastBehavior(definitionId: string, target: StudioCastBehaviorTarget) {
+    if (target.kind === 'library') {
+      openBehaviorLibrary(definitionId);
+      return;
+    }
+    setBehaviorRequest({ ...target, definitionId });
+    switch (target.kind) {
+      case 'sprite':
+        chooseSprite(target.spriteId);
+        revealPanel('inspector');
+        break;
+      case 'frame':
+        setCodeSceneId(target.sceneId);
+        setCodeFrame(String(target.frame));
+        revealPanel('code');
+        break;
+      case 'model':
+        revealPanel('score');
+        break;
+    }
+  }
+
+  function chooseScoreScene(id?: string) {
+    setScoreEditError('');
+    setEditingSceneId(id);
+  }
+
+  function previewScore(position: StudioScorePosition) {
+    setScoreEditError('');
+    if (!run) {
+      setEditorPreview(position);
+      return;
+    }
+    const capturedScene = run.project.scenes.find(({ id }) => id === position.sceneId);
+    if (!capturedScene || position.frame >= capturedScene.frameCount) {
+      setScoreEditError('Stop the current run to preview a scene or frame added after it started.');
+      return;
+    }
+    runControl({ kind: 'studio-preview', position });
+  }
+
   function runControl(command: Exclude<StudioWorkerCommand, { kind: 'studio-start' }>) {
     if (!run) return;
     setRunError('');
@@ -476,46 +600,71 @@ export default function StudioWorkspace({
       .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
   }
 
-  async function playStudio(markerId?: string) {
-    if (starting.current) return;
-    starting.current = true;
+  function chooseChartPreview(enabled: boolean) {
+    previewRevision.current++;
+    setChartPreview(enabled);
     setRunError('');
-    try {
-      const currentRun = simulationService.studioView(diagramId);
-      if (
-        currentRun &&
-        currentRun.state?.status !== 'completed' &&
-        currentRun.state?.status !== 'failed' &&
-        !currentRun.error
-      ) {
-        await simulationService.controlStudio(diagramId, currentRun.id, { kind: 'studio-play' });
-        return;
+  }
+
+  function playStudio(markerId?: string, nodeId?: string) {
+    const requestSession = playbackSession.current;
+    const requestPreview = previewRevision.current;
+    const current = () =>
+      requestSession === playbackSession.current &&
+      (!nodeId || requestPreview === previewRevision.current) &&
+      useEditor.getState().graph?.diagram.id === diagramId;
+    playbackQueue.current = playbackQueue.current.then(async () => {
+      if (!current()) return;
+      setRunError('');
+      try {
+        const existing = simulationService.studioView(diagramId);
+        let active = reusableRun(existing);
+        if (!active) {
+          if (existing) simulationService.stopStudio(diagramId, existing.id);
+          await workspace.settled();
+          const saved = useEditor.getState().graph;
+          if (!saved || !current()) return;
+          if (
+            nodeId &&
+            !getStudioProject(saved)?.chartBindings?.some((binding) => binding.nodeId === nodeId)
+          )
+            throw new Error('This Chart node has no saved click action.');
+          active = await simulationService.startStudio(saved, {
+            ...(markerId ? { start: { markerId } } : {}),
+            useModelBehaviors: runModelBehaviors,
+            ...(saved.simulation
+              ? {
+                  queueSignals: {
+                    upper: Number(signals.upper),
+                    lower: Number(signals.lower),
+                    upSignal: 'rush',
+                    downSignal: 'normal',
+                    ...(runModelBehaviors && reserveNode
+                      ? { closeReserveNodeId: reserveNode }
+                      : {}),
+                  },
+                }
+              : {}),
+          });
+          if (!current()) {
+            simulationService.stopStudio(diagramId, active.id);
+            return;
+          }
+        }
+        if (nodeId) {
+          if (active.state?.preview)
+            throw new Error('Return to live Score to use Chart interactions.');
+          await simulationService.controlStudio(diagramId, active.id, {
+            kind: 'studio-input',
+            intent: { kind: 'chart-activate', nodeId },
+          });
+        }
+        if (current() && active.state?.status !== 'running')
+          await simulationService.controlStudio(diagramId, active.id, { kind: 'studio-play' });
+      } catch (cause) {
+        if (current()) setRunError(cause instanceof Error ? cause.message : String(cause));
       }
-      if (currentRun) simulationService.stopStudio(diagramId, currentRun.id);
-      await workspace.settled();
-      const saved = useEditor.getState().graph;
-      if (!saved || saved.diagram.id !== diagramId) return;
-      const started = await simulationService.startStudio(saved, {
-        ...(markerId ? { start: { markerId } } : {}),
-        useModelBehaviors: runModelBehaviors,
-        ...(saved.simulation
-          ? {
-              queueSignals: {
-                upper: Number(signals.upper),
-                lower: Number(signals.lower),
-                upSignal: 'rush',
-                downSignal: 'normal',
-                ...(runModelBehaviors && reserveNode ? { closeReserveNodeId: reserveNode } : {}),
-              },
-            }
-          : {}),
-      });
-      await simulationService.controlStudio(diagramId, started.id, { kind: 'studio-play' });
-    } catch (cause) {
-      setRunError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      starting.current = false;
-    }
+    });
   }
 
   function stageDrop(event: DragEvent<HTMLDivElement>) {
@@ -592,6 +741,7 @@ export default function StudioWorkspace({
 
   const castPanel = (
     <StudioCastPanel
+      graph={graph}
       project={project}
       compact={!!castHost && !fullscreen.mode && layout.panels.cast.placement === 'left'}
       selectedCastId={castId}
@@ -599,6 +749,8 @@ export default function StudioWorkspace({
       onImport={(file) => void importImage(file)}
       onReplace={(id, file) => void importImage(file, { replaceCastId: id })}
       onPlace={place}
+      onOpenBehavior={openCastBehavior}
+      onOpenBehaviorLibrary={openBehaviorLibrary}
       onRename={(id, name) =>
         editAndReport('Rename Cast member', (current) => ({
           graph: renameStudioCastMember(current, id, name),
@@ -631,6 +783,11 @@ export default function StudioWorkspace({
               graph={graph}
               scope="sprite"
               targetLabel={selected.name}
+              selectionRequest={
+                behaviorRequest?.kind === 'sprite' && behaviorRequest.spriteId === selected.id
+                  ? behaviorRequest
+                  : undefined
+              }
               bindings={
                 project?.behaviorInstances?.filter(
                   ({ spriteId, definitionId }) =>
@@ -725,34 +882,98 @@ export default function StudioWorkspace({
       <p className="studio-empty-panel">Select a sprite on Stage or in Score.</p>
     );
 
-  const inspector = chartProperties ? (
-    <>
-      <div className="studio-inspector-targets" role="group" aria-label="Inspector target">
-        <button
-          type="button"
-          aria-pressed={inspectorTarget === 'chart'}
-          onClick={() => setInspectorTarget('chart')}
-        >
-          Diagram
-        </button>
-        <button
-          type="button"
-          aria-pressed={inspectorTarget === 'sprite'}
-          onClick={() => setInspectorTarget('sprite')}
-        >
-          Sprite
-        </button>
-      </div>
-      <div hidden={inspectorTarget !== 'chart'}>{chartProperties}</div>
-      <div hidden={inspectorTarget !== 'sprite'}>{spriteInspector}</div>
-    </>
-  ) : (
-    spriteInspector
-  );
+  const inspector =
+    chartProperties || selectedChartNode ? (
+      <>
+        <div className="studio-inspector-targets" role="group" aria-label="Inspector target">
+          <button
+            type="button"
+            aria-pressed={inspectorTarget === 'chart'}
+            onClick={() => setInspectorTarget('chart')}
+          >
+            Diagram
+          </button>
+          <button
+            type="button"
+            aria-pressed={inspectorTarget === 'sprite'}
+            onClick={() => setInspectorTarget('sprite')}
+          >
+            Sprite
+          </button>
+        </div>
+        <div hidden={inspectorTarget !== 'chart'}>
+          {selectedChartNode && (
+            <StudioChartInteractions
+              node={selectedChartNode}
+              project={project}
+              onChange={(markerId) =>
+                editAndReport(
+                  markerId ? 'Set Chart click action' : 'Remove Chart click action',
+                  (current) => ({
+                    graph: markerId
+                      ? setStudioChartBinding(current, selectedChartNode.id, markerId)
+                      : removeStudioChartBinding(current, selectedChartNode.id),
+                  }),
+                )
+              }
+            />
+          )}
+          {chartProperties}
+        </div>
+        <div hidden={inspectorTarget !== 'sprite'}>{spriteInspector}</div>
+      </>
+    ) : (
+      spriteInspector
+    );
 
   const score =
     project && scene ? (
       <div className="studio-score-workspace">
+        <StudioScenePicker
+          scenes={project.scenes}
+          scene={scene}
+          editingSceneId={editingScene?.id}
+          onSelect={chooseScoreScene}
+          onAdd={() => {
+            const id = crypto.randomUUID();
+            if (
+              editAndReport(
+                'Add Score scene',
+                (current) => ({ graph: addStudioScene(current, id) }),
+                setScoreEditError,
+              )
+            )
+              chooseScoreScene(id);
+          }}
+          onEdit={(updated) =>
+            editAndReport(
+              'Edit Score scene',
+              (current) => ({ graph: upsertStudioScene(current, updated) }),
+              setScoreEditError,
+            )
+          }
+          onMove={(id, index) =>
+            editAndReport(
+              'Move Score scene',
+              (current) => ({ graph: moveStudioScene(current, id, index) }),
+              setScoreEditError,
+            )
+          }
+          onRemove={(id) => {
+            const removed = editAndReport(
+              'Remove Score scene',
+              (current) => ({ graph: removeStudioScene(current, id) }),
+              setScoreEditError,
+            );
+            if (removed && editingSceneId === id) chooseScoreScene();
+            return removed;
+          }}
+        />
+        {scoreEditError && (
+          <p className="notice" role="alert">
+            {scoreEditError}
+          </p>
+        )}
         <StudioScoreControls
           project={project}
           sceneId={scene.id}
@@ -761,55 +982,104 @@ export default function StudioWorkspace({
           status={live?.status}
           running={live?.status === 'running'}
           preview={previewPosition}
-          error={runError || run?.error || live?.message}
+          error={(!chartPreview && runError) || run?.error || live?.message}
           onPlay={(markerId) => void playStudio(markerId)}
           onPause={() => runControl({ kind: 'studio-pause' })}
           onReset={() => runControl({ kind: 'studio-reset' })}
           onStop={run ? () => simulationService.stopStudio(diagramId, run.id) : undefined}
           onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
-          onPreview={(position) => {
-            if (run) runControl({ kind: 'studio-preview', position });
-            else setEditorPreview(position);
-          }}
+          onPreview={previewScore}
           onLeavePreview={() => {
             if (run) runControl({ kind: 'studio-leave-preview' });
             else setEditorPreview(undefined);
           }}
           onAddMarker={(name, frame) =>
-            editAndReport('Add Score marker', (current) => {
-              const model = getStudioProject(current);
-              if (!model) throw new Error('Open a Studio scene.');
-              return {
-                graph: withStudioProject(current, {
-                  ...model,
-                  markers: [
-                    ...(model.markers ?? []),
-                    { id: crypto.randomUUID(), sceneId: scene.id, name, frame },
-                  ],
+            editAndReport(
+              'Add Score marker',
+              (current) => ({
+                graph: upsertStudioMarker(current, {
+                  id: crypto.randomUUID(),
+                  sceneId: scene.id,
+                  name,
+                  frame,
                 }),
-              };
-            })
+              }),
+              setScoreEditError,
+            )
           }
           onAddCue={(frame, action) =>
-            editAndReport('Add Score cue', (current) => {
-              const model = getStudioProject(current);
-              if (!model) throw new Error('Open a Studio scene.');
-              return {
-                graph: withStudioProject(current, {
-                  ...model,
-                  cues: [
-                    ...(model.cues ?? []),
-                    { id: crypto.randomUUID(), sceneId: scene.id, frame, action },
-                  ],
+            editAndReport(
+              'Add Score cue',
+              (current) => ({
+                graph: upsertStudioCue(current, {
+                  id: crypto.randomUUID(),
+                  sceneId: scene.id,
+                  frame,
+                  action,
                 }),
-              };
-            })
+              }),
+              setScoreEditError,
+            )
+          }
+          onUpdateMarker={(id, name, frame) =>
+            editAndReport(
+              'Edit Score marker',
+              (current) => ({
+                graph: upsertStudioMarker(current, { id, sceneId: scene.id, name, frame }),
+              }),
+              setScoreEditError,
+            )
+          }
+          onRemoveMarker={(id) =>
+            editAndReport(
+              'Remove Score marker',
+              (current) => ({ graph: removeStudioMarker(current, id) }),
+              setScoreEditError,
+            )
+          }
+          onUpdateCue={(id, frame, action) =>
+            editAndReport(
+              'Edit Score cue',
+              (current) => ({
+                graph: upsertStudioCue(current, { id, sceneId: scene.id, frame, action }),
+              }),
+              setScoreEditError,
+            )
+          }
+          onRemoveCue={(id) =>
+            editAndReport(
+              'Remove Score cue',
+              (current) => ({ graph: removeStudioCue(current, id) }),
+              setScoreEditError,
+            )
           }
         />
         <StudioScore
           project={project}
           sceneId={scene.id}
-          playheadFrame={livePosition?.frame}
+          playheadFrame={
+            live?.score.position.sceneId === scene.id ? live.score.position.frame : undefined
+          }
+          previewFrame={previewPosition?.sceneId === scene.id ? previewPosition.frame : undefined}
+          onPreviewFrame={(frame) => previewScore({ sceneId: scene.id, frame })}
+          onSelectFrameBehavior={(frame) => {
+            const bindings = project.frameBehaviors?.filter(
+              (binding) => binding.sceneId === scene.id && binding.frame === frame,
+            );
+            setCodeSceneId(scene.id);
+            setCodeFrame(String(frame));
+            setBehaviorRequest(
+              bindings?.length === 1
+                ? {
+                    kind: 'frame',
+                    sceneId: scene.id,
+                    frame,
+                    definitionId: bindings[0].definitionId,
+                  }
+                : undefined,
+            );
+            revealPanel('code');
+          }}
           selectedSpriteId={selection.spriteId}
           selectedSpanId={selection.spanId}
           onSelect={chooseSprite}
@@ -864,6 +1134,7 @@ export default function StudioWorkspace({
           <StudioModelBehaviors
             graph={graph}
             enabled={runModelBehaviors}
+            selectionRequest={behaviorRequest?.kind === 'model' ? behaviorRequest : undefined}
             reserveNode={reserveNode}
             state={live?.model}
             locked={!!run && live?.status !== 'completed' && live?.status !== 'failed'}
@@ -893,6 +1164,14 @@ export default function StudioWorkspace({
       </div>
     ) : (
       <div className="studio-empty-panel">
+        {run && (
+          <div className="studio-queue-controls" role="group" aria-label="Current Studio run">
+            <p>The current run uses the scenes that were saved when it started.</p>
+            <button type="button" onClick={() => simulationService.stopStudio(diagramId, run.id)}>
+              Stop run
+            </button>
+          </div>
+        )}
         <button
           type="button"
           onClick={() =>
@@ -905,21 +1184,45 @@ export default function StudioWorkspace({
     );
 
   const code =
-    project && scene ? (
+    project && codeScene ? (
       <div className="studio-frame-code">
         <div className="studio-queue-controls">
+          {project.scenes.length > 1 && (
+            <label>
+              Scene for code
+              <select
+                value={codeScene.id}
+                onChange={(event) => {
+                  setCodeSceneId(event.currentTarget.value);
+                  setCodeFrame('0');
+                }}
+              >
+                {project.scenes.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             Frame for code
             <input
               type="number"
               min={0}
-              max={scene.frameCount - 1}
+              max={codeScene.frameCount - 1}
               value={codeFrame}
               onChange={(event) => setCodeFrame(event.currentTarget.value)}
             />
           </label>
-          {livePosition?.sceneId === scene.id && (
-            <button type="button" onClick={() => setCodeFrame(String(livePosition.frame))}>
+          {livePosition && (
+            <button
+              type="button"
+              onClick={() => {
+                setCodeSceneId(livePosition.sceneId);
+                setCodeFrame(String(livePosition.frame));
+              }}
+            >
               Use playhead
             </button>
           )}
@@ -929,7 +1232,14 @@ export default function StudioWorkspace({
             key={`${frameTarget.sceneId}:${frameTarget.frame}`}
             graph={graph}
             scope="frame"
-            targetLabel={`${scene.name} · Frame ${frameTarget.frame}`}
+            targetLabel={`${codeScene.name} · Frame ${frameTarget.frame}`}
+            selectionRequest={
+              behaviorRequest?.kind === 'frame' &&
+              behaviorRequest.sceneId === frameTarget.sceneId &&
+              behaviorRequest.frame === frameTarget.frame
+                ? behaviorRequest
+                : undefined
+            }
             bindings={
               project.frameBehaviors?.filter(
                 ({ sceneId, frame }) =>
@@ -961,6 +1271,25 @@ export default function StudioWorkspace({
 
   const workspaceTools = (
     <div className="studio-workspace-controls">
+      {hasScene && (
+        <div className="studio-mode-controls" role="group" aria-label="Studio mode">
+          <button
+            type="button"
+            aria-pressed={!chartPreview}
+            onClick={() => chooseChartPreview(false)}
+          >
+            Build
+          </button>
+          <button
+            type="button"
+            aria-label="Preview interactions"
+            aria-pressed={chartPreview}
+            onClick={() => chooseChartPreview(true)}
+          >
+            Preview
+          </button>
+        </div>
+      )}
       {studioToolsOpen && !!project?.sprites.length && (
         <select
           aria-label="Stage sprite"
@@ -1033,13 +1362,28 @@ export default function StudioWorkspace({
           {error}
         </p>
       )}
+      {chartPreview && runError && (
+        <p className="notice" role="alert">
+          {runError}
+        </p>
+      )}
       <StudioDock
         layout={layout}
         toolbar={workspaceTools}
+        windowHost={fullscreen.mode ? null : windowHost}
+        panelRequest={panelRequest}
         onChange={rearrangePanels}
         charts={
           <div className="studio-charts">
-            <Canvas studioSimulation={studioSimulation} />
+            <Canvas
+              studioDocked
+              studioSimulation={studioSimulation}
+              chartPreview={
+                chartPreview && !spatial
+                  ? { targets: chartTargets, activate: (nodeId) => playStudio(undefined, nodeId) }
+                  : undefined
+              }
+            />
           </div>
         }
         stage={stage}

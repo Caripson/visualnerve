@@ -2,6 +2,7 @@ import type { StudioProjectV1 } from '../studio/document';
 import type { StudioBehaviorSnapshot, StudioBehaviorSource } from '../studio/behavior-runtime';
 import type { StudioPhysicsContact, StudioPhysicsSnapshot } from '../studio/physics-runtime';
 import type {
+  StudioChartActivation,
   StudioScoreIntent,
   StudioScorePosition,
   StudioScoreProjection,
@@ -61,6 +62,8 @@ export interface StudioRunCapture {
   behaviorSources?: StudioBehaviorSource[];
 }
 
+export type StudioRuntimeIntent = StudioScoreIntent | { kind: 'chart-activate'; nodeId: string };
+
 export interface StudioRunState {
   status: 'paused' | 'running' | 'completed' | 'failed';
   tick: number;
@@ -71,7 +74,12 @@ export interface StudioRunState {
   behaviors?: StudioBehaviorSnapshot;
   physics?: StudioPhysicsSnapshot & { contacts: StudioPhysicsContact[] };
   pendingInputs: number;
-  inputs: { tick: number; sequence: number; intent: StudioScoreIntent }[];
+  inputs: {
+    tick: number;
+    sequence: number;
+    intent: StudioRuntimeIntent;
+    chartActivation?: StudioChartActivation & { markerId: string };
+  }[];
   preview?: StudioScoreProjection;
   message?: string;
 }
@@ -79,7 +87,7 @@ export interface StudioRunState {
 export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
   | { kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-leave-preview' }
-  | { kind: 'studio-input'; intent: StudioScoreIntent }
+  | { kind: 'studio-input'; intent: StudioRuntimeIntent }
   | { kind: 'studio-preview'; position: StudioScorePosition };
 
 export type StudioWorkerUpdate =

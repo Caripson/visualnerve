@@ -1,4 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { Braces, GripVertical } from 'lucide-react';
 import { useStore } from 'zustand';
 import { ToolbarMenu } from '../components/ToolbarMenu';
@@ -24,7 +32,11 @@ import {
   BehaviorSourceLocationButton,
   type BehaviorSourceEditorHandle,
 } from './BehaviorSource';
-import { behaviorLanguageContract, behaviorLanguageContracts } from './language-contract';
+import {
+  behaviorLanguageContract,
+  behaviorLanguageContracts,
+  BEHAVIOR_STUDIO_VERSION,
+} from './language-contract';
 import type { BehaviorSourceSelection } from './source-tools';
 import { BehaviorProgramDetails, BehaviorTemplates } from './BehaviorTemplates';
 import {
@@ -48,7 +60,18 @@ import './behaviors.css';
 
 const starterWorkflowSource = 'on run\n  set diagram "grid" to true\nend';
 
-export function BehaviorLibrary() {
+export interface BehaviorLibraryRequest {
+  diagramId: string;
+  definitionId?: string;
+}
+
+export function BehaviorLibrary({
+  request,
+  onRequestHandled,
+}: {
+  request?: BehaviorLibraryRequest;
+  onRequestHandled?: (request: BehaviorLibraryRequest) => void;
+} = {}) {
   const graph = useEditor((state) => state.graph);
   const selected = useEditor((state) => state.selectedNodes);
   const trace = useEditor((state) => state.behaviorTrace);
@@ -61,15 +84,40 @@ export function BehaviorLibrary() {
     selection: BehaviorSourceSelection;
   }>();
   const traceSourceTrigger = useRef<HTMLButtonElement>(null);
-  if (!graph) return null;
+  const lastRequest = useRef<BehaviorLibraryRequest>(undefined);
+  const diagramId = graph?.diagram.id;
+  const matchingRequest = request?.diagramId === diagramId ? request : undefined;
+  const editable = diagramId ? behaviorEditAllowed(diagramId) : false;
+  const library = graph ? getBehaviorLibrary(graph) : undefined;
+  useLayoutEffect(() => {
+    if (!matchingRequest || lastRequest.current === matchingRequest) return;
+    lastRequest.current = matchingRequest;
+    if (editable) {
+      const definition = library?.definitions.find(
+        ({ id, version }) =>
+          id === matchingRequest.definitionId && version !== BEHAVIOR_STUDIO_VERSION,
+      );
+      setDraft((current) => {
+        if (!definition) return undefined;
+        if (current?.scope === scope && current.definition.id === definition.id) return current;
+        return { scope, definition };
+      });
+    }
+    onRequestHandled?.(matchingRequest);
+  }, [editable, library, matchingRequest, onRequestHandled, scope]);
+
+  if (!graph || !library) return null;
   const editing = draft?.scope === scope ? draft.definition : undefined;
   const capturedSource = traceSource?.scope === scope ? traceSource.selection : undefined;
   const setEditing = (definition?: BehaviorDefinition) =>
     setDraft(definition ? { scope, definition } : undefined);
-  const library = getBehaviorLibrary(graph);
-  if (!behaviorEditAllowed(graph.diagram.id)) {
+  if (!editable) {
     return (
-      <ToolbarMenu label="Behavior library" icon={<Braces size={17} />}>
+      <ToolbarMenu
+        label="Behavior library"
+        icon={<Braces size={17} />}
+        openRequest={matchingRequest}
+      >
         <p>
           Behavior execution is available in local diagrams. This diagram has an active
           collaboration session.
@@ -87,7 +135,12 @@ export function BehaviorLibrary() {
         )
       : trace;
   return (
-    <ToolbarMenu label="Behavior library" icon={<Braces size={17} />} closeOnAction={false}>
+    <ToolbarMenu
+      label="Behavior library"
+      icon={<Braces size={17} />}
+      closeOnAction={false}
+      openRequest={matchingRequest}
+    >
       <div className="behavior-library" data-dragging={dragging || undefined}>
         <div className="behavior-library-header">
           <h3>Behavior library</h3>

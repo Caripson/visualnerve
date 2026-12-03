@@ -1,0 +1,173 @@
+import { StorageError } from '../model/errors';
+import type { Graph } from '../model/types';
+import { withStudioProject } from './authoring';
+import {
+  getStudioProject,
+  StudioDocumentError,
+  type Scene,
+  type StudioMarker,
+  type StudioProjectV1,
+  type StudioScoreCue,
+} from './document';
+
+function scoreProject(graph: Graph) {
+  const project = getStudioProject(graph);
+  if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
+  return project;
+}
+
+function upsert<T extends { id: string }>(items: readonly T[], item: T): T[] {
+  return items.some(({ id }) => id === item.id)
+    ? items.map((current) => (current.id === item.id ? item : current))
+    : [...items, item];
+}
+
+function markerReferences(
+  graph: Graph,
+  project: Pick<StudioProjectV1, 'scenes' | 'chartBindings' | 'cues'>,
+  markerIds: ReadonlySet<string>,
+  removedSceneId?: string,
+): string[] {
+  const nodes = new Map(graph.nodes.map(({ id, title }) => [id, title]));
+  const scenes = new Map(project.scenes.map(({ id, name }) => [id, name]));
+  return [
+    ...(project.chartBindings ?? [])
+      .filter(({ action }) => markerIds.has(action.markerId))
+      .map(({ nodeId }) => `Chart node “${nodes.get(nodeId)?.trim() || nodeId}”`),
+    ...(project.cues ?? [])
+      .filter(
+        ({ sceneId, action }) =>
+          sceneId !== removedSceneId &&
+          action.markerId !== undefined &&
+          markerIds.has(action.markerId),
+      )
+      .map(
+        ({ sceneId, frame }) =>
+          `Score cue at frame ${frame} in “${scenes.get(sceneId) ?? sceneId}”`,
+      ),
+  ];
+}
+
+export function upsertStudioScene(graph: Graph, scene: Scene): Graph {
+  const project = scoreProject(graph);
+  const previous = project.scenes.find(({ id }) => id === scene.id);
+  if (previous?.name === scene.name && previous.frameCount === scene.frameCount) return graph;
+  if (previous && scene.frameCount < previous.frameCount) {
+    const channelIds = new Set(
+      project.channels.filter(({ sceneId }) => sceneId === scene.id).map(({ id }) => id),
+    );
+    let minimum = 1;
+    for (const span of project.spans) {
+      if (channelIds.has(span.channelId)) minimum = Math.max(minimum, span.endFrame);
+    }
+    for (const entries of [project.markers, project.cues, project.frameBehaviors]) {
+      for (const item of entries ?? []) {
+        if (item.sceneId === scene.id) minimum = Math.max(minimum, item.frame + 1);
+      }
+    }
+    if (scene.frameCount < minimum)
+      throw new StudioDocumentError(
+        422,
+        'STUDIO_SCENE_TOO_SHORT',
+        'diagram.settings.studio.scenes.frameCount',
+        `“${previous.name}” needs at least ${minimum} frames for its spans, markers, cues and frame Behaviors. Move or remove the items at the end first.`,
+      );
+  }
+  return withStudioProject(graph, { ...project, scenes: upsert(project.scenes, scene) });
+}
+
+export function moveStudioScene(graph: Graph, sceneId: string, index: number): Graph {
+  const project = scoreProject(graph);
+  const from = project.scenes.findIndex(({ id }) => id === sceneId);
+  if (from < 0) throw new StorageError(422, 'Choose a scene in this Score.');
+  if (!Number.isInteger(index) || index < 0 || index >= project.scenes.length)
+    throw new StorageError(422, 'Choose a scene position in this Score.');
+  if (from === index) return graph;
+  const scenes = [...project.scenes];
+  const [scene] = scenes.splice(from, 1);
+  scenes.splice(index, 0, scene);
+  return withStudioProject(graph, { ...project, scenes });
+}
+
+export function removeStudioScene(graph: Graph, sceneId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const project = scoreProject(graph);
+  const scene = project.scenes.find(({ id }) => id === sceneId);
+  if (!scene) return graph;
+
+  const removedMarkers = new Set(
+    (project.markers ?? []).filter((marker) => marker.sceneId === sceneId).map(({ id }) => id),
+  );
+  const references = markerReferences(graph, project, removedMarkers, sceneId);
+  if (references.length)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_SCENE_IN_USE',
+      'diagram.settings.studio.scenes',
+      `Markers in “${scene.name}” are used by ${references.join(', ')}. Retarget or remove those references first.`,
+    );
+
+  const channelIds = new Set(
+    project.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
+  );
+  const spans = project.spans.filter((span) => !channelIds.has(span.channelId));
+  const spanIds = new Set(spans.map(({ id }) => id));
+  return withStudioProject(graph, {
+    ...project,
+    scenes: project.scenes.filter(({ id }) => id !== sceneId),
+    channels: project.channels.filter((channel) => channel.sceneId !== sceneId),
+    spans,
+    ...(project.tracks
+      ? { tracks: project.tracks.filter(({ spanId }) => spanIds.has(spanId)) }
+      : {}),
+    ...(project.markers
+      ? { markers: project.markers.filter((marker) => marker.sceneId !== sceneId) }
+      : {}),
+    ...(project.cues ? { cues: project.cues.filter((cue) => cue.sceneId !== sceneId) } : {}),
+    ...(project.frameBehaviors
+      ? {
+          frameBehaviors: project.frameBehaviors.filter((behavior) => behavior.sceneId !== sceneId),
+        }
+      : {}),
+  });
+}
+
+export function upsertStudioMarker(graph: Graph, marker: StudioMarker): Graph {
+  const project = scoreProject(graph);
+  return withStudioProject(graph, { ...project, markers: upsert(project.markers ?? [], marker) });
+}
+
+export function removeStudioMarker(graph: Graph, markerId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const { markers = [], ...project } = scoreProject(graph);
+  const markerIndex = markers.findIndex(({ id }) => id === markerId);
+  if (markerIndex === -1) return graph;
+
+  const references = markerReferences(graph, project, new Set([markerId]));
+  if (references.length)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_MARKER_IN_USE',
+      `diagram.settings.studio.markers.${markerIndex}`,
+      `“${markers[markerIndex].name}” is used by ${references.join(', ')}. Retarget or remove those references first.`,
+    );
+
+  const remaining = markers.filter(({ id }) => id !== markerId);
+  return withStudioProject(graph, {
+    ...project,
+    ...(remaining.length ? { markers: remaining } : {}),
+  });
+}
+
+export function upsertStudioCue(graph: Graph, cue: StudioScoreCue): Graph {
+  const project = scoreProject(graph);
+  return withStudioProject(graph, { ...project, cues: upsert(project.cues ?? [], cue) });
+}
+
+export function removeStudioCue(graph: Graph, cueId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const { cues = [], ...project } = scoreProject(graph);
+  const remaining = cues.filter(({ id }) => id !== cueId);
+  if (remaining.length === cues.length) return graph;
+  return withStudioProject(graph, { ...project, ...(remaining.length ? { cues: remaining } : {}) });
+}

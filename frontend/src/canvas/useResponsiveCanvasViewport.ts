@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useReactFlow, useStoreApi } from '@xyflow/react';
+import { useReactFlow, useStoreApi, type Viewport } from '@xyflow/react';
 import type { CanvasNode } from './projection';
 import { resizedCanvasViewport } from './navigation';
 
@@ -7,6 +7,7 @@ export function useResponsiveCanvasViewport(
   enabled: boolean,
   diagramId: string | undefined,
   cameraOwned: () => boolean,
+  beforeResize?: (viewport: Viewport) => void,
 ) {
   const flow = useReactFlow<CanvasNode>();
   const store = useStoreApi<CanvasNode>();
@@ -30,13 +31,16 @@ export function useResponsiveCanvasViewport(
         frame = 0;
         const previous = before;
         before = undefined;
-        if (previous && !cameraOwned())
-          void flow.setViewport(resizedCanvasViewport(flow.getViewport(), previous, size));
+        if (previous && !cameraOwned()) {
+          const viewport = resizedCanvasViewport(flow.getViewport(), previous, size);
+          beforeResize?.(viewport);
+          void flow.setViewport(viewport);
+        }
       });
     });
     return () => {
       cancelAnimationFrame(frame);
       unsubscribe();
     };
-  }, [enabled, diagramId, flow, store, cameraOwned]);
+  }, [enabled, diagramId, flow, store, cameraOwned, beforeResize]);
 }

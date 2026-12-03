@@ -1,5 +1,5 @@
 import { Pause, Play, RotateCcw, SkipForward, Square } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { Scene, StudioProjectV1 } from './document';
 import {
@@ -12,7 +12,16 @@ import {
 } from './score-runtime';
 import './score-controls.css';
 
-interface StudioScoreControlsProps {
+interface ScoreAuthoringActions {
+  onAddMarker: (name: string, frame: number) => void;
+  onAddCue: (frame: number, action: StudioScoreCue['action']) => void;
+  onUpdateMarker?: (id: string, name: string, frame: number) => void;
+  onRemoveMarker?: (id: string) => void;
+  onUpdateCue?: (id: string, frame: number, action: StudioScoreCue['action']) => void;
+  onRemoveCue?: (id: string) => void;
+}
+
+interface StudioScoreControlsProps extends ScoreAuthoringActions {
   project: StudioProjectV1;
   sceneId: string;
   snapshot?: StudioScoreSnapshot;
@@ -28,8 +37,6 @@ interface StudioScoreControlsProps {
   onIntent: (intent: StudioScoreIntent) => void;
   onPreview: (position: StudioScorePosition) => void;
   onLeavePreview: () => void;
-  onAddMarker: (name: string, frame: number) => void;
-  onAddCue: (frame: number, action: StudioScoreCue['action']) => void;
 }
 
 function parseFrame(value: FormDataEntryValue | string | null, frameCount: number) {
@@ -50,6 +57,147 @@ function cueLabel(action: StudioScoreCue['action'], markerName?: string) {
   return `${action.kind === 'loop' ? 'Loop to' : 'Go to'} ${markerName ?? 'missing marker'}`;
 }
 
+function MarkerForm({
+  scene,
+  marker,
+  onSave,
+  onClose,
+}: {
+  scene: Scene;
+  marker?: StudioMarker;
+  onSave: ScoreAuthoringActions['onAddMarker'];
+  onClose: () => void;
+}) {
+  return (
+    <form
+      aria-label={marker ? 'Edit Score marker' : 'Add Score marker'}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        const enteredName = String(values.get('name') ?? '');
+        const name = enteredName === marker?.name ? enteredName : enteredName.trim();
+        const frame = parseFrame(values.get('frame'), scene.frameCount);
+        if (name && frame !== undefined) onSave(name, frame);
+      }}
+    >
+      <label>
+        Marker name
+        <input required name="name" defaultValue={marker?.name} autoFocus={!!marker} />
+      </label>
+      <label>
+        Marker frame
+        <input
+          name="frame"
+          type="number"
+          min={0}
+          max={scene.frameCount - 1}
+          defaultValue={marker?.frame ?? 0}
+          required
+        />
+      </label>
+      <button type="submit">{marker ? 'Save marker' : 'Add marker'}</button>
+      {marker && (
+        <button type="button" onClick={onClose}>
+          Close marker editor
+        </button>
+      )}
+    </form>
+  );
+}
+
+function CueForm({
+  scene,
+  scenes,
+  markers,
+  cue,
+  onSave,
+  onClose,
+}: {
+  scene: Scene;
+  scenes: Map<string, Scene>;
+  markers: StudioMarker[];
+  cue?: StudioScoreCue;
+  onSave: ScoreAuthoringActions['onAddCue'];
+  onClose: () => void;
+}) {
+  const [kind, setKind] = useState<StudioScoreCue['action']['kind']>(cue?.action.kind ?? 'wait');
+  const savedSignal = cue?.action.kind === 'wait' ? cue.action.signal : '';
+  const [signal, setSignal] = useState(savedSignal);
+  return (
+    <form
+      aria-label={cue ? 'Edit Score cue' : 'Add Score cue'}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        const frame = parseFrame(values.get('frame'), scene.frameCount);
+        if (frame === undefined) return;
+        const markerId = String(values.get('marker') ?? '');
+        const validMarker = markers.some(({ id }) => id === markerId);
+        if (kind === 'wait') {
+          const signalName = signal === savedSignal ? signal : signal.trim();
+          if (signalName && (!markerId || validMarker))
+            onSave(frame, { kind, signal: signalName, ...(markerId ? { markerId } : {}) });
+        } else if (validMarker) onSave(frame, { kind, markerId });
+      }}
+    >
+      <label>
+        Cue frame
+        <input
+          name="frame"
+          type="number"
+          min={0}
+          max={scene.frameCount - 1}
+          defaultValue={cue?.frame ?? 0}
+          required
+          autoFocus={!!cue}
+        />
+      </label>
+      <label>
+        Cue action
+        <select
+          value={kind}
+          onChange={(event) => setKind(event.target.value as StudioScoreCue['action']['kind'])}
+        >
+          <option value="goto">Go to marker</option>
+          <option value="loop">Loop to marker</option>
+          <option value="wait">Wait for signal</option>
+        </select>
+      </label>
+      {kind === 'wait' && (
+        <label>
+          Signal name
+          <input
+            name="signal"
+            maxLength={BEHAVIOR_LIMITS.messageLength}
+            value={signal}
+            onChange={(event) => setSignal(event.target.value)}
+            required
+          />
+        </label>
+      )}
+      <label>
+        Cue destination
+        <select name="marker" defaultValue={cue?.action.markerId ?? ''} required={kind !== 'wait'}>
+          <option value="">{kind === 'wait' ? 'Continue in this scene' : 'Choose marker'}</option>
+          {markers.map((marker) => (
+            <option key={marker.id} value={marker.id}>
+              {markerLabel(marker, scenes, scene.id)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="submit" disabled={kind !== 'wait' && !markers.length}>
+        {cue ? 'Save cue' : 'Add cue'}
+      </button>
+      {cue && (
+        <button type="button" onClick={onClose}>
+          Close cue editor
+        </button>
+      )}
+    </form>
+  );
+}
+
 function ScoreAuthoring({
   scene,
   scenes,
@@ -57,132 +205,111 @@ function ScoreAuthoring({
   cues,
   onAddMarker,
   onAddCue,
-}: {
+  onUpdateMarker,
+  onRemoveMarker,
+  onUpdateCue,
+  onRemoveCue,
+}: ScoreAuthoringActions & {
   scene: Scene;
   scenes: Map<string, Scene>;
   markers: StudioMarker[];
   cues: StudioScoreCue[];
-  onAddMarker: StudioScoreControlsProps['onAddMarker'];
-  onAddCue: StudioScoreControlsProps['onAddCue'];
 }) {
-  const [kind, setKind] = useState<StudioScoreCue['action']['kind']>('wait');
-  const markerById = new Map(markers.map((marker) => [marker.id, marker]));
+  const [editing, setEditing] = useState<{ kind: 'marker' | 'cue'; id: string }>();
+  const editButton = useRef<HTMLButtonElement>(null);
+  const sceneMarkers = markers.filter(({ sceneId }) => sceneId === scene.id);
+  const sceneCues = cues.filter(({ sceneId }) => sceneId === scene.id);
+  const editedMarker =
+    editing?.kind === 'marker' && onUpdateMarker
+      ? sceneMarkers.find(({ id }) => id === editing.id)
+      : undefined;
+  const editedCue =
+    editing?.kind === 'cue' && onUpdateCue
+      ? sceneCues.find(({ id }) => id === editing.id)
+      : undefined;
+  const markerNames = new Map(markers.map(({ id, name }) => [id, name]));
   const events = [
-    ...markers
-      .filter((marker) => marker.sceneId === scene.id)
-      .map((marker) => ({
-        id: `marker:${marker.id}`,
-        frame: marker.frame,
-        description: `Marker ${marker.name}`,
-      })),
-    ...cues
-      .filter((cue) => cue.sceneId === scene.id)
-      .map((cue) => ({
-        id: `cue:${cue.id}`,
-        frame: cue.frame,
-        description: cueLabel(
-          cue.action,
-          cue.action.markerId ? markerById.get(cue.action.markerId)?.name : undefined,
-        ),
-      })),
-  ].sort((a, b) => a.frame - b.frame);
+    ...sceneMarkers.map((item) => ({ kind: 'marker' as const, item })),
+    ...sceneCues.map((item) => ({ kind: 'cue' as const, item })),
+  ].sort((a, b) => a.item.frame - b.item.frame);
+
+  function closeEditor() {
+    setEditing(undefined);
+    editButton.current?.focus();
+  }
 
   return (
     <details className="studio-score-authoring">
       <summary>Markers and cues</summary>
-      <form
-        aria-label="Add Score marker"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const values = new FormData(event.currentTarget);
-          const name = String(values.get('name') ?? '').trim();
-          const frame = parseFrame(values.get('frame'), scene.frameCount);
-          if (name && frame !== undefined) onAddMarker(name, frame);
-        }}
-      >
-        <label>
-          Marker name
-          <input required name="name" />
-        </label>
-        <label>
-          Marker frame
-          <input
-            name="frame"
-            type="number"
-            min={0}
-            max={scene.frameCount - 1}
-            defaultValue={0}
-            required
-          />
-        </label>
-        <button type="submit">Add marker</button>
-      </form>
-      <form
-        aria-label="Add Score cue"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const values = new FormData(event.currentTarget);
-          const frame = parseFrame(values.get('frame'), scene.frameCount);
-          if (frame === undefined) return;
-          const markerId = String(values.get('marker') ?? '');
-          if (kind === 'wait') {
-            const signal = String(values.get('signal') ?? '').trim();
-            if (signal && (!markerId || markerById.has(markerId)))
-              onAddCue(frame, { kind, signal, ...(markerId ? { markerId } : {}) });
-          } else if (markerById.has(markerId)) onAddCue(frame, { kind, markerId });
-        }}
-      >
-        <label>
-          Cue frame
-          <input
-            name="frame"
-            type="number"
-            min={0}
-            max={scene.frameCount - 1}
-            defaultValue={0}
-            required
-          />
-        </label>
-        <label>
-          Cue action
-          <select
-            value={kind}
-            onChange={(event) => setKind(event.target.value as StudioScoreCue['action']['kind'])}
-          >
-            <option value="goto">Go to marker</option>
-            <option value="loop">Loop to marker</option>
-            <option value="wait">Wait for signal</option>
-          </select>
-        </label>
-        {kind === 'wait' && (
-          <label>
-            Signal name
-            <input name="signal" maxLength={BEHAVIOR_LIMITS.messageLength} required />
-          </label>
-        )}
-        <label>
-          Cue destination
-          <select name="marker" required={kind !== 'wait'}>
-            <option value="">{kind === 'wait' ? 'Continue in this scene' : 'Choose marker'}</option>
-            {markers.map((marker) => (
-              <option key={marker.id} value={marker.id}>
-                {markerLabel(marker, scenes, scene.id)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" disabled={kind !== 'wait' && !markers.length}>
-          Add cue
-        </button>
-      </form>
+      <MarkerForm
+        key={editedMarker ? JSON.stringify(editedMarker) : 'new-marker'}
+        scene={scene}
+        marker={editedMarker}
+        onSave={
+          editedMarker && onUpdateMarker
+            ? (name, frame) => onUpdateMarker(editedMarker.id, name, frame)
+            : onAddMarker
+        }
+        onClose={closeEditor}
+      />
+      <CueForm
+        key={editedCue ? JSON.stringify(editedCue) : 'new-cue'}
+        scene={scene}
+        scenes={scenes}
+        markers={markers}
+        cue={editedCue}
+        onSave={
+          editedCue && onUpdateCue
+            ? (frame, action) => onUpdateCue(editedCue.id, frame, action)
+            : onAddCue
+        }
+        onClose={closeEditor}
+      />
       {events.length > 0 && (
         <ul aria-label="Markers and cues in this scene" className="studio-score-control-track">
-          {events.map((event) => (
-            <li key={event.id}>
-              <span>Frame {event.frame}</span>
-              <span>{event.description}</span>
-            </li>
-          ))}
+          {events.map(({ kind, item }) => {
+            const description =
+              kind === 'marker'
+                ? `Marker ${item.name}`
+                : cueLabel(item.action, markerNames.get(item.action.markerId ?? ''));
+            const label =
+              kind === 'marker'
+                ? `marker ${item.name}`
+                : `cue at frame ${item.frame}, ${description}`;
+            const canEdit = kind === 'marker' ? onUpdateMarker : onUpdateCue;
+            const remove = kind === 'marker' ? onRemoveMarker : onRemoveCue;
+            return (
+              <li key={`${kind}:${item.id}`}>
+                <span>Frame {item.frame}</span>
+                <span>{description}</span>
+                {(canEdit || remove) && (
+                  <div className="studio-score-event-actions">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        aria-label={`Edit ${label}`}
+                        onClick={(event) => {
+                          editButton.current = event.currentTarget;
+                          setEditing({ kind, id: item.id });
+                        }}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {remove && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${label}`}
+                        onClick={() => remove(item.id)}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </details>
@@ -207,6 +334,10 @@ export function StudioScoreControls({
   onLeavePreview,
   onAddMarker,
   onAddCue,
+  onUpdateMarker,
+  onRemoveMarker,
+  onUpdateCue,
+  onRemoveCue,
 }: StudioScoreControlsProps) {
   const [selectedMarker, setSelectedMarker] = useState('');
   const [draft, setDraft] = useState<{ sceneId: string; frame: string }>();
@@ -421,6 +552,10 @@ export function StudioScoreControls({
         cues={project.cues ?? []}
         onAddMarker={onAddMarker}
         onAddCue={onAddCue}
+        onUpdateMarker={onUpdateMarker}
+        onRemoveMarker={onRemoveMarker}
+        onUpdateCue={onUpdateCue}
+        onRemoveCue={onRemoveCue}
       />
     </section>
   );

@@ -19,7 +19,7 @@ type Gesture = {
   last: [number, number];
 };
 
-export function DrawingOverlay() {
+export function DrawingOverlay({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { t } = useI18n();
   const graph = useEditor((state) => state.graph);
   const tool = useEditor((state) => state.canvasTool);
@@ -35,7 +35,7 @@ export function DrawingOverlay() {
   const gesture = useRef<Gesture | null>(null);
   const frame = useRef<number | null>(null);
   const surface = useRef<HTMLDivElement>(null);
-  const active = tool === 'pen' || tool === 'eraser';
+  const active = !readOnly && (tool === 'pen' || tool === 'eraser');
   const shown = layer?.visible !== false;
   const strokes = useMemo(() => {
     if (!shown || !layer) return [];
@@ -62,7 +62,7 @@ export function DrawingOverlay() {
   };
   useEffect(() => {
     discard();
-  }, [graph?.diagram.id, tool, shown]);
+  }, [graph?.diagram.id, tool, shown, readOnly]);
   useEffect(() => {
     if (!active) return;
     const escape = (event: KeyboardEvent) => {

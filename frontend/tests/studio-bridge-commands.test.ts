@@ -93,10 +93,62 @@ function fixture() {
     },
     { type: 'physics.gravity.update', gravityMps2: 12 },
   ];
-  return { graph, actions, ball, member, second, chartSprite, node, keyframe, definition, binding };
+  return {
+    graph,
+    actions,
+    ball,
+    member,
+    second,
+    chartSprite,
+    node,
+    keyframe,
+    definition,
+    binding,
+    marker,
+  };
 }
 
 describe('Studio bridge edits', () => {
+  it('reorders scenes and removes their authored timeline while keeping reusable sprites', () => {
+    const { graph, actions, ball, marker, binding } = fixture();
+    const followup = { id: id(), name: 'Dispatch', frameCount: 90 };
+    const { graph: prepared } = applyStudioBridgeCommands(graph, { baseVersion: 9, actions });
+    const { graph: moved } = applyStudioBridgeCommands(prepared, {
+      baseVersion: 9,
+      actions: [
+        { type: 'scene.upsert', scene: followup },
+        { type: 'scene.move', sceneId: followup.id, index: 0 },
+      ],
+    });
+    expect(getStudioProject(moved)?.scenes.map(({ id }) => id)).toEqual([
+      followup.id,
+      marker.sceneId,
+    ]);
+    const remove = { type: 'scene.remove', sceneId: marker.sceneId };
+    const { graph: removed, results } = applyStudioBridgeCommands(moved, {
+      baseVersion: 9,
+      actions: [remove],
+    });
+    const project = readStudioBridgeProjection(removed).project!;
+    expect(results).toEqual([{ type: 'scene.remove', id: marker.sceneId }]);
+    expect(project).toMatchObject({
+      scenes: [followup],
+      channels: [],
+      spans: [],
+      tracks: [],
+      cues: [],
+      frameBehaviors: [],
+      markers: [],
+    });
+    expect(project.sprites).toEqual(getStudioProject(prepared)?.sprites);
+    expect(project.bodies).toEqual(getStudioProject(prepared)?.bodies);
+    expect(project.sprites.some(({ id }) => id === ball)).toBe(true);
+    expect(getStudioProject(prepared)?.frameBehaviors).toMatchObject([binding]);
+    expect(applyStudioBridgeCommands(removed, { baseVersion: 9, actions: [remove] }).graph).toBe(
+      removed,
+    );
+  });
+
   it('prepares one editable project from an ordinary diagram and returns compact stable result IDs', () => {
     const {
       graph,
@@ -167,6 +219,74 @@ describe('Studio bridge edits', () => {
     expect(() =>
       applyStudioBridgeCommands(first, { baseVersion: 9, actions: [actions[3]] }),
     ).toThrow(expect.objectContaining({ status: 409, code: 'STUDIO_ID_CONFLICT' }));
+  });
+
+  it('sets and removes saved Chart activation bindings through strict ordered actions', () => {
+    const { graph, actions, node, marker } = fixture();
+    const set = { type: 'chartBinding.set', nodeId: node.id, markerId: marker.id };
+    const remove = { type: 'chartBinding.remove', nodeId: node.id };
+    const command = (current: typeof graph, ...commands: unknown[]) =>
+      applyStudioBridgeCommands(current, { baseVersion: 9, actions: commands });
+    expect(command(graph, remove)).toEqual({
+      graph,
+      results: [{ type: remove.type, id: node.id }],
+    });
+    const linked = command(graph, ...actions, set);
+    const [binding] = readStudioBridgeProjection(linked.graph).project!.chartBindings!;
+    expect(binding).toMatchObject({
+      nodeId: node.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: marker.id },
+    });
+    expect(linked.results.at(-1)).toEqual({ type: set.type, id: binding.id });
+    expect(command(linked.graph, set).graph).toBe(linked.graph);
+    const removed = command(linked.graph, remove);
+    expect(removed.results).toEqual([{ type: remove.type, id: binding.id }]);
+    expect(readStudioBridgeProjection(removed.graph).project!.chartBindings).toBeUndefined();
+
+    for (const [invalid, path] of [
+      [{ ...set, markerId: id() }, 'actions.0.markerId'],
+      [{ ...set, nodeId: 'title alias' }, 'actions.0.nodeId'],
+      [{ ...set, action: 'unrecognized' }, 'actions.0.action'],
+      [{ ...remove, nodeId: id() }, 'actions.0.nodeId'],
+    ] as const)
+      expect(() => command(linked.graph, invalid)).toThrow(
+        expect.objectContaining({ status: 422, issues: [expect.objectContaining({ path })] }),
+      );
+    expect(readStudioBridgeProjection(linked.graph).project!.chartBindings).toEqual([binding]);
+  });
+
+  it('applies ordered Score removals and rejects a referenced marker atomically', () => {
+    const { graph, actions, marker } = fixture();
+    const original = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const [cue] = getStudioProject(original)!.cues!;
+    const removeMarker = { type: 'marker.remove', markerId: marker.id };
+    const removeCue = { type: 'cue.remove', cueId: cue.id };
+    const batch = (...actions: unknown[]) =>
+      applyStudioBridgeCommands(original, { baseVersion: 9, actions });
+    const markerEdit = { ...marker, frame: 32, name: 'After checkout' };
+    expect(() => batch({ type: 'marker.upsert', marker: markerEdit }, removeMarker)).toThrow(
+      expect.objectContaining({ status: 422, code: 'STUDIO_MARKER_IN_USE' }),
+    );
+    expect(getStudioProject(original)?.markers).toEqual([marker]);
+    expect(getStudioProject(original)?.cues).toEqual([cue]);
+    const result = batch(removeCue, removeMarker);
+    expect(result.results).toEqual([
+      { type: removeCue.type, id: cue.id },
+      { type: removeMarker.type, id: marker.id },
+    ]);
+    const project = getStudioProject(result.graph);
+    expect(project?.markers).toBeUndefined();
+    expect(project?.cues).toBeUndefined();
+    expect(
+      applyStudioBridgeCommands(result.graph, {
+        baseVersion: 9,
+        actions: [removeMarker, removeCue],
+      }).graph,
+    ).toBe(result.graph);
+    expect(() => batch({ ...removeMarker, markerId: 'old alias' })).toThrow(
+      expect.objectContaining({ status: 422, code: 'STUDIO_INVALID_INPUT' }),
+    );
   });
 
   it('rejects stale versions and invalid late commands without changing the saved input graph', () => {

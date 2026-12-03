@@ -34,15 +34,52 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 13 {
+	if len(actions) != 19 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
+	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
+	scoreRemovals := map[string]string{"marker.remove": "markerId", "cue.remove": "cueId", "scene.remove": "sceneId"}
+	var foundSceneMove bool
 	for _, raw := range actions {
 		action := raw.(map[string]any)
 		props := action["properties"].(map[string]any)
 		if action["additionalProperties"] != false || props["trust"] != nil || props["approval"] != nil {
 			t.Fatal("Studio actions must exclude execution authority", action)
 		}
+		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
+		if hasMarker, ok := chartActions[name]; ok {
+			if props["nodeId"].(map[string]any)["format"] != "uuid" || (props["markerId"] != nil) != hasMarker {
+				t.Fatal("Chart binding command must address the saved node and only set takes a marker", action)
+			}
+			delete(chartActions, name)
+		}
+		if field, ok := scoreRemovals[name]; ok {
+			if len(props) != 2 || props[field].(map[string]any)["format"] != "uuid" {
+				t.Fatal("Score removal command must address one saved UUID", action)
+			}
+			delete(scoreRemovals, name)
+		}
+		if name == "scene.move" {
+			foundSceneMove = true
+			index := props["index"].(map[string]any)
+			if props["sceneId"].(map[string]any)["format"] != "uuid" || index["type"] != "integer" || index["minimum"] != float64(0) {
+				t.Fatal("scene moves must address a saved UUID and a zero-based position", action)
+			}
+		}
+	}
+	if len(chartActions) != 0 {
+		t.Fatal("missing documented Chart binding commands", chartActions)
+	}
+	if len(scoreRemovals) != 0 {
+		t.Fatal("missing documented Score removal commands", scoreRemovals)
+	}
+	if !foundSceneMove {
+		t.Fatal("missing documented scene move command")
+	}
+	projectRecord := schemas["StudioProjectRecord"].(map[string]any)["properties"].(map[string]any)
+	chartBindings := projectRecord["chartBindings"].(map[string]any)["items"].(map[string]any)
+	if chartBindings["$ref"] != "#/components/schemas/StudioChartBinding" {
+		t.Fatal("Studio inspection must expose saved Chart bindings", chartBindings)
 	}
 	assets := schemas["StudioAssetMetadata"].(map[string]any)["properties"].(map[string]any)
 	if assets["data"] != nil || assets["sha256"] == nil {

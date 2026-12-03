@@ -26,6 +26,12 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 
 GET requires Read only or Read + write. Every POST requires Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
 
+Use the existing UUID in `marker.upsert` or `cue.upsert` to edit a saved marker or cue in place. To remove an item, send `{"type":"marker.remove","markerId":"<marker UUID>"}` or `{"type":"cue.remove","cueId":"<cue UUID>"}`. In a single batch, remove or retarget references before removing their marker. If a cue or Chart activation still uses it, `STUDIO_MARKER_IN_USE` identifies the blockers and the whole batch rolls back. A batch that only removes already absent UUIDs leaves the authored revision unchanged.
+
+Use `scene.upsert` with the scene UUID to rename or resize it. Send `{"type":"scene.move","sceneId":"<scene UUID>","index":0}` to move a scene to the first position. Send `{"type":"scene.remove","sceneId":"<scene UUID>"}` to remove the scene and its channels, spans, keyframes, markers, cues and frame Behaviors. Sprites and Cast members stay in the project. `STUDIO_SCENE_TOO_SHORT` reports the minimum length needed by saved timeline items. `STUDIO_SCENE_IN_USE` identifies Chart activations and cues in other scenes that still use a marker in the scene. Retarget those references before removing the scene.
+
+Use `chartBinding.set` with `nodeId` and `markerId` to set the saved action a Chart node triggers in interactive Preview. Send `chartBinding.remove` with `nodeId` to clear it. A saved binding appears under `project.chartBindings`.
+
 ## Create the checkout presentation through MCP
 
 Create an ordinary process simulator diagram using `POST /diagrams` with `{"name":"Checkout from MCP","template":"process-simulator-blank"}`. Read the resulting graph and its current version with `GET /diagrams/{diagramId}`. Set the simulator model with `PUT /diagrams/{diagramId}/simulation` at that version. From the repository root, the following emits the request data using the synthetic checkout model. Pass the JSON as the MCP `data` argument or REST body.

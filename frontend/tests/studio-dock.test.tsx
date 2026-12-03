@@ -15,6 +15,8 @@ function Demo({
   chartsOnly = false,
   desk = false,
   castHost,
+  windowHost,
+  panelRequest,
 }: {
   initial?: StudioPanelLayoutV1;
   onChange: (layout: StudioPanelLayoutV1) => void;
@@ -22,6 +24,8 @@ function Demo({
   chartsOnly?: boolean;
   desk?: boolean;
   castHost?: HTMLElement | null;
+  windowHost?: HTMLElement | null;
+  panelRequest?: { id: 'inspector' | 'code' | 'score' };
 }) {
   const [layout, setLayout] = useState(initial);
   return (
@@ -40,6 +44,8 @@ function Demo({
         code: desk ? <input aria-label="Code draft" /> : undefined,
       }}
       castHost={castHost}
+      windowHost={windowHost}
+      panelRequest={panelRequest}
       stageOnly={stageOnly}
       chartsOnly={chartsOnly}
     />
@@ -69,6 +75,16 @@ it('round trips known preferences and falls back from unknown or invalid layouts
   expect(parseStudioPanelLayout({ ...saved, chartsOpen: false }).chartsOpen).toBe(true);
   saved.panels.cast.floating.width = -10;
   expect(parseStudioPanelLayout(saved)).toEqual(defaultStudioPanelLayout());
+});
+
+it('round trips Top and custom panel order alongside older layout preferences', () => {
+  const layout = defaultStudioPanelLayout();
+  layout.panels.code.placement = 'top';
+  layout.order = ['code', 'score', 'cast', 'inspector'];
+  expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
+  const repeated = ['code', 'score', 'cast', 'cast'];
+  expect(parseStudioPanelLayout({ ...layout, order: repeated }).order).toBeUndefined();
+  expect(parseStudioPanelLayout(defaultStudioPanelLayout()).order).toBeUndefined();
 });
 
 it('puts Score below Charts and stacks Stage above Inspector in an independent column', () => {
@@ -147,6 +163,84 @@ it('moves Cast between the left workspace and the dock while preserving its DOM 
   unmount();
   expect(castHost).toBeEmptyDOMElement();
   castHost.remove();
+});
+
+it('hosts a single Window picker at the top and moves it back with its state and focus', () => {
+  const header = document.createElement('header');
+  document.body.appendChild(header);
+  const props = { desk: true, onChange: vi.fn() };
+  const { rerender, unmount } = render(<Demo {...props} windowHost={header} />);
+
+  const picker = within(header).getByRole('button', { name: 'Window' });
+  expect(screen.getAllByRole('button', { name: 'Window' })).toEqual([picker]);
+  expect(screen.queryByRole('navigation', { name: 'Studio panels' })).not.toBeInTheDocument();
+  fireEvent.click(picker);
+  const openCode = within(header).getByRole('button', { name: 'Open Code' });
+  openCode.focus();
+  rerender(<Demo {...props} windowHost={null} />);
+  expect(
+    within(screen.getByRole('navigation', { name: 'Studio panels' })).getByRole('button', {
+      name: 'Window',
+    }),
+  ).toBe(picker);
+  expect(picker).toHaveAttribute('aria-expanded', 'true');
+  expect(openCode).toHaveFocus();
+
+  fireEvent.keyDown(openCode, { key: 'Escape' });
+  expect(picker).toHaveFocus();
+  expect(picker).toHaveAttribute('aria-expanded', 'false');
+  rerender(<Demo {...props} windowHost={header} />);
+  expect(within(header).getByRole('button', { name: 'Window' })).toBe(picker);
+  expect(picker).toHaveFocus();
+  unmount();
+  expect(header).toBeEmptyDOMElement();
+  header.remove();
+});
+
+it('reveals an already-open requested panel in compact mode and keeps its current contents', () => {
+  const measured = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue({ width: 650, height: 600 } as DOMRect);
+  try {
+    const initial = defaultStudioPanelLayout();
+    initial.panels.code.open = true;
+    const props = { desk: true, initial, onChange: vi.fn() };
+    const request = { id: 'code' } as const;
+    const { rerender } = render(<Demo {...props} />);
+    const editor = screen.getByLabelText('Code draft');
+    expect(editor).not.toBeVisible();
+    rerender(<Demo {...props} panelRequest={request} />);
+    const code = screen.getByRole('region', { name: 'Code panel' });
+    expect(code).toBeVisible();
+    expect(code).toHaveFocus();
+    expect(screen.getByLabelText('Code draft')).toBe(editor);
+    fireEvent.change(editor, { target: { value: 'Draft persists' } });
+
+    rerender(<Demo {...props} panelRequest={{ id: 'score' }} />);
+    expect(screen.getByRole('region', { name: 'Score panel' })).toHaveFocus();
+    expect(code).not.toBeVisible();
+    rerender(<Demo {...props} panelRequest={{ id: 'code' }} />);
+    expect(code).toHaveFocus();
+    expect(editor).toHaveValue('Draft persists');
+    expect(props.onChange).not.toHaveBeenCalled();
+  } finally {
+    measured.mockRestore();
+  }
+});
+
+it('brings a requested editor forward from behind a desktop panel overlay', () => {
+  const initial = defaultStudioPanelLayout();
+  initial.panels.code.open = true;
+  const props = { desk: true, initial, onChange: vi.fn() };
+  const { rerender } = render(<Demo {...props} />);
+  const editor = screen.getByLabelText('Code draft');
+  fireEvent.click(screen.getByRole('button', { name: 'Maximize Inspector panel' }));
+  expect(editor).not.toBeVisible();
+  rerender(<Demo {...props} panelRequest={{ id: 'code' }} />);
+  expect(screen.getByRole('region', { name: 'Code panel' })).toHaveFocus();
+  expect(screen.getByLabelText('Code draft')).toBe(editor);
+  expect(screen.getByRole('region', { name: 'Inspector panel' })).toBeVisible();
+  expect(props.onChange).not.toHaveBeenCalled();
 });
 
 it('toggles independent windows and preserves Stage and Code through visibility transitions', () => {
@@ -284,7 +378,13 @@ it('resizes docked panels with pointer previews and arrow keys', () => {
   render(<Demo onChange={onChange} />);
   const grip = screen.getByRole('separator', { name: 'Resize Cast panel' });
   expect(grip).toHaveAttribute('aria-valuenow', '244');
-  fireEvent.pointerDown(grip, { pointerId: 7, button: 0, clientX: 244, clientY: 100 });
+  fireEvent.pointerDown(grip, {
+    pointerId: 7,
+    button: 0,
+    isPrimary: true,
+    clientX: 244,
+    clientY: 100,
+  });
   fireEvent.pointerMove(grip, { pointerId: 7, clientX: 308, clientY: 100 });
   expect(grip).toHaveAttribute('aria-valuenow', '308');
   expect(onChange).not.toHaveBeenCalled();
@@ -303,15 +403,23 @@ it('keeps floating positions in the workspace and cancels abandoned resizes', ()
   initial.panels.cast.placement = 'floating';
   initial.panels.cast.floating.x = 3000;
   const onChange = vi.fn();
-  render(<Demo initial={initial} onChange={onChange} />);
+  const { container } = render(<Demo initial={initial} onChange={onChange} />);
+  const body = container.querySelector<HTMLElement>('.studio-dock-body')!;
+  vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1024, 640));
   const cast = screen.getByRole('region', { name: 'Cast panel' });
   expect(cast).toHaveStyle({ left: '752px', top: '24px', width: '272px' });
   const move = within(cast).getByRole('button', { name: 'Move floating Cast panel' });
-  fireEvent.pointerDown(move, { pointerId: 8, button: 0, clientX: 800, clientY: 35 });
-  fireEvent.pointerMove(move, { pointerId: 8, clientX: 690, clientY: 55 });
+  fireEvent.pointerDown(move, {
+    pointerId: 8,
+    button: 0,
+    isPrimary: true,
+    clientX: 800,
+    clientY: 45,
+  });
+  fireEvent.pointerMove(move, { pointerId: 8, clientX: 690, clientY: 65 });
   expect(cast).toHaveStyle({ left: '642px', top: '44px' });
   expect(onChange).not.toHaveBeenCalled();
-  fireEvent.pointerUp(move, { pointerId: 8, clientX: 690, clientY: 55 });
+  fireEvent.pointerUp(move, { pointerId: 8, clientX: 690, clientY: 65 });
   expect(onChange.mock.lastCall?.[0].panels.cast.floating).toEqual({
     x: 642,
     y: 44,
@@ -321,7 +429,13 @@ it('keeps floating positions in the workspace and cancels abandoned resizes', ()
   fireEvent.keyDown(move, { key: 'ArrowUp' });
   expect(cast).toHaveStyle({ top: '34px' });
   const resize = within(cast).getByRole('button', { name: 'Resize floating Cast panel' });
-  fireEvent.pointerDown(resize, { pointerId: 9, button: 0, clientX: 914, clientY: 354 });
+  fireEvent.pointerDown(resize, {
+    pointerId: 9,
+    button: 0,
+    isPrimary: true,
+    clientX: 914,
+    clientY: 354,
+  });
   fireEvent.pointerMove(resize, { pointerId: 9, clientX: 950, clientY: 390 });
   expect(cast).toHaveStyle({ width: '308px', height: '356px' });
   fireEvent.pointerCancel(resize, { pointerId: 9 });
@@ -329,6 +443,91 @@ it('keeps floating positions in the workspace and cancels abandoned resizes', ()
   expect(onChange).toHaveBeenCalledTimes(2);
   fireEvent.keyDown(resize, { key: 'ArrowRight' });
   expect(cast).toHaveStyle({ width: '282px' });
+});
+
+it('previews a dock target and commits only a completed pointer movement', () => {
+  const onChange = vi.fn();
+  const { container } = render(<Demo desk onChange={onChange} />);
+  const body = container.querySelector<HTMLElement>('.studio-dock-body')!;
+  vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 1024, 640));
+  const score = screen.getByRole('region', { name: 'Score panel' });
+  const grip = within(score).getByRole('button', { name: 'Move Score panel' });
+  const top = () => container.querySelector('[data-dock-zone="top"]');
+
+  for (const cancel of ['pointerCancel', 'lostPointerCapture'] as const) {
+    fireEvent.pointerDown(grip, {
+      pointerId: 7,
+      button: 0,
+      isPrimary: true,
+      clientX: 500,
+      clientY: 550,
+    });
+    fireEvent.pointerMove(grip, { pointerId: 7, clientX: 612, clientY: 60 });
+    expect(top()).toHaveAttribute('data-active', 'true');
+    expect(score).toHaveAttribute('data-dock', 'bottom');
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent[cancel](grip, { pointerId: 7 });
+    expect(top()).not.toBeInTheDocument();
+    fireEvent.pointerUp(grip, { pointerId: 7, clientX: 612, clientY: 60 });
+    expect(onChange).not.toHaveBeenCalled();
+  }
+
+  fireEvent.pointerDown(grip, {
+    pointerId: 8,
+    button: 0,
+    isPrimary: true,
+    clientX: 500,
+    clientY: 550,
+  });
+  fireEvent.pointerMove(grip, { pointerId: 8, clientX: 612, clientY: 60 });
+  fireEvent.pointerUp(grip, { pointerId: 8, clientX: 612, clientY: 60 });
+  expect(top()).not.toBeInTheDocument();
+  expect(onChange).toHaveBeenCalledOnce();
+  expect(score).toHaveAttribute('data-dock', 'top');
+  expect(score).toHaveStyle({ gridRow: 1 });
+  expect(container.querySelector('.studio-dock-charts')).toHaveStyle({ gridRow: 2 });
+
+  const resize = within(score).getByRole('separator', { name: 'Resize Score panel' });
+  fireEvent.keyDown(resize, { key: 'ArrowDown' });
+  expect(onChange.mock.lastCall?.[0].panels.score.size).toBe(242);
+  fireEvent.keyDown(grip, { key: 'ArrowRight', altKey: true });
+  expect(score).toHaveAttribute('data-dock', 'right');
+  expect(grip).toHaveFocus();
+});
+
+it('arranges stacked and floating panels from Window without remounting their contents', () => {
+  const initial = defaultStudioPanelLayout();
+  initial.panels.code.open = true;
+  const { container } = render(<Demo desk initial={initial} onChange={vi.fn()} />);
+  const score = screen.getByRole('region', { name: 'Score panel' });
+  const code = screen.getByRole('region', { name: 'Code panel' });
+  const editor = within(code).getByRole('textbox', { name: 'Code draft' });
+  fireEvent.change(editor, { target: { value: 'Keep this draft' } });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Window' }));
+  fireEvent.click(screen.getByText('Arrange panels', { exact: true }));
+  const arrange = screen.getByRole('combobox', { name: 'Panel to arrange' });
+  const placement = screen.getByRole('combobox', { name: 'Panel placement' });
+  fireEvent.change(arrange, { target: { value: 'code' } });
+  fireEvent.change(placement, { target: { value: 'top' } });
+  fireEvent.change(arrange, { target: { value: 'score' } });
+  fireEvent.change(placement, { target: { value: 'top' } });
+  expect(score).toHaveStyle({ gridRow: 1 });
+  expect(code).toHaveStyle({ gridRow: 2 });
+  fireEvent.click(screen.getByRole('button', { name: 'Move panel down' }));
+  expect(score).toHaveStyle({ gridRow: 2 });
+  expect(code).toHaveStyle({ gridRow: 1 });
+  expect(container.querySelector('.studio-dock-charts')).toHaveStyle({ gridRow: 3 });
+
+  fireEvent.change(placement, { target: { value: 'floating' } });
+  fireEvent.change(arrange, { target: { value: 'code' } });
+  fireEvent.change(placement, { target: { value: 'floating' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Bring panel to front' }));
+  expect(Number(code.style.zIndex)).toBeGreaterThan(Number(score.style.zIndex));
+  fireEvent.click(screen.getByRole('button', { name: 'Send panel to back' }));
+  expect(Number(code.style.zIndex)).toBeLessThan(Number(score.style.zIndex));
+  expect(within(code).getByRole('textbox', { name: 'Code draft' })).toBe(editor);
+  expect(editor).toHaveValue('Keep this draft');
 });
 
 it('maximizes temporarily, then restores the chosen docking even after Stage-only mode', () => {

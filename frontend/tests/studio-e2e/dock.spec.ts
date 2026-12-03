@@ -22,12 +22,12 @@ function panel(page: Page, name: string) {
 }
 
 function windowButton(page: Page) {
-  return studio(page).getByRole('button', { name: 'Window', exact: true });
+  return page.getByRole('button', { name: 'Window', exact: true });
 }
 
 async function windowAction(page: Page, action: string) {
   await windowButton(page).click();
-  await studio(page).getByRole('button', { name: action, exact: true }).click();
+  await page.getByRole('button', { name: action, exact: true }).click();
 }
 
 async function expectDefaultDocks(page: Page) {
@@ -68,6 +68,12 @@ test('docks, moves, resizes and restores the local panel layout after unlocking'
   page,
 }) => {
   const password = await openStudio(page);
+  await expect(
+    page
+      .locator('.site-shell .studio-top-menu')
+      .getByRole('button', { name: 'Window', exact: true }),
+  ).toBeVisible();
+  await expect(windowButton(page)).toHaveCount(1);
   await expectDefaultDocks(page);
 
   const cast = panel(page, 'Cast');
@@ -97,7 +103,7 @@ test('docks, moves, resizes and restores the local panel layout after unlocking'
   await expect.poll(() => cast.boundingBox()).toEqual(arranged);
 
   const inspector = panel(page, 'Inspector');
-  const reopenInspector = studio(page).getByRole('button', { name: 'Open Inspector', exact: true });
+  const reopenInspector = page.getByRole('button', { name: 'Open Inspector', exact: true });
   await inspector.getByRole('button', { name: 'Close Inspector panel', exact: true }).click();
   await expect(inspector).toBeHidden();
   await expect(windowButton(page)).toBeFocused();
@@ -150,6 +156,7 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     await expect(stage).toBeVisible();
     if (mode === 'Workspace') {
       await expectDefaultDocks(page);
+      await expect(root.getByRole('button', { name: 'Window', exact: true })).toBeVisible();
       await expect(stageTools).toBeVisible();
       await expect(selectedSprite).toHaveAttribute('data-selected', 'true');
       await exit.press('Enter');
@@ -158,6 +165,7 @@ for (const mode of ['Workspace', 'Stage'] as const) {
       await expect(selectedSprite).toBeVisible();
       await expect(selectedSprite).toHaveAttribute('data-selected', 'false');
       await expect(root.getByRole('navigation', { name: 'Studio panels' })).toBeHidden();
+      await expect(windowButton(page)).toBeHidden();
       for (const name of ['Cast', 'Inspector', 'Score'])
         await expect(panel(page, name)).toBeHidden();
       await page.evaluate(() => document.exitFullscreen());

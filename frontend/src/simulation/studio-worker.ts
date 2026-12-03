@@ -1,16 +1,23 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StudioBehaviorRuntime } from '../studio/behavior-runtime';
+import type { StudioChartBinding } from '../studio/document';
 import { studioPhysicsStepTicks } from '../studio/physics-definition';
 import type { StudioPhysicsRuntime, StudioPhysicsContact } from '../studio/physics-runtime';
 import {
   StudioScoreRuntime,
   studioScoreTicksPerSecond,
+  type StudioScoreBoundaryIntent,
   type StudioScoreIntent,
   type StudioScorePosition,
   type StudioScoreProjection,
 } from '../studio/score-runtime';
 import { SimulationEngine, type SimulationQueueChange } from './engine';
-import type { StudioQueueSignals, StudioRunCapture, StudioRunState } from './protocol';
+import type {
+  StudioQueueSignals,
+  StudioRunCapture,
+  StudioRunState,
+  StudioRuntimeIntent,
+} from './protocol';
 import { BoundedRing } from './ring';
 
 const ticksPerMillisecond = studioScoreTicksPerSecond / 1000;
@@ -62,6 +69,7 @@ function validateQueueSignals(config: StudioQueueSignals) {
 export class StudioWorkerRun {
   readonly horizonTick: number;
   private readonly capture: StudioRunCapture;
+  private readonly chartActivations: ReadonlyMap<string, StudioChartBinding>;
   private score: StudioScoreRuntime;
   private behaviors: StudioBehaviorRuntime | undefined;
   private physics: StudioPhysicsRuntime | undefined;
@@ -72,7 +80,7 @@ export class StudioWorkerRun {
   private completedThrough = -1;
   private boundary: Boundary | undefined;
   private pressureHigh = false;
-  private pending: { tick: number; intent: StudioScoreIntent }[] = [];
+  private pending: { tick: number; intent: StudioRuntimeIntent }[] = [];
   private inputs: StudioRunState['inputs'] = [];
   private pauseRequested = false;
   private preview: StudioScoreProjection | undefined;
@@ -86,6 +94,9 @@ export class StudioWorkerRun {
     this.capture = structuredClone(capture);
     if (this.capture.project.schemaVersion !== 1)
       throw new Error('Unsupported Studio project version.');
+    this.chartActivations = new Map(
+      this.capture.project.chartBindings?.map((binding) => [binding.nodeId, binding]),
+    );
     if (this.capture.queueSignals) validateQueueSignals(this.capture.queueSignals);
     this.behaviors = this.createBehaviors();
     this.physics = this.createPhysics();
@@ -144,9 +155,12 @@ export class StudioWorkerRun {
     else this.status = 'paused';
   }
 
-  input(intent: StudioScoreIntent) {
+  input(intent: StudioRuntimeIntent) {
     if (this.status === 'completed' || this.status === 'failed') {
       throw new Error('Reset this Studio run before sending more inputs.');
+    }
+    if (intent.kind === 'chart-activate' && !this.chartActivations.has(intent.nodeId)) {
+      throw new Error('This Chart node has no Score activation binding in the captured run.');
     }
     const tick = (this.boundary?.tick ?? this.completedThrough) + 1;
     if (tick > this.horizonTick) throw new Error('Studio has no remaining input boundaries.');
@@ -322,12 +336,28 @@ export class StudioWorkerRun {
     this.pauseRequested = false;
   }
 
-  private finishScorePhase({ tick, signals, physics }: Boundary) {
+  private takeScoreInputs(tick: number): StudioScoreBoundaryIntent[] {
     let inputCount = 0;
     while (this.pending[inputCount]?.tick === tick) inputCount++;
-    const inputs = this.pending.splice(0, inputCount).map(({ intent }) => intent);
-    for (const intent of inputs)
-      this.inputs.push({ tick, sequence: this.inputs.length + 1, intent });
+    return this.pending.splice(0, inputCount).map(({ intent }) => {
+      const entry = { tick, sequence: this.inputs.length + 1, intent };
+      if (intent.kind !== 'chart-activate') {
+        this.inputs.push(entry);
+        return intent;
+      }
+      // Input admission already checked against this immutable binding index.
+      const { id: bindingId, action } = this.chartActivations.get(intent.nodeId)!;
+      const chartActivation = { nodeId: intent.nodeId, bindingId };
+      this.inputs.push({
+        ...entry,
+        chartActivation: { ...chartActivation, markerId: action.markerId },
+      });
+      return { ...action, chartActivation };
+    });
+  }
+
+  private finishScorePhase({ tick, signals, physics }: Boundary) {
+    const inputs = this.takeScoreInputs(tick);
     let contactSignals: string[] = [];
     if (physics && this.physics) {
       const contacts = this.physics.step(tick);

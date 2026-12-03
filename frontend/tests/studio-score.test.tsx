@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { StudioScore } from '../src/studio/StudioScore';
 import { emptyStudioProject } from '../src/studio/document';
@@ -40,6 +40,8 @@ function scoreProps() {
     onAddChannel: vi.fn(),
     onUpdateSpan: vi.fn(),
     onDropCast: vi.fn(),
+    onPreviewFrame: vi.fn(),
+    onSelectFrameBehavior: vi.fn(),
   };
 }
 
@@ -94,6 +96,7 @@ it('previews a pointer move and commits one timed range in the targeted channel'
     endFrame: 15,
   });
   expect(container.querySelector('.studio-score-span-preview')).toBeNull();
+  expect(props.onPreviewFrame).not.toHaveBeenCalled();
   expect(props.project).toEqual(original);
 });
 
@@ -180,4 +183,97 @@ it('places a dragged Cast original at the zero-based frame within its channel', 
     firstFrame: 17,
   });
   expect(target.querySelector('.studio-score-cast-target')).toBeNull();
+  expect(props.onPreviewFrame).not.toHaveBeenCalled();
+});
+
+it('scrubs exact zero-based frames with pointer capture and renders the live and preview cursors separately', () => {
+  const props = scoreProps();
+  const { container, rerender } = render(<StudioScore {...props} playheadFrame={31} />);
+  const ruler = screen.getByRole('slider', { name: 'Score playhead' });
+  vi.spyOn(ruler, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 100, y: 80, width: 1080, height: 24 }),
+  );
+  const original = structuredClone(props.project);
+  fireEvent.pointerDown(ruler, { pointerId: 7, button: 0, clientX: 191 });
+  fireEvent.pointerMove(ruler, { pointerId: 7, clientX: 193 });
+  fireEvent.pointerMove(ruler, { pointerId: 8, clientX: 340 });
+  fireEvent.pointerMove(ruler, { pointerId: 7, clientX: 321 });
+  fireEvent.pointerUp(ruler, { pointerId: 7, clientX: 1410 });
+  fireEvent.pointerMove(ruler, { pointerId: 7, clientX: 110 });
+  expect(props.onPreviewFrame.mock.calls).toEqual([[5], [12], [59]]);
+  expect(ruler).toHaveFocus();
+  rerender(<StudioScore {...props} playheadFrame={31} previewFrame={59} />);
+  expect(ruler).toHaveAttribute('aria-valuenow', '59');
+  expect(ruler).toHaveAttribute('aria-valuetext', 'Preview frame 59');
+  expect(container.querySelector('[data-playhead-frame="31"]')).toHaveStyle({ left: '558px' });
+  expect(container.querySelector('[data-preview-frame="59"]')).toHaveStyle({ left: '1062px' });
+  expect(props.onSelect).not.toHaveBeenCalled();
+  expect(props.onUpdateSpan).not.toHaveBeenCalled();
+  expect(props.project).toEqual(original);
+});
+
+it('previews by keyboard and retains the logical scroll position when zoom changes', () => {
+  const props = scoreProps();
+  const { container } = render(<StudioScore {...props} playheadFrame={20} />);
+  const ruler = screen.getByRole('slider', { name: 'Score playhead' });
+  fireEvent.keyDown(ruler, { key: 'ArrowRight' });
+  fireEvent.keyDown(ruler, { key: 'ArrowRight' });
+  fireEvent.keyDown(ruler, { key: 'PageDown' });
+  fireEvent.keyDown(ruler, { key: 'End' });
+  fireEvent.keyDown(ruler, { key: 'Home' });
+  fireEvent.keyDown(ruler, { key: 'ArrowLeft', altKey: true });
+  expect(props.onPreviewFrame.mock.calls).toEqual([[21], [22], [12], [59], [0]]);
+
+  const scrollport = screen.getByRole('region', { name: 'Score channels and frames' });
+  scrollport.scrollLeft = 100;
+  fireEvent.change(screen.getByRole('combobox', { name: 'Score zoom' }), {
+    target: { value: '200' },
+  });
+  expect(scrollport.scrollLeft).toBe(200);
+  expect(container.querySelector('[data-playhead-frame="20"]')).toHaveStyle({ left: '720px' });
+  const span = screen.getByRole('button', { name: /frames 5 through 11/ });
+  expect(span.parentElement).toHaveStyle({ left: '180px', width: '252px' });
+  expect(props.onUpdateSpan).not.toHaveBeenCalled();
+});
+
+it('shows frame-aligned, individually selectable marker and cue points alongside frame code', () => {
+  const props = scoreProps();
+  props.project.channels = [];
+  props.project.markers = [
+    { id: 'outside', sceneId: 'other', name: 'Other scene', frame: 2 },
+    { id: 'first', sceneId, name: 'Open', frame: 5 },
+    { id: 'coincident', sceneId, name: 'Start', frame: 5 },
+  ];
+  props.project.cues = [
+    { id: 'wait', sceneId, frame: 9, action: { kind: 'wait', signal: 'queue', markerId: 'first' } },
+  ];
+  props.project.frameBehaviors = ['a', 'b'].map((id) => ({
+    id,
+    sceneId,
+    frame: 11,
+    definitionId: 'example',
+    enabled: true,
+    parameters: {},
+  }));
+  render(<StudioScore {...props} />);
+  const markers = within(screen.getByRole('group', { name: 'Score markers' }));
+  const open = markers.getByRole('button', { name: 'Marker Open at frame 5' });
+  const start = markers.getByRole('button', { name: 'Marker Start at frame 5' });
+  const cue = screen.getByRole('button', {
+    name: 'Cue at frame 9, Wait for queue, then go to Open',
+  });
+  const code = screen.getByRole('button', { name: 'Frame code at frame 11' });
+  expect(markers.queryByRole('button', { name: /Other scene/ })).not.toBeInTheDocument();
+  expect(open).toHaveStyle({ left: '90px', top: '0px' });
+  expect(start).toHaveStyle({ left: '90px', top: '24px' });
+  expect(cue).toHaveStyle({ left: '162px' });
+  expect(code).toHaveStyle({ left: '198px' });
+  fireEvent.click(start);
+  expect(start).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(cue);
+  expect(start).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(code);
+  expect(props.onPreviewFrame.mock.calls).toEqual([[5], [9]]);
+  expect(props.onSelectFrameBehavior).toHaveBeenCalledExactlyOnceWith(11);
+  expect(props.onUpdateSpan).not.toHaveBeenCalled();
 });

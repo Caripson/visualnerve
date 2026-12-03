@@ -119,6 +119,13 @@ export interface StudioFrameBehaviorInstance extends StudioBehaviorConfiguration
   frame: number;
 }
 
+export interface StudioChartBinding {
+  id: UUID;
+  nodeId: UUID;
+  trigger: 'activate';
+  action: { kind: 'goto'; markerId: UUID };
+}
+
 export interface StudioProjectV1 {
   schemaVersion: 1;
   assets: StudioAssetV1[];
@@ -130,6 +137,7 @@ export interface StudioProjectV1 {
   tracks?: StudioTrack[];
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
+  chartBindings?: StudioChartBinding[];
   behaviorInstances?: StudioBehaviorInstance[];
   frameBehaviors?: StudioFrameBehaviorInstance[];
   physics?: StudioPhysicsSettings;
@@ -162,6 +170,7 @@ const optionalCollections = [
   'frameBehaviors',
   'markers',
   'cues',
+  'chartBindings',
   'tracks',
   'bodies',
 ] as const;
@@ -640,6 +649,21 @@ function cue(value: unknown, path: string, fields: FieldCheck): asserts value is
   }
 }
 
+function chartBinding(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioChartBinding {
+  const item = fields(value, path, ['id', 'nodeId', 'trigger', 'action']);
+  identity(item.id, `${path}.id`);
+  identity(item.nodeId, `${path}.nodeId`);
+  requireValue(item.trigger === 'activate', `${path}.trigger`, 'Choose Chart activation.');
+  const actionPath = `${path}.action`;
+  const action = fields(item.action, actionPath, ['kind', 'markerId']);
+  requireValue(action.kind === 'goto', `${actionPath}.kind`, 'Choose Go to marker.');
+  identity(action.markerId, `${actionPath}.markerId`);
+}
+
 function requireScoreFrame(
   item: Pick<StudioMarker, 'sceneId' | 'frame'>,
   scenes: ReadonlyMap<UUID, Scene>,
@@ -654,6 +678,7 @@ function validateScoreControls(
   project: Record<string, unknown>,
   scenes: ReadonlyMap<UUID, Scene>,
   fields: FieldCheck,
+  nodeIds?: ReadonlySet<UUID>,
 ) {
   const markers = Object.hasOwn(project, 'markers')
     ? readCollection(project.markers, 'markers', marker, fields)
@@ -665,6 +690,29 @@ function validateScoreControls(
     const key = `${item.sceneId}:${item.name.trim()}`;
     requireValue(!names.has(key), `${path}.name`, 'Marker names must be unique within a scene.');
     names.add(key);
+  }
+  if (Object.hasOwn(project, 'chartBindings')) {
+    const bindings = readCollection(project.chartBindings, 'chartBindings', chartBinding, fields);
+    const boundNodes = new Set<UUID>();
+    for (const [index, binding] of [...bindings.values()].entries()) {
+      const path = `${projectPath}.chartBindings.${index}`;
+      requireValue(
+        !nodeIds || nodeIds.has(binding.nodeId),
+        `${path}.nodeId`,
+        'The Chart binding references a missing node. Restore the node or remove its binding.',
+      );
+      requireValue(
+        !boundNodes.has(binding.nodeId),
+        `${path}.nodeId`,
+        'A Chart node can have only one activation binding.',
+      );
+      requireValue(
+        markers?.has(binding.action.markerId),
+        `${path}.action.markerId`,
+        'The Chart binding references a missing Score marker. Choose another marker or remove the binding.',
+      );
+      boundNodes.add(binding.nodeId);
+    }
   }
   if (!Object.hasOwn(project, 'cues')) return;
   const cues = readCollection(project.cues, 'cues', cue, fields);
@@ -838,7 +886,7 @@ function validateProject(
   const scenes = readCollection<Scene>(project.scenes, 'scenes', scene, fields);
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
-  validateScoreControls(project, scenes, fields);
+  validateScoreControls(project, scenes, fields, nodeIds);
   validateBehaviorInstances(project, sprites, scenes, graph, fields, nodeIds);
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
@@ -1009,6 +1057,7 @@ export function createStudioIdMap(): StudioIdMap {
     frameBehaviors: new Map(),
     markers: new Map(),
     cues: new Map(),
+    chartBindings: new Map(),
     tracks: new Map(),
     keyframes: new Map(),
     physics: new Map(),
@@ -1088,6 +1137,10 @@ export function remapStudioGraph(
     item.sceneId = remap('scenes', item.sceneId);
     if (item.action.markerId !== undefined)
       item.action.markerId = remap('markers', item.action.markerId);
+  }
+  for (const binding of studio.chartBindings ?? []) {
+    binding.nodeId = nodeIds.get(binding.nodeId) ?? binding.nodeId;
+    binding.action.markerId = remap('markers', binding.action.markerId);
   }
   for (const instance of studio.behaviorInstances ?? [])
     instance.spriteId = remap('sprites', instance.spriteId);
