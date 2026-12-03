@@ -18,9 +18,16 @@ import {
   type ScoreRange as SpanRange,
   type StudioSpanRangeEdit,
 } from './authoring';
-import type { ScoreChannel, ScoreSpan, StudioAudioClip, StudioProjectV1 } from './document';
+import type {
+  ScoreChannel,
+  ScoreSpan,
+  StudioAudioClip,
+  StudioProjectV1,
+  StudioTrack,
+} from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastDragType } from './StudioCastPanel';
+import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
 import './score.css';
@@ -54,6 +61,13 @@ interface StudioScoreProps {
   ) => void;
   onPreviewFrame?: (frame: number) => void;
   onSelectFrameBehavior?: (frame: number) => void;
+  onEditKeyframe?: (
+    spanId: string,
+    property: StudioTrack['property'],
+    keyframeId?: string,
+    sceneFrame?: number,
+  ) => void;
+  onMoveKeyframe?: (trackId: string, keyframeId: string, frame: number) => void;
   onUpsertTempoPoint?: (point: StudioTempoPoint) => boolean | void;
   onRemoveTempoPoint?: (id: string) => boolean | void;
   onUpsertTransitionPoint?: (point: StudioTransitionPoint) => boolean | void;
@@ -923,6 +937,8 @@ export function StudioScore({
   onDropBehavior,
   onPreviewFrame,
   onSelectFrameBehavior,
+  onEditKeyframe,
+  onMoveKeyframe,
   onUpsertTempoPoint,
   onRemoveTempoPoint,
   onUpsertTransitionPoint,
@@ -946,6 +962,7 @@ export function StudioScore({
   const [pointEditor, setPointEditor] = useState<PointEditorSelection>();
   const [selectedChannelId, setSelectedChannelId] = useState<string>();
   const [selectedAudioId, setSelectedAudioId] = useState<string>();
+  const [selectedKeyframeId, setSelectedKeyframeId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
   const [spanSelection, setSpanSelection] = useState<SpanSelection>();
   const [selectionError, setSelectionError] = useState('');
@@ -972,9 +989,10 @@ export function StudioScore({
       : projectSpans.find((span) => span.spriteId === selectedSpriteId && spans.has(span.id));
   const audioClips = project.audioClips?.filter((clip) => clip.sceneId === sceneId) ?? [];
   const selectedAudio = audioClips.find(({ id }) => id === selectedAudioId);
+  const selectedSprite = selectedSpan && sprites.get(selectedSpan.spriteId);
+  const keyframeTracks = (projectTracks ?? []).filter(({ spanId }) => spanId === selectedSpan?.id);
   const selectedSpanCast =
-    selectedSpan &&
-    project.cast.find(({ id }) => id === sprites.get(selectedSpan.spriteId)?.castId);
+    selectedSprite && project.cast.find(({ id }) => id === selectedSprite.castId);
   const selectedSpans =
     onUpdateSpans &&
     spanSelection?.sceneId === sceneId &&
@@ -1004,6 +1022,18 @@ export function StudioScore({
   const previewSolo = channels.find(({ id }) => id === soloChannelId)?.id;
   const frameCount = scene?.frameCount ?? 1;
   const displayedFrame = clamp(previewFrame ?? playheadFrame ?? 0, 0, frameCount - 1);
+  const openKeyframe: NonNullable<StudioScoreProps['onEditKeyframe']> = (
+    spanId,
+    property,
+    keyframeId,
+    sceneFrame,
+  ) => {
+    setSelectedAudioId(undefined);
+    setSelectedPoint(undefined);
+    setSelectedKeyframeId(keyframeId);
+    if (onEditKeyframe) onEditKeyframe(spanId, property, keyframeId, sceneFrame);
+    else if (sceneFrame !== undefined) onPreviewFrame?.(sceneFrame);
+  };
   const currentPointEditor = pointEditor?.sceneId === sceneId ? pointEditor : undefined;
   const tempoDraft = currentPointEditor?.kind === 'tempo' ? currentPointEditor : undefined;
   const tempoPoint = tempoDraft?.pointId
@@ -1441,6 +1471,16 @@ export function StudioScore({
             Add transition point
           </button>
         )}
+        {onEditKeyframe && selectedSpan && selectedSprite && !selectedAudio && (
+          <StudioScoreKeyframeAdd
+            project={project}
+            span={selectedSpan}
+            sprite={selectedSprite}
+            frame={displayedFrame}
+            tracks={keyframeTracks}
+            onEdit={openKeyframe}
+          />
+        )}
         <button type="button" onClick={onAddChannel}>
           <Plus size={15} aria-hidden="true" />
           Add channel
@@ -1565,7 +1605,7 @@ export function StudioScore({
               </div>
             ))}
             <ul className="studio-score-channels" aria-label="Channels">
-              {channels.map((channel) => (
+              {channels.flatMap((channel) => [
                 <li className="studio-score-row" key={channel.id}>
                   <ScoreChannelHeader
                     channel={channel}
@@ -1727,8 +1767,30 @@ export function StudioScore({
                       />
                     )}
                   </div>
-                </li>
-              ))}
+                </li>,
+                ...(selectedSpan?.channelId === channel.id && selectedSprite && !selectedAudio
+                  ? keyframeTracks.map((track) => (
+                      <StudioScoreKeyframeTrack
+                        key={`keyframes/${track.id}`}
+                        track={track}
+                        span={selectedSpan}
+                        spriteName={selectedSprite.name}
+                        pixelsPerFrame={pixelsPerFrame}
+                        editable={!!onEditKeyframe}
+                        selectedKeyframeId={selectedKeyframeId}
+                        onMove={onMoveKeyframe}
+                        onSelect={(keyframe) =>
+                          openKeyframe(
+                            selectedSpan.id,
+                            track.property,
+                            keyframe.id,
+                            selectedSpan.firstFrame + keyframe.frame,
+                          )
+                        }
+                      />
+                    ))
+                  : []),
+              ])}
             </ul>
           </div>
         </div>

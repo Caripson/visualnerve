@@ -1,5 +1,6 @@
 import {
   studioBodyOwnsTrack,
+  type SpriteInstance,
   type StudioKeyframe,
   type StudioKeyframeEasing,
   type StudioProjectV1,
@@ -8,6 +9,19 @@ import {
 import type { StudioScorePosition } from './score-runtime';
 
 export type StudioKeyframeInput = Pick<StudioKeyframe, 'frame' | 'value' | 'easing'>;
+
+export function canAnimateStudioProperty(
+  project: StudioProjectV1,
+  sprite: SpriteInstance,
+  property: StudioTrack['property'],
+): boolean {
+  return (
+    !(sprite.bodyId !== undefined && studioBodyOwnsTrack(property)) &&
+    !project.propertyBindings?.some(
+      ({ spriteId, target }) => spriteId === sprite.id && target.kind === property,
+    )
+  );
+}
 
 type Point = { xPx: number; yPx: number };
 

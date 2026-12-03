@@ -2,20 +2,20 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import {
   isStudioKeyframeEasing,
-  studioBodyOwnsTrack,
   studioKeyframeEasings,
   studioTrackProperties,
+  type CastContent,
   type SpriteInstance,
   type StudioKeyframe,
   type StudioKeyframeEasing,
   type StudioProjectV1,
   type StudioTrack,
 } from './document';
-import type { StudioKeyframeInput } from './keyframes';
+import { canAnimateStudioProperty, type StudioKeyframeInput } from './keyframes';
 import type { StudioScorePosition } from './score-runtime';
 import './keyframes.css';
 
-const properties = {
+export const studioKeyframePropertyLabels = {
   position: 'Position',
   scale: 'Scale',
   rotation: 'Rotation',
@@ -43,9 +43,10 @@ interface StudioKeyframesPanelProps {
   onRemoveKeyframe: (trackId: string, keyframeId: string) => void;
 }
 
-function staticValue(
+export function studioStaticKeyframeValue(
   property: StudioTrack['property'],
   sprite: SpriteInstance,
+  content?: CastContent,
 ): StudioKeyframe['value'] {
   switch (property) {
     case 'position':
@@ -57,7 +58,11 @@ function staticValue(
     case 'rotation':
       return sprite.transform.rotationRad;
     case 'color':
-      return '#ffffff';
+      return content?.kind === 'shape' &&
+        content.style?.fill &&
+        /^#[\da-f]{6}$/i.test(content.style.fill)
+        ? content.style.fill
+        : '#ffffff';
   }
 }
 
@@ -89,7 +94,7 @@ function readValue(
   return numeric >= 0 && numeric <= 1 ? numeric : undefined;
 }
 
-function KeyframeEditor({
+export function StudioKeyframeEditor({
   property,
   frame,
   value,
@@ -123,7 +128,7 @@ function KeyframeEditor({
           setError(
             property === 'scale'
               ? 'Enter a scale greater than zero.'
-              : `Enter a valid ${properties[property].toLowerCase()} value.`,
+              : `Enter a valid ${studioKeyframePropertyLabels[property].toLowerCase()} value.`,
           );
           return;
         }
@@ -231,8 +236,14 @@ export function StudioKeyframesPanel({
   const sprite = span && project.sprites.find(({ id }) => id === span.spriteId);
   if (!span || !channel || !sprite) return null;
   const physical = sprite.bodyId !== undefined;
-  const property =
-    physical && studioBodyOwnsTrack(requestedProperty) ? 'opacity' : requestedProperty;
+  const allowed = studioTrackProperties.filter((value) =>
+    canAnimateStudioProperty(project, sprite, value),
+  );
+  const property = allowed.includes(requestedProperty)
+    ? requestedProperty
+    : allowed.includes('opacity')
+      ? 'opacity'
+      : allowed[0];
 
   const track = project.tracks?.find(
     (item) => item.spanId === spanId && item.property === property,
@@ -260,56 +271,64 @@ export function StudioKeyframesPanel({
           Frames {span.firstFrame}–{span.endFrame - 1}
         </span>
       </header>
-      <label>
-        Animated property
-        <select
-          value={property}
-          onChange={(event) => {
-            setProperty(event.target.value as StudioTrack['property']);
-            setSelection(undefined);
-          }}
-        >
-          {studioTrackProperties.map((value) => (
-            <option key={value} value={value} disabled={physical && studioBodyOwnsTrack(value)}>
-              {properties[value]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {physical && (
+      {property ? (
+        <>
+          <label>
+            Animated property
+            <select
+              value={property}
+              onChange={(event) => {
+                setProperty(event.target.value as StudioTrack['property']);
+                setSelection(undefined);
+              }}
+            >
+              {studioTrackProperties.map((value) => (
+                <option key={value} value={value} disabled={!allowed.includes(value)}>
+                  {studioKeyframePropertyLabels[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {physical && (
+            <p className="studio-keyframe-note">
+              Sprites linked to a physics body can animate color and opacity.
+            </p>
+          )}
+          {keyframes.length > 0 && (
+            <label>
+              Keyframe
+              <select
+                value={selected?.id ?? ''}
+                onChange={(event) => setSelection({ spanId, keyframeId: event.target.value })}
+              >
+                <option value="">New keyframe</option>
+                {keyframes.map((keyframe) => (
+                  <option key={keyframe.id} value={keyframe.id}>
+                    Offset {keyframe.frame}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <StudioKeyframeEditor
+            key={`${spanId}/${property}/${key}`}
+            property={property}
+            frame={selected?.frame ?? offset ?? 0}
+            value={selected?.value ?? studioStaticKeyframeValue(property, sprite)}
+            easing={selected?.easing}
+            maxFrame={span.endFrame - span.firstFrame - 1}
+            onSave={(input) => {
+              if (selected && track) onUpdateKeyframe(track.id, selected.id, input);
+              else onAddKeyframe(spanId, property, input);
+            }}
+            onRemove={selected && track ? () => onRemoveKeyframe(track.id, selected.id) : undefined}
+          />
+        </>
+      ) : (
         <p className="studio-keyframe-note">
-          Sprites linked to a physics body can animate color and opacity.
+          Property bindings or physics control all animatable properties.
         </p>
       )}
-      {keyframes.length > 0 && (
-        <label>
-          Keyframe
-          <select
-            value={selected?.id ?? ''}
-            onChange={(event) => setSelection({ spanId, keyframeId: event.target.value })}
-          >
-            <option value="">New keyframe</option>
-            {keyframes.map((keyframe) => (
-              <option key={keyframe.id} value={keyframe.id}>
-                Offset {keyframe.frame}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <KeyframeEditor
-        key={`${spanId}/${property}/${key}`}
-        property={property}
-        frame={selected?.frame ?? offset ?? 0}
-        value={selected?.value ?? staticValue(property, sprite)}
-        easing={selected?.easing}
-        maxFrame={span.endFrame - span.firstFrame - 1}
-        onSave={(input) => {
-          if (selected && track) onUpdateKeyframe(track.id, selected.id, input);
-          else onAddKeyframe(spanId, property, input);
-        }}
-        onRemove={selected && track ? () => onRemoveKeyframe(track.id, selected.id) : undefined}
-      />
     </section>
   );
 }

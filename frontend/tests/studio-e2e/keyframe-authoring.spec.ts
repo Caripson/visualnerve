@@ -1,0 +1,350 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { blankGraph } from '../../src/model/types';
+import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
+import { authored, exportStudio, openWorkspace } from './fixtures';
+
+const title = 'Direct keyframe authoring';
+const name = 'Motion card';
+const sceneName = 'Opening';
+const channelName = 'Artwork';
+const firstFrame = 5;
+const endFrame = 32;
+const frameCount = 48;
+
+function fixture() {
+  const graph = blankGraph(title);
+  const project = emptyStudioProject();
+  const sceneId = randomUUID();
+  const channelId = randomUUID();
+  const castId = randomUUID();
+  const spriteId = randomUUID();
+  const spanId = randomUUID();
+  const middleKey = randomUUID();
+  project.scenes = [{ id: sceneId, name: sceneName, frameCount }];
+  project.channels = [{ id: channelId, sceneId, name: channelName }];
+  project.cast = [
+    {
+      id: castId,
+      name,
+      content: { kind: 'shape', shape: 'rectangle', style: { fill: '#266494' } },
+    },
+  ];
+  project.sprites = [
+    {
+      id: spriteId,
+      castId,
+      name,
+      transform: { xPx: 72, yPx: 64, widthPx: 104, heightPx: 76, rotationRad: 0 },
+      opacity: 1,
+    },
+  ];
+  project.spans = [{ id: spanId, spriteId, channelId, firstFrame, endFrame }];
+  project.stageFrame = { widthPx: 360, heightPx: 240, background: '#ffffff' };
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId,
+      property: 'position',
+      keyframes: [
+        { id: randomUUID(), frame: 0, value: { xPx: 72, yPx: 64 } },
+        { id: middleKey, frame: 5, value: { xPx: 96, yPx: 72 } },
+        { id: randomUUID(), frame: 15, value: { xPx: 144, yPx: 88 } },
+      ],
+    },
+  ];
+  project.cues = [
+    { id: randomUUID(), sceneId, frame: firstFrame, action: { kind: 'wait', signal: 'stay' } },
+  ];
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  return { envelope, middleKey, spriteId, spanId };
+}
+
+async function openKeyframeProject(page: Page) {
+  const data = fixture();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'direct-keyframe-authoring.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(data.envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  return { ...data, password };
+}
+
+function scorePanel(page: Page) {
+  return page.getByRole('region', { name: 'Score panel', exact: true });
+}
+
+function positionKey(page: Page, frame: number) {
+  return scorePanel(page).getByRole('button', {
+    name: `Edit Position keyframe at frame ${frame}`,
+    exact: true,
+  });
+}
+
+async function selectSpan(page: Page, spanId: string) {
+  const span = scorePanel(page).locator(`[data-span-id="${spanId}"]`);
+  await span
+    .getByRole('button', { name: new RegExp(`^${name}, ${channelName}, frames `) })
+    .press('Enter');
+  await expect(span).toHaveAttribute('data-primary-span', 'true');
+}
+
+async function seek(page: Page, frame: number) {
+  const ruler = scorePanel(page).getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('Home');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '0');
+  let cursor = 0;
+  while (cursor < frame) {
+    const step = frame - cursor >= 10 ? 10 : 1;
+    cursor += step;
+    await ruler.press(step === 10 ? 'PageUp' : 'ArrowRight');
+    await expect(ruler).toHaveAttribute('aria-valuenow', String(cursor));
+  }
+}
+
+async function drag(
+  page: Page,
+  target: Locator,
+  delta: { x: number; y: number },
+  during?: () => Promise<void>,
+) {
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  const origin = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(origin.x, origin.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(origin.x + delta.x, origin.y + delta.y, { steps: 6 });
+    await during?.();
+  } finally {
+    await page.mouse.up();
+  }
+}
+
+test('authors and retimes Score diamonds while the captured run stays paused', async ({ page }) => {
+  const { middleKey, spriteId, spanId, password } = await openKeyframeProject(page);
+  const score = scorePanel(page);
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  const sprite = page.locator(`.studio-dock-stage [data-sprite-id="${spriteId}"]`);
+  const editor = page.getByRole('dialog', { name: 'Edit Score keyframe', exact: true });
+  const opacityProperty = score.getByRole('combobox', {
+    name: 'Score keyframe property',
+    exact: true,
+  });
+  const clock = controls.getByText(/^Simulation /);
+  const offset = editor.getByLabel('Frame offset', { exact: true });
+
+  await selectSpan(page, spanId);
+  await expect(
+    score.getByRole('button', { name: 'Add keyframe at frame 0', exact: true }),
+  ).toBeDisabled();
+  await expect(
+    score.getByRole('group', { name: `Position keyframes for ${name}`, exact: true }),
+  ).toBeVisible();
+  await expect(positionKey(page, 10)).toHaveAttribute('data-keyframe-id', middleKey);
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(controls.getByText('Live frame 5', { exact: true })).toBeVisible();
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(controls.getByRole('status').filter({ hasText: /^Paused/ })).toBeVisible();
+  const pausedTime = await clock.textContent();
+  await expect(sprite).toHaveCSS('left', '72px');
+
+  await seek(page, 12);
+  await opacityProperty.selectOption('opacity');
+  await score.getByRole('button', { name: 'Add keyframe at frame 12', exact: true }).press('Enter');
+  await expect(editor).toBeVisible();
+  await expect(offset).toHaveValue('7');
+  await editor.getByLabel('Opacity', { exact: true }).fill('0.65');
+  await editor.getByRole('button', { name: 'Add keyframe', exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(
+    score.getByRole('button', { name: 'Edit Opacity keyframe at frame 12' }),
+  ).toBeVisible();
+  await expect(sprite).toHaveCSS('opacity', '1');
+
+  await positionKey(page, 10).press('Enter');
+  await expect(editor).toBeVisible();
+  await expect(offset).toHaveValue('5');
+  const x = editor.getByLabel('X position (px)', { exact: true });
+  await expect(x).toHaveValue('96');
+  await x.fill('112');
+  await editor.getByLabel('Easing to next keyframe').selectOption('ease-in');
+  await editor.getByRole('button', { name: 'Save keyframe', exact: true }).click();
+  await expect(editor).toBeHidden();
+
+  await positionKey(page, 10).press('Shift+ArrowRight');
+  await expect(positionKey(page, 10)).toHaveAttribute('data-keyframe-id', middleKey);
+  await expect(
+    page
+      .getByRole('alert')
+      .filter({ hasText: /keyframe/i })
+      .first(),
+  ).toBeVisible();
+  await positionKey(page, 10).press('ArrowRight');
+  await expect(positionKey(page, 11)).toHaveAttribute('data-keyframe-id', middleKey);
+  const beforeDrag = authored(await exportStudio(page));
+  const timeline = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const ruler = (await timeline.boundingBox())!;
+  await drag(page, positionKey(page, 11), { x: (2 * ruler.width) / frameCount, y: 0 }, async () => {
+    await expect(score.locator('[data-keyframe-preview-frame="13"]')).toBeVisible();
+    await expect(positionKey(page, 11)).toHaveAttribute('data-keyframe-id', middleKey);
+  });
+  await expect(positionKey(page, 13)).toHaveAttribute('data-keyframe-id', middleKey);
+  await expect(editor).toBeHidden();
+  const dragged = authored(await exportStudio(page));
+  expect(dragged.tracks?.find(({ property }) => property === 'opacity')?.keyframes).toMatchObject([
+    { frame: 7, value: 0.65 },
+  ]);
+  expect(dragged.tracks?.find(({ property }) => property === 'position')?.keyframes).toContainEqual(
+    {
+      id: middleKey,
+      frame: 8,
+      value: { xPx: 112, yPx: 72 },
+      easing: 'ease-in',
+    },
+  );
+  expect(dragged.spans).toEqual(beforeDrag.spans);
+  expect(dragged.sprites).toEqual(beforeDrag.sprites);
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(positionKey(page, 11)).toHaveAttribute('data-keyframe-id', middleKey);
+  expect(authored(await exportStudio(page))).toEqual(beforeDrag);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(positionKey(page, 13)).toHaveAttribute('data-keyframe-id', middleKey);
+  await controls.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+  await expect(controls.getByText('Live frame 5', { exact: true })).toBeVisible();
+  await expect(controls.getByRole('status').filter({ hasText: /^Paused/ })).toBeVisible();
+  await expect(clock).toHaveText(pausedTime!);
+  await expect(sprite).toHaveCSS('left', '72px');
+  expect(authored(await exportStudio(page))).toEqual(dragged);
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await selectSpan(page, spanId);
+  await expect(positionKey(page, 13)).toHaveAttribute('data-keyframe-id', middleKey);
+  expect(authored(await exportStudio(page))).toEqual(dragged);
+});
+
+test('adds a Stage key and records a position without moving the authored sprite', async ({
+  page,
+}) => {
+  const { spriteId, spanId } = await openKeyframeProject(page);
+  const frame = 13;
+  const stage = page.locator('.studio-dock-stage');
+  const sprite = stage.locator(`[data-sprite-id="${spriteId}"]`);
+  const spriteControl = sprite.getByRole('button', {
+    name: `Record position for ${name}`,
+    exact: true,
+  });
+  const add = stage.getByRole('button', { name: 'Edit Stage keyframes', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Edit Stage keyframes', exact: true });
+  const record = editor.getByRole('button', { name: 'Record position on Stage', exact: true });
+
+  await selectSpan(page, spanId);
+  await seek(page, frame);
+  await expect(add).toBeEnabled();
+  await add.click();
+  await editor
+    .getByRole('combobox', { name: 'Animated property', exact: true })
+    .selectOption('scale');
+  await expect(editor.getByLabel('Frame offset', { exact: true })).toHaveValue('8');
+  await editor.getByLabel('Scale factor', { exact: true }).fill('1.4');
+  await editor.getByRole('button', { name: 'Add keyframe', exact: true }).click();
+  await expect(editor).toBeHidden();
+  const beforeRecord = authored(await exportStudio(page));
+  expect(
+    beforeRecord.tracks?.find(({ property }) => property === 'scale')?.keyframes,
+  ).toMatchObject([{ frame: 8, value: 1.4 }]);
+
+  await add.click();
+  await record.click();
+  await expect(editor).toBeHidden();
+  const done = stage.getByRole('button', { name: 'Done', exact: true });
+  await expect(done).toBeVisible();
+  const origin = await sprite.evaluate((element) => ({
+    x: parseFloat(getComputedStyle(element).left),
+    y: parseFloat(getComputedStyle(element).top),
+  }));
+  await drag(page, spriteControl, { x: 24, y: 12 });
+  await done.click();
+  const recorded = authored(await exportStudio(page));
+  const key = recorded.tracks
+    ?.find(({ property }) => property === 'position')
+    ?.keyframes.find(({ frame: offset }) => offset === 8);
+  expect(key?.value).toEqual({ xPx: expect.any(Number), yPx: expect.any(Number) });
+  const coordinates = key!.value as { xPx: number; yPx: number };
+  expect(coordinates.xPx).toBeGreaterThan(origin.x);
+  expect(coordinates.yPx).toBeGreaterThan(origin.y);
+  expect(recorded.sprites).toEqual(beforeRecord.sprites);
+  expect(recorded.spans).toEqual(beforeRecord.spans);
+  await expect(positionKey(page, frame)).toHaveAttribute('data-keyframe-id', key!.id);
+
+  const inspector = page.getByRole('region', { name: 'Keyframes', exact: true });
+  const choices = inspector.getByRole('combobox', { name: 'Keyframe', exact: true });
+  await choices.selectOption({ label: 'Offset 8' });
+  const x = inspector.getByLabel('X position (px)', { exact: true });
+  await expect(x).toHaveValue(String(coordinates.xPx));
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(positionKey(page, frame)).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(beforeRecord);
+
+  await add.click();
+  await record.click();
+  await expect(done).toBeVisible();
+  const ruler = scorePanel(page).getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('ArrowRight');
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(frame + 1));
+  await expect(done).toBeHidden();
+  expect(authored(await exportStudio(page))).toEqual(beforeRecord);
+});
+
+test('starts Stage recording on the selected span’s first frame from a ready Score', async ({
+  page,
+}) => {
+  const { envelope, spriteId, spanId } = await openKeyframeProject(page);
+  const original = authored(envelope);
+  const track = original.tracks![0];
+  const firstKey = track.keyframes[0];
+  const ruler = scorePanel(page).getByRole('slider', { name: 'Score playhead', exact: true });
+  const stage = page.locator('.studio-dock-stage');
+  const sprite = stage.locator(`[data-sprite-id="${spriteId}"]`);
+  const dialog = page.getByRole('dialog', { name: 'Edit Stage keyframes', exact: true });
+  const recording = stage
+    .getByRole('status')
+    .filter({ hasText: /^Recording position at frame 5$/ });
+  const artwork = sprite.getByRole('button', { name: `Record position for ${name}`, exact: true });
+
+  await selectSpan(page, spanId);
+  await expect(ruler).toHaveAttribute('aria-valuenow', '0');
+  await stage.getByRole('button', { name: 'Edit Stage keyframes', exact: true }).press('Enter');
+  await expect(dialog.getByLabel('Frame offset', { exact: true })).toHaveValue('0');
+  await dialog
+    .getByRole('button', { name: 'Record position on Stage', exact: true })
+    .press('Enter');
+  await expect(recording).toBeVisible();
+  await expect(ruler).toHaveAttribute('aria-valuetext', 'Preview frame 5');
+  await expect(sprite).toHaveCSS('left', '72px');
+
+  await artwork.focus();
+  await expect(artwork).toBeFocused();
+  await artwork.press('ArrowRight');
+  await expect(sprite).toHaveCSS('left', '73px');
+  await stage.getByRole('button', { name: 'Done', exact: true }).press('Enter');
+  await expect(recording).toBeHidden();
+  await expect(ruler).toHaveAttribute('aria-valuetext', 'Preview frame 5');
+  await expect(sprite).toHaveCSS('left', '73px');
+  await expect(positionKey(page, firstFrame)).toHaveAttribute('data-keyframe-id', firstKey.id);
+
+  const saved = authored(await exportStudio(page));
+  expect(saved.tracks).toEqual([
+    {
+      ...track,
+      keyframes: [{ ...firstKey, value: { xPx: 73, yPx: 64 } }, ...track.keyframes.slice(1)],
+    },
+  ]);
+  expect(saved.sprites).toEqual(original.sprites);
+});

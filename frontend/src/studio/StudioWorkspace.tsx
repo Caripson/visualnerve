@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { Download, ScanLine, Settings2 } from 'lucide-react';
+import { Diamond, Download, ScanLine, Settings2 } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -84,6 +84,7 @@ import {
 } from './explore-controls';
 import { createStudioExploreExample } from './explore-examples';
 import { StudioKeyframesPanel } from './StudioKeyframesPanel';
+import { StudioKeyframeDialog, type StudioKeyframeRequest } from './StudioKeyframeDialog';
 import { StudioStageSprites, type StageActivationInput } from './StudioStageSprites';
 import { StudioStageExportDialog } from './StudioStageExportDialog';
 import { StudioStageFramePanel } from './StudioStageFramePanel';
@@ -143,7 +144,7 @@ import {
   type StudioLayoutSet,
 } from './layout-sets';
 import { useStudioFullscreen } from './useStudioFullscreen';
-import { projectStudioKeyframes } from './keyframes';
+import { canAnimateStudioProperty, projectStudioKeyframes } from './keyframes';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 import { projectStudioSpriteProperties } from './sprite-properties';
 import {
@@ -419,6 +420,9 @@ function StudioWorkspaceView({
     () => new Map(),
   );
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
+  const [keyframeEditor, setKeyframeEditor] = useState<StudioKeyframeRequest>();
+  const [recordingPosition, setRecordingPosition] = useState<StudioKeyframeRequest>();
+  const stageKeyframesButton = useRef<HTMLButtonElement>(null);
   const [chartPreview, setChartPreview] = useState(false);
   const [stagePreview, setStagePreview] = useState(false);
   const [openedFromExplore] = useState(() => openingExploreDiagram === diagramId);
@@ -718,7 +722,6 @@ function StudioWorkspaceView({
       : undefined;
   const frame = livePosition?.frame;
   const frameScene = livePosition?.sceneId;
-  const transitionOpacity = studioTransitionOpacity(capture?.transitionPoints, livePosition);
   const pose = useMemo(
     () =>
       capture && frameScene !== undefined && frame !== undefined
@@ -726,6 +729,68 @@ function StudioWorkspaceView({
         : undefined,
     [capture, frameScene, frame, animationsEnabled],
   );
+  const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
+  const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
+  const selectedSpan =
+    selectedSpans.find(({ id }) => id === selection.spanId) ??
+    selectedSpans.find(({ id }) => id === visibleSpan) ??
+    selectedSpans.find(({ channelId }) => sceneChannels.some(({ id }) => id === channelId));
+  const stageKeyframeFrame = livePosition?.frame ?? selectedSpan?.firstFrame;
+  const stageKeyframeRequest: StudioKeyframeRequest | undefined =
+    editable &&
+    !stageAudience &&
+    !shapeTool &&
+    layout.stageOpen &&
+    scene &&
+    selectedSpan &&
+    sceneChannels.some(({ id }) => id === selectedSpan.channelId) &&
+    (!livePosition || livePosition.sceneId === scene.id) &&
+    stageKeyframeFrame !== undefined &&
+    stageKeyframeFrame >= selectedSpan.firstFrame &&
+    stageKeyframeFrame < selectedSpan.endFrame &&
+    (!run || (live && live.status !== 'running')) &&
+    (sceneChannelView?.soloChannelId
+      ? sceneChannelView.soloChannelId === selectedSpan.channelId
+      : !sceneChannelView?.hiddenChannelIds.has(selectedSpan.channelId))
+      ? {
+          origin: 'stage',
+          spanId: selectedSpan.id,
+          sceneId: scene.id,
+          sceneFrame: stageKeyframeFrame,
+        }
+      : undefined;
+  const canRecordPosition =
+    stageKeyframeRequest &&
+    project &&
+    selected &&
+    !selected.locked &&
+    canAnimateStudioProperty(project, selected, 'position');
+  const recording =
+    canRecordPosition &&
+    recordingPosition &&
+    stageKeyframeRequest &&
+    recordingPosition.spanId === stageKeyframeRequest.spanId &&
+    recordingPosition.sceneId === stageKeyframeRequest.sceneId &&
+    recordingPosition.sceneFrame === stageKeyframeRequest.sceneFrame
+      ? recordingPosition
+      : undefined;
+  useEffect(() => {
+    if (recordingPosition && !recording) setRecordingPosition(undefined);
+  }, [recordingPosition, recording]);
+  const recordingFrame = recording?.sceneFrame;
+  const recordingScene = recording?.sceneId;
+  const recordingPose = useMemo(
+    () =>
+      project && recordingScene !== undefined && recordingFrame !== undefined
+        ? projectStudioKeyframes(project, { sceneId: recordingScene, frame: recordingFrame })
+        : undefined,
+    [project, recordingScene, recordingFrame],
+  );
+  const stagePose = recordingPose ?? pose;
+  const stageSource = recording ? project : capture;
+  const transitionOpacity = recording
+    ? 1
+    : studioTransitionOpacity(capture?.transitionPoints, livePosition);
   const visibleActivationIds = useMemo(() => {
     if (!stageActivationIndex.bySprite.size || pose)
       return studioSpriteActivationIdsAt(stageActivationIndex, pose);
@@ -734,27 +799,34 @@ function StudioWorkspaceView({
       first && projectStudioKeyframes(capture, { sceneId: first.id, frame: 0 }, animationsEnabled);
     return studioSpriteActivationIdsAt(stageActivationIndex, openingPose);
   }, [animationsEnabled, capture, pose, stageActivationIndex]);
-  const stageSceneId = livePosition?.sceneId ?? scene?.id;
+  const stageSceneId = recordingScene ?? livePosition?.sceneId ?? scene?.id;
   const stageChannelView =
     !stageAudience && stageSceneId ? channelViews.get(stageSceneId) : undefined;
   const stageProject = useMemo(
     () =>
-      capture &&
+      stageSource &&
       projectStudioStage(
-        capture,
-        pose,
+        stageSource,
+        stagePose,
         stageChannelView && stageSceneId
           ? { ...stageChannelView, sceneId: stageSceneId }
           : undefined,
       ),
-    [capture, pose, stageChannelView, stageSceneId],
+    [stageSource, stagePose, stageChannelView, stageSceneId],
   );
-  const stageBehavior = previewPosition ? undefined : live?.behaviors;
-  const stagePhysics = previewPosition ? undefined : live?.physics;
+  const stageBehavior = previewPosition || recording ? undefined : live?.behaviors;
+  const stagePhysics = previewPosition || recording ? undefined : live?.physics;
   const stageBindings = useMemo(
     () => projectStudioPropertyBindings(capture?.propertyBindings, live?.model, live?.physics),
     [capture?.propertyBindings, live?.model, live?.physics],
   );
+  const displayedBindings = recording ? undefined : stageBindings.sprites;
+  const displayedVideos = recording
+    ? projectStudioMedia(stageSource, {
+        position: { sceneId: recording.sceneId, frame: recording.sceneFrame },
+        preview: true,
+      }).videos
+    : media.videos;
   const renderedSprite = selected && stageProject?.sprites.find(({ id }) => id === selected.id);
   const renderedContent =
     renderedSprite && stageProject?.cast.find(({ id }) => id === renderedSprite.castId)?.content;
@@ -764,8 +836,8 @@ function StudioWorkspaceView({
   const renderedProperties =
     renderedSprite && renderedContent
       ? projectStudioSpriteProperties(renderedSprite, renderedContent, {
-          animation: pose?.get(renderedSprite.id),
-          binding: stageBindings.sprites.get(renderedSprite.id),
+          animation: stagePose?.get(renderedSprite.id),
+          binding: displayedBindings?.get(renderedSprite.id),
           colorOverride: stageBehavior?.spriteColor.find(
             ({ spriteId }) => spriteId === renderedSprite.id,
           ),
@@ -779,7 +851,6 @@ function StudioWorkspaceView({
           },
         })
       : undefined;
-  const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
   const selectedBindings =
     project?.propertyBindings?.filter(({ spriteId }) => spriteId === selected?.id) ?? [];
   const bindingSources = useMemo(
@@ -814,15 +885,6 @@ function StudioWorkspaceView({
   );
   const pendingBindingEdits =
     !!live && JSON.stringify(selectedBindings) !== JSON.stringify(capturedBindings);
-  const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
-  const selectedSpan =
-    selectedSpans.find(({ id }) => id === selection.spanId) ??
-    selectedSpans.find(({ id }) => id === visibleSpan) ??
-    selectedSpans.find((span) =>
-      project?.channels.some(
-        (channel) => channel.id === span.channelId && channel.sceneId === scene?.id,
-      ),
-    );
   const stagePosition = (clientX?: number, clientY?: number): StagePosition => {
     if (!layout.stageOpen && clientX === undefined) return { xPx: 0, yPx: 0 };
     const bounds = surface.current?.getBoundingClientRect();
@@ -1031,6 +1093,40 @@ function StudioWorkspaceView({
   }
 
   function moveSprite(id: string, position: StagePosition) {
+    if (recording && selectedSpan) {
+      editAndReport('Record Stage position keyframe', (current) => {
+        const saved = getStudioProject(current);
+        const span = saved?.spans.find(({ id: spanId }) => spanId === recording.spanId);
+        const sprite = saved?.sprites.find(({ id: spriteId }) => spriteId === id);
+        const channel = saved?.channels.find(({ id }) => id === span?.channelId);
+        const status = simulationService.studioView(diagramId)?.state?.status;
+        if (
+          !saved ||
+          !sprite ||
+          sprite.locked ||
+          span?.spriteId !== id ||
+          span.firstFrame !== selectedSpan.firstFrame ||
+          span.endFrame !== selectedSpan.endFrame ||
+          channel?.sceneId !== recording.sceneId ||
+          status === 'running' ||
+          !canAnimateStudioProperty(saved, sprite, 'position')
+        )
+          throw new Error('Choose an editable position at the Score playhead.');
+        const frame = recording.sceneFrame - span.firstFrame;
+        const track = saved.tracks?.find(
+          ({ spanId, property }) => spanId === span.id && property === 'position',
+        );
+        const keyframe = track?.keyframes.find((key) => key.frame === frame);
+        const input = { frame, value: position };
+        return {
+          graph:
+            track && keyframe
+              ? updateStudioKeyframe(current, track.id, keyframe.id, input)
+              : addStudioKeyframe(current, span.id, 'position', input),
+        };
+      });
+      return;
+    }
     editAndReport('Move sprite', (current) => {
       const sprite = getStudioProject(current)?.sprites.find((item) => item.id === id);
       if (!sprite || sprite.locked) return { graph: current };
@@ -1040,6 +1136,33 @@ function StudioWorkspaceView({
         }),
       };
     });
+  }
+
+  function finishPositionRecording() {
+    setRecordingPosition(undefined);
+    stageKeyframesButton.current?.focus({ preventScroll: true });
+  }
+
+  function retimeScoreKeyframe(trackId: string, keyframeId: string, frame: number) {
+    editAndReport(
+      'Move Score keyframe',
+      (current) => {
+        const saved = getStudioProject(current);
+        const track = saved?.tracks?.find(({ id }) => id === trackId);
+        const keyframe = track?.keyframes.find(({ id }) => id === keyframeId);
+        if (!track || !keyframe) throw new Error('Choose a keyframe on this Score track.');
+        const span = saved?.spans.find(({ id }) => id === track.spanId);
+        if (
+          span &&
+          track.keyframes.some(({ id, frame: occupied }) => id !== keyframeId && occupied === frame)
+        )
+          throw new Error(`This track already has a keyframe at frame ${span.firstFrame + frame}.`);
+        return {
+          graph: updateStudioKeyframe(current, trackId, keyframeId, { ...keyframe, frame }),
+        };
+      },
+      setScoreEditError,
+    );
   }
 
   function drawStageMember(shape: StudioStageTool, bounds: StudioShapeClientBounds) {
@@ -1086,6 +1209,13 @@ function StudioWorkspaceView({
   }
 
   function stageShortcut(event: KeyboardEvent<HTMLDivElement>) {
+    if (recording && !event.defaultPrevented && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      finishPositionRecording();
+      return;
+    }
+    if (recording) return;
     if (
       event.defaultPrevented ||
       event.altKey ||
@@ -1613,7 +1743,7 @@ function StudioWorkspaceView({
 
   function stageDrop(event: DragEvent<HTMLDivElement>) {
     if (claimStudioBehaviorDrag(event, 'none')) return;
-    if (!canEditStage) return;
+    if (!canEditStage || recording) return;
     const { dataTransfer } = event;
     const isCast = dataTransfer.types.includes(studioCastDragType);
     const isFile = dataTransfer.types.includes('Files');
@@ -1671,13 +1801,14 @@ function StudioWorkspaceView({
       ref={stageCanvas}
       className="studio-stage"
       data-stage-player={stageTransport || undefined}
-      tabIndex={canEditStage ? 0 : undefined}
+      tabIndex={canEditStage || recording ? 0 : undefined}
       aria-label="Stage canvas"
       onKeyDown={stageShortcut}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) return;
         if (
           canEditStage &&
+          !recording &&
           (event.dataTransfer.types.includes('Files') ||
             event.dataTransfer.types.includes(studioCastDragType))
         ) {
@@ -1688,7 +1819,7 @@ function StudioWorkspaceView({
       }}
       onDrop={stageDrop}
     >
-      {canEditStage && layout.stageToolsVisible !== false && (
+      {canEditStage && !recording && layout.stageToolsVisible !== false && (
         <StudioStageTools
           shape={shapeTool}
           disabled={!canDraw}
@@ -1703,7 +1834,7 @@ function StudioWorkspaceView({
             sprites={project?.sprites}
             stageOnly={stageOnly}
             frame={stageFrame}
-            presentation={stageAudience || !!previewPosition}
+            presentation={stageAudience || (!!previewPosition && !recording)}
             drawing={!!shapeTool && canDraw}
           >
             {stageProject && (
@@ -1712,16 +1843,24 @@ function StudioWorkspaceView({
                 project={stageProject}
                 selection={selection.spriteId}
                 choose={chooseSprite}
-                interactive={canEditStage && !livePosition}
+                interactive={!!recording || (canEditStage && !livePosition)}
                 onDropBehavior={
-                  canEditStage && !livePosition
+                  canEditStage && !livePosition && !recording
                     ? (definitionId, spriteId) => attachDroppedBehavior(definitionId, { spriteId })
                     : undefined
                 }
                 move={moveSprite}
-                animation={pose}
-                boundProperties={stageBindings.sprites}
-                media={media.videos}
+                positionRecording={
+                  recording && selectedSpan
+                    ? {
+                        spriteId: selectedSpan.spriteId,
+                        key: `${recording.spanId}/${recording.sceneFrame}/${selectedSpan.firstFrame}/${selectedSpan.endFrame}`,
+                      }
+                    : undefined
+                }
+                animation={stagePose}
+                boundProperties={displayedBindings}
+                media={displayedVideos}
                 transitionOpacity={transitionOpacity}
                 opacityOverrides={stageBehavior?.spriteOpacity}
                 colorOverrides={stageBehavior?.spriteColor}
@@ -1750,6 +1889,14 @@ function StudioWorkspaceView({
             )}
           </StudioStageViewport>
         </ReactFlowProvider>
+        {recording && (
+          <div className="studio-stage-keyframe-recording">
+            <span role="status">Recording position at frame {recording.sceneFrame}</span>
+            <button type="button" onClick={finishPositionRecording}>
+              Done
+            </button>
+          </div>
+        )}
         {shapeTool && canDraw && (
           <StudioShapeDrawing
             shape={shapeTool}
@@ -2572,6 +2719,23 @@ function StudioWorkspaceView({
           }}
           selectedSpriteId={selection.spriteId}
           selectedSpanId={selection.spanId}
+          onEditKeyframe={
+            editable
+              ? (spanId, property, keyframeId, sceneFrame) => {
+                  const span = project.spans.find(({ id }) => id === spanId);
+                  if (!span) return;
+                  setKeyframeEditor({
+                    origin: 'score',
+                    spanId,
+                    property,
+                    keyframeId,
+                    sceneId: scene.id,
+                    sceneFrame: sceneFrame ?? span.firstFrame,
+                  });
+                }
+              : undefined
+          }
+          onMoveKeyframe={editable ? retimeScoreKeyframe : undefined}
           hiddenChannelIds={sceneChannelView?.hiddenChannelIds}
           soloChannelId={sceneChannelView?.soloChannelId}
           onToggleChannelHidden={(channelId) => toggleScoreChannel(channelId, 'hide')}
@@ -3019,6 +3183,47 @@ function StudioWorkspaceView({
           />
         </Modal>
       )}
+      {editable && project && keyframeEditor && (
+        <StudioKeyframeDialog
+          key={`${keyframeEditor.origin}/${keyframeEditor.spanId}/${keyframeEditor.keyframeId ?? keyframeEditor.sceneFrame}`}
+          project={project}
+          request={keyframeEditor}
+          close={() => setKeyframeEditor(undefined)}
+          add={(spanId, property, input) =>
+            edit('Add keyframe', (current) => ({
+              graph: addStudioKeyframe(current, spanId, property, input),
+            }))
+          }
+          update={(trackId, keyframeId, input) =>
+            edit('Edit keyframe', (current) => ({
+              graph: updateStudioKeyframe(current, trackId, keyframeId, input),
+            }))
+          }
+          remove={(trackId, keyframeId) =>
+            edit('Remove keyframe', (current) => ({
+              graph: removeStudioKeyframe(current, trackId, keyframeId),
+            }))
+          }
+          record={
+            keyframeEditor.origin === 'stage' &&
+            canRecordPosition &&
+            stageKeyframeRequest &&
+            keyframeEditor.spanId === stageKeyframeRequest.spanId &&
+            keyframeEditor.sceneFrame === stageKeyframeRequest.sceneFrame
+              ? () => {
+                  setError('');
+                  if (!run && !livePosition)
+                    setEditorPreview({
+                      sceneId: stageKeyframeRequest.sceneId,
+                      frame: stageKeyframeRequest.sceneFrame,
+                    });
+                  setRecordingPosition(stageKeyframeRequest);
+                  setKeyframeEditor(undefined);
+                }
+              : undefined
+          }
+        />
+      )}
       <StudioDock
         layout={layout}
         toolbar={workspaceTools}
@@ -3165,6 +3370,25 @@ function StudioWorkspaceView({
         }
         stageActions={
           <>
+            {stageKeyframeRequest &&
+              project &&
+              selected &&
+              studioTrackProperties.some((property) =>
+                canAnimateStudioProperty(project, selected, property),
+              ) && (
+                <button
+                  ref={stageKeyframesButton}
+                  type="button"
+                  aria-label="Edit Stage keyframes"
+                  title="Edit Stage keyframes"
+                  aria-pressed={!!recording}
+                  onClick={() =>
+                    recording ? finishPositionRecording() : setKeyframeEditor(stageKeyframeRequest)
+                  }
+                >
+                  <Diamond size={14} aria-hidden="true" />
+                </button>
+              )}
             <button
               type="button"
               aria-label="Stage settings"
@@ -3187,7 +3411,7 @@ function StudioWorkspaceView({
                 >
                   <ScanLine size={14} aria-hidden="true" />
                 </button>
-                {stageFrame && (
+                {stageFrame && stageSource && (
                   <button
                     type="button"
                     aria-label="Export Stage"
@@ -3195,12 +3419,12 @@ function StudioWorkspaceView({
                     onClick={() =>
                       setStageExport({
                         frame: stageFrame,
-                        project: projectStudioStage(capture, pose),
+                        project: projectStudioStage(stageSource, stagePose),
                         graph,
-                        animation: pose,
-                        boundProperties: stageBindings.sprites,
+                        animation: stagePose,
+                        boundProperties: displayedBindings,
                         transitionOpacity,
-                        media: media.videos,
+                        media: displayedVideos,
                         opacityOverrides: stageBehavior?.spriteOpacity,
                         colorOverrides: stageBehavior?.spriteColor,
                         physics: stagePhysics,

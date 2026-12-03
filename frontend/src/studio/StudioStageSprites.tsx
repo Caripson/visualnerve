@@ -76,6 +76,7 @@ interface Drag {
   origin: StagePosition;
   moving: boolean;
   bodyId?: string;
+  positionKey?: string;
 }
 
 const dragThresholdPx = 4;
@@ -170,6 +171,7 @@ export function StudioStageSprites({
   choose,
   interactive,
   move,
+  positionRecording,
   animation,
   boundProperties,
   media,
@@ -191,6 +193,7 @@ export function StudioStageSprites({
   choose: (id: string) => void;
   interactive: boolean;
   move: (id: string, position: StagePosition) => void;
+  positionRecording?: { spriteId: string; key: string };
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
@@ -241,6 +244,23 @@ export function StudioStageSprites({
   const outlinedBody = showCollider ? bodyDefinitions.get(showCollider) : undefined;
   const outlinedPose =
     outlinedBody && (physics ? bodyStates.get(outlinedBody.id)?.pose : outlinedBody.pose);
+  const recordingSprite = positionRecording?.spriteId;
+  const recordingKey = positionRecording?.key;
+  const recordingControl = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!recordingKey) return;
+    const frame = requestAnimationFrame(() =>
+      recordingControl.current?.focus({ preventScroll: true }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [recordingKey]);
+  const movementOrigin = useCallback(
+    (sprite: SpriteInstance) =>
+      sprite.id === recordingSprite
+        ? (animation?.get(sprite.id)?.position ?? sprite.transform)
+        : sprite.transform,
+    [animation, recordingSprite],
+  );
 
   const canContinue = useCallback(
     (active: Drag) => {
@@ -249,9 +269,20 @@ export function StudioStageSprites({
       if (!sprite || sprite.locked) return false;
       return active.bodyId
         ? !!onPhysicsCommand && sprite.bodyId === active.bodyId && bodyStates.has(active.bodyId)
-        : interactive && samePosition(sprite.transform, active.origin);
+        : interactive &&
+            recordingKey === active.positionKey &&
+            samePosition(movementOrigin(sprite), active.origin);
     },
-    [bodyStates, diagramId, hasVisibleArtwork, interactive, onPhysicsCommand, project.sprites],
+    [
+      bodyStates,
+      diagramId,
+      hasVisibleArtwork,
+      interactive,
+      movementOrigin,
+      onPhysicsCommand,
+      project.sprites,
+      recordingKey,
+    ],
   );
 
   const stop = useCallback((clearPreview = true) => {
@@ -294,13 +325,14 @@ export function StudioStageSprites({
     event.stopPropagation();
     const button = event.currentTarget;
     button.focus({ preventScroll: true });
-    choose(sprite.id);
+    if (!recordingKey) choose(sprite.id);
     try {
       button.setPointerCapture?.(event.pointerId);
     } catch {
       return;
     }
     const startScreen = { x: event.clientX, y: event.clientY };
+    const { xPx, yPx } = movementOrigin(sprite);
     drag.current = {
       diagramId,
       spriteId: sprite.id,
@@ -308,9 +340,10 @@ export function StudioStageSprites({
       button,
       startScreen,
       startFlow: toFlow(startScreen.x, startScreen.y),
-      origin: { xPx: sprite.transform.xPx, yPx: sprite.transform.yPx },
+      origin: { xPx, yPx },
       moving: false,
       bodyId,
+      positionKey: recordingKey,
     };
   }
 
@@ -388,10 +421,11 @@ export function StudioStageSprites({
     const amount = event.shiftKey ? 10 : 1;
     event.preventDefault();
     event.stopPropagation();
-    choose(sprite.id);
+    if (!recordingKey) choose(sprite.id);
+    const origin = movementOrigin(sprite);
     move(sprite.id, {
-      xPx: sprite.transform.xPx + amount * xPx,
-      yPx: sprite.transform.yPx + amount * yPx,
+      xPx: origin.xPx + amount * xPx,
+      yPx: origin.yPx + amount * yPx,
     });
   }
 
@@ -556,23 +590,32 @@ export function StudioStageSprites({
                   onActivate={(input) => activate(sprite.id, input)}
                 />
               )}
-              {hasVisibleArtwork && interactive && !sprite.locked && !activate && (
-                <button
-                  className="studio-stage-sprite-control nodrag nopan"
-                  type="button"
-                  aria-label={`Select sprite ${sprite.name}`}
-                  onPointerDown={(event) => start(event, sprite)}
-                  onPointerMove={update}
-                  onPointerUp={(event) => finish(event, true)}
-                  onPointerCancel={(event) => finish(event, false)}
-                  onLostPointerCapture={(event) => finish(event, false)}
-                  onKeyDown={(event) => onKey(event, sprite)}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    if (event.detail === 0) choose(sprite.id);
-                  }}
-                />
-              )}
+              {hasVisibleArtwork &&
+                interactive &&
+                !sprite.locked &&
+                !activate &&
+                (!recordingSprite || recordingSprite === sprite.id) && (
+                  <button
+                    ref={recordingSprite ? recordingControl : undefined}
+                    className="studio-stage-sprite-control nodrag nopan"
+                    type="button"
+                    aria-label={
+                      recordingSprite
+                        ? `Record position for ${sprite.name}`
+                        : `Select sprite ${sprite.name}`
+                    }
+                    onPointerDown={(event) => start(event, sprite)}
+                    onPointerMove={update}
+                    onPointerUp={(event) => finish(event, true)}
+                    onPointerCancel={(event) => finish(event, false)}
+                    onLostPointerCapture={(event) => finish(event, false)}
+                    onKeyDown={(event) => onKey(event, sprite)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (event.detail === 0 && !recordingKey) choose(sprite.id);
+                    }}
+                  />
+                )}
               {hasVisibleArtwork &&
                 body?.type === 'dynamic' &&
                 bodyState &&

@@ -75,6 +75,105 @@ it('renders adjacent half-open spans and selects the same sprite as Stage', () =
   expect(props.onAddChannel).toHaveBeenCalledOnce();
 });
 
+it('opens editing from a keyframe marker or the current playhead in the selected span', () => {
+  const props = scoreProps();
+  props.project.tracks = [
+    {
+      id: 'position',
+      spanId: firstSpan,
+      property: 'position',
+      keyframes: [{ id: 'position-at-eight', frame: 3, value: { xPx: 42, yPx: 16 } }],
+    },
+    {
+      id: 'rotation',
+      spanId: 'span-later',
+      property: 'rotation',
+      keyframes: [{ id: 'rotation-at-twelve', frame: 0, value: Math.PI }],
+    },
+  ];
+  const onEditKeyframe = vi.fn();
+  const { rerender } = render(
+    <StudioScore
+      {...props}
+      selectedSpanId={firstSpan}
+      previewFrame={8}
+      onEditKeyframe={onEditKeyframe}
+    />,
+  );
+  const lane = screen.getByRole('group', { name: 'Position keyframes for Whiteboard' });
+  const point = within(lane).getByRole('button', { name: 'Edit Position keyframe at frame 8' });
+  expect(point).toHaveStyle({ left: '144px' });
+  expect(screen.queryByRole('group', { name: 'Rotation keyframes for Whiteboard' })).toBeNull();
+  fireEvent.click(point);
+  expect(point).toHaveAttribute('aria-pressed', 'true');
+  expect(onEditKeyframe).toHaveBeenLastCalledWith(firstSpan, 'position', 'position-at-eight', 8);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit keyframe at frame 8' }));
+  expect(onEditKeyframe).toHaveBeenCalledTimes(2);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Score keyframe property' }), {
+    target: { value: 'opacity' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Add keyframe at frame 8' }));
+  expect(onEditKeyframe).toHaveBeenLastCalledWith(firstSpan, 'opacity', undefined, 8);
+  expect(props.onPreviewFrame).not.toHaveBeenCalled();
+
+  rerender(
+    <StudioScore
+      {...props}
+      selectedSpanId={firstSpan}
+      previewFrame={12}
+      onEditKeyframe={onEditKeyframe}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Add keyframe at frame 12' })).toBeDisabled();
+});
+
+it('retimes a keyframe only after drop, preserves keyboard focus and cancels abandoned drags', () => {
+  const props = scoreProps();
+  props.project.tracks = [
+    {
+      id: 'position',
+      spanId: firstSpan,
+      property: 'position',
+      keyframes: [
+        { id: 'first', frame: 0, value: { xPx: 42, yPx: 16 } },
+        { id: 'second', frame: 3, value: { xPx: 48, yPx: 16 } },
+      ],
+    },
+  ];
+  const onMoveKeyframe = vi.fn();
+  const onEditKeyframe = vi.fn();
+  const { container } = render(
+    <StudioScore
+      {...props}
+      selectedSpanId={firstSpan}
+      onEditKeyframe={onEditKeyframe}
+      onMoveKeyframe={onMoveKeyframe}
+    />,
+  );
+  const first = screen.getByRole('button', { name: 'Edit Position keyframe at frame 5' });
+  fireEvent.pointerDown(first, { pointerId: 2, button: 0, clientX: 90, isPrimary: true });
+  fireEvent.pointerMove(first, { pointerId: 2, clientX: 144 });
+  expect(container.querySelector('[data-keyframe-preview-frame="8"]')).toHaveAttribute(
+    'data-occupied',
+    'true',
+  );
+  expect(onMoveKeyframe).not.toHaveBeenCalled();
+  fireEvent.pointerUp(first, { pointerId: 2, clientX: 162 });
+  expect(onMoveKeyframe).toHaveBeenCalledExactlyOnceWith('position', 'first', 4);
+  expect(onEditKeyframe).not.toHaveBeenCalled();
+  expect(container.querySelector('[data-keyframe-preview-frame]')).toBeNull();
+  expect(first).toHaveFocus();
+
+  fireEvent.keyDown(first, { key: 'ArrowRight', shiftKey: true });
+  expect(onMoveKeyframe).toHaveBeenLastCalledWith('position', 'first', 6);
+  fireEvent.pointerDown(first, { pointerId: 3, button: 0, clientX: 90, isPrimary: true });
+  fireEvent.pointerMove(first, { pointerId: 3, clientX: 162 });
+  fireEvent.keyDown(first, { key: 'Escape' });
+  fireEvent.pointerUp(first, { pointerId: 3, clientX: 162 });
+  expect(onMoveKeyframe).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[data-keyframe-preview-frame]')).toBeNull();
+});
+
 it('toggles channel preview state separately from channel and span selection', () => {
   const props = {
     ...scoreProps(),

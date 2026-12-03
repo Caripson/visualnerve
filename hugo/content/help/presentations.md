@@ -130,4 +130,12 @@ Use **Cancel video** to stop export. Manual camera movement, diagram edits or cl
 
 The file downloads in the connected browser. API/MCP can start, inspect and cancel export but receives state rather than video bytes. Temporary frames, audio and encoded buffers are not saved in IndexedDB or backups. The editable diagram and saved sequence remain intact.
 
+## Animate a sprite in Studio
+
+In the local Studio development preview, open **Score** and **Stage** from **Window**. Select the sprite's span in Score. Each animated property has its own row. Select a keyframe to edit its value, **Frame offset**, or **Easing to next keyframe**. The ruler displays scene frames. The frame offset is counted from the start of the selected span.
+
+Drag a keyframe or focus it and press Left or Right Arrow to move it by one frame. Hold Shift with an arrow key to move it by ten frames. To add a key, move the playhead within the span, choose **Score keyframe property**, and select **Add keyframe at frame** for that position. Choose the value and save the key.
+
+To edit at the current playhead from Stage, select **Edit Stage keyframes** in the Stage title bar. Before playing or with playback paused, choose **Record position on Stage** and drag the sprite. Before the first preview, recording opens at the start of the selected span. Releasing the sprite saves a position keyframe at the editing playhead. Dragging again at the same frame updates that key. Choose **Done** to exit recording. A regular drag in **Build** edits the sprite's base position. Keyframe edits are undoable and apply to the next run you start.
+
 Continue with [3D diagrams](/help/3d/), [sharing and exports](/help/sharing/) or [API/MCP presentation control](/help/api-mcp/).
