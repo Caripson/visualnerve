@@ -520,6 +520,245 @@ test('REST and MCP edit saved physics bodies and keep live removal separate', as
   }
 });
 
+test('REST, MCP and Inspector reorder Stage layers while an existing run keeps its captured order', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const title = 'Stage layer order bridge';
+    const initial = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph(title) },
+      201,
+    );
+    const studio = `/diagrams/${initial.diagram.id}/studio`;
+    const edits = `${studio}/commands`;
+    const validate = `${edits}/validate`;
+    const runs = `${studio}/runs`;
+    const sceneId = randomUUID();
+    const stageFrame = { widthPx: 140, heightPx: 120, background: '#ffffff' };
+    const layers = [
+      { name: 'Red layer', fill: '#e02a3c' },
+      { name: 'Green layer', fill: '#2ab45a' },
+      { name: 'Blue layer', fill: '#305ce0' },
+    ].map((layer, index) => ({
+      ...layer,
+      castId: randomUUID(),
+      spriteId: randomUUID(),
+      position: { xPx: 20 + 10 * index, yPx: 20 + 10 * index, widthPx: 80, heightPx: 80 },
+    }));
+    const [red, green, blue] = layers.map(({ spriteId }) => spriteId);
+    const originalOrder = [red, green, blue];
+    await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: initial.diagram.version,
+      actions: [
+        {
+          type: 'scene.upsert',
+          scene: { id: sceneId, name: 'Overlapping layers', frameCount: 90 },
+        },
+        { type: 'stageFrame.set', frame: stageFrame },
+        ...layers.flatMap(({ castId, spriteId, name, fill, position }) => [
+          {
+            type: 'cast.upsert',
+            member: {
+              id: castId,
+              name,
+              content: { kind: 'shape', shape: 'rectangle', style: { fill } },
+            },
+          },
+          { type: 'sprite.place', spriteId, castId, position },
+        ]),
+      ],
+    });
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    const sprites = page.locator('.studio-dock-stage .studio-stage-sprite');
+    const stageOrder = () =>
+      sprites.evaluateAll((elements) => elements.map((el) => el.getAttribute('data-sprite-id')));
+    const readStudio = () => rest<StudioDocument>(studio);
+    const savedOrder = async () => (await readStudio()).project!.sprites.map(({ id }) => id);
+    await expect.poll(stageOrder).toEqual(originalOrder);
+    const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    if (!(await inspector.isVisible())) {
+      await page.getByRole('button', { name: 'Window', exact: true }).click();
+      await page.getByRole('button', { name: 'Open Inspector', exact: true }).click();
+    }
+    const chooseRed = () =>
+      page.getByRole('combobox', { name: 'Stage sprite', exact: true }).selectOption(red);
+    await chooseRed();
+    const controls = inspector.getByRole('group', { name: 'Stage layer order', exact: true });
+    const button = (name: string) => controls.getByRole('button', { name, exact: true });
+    const capturedOrder = controls.getByText('Saved order applies to the next run.', {
+      exact: true,
+    });
+    const selected = page.locator(`.studio-dock-stage [data-sprite-id="${red}"]`);
+    await expect(selected).toHaveAttribute('data-selected', 'true');
+    await expect(capturedOrder).toBeHidden();
+    await expect(button('Send backward')).toHaveAttribute('aria-disabled', 'true');
+    await expect(button('Send to back')).toHaveAttribute('aria-disabled', 'true');
+
+    const original = await readStudio();
+    expect(original.capabilities.authoringActions).toContain('sprite.reorder');
+    expect((await mcp<StudioDocument>(studio)).capabilities).toEqual(original.capabilities);
+    const reorder = (
+      baseVersion: number,
+      spriteId: string,
+      order: 'forward' | 'backward' | 'front' | 'back',
+    ) => ({
+      baseVersion,
+      actions: [{ type: 'sprite.reorder', spriteId, order }],
+    });
+    const unknown = reorder(original.baseVersion, randomUUID(), 'front');
+    const missing = await mcp(validate, 'POST', unknown, 422);
+    expect(missing).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [{ path: 'actions.0.spriteId' }],
+    });
+    expect(await rest(edits, 'POST', unknown, 422)).toEqual(missing);
+    const forward = reorder(original.baseVersion, red, 'forward');
+    expect(await mcp(validate, 'POST', forward)).toMatchObject({
+      baseVersion: original.baseVersion,
+      actionCount: 1,
+    });
+    expect(await readStudio()).toEqual(original);
+    expect(await stageOrder()).toEqual(originalOrder);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const moved = await rest<AuthoringResult>(edits, 'POST', forward, 200, operationId);
+    expect(moved).toMatchObject({
+      baseVersion: original.baseVersion + 1,
+      results: [{ type: 'sprite.reorder', id: red }],
+    });
+    expect(await mcp(edits, 'POST', forward, 200, operationId)).toEqual(moved);
+    await expect.poll(stageOrder).toEqual([green, red, blue]);
+    expect(await savedOrder()).toEqual([green, red, blue]);
+    await expect(selected).toHaveAttribute('data-selected', 'true');
+    expect(await mcp(edits, 'POST', reorder(moved.baseVersion, blue, 'front'))).toMatchObject({
+      baseVersion: moved.baseVersion,
+      results: [{ type: 'sprite.reorder', id: blue }],
+    });
+
+    const undo = () => page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await undo();
+    await expect.poll(stageOrder).toEqual(originalOrder);
+    await expect.poll(async () => (await readStudio()).project).toEqual(original.project);
+
+    const exportStage = async (format: 'png' | 'svg') => {
+      await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
+      await dialog
+        .getByRole('combobox', { name: 'Stage export format', exact: true })
+        .selectOption(format);
+      const downloading = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+      const file = await downloading;
+      await expect(dialog).toBeHidden();
+      return readFile((await file.path())!);
+    };
+    const pngOverlap = async () => {
+      const png = await exportStage('png');
+      return page.evaluate(async (data) => {
+        const source = new Image();
+        source.src = `data:image/png;base64,${data}`;
+        await source.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = source.naturalWidth;
+        canvas.height = source.naturalHeight;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(source, 0, 0);
+        return {
+          width: canvas.width,
+          height: canvas.height,
+          rgba: Array.from(context.getImageData(60, 60, 1, 1).data),
+        };
+      }, png.toString('base64'));
+    };
+    const savedFront = [green, blue, red];
+    await test.step('captured Stage and exports preserve their original draw order', async () => {
+      const baseVersion = (await readStudio()).baseVersion;
+      const started = await rest<Run>(runs, 'POST', { baseVersion, durationSeconds: 2 }, 201);
+      const captured = `${runs}/${started.id}`;
+      await expect
+        .poll(() => mcp<Run>(captured))
+        .toMatchObject({
+          baseVersion,
+          status: 'paused',
+          state: { tick: 0 },
+        });
+      const front = await mcp<AuthoringResult>(edits, 'POST', reorder(baseVersion, red, 'front'));
+      expect(front.baseVersion).toBe(baseVersion + 1);
+      expect(await savedOrder()).toEqual(savedFront);
+      expect(await stageOrder()).toEqual(originalOrder);
+      await expect(capturedOrder).toBeVisible();
+      expect(await pngOverlap()).toEqual({ width: 140, height: 120, rgba: [48, 92, 224, 255] });
+      expect(await rest<Run>(captured)).toMatchObject({ baseVersion, status: 'paused' });
+
+      await rest(`${captured}/controls`, 'POST', { kind: 'stop' });
+      await expect.poll(stageOrder).toEqual(savedFront);
+      await expect(capturedOrder).toBeHidden();
+      const next = await mcp<Run>(
+        runs,
+        'POST',
+        { baseVersion: front.baseVersion, durationSeconds: 2 },
+        201,
+      );
+      const nextRun = `${runs}/${next.id}`;
+      await expect
+        .poll(() => rest<Run>(nextRun))
+        .toMatchObject({
+          baseVersion: front.baseVersion,
+          status: 'paused',
+          state: { tick: 0 },
+        });
+      expect(await stageOrder()).toEqual(savedFront);
+      expect(await pngOverlap()).toEqual({ width: 140, height: 120, rgba: [224, 42, 60, 255] });
+      const svg = (await exportStage('svg')).toString('utf8');
+      const colors = await page.evaluate(
+        ({ svg, fills }) => {
+          const xml = new DOMParser().parseFromString(svg, 'image/svg+xml');
+          return Array.from(xml.querySelectorAll('rect'))
+            .map((rect) => rect.getAttribute('fill'))
+            .filter((fill) => fill !== null && fills.includes(fill));
+        },
+        { svg, fills: layers.map(({ fill }) => fill) },
+      );
+      expect(colors).toEqual([layers[1].fill, layers[2].fill, layers[0].fill]);
+      await mcp(`${nextRun}/controls`, 'POST', { kind: 'stop' });
+    });
+
+    await test.step('Inspector keeps the selected sprite while moving its saved layer', async () => {
+      await chooseRed();
+      await expect(button('Bring forward')).toHaveAttribute('aria-disabled', 'true');
+      await expect(button('Bring to front')).toHaveAttribute('aria-disabled', 'true');
+      await button('Send backward').press('Enter');
+      await expect.poll(stageOrder).toEqual([green, red, blue]);
+      await expect.poll(savedOrder).toEqual([green, red, blue]);
+      await expect(selected).toHaveAttribute('data-selected', 'true');
+      await button('Send to back').click();
+      await expect.poll(stageOrder).toEqual(originalOrder);
+      await expect.poll(savedOrder).toEqual(originalOrder);
+      await button('Bring to front').click();
+      await expect.poll(stageOrder).toEqual(savedFront);
+      await expect.poll(savedOrder).toEqual(savedFront);
+      await undo();
+      await expect.poll(stageOrder).toEqual(originalOrder);
+      await expect.poll(savedOrder).toEqual(originalOrder);
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP validate Studio edits and replay reserved Studio starts, an impulse, and stops', async ({
   page,
   playwright,

@@ -20,6 +20,7 @@ export interface StudioSpriteInspectorProps {
   onRemove?: () => void;
   instances?: readonly StudioBehaviorInstance[];
   definitions?: readonly BehaviorDefinition[];
+  stageLayers?: ReactNode;
   behaviorEditor?: ReactNode;
 }
 
@@ -123,6 +124,7 @@ export function StudioSpriteInspector({
   onRemove,
   instances,
   definitions,
+  stageLayers,
   behaviorEditor,
 }: StudioSpriteInspectorProps) {
   const { t } = useI18n();
@@ -215,6 +217,7 @@ export function StudioSpriteInspector({
           onCommit={(opacity) => onUpdate({ opacity })}
         />
       </section>
+      {stageLayers}
       {(!behaviorEditor || attachments.length > 0) && (
         <section>
           <h3>Saved Behaviors</h3>

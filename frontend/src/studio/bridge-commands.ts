@@ -12,6 +12,8 @@ import {
   placeStudioMember,
   removeStudioKeyframe,
   removeStudioSprite,
+  reorderStudioSprite,
+  studioSpriteOrders,
   updateStudioKeyframe,
   updateStudioSpan,
   withStudioProject,
@@ -88,6 +90,7 @@ const actionFields = {
   'cast.image.replace': ['castId', 'data'],
   'sprite.place': ['spriteId', 'castId', 'position'],
   'sprite.update': ['spriteId', 'changes'],
+  'sprite.reorder': ['spriteId', 'order'],
   'sprite.remove': ['spriteId'],
   'scene.upsert': ['scene'],
   'scene.move': ['sceneId', 'index'],
@@ -432,6 +435,14 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
             changes.transform[key] = number(transform[key], `${transformPath}.${key}`);
       }
       return done(updateStudioSpriteWithBody(graph, id, changes), id);
+    }
+    case 'sprite.reorder': {
+      const id = stableId(input.spriteId, `${path}.spriteId`);
+      if (!project.sprites.some((sprite) => sprite.id === id))
+        invalid(`${path}.spriteId`, 'Choose a saved Studio sprite.');
+      const order = studioSpriteOrders.find((choice) => choice === input.order);
+      if (!order) invalid(`${path}.order`, 'Choose forward, backward, front or back.');
+      return done(reorderStudioSprite(graph, id, order), id);
     }
     case 'sprite.remove': {
       const id = stableId(input.spriteId, `${path}.spriteId`);

@@ -16,6 +16,8 @@ const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
 
 export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame'>;
+export const studioSpriteOrders = ['forward', 'backward', 'front', 'back'] as const;
+export type StudioSpriteOrder = (typeof studioSpriteOrders)[number];
 
 export function withStudioProject(graph: Graph, studio: StudioProjectV1): Graph {
   const updated = {
@@ -78,6 +80,29 @@ export function updateStudioSprite(
   if (JSON.stringify(updated) === JSON.stringify(current)) return graph;
   const sprites = studio.sprites.map((sprite) => (sprite === current ? updated : sprite));
   return withStudioProject(graph, { ...studio, sprites });
+}
+
+export function reorderStudioSprite(
+  graph: Graph,
+  spriteId: string,
+  order: StudioSpriteOrder,
+): Graph {
+  const project = editableProject(graph);
+  const index = project.sprites.findIndex(({ id }) => id === spriteId);
+  if (index < 0) throw new StorageError(422, 'Choose a sprite in this project.');
+  const last = project.sprites.length - 1;
+  const destination = {
+    forward: Math.min(last, index + 1),
+    backward: Math.max(0, index - 1),
+    front: last,
+    back: 0,
+  }[order];
+  if (destination === index) return graph;
+
+  const sprites = [...project.sprites];
+  const [sprite] = sprites.splice(index, 1);
+  sprites.splice(destination, 0, sprite);
+  return withStudioProject(graph, { ...project, sprites });
 }
 
 /** Score tracks belong to spans, even when a span is removed through another authored object. */

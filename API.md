@@ -404,6 +404,8 @@ For a connected Studio dev tab, `GET /diagrams/{diagramId}/studio` reports the s
 
 Studio batches accept `physics.body.update` with a partial `changes.pose` to edit the saved starting pose. `physics.body.remove` detaches the linked sprites, and returns `422 STUDIO_BODY_IN_USE` when an attached Behavior has a known command target on the body. Existing runs use their capture. [Saved physics editing](docs/STUDIO_DEV_MCP.md#inspect-and-edit-a-physical-sprite)
 
+Use `sprite.reorder` with `spriteId` and `order` to update the saved back-to-front order used by Stage, exports and Player packages. The command accepts `forward`, `backward`, `front` and `back`. An attempted move at the boundary is a no-op. [Saved Studio actions](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 With **Read + write**, `POST /diagrams/{diagramId}/studio/player-packages/prepare` prepares a ZIP for a selected saved revision in the connected tab. REST and MCP receive a receipt and compact package summary. The workspace owner opens **Window → Review prepared Player package** to inspect and download that exact archive. [Player preparation and result fields](docs/STUDIO_DEV_MCP.md#prepare-a-player-package)
 
 Studio batches accept `cast.image.import` with `castId`, `name` and `data`, and `cast.image.replace` with `castId` and `data`. Supply the original PNG, JPEG or WebP as bare, canonical standard base64 with required padding. The browser decodes and validates the bytes in preflight and again at commit. A successful commit returns the Cast ID as `id` and the stored original's `assetId`. A later `sprite.place` in the same batch can refer to the imported Cast ID. [Image limits and ordered batch example](docs/STUDIO_DEV_MCP.md#import-and-replace-cast-images)

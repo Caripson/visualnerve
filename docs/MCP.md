@@ -502,6 +502,8 @@ The loopback Studio workspace reports available authoring actions through `GET /
 
 Use `physics.body.update` with partial `changes.pose` to edit a saved body's starting pose. Use `physics.body.remove` in the same kind of authoring batch to detach its sprites and remove the saved body. A known command target in an attached Behavior must be retargeted or detached first. [Saved physics editing](STUDIO_DEV_MCP.md#inspect-and-edit-a-physical-sprite)
 
+Use `sprite.reorder` with `spriteId` and `order` to change the saved drawing order. The order can be `forward`, `backward`, `front` or `back`. Read `project.sprites` from back to front. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 Use the same grant and operation receipt for `POST /diagrams/{diagramId}/studio/player-packages/prepare` to prepare a selected revision for review. The operation returns its package summary. Preview, download, source approval and publication remain deliberate actions by the workspace owner or the audience. [Player preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)
 
 To import or replace a Cast image, call `visual_nerve_request` with method `POST`, path `/diagrams/{diagramId}/studio/commands`, and `data: {baseVersion, actions}`. The batch action's own `data` field carries the original PNG, JPEG or WebP as bare, padded standard base64. Use `cast.image.import` with a new Cast UUID and name, or `cast.image.replace` with an existing image member's UUID. Both actions report the Cast `id` and the stored `assetId` on commit. Reuse the same batch and operation ID on retry. [Image action fields, limits and batch example](STUDIO_DEV_MCP.md#import-and-replace-cast-images)

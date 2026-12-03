@@ -146,9 +146,11 @@ import {
   placeStudioMember,
   removeStudioKeyframe,
   removeStudioSprite,
+  reorderStudioSprite,
   updateStudioKeyframe,
   updateStudioSpan,
   withStudioProject,
+  type StudioSpriteOrder,
 } from './authoring';
 import './workspace.css';
 
@@ -180,6 +182,53 @@ type ExploreAction =
 
 const layoutPreference = 'studio-panel-layout';
 let openingExploreDiagram: string | undefined;
+
+const layerActions = [
+  { order: 'forward', label: 'Bring forward', towardFront: true },
+  { order: 'backward', label: 'Send backward', towardFront: false },
+  { order: 'front', label: 'Bring to front', towardFront: true },
+  { order: 'back', label: 'Send to back', towardFront: false },
+] as const satisfies ReadonlyArray<{
+  order: StudioSpriteOrder;
+  label: string;
+  towardFront: boolean;
+}>;
+
+function StageLayerOrder({
+  index,
+  count,
+  editable,
+  captured,
+  onReorder,
+}: {
+  index: number;
+  count: number;
+  editable: boolean;
+  captured: boolean;
+  onReorder: (order: StudioSpriteOrder) => void;
+}) {
+  return (
+    <fieldset className="studio-layer-order" disabled={!editable}>
+      <legend>Stage layer order</legend>
+      {layerActions.map(({ order, label, towardFront }) => {
+        const atEdge = towardFront ? index >= count - 1 : index <= 0;
+        return (
+          <button
+            type="button"
+            key={order}
+            aria-disabled={atEdge || undefined}
+            onClick={() => {
+              if (editable && !atEdge) onReorder(order);
+            }}
+          >
+            {label}
+          </button>
+        );
+      })}
+      {captured && editable && <p>Saved order applies to the next run.</p>}
+    </fieldset>
+  );
+}
 
 const removalChanges = {
   sprite: removeStudioSprite,
@@ -498,7 +547,9 @@ export default function StudioWorkspace({
     };
   }, [selectionKey]);
 
-  const selected = project?.sprites.find((sprite) => sprite.id === selection.spriteId);
+  const selectedSpriteIndex =
+    project?.sprites.findIndex(({ id }) => id === selection.spriteId) ?? -1;
+  const selected = project?.sprites[selectedSpriteIndex];
   const selectedMember = project?.cast.find((member) => member.id === selected?.castId);
   const selectedCastMember = project?.cast.find((member) => member.id === castId);
   const selectedBody = project?.bodies?.find(({ id }) => id === selected?.bodyId);
@@ -1463,7 +1514,7 @@ export default function StudioWorkspace({
   );
 
   const spriteInspector =
-    selected && selectedMember ? (
+    selected && selectedMember && project ? (
       <>
         {isEditableStudioCastContent(selectedMember.content) && (
           <div className="studio-edit-cast-actions">
@@ -1484,6 +1535,19 @@ export default function StudioWorkspace({
             legacyBehaviorIds.has(definitionId),
           )}
           definitions={behaviorDefinitions}
+          stageLayers={
+            <StageLayerOrder
+              index={selectedSpriteIndex}
+              count={project.sprites.length}
+              editable={editable}
+              captured={capture !== project}
+              onReorder={(order) =>
+                editAndReport('Reorder Stage sprite', (current) => ({
+                  graph: reorderStudioSprite(current, selected.id, order),
+                }))
+              }
+            />
+          }
           behaviorEditor={
             <StudioBehaviorEditor
               key={selected.id}

@@ -67,6 +67,8 @@ Importera kön med Behaviors för att se en faktisk reservkassa. De två sprites
 1. Importera nedräkningsexemplet. [Nedräkning](../frontend/tests/fixtures/studio/countdown.json)
 2. Klicka eller dra i tidslinjalen i Score. **Score zoom** ändrar tidslinjens skala. Det går också att välja en frame under **Preview frame** och trycka **Preview**. Rutan ändrar position, storlek, färg och opacitet längs de sparade nyckelbilderna. Välj **Stage fullscreen** i Stage-rubriken och använd **Exit fullscreen** eller Escape för att återställa fokus.
 3. Återgå till Score, tryck **Play** och sedan **Pause**. Siffran följer Score-klockan. **Reset** återställer startläget. Välj ett sprite-intervall i Score och redigera en nyckelbild i Inspector. Prova **Rotation** i radianer och välj en kurva under **Easing to next keyframe**. Spara, ångra och ladda om för att verifiera ändringen.
+
+Lägg två objekt så att de överlappar på Stage. Välj en sprite och öppna **Stage layer order** i Inspector. **Bring forward** och **Send backward** flyttar ett lager i taget. **Bring to front** och **Send to back** flyttar hela vägen. Förhandsvisning, SVG, PNG och nya Player-paket använder den sparade lagerordningen. Ändringen går att ångra utan att Score-spannen påverkas.
 4. Prova **Animate keyframes** i köexemplet. Växlingen styr vad som renderas på Stage. Samma seed och indata ger samma modellvärden.
 
 Välj **Scene to edit** för att redigera en scen oberoende av körningen, eller **Follow playhead** för att följa den scen som visas. Under **Scene settings** kan du byta namn, ändra längd, flytta scenen i ordningen eller ta bort den. Markörer, cues och frame-Behaviors ligger på egna spår. Välj en punkt i kodspåret för att öppna motsvarande bildruta i Code.

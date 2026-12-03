@@ -181,9 +181,11 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioFrameBinding"] = strictObject(append(append([]string{}, bindingKeys...), "sceneId", "frame"), frameBinding)
 
 	addStudioPhysicsSchemas(schemas)
+	sprites := behaviorArray(ref("StudioSprite"))
+	sprites["description"] = "Saved sprite instances in back-to-front drawing order."
 	project := strictObject([]string{"schemaVersion", "assets", "cast", "sprites", "scenes", "channels", "spans"}, object{
 		"schemaVersion": object{"type": "integer", "enum": []int{1}}, "assets": behaviorArray(ref("StudioAssetMetadata")),
-		"cast": behaviorArray(ref("StudioCastMember")), "sprites": behaviorArray(ref("StudioSprite")),
+		"cast": behaviorArray(ref("StudioCastMember")), "sprites": sprites,
 		"scenes": behaviorArray(ref("StudioScene")), "channels": behaviorArray(ref("StudioChannel")), "spans": behaviorArray(ref("StudioSpan")),
 		"stageFrame": ref("StudioStageFrame"),
 		"markers":    behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
@@ -213,6 +215,10 @@ func addStudioSchemas(schemas object) {
 		action["description"] = cleanup + " Returns the requested UUID as id, including when the target is already absent."
 		return action
 	}
+	spriteOrder := behaviorChoice("forward", "backward", "front", "back")
+	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
+	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
+	reorderSprite["description"] = "Change the saved back-to-front drawing order. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order."
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
@@ -220,6 +226,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
 		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
+		reorderSprite,
 		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and their keyframes, and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained."),
 		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
 		behaviorAction("scene.move", []string{"sceneId", "index"}, object{"sceneId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored scene order."}}),

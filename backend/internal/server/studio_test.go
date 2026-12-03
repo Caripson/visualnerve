@@ -90,13 +90,29 @@ func TestStudioPhysicsBodyBatchesForwardSavedEdits(t *testing.T) {
 	})
 }
 
+func TestStudioSpriteReorderForwardsSavedLayerEdits(t *testing.T) {
+	const spriteID = "00000000-0000-4000-8000-000000000033"
+	const forward = `{"baseVersion":3,"actions":[{"type":"sprite.reorder","spriteId":"` + spriteID + `","order":"forward"}]}`
+	const front = `{"baseVersion":4,"actions":[{"type":"sprite.reorder","spriteId":"` + spriteID + `","order":"front"}]}`
+	const invalidOrder = `{"baseVersion":4,"actions":[{"type":"sprite.reorder","spriteId":"` + spriteID + `","order":"up"}]}`
+	const missingSprite = `{"baseVersion":4,"actions":[{"type":"sprite.reorder","spriteId":"00000000-0000-4000-8000-000000000099","order":"back"}]}`
+	const result = `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"sprite.reorder","id":"` + spriteID + `"}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", forward, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
+		{studioFixturePath + "/commands", "POST", forward, result, 200},
+		{studioFixturePath + "/commands", "POST", front, result, 200},
+		{studioFixturePath + "/commands/validate", "POST", invalidOrder, `{"error":"Choose forward, backward, front or back.","code":"STUDIO_INVALID_INPUT","issues":[{"path":"actions.0.order","code":"STUDIO_INVALID_INPUT","message":"Choose forward, backward, front or back."}]}`, 422},
+		{studioFixturePath + "/commands", "POST", missingSprite, `{"error":"Choose a saved Studio sprite.","code":"STUDIO_INVALID_INPUT","issues":[{"path":"actions.0.spriteId","code":"STUDIO_INVALID_INPUT","message":"Choose a saved Studio sprite."}]}`, 422},
+	})
+}
+
 func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "openapi.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for path, required := range map[string][]string{
-		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioImageData", "StudioBodyPoseChanges"},
+		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioImageData", "StudioBodyPoseChanges"},
 		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData", "StudioBodyPoseChanges"},
 		"/diagrams/{diagramId}/studio/player-packages/prepare": {"StudioPlayerPackageInput", "StudioPlayerSelection", "StudioPlayerRunOptions", "StudioPreparedPlayerPackage"},
 		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState"},
@@ -115,6 +131,19 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		for _, name := range required {
 			if schemas[name] == nil {
 				t.Fatal("MCP endpoint discovery dropped", name)
+			}
+		}
+		if action, ok := schemas["StudioAction"].(map[string]any); ok {
+			var found bool
+			for _, raw := range action["oneOf"].([]any) {
+				properties := raw.(map[string]any)["properties"].(map[string]any)
+				if properties["type"].(map[string]any)["enum"].([]any)[0] == "sprite.reorder" {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatal("MCP endpoint discovery dropped the saved sprite layer command", path)
 			}
 		}
 	}

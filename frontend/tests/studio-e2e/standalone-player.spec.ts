@@ -4,12 +4,13 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { getStudioProject } from '../../src/studio/document';
+import { getStudioProject, type CastContent, type StudioEnvelope } from '../../src/studio/document';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import { openWorkspace } from './fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 const countdown = fileURLToPath(new URL('../fixtures/studio/countdown.json', import.meta.url));
+const framedStage = new URL('../fixtures/studio/project.json', import.meta.url);
 const types = {
   html: 'text/html',
   js: 'text/javascript',
@@ -91,6 +92,176 @@ async function expectOfflineAudience(page: Page, requests: string[]) {
   expect(requests).toEqual([]);
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 }
+
+test('preserves authored layers and clipped interactive Stage artwork in a local Player ZIP', async ({
+  browser,
+  page,
+}) => {
+  const envelope = JSON.parse(await readFile(framedStage, 'utf8')) as StudioEnvelope;
+  const title = 'Studio · Framed and layered Stage';
+  envelope.graph.diagram.name = title;
+  const project = getStudioProject(envelope.graph)!;
+  const sceneId = project.scenes[0].id;
+  const markerId = crypto.randomUUID();
+  project.stageFrame = { widthPx: 280, heightPx: 360, background: '#dddddd' };
+  project.cast = [];
+  project.sprites = [];
+  project.spans = [];
+  delete project.behaviorInstances;
+  project.markers = [{ id: markerId, sceneId, frame: 35, name: 'Detail' }];
+  project.cues = [
+    { id: crypto.randomUUID(), sceneId, frame: 35, action: { kind: 'wait', signal: 'stay' } },
+  ];
+  function sprite(
+    name: string,
+    content: CastContent,
+    [xPx, yPx, widthPx, heightPx]: [number, number, number, number],
+  ) {
+    const castId = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    project.cast.push({ id: castId, name, content });
+    project.sprites.push({
+      id,
+      castId,
+      name,
+      opacity: 1,
+      transform: { xPx, yPx, widthPx, heightPx, rotationRad: 0 },
+    });
+    return id;
+  }
+  const shape = (fill: string): CastContent => ({
+    kind: 'shape',
+    shape: 'rectangle',
+    style: { fill },
+  });
+  const button = (text: string): CastContent => ({
+    kind: 'button',
+    text,
+    action: { kind: 'goto', markerId },
+  });
+  const red = sprite('Red rectangle', shape('#d02030'), [20, 105, 120, 75]);
+  const blue = sprite('Blue rectangle', shape('#2070d0'), [75, 110, 110, 65]);
+  sprite('Crossing rectangle', shape('#27b168'), [238, 199, 100, 46]);
+  sprite('Visible control', button('See detail'), [20, 22, 105, 44]);
+  const hidden = sprite('Offstage control', button('Beyond frame'), [300, 22, 100, 44]);
+  sprite('Edge control', button('At the edge'), [236, 22, 90, 44]);
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'framed-layered-stage.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  const editStage = page.locator('.studio-stage-viewport');
+  await editStage
+    .getByRole('button', { name: 'Select sprite Red rectangle', exact: true })
+    .press('Enter');
+  const layers = page.getByRole('group', { name: 'Stage layer order', exact: true });
+  await layers.getByRole('button', { name: 'Bring to front', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  const archive = await downloadPackage(page);
+  await page.close();
+  const published = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  expect(getStudioProject(published.graph)!.sprites.at(-1)?.id).toBe(red);
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    hasTouch: true,
+    viewport: { width: 360, height: 800 },
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer);
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+    expect(
+      await standalone.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(360);
+
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const viewport = stage.locator('.studio-stage-viewport');
+    const frame = viewport.locator('[data-stage-frame]');
+    await expect(viewport).toHaveAttribute('data-stage-frame-mode', 'presentation');
+    const sprites = viewport.locator('[data-sprite-id]');
+    await expect(sprites.last()).toHaveAttribute('data-sprite-id', red);
+    await expect(viewport.locator(`[data-sprite-id="${blue}"]`)).toBeVisible();
+    await expect(frame).toHaveCSS('background-color', 'rgb(221, 221, 221)');
+    const [stageBounds, frameBounds] = await Promise.all([
+      viewport.boundingBox(),
+      frame.boundingBox(),
+    ]);
+    expect(stageBounds).not.toBeNull();
+    expect(frameBounds).not.toBeNull();
+    const zoom = frameBounds!.width / project.stageFrame.widthPx;
+    const points = [
+      [100, 133],
+      [264, 220],
+      [288, 220],
+    ].map(([x, y]) => ({
+      x: Math.round(frameBounds!.x - stageBounds!.x + x * zoom),
+      y: Math.round(frameBounds!.y - stageBounds!.y + y * zoom),
+    }));
+    expect(points[2].x).toBeLessThan(stageBounds!.width);
+    const screenshot = await viewport.screenshot({ scale: 'css' });
+    const [overlap, inside, outside] = await standalone.evaluate(
+      async ({ base64, points }) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return points.map(({ x, y }) => [...context.getImageData(x, y, 1, 1).data]);
+      },
+      { base64: screenshot.toString('base64'), points },
+    );
+    expect(overlap).toEqual([208, 32, 48, 255]);
+    expect(inside).toEqual([39, 177, 104, 255]);
+    expect(outside[3]).toBe(255);
+    expect(outside).not.toEqual(inside);
+
+    const visible = playerButton(stage, 'See detail');
+    const edge = playerButton(stage, 'At the edge');
+    await expect(visible).toBeEnabled();
+    await expect(edge).toBeEnabled();
+    await expect(playerButton(stage, 'Beyond frame')).toHaveCount(0);
+    await expect(viewport.locator(`[data-sprite-id="${hidden}"] button`)).toHaveAttribute(
+      'inert',
+      '',
+    );
+    await visible.focus();
+    await standalone.keyboard.press('Tab');
+    await expect(edge).toBeFocused();
+    await edge.press('Enter');
+    const detail = player.getByText('Live frame 35', { exact: true });
+    await expect(detail).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await playerButton(player, 'Pause').tap();
+    await playerButton(player, 'Reset').tap();
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await edge.tap({ position: { x: 8, y: 15 } });
+    await expect(detail).toBeVisible();
+    await playerButton(player, 'Reset').tap();
+    await visible.click();
+    await expect(detail).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
 
 test('publishes the Stage bounce and runs the extracted player offline after exact source review', async ({
   browser,
