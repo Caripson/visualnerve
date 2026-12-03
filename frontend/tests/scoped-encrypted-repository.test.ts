@@ -13,6 +13,13 @@ import { createBasicModel } from '../src/simulation/examples';
 import { runSimulation } from '../src/simulation/engine';
 import { SimulationRunStore } from '../src/simulation/run-store';
 import type { WorkspaceStorage } from '../src/storage/contracts';
+import { emptyStudioProject, getStudioProject } from '../src/studio/document';
+import {
+  importStudioImage,
+  placeStudioImage,
+  prepareStudioImage,
+  replaceStudioCastImage,
+} from '../src/studio/images';
 
 const password = 'test-only repository password phrase';
 const cipher = new VaultCrypto(webcrypto as unknown as Crypto);
@@ -36,6 +43,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   db.dispose();
   await session.dispose();
   await new Promise<void>((resolve, reject) => {
@@ -63,7 +71,109 @@ async function rawRecords() {
   }
 }
 
+const studioPng = [
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQDJ0JAAF6AQArmWdNAAAAAElFTkSuQmCC',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4Y5QKAAMxAWSUbs13AAAAAElFTkSuQmCC',
+];
+
+async function studioImage(variant: number) {
+  const buffer = Uint8Array.from(atob(studioPng[variant]), (byte) => byte.charCodeAt(0)).buffer;
+  const file = new File([buffer], `Private Cast image ${variant}.png`, { type: 'image/png' });
+  Object.defineProperty(file, 'arrayBuffer', { value: async () => buffer });
+  // This suite exercises encrypted persistence. Browser image decoding has separate coverage.
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close() {} }));
+  return prepareStudioImage(file);
+}
+
+function studioGraph() {
+  const graph = blankGraph('Private Studio');
+  graph.diagram.settings.studio = emptyStudioProject();
+  return graph;
+}
+
 describe('Repository over the real encrypted workspace backend', () => {
+  it('discards an in-flight Studio import when its original vault session is locked', async () => {
+    const saved = await repo.importGraph(studioGraph());
+    const original = await rawRecords();
+    const image = await studioImage(0);
+    const next = importStudioImage(saved, image, { position: { xPx: 20, yPx: 35 } });
+    const operation = await db.captureOperation();
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => (entered = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const pending = new Repository(operation.storage).saveGraph(
+      next.graph,
+      saved.diagram.version,
+      async () => {
+        entered();
+        await gate;
+      },
+    );
+    const rejected = expect(pending).rejects.toMatchObject({
+      status: 423,
+      code: 'WORKSPACE_LOCKED',
+    });
+    try {
+      await started;
+      await session.lock();
+      await session.unlock(password);
+    } finally {
+      release();
+    }
+    try {
+      await rejected;
+      expect(operation.signal.aborted).toBe(true);
+      expect(await rawRecords()).toEqual(original);
+      expect(await repo.getGraph(saved.diagram.id)).toEqual(saved);
+    } finally {
+      operation.dispose();
+    }
+  });
+
+  it('retains the original image, Cast and sprites if native quota aborts a Studio replacement', async () => {
+    const first = importStudioImage(studioGraph(), await studioImage(0), {
+      position: { xPx: 20, yPx: 35 },
+    });
+    const second = placeStudioImage(first.graph, first.castId, { xPx: 80, yPx: 95 });
+    const saved = await repo.importGraph(second.graph);
+    const original = await rawRecords();
+    const next = replaceStudioCastImage(saved, first.castId, await studioImage(1));
+    const onCommit = vi.fn();
+    const unsubscribe = db.subscribe(onCommit);
+    const objectStorePut = IDBObjectStore.prototype.put;
+    let queuedRecords = 0;
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (this.name === 'metadata' && queuedRecords)
+        throw new DOMException('Synthetic native quota failure.', 'QuotaExceededError');
+      const request = objectStorePut.apply(this, args);
+      if (this.name === 'records') queuedRecords++;
+      return request;
+    });
+    try {
+      await expect(repo.saveGraph(next.graph, saved.diagram.version)).rejects.toMatchObject({
+        name: 'QuotaExceededError',
+      });
+      expect(queuedRecords).toBeGreaterThan(0);
+      expect(onCommit).not.toHaveBeenCalled();
+    } finally {
+      put.mockRestore();
+      unsubscribe();
+    }
+    expect(await rawRecords()).toEqual(original);
+    await session.lock();
+    await session.unlock(password);
+    expect(await repo.getGraph(saved.diagram.id)).toEqual(saved);
+
+    const retried = await repo.saveGraph(next.graph, saved.diagram.version);
+    expect(getStudioProject(retried)).toEqual(getStudioProject(next.graph));
+    expect(getStudioProject(retried)?.assets.map(({ id }) => id)).toEqual([next.assetId]);
+    expect(getStudioProject(retried)?.sprites).toEqual(getStudioProject(saved)?.sprites);
+  });
+
   it('keeps 100,000 unchanged CSV rows cached without decrypting or encrypting them on drawing edits', async () => {
     const dataset = parseCsv('Customer,Revenue\nVault-only customer,100\n', 'Large private.csv');
     dataset.rows = Array.from({ length: 100_000 }, (_, index) => [

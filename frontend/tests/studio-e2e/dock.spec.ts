@@ -18,11 +18,21 @@ function studio(page: Page) {
 }
 
 function panel(page: Page, name: string) {
-  return studio(page).getByRole('region', { name: `${name} panel`, exact: true });
+  return page.getByRole('region', { name: `${name} panel`, exact: true });
+}
+
+function windowButton(page: Page) {
+  return studio(page).getByRole('button', { name: 'Window', exact: true });
+}
+
+async function windowAction(page: Page, action: string) {
+  await windowButton(page).click();
+  await studio(page).getByRole('button', { name: action, exact: true }).click();
 }
 
 async function expectDefaultDocks(page: Page) {
-  const stage = studio(page).locator('.studio-stage');
+  const charts = studio(page).locator('.studio-dock-charts');
+  const stage = studio(page).locator('.studio-dock-stage');
   const cast = panel(page, 'Cast');
   const inspector = panel(page, 'Inspector');
   const score = panel(page, 'Score');
@@ -30,13 +40,18 @@ async function expectDefaultDocks(page: Page) {
   await expect(inspector).toHaveAttribute('data-dock', 'right');
   await expect(score).toHaveAttribute('data-dock', 'bottom');
 
-  const [canvas, left, right, bottom] = await Promise.all(
-    [stage, cast, inspector, score].map(async (element) => (await element.boundingBox())!),
+  const [canvas, preview, left, right, bottom] = await Promise.all(
+    [charts, stage, cast, inspector, score].map(async (element) => (await element.boundingBox())!),
   );
-  expect(left.x + left.width).toBeCloseTo(canvas.x, 0);
-  expect(canvas.x + canvas.width).toBeCloseTo(right.x, 0);
+  expect(left.x + left.width).toBeLessThanOrEqual(canvas.x + 1);
+  expect(canvas.x + canvas.width).toBeCloseTo(preview.x, 0);
   expect(canvas.y + canvas.height).toBeCloseTo(bottom.y, 0);
-  expect(canvas.width).toBeGreaterThan(240);
+  expect(canvas.x).toBeCloseTo(bottom.x, 0);
+  expect(canvas.width).toBeCloseTo(bottom.width, 0);
+  expect(preview.x).toBeCloseTo(right.x, 0);
+  expect(preview.width).toBeCloseTo(right.width, 0);
+  expect(preview.y + preview.height).toBeCloseTo(right.y, 0);
+  expect(canvas.width).toBeGreaterThan(preview.width);
   expect(canvas.height).toBeGreaterThan(148);
 }
 
@@ -56,6 +71,7 @@ test('docks, moves, resizes and restores the local panel layout after unlocking'
   await expectDefaultDocks(page);
 
   const cast = panel(page, 'Cast');
+  await expect(cast).toHaveAttribute('data-inline', 'true');
   const placement = cast.getByRole('combobox', { name: 'Dock Cast panel', exact: true });
   await placement.selectOption('right');
   await expect(cast).toHaveAttribute('data-dock', 'right');
@@ -84,7 +100,7 @@ test('docks, moves, resizes and restores the local panel layout after unlocking'
   const reopenInspector = studio(page).getByRole('button', { name: 'Open Inspector', exact: true });
   await inspector.getByRole('button', { name: 'Close Inspector panel', exact: true }).click();
   await expect(inspector).toBeHidden();
-  await expect(reopenInspector).toBeFocused();
+  await expect(windowButton(page)).toBeFocused();
   await expect(
     studio(page)
       .getByRole('status')
@@ -95,12 +111,14 @@ test('docks, moves, resizes and restores the local panel layout after unlocking'
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(placement).toHaveValue('floating');
   await expect.poll(() => cast.boundingBox()).toEqual(arranged);
-  await expect(reopenInspector).toBeVisible();
   await expect(inspector).toBeHidden();
+  await windowButton(page).click();
+  await expect(reopenInspector).toBeVisible();
   await reopenInspector.press('Enter');
   await expect(inspector).toBeVisible();
+  await expect(windowButton(page)).toBeFocused();
 
-  await studio(page).getByRole('button', { name: 'Reset panels', exact: true }).click();
+  await windowAction(page, 'Reset panels');
   await expectDefaultDocks(page);
 });
 
@@ -153,33 +171,35 @@ for (const mode of ['Workspace', 'Stage'] as const) {
   });
 }
 
-test('switches between Stage and individual panels in a compact workspace', async ({ page }) => {
+test('switches between Charts, Stage and individual panels in a compact workspace', async ({
+  page,
+}) => {
   await openStudio(page);
   await page.setViewportSize({ width: 650, height: 850 });
   const root = studio(page);
   const switcher = root.getByRole('navigation', { name: 'Studio panels' });
+  const chartsButton = switcher.getByRole('button', { name: 'Charts', exact: true });
   const stageButton = switcher.getByRole('button', { name: 'Stage', exact: true });
   const stage = root.locator('.studio-stage');
   const cast = panel(page, 'Cast');
   const score = panel(page, 'Score');
-  const openCast = switcher.getByRole('button', { name: 'Open Cast', exact: true });
-  const openScore = switcher.getByRole('button', { name: 'Open Score', exact: true });
 
-  await expect(stageButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(chartsButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(stage).toBeHidden();
+  await stageButton.click();
   await expect(stage).toBeVisible();
   await expect(cast).toBeHidden();
   await expect(score).toBeHidden();
-  await openCast.click();
+  await windowAction(page, 'Open Cast');
   await expect(cast).toBeVisible();
   await expect(stage).toBeHidden();
   await expect(cast.getByRole('combobox', { name: 'Dock Cast panel' })).toBeHidden();
 
-  await openScore.click();
+  await windowAction(page, 'Open Score');
   await expect(score).toBeVisible();
   await expect(cast).toBeHidden();
-  const closeScore = switcher.getByRole('button', { name: 'Close Score', exact: true });
-  await closeScore.press('Escape');
-  await expect(openScore).toBeFocused();
+  await score.getByRole('button', { name: 'Close Score panel', exact: true }).press('Escape');
+  await expect(windowButton(page)).toBeFocused();
   await expect(score).toBeHidden();
   await expect(stageButton).toHaveAttribute('aria-pressed', 'true');
   await expect(stage).toBeVisible();
@@ -187,4 +207,40 @@ test('switches between Stage and individual panels in a compact workspace', asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(stageButton).toBeHidden();
   await expectDefaultDocks(page);
+});
+
+test('opens Code and Stage independently while Score remains available', async ({ page }) => {
+  await openStudio(page);
+  const score = panel(page, 'Score');
+  const charts = studio(page).locator('.studio-dock-charts');
+  const stage = studio(page).locator('.studio-dock-stage');
+  const code = panel(page, 'Code');
+  await expect(stage).toBeVisible();
+  await expect(code).toBeHidden();
+  await windowAction(page, 'Open Code');
+  await expect(code).toBeVisible();
+  await expect(score).toBeVisible();
+  await expect(stage).toBeVisible();
+  await windowAction(page, 'Close Stage');
+  await expect(stage).toBeHidden();
+  await expect(score).toBeVisible();
+  await expect(code).toBeVisible();
+  await windowAction(page, 'Open Stage');
+  await expect(stage).toBeVisible();
+  await windowAction(page, 'Close Charts');
+  await expect(charts).toBeHidden();
+  await expect(stage).toBeVisible();
+  const canvas = (await stage.boundingBox())!;
+  const timeline = (await score.boundingBox())!;
+  expect(canvas.x).toBeCloseTo(timeline.x, 0);
+  expect(canvas.width).toBeCloseTo(timeline.width, 0);
+  expect(canvas.y + canvas.height).toBeCloseTo(timeline.y, 0);
+  await expect(code).toBeVisible();
+  await windowAction(page, 'Close Stage');
+  await expect(stage).toBeHidden();
+  await expect(charts).toBeVisible();
+  await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+  await expect(code).toBeHidden();
+  await expect(score).toBeVisible();
+  await expect(windowButton(page)).toBeFocused();
 });

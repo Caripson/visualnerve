@@ -8,7 +8,7 @@ VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
 
 # backend, separate terminal
 go run ./cmd/openapi
-go run ./cmd/visual-nerve --bridge --static ../docs --addr 127.0.0.1:4317 \
+go run ./cmd/visual-nerve --bridge --dev --static ../docs --addr 127.0.0.1:4317 \
   --allowed-origin http://127.0.0.1:5183
 ```
 
@@ -68,7 +68,7 @@ JS
 
 Call `visual_nerve_request` with `{"path":"/operations","method":"POST","data":{}}` and use the returned `operationId` for `POST /diagrams/{diagramId}/studio/commands`. For REST, pass `X-Visual-Nerve-Operation-Id`. On `OPERATION_OUTCOME_UNKNOWN`, inspect `GET /operations/{operationId}` or retry the exact original path, method and JSON with the same ID. Reusing the ID for a different batch returns `OPERATION_CONFLICT`. A reload or revoked grant may remove receipt recovery. Read saved state before issuing fresh work. [Operation receipts](MCP.md)
 
-Open the diagram in the browser. In the Sprite Inspector select **Checkout staff A** and review **Checkout staff opacity**. In Score open **Frame code**, select frame 60 and review **Present the rush**. Allow both exact saved sources. The second staff sprite uses the reviewed source with its own parameter value. The source save, attachment and write grant confer no execution approval.
+Open the diagram in the browser. Select **Checkout staff A** and choose **Checkout staff opacity** in **Saved Behavior** in Inspector. Open **Code** from **Window**, set **Frame for code** to 60 and choose **Present the rush** in **Saved Behavior**. Use **Review saved source** and **Allow saved source** for both definitions. The second staff sprite uses the reviewed source with its own parameter value. The source save, attachment and write grant confer no execution approval.
 
 Call `POST /diagrams/{diagramId}/studio/runs` with the current version and the same playback inputs. Then call `POST /diagrams/{diagramId}/studio/runs/{runId}/controls` with `{"kind":"play"}`. The body below uses `4` as an example `baseVersion`. Replace it with the current value returned by `GET /studio`.
 
@@ -107,4 +107,4 @@ Submit the following as `actions` in a batch at the current version, replacing t
 ]
 ```
 
-Start a worker at the new saved revision and play. `state.physics.bodies` contains the live pose and velocity at the fixed tick, and `state.physics.contacts` contains ordered contact records. Use `{"kind":"hold"}` to hold Score while the model and physics continue, `{"kind":"pause"}` to freeze both, and `{"kind":"reset"}` to restore the captured pose and velocity in a fresh paused run. Use `{"kind":"stop"}` to release the run. Reopen or edit the same objects in the Studio browser after the run. [Physics authoring and playback](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
+Start a worker at the new saved revision and play. `state.physics.bodies` contains the live pose and velocity at the fixed tick, and `state.physics.contacts` contains ordered contact records. When multiple sprites reference a body, these physics projections still report one body and one contact row per collider pair and step. `state.behaviors.trace` can show an event for each eligible sprite's own attachment. Use `{"kind":"hold"}` to hold Score while the model and physics continue, `{"kind":"pause"}` to freeze both, and `{"kind":"reset"}` to restore the captured pose and velocity in a fresh paused run. Use `{"kind":"stop"}` to release the run. Reopen or edit the same objects in the Studio browser after the run. [Physics authoring and playback](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)

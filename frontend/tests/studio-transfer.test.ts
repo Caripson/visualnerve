@@ -11,6 +11,7 @@ import {
   encodeProjectTransfer,
   encodeWorkspaceTransfer,
   isWorkspaceTransfer,
+  workspaceBackupContainsStudio,
 } from '../src/studio/transfer';
 
 const feature = vi.hoisted(() => ({ enabled: false }));
@@ -115,6 +116,24 @@ it('validates wrapper and supported references and preserves opaque future Studi
   expect(parseImport('json', JSON.stringify(encodeProjectTransfer(graph)))).toEqual(graph);
 });
 
+it('rejects reserved non-JSON Studio fields instead of dropping them as ordinary data', () => {
+  feature.enabled = true;
+  const graph = blankGraph('Invalid Studio metadata');
+  const backup = workspaceBackup(graph);
+  graph.diagram.settings.studio = undefined;
+  expect(workspaceBackupContainsStudio(backup)).toBe(true);
+  expect(() => encodeProjectTransfer(graph)).toThrow('Expected a Studio project object');
+  expect(() => encodeWorkspaceTransfer(backup)).toThrow('Expected a Studio project object');
+  expect(() => decodeProjectTransfer(graph)).toThrow('Visual Nerve Studio project file');
+  expect(() => decodeWorkspaceTransfer(backup)).toThrow('Visual Nerve Studio workspace backup');
+
+  const get = vi.fn(() => emptyStudioProject());
+  Object.defineProperty(graph.diagram.settings, 'studio', { enumerable: true, get });
+  expect(() => encodeProjectTransfer(graph)).toThrow('Expected a Studio project object');
+  expect(() => encodeWorkspaceTransfer(backup)).toThrow('Expected a Studio project object');
+  expect(get).not.toHaveBeenCalled();
+});
+
 it('protects Studio data in workspace graphs, templates and history, including archive-only data', () => {
   feature.enabled = true;
   const { graph } = studioGraph();
@@ -143,8 +162,8 @@ it('protects Studio data in workspace graphs, templates and history, including a
   broken.nodes = [];
   expect(() => encodeWorkspaceTransfer(broken)).toThrow('node');
   graph.diagram.settings.studio = { schemaVersion: 7, opaque: { list: [1, 'kept'] } };
-  const future = encodeWorkspaceTransfer(direct);
-  expect(decodeWorkspaceTransfer(JSON.parse(JSON.stringify(future)))).toEqual(direct);
+  const future = encodeWorkspaceTransfer(archive);
+  expect(decodeWorkspaceTransfer(JSON.parse(JSON.stringify(future)))).toEqual(archive);
   feature.enabled = false;
   expect(() => decodeWorkspaceTransfer(future)).toThrow(
     'Visual Nerve Studio development workspace',

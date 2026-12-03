@@ -239,6 +239,7 @@ export function App() {
     setBackup(data);
   };
   const [filters, setFilters] = useState(false);
+  const [studioCastHost, setStudioCastHost] = useState<HTMLDivElement | null>(null);
   const theme = useEditor((state) => state.theme);
   const updateTheme = (value: string) => {
     reportFailure(() => workspace.setPreference('theme', value), 'error');
@@ -597,6 +598,8 @@ export function App() {
         open('new');
         return;
       }
+      if (!modifier && target?.closest('.studio-stage, .studio-dock-panel, .studio-dock-switcher'))
+        return;
       const s = useEditor.getState();
       if (key === 'escape' && s.canvasTool === 'fill') {
         e.preventDefault();
@@ -734,11 +737,60 @@ export function App() {
         {ready && status !== 'error' && <PrivacyIntro />}
       </div>
     );
+  const studioDesk =
+    StudioWorkspace &&
+    graph?.diagram.settings.studio?.schemaVersion === 1 &&
+    !graph.diagram.analytics &&
+    !compact &&
+    getSpatialView(graph).mode === '2d' &&
+    !collaborationPermissions.role(graph.diagram.id);
+  const properties = (
+    <Properties
+      active={!compact || mobilePanel === 'details'}
+      editCsv={(datasetId) => {
+        const dataset =
+          graph &&
+          graphDatasets(graph).find((source) => source.id === (datasetId ?? graph.dataset?.id));
+        if (graph && dataset) {
+          closeMobilePanel();
+          setCsvDraft({ dataset, previous: graph });
+        }
+      }}
+      focusCsv={(path: CsvPathEntry[], datasetId) =>
+        void navigateCsv({ focusPath: path, offset: 0 }, datasetId)
+      }
+      pageCsv={(direction: 'next' | 'previous', datasetId) => {
+        const id = datasetId ?? graph?.dataset?.id;
+        const analysis = graph && id && analysisForDataset(graph, id);
+        if (analysis) {
+          const group = graph!.nodes
+            .map(getCsvNode)
+            .find(
+              (data) =>
+                data?.visible !== false &&
+                data?.datasetId === id &&
+                data?.groupKey === JSON.stringify(analysis.focusPath),
+            );
+          const step =
+            direction === 'next' && group
+              ? Math.max(1, group.totalChildren - group.hiddenChildren)
+              : analysis.limit;
+          void navigateCsv(
+            {
+              offset: Math.max(0, analysis.offset + (direction === 'next' ? step : -step)),
+            },
+            id,
+          );
+        }
+      }}
+    />
+  );
   return (
     <ReactFlowProvider>
       <div
         className={`application ${graph?.diagram.analytics ? 'analytics-active' : ''} ${focusMap && graph?.diagram.type === 'mindmap' ? 'map-focus' : ''}`}
         data-compact-layout={compact ? 'true' : undefined}
+        data-studio-desk={studioDesk ? '' : undefined}
         data-has-document={graph ? 'true' : undefined}
         data-mobile-panel={mobilePanel ?? ''}
       >
@@ -760,6 +812,7 @@ export function App() {
         >
           <Sidebar
             open={open}
+            studioCastRef={StudioWorkspace && !compact ? setStudioCastHost : undefined}
             importFile={() => {
               closeMobilePanel();
               file.current?.click();
@@ -825,9 +878,14 @@ export function App() {
               ) : (
                 <>
                   <SimulationFeature />
-                  {StudioWorkspace && getSpatialView(graph).mode === '2d' ? (
+                  {StudioWorkspace ? (
                     <Suspense fallback={<Canvas />}>
-                      <StudioWorkspace key={graph.diagram.id} graph={graph} />
+                      <StudioWorkspace
+                        key={graph.diagram.id}
+                        graph={graph}
+                        castHost={studioCastHost}
+                        chartProperties={studioDesk ? properties : undefined}
+                      />
                     </Suspense>
                   ) : (
                     <Canvas />
@@ -929,64 +987,26 @@ export function App() {
             </div>
           )}
         </main>
-        <MobileWorkspacePanel
-          className="properties-shell"
-          panelKind="details"
-          label={t('workspace.properties')}
-          compact={compact}
-          active={compact && mobilePanel === 'details'}
-          close={closeMobilePanel}
-        >
-          <button
-            className="mobile-only mobile-sheet-close"
-            data-mobile-panel-dismiss="details"
-            aria-label={t('app.closeProperties')}
-            onClick={() => useEditor.setState({ mobilePanel: null })}
+        {!studioDesk && (
+          <MobileWorkspacePanel
+            className="properties-shell"
+            panelKind="details"
+            label={t('workspace.properties')}
+            compact={compact}
+            active={compact && mobilePanel === 'details'}
+            close={closeMobilePanel}
           >
-            <X size={19} />
-          </button>
-          <Properties
-            active={!compact || mobilePanel === 'details'}
-            editCsv={(datasetId) => {
-              const dataset =
-                graph &&
-                graphDatasets(graph).find(
-                  (source) => source.id === (datasetId ?? graph.dataset?.id),
-                );
-              if (graph && dataset) {
-                closeMobilePanel();
-                setCsvDraft({ dataset, previous: graph });
-              }
-            }}
-            focusCsv={(path: CsvPathEntry[], datasetId) =>
-              void navigateCsv({ focusPath: path, offset: 0 }, datasetId)
-            }
-            pageCsv={(direction: 'next' | 'previous', datasetId) => {
-              const id = datasetId ?? graph?.dataset?.id;
-              const analysis = graph && id && analysisForDataset(graph, id);
-              if (analysis) {
-                const group = graph!.nodes
-                  .map(getCsvNode)
-                  .find(
-                    (data) =>
-                      data?.visible !== false &&
-                      data?.datasetId === id &&
-                      data?.groupKey === JSON.stringify(analysis.focusPath),
-                  );
-                const step =
-                  direction === 'next' && group
-                    ? Math.max(1, group.totalChildren - group.hiddenChildren)
-                    : analysis.limit;
-                void navigateCsv(
-                  {
-                    offset: Math.max(0, analysis.offset + (direction === 'next' ? step : -step)),
-                  },
-                  id,
-                );
-              }
-            }}
-          />
-        </MobileWorkspacePanel>
+            <button
+              className="mobile-only mobile-sheet-close"
+              data-mobile-panel-dismiss="details"
+              aria-label={t('app.closeProperties')}
+              onClick={() => useEditor.setState({ mobilePanel: null })}
+            >
+              <X size={19} />
+            </button>
+            {properties}
+          </MobileWorkspacePanel>
+        )}
       </div>
       <input
         ref={file}

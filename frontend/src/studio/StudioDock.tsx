@@ -1,5 +1,6 @@
-import { GripHorizontal, Maximize2, Minimize2, RotateCcw, X } from 'lucide-react';
+import { ChevronDown, GripHorizontal, Maximize2, Minimize2, RotateCcw, X } from 'lucide-react';
 import {
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -9,11 +10,13 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import './dock.css';
 
-const panelIds = ['cast', 'inspector', 'score'] as const;
+const basePanelIds = ['cast', 'inspector', 'score'] as const;
+const panelIds = [...basePanelIds, 'code'] as const;
 const placements = ['left', 'right', 'bottom', 'floating'] as const;
-const panelNames = { cast: 'Cast', inspector: 'Inspector', score: 'Score' };
+const panelNames = { cast: 'Cast', inspector: 'Inspector', score: 'Score', code: 'Code' };
 
 export type StudioPanelId = (typeof panelIds)[number];
 export type StudioPanelPlacement = (typeof placements)[number];
@@ -35,11 +38,15 @@ interface StudioPanelStateV1 {
 export interface StudioPanelLayoutV1 {
   schemaVersion: 1;
   panels: Record<StudioPanelId, StudioPanelStateV1>;
+  chartsOpen: boolean;
+  stageOpen: boolean;
 }
 
 export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
   return {
     schemaVersion: 1,
+    chartsOpen: true,
+    stageOpen: true,
     panels: {
       cast: {
         open: true,
@@ -50,7 +57,7 @@ export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
       inspector: {
         open: true,
         placement: 'right',
-        size: 256,
+        size: 300,
         floating: { x: 312, y: 32, width: 288, height: 336 },
       },
       score: {
@@ -58,6 +65,12 @@ export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
         placement: 'bottom',
         size: 232,
         floating: { x: 80, y: 184, width: 560, height: 260 },
+      },
+      code: {
+        open: false,
+        placement: 'right',
+        size: 336,
+        floating: { x: 176, y: 48, width: 440, height: 360 },
       },
     },
   };
@@ -87,18 +100,33 @@ function validPanel(value: unknown): value is StudioPanelStateV1 {
 export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   if (!record(value) || value.schemaVersion !== 1 || !record(value.panels))
     return defaultStudioPanelLayout();
-  const { cast, inspector, score } = value.panels;
+  const { cast, inspector, score, code } = value.panels;
   if (!validPanel(cast) || !validPanel(inspector) || !validPanel(score))
     return defaultStudioPanelLayout();
-  return { schemaVersion: 1, panels: { cast, inspector, score } };
+  return {
+    schemaVersion: 1,
+    chartsOpen: value.chartsOpen !== false || value.stageOpen === false,
+    stageOpen: value.stageOpen !== false,
+    panels: {
+      cast,
+      inspector,
+      score,
+      code: validPanel(code) ? code : defaultStudioPanelLayout().panels.code,
+    },
+  };
 }
 
 interface StudioDockProps {
   layout: StudioPanelLayoutV1;
   onChange: (layout: StudioPanelLayoutV1) => void;
+  charts?: ReactNode;
   stage: ReactNode;
-  panels: Record<StudioPanelId, ReactNode>;
+  panels: Record<(typeof basePanelIds)[number], ReactNode> & { code?: ReactNode };
+  castHost?: HTMLElement | null;
+  toolbar?: ReactNode;
+  chartsOnly?: boolean;
   stageOnly?: boolean;
+  onStageFullscreen?: () => void;
 }
 
 type Bounds = Pick<FloatingRect, 'width' | 'height'>;
@@ -157,20 +185,45 @@ function samePanel(a: StudioPanelStateV1, b: StudioPanelStateV1): boolean {
 export function StudioDock({
   layout,
   onChange,
+  charts,
   stage,
   panels,
+  castHost,
+  toolbar,
+  chartsOnly = false,
   stageOnly = false,
+  onStageFullscreen,
 }: StudioDockProps) {
   const idPrefix = useId();
   const body = useRef<HTMLDivElement>(null);
   const switchers = useRef(new Map<StudioPanelId, HTMLButtonElement>());
-  const stageSwitcher = useRef<HTMLButtonElement>(null);
+  const windowButton = useRef<HTMLButtonElement>(null);
+  const windowPicker = useRef<HTMLDivElement>(null);
+  const castSlot = useRef<HTMLDivElement>(null);
+  const [castMount] = useState(() => {
+    if (typeof document === 'undefined') return null;
+    const mount = document.createElement('div');
+    mount.className = 'studio-dock-cast-slot';
+    return mount;
+  });
   const drag = useRef<Gesture>(undefined);
   const [dimensions, setDimensions] = useState<Bounds>({ width: 1024, height: 640 });
   const [draft, setDraft] = useState<{ id: StudioPanelId; panel: StudioPanelStateV1 }>();
   const [compactPanel, setCompactPanel] = useState<StudioPanelId>();
+  const [compactSurface, setCompactSurface] = useState<'charts' | 'stage'>('charts');
   const [maximized, setMaximized] = useState<StudioPanelId>();
   const [raised, setRaised] = useState<StudioPanelId>();
+  const [windowOpen, setWindowOpen] = useState(false);
+
+  useEffect(() => {
+    if (!windowOpen) return;
+    const dismissOutside = (event: globalThis.PointerEvent) => {
+      if (event.target instanceof Node && !windowPicker.current?.contains(event.target))
+        setWindowOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOutside, true);
+    return () => document.removeEventListener('pointerdown', dismissOutside, true);
+  }, [windowOpen]);
 
   useLayoutEffect(() => {
     const element = body.current;
@@ -192,19 +245,54 @@ export function StudioDock({
     return () => observer.disconnect();
   }, []);
 
+  const desk = charts !== undefined;
+  const fullCharts = desk && chartsOnly && !stageOnly;
+  const surfaceOnly = stageOnly || fullCharts;
+  const chartsOpen = layout.chartsOpen;
+  const stageOpen = !desk || layout.stageOpen;
+  const availablePanels = panels.code === undefined ? basePanelIds : panelIds;
   const compact = dimensions.width < 720 || dimensions.height < 294;
   const overlayId = compact ? compactPanel : maximized;
-  const overlay = !stageOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
+  const overlay =
+    !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
   const view = draft ? { ...layout.panels, [draft.id]: draft.panel } : layout.panels;
-  const regular = !stageOnly && !compact && !overlay;
+  const regular = !surfaceOnly && !compact && !overlay;
+  const inlineHost =
+    desk && regular && view.cast.open && view.cast.placement === 'left' ? castHost : null;
+
+  useLayoutEffect(() => {
+    const target = inlineHost ?? castSlot.current;
+    if (!castMount || !target || castMount.parentElement === target) return;
+    // Keep Cast inputs and their state when the panel moves between the desk and sidebar.
+    const focused = document.activeElement;
+    target.appendChild(castMount);
+    if (focused instanceof HTMLElement && castMount.contains(focused))
+      focused.focus({ preventScroll: true });
+  }, [castMount, inlineHost]);
+
+  useLayoutEffect(() => () => castMount?.remove(), [castMount]);
+
   const isVisible = (id: StudioPanelId) =>
-    !stageOnly && view[id].open && (compact || overlay ? overlay === id : true);
+    !surfaceOnly && view[id].open && (compact || overlay ? overlay === id : true);
   const inDock = (placement: StudioPanelPlacement) =>
-    regular ? panelIds.filter((id) => view[id].open && view[id].placement === placement) : [];
+    regular
+      ? availablePanels.filter(
+          (id) =>
+            view[id].open && view[id].placement === placement && !(id === 'cast' && inlineHost),
+        )
+      : [];
   const left = inDock('left');
   const right = inDock('right');
   const bottom = inDock('bottom');
-  const sideBudget = Math.max(0, dimensions.width - minStage.width);
+  const deskColumns = desk && regular;
+  const preview = deskColumns && chartsOpen && stageOpen;
+  const inspectorColumn = right.indexOf('inspector');
+  const previewWidth =
+    preview && inspectorColumn < 0 ? clamp(Math.round(dimensions.width / 3), 224, 340) : 0;
+  const previewHeight = clamp(Math.round(dimensions.height * 0.48), 220, dimensions.height - 112);
+  const chartsColumn = left.length + 1;
+  const stageColumn = preview ? chartsColumn + Math.max(0, inspectorColumn) + 1 : chartsColumn;
+  const sideBudget = Math.max(0, dimensions.width - minStage.width - previewWidth);
   const bottomBudget = Math.max(0, dimensions.height - minStage.height);
   const widths = new Map(sizesWithin([...left, ...right], view, sideBudget, minSide));
   const heights = new Map(sizesWithin(bottom, view, bottomBudget, minBottom));
@@ -212,6 +300,7 @@ export function StudioDock({
     gridTemplateColumns: [
       ...left.map((id) => `${widths.get(id)}px`),
       'minmax(0, 1fr)',
+      ...(previewWidth ? [`${previewWidth}px`] : []),
       ...right.map((id) => `${widths.get(id)}px`),
     ].join(' '),
     gridTemplateRows: ['minmax(0, 1fr)', ...bottom.map((id) => `${heights.get(id)}px`)].join(' '),
@@ -222,25 +311,32 @@ export function StudioDock({
       onChange({ ...layout, panels: { ...layout.panels, [id]: panel } });
   };
 
-  const showStage = () => {
+  const showWorkspace = (surface?: 'charts' | 'stage') => {
     const previous = overlay;
-    if (compact) setCompactPanel(undefined);
-    else setMaximized(undefined);
-    if (previous) switchers.current.get(previous)?.focus({ preventScroll: true });
+    if (compact) {
+      if (surface) setCompactSurface(surface);
+      setCompactPanel(undefined);
+    } else setMaximized(undefined);
+    if (previous) focusWindow(previous);
+  };
+
+  const focusWindow = (id: StudioPanelId) => {
+    const target = desk ? windowButton.current : switchers.current.get(id);
+    target?.focus({ preventScroll: true });
   };
 
   const close = (id: StudioPanelId) => {
     if (compactPanel === id) setCompactPanel(undefined);
     if (maximized === id) setMaximized(undefined);
     update(id, { ...layout.panels[id], open: false });
-    switchers.current.get(id)?.focus({ preventScroll: true });
+    focusWindow(id);
   };
 
   const toggle = (id: StudioPanelId) => {
     const panel = layout.panels[id];
-    if (compact || overlay) {
+    if (compact || (!desk && overlay)) {
       if (overlay === id) {
-        if (compact) showStage();
+        if (compact) showWorkspace();
         else close(id);
       } else {
         if (compact) setCompactPanel(id);
@@ -362,13 +458,21 @@ export function StudioDock({
   const panelStyle = (id: StudioPanelId): CSSProperties => {
     const panel = view[id];
     if (overlay === id) return { position: 'absolute', inset: 0, zIndex: 12 };
+    if (id === 'cast' && inlineHost) return {};
     switch (panel.placement) {
       case 'left':
-        return { gridColumn: left.indexOf(id) + 1, gridRow: 1 };
+        return { gridColumn: left.indexOf(id) + 1, gridRow: deskColumns ? '1 / -1' : 1 };
       case 'right':
-        return { gridColumn: left.length + right.indexOf(id) + 2, gridRow: 1 };
+        return {
+          gridColumn: chartsColumn + right.indexOf(id) + (previewWidth ? 2 : 1),
+          gridRow: deskColumns ? '1 / -1' : 1,
+          marginTop: preview && id === 'inspector' ? previewHeight : undefined,
+        };
       case 'bottom':
-        return { gridColumn: '1 / -1', gridRow: bottom.indexOf(id) + 2 };
+        return {
+          gridColumn: deskColumns ? chartsColumn : '1 / -1',
+          gridRow: bottom.indexOf(id) + 2,
+        };
       case 'floating': {
         const { x, y, width, height } = fitFloating(panel.floating, dimensions);
         return {
@@ -383,10 +487,55 @@ export function StudioDock({
     }
   };
 
+  const compactStage = desk && compact && stageOpen && (!chartsOpen || compactSurface === 'stage');
+  const stageCovered =
+    fullCharts || !!overlay || (!stageOnly && (!stageOpen || (desk && compact && !compactStage)));
+  const chartsCovered = !fullCharts && (!!overlay || stageOnly || !chartsOpen || compactStage);
+  const stageStyle: CSSProperties =
+    preview && inspectorColumn >= 0
+      ? { gridColumn: stageColumn, gridRow: '1 / -1', alignSelf: 'start', height: previewHeight }
+      : { gridColumn: stageColumn, gridRow: preview ? '1 / -1' : 1 };
+
+  const reset = () => {
+    setCompactPanel(undefined);
+    setCompactSurface('charts');
+    setMaximized(undefined);
+    setRaised(undefined);
+    drag.current = undefined;
+    setDraft(undefined);
+    onChange(defaultStudioPanelLayout());
+  };
+
+  const dismissWindow = () => {
+    setWindowOpen(false);
+    windowButton.current?.focus({ preventScroll: true });
+  };
+
+  const runWindowAction = (action: () => void) => {
+    action();
+    dismissWindow();
+  };
+
+  const surfaces = [
+    { key: 'charts', label: 'Charts', open: compact ? !chartsCovered : chartsOpen },
+    { key: 'stage', label: 'Stage', open: compact ? !stageCovered : stageOpen },
+  ] as const;
+
+  const toggleSurface = ({ key, open }: (typeof surfaces)[number]) => {
+    const opening = !open;
+    const other = key === 'charts' ? 'stage' : 'charts';
+    const nextChartsOpen = key === 'charts' ? opening : chartsOpen || !opening;
+    const nextStageOpen = key === 'stage' ? opening : stageOpen || !opening;
+    if (compact) showWorkspace(opening ? key : other);
+    if (chartsOpen !== nextChartsOpen || stageOpen !== nextStageOpen)
+      onChange({ ...layout, chartsOpen: nextChartsOpen, stageOpen: nextStageOpen });
+  };
+
   return (
     <div
       className="studio-dock"
       data-studio-compact={compact}
+      data-studio-desk={desk}
       onKeyDown={(event) => {
         if (event.defaultPrevented || !overlay || event.key !== 'Escape') return;
         if (
@@ -396,47 +545,116 @@ export function StudioDock({
           return;
         event.preventDefault();
         event.stopPropagation();
-        showStage();
+        showWorkspace();
       }}
     >
-      {!stageOnly && (
+      {!surfaceOnly && (
         <nav className="studio-dock-switcher" aria-label="Studio panels">
-          {(compact || !!overlay) && (
-            <button type="button" aria-pressed={!overlay} onClick={showStage}>
+          {desk && chartsOpen && (compact || !!overlay) && (
+            <button
+              type="button"
+              aria-pressed={!chartsCovered}
+              onClick={() => showWorkspace('charts')}
+            >
+              Charts
+            </button>
+          )}
+          {((compact && stageOpen) || (!!overlay && (!desk || !chartsOpen))) && (
+            <button
+              type="button"
+              aria-pressed={!stageCovered}
+              onClick={() => showWorkspace('stage')}
+            >
               Stage
             </button>
           )}
-          {panelIds.map((id) => (
-            <button
-              key={id}
-              type="button"
-              ref={(button) => {
-                if (button) switchers.current.set(id, button);
-                else switchers.current.delete(id);
+          {desk ? (
+            <div
+              className="studio-dock-window"
+              ref={windowPicker}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setWindowOpen(false);
               }}
-              aria-controls={`${idPrefix}-${id}`}
-              aria-label={`${isVisible(id) ? 'Close' : 'Open'} ${panelNames[id]}`}
-              aria-expanded={isVisible(id)}
-              onClick={() => toggle(id)}
+              onKeyDown={(event) => {
+                if (windowOpen && event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  dismissWindow();
+                }
+              }}
             >
-              {panelNames[id]}
+              <button
+                type="button"
+                ref={windowButton}
+                aria-expanded={windowOpen}
+                aria-controls={`${idPrefix}-window`}
+                onClick={() => setWindowOpen(!windowOpen)}
+              >
+                Window <ChevronDown size={14} aria-hidden="true" />
+              </button>
+              <div
+                id={`${idPrefix}-window`}
+                className="studio-dock-window-menu"
+                hidden={!windowOpen}
+              >
+                {surfaces.map((surface) => (
+                  <button
+                    key={surface.key}
+                    type="button"
+                    aria-label={`${surface.open ? 'Close' : 'Open'} ${surface.label}`}
+                    aria-pressed={surface.open}
+                    aria-controls={`${idPrefix}-${surface.key}`}
+                    onClick={() => runWindowAction(() => toggleSurface(surface))}
+                  >
+                    {surface.label}
+                  </button>
+                ))}
+                {availablePanels.map((id) => {
+                  const open = compact ? isVisible(id) : view[id].open;
+                  return (
+                    <button
+                      type="button"
+                      key={id}
+                      aria-label={`${open ? 'Close' : 'Open'} ${panelNames[id]}`}
+                      aria-pressed={open}
+                      aria-controls={`${idPrefix}-${id}`}
+                      onClick={() => runWindowAction(() => toggle(id))}
+                    >
+                      {panelNames[id]}
+                    </button>
+                  );
+                })}
+                <button type="button" onClick={() => runWindowAction(reset)}>
+                  <RotateCcw size={14} aria-hidden="true" />
+                  Reset panels
+                </button>
+              </div>
+            </div>
+          ) : (
+            availablePanels.map((id) => (
+              <button
+                key={id}
+                type="button"
+                ref={(button) => {
+                  if (button) switchers.current.set(id, button);
+                  else switchers.current.delete(id);
+                }}
+                aria-controls={`${idPrefix}-${id}`}
+                aria-label={`${isVisible(id) ? 'Close' : 'Open'} ${panelNames[id]}`}
+                aria-expanded={isVisible(id)}
+                onClick={() => toggle(id)}
+              >
+                {panelNames[id]}
+              </button>
+            ))
+          )}
+          {!desk && (
+            <button className="studio-dock-reset" type="button" onClick={reset}>
+              <RotateCcw size={14} aria-hidden="true" />
+              Reset panels
             </button>
-          ))}
-          <button
-            className="studio-dock-reset"
-            type="button"
-            onClick={() => {
-              setCompactPanel(undefined);
-              setMaximized(undefined);
-              setRaised(undefined);
-              drag.current = undefined;
-              setDraft(undefined);
-              onChange(defaultStudioPanelLayout());
-            }}
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-            Reset panels
-          </button>
+          )}
+          {toolbar}
         </nav>
       )}
       <div
@@ -448,39 +666,80 @@ export function StudioDock({
         onPointerCancel={(event) => pointer(event, true, false)}
         onLostPointerCapture={(event) => pointer(event, true, false)}
       >
+        {desk && (
+          <div
+            id={`${idPrefix}-charts`}
+            className="studio-dock-charts"
+            data-covered={chartsCovered}
+            inert={chartsCovered ? true : undefined}
+            style={{ gridColumn: chartsColumn, gridRow: 1 }}
+          >
+            <header
+              className="studio-dock-panel-header studio-dock-surface-header"
+              hidden={surfaceOnly}
+            >
+              <h2>Charts</h2>
+            </header>
+            {charts}
+          </div>
+        )}
         <div
+          id={`${idPrefix}-stage`}
           className="studio-dock-stage"
-          data-covered={!!overlay}
-          inert={overlay ? true : undefined}
-          style={{ gridColumn: left.length + 1, gridRow: 1 }}
+          data-covered={stageCovered}
+          data-preview={preview}
+          inert={stageCovered ? true : undefined}
+          style={stageStyle}
         >
+          {desk && (
+            <header
+              className="studio-dock-panel-header studio-dock-surface-header"
+              hidden={surfaceOnly}
+            >
+              <h2>Stage</h2>
+              {onStageFullscreen && (
+                <button
+                  type="button"
+                  aria-label="Stage fullscreen"
+                  title="Stage fullscreen"
+                  onClick={onStageFullscreen}
+                >
+                  <Maximize2 size={14} aria-hidden="true" />
+                </button>
+              )}
+            </header>
+          )}
           {stage}
         </div>
-        {panelIds.map((id) => {
+        {castMount && <div ref={castSlot} className="studio-dock-cast-slot" />}
+        {availablePanels.map((id) => {
           const panel = view[id];
           const name = panelNames[id];
           const visible = isVisible(id);
-          const Floating = panel.placement === 'floating';
+          const floating = panel.placement === 'floating';
+          const inline = id === 'cast' && !!inlineHost;
           const { min, max, size } = resizeLimits(id, panel.placement);
-          return (
+          const section = (
             <section
               className="studio-dock-panel"
               data-dock={panel.placement}
               data-expanded={overlay === id}
+              data-inline={inline}
+              data-stage-stack={preview && id === 'inspector' && panel.placement === 'right'}
               key={id}
               id={`${idPrefix}-${id}`}
               aria-label={`${name} panel`}
               hidden={!visible}
               style={visible ? panelStyle(id) : undefined}
               onPointerDownCapture={() => {
-                if (Floating && regular) setRaised(id);
+                if (floating && regular) setRaised(id);
               }}
               onFocusCapture={() => {
-                if (Floating && regular) setRaised(id);
+                if (floating && regular) setRaised(id);
               }}
             >
               <header className="studio-dock-panel-header">
-                {Floating && regular && (
+                {floating && regular && (
                   <button
                     type="button"
                     className="studio-dock-drag"
@@ -535,7 +794,8 @@ export function StudioDock({
               <div className="studio-dock-panel-content">{panels[id]}</div>
               {visible &&
                 regular &&
-                (Floating ? (
+                !inline &&
+                (floating ? (
                   <button
                     type="button"
                     className="studio-dock-float-resize"
@@ -560,6 +820,7 @@ export function StudioDock({
                 ))}
             </section>
           );
+          return id === 'cast' && castMount ? createPortal(section, castMount, id) : section;
         })}
       </div>
     </div>

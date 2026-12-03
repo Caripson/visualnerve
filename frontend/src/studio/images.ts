@@ -242,6 +242,17 @@ function attachAsset(assets: StudioAssetV1[], image: PreparedStudioImage) {
   return { asset, assets: [...assets, asset] };
 }
 
+/** Drop only the released original. Other Cast members may still share its bytes. */
+export function removeUnusedStudioAsset(
+  assets: StudioAssetV1[],
+  cast: CastMember[],
+  assetId: string,
+): StudioAssetV1[] {
+  return cast.some(({ content }) => content.kind === 'asset' && content.assetId === assetId)
+    ? assets
+    : assets.filter(({ id }) => id !== assetId);
+}
+
 function newImageSprite(
   cast: CastMember,
   asset: StudioAssetV1,
@@ -329,14 +340,11 @@ export function replaceStudioCastImage(
     (member): CastMember =>
       member.id === cast.id ? { ...member, content: { kind: 'asset', assetId: asset.id } } : member,
   );
-  const retainsPrevious = members.some(
-    ({ content }) => content.kind === 'asset' && content.assetId === previous,
-  );
   return {
     graph: withProject(graph, {
       ...studio,
       cast: members,
-      assets: retainsPrevious ? assets : assets.filter(({ id }) => id !== previous),
+      assets: removeUnusedStudioAsset(assets, members, previous),
     }),
     assetId: asset.id,
   };

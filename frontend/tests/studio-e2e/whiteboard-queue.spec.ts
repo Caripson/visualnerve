@@ -22,10 +22,13 @@ test('builds Checkout and Receipt from the whiteboard and runs the queue while S
   const arrivals = originalNodes.find((node) => node.type === 'source')!;
   const outcome = originalNodes.find((node) => node.type === 'outcome')!;
   const stage = page.locator('.studio-stage');
+  const charts = page.locator('.studio-charts');
 
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
-  if (!(await cast.isVisible()))
+  if (!(await cast.isVisible())) {
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
     await page.getByRole('button', { name: 'Open Cast', exact: true }).click();
+  }
   await page.getByLabel('Import image to Cast', { exact: true }).setInputFiles(whiteboard);
   await expect(
     cast.getByRole('button', { name: 'checkout-whiteboard.png', exact: true }),
@@ -37,12 +40,12 @@ test('builds Checkout and Receipt from the whiteboard and runs the queue while S
   await expect(cast.getByText('image/png · 1 use')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Lock geometry', exact: true }).check();
 
-  await stage.locator(`.react-flow__node[data-id="${starter.id}"]`).click();
+  await charts.locator(`.react-flow__node[data-id="${starter.id}"]`).click();
   const addNext = page.getByRole('button', { name: 'Add next', exact: true });
   const insertWork = page.getByRole('button', { name: 'Insert work step', exact: true });
   await addNext.click();
   await insertWork.click();
-  const chosenNode = stage.locator('.react-flow__node.selected');
+  const chosenNode = charts.locator('.react-flow__node.selected');
   await expect(chosenNode).not.toHaveAttribute('data-id', starter.id);
   const checkoutId = (await chosenNode.getAttribute('data-id'))!;
   await addNext.click();
@@ -120,7 +123,8 @@ test('builds Checkout and Receipt from the whiteboard and runs the queue while S
       `${receiptId}/${outcome.id}`,
     ]),
   );
-  await stage.getByRole('button', { name: /^fit view$/i }).click();
+  await page.getByRole('button', { name: 'Collapse simulation panel', exact: true }).click();
+  await charts.getByRole('button', { name: /^fit view$/i }).click();
 
   const controls = page.getByRole('region', { name: 'Score controls', exact: true });
   const queue = page.getByLabel('Studio queue length', { exact: true });
@@ -156,10 +160,12 @@ test('builds Checkout and Receipt from the whiteboard and runs the queue while S
   await expect(simulationClock).toHaveText('Simulation 8.000 s');
   await expect(queue).toHaveText('0');
   for (const id of [checkoutId, receiptId]) {
-    const work = stage.locator(`[data-simulation-logical-node="${id}"]`).first();
+    await charts.locator(`.react-flow__node[data-id="${id}"]`).press('Space');
+    const work = charts.locator(`[data-simulation-logical-node="${id}"]`).first();
     await expect(work.locator('.simulation-node-queue')).toHaveText('Queue 0 · done 24');
   }
+  await charts.locator(`.react-flow__node[data-id="${outcome.id}"]`).press('Space');
   await expect(
-    stage.getByRole('region', { name: 'Simulation details for Exit', exact: true }),
+    charts.getByRole('region', { name: 'Simulation details for Exit', exact: true }),
   ).toContainText('2400.00 SEK revenue');
 });

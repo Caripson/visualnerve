@@ -667,6 +667,22 @@ describe('Studio document', () => {
     expect(remapStudioGraph(reopened, new Map())).toBe(reopened);
   });
 
+  it('seeds archive keyframe identity by parent track even when both orders change', () => {
+    const { graph, project } = trackFixture();
+    const tracks = [...project.tracks].reverse().map((track) => ({
+      ...track,
+      keyframes: [...track.keyframes].reverse(),
+    }));
+    const { studio } = backupGraphIdentity(
+      withStudio(graph, project),
+      withStudio(graph, { ...project, tracks }),
+    );
+    expect(studio?.tracks).toEqual(new Map(tracks.map(({ id }) => [id, id])));
+    expect(studio?.keyframes).toEqual(
+      new Map(tracks.flatMap(({ keyframes }) => keyframes.map(({ id }) => [id, id]))),
+    );
+  });
+
   it('rejects invalid keyframe references, identities, frame offsets and property values', () => {
     const { graph, project } = trackFixture();
     const [position, scale, color, opacity] = project.tracks;

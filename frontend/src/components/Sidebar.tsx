@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type RefCallback } from 'react';
 import {
   Clock3,
   Folder,
@@ -26,9 +26,11 @@ import { AreaIcon } from '../ui/icons';
 export function Sidebar({
   open,
   importFile,
+  studioCastRef,
 }: {
   open: (name: DialogName) => void;
   importFile: () => void;
+  studioCastRef?: RefCallback<HTMLDivElement>;
 }) {
   const { t } = useI18n();
   const diagrams = useEditor((s) => s.diagrams);
@@ -214,6 +216,7 @@ export function Sidebar({
           </div>
         )}
       </div>
+      {studioCastRef && <div className="workspace-studio-cast" ref={studioCastRef} />}
       <div className="sidebar-footer">
         <BackupNudge settings={() => open('settings')} />
         <button onClick={importFile}>

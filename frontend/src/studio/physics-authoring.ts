@@ -35,24 +35,23 @@ function bodyPose(transform: Transform, pixelsPerMetre: number): StudioPhysicsPo
   };
 }
 
-export function studioBodyTransform(
+export function projectStudioBodySprite(
+  transform: Transform,
   body: StudioPhysicsBody,
   pose: StudioPhysicsPose,
   pixelsPerMetre: number,
 ): Transform {
-  const collider = body.collider;
-  const [widthM, heightM] =
-    collider.kind === 'circle'
-      ? [collider.radiusM * 2, collider.radiusM * 2]
-      : [collider.widthM, collider.heightM];
-  const widthPx = widthM * pixelsPerMetre;
-  const heightPx = heightM * pixelsPerMetre;
+  const { xPx, yPx, widthPx, heightPx } = transform;
+  const angle = body.pose.rotationRad - pose.rotationRad;
+  const offsetX = xPx + widthPx / 2 - body.pose.xM * pixelsPerMetre;
+  const offsetY = yPx + heightPx / 2 + body.pose.yM * pixelsPerMetre;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
   return {
-    xPx: pose.xM * pixelsPerMetre - widthPx / 2,
-    yPx: -pose.yM * pixelsPerMetre - heightPx / 2,
-    widthPx,
-    heightPx,
-    rotationRad: -pose.rotationRad,
+    ...transform,
+    xPx: pose.xM * pixelsPerMetre + offsetX * cos - offsetY * sin - widthPx / 2,
+    yPx: -pose.yM * pixelsPerMetre + offsetX * sin + offsetY * cos - heightPx / 2,
+    rotationRad: transform.rotationRad + angle,
   };
 }
 
@@ -176,7 +175,13 @@ export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, chang
   const project = projectOf(graph);
   const sprite = project.sprites.find(({ id }) => id === spriteId);
   const body = project.bodies?.find(({ id }) => id === sprite?.bodyId);
-  if (!sprite || !body || !project.physics || !changes.transform)
+  if (
+    !sprite ||
+    !body ||
+    !project.physics ||
+    !changes.transform ||
+    project.sprites.some((other) => other.id !== spriteId && other.bodyId === body.id)
+  )
     return updateStudioSprite(graph, spriteId, changes);
   if (sprite.locked && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');

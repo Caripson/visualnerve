@@ -21,11 +21,19 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
   await page.getByLabel('New diagram name').fill('Studio ball and floor');
   await page.getByRole('button', { name: 'Blank', exact: false }).click();
   await page.getByRole('button', { name: 'Create diagram', exact: true }).click();
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Stage', exact: true }).click();
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Inspector', exact: true }).click();
 
   const stage = page.locator('.studio-stage');
   const physics = page.getByRole('region', { name: 'Physics', exact: true });
   const enable = physics.getByRole('button', { name: 'Enable physics', exact: true });
-  await page.getByRole('button', { name: 'Draw circle', exact: true }).click();
+  const tools = stage.getByRole('group', { name: 'Stage tools', exact: true });
+  const circleTool = tools.getByRole('button', { name: 'Draw circle', exact: true });
+  const rectangleTool = tools.getByRole('button', { name: 'Draw rectangle', exact: true });
+  const selectTool = tools.getByRole('button', { name: 'Select and move', exact: true });
+  await circleTool.click();
   const circleSurface = page.getByRole('group', { name: 'Draw circle on Stage', exact: true });
   await expect(circleSurface).toBeFocused();
   const circleArea = (await circleSurface.boundingBox())!;
@@ -34,6 +42,9 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
     { x: circleArea.x + 120, y: circleArea.y + 100 },
     { x: circleArea.x + 176, y: circleArea.y + 148 },
   );
+  await expect(circleTool).toHaveAttribute('aria-pressed', 'true');
+  await circleSurface.press('Escape');
+  await expect(selectTool).toHaveAttribute('aria-pressed', 'true');
   await expect(physics.getByText('Dynamic circle', { exact: true })).toBeVisible();
   await enable.click();
   const mass = physics.getByLabel('Mass (kg)', { exact: true });
@@ -49,7 +60,8 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
 
   const circle = stage.locator('[data-body-id]').first();
   await expect(circle).toBeVisible();
-  await page.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  await circleTool.press('Shift+U');
+  await expect(rectangleTool).toHaveAttribute('aria-pressed', 'true');
   const rectangleSurface = page.getByRole('group', {
     name: 'Draw rectangle on Stage',
     exact: true,
@@ -70,6 +82,8 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
       y: floorY + 22,
     },
   );
+  await rectangleSurface.press('v');
+  await expect(selectTool).toHaveAttribute('aria-pressed', 'true');
   await expect(physics.getByText('Static rectangle', { exact: true })).toBeVisible();
   await enable.click();
   await expect(stage.locator('[data-body-id]')).toHaveCount(2);
@@ -102,6 +116,8 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
   const savedWithContact = authored(await exportStudio(page));
   expect(savedWithContact.bodies).toEqual(saved.bodies);
   expect(savedWithContact.behaviorInstances).toHaveLength(1);
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Score', exact: true }).click();
   const controls = page.getByRole('region', { name: 'Score controls', exact: true });
   await controls.getByRole('button', { name: 'Play', exact: true }).click();
   const hold = controls.getByRole('button', { name: 'Hold Score', exact: true });

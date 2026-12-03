@@ -32,6 +32,12 @@ test('a live queue moves Score between markers while pause, preview and reset re
   const pausedQueue = (await queue.textContent())!;
   expect(Number(pausedQueue)).toBeGreaterThan(10);
   const tick = await control.getByText(/^Simulation /).textContent();
+  await page.getByRole('button', { name: '3D view', exact: true }).click();
+  await expect(control).toBeHidden();
+  await page.getByRole('button', { name: '2D view', exact: true }).click();
+  await expect(control.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(control.getByText('Live frame 30', { exact: true })).toBeVisible();
+  await expect(control.getByText(/^Simulation /)).toHaveText(tick!);
   const animate = page.getByLabel('Animate keyframes', { exact: true });
   await animate.uncheck();
   await expect(stage.getByText('Rush', { exact: true })).not.toHaveCSS(

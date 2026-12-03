@@ -68,6 +68,7 @@ test('one sprite identity follows Stage, Score and Inspector through editing, un
   await expect(inspector.getByLabel('Sprite name')).toHaveValue(second.name);
   await expect(detail).toHaveAttribute('aria-pressed', 'true');
 
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Close Score', exact: true }).click();
   await expect(score).toBeHidden();
   await page.getByRole('button', { name: 'Add node', exact: true }).click();

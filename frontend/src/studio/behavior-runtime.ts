@@ -70,7 +70,7 @@ export class StudioBehaviorRuntime {
   private readonly sprites = new Map<string, ActiveBinding[]>();
   private readonly frames = new Map<string, ActiveBinding[]>();
   private readonly spans: Map<string, ScoreSpan>;
-  private readonly spritesByBody: ReadonlyMap<string, string>;
+  private readonly spritesByBody = new Map<string, string[]>();
   private readonly scheduledSprites: ReadonlySet<string>;
   private readonly keyframedOpacity: Set<string>;
   private readonly opacity = new Map<string, StudioSpriteOpacity>();
@@ -81,9 +81,9 @@ export class StudioBehaviorRuntime {
 
   constructor(project: StudioProjectV1, sources: readonly StudioBehaviorSource[]) {
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
-    this.spritesByBody = new Map(
-      project.sprites.flatMap(({ id, bodyId }) => (bodyId ? [[bodyId, id] as const] : [])),
-    );
+    for (const { id, bodyId } of project.sprites)
+      if (bodyId) register(this.spritesByBody, bodyId, id);
+    for (const ids of this.spritesByBody.values()) ids.sort();
     this.scheduledSprites = new Set(project.spans.map(({ spriteId }) => spriteId));
     this.keyframedOpacity = new Set(
       project.tracks?.filter(({ property }) => property === 'opacity').map(({ spanId }) => spanId),
@@ -177,28 +177,28 @@ export class StudioBehaviorRuntime {
         [bodyAId, colliderAId, bodyBId, colliderBId],
         [bodyBId, colliderBId, bodyAId, colliderAId],
       ]) {
-        const spriteId = this.spritesByBody.get(bodyId);
-        if (!spriteId) continue;
-        const spanId = active.get(spriteId);
-        if (spanId === undefined && this.scheduledSprites.has(spriteId)) continue;
-        const fault = this.dispatch(
-          this.sprites.get(spriteId),
-          {
-            ...score.position,
-            kind: 'spriteContact',
-            tick,
-            arrivalOrdinal: score.arrivalOrdinal,
-            spriteId,
-            spanId: spanId ?? '',
-            bodyId,
-            colliderId,
-            otherBodyId,
-            otherColliderId,
-          },
-          0,
-          signals,
-        );
-        if (fault) return { signals: [], fault };
+        for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
+          const spanId = active.get(spriteId);
+          if (spanId === undefined && this.scheduledSprites.has(spriteId)) continue;
+          const fault = this.dispatch(
+            this.sprites.get(spriteId),
+            {
+              ...score.position,
+              kind: 'spriteContact',
+              tick,
+              arrivalOrdinal: score.arrivalOrdinal,
+              spriteId,
+              spanId: spanId ?? '',
+              bodyId,
+              colliderId,
+              otherBodyId,
+              otherColliderId,
+            },
+            0,
+            signals,
+          );
+          if (fault) return { signals: [], fault };
+        }
       }
     }
     return { signals };

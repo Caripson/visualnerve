@@ -1,11 +1,21 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sharedGraph, defaultCollaborationShareScope } from '../src/collaboration/document/scope';
+import { parseCsv } from '../src/data/csv';
 import { parseImport } from '../src/export/semantic';
-import type { Diagram, Graph } from '../src/model/types';
+import { historyDigest, historyJsonBytes } from '../src/history/codec';
+import {
+  base,
+  blankGraph,
+  newNode,
+  type Diagram,
+  type Graph,
+  type Owner,
+} from '../src/model/types';
 import { useEditor } from '../src/state/editor';
-import { WorkspaceDatabase } from '../src/storage/database';
+import { WorkspaceDatabase, type WorkspaceBackup } from '../src/storage/database';
 import { Repository } from '../src/storage/repository';
-import { getStudioProject } from '../src/studio/document';
+import { getStudioProject, type StudioProjectExtension } from '../src/studio/document';
+import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/transfer';
 import { instantiate } from '../src/templates/templates';
 import fixture from './fixtures/studio/project.json?raw';
 
@@ -27,6 +37,16 @@ afterEach(async () => {
 });
 
 const project = () => parseImport('json', fixture);
+
+async function setArchivedStudio(backup: WorkspaceBackup, studio: StudioProjectExtension) {
+  const [snapshot] = backup.history!.snapshots;
+  const [content] = backup.history!.contents;
+  content.graph.diagram.settings.studio = studio;
+  content.digest = await historyDigest(content.graph);
+  content.bytes = historyJsonBytes(content.graph);
+  content.id = `${snapshot.diagramId}:${content.digest}`;
+  snapshot.contentId = content.id;
+}
 
 it('preserves sprite identities and independent transforms through edit, undo and reopen', async () => {
   const graph = await repo.importGraph(project());
@@ -136,4 +156,113 @@ it('keeps a newer Studio payload readable while rejecting saves and copies that 
   });
   await expect(repo.saveGraph(graph, graph.diagram.version)).rejects.toMatchObject({ status: 422 });
   expect((await repo.getGraph(graph.diagram.id)).diagram.settings.studio).toEqual(opaque);
+});
+
+it('rejects remapping a live CSV identity referenced by an opaque Studio project', async () => {
+  const existing = blankGraph('Existing diagram');
+  const future = blankGraph('Future diagram');
+  const dataset = parseCsv('Name,Count\nSynthetic,1', 'counter.csv');
+  existing.dataset = { ...dataset, diagramId: existing.diagram.id };
+  future.dataset = { ...dataset, diagramId: future.diagram.id };
+  future.diagram.settings.studio = { schemaVersion: 12, future: { datasetId: dataset.id } };
+  await repo.importGraph(existing);
+
+  await expect(repo.importGraph(future)).rejects.toMatchObject({
+    status: 409,
+    code: 'STUDIO_UNSUPPORTED_VERSION',
+  });
+  expect(await db.diagrams.count()).toBe(1);
+  expect(await db.datasets.count()).toBe(1);
+  expect((await repo.getGraph(existing.diagram.id)).dataset?.id).toBe(dataset.id);
+});
+
+it('rejects an opaque backup merge when only the referenced owner identity would change', async () => {
+  const existing = blankGraph('Existing diagram');
+  const future = blankGraph('Future diagram');
+  const owner: Owner = {
+    ...base(),
+    name: 'Existing owner',
+    kind: 'person',
+    color: '#000000',
+    metadata: {},
+  };
+  existing.owners = [owner];
+  existing.nodes = [newNode(existing.diagram.id, { ownerIds: [owner.id] })];
+  const [savedOwner] = (await repo.importGraph(existing)).owners;
+  future.diagram.settings.studio = { schemaVersion: 12, future: { ownerId: owner.id } };
+  const backup: WorkspaceBackup = {
+    format: 'visual-nerve-workspace',
+    formatVersion: 1,
+    diagrams: [future.diagram],
+    nodes: [],
+    edges: [],
+    owners: [{ ...owner, name: 'Different imported owner' }],
+    settings: [],
+    templates: [],
+  };
+  await expect(repo.restore(backup, 'merge')).rejects.toMatchObject({
+    status: 409,
+    code: 'STUDIO_UNSUPPORTED_VERSION',
+  });
+  expect(await db.diagrams.count()).toBe(1);
+  expect(await db.owners.toArray()).toEqual([savedOwner]);
+
+  const [restored] = await repo.restore({ ...backup, owners: [owner] }, 'merge');
+  expect(restored.diagram.id).toBe(future.diagram.id);
+  expect(restored.diagram.settings.studio).toEqual(future.diagram.settings.studio);
+});
+
+it('preserves an opaque Studio history image on replace and rolls back a colliding merge', async () => {
+  const graph = await repo.importGraph(project());
+  const diagramId = graph.diagram.id;
+  await repo.history.create(diagramId, {
+    name: 'Archived Studio',
+    baseVersion: graph.diagram.version,
+  });
+  const before = await db.backup();
+  const backup = structuredClone(before);
+  const opaque = { schemaVersion: 12, future: { nodeId: graph.nodes[0].id, values: [null, 8] } };
+  await setArchivedStudio(backup, opaque);
+  const decoded = decodeWorkspaceTransfer(
+    JSON.parse(JSON.stringify(encodeWorkspaceTransfer(backup))),
+  );
+
+  await expect(repo.restore(decoded, 'merge')).rejects.toMatchObject({
+    status: 409,
+    code: 'STUDIO_UNSUPPORTED_VERSION',
+  });
+  expect({ ...(await db.backup()), exportedAt: before.exportedAt }).toEqual(before);
+
+  await repo.restore(decoded, 'replace');
+  const [stored] = await repo.history.list(diagramId);
+  const archived = (await repo.history.read(diagramId, stored.id)).graph;
+  expect(archived.diagram.settings.studio).toEqual(opaque);
+  expect(getStudioProject(archived)).toBeUndefined();
+  expect(getStudioProject(await repo.getGraph(diagramId))).toEqual(getStudioProject(graph));
+});
+
+it('rolls back a merge that would rekey a dataset referenced only by opaque Studio history', async () => {
+  const source = blankGraph('Archived diagram');
+  const dataset = parseCsv('Name,Count\nSynthetic,1', 'counter.csv');
+  source.dataset = { ...dataset, diagramId: source.diagram.id };
+  const graph = await repo.importGraph(source);
+  await repo.history.create(graph.diagram.id, {
+    name: 'With the original source',
+    baseVersion: graph.diagram.version,
+  });
+  await repo.saveGraph({ ...graph, dataset: undefined, datasets: [] }, graph.diagram.version);
+  const backup = await db.backup();
+  await setArchivedStudio(backup, { schemaVersion: 12, future: { datasetId: dataset.id } });
+  await repo.removeDiagram(graph.diagram.id);
+  const existing = blankGraph('Existing diagram');
+  existing.dataset = { ...dataset, diagramId: existing.diagram.id };
+  await repo.importGraph(existing);
+
+  await expect(repo.restore(backup, 'merge')).rejects.toMatchObject({
+    status: 409,
+    code: 'STUDIO_UNSUPPORTED_VERSION',
+  });
+  expect(await db.diagrams.count()).toBe(1);
+  expect(await db.datasets.count()).toBe(1);
+  expect(await db.historyContents.count()).toBe(0);
 });

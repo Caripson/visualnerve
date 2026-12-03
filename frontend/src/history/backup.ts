@@ -434,16 +434,17 @@ async function importHistoryBackupData(
           })),
           owners: original.owners.map((owner) => ({ ...owner, id: identity(owners, owner.id) })),
         };
-        graph = remapDataModelSources(
-          graph,
-          new Map([...sourceIds].map(([id, value]) => [id, value!])),
-        );
+        const datasetMap = new Map([...sourceIds].map(([id, value]) => [id, value!]));
+        graph = remapDataModelSources(graph, datasetMap);
         graph = remapAnalysisReferences(graph, nodes);
         graph = remapNotationGraph(graph, nodes);
-        const datasetMap = new Map([...sourceIds].map(([id, value]) => [id, value!]));
         graph = remapPresentation(graph, nodes);
         graph = remapBehaviorLibrary(graph, nodes);
-        graph = remapStudioGraph(graph, nodes, { clone: !sameDiagram, idMap: studio });
+        graph = remapStudioGraph(graph, nodes, {
+          clone: !sameDiagram,
+          idMap: studio,
+          relatedIds: [edges, owners, datasetMap],
+        });
         if (original.diagram.settings.storyboard)
           graph = setStoryboard(graph, {
             ...getStoryboard(original),

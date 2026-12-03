@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Graph } from '../src/model/types';
 import { backupGraphIdentity } from '../src/storage/backup-identity';
 import {
+  projectStudioBodySprite,
+  updateStudioSpriteWithBody,
+} from '../src/studio/physics-authoring';
+import {
   getStudioProject,
   remapStudioGraph,
   validateStudioGraph,
@@ -65,6 +69,40 @@ function fixture() {
 }
 
 describe('saved Studio physics', () => {
+  it('moves independent visual projections with one body while preserving their offsets', () => {
+    const { graph, project, ball } = fixture();
+    const pixelsPerMetre = project.physics.pixelsPerMetre;
+    const centreX = ball.pose.xM * pixelsPerMetre;
+    const centreY = -ball.pose.yM * pixelsPerMetre;
+    const transform = {
+      xPx: centreX + 30,
+      yPx: centreY - 5,
+      widthPx: 20,
+      heightPx: 10,
+      rotationRad: 0.1,
+    };
+    const sprites = project.sprites.map((sprite) => ({
+      ...sprite,
+      bodyId: ball.id,
+    }));
+    const source = withStudio(graph, { ...project, sprites });
+    const edited = getStudioProject(
+      updateStudioSpriteWithBody(source, sprites[1].id, { transform }),
+    )!;
+    expect(edited.bodies).toEqual(project.bodies);
+    expect(edited.sprites[0]).toEqual(sprites[0]);
+    expect(edited.sprites[1].transform).toEqual(transform);
+
+    const resting = projectStudioBodySprite(transform, ball, ball.pose, pixelsPerMetre);
+    expect(resting).toEqual(transform);
+    const pose = { xM: 2, yM: 1, rotationRad: ball.pose.rotationRad - Math.PI / 2 };
+    const moved = projectStudioBodySprite(transform, ball, pose, pixelsPerMetre);
+    expect(moved.xPx).toBeCloseTo(pose.xM * pixelsPerMetre - 10);
+    expect(moved.yPx).toBeCloseTo(-pose.yM * pixelsPerMetre + 35);
+    expect(moved.rotationRad).toBeCloseTo(transform.rotationRad + Math.PI / 2);
+    expect(moved).toMatchObject({ widthPx: 20, heightPx: 10 });
+  });
+
   it('round-trips the world, bodies, sprite links and authored SI values', () => {
     const { graph, project } = fixture();
     expect(Object.hasOwn(getStudioProject(graph)!, 'physics')).toBe(false);
@@ -120,7 +158,6 @@ describe('saved Studio physics', () => {
     );
     const [first, second] = project.sprites;
     invalid({ sprites: [{ ...first, bodyId: id() }, second] }, 'sprites.0.bodyId');
-    invalid({ sprites: [first, { ...second, bodyId: first.bodyId }] }, 'sprites.1.bodyId');
   });
 
   it('reserves the body transform while permitting visual Score tracks', () => {
@@ -137,15 +174,27 @@ describe('saved Studio physics', () => {
   });
 
   it('shares remapped world, body and collider identities across a clone and saved history', () => {
-    const { graph, project, floor } = fixture();
-    const source = withStudio(graph, project);
+    const { graph, project, ball, floor } = fixture();
+    const shared = {
+      ...project,
+      sprites: project.sprites.map((sprite) => ({ ...sprite, bodyId: ball.id })),
+    };
+    const source: Graph = JSON.parse(JSON.stringify(withStudio(graph, shared)));
+    validateStudioGraph(source);
+    expect(getStudioProject(source)).toEqual(shared);
     const clonedGraph = remapStudioGraph(source, new Map(), { clone: true });
     const cloned = getStudioProject(clonedGraph)!;
     const identity = backupGraphIdentity(source, clonedGraph);
     const ids = identity.studio!;
     expect(cloned.physics).toEqual({ ...project.physics, id: ids.physics.get(project.physics.id) });
     expect(cloned.physics?.id).not.toBe(project.physics.id);
-    expect(cloned.sprites.map(({ bodyId }) => bodyId)).toEqual(cloned.bodies?.map(({ id }) => id));
+    expect(cloned.sprites.map(({ bodyId }) => bodyId)).toEqual([
+      ids.bodies.get(ball.id),
+      ids.bodies.get(ball.id),
+    ]);
+    expect(cloned.sprites.map(({ transform, opacity }) => ({ transform, opacity }))).toEqual(
+      project.sprites.map(({ transform, opacity }) => ({ transform, opacity })),
+    );
     for (const [index, body] of project.bodies.entries()) {
       expect(cloned.bodies?.[index]).toEqual({
         ...body,
@@ -157,11 +206,12 @@ describe('saved Studio physics', () => {
     }
 
     const earlierFloor = { ...floor, id: id(), collider: { ...floor.collider, id: id() } };
-    const archive = withStudio(graph, { ...project, bodies: [...project.bodies, earlierFloor] });
+    const archive = withStudio(graph, { ...shared, bodies: [...project.bodies, earlierFloor] });
     const remapHistory = () =>
       getStudioProject(remapStudioGraph(archive, identity.nodes, { clone: true, idMap: ids }))!;
     const restored = remapHistory();
     expect(restored.physics).toEqual(cloned.physics);
+    expect(restored.sprites).toEqual(cloned.sprites);
     expect(restored.bodies?.slice(0, -1)).toEqual(cloned.bodies);
     expect(restored.bodies?.at(-1)).toEqual({
       ...earlierFloor,
@@ -170,6 +220,24 @@ describe('saved Studio physics', () => {
     });
     expect(restored.bodies?.at(-1)?.collider.id).not.toBe(earlierFloor.collider.id);
     expect(remapHistory()).toEqual(restored);
-    expect(getStudioProject(source)).toEqual(project);
+    expect(getStudioProject(source)).toEqual(shared);
+  });
+
+  it('keeps collider identity with its body when the saved collection is reordered', () => {
+    const { graph, project, ball, floor } = fixture();
+    const imported = withStudio(graph, { ...project, bodies: [floor, ball] });
+    const { studio } = backupGraphIdentity(withStudio(graph, project), imported);
+    expect(studio?.bodies).toEqual(
+      new Map([
+        [ball.id, ball.id],
+        [floor.id, floor.id],
+      ]),
+    );
+    expect(studio?.colliders).toEqual(
+      new Map([
+        [ball.collider.id, ball.collider.id],
+        [floor.collider.id, floor.collider.id],
+      ]),
+    );
   });
 });

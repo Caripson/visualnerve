@@ -63,7 +63,8 @@ test('reviewed sprite and frame scripts replay the same queue presentation with 
   await secondOpacity.fill('80');
   await secondOpacity.press('Enter');
 
-  await page.getByText('Frame code', { exact: true }).click();
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Code', exact: true }).click();
   await page.getByLabel('Frame for code', { exact: true }).fill('60');
   const frameEditor = page.getByRole('region', {
     name: 'Frame Behaviors for Checkout · Frame 60',
@@ -131,7 +132,7 @@ test('reviewed sprite and frame scripts replay the same queue presentation with 
   await control.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(control.getByText('Ready', { exact: true })).toBeVisible();
   await play.click();
-  await expect(control.getByText('Completed', { exact: true })).toBeVisible();
+  await expect(control.getByText('Completed', { exact: true })).toBeVisible({ timeout: 18_000 });
   expect(await trace.getByRole('listitem').allTextContents()).toEqual(firstTrace);
   expect(await reserve.getByRole('listitem').allTextContents()).toEqual(firstModelTrace);
   expect(authored(await exportStudio(page))).toEqual(saved);

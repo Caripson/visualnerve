@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankGraph } from '../src/model/types';
+import { deleteStudioCastMember, renameStudioCastMember } from '../src/studio/cast-authoring';
 import { emptyStudioProject, getStudioProject, studioAssetLimits } from '../src/studio/document';
 import {
   importStudioImage,
@@ -250,6 +251,49 @@ describe('Studio image import', () => {
     expect(replaceStudioCastImage(changed.graph, first.castId, replacement).graph).toBe(
       changed.graph,
     );
+  });
+
+  it('renames one Cast member while keeping the original and its existing instances', async () => {
+    const image = await prepareStudioImage(file(png, 'Whiteboard.png').file);
+    const first = importStudioImage(studioGraph(), image, { position: { xPx: 15, yPx: 30 } });
+    const second = placeStudioImage(first.graph, first.castId, { xPx: 75, yPx: 30 });
+    const before = getStudioProject(second.graph)!;
+    const renamed = renameStudioCastMember(second.graph, first.castId, '  Checkout sketch  ');
+    const after = getStudioProject(renamed)!;
+
+    expect(after.cast).toEqual([{ ...before.cast[0], name: 'Checkout sketch' }]);
+    expect(after.assets).toBe(before.assets);
+    expect(after.sprites).toBe(before.sprites);
+    expect(before.cast[0].name).toBe('Whiteboard.png');
+    expect(renameStudioCastMember(renamed, first.castId, 'Checkout sketch')).toBe(renamed);
+    expect(() => renameStudioCastMember(renamed, first.castId, ' ')).toThrow(
+      'Enter a Cast member name',
+    );
+  });
+
+  it('blocks deletion of a referenced Cast member and releases only its last unshared original', async () => {
+    const [image, otherImage] = await Promise.all([
+      prepareStudioImage(file(png, 'Whiteboard.png').file),
+      prepareStudioImage(file(webp, 'Sign.webp').file),
+    ]);
+    const first = importStudioImage(studioGraph(), image);
+    const second = importStudioImage(first.graph, image, { name: 'Shared whiteboard' });
+    const unrelated = importStudioImage(second.graph, otherImage);
+    const placed = placeStudioImage(unrelated.graph, first.castId, { xPx: 7, yPx: 12 });
+    const before = getStudioProject(unrelated.graph)!;
+
+    expect(() => deleteStudioCastMember(placed.graph, first.castId)).toThrow('sprites that use');
+    expect(getStudioProject(placed.graph)?.sprites.map(({ id }) => id)).toEqual([placed.spriteId]);
+
+    const oneRemaining = deleteStudioCastMember(unrelated.graph, first.castId);
+    const shared = getStudioProject(oneRemaining)!;
+    expect(shared.cast.map(({ id }) => id)).toEqual([second.castId, unrelated.castId]);
+    expect(shared.assets).toBe(before.assets);
+
+    const noneRemaining = getStudioProject(deleteStudioCastMember(oneRemaining, second.castId))!;
+    expect(noneRemaining.cast.map(({ id }) => id)).toEqual([unrelated.castId]);
+    expect(noneRemaining.assets.map(({ id }) => id)).toEqual([unrelated.assetId]);
+    expect(before.assets.map(({ id }) => id)).toEqual([first.assetId, unrelated.assetId]);
   });
 
   it('leaves the graph intact if placement is invalid, an image is unverified, or capacity is exhausted', async () => {

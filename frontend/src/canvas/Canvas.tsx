@@ -12,7 +12,6 @@ import {
   useState,
   useSyncExternalStore,
   type DragEvent,
-  type ReactNode,
 } from 'react';
 import {
   applyNodeChanges,
@@ -139,10 +138,7 @@ function toggleRulers() {
     );
 }
 
-export function Canvas({
-  studioLayer,
-  studioSimulation,
-}: { studioLayer?: ReactNode; studioSimulation?: SimulationDisplayView } = {}) {
+export function Canvas({ studioSimulation }: { studioSimulation?: SimulationDisplayView } = {}) {
   const { t, plural } = useI18n();
   const ariaLabels = useMemo(() => canvasAriaLabels(t), [t]);
   const nodeAriaLabel = useCallback((node: GraphNode) => canvasNodeAriaLabel(t, node), [t]);
@@ -835,6 +831,7 @@ export function Canvas({
         return;
       }
       if (s.canvasTool !== 'none') return;
+      if (target?.closest('.studio-stage, .studio-dock-panel, .studio-dock-switcher')) return;
       if (e.key.startsWith('Arrow') && target?.closest('.canvas-guide')) return;
       if (e.key.startsWith('Arrow') || e.key.toLowerCase() === 'f') interruptPresentation.current();
       if (e.key.startsWith('Arrow') && s.selectedNodes.length && !e.ctrlKey && !e.metaKey) {
@@ -1211,7 +1208,6 @@ export function Canvas({
           !filling && graph.diagram.type !== 'mindmap' && !processProjection?.active
         }
       >
-        {studioLayer}
         {!overview?.active && (
           <ParticleOverlay
             renderGraph={renderGraph ?? undefined}

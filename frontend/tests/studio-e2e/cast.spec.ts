@@ -10,6 +10,7 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   await page.getByLabel('New diagram name').fill('Studio whiteboard');
   await page.getByRole('button', { name: 'Blank', exact: false }).click();
   await page.getByRole('button', { name: 'Create diagram', exact: true }).click();
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Open Cast', exact: true }).click();
   const first = await whiteboard(page, 'Queue sketch.png', '#214c6d');
   await page.getByLabel('Import image to Cast').setInputFiles(first);
@@ -32,6 +33,8 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   await expect(stage.locator('[data-sprite-id]')).toHaveCount(2);
   await expect(cast.getByText('image/png · 2 uses')).toBeVisible();
 
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Inspector', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Lock geometry', exact: true }).check();
   await expect(stage.locator('[data-locked="true"]')).toHaveCount(1);
   const original = authored(await exportStudio(page));
@@ -95,7 +98,7 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   const addNode = page.getByRole('button', { name: 'Add node', exact: true });
   await addNode.click();
   await addNode.click();
-  await expect(stage.locator('.react-flow__node')).toHaveCount(2);
+  await expect(page.locator('.studio-charts .react-flow__node')).toHaveCount(2);
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.reload();
   await page.getByLabel('Workspace password', { exact: true }).fill(password);

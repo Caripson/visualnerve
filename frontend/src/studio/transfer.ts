@@ -24,7 +24,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function hasStudio(diagram: unknown): boolean {
-  return record(diagram) && record(diagram.settings) && diagram.settings.studio !== undefined;
+  return record(diagram) && record(diagram.settings) && Object.hasOwn(diagram.settings, 'studio');
 }
 
 function requireStudioDev() {

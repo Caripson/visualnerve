@@ -30,24 +30,14 @@
 
 .studio-shape-drawing-controls {
   position: absolute;
-  z-index: 1;
-  right: 0.5rem;
-  top: 0.5rem;
-  left: 0.5rem;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.375rem;
-  padding: 0.375rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--muted);
-  box-shadow: var(--shadow);
+  right: 8px;
+  bottom: 8px;
 }
 
+.studio-shape-drawing-controls:not(:focus-within),
 .studio-shape-drawing-controls p {
-  margin: 0;
-  font-size: 0.72rem;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

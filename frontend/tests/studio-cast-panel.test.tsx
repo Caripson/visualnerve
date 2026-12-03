@@ -81,6 +81,39 @@ it('imports file picker selections and preserves the replacement target when sel
   expect(props.onReplace).toHaveBeenCalledExactlyOnceWith(imageId, file);
 });
 
+it('reveals sprite references in compact Cast and keeps rename and deletion on the selected member', () => {
+  const props = { ...panelProps(), compact: true, onRename: vi.fn(), onDelete: vi.fn() };
+  const { rerender } = render(<StudioCastPanel {...props} selectedCastId={imageId} />);
+  const cast = screen.getByRole('complementary', { name: 'Cast' });
+  expect(cast).toHaveAttribute('data-compact', 'true');
+  const remove = within(cast).getByRole('button', { name: 'Delete' });
+  expect(remove).toBeDisabled();
+  expect(remove).toHaveAccessibleDescription('Used by 2 sprites');
+  fireEvent.click(within(cast).getByText('Used by 2 sprites'));
+  const usages = within(cast).getByRole('list', { name: 'Sprites using this Cast member' });
+  expect(
+    within(usages)
+      .getAllByRole('listitem')
+      .map(({ textContent }) => textContent),
+  ).toEqual(['Placed image 1', 'Placed image 2']);
+  fireEvent.click(remove);
+  expect(props.onDelete).not.toHaveBeenCalled();
+
+  fireEvent.click(within(cast).getByRole('button', { name: 'Rename' }));
+  const name = within(cast).getByRole('textbox', { name: 'Cast member name' });
+  expect(name).toHaveFocus();
+  expect(name).toHaveValue('Whiteboard');
+  fireEvent.change(name, { target: { value: '  Checkout sketch  ' } });
+  fireEvent.click(within(cast).getByRole('button', { name: 'Save name' }));
+  expect(props.onRename).toHaveBeenCalledExactlyOnceWith(imageId, 'Checkout sketch');
+  expect(within(cast).queryByRole('textbox', { name: 'Cast member name' })).not.toBeInTheDocument();
+
+  rerender(<StudioCastPanel {...props} selectedCastId={shapeId} />);
+  expect(remove).toBeEnabled();
+  fireEvent.click(remove);
+  expect(props.onDelete).toHaveBeenCalledExactlyOnceWith(shapeId);
+});
+
 it('captures file drops during import and emits Cast drags as copy operations', () => {
   const props = panelProps();
   const { rerender } = render(<StudioCastPanel {...props} selectedCastId={imageId} />);

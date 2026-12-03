@@ -655,7 +655,10 @@ export class Repository {
             : {}),
         }));
         Object.assign(graph, remapNotationGraph(graph, nodeIds));
-        Object.assign(graph, remapStudioGraph(graph, nodeIds, { clone: collision }));
+        Object.assign(
+          graph,
+          remapStudioGraph(graph, nodeIds, { clone: collision, relatedIds: [ownerIds, sourceIds] }),
+        );
         Object.assign(graph, remapAnalysisReferences(graph, nodeIds));
         Object.assign(graph, remapPresentation(graph, nodeIds));
         Object.assign(graph, remapBehaviorLibrary(graph, nodeIds));
@@ -773,6 +776,7 @@ export class Repository {
         owners.push(owner);
       }
       await scope.owners.bulkPut(owners);
+      const ownerIdsChanged = [...ownerIds].some(([from, to]) => from !== to);
       const graphs: Graph[] = [];
       const archiveMappings: BackupGraphMapping[] = [];
       for (const diagram of backup.diagrams) {
@@ -819,6 +823,7 @@ export class Repository {
           ...(dataset ? { dataset } : {}),
           ...(additional.length ? { datasets: additional } : {}),
         };
+        if (ownerIdsChanged) remapStudioGraph(sourceGraph, new Map(), { relatedIds: [ownerIds] });
         const importedGraph = await scoped.importGraph(sourceGraph);
         graphs.push(importedGraph);
         archiveMappings.push({

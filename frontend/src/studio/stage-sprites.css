@@ -15,10 +15,3 @@
   mix-blend-mode: multiply;
   pointer-events: none;
 }
-
-.studio-stage:has(.studio-stage-sprite) .canvas-empty,
-.studio-workspace[data-studio-fullscreen='stage']
-  .studio-stage:has(.studio-stage-layer)
-  .canvas-empty {
-  display: none;
-}

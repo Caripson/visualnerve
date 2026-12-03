@@ -119,6 +119,74 @@ describe('Studio physics on the existing worker clock', () => {
     expect(run.state()).toEqual(initial);
   });
 
+  it('delivers one body contact to all eligible sprite projections in stable order', () => {
+    const config = capture();
+    const { project } = config;
+    const [sprite] = project.sprites;
+    project.sprites = [
+      { ...sprite, id: 'sprite-inactive' },
+      { ...sprite, id: 'sprite-active' },
+      sprite,
+    ];
+    project.channels = ['active', 'inactive'].map((id) => ({
+      id,
+      sceneId: 'physics-demo',
+      name: id,
+    }));
+    project.spans = [
+      {
+        id: 'active-span',
+        spriteId: 'sprite-active',
+        channelId: 'active',
+        firstFrame: 0,
+        endFrame: 24,
+      },
+      {
+        id: 'inactive-span',
+        spriteId: 'sprite-inactive',
+        channelId: 'inactive',
+        firstFrame: 30,
+        endFrame: 60,
+      },
+    ];
+    config.behaviorSources![0].source = `parameter base as number
+property hits as number = 0
+on spriteContact
+  set hits to hits + 1
+  set opacity of sprite to base + hits
+end`;
+    project.behaviorInstances = project.sprites.map(({ id }, index) => ({
+      id: `${id}-instance`,
+      spriteId: id,
+      definitionId: 'contact',
+      enabled: true,
+      parameters: { base: 20 * (index + 1) },
+    }));
+
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    run.play();
+    while (!run.advance(1_950)) {}
+    const { physics, behaviors } = run.state();
+
+    expect(physics?.bodies.map(({ id }) => id)).toEqual(['ball', 'floor']);
+    expect(physics?.contacts).toHaveLength(1);
+    expect(behaviors?.spriteOpacity).toMatchObject([
+      { spriteId: 'sprite', spanId: '', percent: 61 },
+      { spriteId: 'sprite-active', spanId: 'active-span', percent: 41 },
+    ]);
+    expect(behaviors?.trace.filter(({ outcome }) => outcome === 'handled')).toMatchObject([
+      { event: { spriteId: 'sprite', bodyId: 'ball', colliderId: 'circle', otherBodyId: 'floor' } },
+      {
+        event: {
+          spriteId: 'sprite-active',
+          bodyId: 'ball',
+          colliderId: 'circle',
+          otherBodyId: 'floor',
+        },
+      },
+    ]);
+  });
+
   it('replays the same model, contacts and Score at equal worker horizons', () => {
     const config = capture();
     function run(samples: number) {

@@ -12,10 +12,16 @@ function Demo({
   initial = defaultStudioPanelLayout(),
   onChange,
   stageOnly = false,
+  chartsOnly = false,
+  desk = false,
+  castHost,
 }: {
   initial?: StudioPanelLayoutV1;
   onChange: (layout: StudioPanelLayoutV1) => void;
   stageOnly?: boolean;
+  chartsOnly?: boolean;
+  desk?: boolean;
+  castHost?: HTMLElement | null;
 }) {
   const [layout, setLayout] = useState(initial);
   return (
@@ -25,13 +31,17 @@ function Demo({
         onChange(next);
         setLayout(next);
       }}
+      charts={desk ? <input aria-label="Chart selection" defaultValue="Chart A" /> : undefined}
       stage={<input aria-label="Stage selection" defaultValue="Node A" />}
       panels={{
         cast: <input aria-label="Cast search" defaultValue="" />,
         inspector: <p>Inspector content</p>,
         score: <p>Score content</p>,
+        code: desk ? <input aria-label="Code draft" /> : undefined,
       }}
+      castHost={castHost}
       stageOnly={stageOnly}
+      chartsOnly={chartsOnly}
     />
   );
 }
@@ -41,15 +51,191 @@ it('round trips known preferences and falls back from unknown or invalid layouts
   saved.panels.cast.placement = 'floating';
   saved.panels.cast.floating.x = 3000;
   saved.panels.inspector.open = false;
+  saved.panels.code.open = true;
+  saved.stageOpen = false;
   expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  const { cast, inspector, score } = saved.panels;
+  expect(parseStudioPanelLayout({ schemaVersion: 1, panels: { cast, inspector, score } })).toEqual({
+    ...saved,
+    stageOpen: true,
+    panels: { ...saved.panels, code: defaultStudioPanelLayout().panels.code },
+  });
   expect(parseStudioPanelLayout({ ...saved, schemaVersion: 8 })).toEqual(
     defaultStudioPanelLayout(),
   );
   expect(parseStudioPanelLayout({ schemaVersion: 1, panels: [] })).toEqual(
     defaultStudioPanelLayout(),
   );
+  expect(parseStudioPanelLayout({ ...saved, chartsOpen: false }).chartsOpen).toBe(true);
   saved.panels.cast.floating.width = -10;
   expect(parseStudioPanelLayout(saved)).toEqual(defaultStudioPanelLayout());
+});
+
+it('puts Score below Charts and stacks Stage above Inspector in an independent column', () => {
+  const { container } = render(<Demo desk onChange={vi.fn()} />);
+  const charts = container.querySelector('.studio-dock-charts');
+  const stage = container.querySelector('.studio-dock-stage');
+  const inspector = screen.getByRole('region', { name: 'Inspector panel' });
+  const score = screen.getByRole('region', { name: 'Score panel' });
+  expect(charts).toHaveStyle({ gridColumn: '2', gridRow: '1' });
+  expect(score).toHaveStyle({ gridColumn: '2', gridRow: '2' });
+  expect(stage).toHaveStyle({ gridColumn: '3', gridRow: '1 / -1', height: '307px' });
+  expect(inspector).toHaveStyle({ gridColumn: '3', gridRow: '1 / -1', marginTop: '307px' });
+});
+
+it('gives the main canvas to Stage when Charts closes and recovers Charts if Stage closes', () => {
+  const onChange = vi.fn();
+  const { container, rerender } = render(<Demo desk onChange={onChange} />);
+  const charts = container.querySelector('.studio-dock-charts');
+  const stage = container.querySelector('.studio-dock-stage');
+  const score = screen.getByRole('region', { name: 'Score panel' });
+  const chartSelection = screen.getByLabelText('Chart selection');
+  fireEvent.change(chartSelection, { target: { value: 'Chosen chart' } });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Window' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close Charts' }));
+  expect(onChange.mock.lastCall?.[0]).toMatchObject({ chartsOpen: false, stageOpen: true });
+  expect(charts).toHaveAttribute('inert');
+  expect(stage).not.toHaveAttribute('inert');
+  expect(stage).toHaveStyle({ gridColumn: '2', gridRow: '1' });
+  expect(score).toHaveStyle({ gridColumn: '2', gridRow: '2' });
+
+  rerender(<Demo desk chartsOnly onChange={onChange} />);
+  expect(charts).not.toHaveAttribute('inert');
+  expect(charts).toHaveStyle({ gridColumn: '1', gridRow: '1' });
+  expect(stage).toHaveAttribute('inert');
+  expect(chartSelection).toHaveValue('Chosen chart');
+  rerender(<Demo desk onChange={onChange} />);
+  expect(charts).toHaveAttribute('inert');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Window' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close Stage' }));
+  expect(onChange.mock.lastCall?.[0]).toMatchObject({ chartsOpen: true, stageOpen: false });
+  expect(stage).toHaveAttribute('inert');
+  expect(charts).not.toHaveAttribute('inert');
+  expect(chartSelection).toHaveValue('Chosen chart');
+  expect(score).toBeVisible();
+});
+
+it('moves Cast between the left workspace and the dock while preserving its DOM and input', () => {
+  const castHost = document.createElement('div');
+  document.body.appendChild(castHost);
+  const onChange = vi.fn();
+  const { rerender, unmount } = render(<Demo desk castHost={castHost} onChange={onChange} />);
+  const cast = within(castHost).getByRole('region', { name: 'Cast panel' });
+  const search = within(cast).getByRole('textbox', { name: 'Cast search' });
+  const placement = within(cast).getByRole('combobox', { name: 'Dock Cast panel' });
+  expect(cast).toHaveAttribute('data-inline', 'true');
+  expect(within(cast).queryByRole('separator')).not.toBeInTheDocument();
+  fireEvent.change(search, { target: { value: 'blueprint' } });
+  placement.focus();
+  fireEvent.change(placement, { target: { value: 'floating' } });
+  expect(castHost).not.toContainElement(cast);
+  expect(cast).toHaveAttribute('data-dock', 'floating');
+  expect(placement).toHaveFocus();
+  fireEvent.change(placement, { target: { value: 'left' } });
+  expect(castHost).toContainElement(cast);
+  expect(placement).toHaveFocus();
+
+  rerender(<Demo desk castHost={null} onChange={onChange} />);
+  expect(castHost).not.toContainElement(cast);
+  expect(cast).toHaveAttribute('data-inline', 'false');
+  expect(placement).toHaveFocus();
+  expect(search).toHaveValue('blueprint');
+  rerender(<Demo desk castHost={castHost} onChange={onChange} />);
+  expect(castHost).toContainElement(cast);
+  unmount();
+  expect(castHost).toBeEmptyDOMElement();
+  castHost.remove();
+});
+
+it('toggles independent windows and preserves Stage and Code through visibility transitions', () => {
+  const onChange = vi.fn();
+  const { container, rerender } = render(<Demo desk onChange={onChange} />);
+  const stage = container.querySelector('.studio-dock-stage');
+  const score = screen.getByRole('region', { name: 'Score panel' });
+  const invoke = (name: string) => {
+    const windowButton = screen.getByRole('button', { name: 'Window' });
+    fireEvent.click(windowButton);
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(windowButton).toHaveFocus();
+    expect(windowButton).toHaveAttribute('aria-expanded', 'false');
+  };
+  expect(stage).not.toHaveAttribute('inert');
+  expect(screen.queryByRole('button', { name: 'Open Code' })).not.toBeInTheDocument();
+  invoke('Open Code');
+  const code = screen.getByRole('region', { name: 'Code panel' });
+  const draft = within(code).getByRole('textbox', { name: 'Code draft' });
+  fireEvent.change(draft, { target: { value: 'a draft' } });
+  expect(score).toBeVisible();
+  invoke('Close Stage');
+  expect(onChange.mock.lastCall?.[0].stageOpen).toBe(false);
+  expect(stage).toHaveAttribute('inert');
+  expect(score).toBeVisible();
+  expect(code).toBeVisible();
+
+  rerender(<Demo desk stageOnly onChange={onChange} />);
+  expect(stage).not.toHaveAttribute('inert');
+  expect(code).not.toBeVisible();
+  rerender(<Demo desk onChange={onChange} />);
+  expect(stage).toHaveAttribute('inert');
+  invoke('Close Code');
+  expect(code).not.toBeVisible();
+  invoke('Open Code');
+  expect(draft).toHaveValue('a draft');
+  invoke('Open Stage');
+  expect(stage).not.toHaveAttribute('inert');
+  expect(draft).toBeVisible();
+  expect(score).toBeVisible();
+
+  rerender(<Demo desk chartsOnly onChange={onChange} />);
+  expect(stage).toHaveAttribute('inert');
+  expect(screen.queryByRole('button', { name: 'Window' })).not.toBeInTheDocument();
+  expect(score).not.toBeVisible();
+  expect(screen.getByLabelText('Chart selection')).toBeVisible();
+  rerender(<Demo desk onChange={onChange} />);
+  expect(stage).not.toHaveAttribute('inert');
+  expect(score).toBeVisible();
+
+  const returnedWindow = screen.getByRole('button', { name: 'Window' });
+  fireEvent.click(returnedWindow);
+  const closeStage = screen.getByRole('button', { name: 'Close Stage' });
+  closeStage.focus();
+  fireEvent.keyDown(closeStage, { key: 'Escape' });
+  expect(returnedWindow).toHaveFocus();
+  expect(returnedWindow).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('defaults to Charts in a compact desk and keeps mounted surfaces when switching', () => {
+  const dimensions = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(DOMRect.fromRect({ width: 600, height: 450 }));
+  try {
+    const { container } = render(<Demo desk onChange={vi.fn()} />);
+    const charts = container.querySelector('.studio-dock-charts');
+    const stage = container.querySelector('.studio-dock-stage');
+    const chartSelection = screen.getByLabelText('Chart selection');
+    const stageSelection = screen.getByLabelText('Stage selection');
+    expect(charts).not.toHaveAttribute('inert');
+    expect(stage).toHaveAttribute('inert');
+    fireEvent.click(screen.getByRole('button', { name: 'Window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Stage' }));
+    fireEvent.change(stageSelection, { target: { value: 'Node B' } });
+    expect(charts).toHaveAttribute('inert');
+    expect(stage).not.toHaveAttribute('inert');
+    fireEvent.click(screen.getByRole('button', { name: 'Window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Score' }));
+    expect(stage).toHaveAttribute('inert');
+    expect(screen.getByRole('region', { name: 'Score panel' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /^Charts$/ }));
+    expect(screen.queryByRole('region', { name: 'Score panel' })).not.toBeInTheDocument();
+    expect(charts).not.toHaveAttribute('inert');
+    expect(stage).toHaveAttribute('inert');
+    expect(chartSelection).toHaveValue('Chart A');
+    expect(stageSelection).toHaveValue('Node B');
+  } finally {
+    dimensions.mockRestore();
+  }
 });
 
 it('docks, floats and reopens panels without remounting Stage or panel content', () => {

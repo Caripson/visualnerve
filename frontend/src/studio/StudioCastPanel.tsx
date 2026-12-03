@@ -1,6 +1,17 @@
-import { Circle, Image, ImagePlus, Plus, Replace, Square, Type, Workflow } from 'lucide-react';
+import {
+  Circle,
+  Image,
+  ImagePlus,
+  Pencil,
+  Plus,
+  Replace,
+  Square,
+  Trash2,
+  Type,
+  Workflow,
+} from 'lucide-react';
 import { useId, useRef, useState, type DragEvent } from 'react';
-import type { StudioProjectV1 } from './document';
+import type { SpriteInstance, StudioProjectV1 } from './document';
 import './cast-panel.css';
 
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
@@ -21,6 +32,9 @@ interface StudioCastPanelProps {
   onImport: (file: File) => void;
   onReplace: (id: string, file: File) => void;
   onPlace: (id: string) => void;
+  onRename?: (id: string, name: string) => void;
+  onDelete?: (id: string) => void;
+  compact?: boolean;
   busy: boolean;
   error?: string;
 }
@@ -32,6 +46,9 @@ export function StudioCastPanel({
   onImport,
   onReplace,
   onPlace,
+  onRename,
+  onDelete,
+  compact,
   busy,
   error,
 }: StudioCastPanelProps) {
@@ -39,14 +56,27 @@ export function StudioCastPanel({
   const importInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceTarget = useRef<string>(undefined);
+  const renameButton = useRef<HTMLButtonElement>(null);
   const dragDepth = useRef(0);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [dropError, setDropError] = useState('');
+  const [rename, setRename] = useState<{ id: string; name: string }>();
   const members = project?.cast ?? [];
   const selected = members.find((member) => member.id === selectedCastId);
   const assets = new Map(project?.assets.map((asset) => [asset.id, asset]));
-  const uses = new Map<string, number>();
-  for (const { castId } of project?.sprites ?? []) uses.set(castId, (uses.get(castId) ?? 0) + 1);
+  const uses = new Map<string, SpriteInstance[]>();
+  for (const sprite of project?.sprites ?? []) {
+    const instances = uses.get(sprite.castId);
+    if (instances) instances.push(sprite);
+    else uses.set(sprite.castId, [sprite]);
+  }
+  const selectedUses = selected ? uses.get(selected.id) : undefined;
+  const usageId = `${heading}-usage`;
+
+  const closeRename = () => {
+    setRename(undefined);
+    renameButton.current?.focus();
+  };
 
   const acceptsDrop = (event: DragEvent) => event.dataTransfer.types.includes('Files');
   const claimDrop = (event: DragEvent) => {
@@ -67,6 +97,7 @@ export function StudioCastPanel({
     <aside
       aria-labelledby={heading}
       className="studio-cast-panel"
+      data-compact={compact || undefined}
       data-dropping={draggingFiles && !busy}
       onDragEnter={(event) => {
         if (!acceptsDrop(event)) return;
@@ -122,14 +153,16 @@ export function StudioCastPanel({
           }}
         />
       </header>
-      <p className="studio-cast-drop">Drop a PNG, JPEG or WebP here</p>
+      {(!compact || !members.length) && (
+        <p className="studio-cast-drop">Drop a PNG, JPEG or WebP here</p>
+      )}
       <ul className="studio-cast-list" aria-label="Cast members" aria-busy={busy}>
         {members.map((member) => {
           const { content } = member;
           const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
           const { icon: ThumbnailIcon, type } =
             appearances[content.kind === 'shape' ? content.shape : content.kind];
-          const count = uses.get(member.id) ?? 0;
+          const count = uses.get(member.id)?.length ?? 0;
           const descriptionId = `${heading}-${member.id}`;
           return (
             <li key={member.id}>
@@ -141,7 +174,10 @@ export function StudioCastPanel({
                 aria-pressed={member.id === selectedCastId}
                 disabled={busy}
                 draggable={!busy}
-                onClick={() => onSelect(member.id)}
+                onClick={() => {
+                  setRename(undefined);
+                  onSelect(member.id);
+                }}
                 onDragStart={(event) => dragStarted(event, member.id)}
               >
                 <span className="studio-cast-thumbnail">
@@ -154,6 +190,10 @@ export function StudioCastPanel({
                       loading="lazy"
                       src={`data:${asset.mime};base64,${asset.data}`}
                     />
+                  ) : content.kind === 'text' && content.text.trim() ? (
+                    <span className="studio-cast-text-preview" aria-hidden="true">
+                      {content.text}
+                    </span>
                   ) : (
                     <ThumbnailIcon size={20} strokeWidth={1.6} aria-hidden="true" />
                   )}
@@ -169,6 +209,58 @@ export function StudioCastPanel({
           );
         })}
       </ul>
+      {onDelete && selectedUses && (
+        <details className="studio-cast-usage" key={selected?.id}>
+          <summary id={usageId}>
+            Used by {selectedUses.length} {selectedUses.length === 1 ? 'sprite' : 'sprites'}
+          </summary>
+          <ul aria-label="Sprites using this Cast member">
+            {selectedUses.map(({ id, name }) => (
+              <li key={id}>{name}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {onRename && selected && rename?.id === selected.id && (
+        <form
+          className="studio-cast-rename"
+          aria-label="Rename Cast member"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const name = rename.name.trim();
+            if (!busy && name) {
+              setDropError('');
+              onRename(selected.id, name);
+              closeRename();
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeRename();
+          }}
+        >
+          <label>
+            Cast member name
+            <input
+              value={rename.name}
+              onChange={(event) => setRename({ id: selected.id, name: event.currentTarget.value })}
+              required
+              autoFocus
+              disabled={busy}
+            />
+          </label>
+          <div>
+            <button type="submit" disabled={busy || !rename.name.trim()}>
+              Save name
+            </button>
+            <button type="button" onClick={closeRename}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
       {(dropError || error) && (
         <p className="studio-cast-error" role="alert">
           {dropError || error}
@@ -181,6 +273,17 @@ export function StudioCastPanel({
       )}
       {members.length > 0 && (
         <footer className="studio-cast-actions">
+          {onRename && (
+            <button
+              ref={renameButton}
+              type="button"
+              disabled={busy || !selected}
+              onClick={() => selected && setRename({ id: selected.id, name: selected.name })}
+            >
+              <Pencil size={15} aria-hidden="true" />
+              Rename
+            </button>
+          )}
           <button
             type="button"
             disabled={busy || selected?.content.kind !== 'asset'}
@@ -209,6 +312,22 @@ export function StudioCastPanel({
               onReplace(target, file);
             }}
           />
+          {onDelete && (
+            <button
+              type="button"
+              disabled={busy || !selected || !!selectedUses?.length}
+              aria-describedby={selectedUses?.length ? usageId : undefined}
+              onClick={() => {
+                if (!selected || selectedUses?.length) return;
+                setRename(undefined);
+                setDropError('');
+                onDelete(selected.id);
+              }}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+              Delete
+            </button>
+          )}
           <button
             type="button"
             className="primary"

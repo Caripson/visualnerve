@@ -11,7 +11,7 @@ import {
 import type { Graph } from '../model/types';
 import type { SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
-import { studioBodyTransform } from './physics-authoring';
+import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import './stage-sprites.css';
 
@@ -243,7 +243,12 @@ export function StudioStageSprites({
           const bodyState = body && bodyStates.get(body.id);
           const bodyTransform =
             bodyState && project.physics
-              ? studioBodyTransform(body, bodyState.pose, project.physics.pixelsPerMetre)
+              ? projectStudioBodySprite(
+                  sprite.transform,
+                  body,
+                  bodyState.pose,
+                  project.physics.pixelsPerMetre,
+                )
               : undefined;
           const { xPx, yPx } = dragging
             ? preview.position

@@ -877,7 +877,6 @@ function validateProject(
         `${projectPath}.cast.${index}.content.assetId`,
         'Choose an asset in this project.',
       );
-  const linkedBodies = new Set<UUID>();
   for (const [index, item] of [...sprites.values()].entries()) {
     const path = `${projectPath}.sprites.${index}`;
     const member = cast.get(item.castId);
@@ -892,12 +891,6 @@ function validateProject(
         `${path}.bodyId`,
         'Choose a body in this Studio project.',
       );
-      requireValue(
-        !linkedBodies.has(item.bodyId),
-        `${path}.bodyId`,
-        'Link a body to only one sprite.',
-      );
-      linkedBodies.add(item.bodyId);
     }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
     requireValue(
@@ -1028,7 +1021,15 @@ export function createStudioIdMap(): StudioIdMap {
 export function remapStudioGraph(
   graph: Graph,
   nodeIds: ReadonlyMap<string, string>,
-  { clone = false, idMap }: { clone?: boolean; idMap?: StudioIdMap } = {},
+  {
+    clone = false,
+    idMap,
+    relatedIds = [],
+  }: {
+    clone?: boolean;
+    idMap?: StudioIdMap;
+    relatedIds?: readonly ReadonlyMap<string, string>[];
+  } = {},
 ): Graph {
   const value = readExtension(graph);
   if (value === undefined) return graph;
@@ -1039,7 +1040,7 @@ export function remapStudioGraph(
     (!!idMap && identityCollections.some((key) => changes(idMap[key])));
   const project = value.schemaVersion === 1 ? validateProject(value, graph, !remapping) : undefined;
   if (!project) {
-    if (remapping)
+    if (remapping || relatedIds.some(changes))
       throw new StudioDocumentError(
         409,
         'STUDIO_UNSUPPORTED_VERSION',
