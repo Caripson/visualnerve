@@ -36,9 +36,9 @@ import type {
 import type {
   ExecutionOptions,
   SimulationSpeed,
+  StudioControlCommand,
   StudioRunCapture,
   StudioRunState,
-  StudioWorkerCommand,
   WorkerUpdate,
 } from './protocol';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
@@ -92,7 +92,6 @@ export type StudioSimulationStart = Pick<StudioRunCapture, 'start' | 'queueSigna
   origin?: 'ui' | 'api';
   beforeWrite?: (scope: WorkspaceStorage) => Promise<void>;
 };
-type StudioControl = Exclude<StudioWorkerCommand, { kind: 'studio-start' }>;
 interface LiveStudioRun {
   view: StudioSimulationView;
   origin: 'ui' | 'api';
@@ -498,23 +497,27 @@ export class SimulationService {
   async controlStudio(
     diagramId: string,
     id: string,
-    command: StudioControl | { kind: 'studio-stop' },
+    command: StudioControlCommand | { kind: 'studio-stop' },
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
     requestGrant?: AbortSignal,
   ) {
     const live = this.studioRuns.get(diagramId);
     if (!live || live.view.id !== id || !live.client)
       throw new StorageError(409, 'The Studio runtime ended. Play the current project again.');
+    const client = live.client;
+    const checkAuthority = () => {
+      if (this.studioRuns.get(diagramId) !== live || collaborationPermissions.role(diagramId))
+        throw new StorageError(403, 'Studio playback is no longer available for this project.');
+      requestGrant?.throwIfAborted();
+      live.bridgeGrant?.throwIfAborted();
+      if (live.behaviorAuthority) assertBehaviorAuthority(diagramId, live.behaviorAuthority);
+    };
     await live.operation.check();
     if (beforeWrite) {
       await live.operation.storage.atomic('r', ['settings'], beforeWrite);
       await live.operation.check();
     }
-    if (this.studioRuns.get(diagramId) !== live || collaborationPermissions.role(diagramId))
-      throw new StorageError(403, 'Studio playback is no longer available for this project.');
-    requestGrant?.throwIfAborted();
-    live.bridgeGrant?.throwIfAborted();
-    if (live.behaviorAuthority) assertBehaviorAuthority(diagramId, live.behaviorAuthority);
+    checkAuthority();
     if (command.kind === 'studio-input' && command.intent.kind === 'chart-activate') {
       const { nodeId } = command.intent;
       if (!live.view.project.chartBindings?.some((binding) => binding.nodeId === nodeId))
@@ -535,13 +538,20 @@ export class SimulationService {
     }
     if (command.kind === 'studio-input' && command.intent.kind === 'physics-command') {
       validateStudioPhysicsCommand(command.intent.command, live.view.project.bodies ?? []);
-      if (live.view.error || ['completed', 'failed'].includes(live.view.state?.status ?? ''))
+      if (live.view.error)
         throw new StorageError(409, 'Reset the Studio run before sending physics commands.');
-      if (live.view.state?.preview)
-        throw new StorageError(409, 'Leave the Score preview before sending physics commands.');
+      const signal = AbortSignal.any([
+        live.operation.signal,
+        ...(requestGrant ? [requestGrant] : []),
+        ...(live.bridgeGrant ? [live.bridgeGrant] : []),
+      ]);
+      const tick = await client.sendPhysics(command.intent.command, signal);
+      signal.throwIfAborted();
+      checkAuthority();
+      return tick;
     }
     if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
-    else live.client.send(command);
+    else client.send(command);
   }
 
   stopStudio(diagramId: string, id?: string) {
@@ -551,7 +561,7 @@ export class SimulationService {
     this.studioRuns.delete(diagramId);
     live.operation.signal.removeEventListener('abort', live.abort);
     live.bridgeGrant?.removeEventListener('abort', live.abort);
-    live.client?.dispose();
+    live.client?.dispose(live.operation.signal.reason ?? live.bridgeGrant?.reason);
     live.ownership?.release();
     live.operation.dispose();
     this.emit();

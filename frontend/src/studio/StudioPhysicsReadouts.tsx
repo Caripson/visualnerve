@@ -15,7 +15,7 @@ export function StudioPhysicsReadouts({
   return (
     <section className="studio-physics-readouts" aria-label="Physics values">
       {project.bodies?.map((body) => {
-        if (body.type === 'static') return null;
+        if (body.type === 'static' || (live && !states.has(body.id))) return null;
         const sprite = project.sprites.find(({ bodyId }) => bodyId === body.id);
         const { velocity } = states.get(body.id) ?? body;
         const propertiesForSprite = sprite

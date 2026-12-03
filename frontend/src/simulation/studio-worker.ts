@@ -1,4 +1,5 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import { StorageError } from '../model/errors';
 import { StudioBehaviorRuntime } from '../studio/behavior-runtime';
 import {
   validateStudioExploreValue,
@@ -10,6 +11,7 @@ import {
   studioPhysicsDefaultImpactThresholdNs,
   studioPhysicsStepTicks,
   validateStudioPhysicsCommand,
+  type StudioPhysicsCommand,
 } from '../studio/physics-definition';
 import type { StudioPhysicsRuntime, StudioPhysicsContact } from '../studio/physics-runtime';
 import {
@@ -51,6 +53,7 @@ type QueuedInput = {
   tick: number;
   intent: StudioRuntimeIntent;
   source: StudioExploreChange['source'];
+  pauseRelease?: true;
 };
 
 interface Boundary {
@@ -97,6 +100,7 @@ export class StudioWorkerRun {
   private behaviors: StudioBehaviorRuntime | undefined;
   private physics: StudioPhysicsRuntime | undefined;
   private physicsTick = 0;
+  private physicsScene: string | undefined;
   private contacts = new BoundedRing<StudioPhysicsContact>(limits.physicsContacts);
   private physicsCommands = new BoundedRing<StudioPhysicsCommandChange>(limits.physicsCommands);
   private physicsSequence = 0;
@@ -172,6 +176,7 @@ export class StudioWorkerRun {
               impactThresholdNs:
                 this.capture.project.physics?.impactThresholdNs ??
                 studioPhysicsDefaultImpactThresholdNs,
+              heldForces: [...this.physics.heldForces()],
               contacts: structuredClone(this.contacts.values()),
               commands: structuredClone(this.physicsCommands.values()),
             },
@@ -197,12 +202,16 @@ export class StudioWorkerRun {
     if (this.pauseAfterExplore !== undefined) return;
     if (!this.running) return;
     if (this.boundary) this.pauseRequested = true;
-    else this.status = 'paused';
+    else this.pauseAtBoundary();
   }
 
   input(intent: StudioRuntimeIntent) {
     if (this.status === 'completed' || this.status === 'failed') {
-      throw new Error('Reset this Studio run before sending more inputs.');
+      throw new StorageError(409, 'Reset this Studio run before sending more inputs.');
+    }
+    if (intent.kind === 'physics-command') {
+      if (this.preview || this.pendingPreview)
+        throw new StorageError(409, 'Leave the Score preview before sending physics commands.');
     }
     if (intent.kind === 'chart-activate' && !this.chartActivations.has(intent.nodeId)) {
       throw new Error('This Chart node has no Score activation binding in the captured run.');
@@ -220,9 +229,13 @@ export class StudioWorkerRun {
   }
 
   private deferPreviewInputs(through: number) {
-    if (!this.preview && !this.pendingPreview) return;
+    const preview = !!(this.preview || this.pendingPreview);
     for (const queued of this.pending)
-      if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
+      if (
+        queued.intent.kind !== 'explore-set' &&
+        queued.tick <= through &&
+        (preview || queued.intent.kind === 'physics-command')
+      )
         queued.tick =
           queued.intent.kind === 'physics-command' ? nextPhysicsBoundary(through + 1) : through + 1;
     this.pending.sort((left, right) => left.tick - right.tick);
@@ -230,10 +243,39 @@ export class StudioWorkerRun {
 
   private queueInput(intent: StudioRuntimeIntent, source: QueuedInput['source']) {
     let tick = (this.boundary?.tick ?? this.completedThrough) + 1;
+    let pending = this.pending;
     if (intent.kind === 'physics-command') {
-      if (!this.physics) throw new Error('The active run has no physics world.');
-      validateStudioPhysicsCommand(intent.command, this.capture.project.bodies ?? []);
-      tick = nextPhysicsBoundary(Math.max(1, tick));
+      if (!this.physics) throw new StorageError(409, 'The active run has no physics world.');
+      const { command } = intent;
+      validateStudioPhysicsCommand(command, this.capture.project.bodies ?? []);
+      if (command.kind === 'force-start' && (!this.running || this.pauseAfterExplore !== undefined))
+        throw new StorageError(409, 'Play the Studio run before holding a force.');
+      tick = nextPhysicsBoundary(Math.max(1, tick, (this.pauseAfterExplore ?? -1) + 1));
+      if (command.kind === 'remove') {
+        const nextAdd =
+          pending.find(
+            ({ tick: due, intent: queued }) =>
+              due > tick &&
+              queued.kind === 'physics-command' &&
+              queued.command.kind === 'add' &&
+              queued.command.bodyId === command.bodyId,
+          )?.tick ?? Infinity;
+        // A command already queued for the removed lifetime must never reach a fresh body.
+        pending = pending.filter(
+          ({ tick: due, intent: queued }) =>
+            due <= tick ||
+            due >= nextAdd ||
+            queued.kind !== 'physics-command' ||
+            queued.command.bodyId !== command.bodyId ||
+            queued.command.kind === 'force-stop' ||
+            queued.command.kind === 'remove',
+        );
+      }
+      const planned = pending.flatMap(({ tick: due, intent: queued }) =>
+        queued.kind === 'physics-command' ? [{ tick: due, command: queued.command }] : [],
+      );
+      planned.push({ tick, command });
+      this.physics.validateCommands(planned.sort((left, right) => left.tick - right.tick));
     } else {
       const last = this.pending.reduce(
         (latest, queued) => (queued.intent.kind === 'physics-command' ? latest : queued.tick),
@@ -249,19 +291,93 @@ export class StudioWorkerRun {
       );
       tick = Math.ceil(tick / ticksPerMillisecond) * ticksPerMillisecond;
     }
-    if (tick > this.horizonTick) throw new Error('Studio has no remaining input boundaries.');
-    if (this.pending.length >= limits.pendingInputs) throw new Error('Studio input queue is full.');
+    if (tick > this.horizonTick)
+      throw new StorageError(409, 'Studio has no remaining input boundaries.');
+    const entry = { tick, intent: structuredClone(intent), source };
+    const reserve = this.pendingForceReleases([...pending, entry]);
+    if (pending.length + reserve >= limits.pendingInputs)
+      throw new StorageError(409, 'Studio input queue is full.');
     if (
       source === 'user' &&
-      this.inputs.length + this.pending.filter(({ source }) => source === 'user').length >=
-        limits.runInputs
+      this.inputs.length + pending.filter(({ source }) => source === 'user').length >=
+        limits.runInputs - reserve
     )
-      throw new Error(
+      throw new StorageError(
+        409,
         `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
       );
-    this.pending.push({ tick, intent: structuredClone(intent), source });
-    this.pending.sort((left, right) => left.tick - right.tick);
+    pending.push(entry);
+    this.pending = pending.sort((left, right) => left.tick - right.tick);
     return tick;
+  }
+
+  private pendingForceReleases(pending: readonly QueuedInput[]) {
+    if (!this.physics) return 0;
+    const key = (bodyId: string, forceId: string) =>
+      JSON.stringify([bodyId, forceId.toLowerCase()]);
+    const active = new Set(
+      this.physics.heldForces().map(({ bodyId, forceId }) => key(bodyId, forceId)),
+    );
+    const stopped = new Set<string>();
+    for (const { intent } of pending) {
+      if (intent.kind !== 'physics-command') continue;
+      const { command } = intent;
+      if (command.kind === 'force-start') active.add(key(command.bodyId, command.forceId));
+      if (command.kind === 'force-stop') stopped.add(key(command.bodyId, command.forceId));
+    }
+    // Pausing can bring a queued release forward, or enqueue one for a still-held token.
+    for (const id of stopped) active.delete(id);
+    return active.size;
+  }
+
+  private pauseAtBoundary() {
+    this.releasePhysicsForces('pause');
+    this.status = 'paused';
+  }
+
+  private releasePhysicsForces(reason: 'pause' | 'scene-change') {
+    if (!this.physics) return;
+    const held = this.physics.heldForces();
+    this.physics.releaseForces();
+    this.pending = this.pending.filter(
+      ({ intent }) =>
+        intent.kind !== 'physics-command' ||
+        (intent.command.kind !== 'force-start' && intent.command.kind !== 'force'),
+    );
+    const next = nextPhysicsBoundary(this.tick + 1);
+    for (const { bodyId, forceId } of held) {
+      const command: StudioPhysicsCommand = { kind: 'force-stop', bodyId, forceId };
+      if (reason === 'pause' && next <= this.horizonTick) {
+        const stop = this.pending.find(
+          ({ intent }) =>
+            intent.kind === 'physics-command' &&
+            intent.command.kind === 'force-stop' &&
+            intent.command.bodyId === bodyId &&
+            intent.command.forceId.toLowerCase() === forceId.toLowerCase(),
+        );
+        if (stop) {
+          stop.tick = next;
+          stop.pauseRelease = true;
+        } else {
+          // Replay reaches the same first resumed step even if it is paced without a pause.
+          this.pending.push({
+            tick: next,
+            intent: { kind: 'physics-command', command },
+            source: 'user',
+            pauseRelease: true,
+          });
+        }
+      } else {
+        this.physicsCommands.push({
+          tick: this.tick,
+          sequence: ++this.physicsSequence,
+          source: 'runtime',
+          command,
+          reason,
+        });
+      }
+    }
+    this.pending.sort((left, right) => left.tick - right.tick);
   }
 
   enterExplainMarker(markerId: string | undefined, pause: boolean) {
@@ -299,6 +415,7 @@ export class StudioWorkerRun {
     this.engine = engine;
     this.physics = physics;
     this.physicsTick = 0;
+    this.physicsScene = undefined;
     this.contacts = new BoundedRing(limits.physicsContacts);
     this.physicsCommands = new BoundedRing(limits.physicsCommands);
     this.physicsSequence = 0;
@@ -384,7 +501,13 @@ export class StudioWorkerRun {
         : project;
     return new StudioScoreRuntime(program, {
       start: this.capture.start,
-      onArrival: behaviors ? (arrival, depth) => behaviors.arrive(arrival, depth) : undefined,
+      onArrival: (arrival, depth) => {
+        const sceneId = arrival.position.sceneId;
+        if (this.physicsScene !== undefined && this.physicsScene !== sceneId)
+          this.releasePhysicsForces('scene-change');
+        this.physicsScene = sceneId;
+        return behaviors?.arrive(arrival, depth) ?? { signals: [] };
+      },
     });
   }
 
@@ -515,8 +638,8 @@ export class StudioWorkerRun {
     const pauseAtMarker = this.pauseAfterTick !== undefined && boundary.tick >= this.pauseAfterTick;
     const pauseAtExplore =
       this.pauseAfterExplore !== undefined && boundary.tick >= this.pauseAfterExplore;
-    if ((this.pauseRequested || pauseAtMarker || pauseAtExplore) && this.running)
-      this.status = 'paused';
+    if ((this.pauseRequested || pauseAtMarker) && this.running) this.pauseAtBoundary();
+    else if (pauseAtExplore && this.running) this.status = 'paused';
     if (pauseAtMarker) this.pauseAfterTick = undefined;
     if (pauseAtExplore) this.pauseAfterExplore = undefined;
     this.pauseRequested = false;
@@ -548,9 +671,9 @@ export class StudioWorkerRun {
   }
 
   private finishScorePhase({ tick, signals, physics }: Boundary) {
-    const commands = this.pending.flatMap(({ tick: inputTick, intent, source }) =>
+    const commands = this.pending.flatMap(({ tick: inputTick, intent, source, pauseRelease }) =>
       inputTick === tick && intent.kind === 'physics-command'
-        ? [{ command: intent.command, source }]
+        ? [{ command: intent.command, source, pauseRelease }]
         : [],
     );
     const inputs = this.takeScoreInputs(tick);
@@ -561,8 +684,17 @@ export class StudioWorkerRun {
         commands.map(({ command }) => command),
       );
       this.physicsTick = tick;
-      for (const { command, source } of commands)
-        this.physicsCommands.push({ tick, sequence: ++this.physicsSequence, source, command });
+      for (const { command, source, pauseRelease } of commands) {
+        this.physicsCommands.push({
+          tick,
+          sequence: ++this.physicsSequence,
+          source: pauseRelease ? 'runtime' : source,
+          command,
+          ...(pauseRelease ? { reason: 'pause' } : {}),
+        });
+        if (command.kind === 'remove') this.behaviors?.bodyRemoved(command.bodyId);
+        else if (command.kind === 'add') this.behaviors?.bodyAdded(command.bodyId);
+      }
       for (const contact of contacts) this.contacts.push(contact);
       const effects = contacts.length
         ? this.behaviors?.contacts(contacts, this.score.snapshot())
@@ -590,6 +722,8 @@ export class StudioWorkerRun {
     if (tick === this.horizonTick) {
       // The captured Studio horizon also bounds an unfinished native drain.
       this.engine.stop();
+      this.physics?.releaseForces();
+      this.pending = [];
       this.status = 'completed';
     }
   }
@@ -598,6 +732,7 @@ export class StudioWorkerRun {
     this.status = 'failed';
     this.message = message;
     this.pending = [];
+    this.physics?.releaseForces();
     this.pauseAfterExplore = undefined;
   }
 }

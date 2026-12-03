@@ -25,7 +25,7 @@ import {
   type StudioSimulationStart,
   type StudioSimulationView,
 } from '../simulation/service';
-import type { StudioExploreIntent, StudioWorkerCommand } from '../simulation/protocol';
+import type { StudioControlCommand, StudioExploreIntent } from '../simulation/protocol';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
@@ -286,6 +286,7 @@ export default function StudioWorkspace({
   const fullscreen = useStudioFullscreen(root);
   const pending = useRef<AbortController | undefined>(undefined);
   const playbackQueue = useRef(Promise.resolve());
+  const physicsQueue = useRef(Promise.resolve());
   useStudioExplainPlayback(diagramId, playbackQueue, studioStartOptions);
   const playbackSession = useRef(Symbol());
   const previewRevision = useRef(0);
@@ -792,7 +793,7 @@ export default function StudioWorkspace({
     runControl({ kind: 'studio-preview', position });
   }
 
-  function runControl(command: Exclude<StudioWorkerCommand, { kind: 'studio-start' }>) {
+  function runControl(command: StudioControlCommand) {
     if (!run) return;
     setRunError('');
     void simulationService
@@ -801,7 +802,21 @@ export default function StudioWorkspace({
   }
 
   function sendPhysicsCommand(command: StudioPhysicsCommand) {
-    runControl({ kind: 'studio-input', intent: { kind: 'physics-command', command } });
+    if (!run) return;
+    const runId = run.id;
+    const current = () => simulationService.studioView(diagramId)?.id === runId;
+    physicsQueue.current = physicsQueue.current
+      .then(async () => {
+        if (!current()) return;
+        if (command.kind !== 'force-stop') setRunError('');
+        await simulationService.controlStudio(diagramId, runId, {
+          kind: 'studio-input',
+          intent: { kind: 'physics-command', command },
+        });
+      })
+      .catch((cause) => {
+        if (current()) setRunError(cause instanceof Error ? cause.message : String(cause));
+      });
   }
 
   function chooseChartPreview(enabled: boolean) {
@@ -1097,7 +1112,7 @@ export default function StudioWorkspace({
                 animation={pose}
                 opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
                 colorOverrides={previewPosition ? undefined : live?.behaviors?.spriteColor}
-                physics={live?.physics}
+                physics={previewPosition ? undefined : live?.physics}
                 showCollider={stageAudience ? undefined : visibleCollider}
                 onPhysicsCommand={
                   canSendPhysics && !stageAudience && live.status === 'running'
@@ -1132,8 +1147,8 @@ export default function StudioWorkspace({
       {capture && graph.diagram.tags.includes('physics-example') && (
         <StudioPhysicsReadouts
           project={capture}
-          live={live?.physics}
-          properties={live?.behaviors?.instanceProperties}
+          live={previewPosition ? undefined : live?.physics}
+          properties={previewPosition ? undefined : live?.behaviors?.instanceProperties}
         />
       )}
       {!exploring && stageTransport && (scoreAvailable || stageRunError) && (
@@ -1273,6 +1288,7 @@ export default function StudioWorkspace({
           }
         />
         <StudioPhysicsInspector
+          key={`${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
           sprite={selected}
           shape={
             selectedMember.content.kind === 'shape'
@@ -1297,6 +1313,12 @@ export default function StudioWorkspace({
               : undefined
           }
           onPhysicsCommand={canSendPhysics ? sendPhysicsCommand : undefined}
+          running={
+            live?.status === 'running' &&
+            layout.panels.inspector.open &&
+            inspectorTarget === 'sprite' &&
+            !stageOnly
+          }
           onEnable={(id) =>
             editAndReport('Enable sprite physics', (current) => ({
               graph: enableStudioSpritePhysics(current, id),
@@ -2246,7 +2268,7 @@ export default function StudioWorkspace({
                           ? undefined
                           : live?.behaviors?.spriteOpacity,
                         colorOverrides: previewPosition ? undefined : live?.behaviors?.spriteColor,
-                        physics: live?.physics,
+                        physics: previewPosition ? undefined : live?.physics,
                         themeSource: surface.current ?? undefined,
                       })
                     }

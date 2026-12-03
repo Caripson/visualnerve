@@ -354,3 +354,155 @@ it('offers a kinematic velocity command and preserves angular velocity when blan
     angularRadps: 0,
   });
 });
+
+it('offers live body membership and hides vector commands until the body is present', () => {
+  const props = inspectorProps();
+  const onPhysicsCommand = vi.fn();
+  const linked = {
+    ...props,
+    sprite: { ...props.sprite, bodyId: circle.id },
+    body: circle,
+    disabled: true,
+    onPhysicsCommand,
+  };
+  const { rerender } = render(<StudioPhysicsInspector {...linked} running />);
+  expect(screen.queryByRole('form', { name: 'Live physics command' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hold force' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add body' }));
+  expect(onPhysicsCommand).toHaveBeenLastCalledWith({ kind: 'add', bodyId: circle.id });
+
+  const live = { id: circle.id, pose: circle.pose, velocity: circle.velocity };
+  rerender(<StudioPhysicsInspector {...linked} live={live} />);
+  expect(screen.getByRole('form', { name: 'Live physics command' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Hold force' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove body' }));
+  expect(onPhysicsCommand).toHaveBeenLastCalledWith({ kind: 'remove', bodyId: circle.id });
+});
+
+it('starts one validated held force on pointer down and releases the same token on cancel', () => {
+  const props = inspectorProps();
+  const onPhysicsCommand = vi.fn();
+  const live = { id: circle.id, pose: circle.pose, velocity: circle.velocity };
+  render(
+    <StudioPhysicsInspector
+      {...props}
+      sprite={{ ...props.sprite, bodyId: circle.id }}
+      body={circle}
+      live={live}
+      running
+      onPhysicsCommand={onPhysicsCommand}
+    />,
+  );
+  const hold = screen.getByRole('button', { name: 'Hold force' });
+  const x = screen.getByRole('spinbutton', { name: 'Held force X (N)' });
+  fireEvent.change(x, { target: { value: '100001' } });
+  fireEvent.pointerDown(hold, { pointerId: 7, isPrimary: true, button: 0 });
+  expect(screen.getByRole('alert')).toHaveTextContent('from -100000 to 100000');
+  expect(onPhysicsCommand).not.toHaveBeenCalled();
+  fireEvent.change(x, { target: { value: '-50' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Held force Y (N)' }), {
+    target: { value: '25' },
+  });
+  fireEvent.pointerDown(hold, { pointerId: 8, isPrimary: true, button: 0 });
+  const start = onPhysicsCommand.mock.calls[0][0];
+  expect(start).toMatchObject({ kind: 'force-start', bodyId: circle.id, x: -50, y: 25 });
+  expect(start.forceId).toMatch(/^[a-f\d-]{36}$/);
+  expect(hold).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.pointerDown(hold, { pointerId: 9, isPrimary: false, button: 0 });
+  fireEvent.pointerUp(window, { pointerId: 9 });
+  expect(onPhysicsCommand).toHaveBeenCalledTimes(1);
+  fireEvent.pointerCancel(window, { pointerId: 8 });
+  fireEvent.lostPointerCapture(hold, { pointerId: 8 });
+  expect(onPhysicsCommand).toHaveBeenCalledTimes(2);
+  expect(onPhysicsCommand).toHaveBeenLastCalledWith({
+    kind: 'force-stop',
+    bodyId: circle.id,
+    forceId: start.forceId,
+  });
+  expect(hold).toHaveAttribute('aria-pressed', 'false');
+
+  fireEvent.pointerDown(hold, { pointerId: 10, isPrimary: true, button: 0 });
+  const next = onPhysicsCommand.mock.calls[2][0];
+  expect(next.forceId).not.toBe(start.forceId);
+  fireEvent.pointerUp(window, { pointerId: 10 });
+  expect(onPhysicsCommand).toHaveBeenCalledTimes(4);
+  expect(onPhysicsCommand).toHaveBeenLastCalledWith({
+    kind: 'force-stop',
+    bodyId: circle.id,
+    forceId: next.forceId,
+  });
+
+  fireEvent.pointerDown(hold, { pointerId: 11, isPrimary: true, button: 0 });
+  const captured = onPhysicsCommand.mock.calls[4][0];
+  fireEvent.lostPointerCapture(hold, { pointerId: 11 });
+  expect(onPhysicsCommand).toHaveBeenCalledTimes(6);
+  expect(onPhysicsCommand).toHaveBeenLastCalledWith({
+    kind: 'force-stop',
+    bodyId: circle.id,
+    forceId: captured.forceId,
+  });
+});
+
+it('releases a keyboard hold on key up, loss of focus and unmount using the original sender', () => {
+  const props = inspectorProps();
+  const oldRun = vi.fn();
+  const newRun = vi.fn();
+  const live = { id: circle.id, pose: circle.pose, velocity: circle.velocity };
+  const linked = {
+    ...props,
+    sprite: { ...props.sprite, bodyId: circle.id },
+    body: circle,
+    live,
+    disabled: true,
+  };
+  const { rerender, unmount } = render(
+    <StudioPhysicsInspector {...linked} running onPhysicsCommand={oldRun} />,
+  );
+  const hold = screen.getByRole('button', { name: 'Hold force' });
+  fireEvent.keyDown(hold, { key: ' ' });
+  fireEvent.keyDown(hold, { key: ' ', repeat: true });
+  fireEvent.keyUp(hold, { key: 'Enter' });
+  expect(oldRun).toHaveBeenCalledTimes(1);
+  const first = oldRun.mock.calls[0][0];
+  fireEvent.keyUp(hold, { key: ' ' });
+  expect(oldRun).toHaveBeenLastCalledWith({
+    kind: 'force-stop',
+    bodyId: circle.id,
+    forceId: first.forceId,
+  });
+
+  fireEvent.keyDown(hold, { key: 'Enter' });
+  const second = oldRun.mock.calls[2][0];
+  fireEvent.blur(window);
+  expect(oldRun).toHaveBeenLastCalledWith({
+    kind: 'force-stop',
+    bodyId: circle.id,
+    forceId: second.forceId,
+  });
+
+  fireEvent.keyDown(hold, { key: ' ' });
+  const third = oldRun.mock.calls[4][0];
+  rerender(<StudioPhysicsInspector {...linked} running onPhysicsCommand={newRun} />);
+  expect(hold).toHaveAttribute('aria-pressed', 'true');
+  expect(oldRun).toHaveBeenCalledTimes(5);
+  rerender(<StudioPhysicsInspector {...linked} onPhysicsCommand={newRun} />);
+  expect(oldRun).toHaveBeenLastCalledWith({
+    kind: 'force-stop',
+    bodyId: circle.id,
+    forceId: third.forceId,
+  });
+  expect(newRun).not.toHaveBeenCalled();
+  expect(hold).not.toBeInTheDocument();
+
+  rerender(<StudioPhysicsInspector {...linked} running onPhysicsCommand={newRun} />);
+  const resumed = screen.getByRole('button', { name: 'Hold force' });
+  fireEvent.keyDown(resumed, { key: 'Enter' });
+  const fourth = newRun.mock.calls[0][0];
+  unmount();
+  expect(newRun).toHaveBeenCalledTimes(2);
+  expect(newRun).toHaveBeenLastCalledWith({
+    kind: 'force-stop',
+    bodyId: circle.id,
+    forceId: fourth.forceId,
+  });
+});

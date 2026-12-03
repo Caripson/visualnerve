@@ -93,14 +93,15 @@ export interface StudioKinematicBody extends StudioPhysicsBodyDefinition {
 export type StudioPhysicsBody = StudioDynamicBody | StudioStaticBody | StudioKinematicBody;
 
 /** Components are expressed in N·s, N or m/s as indicated by the command kind. */
-export type StudioPhysicsCommand = {
-  bodyId: string;
-  x: number;
-  y: number;
-} & (
-  | { kind: 'impulse' | 'force'; angularRadps?: never }
-  | { kind: 'velocity'; angularRadps?: number }
+export type StudioPhysicsCommand = { bodyId: string } & (
+  | { kind: 'add' | 'remove' }
+  | { kind: 'impulse' | 'force'; x: number; y: number; angularRadps?: never }
+  | { kind: 'velocity'; x: number; y: number; angularRadps?: number }
+  | { kind: 'force-start'; forceId: string; x: number; y: number }
+  | { kind: 'force-stop'; forceId: string }
 );
+
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 function commandComponent(value: unknown, [min, max]: readonly [number, number], label: string) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
@@ -113,29 +114,37 @@ export function validateStudioPhysicsCommand(
 ): asserts command is StudioPhysicsCommand {
   if (!command || typeof command !== 'object' || Array.isArray(command))
     throw new StorageError(422, 'Expected a physics command.');
-  const { kind, bodyId, x, y, angularRadps } = command as Record<string, unknown>;
-  if (kind !== 'impulse' && kind !== 'force' && kind !== 'velocity')
-    throw new StorageError(422, 'Choose an impulse, force or velocity physics command.');
-  const fields =
-    kind === 'velocity'
-      ? ['kind', 'bodyId', 'x', 'y', 'angularRadps']
-      : ['kind', 'bodyId', 'x', 'y'];
+  const { kind, bodyId, x, y, angularRadps, forceId } = command as Record<string, unknown>;
+  const membership = kind === 'add' || kind === 'remove';
+  const heldForce = kind === 'force-start' || kind === 'force-stop';
+  const vector =
+    kind === 'impulse' || kind === 'force' || kind === 'velocity' || kind === 'force-start';
+  if (!membership && !heldForce && !vector)
+    throw new StorageError(422, 'Choose a supported physics command.');
+  const required = ['kind', 'bodyId'];
+  if (vector) required.push('x', 'y');
+  if (heldForce) required.push('forceId');
+  const fields = kind === 'velocity' ? [...required, 'angularRadps'] : required;
   if (
-    !['kind', 'bodyId', 'x', 'y'].every((key) => Object.hasOwn(command, key)) ||
+    !required.every((key) => Object.hasOwn(command, key)) ||
     Reflect.ownKeys(command).some((key) => typeof key !== 'string' || !fields.includes(key))
   )
     throw new StorageError(422, 'Unexpected or missing physics command fields.');
   if (typeof bodyId !== 'string' || !bodyId) throw new StorageError(422, 'Choose a physics body.');
   const body = bodies.find((body) => body.id === bodyId);
   if (!body) throw new StorageError(422, 'This physics body does not exist in the captured run.');
+  if (membership) return;
   if (kind === 'velocity' && body.type !== 'kinematic')
     throw new StorageError(422, 'A velocity command requires a kinematic body.');
   if (kind !== 'velocity' && body.type !== 'dynamic')
     throw new StorageError(422, 'An impulse or force command requires a dynamic body.');
+  if (heldForce && (typeof forceId !== 'string' || !uuid.test(forceId)))
+    throw new StorageError(422, 'A held force ID must be a UUID.');
+  if (!vector) return;
   const limits =
     kind === 'impulse'
       ? studioPhysicsLimits.impulseNs
-      : kind === 'force'
+      : kind === 'force' || kind === 'force-start'
         ? studioPhysicsLimits.forceN
         : studioPhysicsLimits.linearVelocityMps;
   commandComponent(x, limits, 'Physics x component');

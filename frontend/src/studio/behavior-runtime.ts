@@ -96,6 +96,7 @@ export class StudioBehaviorRuntime {
   private readonly spans: Map<string, ScoreSpan>;
   private readonly bodyBySprite = new Map<string, string>();
   private readonly spritesByBody = new Map<string, string[]>();
+  private readonly absentBodies = new Set<string>();
   private readonly scheduledSprites: ReadonlySet<string>;
   private readonly keyframedProperties: Map<'opacity' | 'color', Set<string>>;
   private readonly propertyBindings: ActiveBinding[] = [];
@@ -178,17 +179,39 @@ export class StudioBehaviorRuntime {
     return {
       spriteOpacity: structuredClone([...this.opacity.values()]),
       spriteColor: structuredClone([...this.color.values()]),
-      instanceProperties: this.propertyBindings.map(({ binding, spriteId, state }) => {
+      instanceProperties: this.propertyBindings.flatMap(({ binding, spriteId, state }) => {
+        if (spriteId && this.spriteBodyAbsent(spriteId)) return [];
         const spanId = spriteId ? this.activeSpans.get(spriteId) : undefined;
-        return {
-          instanceId: binding.id,
-          ...(spriteId === undefined ? {} : { spriteId }),
-          ...(spanId === undefined ? {} : { spanId }),
-          values: { ...state },
-        };
+        return [
+          {
+            instanceId: binding.id,
+            ...(spriteId === undefined ? {} : { spriteId }),
+            ...(spanId === undefined ? {} : { spanId }),
+            values: { ...state },
+          },
+        ];
       }),
       trace: structuredClone(this.trace.values()),
     };
+  }
+
+  bodyRemoved(bodyId: string) {
+    this.absentBodies.add(bodyId);
+    for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
+      this.opacity.delete(spriteId);
+      this.color.delete(spriteId);
+      for (const binding of this.sprites.get(spriteId) ?? [])
+        binding.state = createBehaviorInstanceState(binding.program);
+    }
+  }
+
+  bodyAdded(bodyId: string) {
+    this.absentBodies.delete(bodyId);
+  }
+
+  private spriteBodyAbsent(spriteId: string) {
+    const bodyId = this.bodyBySprite.get(spriteId);
+    return bodyId !== undefined && this.absentBodies.has(bodyId);
   }
 
   arrive(arrival: StudioScoreArrival, depth: number): { signals: string[]; fault?: string } {
@@ -216,6 +239,7 @@ export class StudioBehaviorRuntime {
     ] as const) {
       for (const id of ids) {
         const span = this.spans.get(id)!;
+        if (this.spriteBodyAbsent(span.spriteId)) continue;
         const fault = this.dispatch(
           this.sprites.get(span.spriteId),
           spriteEvent(event, span),
@@ -252,6 +276,7 @@ export class StudioBehaviorRuntime {
         [bodyAId, colliderAId, bodyBId, colliderBId],
         [bodyBId, colliderBId, bodyAId, colliderAId],
       ]) {
+        if (this.absentBodies.has(bodyId)) continue;
         for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
           const spanId = active.get(spriteId);
           if (spanId === undefined && this.scheduledSprites.has(spriteId)) continue;

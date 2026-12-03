@@ -6,7 +6,7 @@ import {
   type StudioSimulationStart,
   type StudioSimulationView,
 } from '../simulation/service';
-import type { StudioWorkerCommand } from '../simulation/protocol';
+import type { StudioControlCommand } from '../simulation/protocol';
 import {
   applyStudioBridgeCommands,
   assertStudioBridgeAccess,
@@ -164,9 +164,7 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
   };
 }
 
-type RuntimeCommand =
-  | Exclude<StudioWorkerCommand, { kind: 'studio-start' }>
-  | { kind: 'studio-stop' };
+type RuntimeCommand = StudioControlCommand | { kind: 'studio-stop' };
 
 function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
   const input = fields(
@@ -316,9 +314,17 @@ export async function studioCommand(
   if (read) return runProjection(live);
 
   const command = control(payload, live);
-  await simulationService.controlStudio(diagramId, live.id, command, beforeWrite, grant);
-  return runProjection(
-    simulationService.studioView(diagramId) ?? live,
-    command.kind === 'studio-stop',
+  const commandGrant = options.signal ? AbortSignal.any([grant, options.signal]) : grant;
+  const acceptedPhysicsTick = await simulationService.controlStudio(
+    diagramId,
+    live.id,
+    command,
+    beforeWrite,
+    commandGrant,
   );
+  const current = simulationService.studioView(diagramId);
+  return {
+    ...runProjection(current?.id === live.id ? current : live, command.kind === 'studio-stop'),
+    ...(acceptedPhysicsTick === undefined ? {} : { acceptedPhysicsTick }),
+  };
 }

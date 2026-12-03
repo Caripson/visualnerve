@@ -1,9 +1,11 @@
 /// <reference lib="webworker" />
+import { StorageError } from '../model/errors';
 import { SimulationEngine } from './engine';
 import { studioScoreTicksPerSecond } from '../studio/score-runtime';
 import type {
   WorkerCommand,
   WorkerUpdate,
+  StudioPhysicsResult,
   StudioWorkerCommand,
   StudioWorkerUpdate,
   SimulationSpeed,
@@ -109,6 +111,7 @@ function handleStudioCommand(
   command: StudioWorkerCommand,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
+  let physicsResult: StudioPhysicsResult | undefined;
   if (command.kind === 'studio-start') {
     const run = new StudioWorkerRun(command.capture, physicsRuntime);
     const execution = command.capture.options;
@@ -120,6 +123,14 @@ function handleStudioCommand(
     studioCatchup = false;
     speed = execution.animated === false ? 'max' : (execution.speed ?? 1);
   } else {
+    if (!studio && command.kind === 'studio-physics-command') {
+      post({
+        kind: 'studio-physics-result',
+        requestId: command.requestId,
+        error: { status: 409, message: 'Start a Studio run first.' },
+      });
+      return;
+    }
     if (!studio) throw new Error('Start a Studio run first.');
     switch (command.kind) {
       case 'studio-play': {
@@ -143,6 +154,22 @@ function handleStudioCommand(
           studioCatchup = true;
         }
         break;
+      case 'studio-physics-command': {
+        const { requestId } = command;
+        try {
+          const tick = studio.input({ kind: 'physics-command', command: command.command });
+          physicsResult = { kind: 'studio-physics-result', requestId, tick };
+        } catch (error) {
+          if (!(error instanceof StorageError)) throw error;
+          post({
+            kind: 'studio-physics-result',
+            requestId,
+            error: { status: error.status, message: error.message },
+          });
+          return;
+        }
+        break;
+      }
       case 'studio-explain-marker': {
         const wasRunning = studio.running;
         studio.enterExplainMarker(command.markerId, command.pause);
@@ -163,6 +190,7 @@ function handleStudioCommand(
     timer = undefined;
   }
   publishStudio(studio);
+  if (physicsResult) post(physicsResult);
   if (studio.running && timer === undefined) timer = setTimeout(tick, 0);
 }
 
@@ -248,7 +276,8 @@ scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => 
   const command = event.data;
   if (loadingStudio) {
     void loadingStudio.then((ready) => {
-      if (ready || !isStudioCommand(command)) receiveCommand(command);
+      if (ready || !isStudioCommand(command) || command.kind === 'studio-physics-command')
+        receiveCommand(command);
     });
   } else if (
     import.meta.env.DEV &&

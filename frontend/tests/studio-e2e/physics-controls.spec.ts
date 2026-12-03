@@ -208,6 +208,64 @@ test('authors a platform, changes its velocity, and applies one uncancelled Stag
   expect(authored(await exportStudio(page))).toEqual(before);
 });
 
+test('removes and restores a live body, then releases a held force without changing the saved setup', async ({
+  page,
+}) => {
+  await createBlank(page, 'Runtime body and held force');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 110, 44, 44);
+  const inspector = physics(page);
+  await setNumber(inspector, 'Gravity (m/s²)', '0');
+  await openPanel(page, 'Score');
+  const saved = authored(await exportStudio(page));
+  const [body] = saved.bodies!;
+  const sprite = stage(page).locator(`[data-body-id="${body.id}"]`);
+  const player = score(page);
+  const velocity = inspector.getByLabel('Body X velocity (m/s)', { exact: true });
+  await expect(sprite).toBeVisible();
+  const authoredLeft = await sprite.evaluate((element) => element.style.left);
+  await action(player, 'Play').click();
+  await action(player, 'Hold Score').click();
+  await expect(velocity).toHaveText('0');
+  await action(inspector, 'Remove body').click();
+  await expect(sprite).toHaveCount(0);
+  await expect(velocity).toHaveCount(0);
+  await action(inspector, 'Add body').click();
+  await expect(sprite).toBeVisible();
+  await expect(sprite).toHaveCSS('left', authoredLeft);
+  await expect(velocity).toHaveText('0');
+
+  const hold = action(inspector, 'Hold force');
+  await inspector.getByRole('spinbutton', { name: 'Held force X (N)', exact: true }).fill('3');
+  await hold.hover();
+  await page.mouse.down();
+  try {
+    await expect(hold).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => readNumber(velocity)).toBeGreaterThan(0.1);
+    const first = await readNumber(velocity);
+    await expect.poll(() => readNumber(velocity)).toBeGreaterThan(first + 0.2);
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(hold).toHaveAttribute('aria-pressed', 'false');
+  const releasedAt = await studioSeconds(player);
+  await expect.poll(() => studioSeconds(player)).toBeGreaterThan(releasedAt + 0.15);
+  const steady = await readNumber(velocity);
+  const measuredAt = await studioSeconds(player);
+  await expect.poll(() => studioSeconds(player)).toBeGreaterThan(measuredAt + 0.2);
+  expect(await readNumber(velocity)).toBe(steady);
+
+  await action(player, 'Pause').click();
+  await expect(hold).toBeHidden();
+  const pausedAt = await studioSeconds(player);
+  await action(player, 'Play').click();
+  await expect.poll(() => studioSeconds(player)).toBeGreaterThan(pausedAt + 0.2);
+  expect(await readNumber(velocity)).toBe(steady);
+  await action(player, 'Stop run').click();
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
 test('reviews one shared impulse Behavior and observes the two physical speeds', async ({
   page,
 }) => {

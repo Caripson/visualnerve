@@ -120,6 +120,15 @@
   width: 100%;
 }
 
+.studio-physics-hold button {
+  touch-action: none;
+}
+
+.studio-physics-hold button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
 .studio-physics-help {
   margin: 0;
   color: var(--muted);

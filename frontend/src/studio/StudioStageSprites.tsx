@@ -134,10 +134,10 @@ export function StudioStageSprites({
       const sprite = project.sprites.find(({ id }) => id === active.spriteId);
       if (!sprite || sprite.locked) return false;
       return active.bodyId
-        ? !!onPhysicsCommand && sprite.bodyId === active.bodyId
+        ? !!onPhysicsCommand && sprite.bodyId === active.bodyId && bodyStates.has(active.bodyId)
         : interactive && samePosition(sprite.transform, active.origin);
     },
-    [diagramId, interactive, onPhysicsCommand, project.sprites],
+    [bodyStates, diagramId, interactive, onPhysicsCommand, project.sprites],
   );
 
   const stop = useCallback((clearPreview = true) => {
@@ -293,6 +293,7 @@ export function StudioStageSprites({
           const pose = animation?.get(sprite.id);
           const body = sprite.bodyId ? bodyDefinitions.get(sprite.bodyId) : undefined;
           const bodyState = body && bodyStates.get(body.id);
+          if (physics && body && !bodyState) return null;
           const bodyTransform =
             bodyState && project.physics
               ? projectStudioBodySprite(

@@ -51,6 +51,8 @@ end
 
 `apply impulse X Y to body ID` uses N·s. `apply force X Y to body ID` uses N for one step. Both target dynamic bodies. `set velocity X Y of body ID` uses m/s and targets a kinematic body. Add `angular Z` before `of body` to set rad/s. Script values use the language's integer expressions. The host checks captured body ownership and bounds and applies proposals at the next fixed step. Sprite paint accepts six-digit hex colors. A live Score color track takes precedence. [Studio physics and replay](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
 
+`remove body ID` removes an active body at the next eligible solver step. `add body ID` restores an absent body from the same captured definition. Both accept a text expression with the body UUID. The host checks membership in the ordered command queue. [Studio physics lifecycle](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
+
 ## Syntax and types
 
 Source is case-sensitive and line-based. LF, CRLF and CR delimit lines. The parser ignores blank lines and `#` comments. Parameter names start with a Unicode letter or underscore and continue with letters, numbers or underscores. Reserved names and dots are excluded from parameter names. Double-quoted strings use JSON escapes. `number` is a signed safe integer, and `boolean` uses `true` or `false`.

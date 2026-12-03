@@ -279,6 +279,9 @@ func addStudioPhysicsSchemas(schemas object) {
 		studioShape("impulse", []string{"bodyId", "x", "y"}, object{"bodyId": id, "x": studioNumber(-10000, 10000), "y": studioNumber(-10000, 10000)}),
 		studioShape("force", []string{"bodyId", "x", "y"}, object{"bodyId": id, "x": studioNumber(-100000, 100000), "y": studioNumber(-100000, 100000)}),
 		studioShape("velocity", []string{"bodyId", "x", "y"}, object{"bodyId": id, "x": velocity, "y": velocity, "angularRadps": velocity}),
+		strictObject([]string{"kind", "bodyId"}, object{"kind": behaviorChoice("add", "remove"), "bodyId": id}),
+		studioShape("force-start", []string{"bodyId", "forceId", "x", "y"}, object{"bodyId": id, "forceId": id, "x": studioNumber(-100000, 100000), "y": studioNumber(-100000, 100000)}),
+		studioShape("force-stop", []string{"bodyId", "forceId"}, object{"bodyId": id, "forceId": id}),
 	}}
 }
 
@@ -333,16 +336,22 @@ func addStudioRunSchemas(schemas object, signal object) {
 	}))
 	contactRows["maxItems"] = 512
 	physicsCommands := behaviorArray(strictObject([]string{"tick", "sequence", "source", "command"}, object{
-		"tick": count, "sequence": ordinal, "source": behaviorChoice("user", "behavior"), "command": ref("StudioPhysicsCommand"),
+		"tick": count, "sequence": ordinal, "source": behaviorChoice("user", "behavior", "runtime"), "command": ref("StudioPhysicsCommand"),
+		"reason": behaviorChoice("pause", "scene-change"),
 	}))
 	physicsCommands["maxItems"] = 512
-	schemas["StudioPhysicsRunProjection"] = strictObject([]string{"tick", "engine", "stepTicks", "impactThresholdNs", "bodies", "contacts", "commands"}, object{
+	activeForces := behaviorArray(strictObject([]string{"bodyId", "forceId", "x", "y"}, object{
+		"bodyId": id, "forceId": id, "x": studioNumber(-100000, 100000), "y": studioNumber(-100000, 100000),
+	}))
+	activeForces["maxItems"] = 64
+	schemas["StudioPhysicsRunProjection"] = strictObject([]string{"tick", "engine", "stepTicks", "impactThresholdNs", "bodies", "contacts", "commands", "heldForces"}, object{
 		"tick": count, "bodies": behaviorArray(strictObject([]string{"id", "pose", "velocity"}, object{
 			"id": id, "pose": strictObject([]string{"xM", "yM", "rotationRad"}, object{"xM": number, "yM": number, "rotationRad": number}),
 			"velocity": strictObject([]string{"xMps", "yMps", "angularRadps"}, object{"xMps": number, "yMps": number, "angularRadps": number}),
 		})),
 		"contacts": contactRows, "commands": physicsCommands, "engine": behaviorChoice("planck@1.4.2"),
-		"stepTicks": object{"type": "integer", "enum": []int{50}}, "impactThresholdNs": studioNumber(0, 1000000),
+		"heldForces": activeForces,
+		"stepTicks":  object{"type": "integer", "enum": []int{50}}, "impactThresholdNs": studioNumber(0, 1000000),
 	})
 	intent := object{"oneOf": []any{
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("hold", "resume", "next")}),
@@ -376,6 +385,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
+		"acceptedPhysicsTick": object{"type": "integer", "minimum": 50, "multipleOf": 50, "description": "On an accepted physics control response, the fixed solver boundary selected by the worker."},
 	})
 	schemas["StudioRunInput"] = strictObject([]string{"baseVersion"}, object{
 		"baseVersion": ordinal, "seed": count,

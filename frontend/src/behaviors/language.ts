@@ -209,12 +209,13 @@ type Statement = BehaviorLocation &
     | { kind: 'setSpriteColor'; color: Expression }
     | {
         kind: 'physics';
-        command: StudioPhysicsCommand['kind'];
+        command: (typeof physicsCommands)[keyof typeof physicsCommands];
         bodyId: Expression;
         x: Expression;
         y: Expression;
         angular?: Expression;
       }
+    | { kind: 'physicsMembership'; command: 'add' | 'remove'; bodyId: Expression }
     | { kind: 'setExploreControl'; control: Expression; value: Expression }
     | { kind: 'signalScore'; name: Expression }
   );
@@ -745,6 +746,19 @@ class Parser {
           command.text === 'force' ? 'applyForce' : 'applyImpulse',
         );
       }
+      case 'add':
+      case 'remove': {
+        if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
+        const command = start.text;
+        const args = this.actionArguments(
+          command === 'add' ? 'addBody' : 'removeBody',
+          event,
+          start,
+        );
+        const bodyId = this.parsePhysicsBodyId(line, event, args.bodyId);
+        line.finish();
+        return { ...where, kind: 'physicsMembership', command, bodyId };
+      }
     }
     if (this.extended) {
       if (start.text === 'local') return this.parseLocal(line, start, event);
@@ -764,7 +778,11 @@ class Parser {
         };
       }
       if (this.contract.version === BEHAVIOR_STUDIO_VERSION)
-        fail('syntax', start, 'Expected if, local, set, repeat, signal score or apply.');
+        fail(
+          'syntax',
+          start,
+          'Expected if, local, set, repeat, signal score, apply, add or remove.',
+        );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
     fail('syntax', start, 'Expected if, rename, send or open reserve slot.');
@@ -823,9 +841,7 @@ class Parser {
         ? this.parseExpression(line, event, angularType)
         : undefined;
     line.expect(velocity ? 'of' : 'to');
-    line.expect('body');
-    const bodyId = this.parseExpression(line, event, args.bodyId);
-    if (bodyId.kind === 'literal') physicsBodyId(bodyId.value, bodyId);
+    const bodyId = this.parsePhysicsBodyId(line, event, args.bodyId);
     line.finish();
     return {
       ...location(start),
@@ -836,6 +852,17 @@ class Parser {
       y,
       ...(angular ? { angular } : {}),
     };
+  }
+
+  private parsePhysicsBodyId(
+    line: SourceLine,
+    event: BehaviorEvent['kind'],
+    type: BehaviorParameterType,
+  ) {
+    line.expect('body');
+    const bodyId = this.parseExpression(line, event, type);
+    if (bodyId.kind === 'literal') physicsBodyId(bodyId.value, bodyId);
+    return bodyId;
   }
 
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
@@ -1510,6 +1537,16 @@ export function runBehavior(
           });
           break;
         }
+        case 'physicsMembership':
+          actions.push({
+            ...where,
+            kind: 'physics',
+            command: {
+              kind: statement.command,
+              bodyId: physicsBodyId(read(statement.bodyId), statement.bodyId),
+            },
+          });
+          break;
         case 'setExploreControl':
           actions.push({
             ...where,

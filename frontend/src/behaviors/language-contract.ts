@@ -53,6 +53,8 @@ export type BehaviorActionKind =
   | 'applyImpulse'
   | 'applyForce'
   | 'setBodyVelocity'
+  | 'addBody'
+  | 'removeBody'
   | 'setExploreControl'
   | 'signalScore';
 
@@ -93,6 +95,8 @@ interface ActionArguments {
   applyImpulse: 'x' | 'y' | 'bodyId';
   applyForce: ActionArguments['applyImpulse'];
   setBodyVelocity: ActionArguments['applyImpulse'];
+  addBody: 'bodyId';
+  removeBody: 'bodyId';
   setExploreControl: 'control';
   signalScore: 'name';
 }
@@ -407,6 +411,18 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: physicsArguments,
       optionalArguments: { angular: 'number' },
+      unavailable: physicsUnavailable,
+    },
+    addBody: {
+      syntax: 'add body bodyId',
+      events: studioEvents,
+      arguments: { bodyId: 'text' },
+      unavailable: physicsUnavailable,
+    },
+    removeBody: {
+      syntax: 'remove body bodyId',
+      events: studioEvents,
+      arguments: { bodyId: 'text' },
       unavailable: physicsUnavailable,
     },
     setExploreControl: {

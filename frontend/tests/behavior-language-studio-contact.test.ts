@@ -242,4 +242,66 @@ end`;
       error: { code: 'limit', line: 34 },
     });
   });
+
+  it('proposes typed captured-body membership commands in Studio handlers', () => {
+    const source = `parameter ball as text = "captured-ball"
+on frameEntered
+  add body ball
+  remove body "captured-floor"
+end`;
+    const compiled = compileStudioBehavior(source, BEHAVIOR_STUDIO_VERSION, 'frame');
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const frame = {
+      kind: 'frameEntered',
+      sceneId: 'room',
+      frame: 2,
+      tick: 200,
+      arrivalOrdinal: 3,
+    } as const;
+    expect(runBehavior(compiled.program, {}, frame)).toMatchObject({
+      ok: true,
+      actions: [
+        { kind: 'physics', command: { kind: 'add', bodyId: 'captured-ball' }, line: 3, column: 3 },
+        {
+          kind: 'physics',
+          command: { kind: 'remove', bodyId: 'captured-floor' },
+          line: 4,
+          column: 3,
+        },
+      ],
+    });
+    const cleanup = compileStudioBehavior(
+      'on spriteContactEnd\n  remove body event.otherBodyId\nend',
+      4,
+      'sprite',
+    );
+    if (!cleanup.ok) throw new Error(cleanup.error.message);
+    expect(
+      runBehavior(
+        cleanup.program,
+        {},
+        {
+          ...contact,
+          kind: 'spriteContactEnd',
+          contactId: 'pair',
+          contactKind: 'end',
+          normalImpulseMilliNs: 0,
+        },
+      ),
+    ).toMatchObject({
+      actions: [{ kind: 'physics', command: { kind: 'remove', bodyId: 'floor' } }],
+    });
+    expect(compileStudioBehavior('on frameEntered\n  add body 2\nend')).toMatchObject({
+      ok: false,
+      error: { code: 'type', line: 2 },
+    });
+    expect(compileStudioBehavior('on frameEntered\n  remove body ""\nend')).toMatchObject({
+      ok: false,
+      error: { code: 'type', line: 2 },
+    });
+    expect(compileBehavior('on run\n  add body "captured-ball"\nend', 3)).toMatchObject({
+      ok: false,
+      error: { code: 'syntax', line: 2 },
+    });
+  });
 });

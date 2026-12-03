@@ -151,6 +151,170 @@ describe('Studio physics on the existing worker clock', () => {
     expect(run.state().inputs).toEqual([]);
   });
 
+  it('removes a contacting body once and restores a fresh captured lifetime', () => {
+    const config = capture();
+    const [ball, floor] = config.project.bodies!;
+    ball.pose.yM = 0.1;
+    floor.collision = { categoryBits: 1, maskBits: 65_535, sensor: true };
+    config.project.physics!.gravityMps2 = 0;
+    config.project.sprites.push({
+      ...config.project.sprites[0],
+      id: 'floor-sprite',
+      bodyId: 'floor',
+    });
+    config.project.behaviorInstances!.push({
+      ...config.project.behaviorInstances![0],
+      id: 'floor-end',
+      spriteId: 'floor-sprite',
+    });
+    config.behaviorSources![0].source = `property hits as number = 0
+on spriteContactBegin
+  set hits to hits + 1
+  set color of sprite to "#ee5511"
+end
+on spriteContactEnd
+  set hits to hits + 1
+end`;
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    run.play();
+    run.advance(50);
+    const [begin] = run.state().physics!.contacts;
+    expect(begin.kind).toBe('begin');
+    const remove = {
+      kind: 'physics-command',
+      command: { kind: 'remove', bodyId: 'ball' },
+    } as const;
+    expect(run.input(remove)).toBe(100);
+    expect(() => run.input(remove)).toThrow(expect.objectContaining({ status: 409 }));
+    expect(() =>
+      run.input({
+        kind: 'physics-command',
+        command: { kind: 'impulse', bodyId: 'ball', x: 3, y: 0 },
+      }),
+    ).toThrow(expect.objectContaining({ status: 409 }));
+    run.advance(100);
+    const absent = run.state();
+    expect(absent.status).toBe('running');
+    expect(absent.physics?.bodies.map(({ id }) => id)).toEqual(['floor']);
+    expect(absent.physics?.contacts).toMatchObject([
+      begin,
+      { id: begin.id, kind: 'end', tick: 100 },
+    ]);
+    expect(absent.inputs).toEqual([{ tick: 100, sequence: 1, intent: remove }]);
+    expect(absent.behaviors?.spriteColor.map(({ spriteId }) => spriteId)).toEqual(['floor-sprite']);
+    expect(absent.behaviors?.instanceProperties).toMatchObject([
+      { spriteId: 'floor-sprite', values: { hits: 2 } },
+    ]);
+    run.input({ kind: 'physics-command', command: { kind: 'add', bodyId: 'ball' } });
+    run.advance(150);
+    expect(run.state().physics?.bodies[0]).toMatchObject({ id: 'ball', pose: ball.pose });
+    expect(run.state().physics?.contacts.at(-1)).toMatchObject({ id: begin.id, kind: 'begin' });
+    expect(run.state().behaviors?.instanceProperties[0]).toMatchObject({
+      spriteId: 'sprite',
+      values: { hits: 1 },
+    });
+  });
+
+  it('releases a held force on Pause and records a stop before the first resumed step', () => {
+    const config = capture();
+    config.project.physics!.gravityMps2 = 0;
+    const command = {
+      kind: 'force-start',
+      bodyId: 'ball',
+      forceId: crypto.randomUUID(),
+      x: 180,
+      y: 0,
+    } as const;
+    const intent = { kind: 'physics-command', command } as const;
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    expect(() => run.input(intent)).toThrow(expect.objectContaining({ status: 409 }));
+    run.play();
+    expect(run.input(intent)).toBe(50);
+    run.advance(100);
+    expect(run.state().physics?.bodies[0].velocity.xMps).toBeCloseTo(2, 8);
+    expect(run.state().physics?.heldForces).toHaveLength(1);
+    run.pause();
+    expect(run.state().physics?.heldForces).toEqual([]);
+    run.advance(200);
+    expect(run.state().physics?.tick).toBe(100);
+    run.play();
+    run.advance(200);
+    const stopped = run.state();
+    expect(stopped.physics?.bodies[0].velocity.xMps).toBeCloseTo(2, 8);
+    expect(stopped.physics?.commands.at(-1)).toMatchObject({
+      tick: 150,
+      source: 'runtime',
+      reason: 'pause',
+      command: { kind: 'force-stop', forceId: command.forceId },
+    });
+    expect(stopped.inputs.map(({ tick }) => tick)).toEqual([50, 150]);
+    const replay = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    replay.play();
+    for (const { tick, intent } of stopped.inputs) {
+      replay.advance(tick - 1);
+      replay.input(intent);
+    }
+    replay.advance(200);
+    expect(replay.state().physics?.bodies).toEqual(stopped.physics?.bodies);
+    run.reset();
+    expect(run.state().physics?.heldForces).toEqual([]);
+    expect(run.state().physics?.commands).toEqual([]);
+  });
+
+  it('keeps physics active during Hold and releases a force when Score actually changes scene', () => {
+    const config = capture();
+    config.project.physics!.gravityMps2 = 0;
+    config.project.scenes.push({ id: 'second-scene', name: 'Second scene', frameCount: 20 });
+    config.project.markers = [
+      { id: 'scene-transition', name: 'Next', sceneId: 'second-scene', frame: 0 },
+    ];
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    run.play();
+    run.input({ kind: 'hold' });
+    run.input({
+      kind: 'physics-command',
+      command: { kind: 'force-start', bodyId: 'ball', forceId: crypto.randomUUID(), x: 180, y: 0 },
+    });
+    run.advance(100);
+    expect(run.state().score.held).toBe(true);
+    expect(run.state().physics?.bodies[0].velocity.xMps).toBeCloseTo(2, 8);
+    run.input({ kind: 'goto', markerId: 'scene-transition' });
+    run.advance(200);
+    const state = run.state();
+    expect(state.score.position.sceneId).toBe('second-scene');
+    expect(state.physics?.heldForces).toEqual([]);
+    expect(state.physics?.commands.at(-1)).toMatchObject({
+      source: 'runtime',
+      reason: 'scene-change',
+    });
+    expect(state.physics?.bodies[0].velocity.xMps).toBeCloseTo(2, 8);
+    expect(state.inputs).toHaveLength(3);
+  });
+
+  it('uses the queued release on Pause when its token is spelled in uppercase', () => {
+    const config = capture();
+    config.project.physics!.gravityMps2 = 0;
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    const forceId = crypto.randomUUID();
+    run.play();
+    run.input({
+      kind: 'physics-command',
+      command: { kind: 'force-start', bodyId: 'ball', forceId, x: 180, y: 0 },
+    });
+    run.advance(50);
+    run.input({
+      kind: 'physics-command',
+      command: { kind: 'force-stop', bodyId: 'ball', forceId: forceId.toUpperCase() },
+    });
+    run.pause();
+    expect(run.state().pendingInputs).toBe(1);
+    run.play();
+    run.advance(100);
+    expect(run.state().physics?.commands).toHaveLength(2);
+    expect(run.state().physics?.heldForces).toEqual([]);
+    expect(run.state().physics?.bodies[0].velocity.xMps).toBeCloseTo(1, 8);
+  });
+
   it('schedules a contact Behavior impulse on the following step during a Score hold', () => {
     const config = capture();
     config.behaviorSources![0].source = `on spriteContactBegin

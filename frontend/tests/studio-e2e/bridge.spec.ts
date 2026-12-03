@@ -34,6 +34,7 @@ type Run = {
   seed: number;
   durationSeconds: number;
   scenarioId?: string;
+  acceptedPhysicsTick?: number;
   status: StudioRunState['status'];
   state?: StudioRunState;
 };
@@ -163,7 +164,7 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
     const started = await rest<Run>(
       `${path}/runs`,
       'POST',
-      { baseVersion: authored.baseVersion, durationSeconds: 0.4 },
+      { baseVersion: authored.baseVersion, durationSeconds: 30 },
       201,
     );
     const run = `${path}/runs/${started.id}`;
@@ -184,8 +185,13 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
       { kind: 'physics-command', command: { ...impulse, bodyId: heavyId } },
       422,
     );
-    await rest(controls, 'POST', { kind: 'physics-command', command: impulse });
-    await mcp(controls, 'POST', { kind: 'physics-command', command: velocity });
+    const physics = (command: object) => ({ kind: 'physics-command', command });
+    expect(await rest<Run>(controls, 'POST', physics(impulse))).toMatchObject({
+      acceptedPhysicsTick: 50,
+    });
+    expect(await mcp<Run>(controls, 'POST', physics(velocity))).toMatchObject({
+      acceptedPhysicsTick: 50,
+    });
     expect(await rest<Run>(run)).toMatchObject({
       status: 'paused',
       state: { physics: { commands: [] } },
@@ -219,6 +225,57 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
       .toMatchObject({
         status: 'paused',
         state: { physics: { tick: 0, commands: [] }, inputs: [] },
+      });
+
+    const remove = physics({ kind: 'remove', bodyId: heavyId });
+    const add = physics({ kind: 'add', bodyId: heavyId });
+    expect(await mcp<Run>(controls, 'POST', remove)).toMatchObject({ acceptedPhysicsTick: 50 });
+    await rest(controls, 'POST', remove, 409);
+    await mcp(controls, 'POST', physics(velocity), 409);
+    await rest(controls, 'POST', add, 409);
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () => (await rest<Run>(run)).state?.physics?.bodies.map(({ id }) => id))
+      .toEqual([lightId]);
+    const readded = await mcp<Run>(controls, 'POST', add);
+    expect(readded.acceptedPhysicsTick).toBeGreaterThan(50);
+    const retiredId = randomUUID();
+    await rest(
+      controls,
+      'POST',
+      physics({ kind: 'force-stop', bodyId: lightId, forceId: retiredId }),
+    );
+    expect(
+      await mcp(
+        controls,
+        'POST',
+        physics({ kind: 'force-start', bodyId: lightId, forceId: retiredId, x: 60, y: 0 }),
+        409,
+      ),
+    ).toMatchObject({ error: expect.stringMatching(/already been released/i) });
+    const forceId = randomUUID();
+    const force = physics({ kind: 'force-start', bodyId: lightId, forceId, x: 60, y: 0 });
+    expect((await rest<Run>(controls, 'POST', force)).acceptedPhysicsTick).toBeGreaterThanOrEqual(
+      readded.acceptedPhysicsTick!,
+    );
+    await mcp(controls, 'POST', force, 409);
+    await expect
+      .poll(() => rest<Run>(run))
+      .toMatchObject({
+        status: 'running',
+        state: {
+          physics: {
+            heldForces: [{ bodyId: lightId, forceId, x: 60, y: 0 }],
+            bodies: expect.arrayContaining([expect.objectContaining({ id: heavyId })]),
+          },
+        },
+      });
+    await mcp(controls, 'POST', physics({ kind: 'force-stop', bodyId: lightId, forceId }));
+    await expect
+      .poll(() => rest<Run>(run))
+      .toMatchObject({
+        status: 'running',
+        state: { physics: { heldForces: [] } },
       });
     expect(await rest<Graph>(graphPath)).toEqual(saved);
   } finally {

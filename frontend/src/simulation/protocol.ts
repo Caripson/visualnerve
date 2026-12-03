@@ -77,8 +77,9 @@ export type StudioRuntimeIntent =
 export interface StudioPhysicsCommandChange {
   tick: number;
   sequence: number;
-  source: 'user' | 'behavior';
+  source: 'user' | 'behavior' | 'runtime';
   command: StudioPhysicsCommand;
+  reason?: 'pause' | 'scene-change';
 }
 
 export interface StudioExploreChange {
@@ -103,6 +104,7 @@ export interface StudioRunState {
     impactThresholdNs: number;
     contacts: StudioPhysicsContact[];
     commands: StudioPhysicsCommandChange[];
+    heldForces: { bodyId: string; forceId: string; x: number; y: number }[];
   };
   explore?: {
     values: Record<string, boolean | number>;
@@ -121,13 +123,24 @@ export interface StudioRunState {
   message?: string;
 }
 
-export type StudioWorkerCommand =
-  | { kind: 'studio-start'; capture: StudioRunCapture }
+export type StudioControlCommand =
   | { kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-leave-preview' }
   | { kind: 'studio-input'; intent: StudioRuntimeIntent }
   | { kind: 'studio-explain-marker'; markerId?: string; pause: boolean }
   | { kind: 'studio-preview'; position: StudioScorePosition };
 
-export type StudioWorkerUpdate =
+export type StudioWorkerCommand =
+  | { kind: 'studio-start'; capture: StudioRunCapture }
+  | StudioControlCommand
+  | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand };
+
+export type StudioPhysicsResult = { kind: 'studio-physics-result'; requestId: string } & (
+  | { tick: number }
+  | { error: { status: number; message: string } }
+);
+
+export type StudioWorkerViewUpdate =
   | { kind: 'studio-state'; state: StudioRunState }
   | Extract<WorkerUpdate, { kind: 'error' }>;
+
+export type StudioWorkerUpdate = StudioWorkerViewUpdate | StudioPhysicsResult;

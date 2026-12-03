@@ -235,6 +235,167 @@ describe('Studio fixed-step physics', () => {
     expect(body(runtime, 'ball').velocity.xMps).toBe(0);
   });
 
+  it('ends a sensor contact on removal and re-adds the captured body with its original motion', () => {
+    const sensor = { ...floor, collision: { categoryBits: 1, maskBits: 0xffff, sensor: true } };
+    const moving = ball({
+      pose: { xM: 0, yM: 0.2, rotationRad: 0 },
+      velocity: { xMps: 1, yMps: 0, angularRadps: 0 },
+    });
+    const runtime = new StudioPhysicsRuntime({ ...world, gravityMps2: 0 }, [sensor, moving]);
+    const forceId = crypto.randomUUID();
+    const contacts = runtime.step(50, [
+      { kind: 'force-start', bodyId: 'ball', forceId, x: 60, y: 0 },
+    ]);
+    expect(contacts).toMatchObject([{ kind: 'begin', tick: 50 }]);
+    expect(body(runtime, 'ball').velocity.xMps).toBeCloseTo(2, 6);
+
+    expect(runtime.step(100, [{ kind: 'remove', bodyId: 'ball' }])).toEqual([
+      { ...contacts[0], tick: 100, kind: 'end' },
+    ]);
+    expect(runtime.hasBody('ball')).toBe(false);
+    expect(runtime.heldForces()).toEqual([]);
+    expect(
+      runtime.step(150, [{ kind: 'force-stop', bodyId: 'ball', forceId: crypto.randomUUID() }]),
+    ).toEqual([]);
+    expect(runtime.step(200, [{ kind: 'add', bodyId: 'ball' }])).toEqual([
+      { ...contacts[0], tick: 200 },
+    ]);
+    expect(runtime.hasBody('ball')).toBe(true);
+    expect(runtime.snapshot().bodies.map(({ id }) => id)).toEqual(['ball', 'floor']);
+    expect(body(runtime, 'ball').velocity).toEqual(moving.velocity);
+    expect(body(runtime, 'ball').pose.xM).toBeCloseTo(1 / 60, 6);
+    expect(() =>
+      runtime.step(250, [{ kind: 'force-start', bodyId: 'ball', forceId, x: 60, y: 0 }]),
+    ).toThrow('already been released');
+  });
+
+  it('applies held forces each step and releases only the matching token', () => {
+    const runtime = new StudioPhysicsRuntime({ ...world, gravityMps2: 0 }, [ball()]);
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    const canceled = crypto.randomUUID();
+    runtime.step(50, [
+      { kind: 'force-start', bodyId: 'ball', forceId: canceled, x: 60, y: 0 },
+      { kind: 'force-stop', bodyId: 'ball', forceId: canceled },
+    ]);
+    expect(runtime.heldForces()).toEqual([]);
+    expect(body(runtime, 'ball').velocity.xMps).toBe(0);
+
+    runtime.step(100, [{ kind: 'force-start', bodyId: 'ball', forceId: first, x: 60, y: 0 }]);
+    expect(body(runtime, 'ball').velocity.xMps).toBeCloseTo(1, 6);
+    runtime.step(150);
+    expect(body(runtime, 'ball').velocity.xMps).toBeCloseTo(2, 6);
+    runtime.step(200, [
+      { kind: 'force-stop', bodyId: 'ball', forceId: first },
+      { kind: 'force-start', bodyId: 'ball', forceId: second, x: 120, y: 0 },
+      { kind: 'force-stop', bodyId: 'ball', forceId: first },
+    ]);
+    expect(runtime.heldForces()).toEqual([{ bodyId: 'ball', forceId: second, x: 120, y: 0 }]);
+    expect(body(runtime, 'ball').velocity.xMps).toBeCloseTo(4, 6);
+    runtime.step(250);
+    expect(body(runtime, 'ball').velocity.xMps).toBeCloseTo(6, 6);
+    runtime.releaseForces();
+    expect(runtime.heldForces()).toEqual([]);
+    expect(() =>
+      runtime.step(300, [{ kind: 'force-start', bodyId: 'ball', forceId: second, x: 120, y: 0 }]),
+    ).toThrow('already been released');
+    runtime.step(300, [{ kind: 'force-stop', bodyId: 'ball', forceId: second }]);
+    expect(body(runtime, 'ball').velocity.xMps).toBeCloseTo(6, 6);
+  });
+
+  it('rejects a delayed start when its release was ordered before it', () => {
+    const other = ball({
+      id: 'other',
+      collider: { id: 'other-circle', kind: 'circle', radiusM: 0.25 },
+      pose: { xM: 0, yM: 4, rotationRad: 0 },
+    });
+    const runtime = new StudioPhysicsRuntime({ ...world, gravityMps2: 0 }, [ball(), other]);
+    const forceId = crypto.randomUUID();
+    const start = { kind: 'force-start', bodyId: 'ball', forceId, x: 60, y: 0 } as const;
+    const stop = { kind: 'force-stop', bodyId: 'ball', forceId: forceId.toUpperCase() } as const;
+    const conflict = expect.objectContaining({
+      status: 409,
+      message: expect.stringContaining('released'),
+    });
+    expect(() =>
+      runtime.validateCommands([
+        { tick: 50, command: stop },
+        { tick: 50, command: start },
+      ]),
+    ).toThrow(conflict);
+    expect(() => runtime.validateCommands([{ tick: 50, command: start }])).not.toThrow();
+    runtime.step(50, [stop]);
+    expect(() => runtime.step(100, [start])).toThrow(conflict);
+    expect(body(runtime, 'ball').velocity.xMps).toBe(0);
+    runtime.step(100, [{ ...start, bodyId: 'other' }]);
+    expect(body(runtime, 'other').velocity.xMps).toBeCloseTo(1, 6);
+  });
+
+  it('preflights future membership and force tokens without mutating the current step', () => {
+    const runtime = new StudioPhysicsRuntime({ ...world, gravityMps2: 0 }, [ball()]);
+    const initial = runtime.snapshot();
+    const remove = { kind: 'remove', bodyId: 'ball' } as const;
+    const add = { kind: 'add', bodyId: 'ball' } as const;
+    const push = {
+      kind: 'force-start',
+      bodyId: 'ball',
+      forceId: crypto.randomUUID(),
+      x: 60,
+      y: 0,
+    } as const;
+    const stop = { kind: 'force-stop', bodyId: 'ball', forceId: push.forceId } as const;
+    runtime.validateCommands([
+      { tick: 50, command: remove },
+      { tick: 50, command: { ...stop, forceId: crypto.randomUUID() } },
+      { tick: 100, command: add },
+      { tick: 100, command: push },
+      { tick: 150, command: stop },
+    ]);
+    expect(runtime.hasBody('ball')).toBe(true);
+    expect(runtime.snapshot()).toEqual(initial);
+    expect(runtime.heldForces()).toEqual([]);
+
+    for (const scheduled of [
+      [{ tick: 50, command: add }],
+      [
+        { tick: 50, command: remove },
+        { tick: 50, command: add },
+      ],
+      [
+        { tick: 50, command: remove },
+        { tick: 100, command: push },
+      ],
+      [
+        { tick: 50, command: push },
+        { tick: 100, command: { ...push, forceId: crypto.randomUUID() } },
+      ],
+    ])
+      expect(() => runtime.validateCommands(scheduled)).toThrow(
+        expect.objectContaining({ status: 409 }),
+      );
+    for (const scheduled of [
+      [{ tick: 0, command: remove }],
+      [{ tick: 49, command: remove }],
+      [
+        { tick: 100, command: remove },
+        { tick: 50, command: add },
+      ],
+      [{ tick: 50, command: { ...push, forceId: 'bad-token' } }],
+      [{ tick: 50, command: { ...stop, x: 60 } }],
+      [{ tick: 50, command: { ...add, bodyId: 'unknown' } }],
+    ])
+      expect(() => runtime.validateCommands(scheduled)).toThrow(
+        expect.objectContaining({ status: 422 }),
+      );
+    expect(() => runtime.step(50, [push, remove, add])).toThrow(
+      expect.objectContaining({ status: 409 }),
+    );
+    expect(runtime.snapshot()).toEqual(initial);
+    expect(runtime.heldForces()).toEqual([]);
+    runtime.step(50);
+    expect(body(runtime, 'ball').velocity.xMps).toBe(0);
+  });
+
   it('computes mass from circle area and transfers momentum between unequal masses', () => {
     const light = ball({
       id: 'light',

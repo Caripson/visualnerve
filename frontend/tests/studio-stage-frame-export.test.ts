@@ -280,3 +280,47 @@ it('rejects invalid authored frames and checks authority before returning an exp
     }),
   ).toThrow('Invalid Stage frame background.');
 });
+
+it('omits absent bodies from a live frame and restores their artwork with the live pose', () => {
+  const input = source();
+  input.project.cast = [
+    { id: 'moving-art', name: 'Body art', content: { kind: 'shape', shape: 'ellipse' } },
+    {
+      id: 'stationary-art',
+      name: 'Independent art',
+      content: { kind: 'shape', shape: 'rectangle' },
+    },
+  ];
+  input.project.sprites = [
+    { ...sprite('body', 'moving-art', 20), bodyId: 'live-body' },
+    sprite('independent', 'stationary-art', 90),
+  ];
+  input.project.physics = { id: 'world', pixelsPerMetre: 100, gravityMps2: 0 };
+  const pose = { xM: 0.35, yM: -0.1, rotationRad: 0 };
+  const velocity = { xMps: 0, yMps: 0, angularRadps: 0 };
+  input.project.bodies = [
+    {
+      id: 'live-body',
+      type: 'dynamic',
+      pose,
+      velocity,
+      restitution: 0.3,
+      friction: 0.3,
+      massKg: 1,
+      linearDamping: 0,
+      angularDamping: 0,
+      collider: { id: 'collider', kind: 'circle', radiusM: 0.1 },
+    },
+  ];
+  expect(parse(input).querySelector('ellipse')).not.toBeNull();
+  const removed = parse({ ...input, physics: { tick: 50, bodies: [] } });
+  expect(removed.querySelector('ellipse')).toBeNull();
+  expect(removed.querySelector('g rect')).not.toBeNull();
+  const restored = parse({
+    ...input,
+    physics: { tick: 100, bodies: [{ id: 'live-body', pose: { ...pose, xM: 0.75 }, velocity }] },
+  });
+  expect(restored.querySelector('ellipse')?.closest('g')?.getAttribute('transform')).toMatch(
+    /^translate\(75 10\) /,
+  );
+});

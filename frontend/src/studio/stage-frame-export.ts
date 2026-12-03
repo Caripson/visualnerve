@@ -183,6 +183,7 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
     const pose = animation?.get(sprite.id);
     const body = sprite.bodyId ? bodies.get(sprite.bodyId) : undefined;
     const liveBody = body && liveBodies.get(body.id);
+    if (physics && body && !liveBody) continue;
     const bodyTransform =
       body && liveBody && project.physics
         ? projectStudioBodySprite(

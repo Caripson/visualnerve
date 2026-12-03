@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { SpriteInstance } from './document';
 import type {
   StudioPhysicsBodyChange,
@@ -17,17 +17,20 @@ import {
 import type { StudioPhysicsBodyState } from './physics-runtime';
 import './physics-inspector.css';
 
+type PhysicsSender = (command: StudioPhysicsCommand) => void;
+
 interface StudioPhysicsInspectorProps {
   sprite: SpriteInstance;
   shape?: StudioShape | 'image';
   body?: StudioPhysicsBody;
   settings?: StudioPhysicsSettings;
   live?: StudioPhysicsBodyState;
+  running?: boolean;
   disabled?: boolean;
   onEnable: (spriteId: string) => void;
   onUpdateBody: (bodyId: string, changes: StudioPhysicsBodyChange) => void;
   onUpdateSettings: (changes: StudioPhysicsSettingsChange) => void;
-  onPhysicsCommand?: (command: StudioPhysicsCommand) => void;
+  onPhysicsCommand?: PhysicsSender;
   showCollider?: boolean;
   onToggleCollider?: () => void;
 }
@@ -160,6 +163,172 @@ const commandFields = {
   velocity: { name: 'Velocity', unit: 'm/s', limits: studioPhysicsLimits.linearVelocityMps },
 } as const;
 
+type ForceTrigger =
+  | { kind: 'pointer'; pointerId: number; button: HTMLButtonElement }
+  | { kind: 'key'; key: ' ' | 'Enter' };
+
+function HeldForce({ body, onCommand }: { body: StudioPhysicsBody; onCommand: PhysicsSender }) {
+  const [x, setX] = useState('0');
+  const [y, setY] = useState('0');
+  const [error, setError] = useState('');
+  const [pressed, setPressed] = useState(false);
+  const active = useRef<{
+    forceId: string;
+    bodyId: string;
+    send: PhysicsSender;
+    trigger: ForceTrigger;
+  }>(undefined);
+  const help = useId();
+  const [min, max] = studioPhysicsLimits.forceN;
+
+  const release = useCallback((mounted = true) => {
+    const hold = active.current;
+    if (!hold) return;
+    active.current = undefined;
+    if (mounted) setPressed(false);
+    try {
+      hold.send({ kind: 'force-stop', bodyId: hold.bodyId, forceId: hold.forceId });
+    } catch (issue) {
+      if (mounted)
+        setError(issue instanceof Error ? issue.message : 'The held force could not be released.');
+    }
+    if (hold.trigger.kind === 'pointer') {
+      const { button, pointerId } = hold.trigger;
+      try {
+        if (button.hasPointerCapture?.(pointerId)) button.releasePointerCapture(pointerId);
+      } catch {
+        // The pointer can be gone before the DOM subtree is unmounted.
+      }
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    const pointerRelease = (event: PointerEvent) => {
+      const trigger = active.current?.trigger;
+      if (trigger?.kind === 'pointer' && trigger.pointerId === event.pointerId) release();
+    };
+    const cancel = () => release();
+    window.addEventListener('pointerup', pointerRelease, true);
+    window.addEventListener('pointercancel', pointerRelease, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('pointerup', pointerRelease, true);
+      window.removeEventListener('pointercancel', pointerRelease, true);
+      window.removeEventListener('blur', cancel);
+      release(false);
+    };
+  }, [release]);
+
+  function start(trigger: ForceTrigger) {
+    if (active.current) return;
+    const forceId = crypto.randomUUID();
+    const command: StudioPhysicsCommand = {
+      kind: 'force-start',
+      bodyId: body.id,
+      forceId,
+      x: parsePhysicsNumber(x),
+      y: parsePhysicsNumber(y),
+    };
+    try {
+      validateStudioPhysicsCommand(command, [body]);
+      if (trigger.kind === 'pointer') trigger.button.setPointerCapture?.(trigger.pointerId);
+      active.current = { forceId, bodyId: body.id, send: onCommand, trigger };
+      onCommand(command);
+      if (active.current?.forceId === forceId) {
+        setPressed(true);
+        setError('');
+      }
+    } catch (issue) {
+      release();
+      setError(issue instanceof Error ? issue.message : 'Enter a valid held force.');
+    }
+  }
+
+  return (
+    <div
+      className="studio-physics-command studio-physics-hold"
+      role="group"
+      aria-label="Held force"
+    >
+      <div className="studio-physics-fields">
+        <label className="studio-physics-choice">
+          Held force X (N)
+          <input
+            type="number"
+            min={min}
+            max={max}
+            step="any"
+            value={x}
+            onChange={(event) => {
+              setX(event.currentTarget.value);
+              setError('');
+            }}
+          />
+        </label>
+        <label className="studio-physics-choice">
+          Held force Y (N)
+          <input
+            type="number"
+            min={min}
+            max={max}
+            step="any"
+            value={y}
+            onChange={(event) => {
+              setY(event.currentTarget.value);
+              setError('');
+            }}
+          />
+        </label>
+      </div>
+      <button
+        type="button"
+        aria-pressed={pressed}
+        aria-describedby={help}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || event.isPrimary === false) return;
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+          start({ kind: 'pointer', pointerId: event.pointerId, button: event.currentTarget });
+        }}
+        onLostPointerCapture={(event) => {
+          const trigger = active.current?.trigger;
+          if (trigger?.kind === 'pointer' && trigger.pointerId === event.pointerId) release();
+        }}
+        onBlur={() => release()}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Escape' && active.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            release();
+          } else if (event.key === ' ' || event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) start({ kind: 'key', key: event.key });
+          }
+        }}
+        onKeyUp={(event) => {
+          const trigger = active.current?.trigger;
+          if (trigger?.kind !== 'key' || trigger.key !== event.key) return;
+          event.preventDefault();
+          event.stopPropagation();
+          release();
+        }}
+      >
+        Hold force
+      </button>
+      <p className="studio-physics-help" id={help}>
+        Keep the button pressed, or hold Space or Enter. Release to stop the force.
+      </p>
+      {error && (
+        <p className="studio-physics-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function parsePhysicsNumber(text: string) {
   return text.trim() ? Number(text) : Number.NaN;
 }
@@ -171,9 +340,9 @@ function PhysicsCommandForm({
 }: {
   body: Exclude<StudioPhysicsBody, { type: 'static' }>;
   live: StudioPhysicsBodyState;
-  onCommand: (command: StudioPhysicsCommand) => void;
+  onCommand: PhysicsSender;
 }) {
-  const [kind, setKind] = useState<StudioPhysicsCommand['kind']>(
+  const [kind, setKind] = useState<keyof typeof commandFields>(
     body.type === 'kinematic' ? 'velocity' : 'impulse',
   );
   const [xDraft, setX] = useState<string>();
@@ -297,6 +466,7 @@ export function StudioPhysicsInspector({
   body,
   settings,
   live,
+  running = false,
   disabled = false,
   onEnable,
   onUpdateBody,
@@ -584,6 +754,16 @@ export function StudioPhysicsInspector({
               </dd>
             </dl>
           )}
+          {onPhysicsCommand && (
+            <button
+              type="button"
+              onClick={() =>
+                onPhysicsCommand({ kind: active ? 'remove' : 'add', bodyId: linked.id })
+              }
+            >
+              {active ? 'Remove body' : 'Add body'}
+            </button>
+          )}
           {active && linked.type !== 'static' && onPhysicsCommand && (
             <PhysicsCommandForm
               key={`${linked.id}:${linked.type}`}
@@ -591,6 +771,9 @@ export function StudioPhysicsInspector({
               live={active}
               onCommand={onPhysicsCommand}
             />
+          )}
+          {active && running && linked.type === 'dynamic' && onPhysicsCommand && (
+            <HeldForce key={linked.id} body={linked} onCommand={onPhysicsCommand} />
           )}
         </>
       )}

@@ -207,6 +207,14 @@ func TestStudioPhysicsContractDistinguishesBodyTypesAndFixedStepRunCommands(t *t
 			t.Fatal("physics journals must be bounded", projection)
 		}
 	}
+	if projection["heldForces"].(map[string]any)["maxItems"] != float64(64) {
+		t.Fatal("held forces must be bounded by captured body count", projection)
+	}
+	run := schemas["StudioRun"].(map[string]any)["properties"].(map[string]any)
+	ack := run["acceptedPhysicsTick"].(map[string]any)
+	if ack["multipleOf"] != float64(50) || ack["minimum"] != float64(50) {
+		t.Fatal("physics acknowledgments must report a fixed solver boundary", ack)
+	}
 }
 
 func TestStudioExploreContractBindsNativeValueTypesAndSeparatesRunChanges(t *testing.T) {

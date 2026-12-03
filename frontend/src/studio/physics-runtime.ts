@@ -1,4 +1,5 @@
 import { Box, Circle, World, type Body, type Contact, type Fixture } from 'planck';
+import { StorageError } from '../model/errors';
 import {
   studioPhysicsAdapterVersion,
   studioPhysicsBodyLimit,
@@ -35,6 +36,18 @@ export interface StudioPhysicsSnapshot {
   bodies: StudioPhysicsBodyState[];
 }
 
+export interface StudioPhysicsHeldForce {
+  bodyId: string;
+  forceId: string;
+  x: number;
+  y: number;
+}
+
+export interface StudioScheduledPhysicsCommand {
+  tick: number;
+  command: StudioPhysicsCommand;
+}
+
 interface ContactPair {
   id: string;
   bodyAId: string;
@@ -65,6 +78,10 @@ function compareId(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function forceToken({ bodyId, forceId }: Pick<StudioPhysicsHeldForce, 'bodyId' | 'forceId'>) {
+  return JSON.stringify([bodyId, forceId.toLowerCase()]);
+}
+
 function isApproaching(contact: Contact) {
   const manifold = contact.getWorldManifold(null);
   if (!manifold) return false;
@@ -87,6 +104,8 @@ export class StudioPhysicsRuntime {
   private readonly definitions: readonly StudioPhysicsBody[];
   private readonly impactThresholdNs: number;
   private readonly bodies = new Map<string, Body>();
+  private forces = new Map<string, StudioPhysicsHeldForce>();
+  private readonly retiredForceTokens = new Set<string>();
   private readonly fixtures = new WeakMap<Fixture, FixtureIdentity>();
   private readonly activePairs = new Set<string>();
   // CCD can call the same pair multiple times. Publish at most one row of each kind per step.
@@ -120,42 +139,11 @@ export class StudioPhysicsRuntime {
     this.world.setAutoClearForces(true);
     const colliderIds = new Set<string>();
     for (const definition of [...this.definitions].sort((a, b) => compareId(a.id, b.id))) {
-      const { id, collider, pose } = definition;
+      const { id, collider } = definition;
       if (this.bodies.has(id) || colliderIds.has(collider.id))
         throw new Error('Physics bodies and colliders must have unique IDs.');
-
-      const dynamic = definition.type === 'dynamic';
-      const body = this.world.createBody({
-        type: definition.type,
-        position: { x: pose.xM, y: pose.yM },
-        angle: pose.rotationRad,
-        ...(definition.type !== 'static' && {
-          linearVelocity: { x: definition.velocity.xMps, y: definition.velocity.yMps },
-          angularVelocity: definition.velocity.angularRadps,
-        }),
-        ...(dynamic && {
-          bullet: true,
-          linearDamping: definition.linearDamping,
-          angularDamping: definition.angularDamping,
-        }),
-      });
-      const circle = collider.kind === 'circle';
-      const area = circle ? Math.PI * collider.radiusM ** 2 : collider.widthM * collider.heightM;
-      const collision = definition.collision ?? studioPhysicsDefaultCollision;
-      const fixture = body.createFixture(
-        circle ? new Circle(collider.radiusM) : new Box(collider.widthM / 2, collider.heightM / 2),
-        {
-          density: dynamic ? definition.massKg / area : 0,
-          friction: definition.friction,
-          restitution: definition.restitution,
-          filterCategoryBits: collision.categoryBits,
-          filterMaskBits: collision.maskBits,
-          isSensor: collision.sensor ?? false,
-        },
-      );
-      this.bodies.set(id, body);
+      this.createBody(definition);
       colliderIds.add(collider.id);
-      this.fixtures.set(fixture, { bodyId: id, colliderId: collider.id });
     }
 
     this.world.on('begin-contact', (contact) => {
@@ -189,6 +177,41 @@ export class StudioPhysicsRuntime {
     });
   }
 
+  private createBody(definition: StudioPhysicsBody) {
+    const { id, collider, pose } = definition;
+    const dynamic = definition.type === 'dynamic';
+    const body = this.world.createBody({
+      type: definition.type,
+      position: { x: pose.xM, y: pose.yM },
+      angle: pose.rotationRad,
+      ...(definition.type !== 'static' && {
+        linearVelocity: { x: definition.velocity.xMps, y: definition.velocity.yMps },
+        angularVelocity: definition.velocity.angularRadps,
+      }),
+      ...(dynamic && {
+        bullet: true,
+        linearDamping: definition.linearDamping,
+        angularDamping: definition.angularDamping,
+      }),
+    });
+    const circle = collider.kind === 'circle';
+    const area = circle ? Math.PI * collider.radiusM ** 2 : collider.widthM * collider.heightM;
+    const collision = definition.collision ?? studioPhysicsDefaultCollision;
+    const fixture = body.createFixture(
+      circle ? new Circle(collider.radiusM) : new Box(collider.widthM / 2, collider.heightM / 2),
+      {
+        density: dynamic ? definition.massKg / area : 0,
+        friction: definition.friction,
+        restitution: definition.restitution,
+        filterCategoryBits: collision.categoryBits,
+        filterMaskBits: collision.maskBits,
+        isSensor: collision.sensor ?? false,
+      },
+    );
+    this.bodies.set(id, body);
+    this.fixtures.set(fixture, { bodyId: id, colliderId: collider.id });
+  }
+
   private contactAtStep(contact: Contact): StepContact | undefined {
     const from = this.fixtures.get(contact.getFixtureA());
     const to = this.fixtures.get(contact.getFixtureB());
@@ -214,34 +237,131 @@ export class StudioPhysicsRuntime {
   snapshot(): StudioPhysicsSnapshot {
     return {
       tick: this.tick,
-      bodies: Array.from(this.bodies, ([id, body]) => {
-        const position = body.getPosition();
-        const velocity = body.getLinearVelocity();
-        return {
-          id,
-          pose: { xM: position.x, yM: position.y, rotationRad: body.getAngle() },
-          velocity: { xMps: velocity.x, yMps: velocity.y, angularRadps: body.getAngularVelocity() },
-        };
-      }),
+      bodies: [...this.bodies]
+        .sort(([a], [b]) => compareId(a, b))
+        .map(([id, body]) => {
+          const position = body.getPosition();
+          const velocity = body.getLinearVelocity();
+          return {
+            id,
+            pose: { xM: position.x, yM: position.y, rotationRad: body.getAngle() },
+            velocity: {
+              xMps: velocity.x,
+              yMps: velocity.y,
+              angularRadps: body.getAngularVelocity(),
+            },
+          };
+        }),
     };
+  }
+
+  hasBody(bodyId: string): boolean {
+    return this.bodies.has(bodyId);
+  }
+
+  heldForces(): readonly StudioPhysicsHeldForce[] {
+    return [...this.forces.values()]
+      .sort((a, b) => compareId(a.bodyId, b.bodyId))
+      .map((force) => ({ ...force }));
+  }
+
+  releaseForces(): void {
+    for (const force of this.forces.values()) this.retiredForceTokens.add(forceToken(force));
+    this.forces.clear();
+  }
+
+  /** Check ordered future commands against projected body membership and held forces. */
+  validateCommands(commands: readonly StudioScheduledPhysicsCommand[]): void {
+    this.projectCommands(commands);
+  }
+
+  private projectCommands(commands: readonly StudioScheduledPhysicsCommand[]) {
+    const active = new Set(this.bodies.keys());
+    const forces = new Map(this.forces);
+    const retired = new Set<string>();
+    const transitioned = new Set<string>();
+    let previousTick = this.tick;
+    for (const { tick, command } of commands) {
+      if (
+        !Number.isSafeInteger(tick) ||
+        tick <= this.tick ||
+        tick < previousTick ||
+        tick % studioPhysicsStepTicks !== 0
+      )
+        throw new StorageError(422, 'Schedule physics commands in order on future fixed steps.');
+      if (tick !== previousTick) transitioned.clear();
+      previousTick = tick;
+      validateStudioPhysicsCommand(command, this.definitions);
+      const { bodyId, kind } = command;
+      if (kind === 'add' || kind === 'remove') {
+        if (transitioned.has(bodyId))
+          throw new StorageError(409, 'A physics body can be added or removed only once per step.');
+        if (kind === 'add') {
+          if (active.has(bodyId))
+            throw new StorageError(409, 'This physics body is already active.');
+          active.add(bodyId);
+        } else {
+          if (!active.delete(bodyId)) throw new StorageError(409, 'This physics body is inactive.');
+          const force = forces.get(bodyId);
+          if (force) retired.add(forceToken(force));
+          forces.delete(bodyId);
+        }
+        transitioned.add(bodyId);
+      } else if (kind === 'force-stop') {
+        const token = forceToken(command);
+        // A release can reach the worker before the start for the same gesture.
+        retired.add(token);
+        const force = forces.get(bodyId);
+        if (force && forceToken(force) === token) forces.delete(bodyId);
+      } else {
+        if (!active.has(bodyId)) throw new StorageError(409, 'This physics body is inactive.');
+        if (kind === 'force-start') {
+          const token = forceToken(command);
+          if (retired.has(token) || this.retiredForceTokens.has(token))
+            throw new StorageError(409, 'This held force has already been released.');
+          if (forces.has(bodyId))
+            throw new StorageError(409, 'This physics body already has a held force.');
+          const { forceId, x, y } = command;
+          forces.set(bodyId, { bodyId, forceId, x, y });
+        }
+      }
+    }
+    return { forces, retired };
   }
 
   step(tick: number, commands: readonly StudioPhysicsCommand[] = []): StudioPhysicsContact[] {
     if (!Number.isSafeInteger(tick) || tick !== this.tick + studioPhysicsStepTicks)
       throw new RangeError(`Advance physics by exactly ${studioPhysicsStepTicks} Studio ticks.`);
-    for (const command of commands) validateStudioPhysicsCommand(command, this.definitions);
+    if (commands.length) {
+      const { forces, retired } = this.projectCommands(
+        commands.map((command) => ({ tick, command })),
+      );
+      this.forces = forces;
+      for (const token of retired) this.retiredForceTokens.add(token);
+    }
     this.stepContacts.clear();
     this.approaching = new WeakSet();
-    for (const { bodyId, kind, x, y, angularRadps } of commands) {
-      const body = this.bodies.get(bodyId)!;
-      const vector = { x, y };
-      if (kind === 'impulse') body.applyLinearImpulse(vector, body.getWorldCenter(), true);
-      else if (kind === 'force') body.applyForceToCenter(vector, true);
-      else {
-        body.setLinearVelocity(vector);
-        if (angularRadps !== undefined) body.setAngularVelocity(angularRadps);
+    for (const command of commands) {
+      const { kind, bodyId } = command;
+      if (kind === 'add') {
+        this.createBody(this.definitions.find(({ id }) => id === bodyId)!);
+      } else if (kind === 'remove') {
+        // Planck emits end-contact during destruction and the same buffer orders those events.
+        this.world.destroyBody(this.bodies.get(bodyId)!);
+        this.bodies.delete(bodyId);
+      } else if (kind === 'impulse' || kind === 'force' || kind === 'velocity') {
+        const body = this.bodies.get(bodyId)!;
+        const vector = { x: command.x, y: command.y };
+        if (kind === 'impulse') body.applyLinearImpulse(vector, body.getWorldCenter(), true);
+        else if (kind === 'force') body.applyForceToCenter(vector, true);
+        else {
+          body.setLinearVelocity(vector);
+          if (command.angularRadps !== undefined) body.setAngularVelocity(command.angularRadps);
+        }
       }
     }
+    for (const { bodyId, x, y } of this.forces.values())
+      this.bodies.get(bodyId)!.applyForceToCenter({ x, y }, true);
     const { stepSeconds, velocityIterations, positionIterations } = studioPhysicsSolver;
     this.world.step(stepSeconds, velocityIterations, positionIterations);
     this.tick = tick;

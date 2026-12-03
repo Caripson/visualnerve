@@ -41271,6 +41271,89 @@
               "y"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "add",
+                  "remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "forceId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "force-start"
+                ],
+                "type": "string"
+              },
+              "x": {
+                "maximum": 100000,
+                "minimum": -100000,
+                "type": "number"
+              },
+              "y": {
+                "maximum": 100000,
+                "minimum": -100000,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId",
+              "forceId",
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "forceId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "force-stop"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId",
+              "forceId"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -41342,6 +41425,13 @@
                 "command": {
                   "$ref": "#/components/schemas/StudioPhysicsCommand"
                 },
+                "reason": {
+                  "enum": [
+                    "pause",
+                    "scene-change"
+                  ],
+                  "type": "string"
+                },
                 "sequence": {
                   "maximum": 9007199254740991,
                   "minimum": 1,
@@ -41350,7 +41440,8 @@
                 "source": {
                   "enum": [
                     "user",
-                    "behavior"
+                    "behavior",
+                    "runtime"
                   ],
                   "type": "string"
                 },
@@ -41432,6 +41523,40 @@
             ],
             "type": "string"
           },
+          "heldForces": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bodyId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "forceId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "x": {
+                  "maximum": 100000,
+                  "minimum": -100000,
+                  "type": "number"
+                },
+                "y": {
+                  "maximum": 100000,
+                  "minimum": -100000,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "bodyId",
+                "forceId",
+                "x",
+                "y"
+              ],
+              "type": "object"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
           "impactThresholdNs": {
             "maximum": 1000000,
             "minimum": 0,
@@ -41456,7 +41581,8 @@
           "impactThresholdNs",
           "bodies",
           "contacts",
-          "commands"
+          "commands",
+          "heldForces"
         ],
         "type": "object"
       },
@@ -41688,6 +41814,12 @@
       "StudioRun": {
         "additionalProperties": false,
         "properties": {
+          "acceptedPhysicsTick": {
+            "description": "On an accepted physics control response, the fixed solver boundary selected by the worker.",
+            "minimum": 50,
+            "multipleOf": 50,
+            "type": "integer"
+          },
           "baseVersion": {
             "maximum": 9007199254740991,
             "minimum": 1,
