@@ -214,6 +214,7 @@ export const useEditor = create<Editor>((set, get) => ({
   command: (label, change, coalesce = false) => {
     const s = get();
     if (!s.graph) return;
+    const changed = change(s.graph);
     let reconciled: Graph;
     try {
       if (s.graph.diagram.settings.studio !== undefined && !getStudioProject(s.graph))
@@ -223,7 +224,6 @@ export const useEditor = create<Editor>((set, get) => ({
           'diagram.settings.studio',
           'Update Visual Nerve to edit this Studio project version.',
         );
-      const changed = change(s.graph);
       collaborationPermissions.assertWrite(s.graph.diagram.id, s.graph, changed);
       reconciled = reconcileSimulationGraph(s.graph, changed);
       validateStudioGraph(reconciled);

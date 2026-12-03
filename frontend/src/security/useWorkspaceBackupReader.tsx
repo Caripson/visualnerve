@@ -46,6 +46,15 @@ const invalid = () =>
     'Choose a valid Visual Nerve workspace backup.',
   );
 
+function readWorkspaceTransfer(input: unknown) {
+  try {
+    return decodeWorkspaceTransfer(input);
+  } catch (error) {
+    if (error instanceof StudioTransferError || error instanceof StudioDocumentError) throw error;
+    throw invalid();
+  }
+}
+
 function safeReadError(error: unknown) {
   if (
     error instanceof StorageError ||
@@ -216,7 +225,7 @@ export function useWorkspaceBackupReader(): {
           await check(request);
           const data = parseLogicalJson(text, { bytes: 0, values: 0 });
           if (isWorkspaceTransfer(data)) {
-            const backup = decodeWorkspaceTransfer(data);
+            const backup = readWorkspaceTransfer(data);
             await check(request);
             finish(request, backup);
             return;
@@ -254,7 +263,7 @@ export function useWorkspaceBackupReader(): {
         await check(request);
         bytes = await cipher.decryptBackup(keys, container);
         await check(request);
-        const backup = decodeWorkspaceTransfer(
+        const backup = readWorkspaceTransfer(
           parseLogicalJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes), {
             bytes: 0,
             values: 0,
