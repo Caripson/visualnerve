@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 44 {
+	if len(actions) != 48 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -87,6 +87,10 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"tempo.remove":            {"type", "pointId"},
 		"transition.upsert":       {"type", "point"},
 		"transition.remove":       {"type", "pointId"},
+		"cast.media.import":       {"type", "castId", "name", "mime", "data"},
+		"cast.media.replace":      {"type", "castId", "mime", "data"},
+		"audioClip.upsert":        {"type", "clip"},
+		"audioClip.remove":        {"type", "clipId"},
 		"keyframe.remove":         {"type", "trackId", "keyframeId"},
 		"behavior.binding.remove": {"type", "target", "bindingId"},
 		"physics.body.update":     {"type", "bodyId", "changes"},
@@ -130,6 +134,14 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 				(props["point"].(map[string]any)["$ref"] != "#/components/schemas/StudioTransitionPoint" ||
 					!strings.Contains(action["description"].(string), "STUDIO_TRANSITION_OVERLAP")) {
 				t.Fatal("Score transitions must expose their strict point and overlap error", action)
+			}
+			if (name == "cast.media.import" || name == "cast.media.replace") &&
+				(props["data"].(map[string]any)["$ref"] != "#/components/schemas/StudioMediaData" ||
+					!reflect.DeepEqual(props["mime"].(map[string]any)["enum"], []any{"audio/wav", "video/mp4", "video/webm"})) {
+				t.Fatal("Local originals must use strict byte encoding and known containers", action)
+			}
+			if name == "audioClip.upsert" && props["clip"].(map[string]any)["$ref"] != "#/components/schemas/StudioAudioClip" {
+				t.Fatal("Score audio placement must use the strict clip schema", action)
 			}
 			if name == "behavior.binding.remove" && props["target"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorTarget" {
 				t.Fatal("Behavior removal must use the same target as binding", action)
@@ -270,6 +282,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	assets := schemas["StudioAssetMetadata"].(map[string]any)["properties"].(map[string]any)
 	if assets["data"] != nil || assets["sha256"] == nil {
 		t.Fatal("Studio inspection must expose asset metadata without original bytes", assets)
+	}
+	for _, raw := range schemas["StudioMediaAssetMetadata"].(map[string]any)["oneOf"].([]any) {
+		fields := raw.(map[string]any)["properties"].(map[string]any)
+		if fields["data"] != nil || fields["sha256"] == nil || fields["durationMs"] == nil {
+			t.Fatal("Studio inspection must expose media metadata without original bytes", fields)
+		}
 	}
 	project := schemas["StudioDocument"].(map[string]any)["properties"].(map[string]any)
 	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)

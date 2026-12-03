@@ -117,6 +117,25 @@ it('changing the locked gate language preserves the password draft without unloc
     expect(recover).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     expect(screen.queryByText('Private content')).toBeNull();
+
+    fireEvent.change(confirmation, { target: { value: 'different unique password' } });
+    fireEvent.click(screen.getByRole('button', { name: catalog['security.gate.create'] }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        catalog['security.password.validationMatching'],
+      ),
+    );
+    fireEvent.change(screen.getByLabelText(catalog['settings.appLanguage']), {
+      target: { value: 'en' },
+    });
+    await waitFor(() => expect(controller.getSnapshot().locale).toBe('en'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        controller.getSnapshot().catalog!['security.password.validationMatching'],
+      ),
+    );
+    expect(session.getSnapshot()).toBe(originalSnapshot);
+    expect(setup).not.toHaveBeenCalled();
   } finally {
     view.unmount();
     controller.dispose();

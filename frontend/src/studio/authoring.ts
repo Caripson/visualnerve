@@ -4,6 +4,7 @@ import {
   emptyStudioProject,
   getStudioProject,
   StudioDocumentError,
+  validateStudioMediaVolume,
   type ScoreSpan,
   type SpriteInstance,
   type StudioProjectV1,
@@ -12,6 +13,7 @@ import {
 } from './document';
 import { placeStudioImage, type StudioImagePosition } from './images';
 import type { StudioKeyframeInput } from './keyframes';
+import { studioMediaFrameCount } from './media-definition';
 
 const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
@@ -160,6 +162,10 @@ export function placeStudioMember(
   const cast = studio.cast.find(({ id }) => id === castId);
   if (!cast) throw new StorageError(422, 'Choose a member from this project’s Cast.');
   if (cast.content.kind === 'asset') return placeStudioImage(graph, castId, position, placement);
+  const mediaId = cast.content.kind === 'media' ? cast.content.assetId : undefined;
+  const media = studio.mediaAssets?.find(({ id }) => id === mediaId);
+  if (media?.kind === 'audio') throw new StorageError(422, 'Place audio on its Score track.');
+  const mediaScale = media ? Math.min(1, 480 / Math.max(media.widthPx, media.heightPx)) : 1;
   const reference = studio.sprites.find((sprite) => sprite.castId === castId);
   const nodeId =
     placement.nodeId ?? (cast.content.kind === 'chartNode' ? reference?.nodeId : undefined);
@@ -173,8 +179,14 @@ export function placeStudioMember(
     transform: {
       xPx: position.xPx,
       yPx: position.yPx,
-      widthPx: position.widthPx ?? reference?.transform.widthPx ?? 180,
-      heightPx: position.heightPx ?? reference?.transform.heightPx ?? 80,
+      widthPx:
+        position.widthPx ??
+        reference?.transform.widthPx ??
+        (media ? media.widthPx * mediaScale : 180),
+      heightPx:
+        position.heightPx ??
+        reference?.transform.heightPx ??
+        (media ? media.heightPx * mediaScale : 80),
       rotationRad: 0,
     },
     opacity: 1,
@@ -195,6 +207,11 @@ export function addStudioSpan(
   const channel = studio.channels.find(({ id }) => id === channelId);
   const scene = studio.scenes.find(({ id }) => id === channel?.sceneId);
   if (!scene) throw new StorageError(422, 'Choose a Score channel.');
+  const sprite = studio.sprites.find(({ id }) => id === spriteId);
+  const content = studio.cast.find(({ id }) => id === sprite?.castId)?.content;
+  const mediaId = content?.kind === 'media' ? content.assetId : undefined;
+  const media = studio.mediaAssets?.find(({ id }) => id === mediaId);
+  const length = media?.kind === 'video' ? studioMediaFrameCount(media) : defaultSpanFrames;
   const visibleChannels = new Set(
     studio.channels.filter(({ sceneId }) => sceneId === scene.id).map(({ id }) => id),
   );
@@ -209,7 +226,7 @@ export function addStudioSpan(
   let end = scene.frameCount;
   if (firstFrame === undefined) {
     for (const interval of intervals) {
-      if (start + defaultSpanFrames <= interval.firstFrame) break;
+      if (start + length <= interval.firstFrame) break;
       start = Math.max(start, interval.endFrame);
     }
   } else {
@@ -231,7 +248,7 @@ export function addStudioSpan(
     spriteId,
     channelId,
     firstFrame: start,
-    endFrame: Math.min(end, start + defaultSpanFrames),
+    endFrame: Math.min(end, start + length),
   };
   return {
     graph: withStudioProject(graph, { ...studio, spans: [...studio.spans, span] }),
@@ -244,6 +261,18 @@ export function updateStudioSpan(graph: Graph, spanId: string, range: ScoreRange
   if (!studio.spans.some(({ id }) => id === spanId))
     throw new StorageError(422, 'Choose a span in this Score.');
   return replaceStudioSpanRanges(graph, studio, new Map([[spanId, range]]));
+}
+
+export function updateStudioSpanVolume(graph: Graph, spanId: string, mediaVolume: number): Graph {
+  const studio = editableProject(graph);
+  const span = studio.spans.find(({ id }) => id === spanId);
+  if (!span) throw new StorageError(422, 'Choose a video span in this Score.');
+  validateStudioMediaVolume(mediaVolume, 'diagram.settings.studio.spans.mediaVolume');
+  if (span.mediaVolume === mediaVolume) return graph;
+  return withStudioProject(graph, {
+    ...studio,
+    spans: studio.spans.map((item) => (item === span ? { ...span, mediaVolume } : item)),
+  });
 }
 
 function replaceStudioSpanRanges(

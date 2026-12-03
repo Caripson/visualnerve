@@ -18,7 +18,7 @@ import {
   type ScoreRange as SpanRange,
   type StudioSpanRangeEdit,
 } from './authoring';
-import type { ScoreChannel, ScoreSpan, StudioProjectV1 } from './document';
+import type { ScoreChannel, ScoreSpan, StudioAudioClip, StudioProjectV1 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastDragType } from './StudioCastPanel';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
@@ -40,7 +40,7 @@ interface StudioScoreProps {
   soloChannelId?: string;
   onSelect: (spriteId: string, spanId: string) => void;
   onAddChannel: () => void;
-  onUpdateSpan: (spanId: string, range: SpanRange) => void;
+  onUpdateSpan: (spanId: string, range: SpanRange, mediaVolume?: number) => void;
   onUpdateSpans?: (edits: StudioSpanRangeEdit[]) => void;
   onScaleSpans?: (edits: StudioSpanRangeEdit[]) => void;
   onRemoveSpan?: (spanId: string) => void;
@@ -58,6 +58,8 @@ interface StudioScoreProps {
   onRemoveTempoPoint?: (id: string) => boolean | void;
   onUpsertTransitionPoint?: (point: StudioTransitionPoint) => boolean | void;
   onRemoveTransitionPoint?: (id: string) => boolean | void;
+  onUpsertAudioClip?: (clip: StudioAudioClip) => boolean | void;
+  onRemoveAudioClip?: (id: string) => boolean | void;
 }
 
 interface SpanDrag {
@@ -381,7 +383,10 @@ function scoreTimeline(
   return { scene, channels, channelIndices, spansByChannel, spans };
 }
 
-function spanStyle(range: SpanRange, pixelsPerFrame: number): CSSProperties {
+function spanStyle(
+  range: Pick<SpanRange, 'firstFrame' | 'endFrame'>,
+  pixelsPerFrame: number,
+): CSSProperties {
   return {
     left: range.firstFrame * pixelsPerFrame,
     width: (range.endFrame - range.firstFrame) * pixelsPerFrame,
@@ -395,6 +400,7 @@ function ScoreRangeEditor({
   onUpdateSpan,
   onScaleSpans,
   onRemoveSpan,
+  video,
 }: {
   span: ScoreSpan;
   channels: ScoreChannel[];
@@ -402,13 +408,15 @@ function ScoreRangeEditor({
   onUpdateSpan: StudioScoreProps['onUpdateSpan'];
   onScaleSpans?: StudioScoreProps['onScaleSpans'];
   onRemoveSpan?: StudioScoreProps['onRemoveSpan'];
+  video: boolean;
 }) {
-  const key = `${span.id}/${span.channelId}/${span.firstFrame}/${span.endFrame}`;
+  const key = `${span.id}/${span.channelId}/${span.firstFrame}/${span.endFrame}/${span.mediaVolume ?? ''}`;
   const [draft, setDraft] = useState<{
     key: string;
     channelId: string;
     firstFrame: string;
     endFrame: string;
+    volume: string;
   }>();
   const fields =
     draft?.key === key
@@ -418,13 +426,16 @@ function ScoreRangeEditor({
           channelId: span.channelId,
           firstFrame: String(span.firstFrame),
           endFrame: String(span.endFrame),
+          volume: String((span.mediaVolume ?? 1) * 100),
         };
   const range = {
     channelId: fields.channelId,
     firstFrame: Number(fields.firstFrame),
     endFrame: Number(fields.endFrame),
   };
-  const changed = !sameRange(span, range);
+  const volume = Number(fields.volume) / 100;
+  const volumeChanged = video && volume !== (span.mediaVolume ?? 1);
+  const changed = !sameRange(span, range) || volumeChanged;
   const canScale =
     fields.firstFrame !== '' &&
     Number.isSafeInteger(range.firstFrame) &&
@@ -440,7 +451,8 @@ function ScoreRangeEditor({
       className="studio-score-range"
       onSubmit={(event) => {
         event.preventDefault();
-        if (changed) onUpdateSpan(span.id, range);
+        if (volumeChanged) onUpdateSpan(span.id, range, volume);
+        else if (changed) onUpdateSpan(span.id, range);
       }}
     >
       <label>
@@ -478,6 +490,20 @@ function ScoreRangeEditor({
           onChange={(event) => setDraft({ ...fields, endFrame: event.target.value })}
         />
       </label>
+      {video && (
+        <label>
+          Video volume (%)
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="any"
+            value={fields.volume}
+            required
+            onChange={(event) => setDraft({ ...fields, volume: event.target.value })}
+          />
+        </label>
+      )}
       <button
         type="submit"
         disabled={!changed}
@@ -498,6 +524,81 @@ function ScoreRangeEditor({
       {onRemoveSpan && (
         <button type="button" onClick={() => onRemoveSpan(span.id)}>
           Remove span
+        </button>
+      )}
+    </form>
+  );
+}
+
+function AudioClipEditor({
+  clip,
+  frameCount,
+  onSave,
+  onRemove,
+}: {
+  clip: StudioAudioClip;
+  frameCount: number;
+  onSave: (clip: StudioAudioClip) => void;
+  onRemove?: () => void;
+}) {
+  return (
+    <form
+      className="studio-score-range"
+      aria-label="Selected Score audio clip"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        onSave({
+          ...clip,
+          name: String(values.get('name')).trim(),
+          firstFrame: Number(values.get('firstFrame')),
+          endFrame: Number(values.get('endFrame')),
+          volume: Number(values.get('volume')) / 100,
+        });
+      }}
+    >
+      <label>
+        Audio track name
+        <input name="name" required defaultValue={clip.name} />
+      </label>
+      <label>
+        Audio first frame
+        <input
+          name="firstFrame"
+          type="number"
+          min={0}
+          max={frameCount - 1}
+          required
+          defaultValue={clip.firstFrame}
+        />
+      </label>
+      <label>
+        Audio end frame (exclusive)
+        <input
+          name="endFrame"
+          type="number"
+          min={1}
+          max={frameCount}
+          required
+          defaultValue={clip.endFrame}
+        />
+      </label>
+      <label>
+        Audio volume (%)
+        <input
+          name="volume"
+          type="number"
+          min={0}
+          max={100}
+          step="any"
+          required
+          defaultValue={clip.volume * 100}
+        />
+      </label>
+      <button type="submit">Save audio clip</button>
+      {onRemove && (
+        <button type="button" onClick={onRemove}>
+          Remove audio clip
         </button>
       )}
     </form>
@@ -826,6 +927,8 @@ export function StudioScore({
   onRemoveTempoPoint,
   onUpsertTransitionPoint,
   onRemoveTransitionPoint,
+  onUpsertAudioClip,
+  onRemoveAudioClip,
 }: StudioScoreProps) {
   const heading = useId();
   const shortcuts = useId();
@@ -842,6 +945,7 @@ export function StudioScore({
   const [selectedPoint, setSelectedPoint] = useState<{ kind: PointKind; id: string }>();
   const [pointEditor, setPointEditor] = useState<PointEditorSelection>();
   const [selectedChannelId, setSelectedChannelId] = useState<string>();
+  const [selectedAudioId, setSelectedAudioId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
   const [spanSelection, setSpanSelection] = useState<SpanSelection>();
   const [selectionError, setSelectionError] = useState('');
@@ -866,6 +970,11 @@ export function StudioScore({
     explicitSpan && (!selectedSpriteId || explicitSpan.spriteId === selectedSpriteId)
       ? explicitSpan
       : projectSpans.find((span) => span.spriteId === selectedSpriteId && spans.has(span.id));
+  const audioClips = project.audioClips?.filter((clip) => clip.sceneId === sceneId) ?? [];
+  const selectedAudio = audioClips.find(({ id }) => id === selectedAudioId);
+  const selectedSpanCast =
+    selectedSpan &&
+    project.cast.find(({ id }) => id === sprites.get(selectedSpan.spriteId)?.castId);
   const selectedSpans =
     onUpdateSpans &&
     spanSelection?.sceneId === sceneId &&
@@ -1036,6 +1145,7 @@ export function StudioScore({
   };
 
   const selectSpan = (span: ScoreSpan | undefined, selection = span ? [span] : []) => {
+    setSelectedAudioId(undefined);
     setSelectedChannelId(undefined);
     setSelectionError('');
     setSpanSelection(
@@ -1422,6 +1532,7 @@ export function StudioScore({
                 frameDrop={kind === 'frameCode' ? frameDrop('code') : undefined}
                 showEmpty={(kind === 'tempo' || kind === 'transition') && canEditPoints[kind]}
                 onSelect={(point) => {
+                  setSelectedAudioId(undefined);
                   setSelectedPoint({ kind, id: point.id });
                   if ((kind === 'tempo' || kind === 'transition') && canEditPoints[kind])
                     startPointEditor(kind, point.frame, point.id);
@@ -1430,6 +1541,28 @@ export function StudioScore({
                   else onPreviewFrame?.(point.frame);
                 }}
               />
+            ))}
+            {audioClips.map((clip) => (
+              <div className="studio-score-row" key={clip.id}>
+                <span className="studio-score-track-label" title={clip.name}>
+                  Audio · {clip.name}
+                </span>
+                <div className="studio-score-track">
+                  <div className="studio-score-span" style={spanStyle(clip, pixelsPerFrame)}>
+                    <button
+                      type="button"
+                      aria-label={`Audio clip ${clip.name}, frames ${clip.firstFrame} to ${clip.endFrame}`}
+                      aria-pressed={selectedAudio?.id === clip.id}
+                      onClick={() => {
+                        setSelectedAudioId(clip.id);
+                        onPreviewFrame?.(clip.firstFrame);
+                      }}
+                    >
+                      <span>{clip.name}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
             ))}
             <ul className="studio-score-channels" aria-label="Channels">
               {channels.map((channel) => (
@@ -1647,7 +1780,17 @@ export function StudioScore({
         {onUpdateSpans &&
           'Turn on Select multiple spans or hold Shift, Control or Command while selecting to edit spans together.'}
       </span>
-      {selectedSpan &&
+      {selectedAudio && onUpsertAudioClip && (
+        <AudioClipEditor
+          key={`${selectedAudio.id}/${selectedAudio.name}/${selectedAudio.firstFrame}/${selectedAudio.endFrame}/${selectedAudio.volume}`}
+          clip={selectedAudio}
+          frameCount={frameCount}
+          onSave={onUpsertAudioClip}
+          onRemove={onRemoveAudioClip ? () => onRemoveAudioClip(selectedAudio.id) : undefined}
+        />
+      )}
+      {!selectedAudio &&
+        selectedSpan &&
         (selectedSpans.length > 1 ? (
           <ScoreGroupEditor
             count={selectedSpans.length}
@@ -1672,6 +1815,7 @@ export function StudioScore({
             onUpdateSpan={onUpdateSpan}
             onScaleSpans={canScaleSelection ? scaleRanges : undefined}
             onRemoveSpan={onRemoveSpan}
+            video={selectedSpanCast?.content.kind === 'media'}
           />
         ))}
       {selectedChannel && onRemoveChannel && (

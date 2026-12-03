@@ -18,6 +18,7 @@ import {
   studioSpriteOrders,
   updateStudioKeyframe,
   updateStudioSpan,
+  updateStudioSpanVolume,
   updateStudioSpanRanges,
   withStudioProject,
 } from './authoring';
@@ -47,6 +48,7 @@ import {
   type ScoreSpan,
   type SpriteInstance,
   type StudioBehaviorInstance,
+  type StudioAudioClip,
   type StudioKeyframe,
   type StudioMarker,
   type StudioProjectV1,
@@ -67,6 +69,13 @@ import {
   type PreparedStudioImage,
 } from './images';
 import {
+  importStudioMedia,
+  prepareStudioMedia,
+  replaceStudioCastMedia,
+  type PreparedStudioMedia,
+} from './media-assets';
+import { studioMediaLimits, studioMediaMimes, type StudioMediaMime } from './media-definition';
+import {
   enableStudioSpritePhysics,
   removeStudioPhysicsBody,
   updateStudioPhysicsBody,
@@ -78,6 +87,7 @@ import {
 } from './physics-authoring';
 import {
   moveStudioScene,
+  removeStudioAudioClip,
   removeStudioChannel,
   removeStudioCue,
   removeStudioMarker,
@@ -86,6 +96,7 @@ import {
   removeStudioTempoPoint,
   removeStudioTransitionPoint,
   upsertStudioCue,
+  upsertStudioAudioClip,
   upsertStudioMarker,
   upsertStudioScene,
   upsertStudioTempoPoint,
@@ -98,6 +109,8 @@ const actionFields = {
   'cast.remove': ['castId'],
   'cast.image.import': ['castId', 'name', 'data'],
   'cast.image.replace': ['castId', 'data'],
+  'cast.media.import': ['castId', 'name', 'mime', 'data'],
+  'cast.media.replace': ['castId', 'mime', 'data'],
   'sprite.place': ['spriteId', 'castId', 'position'],
   'sprite.update': ['spriteId', 'changes'],
   'sprite.reorder': ['spriteId', 'order'],
@@ -111,6 +124,8 @@ const actionFields = {
   'span.ranges.update': ['sceneId', 'edits'],
   'span.ranges.scale': ['sceneId', 'edits'],
   'span.remove': ['spanId'],
+  'audioClip.upsert': ['clip'],
+  'audioClip.remove': ['clipId'],
   'stageFrame.set': ['frame'],
   'marker.upsert': ['marker'],
   'marker.remove': ['markerId'],
@@ -163,8 +178,9 @@ export interface StudioBridgeProjection {
     behaviorFaultPause: boolean;
   };
   project:
-    | (Omit<StudioProjectV1, 'assets'> & {
+    | (Omit<StudioProjectV1, 'assets' | 'mediaAssets'> & {
         assets: Omit<StudioProjectV1['assets'][number], 'data'>[];
+        mediaAssets?: Omit<NonNullable<StudioProjectV1['mediaAssets']>[number], 'data'>[];
       })
     | null;
   definitions: BehaviorDefinition[];
@@ -314,7 +330,13 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       behaviorFaultPause: true,
     },
     project: project
-      ? { ...project, assets: project.assets.map(({ data: _data, ...asset }) => asset) }
+      ? {
+          ...project,
+          assets: project.assets.map(({ data: _data, ...asset }) => asset),
+          ...(project.mediaAssets
+            ? { mediaAssets: project.mediaAssets.map(({ data: _data, ...asset }) => asset) }
+            : {}),
+        }
       : null,
     definitions: getBehaviorLibrary(graph).definitions.filter(
       ({ version }) => version === BEHAVIOR_STUDIO_VERSION,
@@ -322,7 +344,16 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
   });
 }
 
-function applyAction(graph: Graph, value: unknown, path: string, image?: PreparedStudioImage) {
+type PreparedStudioOriginal =
+  | { kind: 'image'; asset: PreparedStudioImage }
+  | { kind: 'media'; asset: PreparedStudioMedia };
+
+function applyAction(
+  graph: Graph,
+  value: unknown,
+  path: string,
+  original?: PreparedStudioOriginal,
+) {
   const raw = object(value, path);
   if (typeof raw.type !== 'string' || !Object.hasOwn(actionFields, raw.type))
     invalid(`${path}.type`, 'Choose a supported Studio command.');
@@ -371,21 +402,38 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
       return done(deleteStudioCastMember(graph, id), id);
     }
     case 'cast.image.import':
-    case 'cast.image.replace': {
+    case 'cast.image.replace':
+    case 'cast.media.import':
+    case 'cast.media.replace': {
       const id = stableId(input.castId, `${path}.castId`);
-      if (!image || image.data !== input.data)
-        invalid(`${path}.data`, 'Read and verify a local image before applying this action.');
-      if (type === 'cast.image.import' && project.cast.some((member) => member.id === id))
+      const importing = type.endsWith('.import');
+      const isMedia = type.startsWith('cast.media.');
+      if (
+        !original ||
+        original.asset.data !== input.data ||
+        (isMedia
+          ? original.kind !== 'media' || original.asset.mime !== input.mime
+          : original.kind !== 'image')
+      )
+        invalid(`${path}.data`, 'Read and verify a local original before applying this action.');
+      if (importing && project.cast.some((member) => member.id === id))
         throw new StudioBridgeCommandError(
           409,
           'STUDIO_ID_CONFLICT',
           `${path}.castId`,
           'This Cast member ID already exists.',
         );
+      const options = importing
+        ? { castId: id, name: text(input.name, `${path}.name`) }
+        : undefined;
       const { graph: next, assetId } =
-        type === 'cast.image.import'
-          ? importStudioImage(graph, image, { castId: id, name: text(input.name, `${path}.name`) })
-          : replaceStudioCastImage(graph, id, image);
+        original.kind === 'media'
+          ? options
+            ? importStudioMedia(graph, original.asset, options)
+            : replaceStudioCastMedia(graph, id, original.asset)
+          : options
+            ? importStudioImage(graph, original.asset, options)
+            : replaceStudioCastImage(graph, id, original.asset);
       return { graph: next, result: { type, id, assetId } satisfies StudioBridgeActionResult };
     }
     case 'sprite.place': {
@@ -496,12 +544,12 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
       return done(removeStudioChannel(graph, id), id);
     }
     case 'span.upsert': {
-      const span = entity<ScoreSpan>(input.span, `${path}.span`, [
-        'channelId',
-        'spriteId',
-        'firstFrame',
-        'endFrame',
-      ]);
+      const span = entity<ScoreSpan>(
+        input.span,
+        `${path}.span`,
+        ['channelId', 'spriteId', 'firstFrame', 'endFrame'],
+        ['mediaVolume'],
+      );
       const previous = project.spans.find(({ id }) => span.id === id);
       if (previous && previous.spriteId !== span.spriteId)
         throw new StudioBridgeCommandError(
@@ -517,7 +565,13 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
             endFrame: span.endFrame,
           })
         : withStudioProject(graph, { ...project, spans: [...project.spans, span] });
-      return done(next, span.id);
+      const volume = Object.hasOwn(span, 'mediaVolume')
+        ? number(span.mediaVolume, `${path}.span.mediaVolume`)
+        : undefined;
+      return done(
+        previous && volume !== undefined ? updateStudioSpanVolume(next, span.id, volume) : next,
+        span.id,
+      );
     }
     case 'span.ranges.update':
     case 'span.ranges.scale': {
@@ -541,6 +595,21 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
     case 'span.remove': {
       const id = stableId(input.spanId, `${path}.spanId`);
       return done(removeStudioSpan(graph, id), id);
+    }
+    case 'audioClip.upsert': {
+      const clip = entity<StudioAudioClip>(input.clip, `${path}.clip`, [
+        'sceneId',
+        'castId',
+        'name',
+        'firstFrame',
+        'endFrame',
+        'volume',
+      ]);
+      return done(upsertStudioAudioClip(graph, clip), clip.id);
+    }
+    case 'audioClip.remove': {
+      const id = stableId(input.clipId, `${path}.clipId`);
+      return done(removeStudioAudioClip(graph, id), id);
     }
     case 'marker.upsert': {
       const marker = entity<StudioMarker>(input.marker, `${path}.marker`, [
@@ -877,32 +946,51 @@ export function assertStudioBridgeVersion(graph: Graph, version: number) {
     );
 }
 
-export function studioBridgeImageRequests(actions: readonly unknown[]) {
-  const requests: { index: number; data: string }[] = [];
+export function studioBridgeOriginalRequests(actions: readonly unknown[]) {
+  const requests: { index: number; data: string; mime?: StudioMediaMime }[] = [];
   for (const [index, raw] of actions.entries()) {
     const type: unknown =
       raw && typeof raw === 'object' && Object.getOwnPropertyDescriptor(raw, 'type')?.value;
-    if (type !== 'cast.image.import' && type !== 'cast.image.replace') continue;
+    if (
+      type !== 'cast.image.import' &&
+      type !== 'cast.image.replace' &&
+      type !== 'cast.media.import' &&
+      type !== 'cast.media.replace'
+    )
+      continue;
     const path = `actions.${index}`;
     const input = fields(raw, path, ['type', ...actionFields[type]]);
     stableId(input.castId, `${path}.castId`);
-    if (type === 'cast.image.import') text(input.name, `${path}.name`);
-    if (typeof input.data !== 'string') invalid(`${path}.data`, 'Provide image bytes as base64.');
-    requests.push({ index, data: input.data });
+    if (type.endsWith('.import')) text(input.name, `${path}.name`);
+    if (typeof input.data !== 'string')
+      invalid(`${path}.data`, 'Provide original bytes as base64.');
+    const mime = studioMediaMimes.find((value) => value === input.mime);
+    if (type.startsWith('cast.media.') && !mime)
+      invalid(`${path}.mime`, 'Choose audio/wav, video/mp4 or video/webm.');
+    requests.push({ index, data: input.data, mime });
   }
   return requests;
 }
 
-function readImageBase64(data: string, path: string) {
-  if (data.length > 4 * Math.ceil(studioAssetLimits.assetBytes / 3))
-    throw new StudioBridgeCommandError(
+function readOriginalBase64(data: string, path: string, mime?: StudioMediaMime) {
+  const maxBytes = mime ? studioMediaLimits.assetBytes : studioAssetLimits.assetBytes;
+  const tooLarge = () =>
+    new StudioBridgeCommandError(
       413,
-      'STUDIO_IMAGE_TOO_LARGE',
+      mime ? 'STUDIO_MEDIA_TOO_LARGE' : 'STUDIO_IMAGE_TOO_LARGE',
       path,
-      'A Studio image can be at most 2 MiB.',
+      mime
+        ? 'A Studio audio or video original can be at most 8 MiB.'
+        : 'A Studio image can be at most 2 MiB.',
     );
+  if (data.length > 4 * Math.ceil(maxBytes / 3)) throw tooLarge();
   const invalidBase64 = () =>
-    invalid(path, 'Provide padded standard base64 of the original image bytes.');
+    invalid(
+      path,
+      mime
+        ? 'Provide padded standard base64 of the original media bytes.'
+        : 'Provide padded standard base64 of the original image bytes.',
+    );
   if (!data.length || data.length % 4) invalidBase64();
   let decoded: string;
   try {
@@ -911,32 +999,39 @@ function readImageBase64(data: string, path: string) {
     return invalidBase64();
   }
   if (btoa(decoded) !== data) return invalidBase64();
-  if (decoded.length > studioAssetLimits.assetBytes)
-    throw new StudioBridgeCommandError(
-      413,
-      'STUDIO_IMAGE_TOO_LARGE',
-      path,
-      'A Studio image can be at most 2 MiB.',
-    );
+  if (decoded.length > maxBytes) throw tooLarge();
   return Uint8Array.from(decoded, (value) => value.charCodeAt(0));
 }
 
 /** Decode off the storage transaction. Equal inputs share one verified original per request. */
-export async function prepareStudioBridgeImages(
-  requests: ReturnType<typeof studioBridgeImageRequests>,
+export async function prepareStudioBridgeOriginals(
+  requests: ReturnType<typeof studioBridgeOriginalRequests>,
   signal: AbortSignal,
 ) {
-  const prepared = new Map<number, PreparedStudioImage>();
-  const byData = new Map<string, PreparedStudioImage>();
-  for (const { index, data } of requests) {
+  const prepared = new Map<number, PreparedStudioOriginal>();
+  const byMime = new Map<StudioMediaMime | undefined, Map<string, PreparedStudioOriginal>>();
+  for (const { index, data, mime } of requests) {
     signal.throwIfAborted();
     const path = `actions.${index}.data`;
-    let image = byData.get(data);
-    if (!image) {
+    let byData = byMime.get(mime);
+    if (!byData) byMime.set(mime, (byData = new Map()));
+    let original = byData.get(data);
+    if (!original) {
       try {
-        const bytes = readImageBase64(data, path);
-        image = await prepareStudioImage(new File([bytes], 'Studio image'), signal);
-        byData.set(data, image);
+        const bytes = readOriginalBase64(data, path, mime);
+        original = mime
+          ? {
+              kind: 'media',
+              asset: await prepareStudioMedia(
+                new File([bytes], 'Studio media', { type: mime }),
+                signal,
+              ),
+            }
+          : {
+              kind: 'image',
+              asset: await prepareStudioImage(new File([bytes], 'Studio image'), signal),
+            };
+        byData.set(data, original);
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof StorageError && !('code' in error))
@@ -949,7 +1044,7 @@ export async function prepareStudioBridgeImages(
         throw error;
       }
     }
-    prepared.set(index, image);
+    prepared.set(index, original);
   }
   return prepared;
 }
@@ -958,7 +1053,7 @@ export async function prepareStudioBridgeImages(
 export function applyStudioBridgeCommands(
   graph: Graph,
   input: unknown,
-  preparedImages?: ReadonlyMap<number, PreparedStudioImage>,
+  preparedOriginals?: ReadonlyMap<number, PreparedStudioOriginal>,
 ): { graph: Graph; results: StudioBridgeActionResult[] } {
   const { baseVersion, actions } = readStudioBridgeBatch(input);
   assertStudioBridgeVersion(graph, baseVersion);
@@ -968,7 +1063,7 @@ export function applyStudioBridgeCommands(
   for (const [index, raw] of actions.entries()) {
     const path = `actions.${index}`;
     try {
-      const applied = applyAction(next, raw, path, preparedImages?.get(index));
+      const applied = applyAction(next, raw, path, preparedOriginals?.get(index));
       next = applied.graph;
       results.push(applied.result);
     } catch (error) {

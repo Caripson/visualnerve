@@ -1,0 +1,181 @@
+import type { StudioRunState } from '../simulation/protocol';
+import type { StudioProjectV1 } from './document';
+import type { StudioMediaAssetV1 } from './media-definition';
+import type { StudioScorePosition } from './score-runtime';
+import {
+  indexStudioTempoPoints,
+  studioScoreFrameTicks,
+  studioScoreTicksPerSecond,
+  studioTempoRateAt,
+} from './score-tempo';
+
+type MediaClock = Pick<
+  StudioRunState,
+  'status' | 'tick' | 'score' | 'trace' | 'preview' | 'behaviorFault'
+>;
+
+export interface StudioMediaPlayback {
+  id: string;
+  name: string;
+  asset: StudioMediaAssetV1;
+  timeSeconds: number;
+  playing: boolean;
+  playbackRate: number;
+  volume: number;
+  /** Changes at discrete repositioning boundaries so even a short jump seeks exactly. */
+  seekKey: string;
+}
+
+interface StudioMediaProjection {
+  audio: StudioMediaPlayback[];
+  videos: ReadonlyMap<string, StudioMediaPlayback>;
+}
+
+const emptyMedia: StudioMediaProjection = { audio: [], videos: new Map() };
+const framesPerSecond = studioScoreTicksPerSecond / studioScoreFrameTicks;
+
+function lastDirectArrival(trace: MediaClock['trace'] | undefined) {
+  if (!trace) return 0;
+  for (let index = trace.length - 1; index >= 0; index--) {
+    const row = trace[index];
+    if (row.kind === 'arrival' && row.via !== 'automatic') return row.sequence;
+  }
+  return 0;
+}
+
+function arrivalTick(trace: MediaClock['trace'] | undefined, arrivalOrdinal: number) {
+  if (!trace) return;
+  for (let index = trace.length - 1; index >= 0; index--) {
+    const row = trace[index];
+    if (row.kind === 'arrival' && row.arrivalOrdinal === arrivalOrdinal) return row.tick;
+  }
+}
+
+/** Project media against the same captured Score clock and half-open ranges used by Stage. */
+export function projectStudioMedia(
+  project: StudioProjectV1 | undefined,
+  options: { position?: StudioScorePosition; state?: MediaClock; preview?: boolean },
+): StudioMediaProjection {
+  if (!project?.mediaAssets?.length) return emptyMedia;
+  const { position, state } = options;
+  const preview = options.preview || !!state?.preview;
+  const score =
+    !preview &&
+    position &&
+    state?.score.position.sceneId === position.sceneId &&
+    state.score.position.frame === position.frame
+      ? state.score
+      : undefined;
+  const playbackRate = position
+    ? studioTempoRateAt(
+        indexStudioTempoPoints(project.tempoPoints).get(position.sceneId),
+        position.frame,
+      )
+    : 1;
+  const frameTicks = studioScoreFrameTicks / playbackRate;
+  const hasMovingScore =
+    !!score?.started &&
+    !score.held &&
+    score.waits.length === 0 &&
+    !score.fault &&
+    !state?.behaviorFault;
+  const lastFrame =
+    hasMovingScore &&
+    score.nextBoundaryTick === undefined &&
+    project.scenes.some(
+      ({ id, frameCount }) =>
+        id === score.position.sceneId && frameCount === score.position.frame + 1,
+    );
+  const finalArrival = lastFrame ? arrivalTick(state?.trace, score.arrivalOrdinal) : undefined;
+  // The final visible frame has one residence interval even though no automatic frame follows it.
+  const nextTick =
+    score?.nextBoundaryTick ?? (finalArrival === undefined ? undefined : finalArrival + frameTicks);
+  const tick = state?.tick ?? 0;
+  // A paused model retains the due boundary and its elapsed fraction. Hold and wait clear it.
+  const fraction =
+    hasMovingScore && nextTick !== undefined
+      ? Math.max(0, Math.min(1, (tick - (nextTick - frameTicks)) / frameTicks))
+      : lastFrame
+        ? 1
+        : 0;
+  const playing =
+    hasMovingScore && nextTick !== undefined && tick < nextTick && state?.status === 'running';
+  const seekKey = score
+    ? `live:${score.position.sceneId}:${score.started}:${lastDirectArrival(state?.trace)}`
+    : `editor:${position?.sceneId ?? ''}:${position?.frame ?? 0}`;
+  const media = new Map(project.mediaAssets.map((asset) => [asset.id, asset]));
+  const castMedia = new Map(
+    project.cast.flatMap((member) => {
+      if (member.content.kind !== 'media') return [];
+      const asset = media.get(member.content.assetId);
+      return asset ? [[member.id, { asset, name: member.name }] as const] : [];
+    }),
+  );
+  const channels = new Set(
+    project.channels.filter(({ sceneId }) => sceneId === position?.sceneId).map(({ id }) => id),
+  );
+  const activeSpans = new Map(
+    position
+      ? project.spans
+          .filter(
+            ({ channelId, firstFrame, endFrame }) =>
+              channels.has(channelId) && firstFrame <= position.frame && position.frame < endFrame,
+          )
+          .map((span) => [span.spriteId, span])
+      : [],
+  );
+  const playback = (
+    id: string,
+    name: string,
+    asset: StudioMediaAssetV1,
+    firstFrame: number | undefined,
+    volume: number,
+  ): StudioMediaPlayback => {
+    const duration = asset.durationMs / 1000;
+    const offset =
+      firstFrame === undefined || !position
+        ? 0
+        : (position.frame - firstFrame + fraction) / framesPerSecond;
+    return {
+      id,
+      name,
+      asset,
+      timeSeconds: Math.min(offset, duration),
+      playing: playing && firstFrame !== undefined && offset < duration,
+      playbackRate,
+      volume,
+      seekKey,
+    };
+  };
+  const videos = new Map<string, StudioMediaPlayback>();
+  for (const sprite of project.sprites) {
+    const entry = castMedia.get(sprite.castId);
+    if (entry?.asset.kind !== 'video') continue;
+    const span = activeSpans.get(sprite.id);
+    videos.set(
+      sprite.id,
+      playback(
+        span?.id ?? sprite.id,
+        sprite.name,
+        entry.asset,
+        span?.firstFrame,
+        span?.mediaVolume ?? 1,
+      ),
+    );
+  }
+  const audio: StudioMediaPlayback[] = [];
+  if (position && score?.started)
+    for (const clip of project.audioClips ?? []) {
+      if (
+        clip.sceneId !== position.sceneId ||
+        position.frame < clip.firstFrame ||
+        position.frame >= clip.endFrame ||
+        clip.volume === 0
+      )
+        continue;
+      const entry = castMedia.get(clip.castId);
+      if (entry?.asset.kind !== 'audio') continue;
+      audio.push(playback(clip.id, clip.name, entry.asset, clip.firstFrame, clip.volume));
+    }
+  return { audio, videos };
+}

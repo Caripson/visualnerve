@@ -1,6 +1,5 @@
 import { VaultLanguageSelect } from './VaultLanguageSelect';
-import { localizedFeedback } from '../components/localized-feedback';
-import { useI18n } from '../i18n';
+import { useI18n, type Translate } from '../i18n';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Modal } from '../components/Modal';
 import { BackupSecurityNotice } from './BackupSecurityNotice';
@@ -8,6 +7,23 @@ import { VaultPasswordFields } from './VaultPasswordFields';
 import { VaultRecoveryNotice } from './VaultRecoveryNotice';
 import type { VaultSession } from './vault-session';
 import { defaultVaultSessionPolicy } from './vault-storage';
+
+function VaultGateError({ message, t }: { message: string; t: Translate }) {
+  const [format, setFormat] = useState<(message: string, t: Translate) => string>();
+  useEffect(() => {
+    let active = true;
+    void import('../components/localized-feedback').then(
+      ({ localizedFeedback }) => {
+        if (active) setFormat(() => localizedFeedback);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+  return format?.(message, t) ?? message;
+}
 
 /** Mounts the workspace only after unlocking AND opening its encrypted repository. */
 export function VaultGate({
@@ -100,7 +116,9 @@ export function VaultGate({
     <Modal title={title} close={() => {}} dismissible={false}>
       <VaultLanguageSelect />
       {!initialized ? (
-        <p role="status">{error ? localizedFeedback(error, t) : t('security.gate.checking')}</p>
+        <p role="status">
+          {error ? <VaultGateError message={error} t={t} /> : t('security.gate.checking')}
+        </p>
       ) : newRecovery ? (
         <VaultRecoveryNotice
           recoveryKey={newRecovery}
@@ -198,7 +216,7 @@ export function VaultGate({
           {(setup || recovering) && <BackupSecurityNotice encrypted />}
           {error && (
             <p role="alert" className="form-error">
-              {localizedFeedback(error, t)}
+              <VaultGateError message={error} t={t} />
             </p>
           )}
           <div className="modal-actions">

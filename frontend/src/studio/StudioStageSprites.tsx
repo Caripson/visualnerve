@@ -2,6 +2,7 @@ import { ViewportPortal, useReactFlow } from '@xyflow/react';
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -16,6 +17,7 @@ import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import type { SpriteInstance, StudioProjectV1, StudioStageFrame } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
+import type { StudioMediaPlayback } from './media-projection';
 import { projectStudioBodySprite } from './physics-authoring';
 import {
   studioPhysicsLimits,
@@ -24,6 +26,7 @@ import {
   type StudioPhysicsPose,
 } from './physics-definition';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
+import { StudioStageVideo } from './StudioMediaPlayback';
 import {
   stageButtonFontWeight,
   stageSpriteIntersectsFrame,
@@ -33,6 +36,30 @@ import './stage-sprites.css';
 
 type StagePosition = { xPx: number; yPx: number };
 export type StageActivationInput = Exclude<StudioSpriteActivationInput, 'api'>;
+
+function StageVideoArtwork({ clip, color }: { clip: StudioMediaPlayback; color?: string }) {
+  const tintId = useId();
+  return (
+    <>
+      {color && (
+        <svg aria-hidden="true" width={0} height={0} style={{ position: 'absolute' }}>
+          <defs>
+            <filter id={tintId} x={0} y={0} width={1} height={1} colorInterpolationFilters="sRGB">
+              <feFlood floodColor={color} result="tint" />
+              <feComposite in="tint" in2="SourceAlpha" operator="in" result="masked" />
+              <feBlend in="masked" in2="SourceGraphic" mode="multiply" />
+            </filter>
+          </defs>
+        </svg>
+      )}
+      <div
+        style={{ width: '100%', height: '100%', filter: color ? `url("#${tintId}")` : undefined }}
+      >
+        <StudioStageVideo clip={clip} />
+      </div>
+    </>
+  );
+}
 
 export interface StudioSpriteOpacityOverride {
   spriteId: string;
@@ -152,6 +179,7 @@ export function StudioStageSprites({
   interactive,
   move,
   animation,
+  media,
   opacityOverrides,
   colorOverrides,
   transitionOpacity = 1,
@@ -171,6 +199,7 @@ export function StudioStageSprites({
   interactive: boolean;
   move: (id: string, position: StagePosition) => void;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
+  media?: ReadonlyMap<string, StudioMediaPlayback>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
   transitionOpacity?: number;
@@ -387,6 +416,7 @@ export function StudioStageSprites({
           if (!member) return null;
           const { content } = member;
           const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
+          const video = content.kind === 'media' ? media?.get(sprite.id) : undefined;
           const node = sprite.nodeId ? nodes.get(sprite.nodeId) : undefined;
           const dragging = interactive && !sprite.locked && preview?.spriteId === sprite.id;
           const pose = animation?.get(sprite.id);
@@ -513,6 +543,8 @@ export function StudioStageSprites({
                     />
                   )}
                 </>
+              ) : video ? (
+                <StageVideoArtwork clip={video} color={color} />
               ) : button && activate ? (
                 <StageActivationButton
                   castButton

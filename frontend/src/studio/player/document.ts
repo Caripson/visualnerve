@@ -614,9 +614,14 @@ export function projectStudioPlayer(
     includedScenes.has(channelScene.get(channelId)!),
   );
   const spanIds = new Set(ids(spans));
+  const audioClips = original.audioClips?.filter(({ sceneId }) => includedScenes.has(sceneId));
+  for (const { castId } of audioClips ?? []) includedCast.add(castId);
   const members = original.cast.filter(({ id }) => includedCast.has(id));
   const assetIds = new Set(
     members.flatMap(({ content }) => (content.kind === 'asset' ? [content.assetId] : [])),
+  );
+  const mediaIds = new Set(
+    members.flatMap(({ content }) => (content.kind === 'media' ? [content.assetId] : [])),
   );
   const project: StudioProjectV1 = {
     schemaVersion: 1,
@@ -627,6 +632,10 @@ export function projectStudioPlayer(
     channels: keptChannels,
     spans,
     explainSteps,
+    ...(audioClips ? { audioClips } : {}),
+    ...(original.mediaAssets
+      ? { mediaAssets: original.mediaAssets.filter(({ id }) => mediaIds.has(id)) }
+      : {}),
     ...(original.stageFrame ? { stageFrame: original.stageFrame } : {}),
     ...(original.tracks
       ? { tracks: original.tracks.filter(({ spanId }) => spanIds.has(spanId)) }
@@ -752,7 +761,7 @@ export function projectStudioPlayer(
       explainStepIds: ids(project.explainSteps),
       spriteIds: ids(project.sprites),
       castIds: ids(project.cast),
-      assetIds: ids(project.assets),
+      assetIds: [...ids(project.assets), ...ids(project.mediaAssets ?? [])],
       bodyIds: ids(project.bodies),
       nodeIds: ids(canonicalGraph.nodes),
       edgeIds: ids(canonicalGraph.edges),
@@ -891,13 +900,19 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
         ),
       'Player simulation contains unpublished scenarios or metadata.',
     );
-  const usedMembers = new Set(project.sprites.map(({ castId }) => castId));
+  const usedMembers = new Set(
+    [...project.sprites, ...(project.audioClips ?? [])].map(({ castId }) => castId),
+  );
   const usedAssets = new Set(
     project.cast.flatMap(({ content }) => (content.kind === 'asset' ? [content.assetId] : [])),
   );
+  const usedMedia = new Set(
+    project.cast.flatMap(({ content }) => (content.kind === 'media' ? [content.assetId] : [])),
+  );
   requireValue(
     project.cast.every(({ id }) => usedMembers.has(id)) &&
-      project.assets.every(({ id }) => usedAssets.has(id)),
+      project.assets.every(({ id }) => usedAssets.has(id)) &&
+      (project.mediaAssets?.every(({ id }) => usedMedia.has(id)) ?? true),
     'Player content contains unused Cast members or media.',
   );
   return {

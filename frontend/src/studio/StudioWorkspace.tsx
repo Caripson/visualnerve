@@ -41,6 +41,8 @@ import {
   type StudioStageFrame,
 } from './document';
 import { importStudioImage, prepareStudioImage, replaceStudioCastImage } from './images';
+import { projectStudioMedia } from './media-projection';
+import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
 import {
   StudioCastBehaviorAttachment,
   StudioCastPanel,
@@ -145,6 +147,8 @@ import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-run
 import { studioTransitionOpacity } from './score-transitions';
 import {
   moveStudioScene,
+  placeStudioAudioClip,
+  removeStudioAudioClip,
   removeStudioChannel,
   removeStudioCue,
   removeStudioMarker,
@@ -153,6 +157,7 @@ import {
   removeStudioTempoPoint,
   removeStudioTransitionPoint,
   upsertStudioCue,
+  upsertStudioAudioClip,
   upsertStudioMarker,
   upsertStudioScene,
   upsertStudioTempoPoint,
@@ -171,6 +176,7 @@ import {
   scaleStudioSpanRanges,
   updateStudioKeyframe,
   updateStudioSpan,
+  updateStudioSpanVolume,
   updateStudioSpanRanges,
   withStudioProject,
   type StudioSpriteOrder,
@@ -340,19 +346,29 @@ function initialLayout(graph: Graph): StudioPanelLayoutV1 {
   return layout;
 }
 
-export default function StudioWorkspace({
-  graph,
-  castHost,
-  chartProperties,
-  windowHost,
-  onOpenBehaviorLibrary,
-}: {
+interface StudioWorkspaceProps {
   graph: Graph;
   castHost: HTMLElement | null;
   chartProperties?: ReactNode;
   windowHost: HTMLElement | null;
   onOpenBehaviorLibrary: (definitionId?: string) => void;
-}) {
+}
+
+export default function StudioWorkspace(props: StudioWorkspaceProps) {
+  return (
+    <StudioMediaScope>
+      <StudioWorkspaceView {...props} />
+    </StudioMediaScope>
+  );
+}
+
+function StudioWorkspaceView({
+  graph,
+  castHost,
+  chartProperties,
+  windowHost,
+  onOpenBehaviorLibrary,
+}: StudioWorkspaceProps) {
   const diagramId = graph.diagram.id;
   const project = useMemo(() => getStudioProject(graph), [graph]);
   useSyncExternalStore(
@@ -635,6 +651,11 @@ export default function StudioWorkspace({
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
   const capture = live && run ? run.project : project;
+  const media = projectStudioMedia(capture, {
+    position: livePosition,
+    state: live,
+    preview: !!previewPosition,
+  });
   const stageFrame = capture?.stageFrame;
   const exploring = editable && exploreMode && !chartPreview && !stagePreview && !explainAudience;
   const exploreControls = (run?.project ?? project)?.exploreControls ?? [];
@@ -822,9 +843,9 @@ export default function StudioWorkspace({
     });
   }
 
-  async function importImage(
+  async function importAsset(
     file: File,
-    action: { position?: StagePosition; replaceCastId?: string } = {},
+    action: { position?: StagePosition; replaceCastId?: string; media?: boolean } = {},
   ) {
     if (pending.current) return;
     const cancel = new AbortController();
@@ -835,18 +856,31 @@ export default function StudioWorkspace({
     try {
       operation = await workspace.repo.db.captureOperation();
       const signal = AbortSignal.any([operation.signal, cancel.signal]);
-      const image = await prepareStudioImage(file, signal);
-      signal.throwIfAborted();
-      await operation.check();
       const replaceCastId = action.replaceCastId;
-      if (replaceCastId)
-        edit('Replace Cast image', (current) =>
-          replaceStudioCastImage(current, replaceCastId, image),
+      if (action.media) {
+        const { importStudioMedia, prepareStudioMedia, replaceStudioCastMedia } =
+          await import('./media-assets');
+        const original = await prepareStudioMedia(file, signal);
+        signal.throwIfAborted();
+        await operation.check();
+        edit(replaceCastId ? 'Replace Cast media' : 'Import media to Cast', (current) =>
+          replaceCastId
+            ? replaceStudioCastMedia(current, replaceCastId, original)
+            : importStudioMedia(current, original),
         );
-      else
-        edit(action.position ? 'Import image to Stage' : 'Import image to Cast', (current) =>
-          importStudioImage(current, image, { position: action.position }),
-        );
+      } else {
+        const image = await prepareStudioImage(file, signal);
+        signal.throwIfAborted();
+        await operation.check();
+        if (replaceCastId)
+          edit('Replace Cast image', (current) =>
+            replaceStudioCastImage(current, replaceCastId, image),
+          );
+        else
+          edit(action.position ? 'Import image to Stage' : 'Import image to Cast', (current) =>
+            importStudioImage(current, image, { position: action.position }),
+          );
+      }
       await workspace.settled();
       await operation.check();
     } catch (cause) {
@@ -864,6 +898,16 @@ export default function StudioWorkspace({
       ...placeStudioMember(current, id, position),
       openStage: true,
     }));
+  }
+
+  function placeAudio(id: string) {
+    const saved = editAndReport('Place audio in Score', (current) => {
+      const prepared = scene ? current : ensureStudioScene(current);
+      const target = scene?.id ?? getStudioProject(prepared)?.scenes[0]?.id;
+      if (!target) throw new Error('Choose a Score scene.');
+      return { graph: placeStudioAudioClip(prepared, id, target, scorePlacementFrame) };
+    });
+    if (saved) revealPanel('score');
   }
 
   function placeInScore(
@@ -1487,7 +1531,7 @@ export default function StudioWorkspace({
     if (busy) return;
     const position = stagePosition(event.clientX, event.clientY);
     if (isCast) place(dataTransfer.getData(studioCastDragType), position);
-    else if (dataTransfer.files.length === 1) void importImage(dataTransfer.files[0], { position });
+    else if (dataTransfer.files.length === 1) void importAsset(dataTransfer.files[0], { position });
     else setError('Drop one image at a time.');
   }
 
@@ -1584,6 +1628,7 @@ export default function StudioWorkspace({
                 }
                 move={moveSprite}
                 animation={pose}
+                media={media.videos}
                 transitionOpacity={transitionOpacity}
                 opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
                 colorOverrides={previewPosition ? undefined : live?.behaviors?.spriteColor}
@@ -1679,9 +1724,10 @@ export default function StudioWorkspace({
       compact={!!castHost && !fullscreen.mode && layout.panels.cast.placement === 'left'}
       selectedCastId={castId}
       onSelect={setCastId}
-      onImport={(file) => void importImage(file)}
-      onReplace={(id, file) => void importImage(file, { replaceCastId: id })}
+      onImport={(file, media) => void importAsset(file, { media })}
+      onReplace={(id, file, media) => void importAsset(file, { replaceCastId: id, media })}
       onPlace={place}
+      onPlaceAudio={editable ? placeAudio : undefined}
       scorePlacement={
         editable && scene
           ? {
@@ -2364,6 +2410,26 @@ export default function StudioWorkspace({
                   )
               : undefined
           }
+          onUpsertAudioClip={
+            editable
+              ? (clip) =>
+                  editAndReport(
+                    'Save Score audio clip',
+                    (current) => ({ graph: upsertStudioAudioClip(current, clip) }),
+                    setScoreEditError,
+                  )
+              : undefined
+          }
+          onRemoveAudioClip={
+            editable
+              ? (id) =>
+                  editAndReport(
+                    'Remove Score audio clip',
+                    (current) => ({ graph: removeStudioAudioClip(current, id) }),
+                    setScoreEditError,
+                  )
+              : undefined
+          }
           onSelectFrameBehavior={(frame) => {
             const bindings = project.frameBehaviors?.filter(
               (binding) => binding.sceneId === scene.id && binding.frame === frame,
@@ -2394,10 +2460,18 @@ export default function StudioWorkspace({
               graph: addStudioChannel(current, scene.id),
             }))
           }
-          onUpdateSpan={(spanId, range) =>
-            editAndReport('Edit Score span', (current) => ({
-              graph: updateStudioSpan(current, spanId, range),
-            }))
+          onUpdateSpan={(spanId, range, volume) =>
+            editAndReport(
+              'Edit Score span',
+              (current) => {
+                const ranged = updateStudioSpan(current, spanId, range);
+                return {
+                  graph:
+                    volume === undefined ? ranged : updateStudioSpanVolume(ranged, spanId, volume),
+                };
+              },
+              setScoreEditError,
+            )
           }
           onUpdateSpans={
             editable
@@ -2714,6 +2788,8 @@ export default function StudioWorkspace({
       data-studio-fullscreen={fullscreen.mode}
       data-fullscreen-fallback={fullscreen.fallback}
     >
+      <StudioScoreAudio clips={media.audio} />
+      <StudioMediaStatus />
       {fullscreen.mode && (
         <button
           ref={fullscreenExit}
@@ -3001,6 +3077,7 @@ export default function StudioWorkspace({
                         graph,
                         animation: pose,
                         transitionOpacity,
+                        media: media.videos,
                         opacityOverrides: previewPosition
                           ? undefined
                           : live?.behaviors?.spriteOpacity,

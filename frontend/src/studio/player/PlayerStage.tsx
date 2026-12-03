@@ -9,6 +9,7 @@ import {
 } from '../behavior-references';
 import type { StudioProjectV1 } from '../document';
 import { projectStudioKeyframes } from '../keyframes';
+import type { StudioMediaPlayback } from '../media-projection';
 import type { StudioScorePosition } from '../score-runtime';
 import { studioTransitionOpacity } from '../score-transitions';
 import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
@@ -24,6 +25,7 @@ export function PlayerStage({
   project,
   position,
   state,
+  media,
   spriteActivationIndex,
   onActivate,
   enabled,
@@ -32,6 +34,7 @@ export function PlayerStage({
   project: StudioProjectV1;
   position?: StudioScorePosition;
   state?: StudioRunState;
+  media?: ReadonlyMap<string, StudioMediaPlayback>;
   spriteActivationIndex: StudioSpriteActivationIndex;
   onActivate: (spriteId: string, input: StageActivationInput) => void;
   enabled: boolean;
@@ -79,6 +82,7 @@ export function PlayerStage({
               move={noEdit}
               interactive={false}
               animation={pose}
+              media={media}
               opacityOverrides={state?.behaviors?.spriteOpacity}
               colorOverrides={state?.behaviors?.spriteColor}
               transitionOpacity={transitionOpacity}

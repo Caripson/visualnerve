@@ -1,0 +1,144 @@
+import { expect, it } from 'vitest';
+import { blankGraph } from '../src/model/types';
+import { backupGraphIdentity } from '../src/storage/backup-identity';
+import { addStudioSpan, placeStudioMember, withStudioProject } from '../src/studio/authoring';
+import {
+  applyStudioBridgeCommands,
+  readStudioBridgeProjection,
+} from '../src/studio/bridge-commands';
+import { deleteStudioCastMember } from '../src/studio/cast-authoring';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  remapStudioGraph,
+  type StudioAudioClip,
+} from '../src/studio/document';
+import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
+import {
+  placeStudioAudioClip,
+  removeStudioScene,
+  upsertStudioAudioClip,
+  upsertStudioScene,
+} from '../src/studio/score-authoring';
+
+function fixture() {
+  const scene = { id: crypto.randomUUID(), name: 'Intro', frameCount: 30 };
+  const channel = { id: crypto.randomUUID(), sceneId: scene.id, name: 'Picture' };
+  // These are structural fixtures. Browser tests verify the original containers and decoding.
+  const asset = {
+    formatVersion: 1,
+    encoding: 'base64',
+    byteLength: 1,
+    durationMs: 200,
+    data: 'AA==',
+    sha256: 'a'.repeat(64),
+  } as const;
+  const mediaAssets: StudioMediaAssetV1[] = [
+    { ...asset, id: crypto.randomUUID(), kind: 'audio', mime: 'audio/wav' },
+    {
+      ...asset,
+      id: crypto.randomUUID(),
+      kind: 'video',
+      mime: 'video/webm',
+      widthPx: 640,
+      heightPx: 480,
+    },
+  ];
+  const cast = mediaAssets.map(({ kind, id }) => ({
+    id: crypto.randomUUID(),
+    name: kind,
+    content: { kind: 'media', assetId: id } as const,
+  }));
+  const graph = withStudioProject(blankGraph('Media authoring'), {
+    ...emptyStudioProject(),
+    scenes: [scene],
+    channels: [channel],
+    mediaAssets,
+    cast,
+  });
+  return { graph, scene, channel, audio: cast[0], video: cast[1] };
+}
+
+it('keeps named audio tracks and their shared original coherent through scene edits and backup remapping', () => {
+  const { graph, scene, audio, video } = fixture();
+  const placed = placeStudioAudioClip(graph, audio.id, scene.id, 26);
+  const [clip] = getStudioProject(placed)!.audioClips!;
+  expect(clip).toMatchObject({ firstFrame: 26, endFrame: 30, volume: 1, name: audio.name });
+  expect(upsertStudioAudioClip(placed, clip)).toBe(placed);
+  expect(() => upsertStudioAudioClip(placed, { ...clip, castId: video.id })).toThrow(
+    /Choose an audio member/,
+  );
+  expect(() => upsertStudioAudioClip(placed, { ...clip, endFrame: 31 })).toThrow(
+    /must fit within its scene/,
+  );
+  expect(() => placeStudioMember(graph, audio.id, { xPx: 0, yPx: 0 })).toThrow(
+    /Place audio on its Score track/,
+  );
+  expect(() => deleteStudioCastMember(placed, audio.id)).toThrow(/Score clips/);
+  expect(() => upsertStudioScene(placed, { ...scene, frameCount: 29 })).toThrow(
+    /needs at least 30 frames/,
+  );
+
+  const cloned = remapStudioGraph(placed, new Map(), { clone: true });
+  const copy = getStudioProject(cloned)!;
+  const [copiedClip] = copy.audioClips!;
+  expect(copiedClip).toEqual({
+    ...clip,
+    id: copiedClip.id,
+    sceneId: copy.scenes[0].id,
+    castId: copy.cast[0].id,
+  });
+  expect(copiedClip.id).not.toBe(clip.id);
+  expect(copy.cast[0].content).toEqual({ kind: 'media', assetId: copy.mediaAssets![0].id });
+  expect(copy.mediaAssets![0].id).not.toBe(getStudioProject(placed)!.mediaAssets![0].id);
+  const idMap = backupGraphIdentity(placed, cloned).studio;
+  const quieter = upsertStudioAudioClip(placed, { ...clip, volume: 0.35 });
+  expect(
+    getStudioProject(remapStudioGraph(quieter, new Map(), { clone: true, idMap }))?.audioClips,
+  ).toEqual([{ ...copiedClip, volume: 0.35 }]);
+
+  const withoutScene = removeStudioScene(placed, scene.id);
+  const withoutCast = deleteStudioCastMember(withoutScene, audio.id);
+  expect(getStudioProject(withoutCast)?.audioClips).toBeUndefined();
+  expect(getStudioProject(withoutCast)?.mediaAssets?.map(({ kind }) => kind)).toEqual(['video']);
+});
+
+it('edits video range and volume independently and exposes metadata without bytes', () => {
+  const { graph, scene, channel, audio, video } = fixture();
+  const sprite = placeStudioMember(graph, video.id, { xPx: 0, yPx: 0 });
+  expect(getStudioProject(sprite.graph)!.sprites[0].transform).toMatchObject({
+    widthPx: 480,
+    heightPx: 360,
+  });
+  const scheduled = addStudioSpan(sprite.graph, sprite.spriteId, channel.id, 10).graph;
+  const [span] = getStudioProject(scheduled)!.spans;
+  expect(span.endFrame).toBe(16);
+  const apply = (current: typeof graph, ...actions: object[]) =>
+    applyStudioBridgeCommands(current, { baseVersion: current.diagram.version, actions }).graph;
+  const clip: StudioAudioClip = {
+    id: crypto.randomUUID(),
+    sceneId: scene.id,
+    castId: audio.id,
+    name: 'Narration',
+    firstFrame: 2,
+    endFrame: 12,
+    volume: 0.25,
+  };
+  const edited = apply(
+    scheduled,
+    { type: 'audioClip.upsert', clip },
+    { type: 'span.upsert', span: { ...span, mediaVolume: 0 } },
+  );
+  const shifted = apply(edited, { type: 'span.upsert', span: { ...span, firstFrame: 11 } });
+  expect(getStudioProject(shifted)?.spans).toEqual([{ ...span, firstFrame: 11, mediaVolume: 0 }]);
+  expect(getStudioProject(shifted)?.audioClips).toEqual([clip]);
+  const visible = readStudioBridgeProjection(shifted).project!;
+  expect(visible.mediaAssets).toHaveLength(2);
+  for (const asset of visible.mediaAssets!) expect(asset).not.toHaveProperty('data');
+  expect(() => apply(shifted, { type: 'span.upsert', span: { ...span, mediaVolume: 2 } })).toThrow(
+    /Choose a volume/,
+  );
+  expect(
+    getStudioProject(apply(shifted, { type: 'audioClip.remove', clipId: clip.id }))?.audioClips,
+  ).toBeUndefined();
+});

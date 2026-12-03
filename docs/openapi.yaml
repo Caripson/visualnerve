@@ -38512,6 +38512,77 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "data": {
+                "$ref": "#/components/schemas/StudioMediaData"
+              },
+              "mime": {
+                "enum": [
+                  "audio/wav",
+                  "video/mp4",
+                  "video/webm"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "cast.media.import"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "name",
+              "mime",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "data": {
+                "$ref": "#/components/schemas/StudioMediaData"
+              },
+              "mime": {
+                "enum": [
+                  "audio/wav",
+                  "video/mp4",
+                  "video/webm"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "cast.media.replace"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId",
+              "mime",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
               "name": {
                 "minLength": 1,
                 "type": "string"
@@ -38826,6 +38897,46 @@
             "required": [
               "type",
               "spanId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "clip": {
+                "$ref": "#/components/schemas/StudioAudioClip"
+              },
+              "type": {
+                "enum": [
+                  "audioClip.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "clip"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Remove the Score audio placement and retain its Cast member and original. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "clipId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "audioClip.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "clipId"
             ],
             "type": "object"
           },
@@ -39531,6 +39642,53 @@
         ],
         "type": "object"
       },
+      "StudioAudioClip": {
+        "additionalProperties": false,
+        "description": "Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. A clip must fit its saved scene and its source starts at time zero.",
+        "properties": {
+          "castId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "endFrame": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "firstFrame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "volume": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "sceneId",
+          "castId",
+          "name",
+          "firstFrame",
+          "endFrame",
+          "volume"
+        ],
+        "type": "object"
+      },
       "StudioAuthoringCapabilities": {
         "additionalProperties": false,
         "properties": {
@@ -39541,6 +39699,8 @@
                 "cast.remove",
                 "cast.image.import",
                 "cast.image.replace",
+                "cast.media.import",
+                "cast.media.replace",
                 "sprite.place",
                 "sprite.update",
                 "sprite.reorder",
@@ -39554,6 +39714,8 @@
                 "span.ranges.update",
                 "span.ranges.scale",
                 "span.remove",
+                "audioClip.upsert",
+                "audioClip.remove",
                 "stageFrame.set",
                 "marker.upsert",
                 "marker.remove",
@@ -40141,6 +40303,26 @@
                   "kind": {
                     "enum": [
                       "asset"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "assetId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "media"
                     ],
                     "type": "string"
                   }
@@ -41319,6 +41501,150 @@
           "frame"
         ],
         "type": "object"
+      },
+      "StudioMediaAssetMetadata": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "byteLength": {
+                "maximum": 8388608,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "durationMs": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "encoding": {
+                "enum": [
+                  "base64"
+                ],
+                "type": "string"
+              },
+              "formatVersion": {
+                "enum": [
+                  1
+                ],
+                "type": "integer"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "audio"
+                ],
+                "type": "string"
+              },
+              "mime": {
+                "enum": [
+                  "audio/wav"
+                ],
+                "type": "string"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "formatVersion",
+              "encoding",
+              "byteLength",
+              "durationMs",
+              "sha256",
+              "mime"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "byteLength": {
+                "maximum": 8388608,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "durationMs": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "encoding": {
+                "enum": [
+                  "base64"
+                ],
+                "type": "string"
+              },
+              "formatVersion": {
+                "enum": [
+                  1
+                ],
+                "type": "integer"
+              },
+              "heightPx": {
+                "maximum": 4096,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "video"
+                ],
+                "type": "string"
+              },
+              "mime": {
+                "enum": [
+                  "video/mp4",
+                  "video/webm"
+                ],
+                "type": "string"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "widthPx": {
+                "maximum": 4096,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "formatVersion",
+              "encoding",
+              "byteLength",
+              "durationMs",
+              "sha256",
+              "mime",
+              "widthPx",
+              "heightPx"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioMediaData": {
+        "description": "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope.",
+        "format": "byte",
+        "maxLength": 11184812,
+        "minLength": 4,
+        "not": {
+          "pattern": "[^A-Za-z0-9+/=]"
+        },
+        "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+        "type": "string"
       },
       "StudioPhysicsBody": {
         "oneOf": [
@@ -42545,12 +42871,18 @@
       },
       "StudioProjectRecord": {
         "additionalProperties": false,
-        "description": "Saved Studio v1 project without original image bytes, or null until Studio is enabled on this diagram.",
+        "description": "Saved Studio v1 project without original image, audio or video bytes, or null until Studio is enabled on this diagram.",
         "nullable": true,
         "properties": {
           "assets": {
             "items": {
               "$ref": "#/components/schemas/StudioAssetMetadata"
+            },
+            "type": "array"
+          },
+          "audioClips": {
+            "items": {
+              "$ref": "#/components/schemas/StudioAudioClip"
             },
             "type": "array"
           },
@@ -42613,6 +42945,12 @@
           "markers": {
             "items": {
               "$ref": "#/components/schemas/StudioMarker"
+            },
+            "type": "array"
+          },
+          "mediaAssets": {
+            "items": {
+              "$ref": "#/components/schemas/StudioMediaAssetMetadata"
             },
             "type": "array"
           },
@@ -43589,6 +43927,12 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "mediaVolume": {
+            "description": "Volume for a video span. A new span defaults to 1. An existing span keeps its volume when an update omits this field.",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
           },
           "spriteId": {
             "format": "uuid",
@@ -72457,7 +72801,7 @@
     },
     "/diagrams/{diagramId}/studio/commands": {
       "post": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.image.replace to store verified image bytes. An image result identifies the Cast member and its stored, possibly deduplicated asset. Malformed image base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
         "operationId": "post_diagrams_diagramId_studio_commands",
         "parameters": [
           {
@@ -72576,7 +72920,7 @@
                 }
               }
             },
-            "description": "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), image dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or project media budget or another Studio authoring limit exceeded (STUDIO_LIMIT)"
+            "description": "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), audio or video exceeds 8 MiB (STUDIO_MEDIA_TOO_LARGE), dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or the project media budget or another Studio authoring limit was exceeded (STUDIO_LIMIT)"
           },
           "422": {
             "$ref": "#/components/responses/OperationValidation"
@@ -72642,7 +72986,7 @@
     },
     "/diagrams/{diagramId}/studio/commands/validate": {
       "post": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Validate the ordered batch, including any original image bytes, against the current saved baseVersion using the commit rules. Malformed image base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
         "operationId": "post_diagrams_diagramId_studio_commands_validate",
         "parameters": [
           {
@@ -72744,7 +73088,7 @@
                 }
               }
             },
-            "description": "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), image dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or project media budget or another Studio authoring limit exceeded (STUDIO_LIMIT)"
+            "description": "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), audio or video exceeds 8 MiB (STUDIO_MEDIA_TOO_LARGE), dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or the project media budget or another Studio authoring limit was exceeded (STUDIO_LIMIT)"
           },
           "422": {
             "content": {

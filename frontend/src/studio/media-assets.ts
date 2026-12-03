@@ -1,0 +1,340 @@
+import { StorageError } from '../model/errors';
+import type { Graph } from '../model/types';
+import { base64url } from '../security/vault-codec';
+import { withStudioProject } from './authoring';
+import { emptyStudioProject, getStudioProject, type CastMember } from './document';
+import {
+  studioMediaBlob,
+  studioMediaLimits,
+  type StudioMediaAssetFields,
+  type StudioMediaAssetV1,
+} from './media-definition';
+
+export { studioMediaLimits, studioMediaMimes, type StudioMediaAssetV1 } from './media-definition';
+
+const verifiedMedia = Symbol('verified Studio media');
+const decodeTimeoutMs = 10_000;
+
+export type PreparedStudioMedia = Readonly<StudioMediaAssetFields> & {
+  readonly name: string;
+  readonly [verifiedMedia]: true;
+};
+
+type MediaFormat =
+  | { kind: 'audio'; mime: 'audio/wav' }
+  | { kind: 'video'; mime: 'video/mp4' | 'video/webm' };
+
+type MediaMetadata = { durationMs: number } & (
+  | Extract<MediaFormat, { kind: 'audio' }>
+  | (Extract<MediaFormat, { kind: 'video' }> & { widthPx: number; heightPx: number })
+);
+
+function ascii(bytes: Uint8Array, from: number, length: number) {
+  return String.fromCharCode(...bytes.subarray(from, from + length));
+}
+
+function mpeg4(bytes: Uint8Array, view: DataView): boolean {
+  for (let offset = 0; offset + 8 <= bytes.length; ) {
+    const type = ascii(bytes, offset + 4, 4);
+    let length = view.getUint32(offset);
+    let header = 8;
+    if (length === 1) {
+      header = 16;
+      if (offset + header > bytes.length) return false;
+      length = Number(view.getBigUint64(offset + 8));
+    }
+    if (length < header || length > bytes.length - offset) return false;
+    if (type === 'ftyp')
+      return (
+        length >= header + 8 &&
+        (length - header) % 4 === 0 &&
+        ascii(bytes, offset + header, 4) !== 'qt  '
+      );
+    if (type !== 'free' && type !== 'skip' && type !== 'wide') return false;
+    offset += length;
+  }
+  return false;
+}
+
+function ebmlInteger(bytes: Uint8Array, offset: number, maximumWidth: number, size: boolean) {
+  const first = bytes[offset];
+  if (!first) return;
+  let marker = 0x80;
+  let width = 1;
+  while (!(first & marker)) {
+    marker /= 2;
+    width++;
+  }
+  if (width > maximumWidth || offset + width > bytes.length) return;
+  let value = size ? first & (marker - 1) : first;
+  for (let cursor = offset + 1; cursor < offset + width; cursor++) {
+    value = value * 256 + bytes[cursor];
+  }
+  return { value, next: offset + width };
+}
+
+function webm(bytes: Uint8Array, view: DataView): boolean {
+  if (view.getUint32(0) !== 0x1a45dfa3) return false;
+  const header = ebmlInteger(bytes, 4, 8, true);
+  if (!header || header.value > bytes.length - header.next) return false;
+  const end = header.next + header.value;
+  for (let offset = header.next; offset < end; ) {
+    const id = ebmlInteger(bytes, offset, 4, false);
+    const size = id && ebmlInteger(bytes, id.next, 8, true);
+    if (!size || size.next + size.value > end) return false;
+    if (id.value === 0x4282)
+      return size.value === 4 && ascii(bytes, size.next, size.value) === 'webm';
+    offset = size.next + size.value;
+  }
+  return false;
+}
+
+function mediaFormat(buffer: ArrayBuffer): MediaFormat {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length >= 12) {
+    const view = new DataView(buffer);
+    if (
+      ascii(bytes, 0, 4) === 'RIFF' &&
+      ascii(bytes, 8, 4) === 'WAVE' &&
+      view.getUint32(4, true) === bytes.length - 8
+    )
+      return { kind: 'audio', mime: 'audio/wav' };
+    if (mpeg4(bytes, view)) return { kind: 'video', mime: 'video/mp4' };
+    if (webm(bytes, view)) return { kind: 'video', mime: 'video/webm' };
+  }
+  throw new StorageError(422, 'Choose a local WAV audio, MP4 video or WebM video file.');
+}
+
+function readMetadata(element: HTMLMediaElement, format: MediaFormat): MediaMetadata {
+  const durationMs = Math.round(element.duration * 1000);
+  if (!Number.isSafeInteger(durationMs) || durationMs <= 0)
+    throw new StorageError(422, 'The media file needs a finite, positive duration.');
+  if (format.kind === 'audio') return { ...format, durationMs };
+  const { videoWidth: widthPx, videoHeight: heightPx } = element as HTMLVideoElement;
+  if (!widthPx || !heightPx) throw new StorageError(422, 'The file has no playable video track.');
+  if (
+    widthPx > studioMediaLimits.sidePixels ||
+    heightPx > studioMediaLimits.sidePixels ||
+    widthPx * heightPx > studioMediaLimits.decodedPixels
+  )
+    throw new StorageError(
+      413,
+      'Studio video supports at most 4096 pixels per side and 16 million pixels.',
+    );
+  return { ...format, durationMs, widthPx, heightPx };
+}
+
+async function decodeMedia(
+  buffer: ArrayBuffer,
+  format: MediaFormat,
+  signal?: AbortSignal,
+): Promise<MediaMetadata> {
+  signal?.throwIfAborted();
+  const element = document.createElement(format.kind);
+  if (!element.canPlayType(format.mime))
+    throw new StorageError(422, 'This browser cannot decode the selected media format.');
+  element.preload = 'auto';
+  element.muted = true;
+  const objectUrl = URL.createObjectURL(new Blob([buffer], { type: format.mime }));
+  const events = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<MediaMetadata>((resolve, reject) => {
+      const options = { signal: events.signal };
+      const read = () => {
+        try {
+          return readMetadata(element, format);
+        } catch (error) {
+          reject(error);
+        }
+      };
+      signal?.addEventListener('abort', () => reject(signal.reason), options);
+      element.addEventListener('loadedmetadata', read, options);
+      element.addEventListener(
+        'loadeddata',
+        () => {
+          const metadata = read();
+          if (metadata) resolve(metadata);
+        },
+        options,
+      );
+      element.addEventListener(
+        'error',
+        () => reject(new StorageError(422, 'The browser could not decode the selected media.')),
+        options,
+      );
+      timer = setTimeout(
+        () => reject(new StorageError(422, 'The browser did not finish reading the media file.')),
+        decodeTimeoutMs,
+      );
+      element.src = objectUrl;
+    });
+  } finally {
+    events.abort();
+    clearTimeout(timer);
+    element.removeAttribute('src');
+    element.load();
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function mediaBuffer(file: Blob, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (!file.size) throw new StorageError(422, 'The selected media file is empty.');
+  if (file.size > studioMediaLimits.assetBytes)
+    throw new StorageError(413, 'A Studio audio or video asset can be at most 8 MiB.');
+  const buffer = await file.arrayBuffer();
+  signal?.throwIfAborted();
+  if (buffer.byteLength !== file.size)
+    throw new StorageError(422, 'The browser could not read the complete media file.');
+  return buffer;
+}
+
+async function mediaDigest(buffer: ArrayBuffer, signal?: AbortSignal) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
+  signal?.throwIfAborted();
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Verify the container and browser decode before retaining the exact original bytes. */
+export async function prepareStudioMedia(
+  file: File,
+  signal?: AbortSignal,
+): Promise<PreparedStudioMedia> {
+  const buffer = await mediaBuffer(file, signal);
+  const metadata = await decodeMedia(buffer, mediaFormat(buffer), signal);
+  const sha256 = await mediaDigest(buffer, signal);
+  const unpadded = base64url(new Uint8Array(buffer)).replaceAll('-', '+').replaceAll('_', '/');
+  return Object.freeze({
+    ...metadata,
+    [verifiedMedia]: true as const,
+    name: file.name.trim() || (metadata.kind === 'audio' ? 'Audio' : 'Video'),
+    formatVersion: 1,
+    encoding: 'base64',
+    data: unpadded.padEnd(4 * Math.ceil(buffer.byteLength / 3), '='),
+    byteLength: buffer.byteLength,
+    sha256,
+  });
+}
+
+function sameMetadata(left: MediaMetadata, right: MediaMetadata) {
+  return (
+    left.mime === right.mime &&
+    left.durationMs === right.durationMs &&
+    (left.kind === 'audio' ||
+      (right.kind === 'video' &&
+        left.widthPx === right.widthPx &&
+        left.heightPx === right.heightPx))
+  );
+}
+
+export async function verifyStudioMediaAssets(
+  assets: Iterable<StudioMediaAssetV1>,
+  signal?: AbortSignal,
+): Promise<void> {
+  const verified = new Map<string, StudioMediaAssetV1>();
+  const mismatch = () => new StorageError(422, 'Studio media does not match its saved original.');
+  for (const asset of assets) {
+    signal?.throwIfAborted();
+    const digest = asset.sha256.toLowerCase();
+    const prior = verified.get(digest);
+    if (prior) {
+      if (
+        prior.data !== asset.data ||
+        prior.byteLength !== asset.byteLength ||
+        !sameMetadata(prior, asset)
+      )
+        throw mismatch();
+      continue;
+    }
+    const buffer = await mediaBuffer(studioMediaBlob(asset), signal);
+    if (buffer.byteLength !== asset.byteLength || (await mediaDigest(buffer, signal)) !== digest)
+      throw mismatch();
+    const format = mediaFormat(buffer);
+    if (
+      format.mime !== asset.mime ||
+      !sameMetadata(await decodeMedia(buffer, format, signal), asset)
+    )
+      throw mismatch();
+    verified.set(digest, asset);
+  }
+}
+
+function attachMedia(assets: StudioMediaAssetV1[], media: PreparedStudioMedia) {
+  if (media[verifiedMedia] !== true || !Object.isFrozen(media))
+    throw new StorageError(422, 'Read and verify a local audio or video file before importing it.');
+  const { name: _name, [verifiedMedia]: _verified, ...fields } = media;
+  const existing = assets.find(
+    ({ sha256, data }) => sha256.toLowerCase() === fields.sha256 || data === fields.data,
+  );
+  if (existing) {
+    if (
+      existing.data !== fields.data ||
+      existing.sha256.toLowerCase() !== fields.sha256 ||
+      existing.byteLength !== fields.byteLength ||
+      !sameMetadata(existing, fields)
+    )
+      throw new StorageError(422, 'An existing Studio media asset has inconsistent original data.');
+    return { asset: existing, assets };
+  }
+  const asset = { id: crypto.randomUUID(), ...fields };
+  return { asset, assets: [...assets, asset] };
+}
+
+export function removeUnusedStudioMediaAsset(
+  assets: StudioMediaAssetV1[],
+  cast: CastMember[],
+  assetId: string,
+): StudioMediaAssetV1[] {
+  return cast.some(({ content }) => content.kind === 'media' && content.assetId === assetId)
+    ? assets
+    : assets.filter(({ id }) => id !== assetId);
+}
+
+export function importStudioMedia(
+  graph: Graph,
+  media: PreparedStudioMedia,
+  { castId = crypto.randomUUID(), name = media.name }: { castId?: string; name?: string } = {},
+): { graph: Graph; assetId: string; castId: string } {
+  const project = Object.hasOwn(graph.diagram.settings, 'studio')
+    ? getStudioProject(graph)
+    : emptyStudioProject();
+  if (!project) throw new StorageError(422, 'Open a supported Studio project to edit media.');
+  const { asset, assets } = attachMedia(project.mediaAssets ?? [], media);
+  const member: CastMember = { id: castId, name, content: { kind: 'media', assetId: asset.id } };
+  return {
+    graph: withStudioProject(graph, {
+      ...project,
+      mediaAssets: assets,
+      cast: [...project.cast, member],
+    }),
+    assetId: asset.id,
+    castId,
+  };
+}
+
+export function replaceStudioCastMedia(
+  graph: Graph,
+  castId: string,
+  media: PreparedStudioMedia,
+): { graph: Graph; assetId: string } {
+  const project = getStudioProject(graph);
+  const member = project?.cast.find(({ id }) => id === castId);
+  if (!project || member?.content.kind !== 'media')
+    throw new StorageError(422, 'Choose a Cast audio or video member to replace.');
+  const previous = member.content.assetId;
+  const { asset, assets } = attachMedia(project.mediaAssets ?? [], media);
+  if (previous === asset.id) return { graph, assetId: asset.id };
+  const cast = project.cast.map(
+    (item): CastMember =>
+      item === member ? { ...item, content: { kind: 'media', assetId: asset.id } } : item,
+  );
+  return {
+    graph: withStudioProject(graph, {
+      ...project,
+      cast,
+      mediaAssets: removeUnusedStudioMediaAsset(assets, cast, previous),
+    }),
+    assetId: asset.id,
+  };
+}

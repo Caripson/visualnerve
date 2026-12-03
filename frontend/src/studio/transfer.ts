@@ -2,7 +2,7 @@ import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import type { WorkspaceBackup } from '../storage/database';
 import { studioDevEnabled } from './feature';
-import { validateStudioGraph, type StudioEnvelope } from './document';
+import { getStudioProject, validateStudioGraph, type StudioEnvelope } from './document';
 
 const projectFormat = 'visual-nerve-studio';
 const workspaceFormat = 'visual-nerve-studio-workspace';
@@ -25,6 +25,24 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function hasStudio(diagram: unknown): boolean {
   return record(diagram) && record(diagram.settings) && Object.hasOwn(diagram.settings, 'studio');
+}
+
+export function projectTransferHasStudioMedia(diagram: unknown): boolean {
+  const project = record(diagram) && record(diagram.settings) && diagram.settings.studio;
+  return (
+    record(project) &&
+    project.schemaVersion === 1 &&
+    Array.isArray(project.mediaAssets) &&
+    project.mediaAssets.length > 0
+  );
+}
+
+export async function verifyStudioProjectTransferMedia(graph: Graph, signal?: AbortSignal) {
+  validateStudioGraph(graph);
+  const media = getStudioProject(graph)?.mediaAssets;
+  if (!media?.length) return;
+  const { verifyStudioMediaAssets } = await import('./media-assets');
+  await verifyStudioMediaAssets(media, signal);
 }
 
 function requireStudioDev() {
@@ -106,6 +124,13 @@ export function workspaceBackupContainsStudio(backup: WorkspaceBackup): boolean 
   );
 }
 
+export function workspaceBackupHasStudioMedia(backup: WorkspaceBackup): boolean {
+  return (
+    backup.diagrams.some(projectTransferHasStudioMedia) ||
+    embeddedGraphs(backup).some((graph) => projectTransferHasStudioMedia(graph.diagram))
+  );
+}
+
 function validateStudioBackup(backup: WorkspaceBackup) {
   const graphs = new Map<string, Graph>();
   for (const diagram of backup.diagrams) {
@@ -128,10 +153,26 @@ function validateStudioBackup(backup: WorkspaceBackup) {
       if (graph) graph.simulation = simulation.model;
     }
   }
-  for (const graph of graphs.values()) validateStudioGraph(graph);
-  for (const graph of embeddedGraphs(backup)) {
-    if (hasStudio(graph.diagram)) validateStudioGraph(nativeGraph(graph));
-  }
+  const studioGraphs = [
+    ...graphs.values(),
+    ...embeddedGraphs(backup)
+      .filter((graph) => hasStudio(graph.diagram))
+      .map(nativeGraph),
+  ];
+  for (const graph of studioGraphs) validateStudioGraph(graph);
+  return studioGraphs;
+}
+
+export async function verifyStudioWorkspaceTransferMedia(
+  backup: WorkspaceBackup,
+  signal?: AbortSignal,
+) {
+  const media = validateStudioBackup(backup).flatMap(
+    (graph) => getStudioProject(graph)?.mediaAssets ?? [],
+  );
+  if (!media.length) return;
+  const { verifyStudioMediaAssets } = await import('./media-assets');
+  await verifyStudioMediaAssets(media, signal);
 }
 
 export function isWorkspaceTransfer(value: unknown): boolean {

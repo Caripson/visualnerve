@@ -6,11 +6,14 @@ import { studioMarkerParameters, studioSpritePrograms } from './behavior-referen
 import {
   getStudioProject,
   StudioDocumentError,
+  validateStudioAudioClip,
   type Scene,
+  type StudioAudioClip,
   type StudioMarker,
   type StudioProjectV1,
   type StudioScoreCue,
 } from './document';
+import { studioMediaFrameCount } from './media-definition';
 import type { StudioTempoPoint } from './score-tempo';
 import type { StudioTransitionPoint } from './score-transitions';
 
@@ -107,6 +110,9 @@ export function upsertStudioScene(graph: Graph, scene: Scene): Graph {
       if (point.sceneId === scene.id)
         minimum = Math.max(minimum, point.frame + point.durationFrames + 1);
     }
+    for (const clip of project.audioClips ?? []) {
+      if (clip.sceneId === scene.id) minimum = Math.max(minimum, clip.endFrame);
+    }
     if (scene.frameCount < minimum)
       throw new StudioDocumentError(
         422,
@@ -153,9 +159,10 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
       `Markers in “${scene.name}” are used by ${references.join(', ')}. Retarget or remove those references first.`,
     );
 
-  const { tempoPoints, transitionPoints, ...remainingProject } = withoutSpans;
+  const { tempoPoints, transitionPoints, audioClips, ...remainingProject } = withoutSpans;
   const survivingTempo = tempoPoints?.filter((point) => point.sceneId !== sceneId);
   const survivingTransitions = transitionPoints?.filter((point) => point.sceneId !== sceneId);
+  const survivingAudio = audioClips?.filter((clip) => clip.sceneId !== sceneId);
   return withStudioProject(graph, {
     ...remainingProject,
     scenes: project.scenes.filter(({ id }) => id !== sceneId),
@@ -166,6 +173,7 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
     ...(project.cues ? { cues: project.cues.filter((cue) => cue.sceneId !== sceneId) } : {}),
     ...(survivingTempo?.length ? { tempoPoints: survivingTempo } : {}),
     ...(survivingTransitions?.length ? { transitionPoints: survivingTransitions } : {}),
+    ...(survivingAudio?.length ? { audioClips: survivingAudio } : {}),
     ...(project.frameBehaviors
       ? {
           frameBehaviors: project.frameBehaviors.filter((behavior) => behavior.sceneId !== sceneId),
@@ -190,6 +198,49 @@ export function removeStudioSpan(graph: Graph, spanId: string): Graph {
   const project = scoreProject(graph);
   const updated = filterStudioSpans(project, ({ id }) => id !== spanId);
   return updated === project ? graph : withStudioProject(graph, updated);
+}
+
+export function upsertStudioAudioClip(graph: Graph, clip: StudioAudioClip): Graph {
+  const project = scoreProject(graph);
+  validateStudioAudioClip(clip, 'diagram.settings.studio.audioClips');
+  const clips = project.audioClips ?? [];
+  const previous = clips.find(({ id }) => id === clip.id);
+  if (previous && JSON.stringify(previous) === JSON.stringify(clip)) return graph;
+  return withStudioProject(graph, { ...project, audioClips: upsert(clips, structuredClone(clip)) });
+}
+
+export function placeStudioAudioClip(
+  graph: Graph,
+  castId: string,
+  sceneId: string,
+  firstFrame: number,
+): Graph {
+  const project = scoreProject(graph);
+  const member = project.cast.find(({ id }) => id === castId);
+  const assetId = member?.content.kind === 'media' ? member.content.assetId : undefined;
+  const asset = project.mediaAssets?.find(({ id }) => id === assetId);
+  const scene = project.scenes.find(({ id }) => id === sceneId);
+  if (!member || asset?.kind !== 'audio' || !scene)
+    throw new StorageError(422, 'Choose a Cast audio member and a Score scene.');
+  return upsertStudioAudioClip(graph, {
+    id: crypto.randomUUID(),
+    sceneId,
+    castId,
+    name: member.name,
+    firstFrame,
+    endFrame: Math.min(scene.frameCount, firstFrame + studioMediaFrameCount(asset)),
+    volume: 1,
+  });
+}
+
+export function removeStudioAudioClip(graph: Graph, clipId: string): Graph {
+  const { audioClips = [], ...project } = scoreProject(graph);
+  const remaining = audioClips.filter(({ id }) => id !== clipId);
+  if (remaining.length === audioClips.length) return graph;
+  return withStudioProject(graph, {
+    ...project,
+    ...(remaining.length ? { audioClips: remaining } : {}),
+  });
 }
 
 export function upsertStudioMarker(graph: Graph, marker: StudioMarker): Graph {

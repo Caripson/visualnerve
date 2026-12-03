@@ -14,6 +14,14 @@ import type {
 } from '../../src/studio/bridge-commands';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 import {
+  endMediaFrame,
+  firstMediaFrame,
+  mediaScoreFixture,
+  sampleSwatchVideo,
+  swatchVideo,
+  toneWav,
+} from './media-clip-fixtures';
+import {
   actor,
   approveScriptedStageSource,
   decorative,
@@ -3065,6 +3073,228 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
     await expect(artwork).toHaveCSS('opacity', '0.5');
     await expect(backdrop).toHaveCSS('background-color', 'rgb(32, 48, 64)');
     await withTransitions.stop();
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP keep exact Score media originals and leave native run state unchanged', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = await mediaScoreFixture();
+  await openWorkspace(page);
+  const wav = toneWav();
+  const video = await swatchVideo(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-media.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture.envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: fixture.title, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${fixture.envelope.graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const readStudio = () => rest<StudioDocument>(studio);
+    const runs = `${studio}/runs`;
+    const runToEnd = async (send: typeof rest, inspect: typeof rest, baseVersion: number) => {
+      const { seed, durationSeconds, scenarioId, sceneId } = fixture;
+      const started = await send<Run>(
+        runs,
+        'POST',
+        { baseVersion, seed, durationSeconds, scenarioId, start: { sceneId, frame: 0 } },
+        201,
+      );
+      expect(started).toMatchObject({
+        baseVersion,
+        seed,
+        durationSeconds,
+        scenarioId,
+        status: 'paused',
+      });
+      const path = `${runs}/${started.id}`;
+      await inspect(`${path}/controls`, 'POST', { kind: 'signal', signal: 'media-probe' });
+      await inspect(`${path}/controls`, 'POST', { kind: 'play' });
+      await expect.poll(async () => (await send<Run>(path)).status).toBe('completed');
+      return { path, state: (await send<Run>(path)).state! };
+    };
+    const baseline = await readStudio();
+    expect(baseline.capabilities.authoringActions).toEqual(
+      expect.arrayContaining([
+        'cast.media.import',
+        'cast.media.replace',
+        'audioClip.upsert',
+        'audioClip.remove',
+      ]),
+    );
+    const native = await runToEnd(rest, mcp, baseline.baseVersion);
+    expect(native.state).toMatchObject({
+      tick: 3150,
+      score: { position: { sceneId: fixture.sceneId, frame: 31 } },
+      model: { timeSeconds: 1.05, nodes: { [fixture.workId]: { capacity: 2 } } },
+      inputs: [{ tick: 0, sequence: 1, intent: { kind: 'signal', signal: 'media-probe' } }],
+    });
+    expect(native.state.model.events).toContainEqual(
+      expect.objectContaining({ type: 'PROCESS_COMPLETED', nodeId: fixture.workId }),
+    );
+    await mcp(`${native.path}/controls`, 'POST', { kind: 'stop' });
+    const before = await rest<Graph>(graphPath);
+    const [audioCast, alias, videoCast, spriteId, spanId, clipId] = Array.from({ length: 6 }, () =>
+      randomUUID(),
+    );
+    const media = ({ mimeType, buffer }: typeof wav) => ({
+      mime: mimeType,
+      data: buffer.toString('base64'),
+    });
+    const attach = (castId: string, name: string, file: typeof wav) => ({
+      type: 'cast.media.import',
+      castId,
+      name,
+      ...media(file),
+    });
+    const clip = {
+      id: clipId,
+      sceneId: fixture.sceneId,
+      castId: audioCast,
+      name: 'Clock probe',
+      firstFrame: firstMediaFrame,
+      endFrame: endMediaFrame,
+      volume: 0.45,
+    };
+    const span = {
+      id: spanId,
+      spriteId,
+      channelId: fixture.channelId,
+      firstFrame: firstMediaFrame,
+      endFrame: endMediaFrame,
+      mediaVolume: 0.4,
+    };
+    const change = {
+      baseVersion: baseline.baseVersion,
+      actions: [
+        attach(audioCast, wav.name, wav),
+        attach(alias, 'Same recording', wav),
+        attach(videoCast, video.name, video),
+        {
+          type: 'sprite.place',
+          spriteId,
+          castId: videoCast,
+          name: video.name,
+          position: { xPx: 20, yPx: 110, widthPx: 96, heightPx: 64 },
+        },
+        { type: 'span.upsert', span },
+        { type: 'audioClip.upsert', clip },
+      ],
+    };
+    const bad = {
+      ...change,
+      actions: [
+        ...change.actions,
+        attach(randomUUID(), 'Mismatched container', { ...wav, mimeType: video.mimeType }),
+      ],
+    };
+    const rejection = await rest(validate, 'POST', bad, 422);
+    expect(await mcp(commands, 'POST', bad, 422)).toEqual(rejection);
+    expect(await rest<Graph>(graphPath)).toEqual(before);
+    expect(await mcp(validate, 'POST', change)).toMatchObject({
+      baseVersion: baseline.baseVersion,
+      actionCount: 6,
+    });
+    expect(await rest<Graph>(graphPath)).toEqual(before);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const applied = await rest<AuthoringResult>(commands, 'POST', change, 200, operationId);
+    expect(await mcp(commands, 'POST', change, 200, operationId)).toEqual(applied);
+    expect(applied.baseVersion).toBe(baseline.baseVersion + 1);
+    expect(applied.results[0].assetId).toBeTruthy();
+    expect(applied.results[1].assetId).toBe(applied.results[0].assetId);
+    const saved = await rest<Graph>(graphPath);
+    const originals = getStudioProject(saved)!.mediaAssets!;
+    expect(originals).toHaveLength(2);
+    for (const [asset, file] of [
+      [originals[0], wav],
+      [originals[1], video],
+    ] as const) {
+      expect(asset).toMatchObject({
+        ...media(file),
+        byteLength: file.buffer.length,
+        sha256: createHash('sha256').update(file.buffer).digest('hex'),
+        durationMs: 1000,
+      });
+    }
+    const projection = await readStudio();
+    expect(projection.project?.mediaAssets).toEqual(
+      originals.map(({ data: _data, ...asset }) => asset),
+    );
+    expect(projection.project?.audioClips).toEqual([clip]);
+    expect(projection.project?.spans).toContainEqual(span);
+
+    const replacing = { type: 'cast.media.replace', castId: alias, ...media(toneWav(10)) };
+    const replaced = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: applied.baseVersion,
+      actions: [replacing],
+    });
+    expect(replaced.results[0].assetId).not.toBe(applied.results[0].assetId);
+    expect((await readStudio()).project?.mediaAssets).toHaveLength(3);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await readStudio()).project).toEqual(projection.project);
+
+    const latest = await readStudio();
+    const withMedia = await runToEnd(mcp, rest, latest.baseVersion);
+    expect(withMedia.state).toEqual({
+      ...native.state,
+      score: {
+        ...native.state.score,
+        activeSpanIds: [...native.state.score.activeSpanIds, spanId],
+        activeSpriteIds: [...native.state.score.activeSpriteIds, spriteId],
+      },
+      trace: native.state.trace.map((row) =>
+        row.kind === 'arrival' && row.position.frame === firstMediaFrame
+          ? { ...row, enteredSpanIds: [...row.enteredSpanIds, spanId] }
+          : row,
+      ),
+    });
+    const stage = page.locator(`.studio-stage [data-sprite-id="${spriteId}"] video`);
+    await expect
+      .poll(() => sampleSwatchVideo(stage))
+      .toMatchObject({
+        duration: 1,
+        width: 48,
+        height: 32,
+        paused: true,
+        volume: 0.4,
+        color: 'yellow',
+      });
+    await expect.poll(async () => (await sampleSwatchVideo(stage)).time).toBeCloseTo(0.85, 2);
+    expect((await readStudio()).project).toEqual(projection.project);
+    await rest(`${withMedia.path}/controls`, 'POST', { kind: 'stop' });
+
+    const remove = {
+      baseVersion: latest.baseVersion,
+      actions: [{ type: 'audioClip.remove', clipId }],
+    };
+    await rest(validate, 'POST', remove);
+    expect((await readStudio()).project).toEqual(projection.project);
+    expect(await mcp(commands, 'POST', remove)).toMatchObject({
+      baseVersion: latest.baseVersion + 1,
+      results: [{ type: 'audioClip.remove', id: clipId }],
+    });
+    const { audioClips: _clips, ...withoutClip } = projection.project!;
+    expect((await readStudio()).project).toEqual(withoutClip);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await readStudio()).project).toEqual(projection.project);
   } finally {
     await request.dispose();
   }

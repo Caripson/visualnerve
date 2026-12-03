@@ -15,6 +15,8 @@ import {
   type StudioTextStyle,
 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
+import { studioMediaBlob, studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
+import type { StudioMediaPlayback } from './media-projection';
 import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import type { StudioSpriteColorOverride, StudioSpriteOpacityOverride } from './StudioStageSprites';
@@ -30,6 +32,7 @@ export interface StudioStageFrameExportSource {
   project: StudioProjectV1;
   graph: Graph;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
+  media?: ReadonlyMap<string, StudioMediaPlayback>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
   transitionOpacity?: number;
@@ -80,26 +83,76 @@ function embeddedAsset(asset: StudioAssetV1): string {
   return `data:${asset.mime};base64,${asset.data}`;
 }
 
-/** Snapshot the authored frame in world units. The editor camera and its controls are never sampled. */
-export function studioStageFrameSVG(source: StudioStageFrameExportSource): string {
-  const {
-    graph,
-    project,
-    animation,
-    opacityOverrides,
-    colorOverrides,
-    transitionOpacity = 1,
-    physics,
-  } = source;
-  const { width, height, background } = frameSize(source.frame);
-  const theme = stageTheme(source.themeSource);
+function* visibleArtwork(source: StudioStageFrameExportSource) {
+  const { project, animation, opacityOverrides, colorOverrides, physics } = source;
   const casts = new Map(project.cast.map((member) => [member.id, member]));
-  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
-  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const bodies = new Map(project.bodies?.map((body) => [body.id, body]));
   const liveBodies = new Map(physics?.bodies.map((body) => [body.id, body]));
   const behaviorOpacity = new Map(opacityOverrides?.map((change) => [change.spriteId, change]));
   const behaviorColor = new Map(colorOverrides?.map((change) => [change.spriteId, change]));
+  for (const sprite of project.sprites) {
+    const member = casts.get(sprite.castId);
+    if (!member) continue;
+    const pose = animation?.get(sprite.id);
+    const body = sprite.bodyId ? bodies.get(sprite.bodyId) : undefined;
+    const liveBody = body && liveBodies.get(body.id);
+    if (physics && body && !liveBody) continue;
+    const bodyTransform =
+      body && liveBody && project.physics
+        ? projectStudioBodySprite(
+            sprite.transform,
+            body,
+            liveBody.pose,
+            project.physics.pixelsPerMetre,
+          )
+        : undefined;
+    const { xPx, yPx } = bodyTransform ?? pose?.position ?? sprite.transform;
+    const { widthPx: w, heightPx: h } = bodyTransform ?? sprite.transform;
+    const rotationRad = body
+      ? (bodyTransform ?? sprite.transform).rotationRad
+      : (pose?.rotationRad ?? sprite.transform.rotationRad);
+    const scale = body ? 1 : (pose?.scale ?? 1);
+    const effect = behaviorOpacity.get(sprite.id);
+    const opacity =
+      effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
+        ? effect.percent / 100
+        : (pose?.opacity ?? sprite.opacity);
+
+    if (
+      opacity <= 0 ||
+      !stageSpriteIntersectsFrame(
+        source.frame,
+        { xPx, yPx, widthPx: w, heightPx: h, rotationRad },
+        scale,
+      )
+    )
+      continue;
+
+    const cx = xPx + w / 2;
+    const cy = yPx + h / 2;
+    const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
+    const colorEffect = behaviorColor.get(sprite.id);
+    const color = svgPaint(
+      colorEffect && (pose?.spanId ?? '') === colorEffect.spanId && !pose?.drivers.color
+        ? colorEffect.color
+        : pose?.color,
+      '',
+    );
+    yield { sprite, content: member.content, w, h, opacity, transform, color };
+  }
+}
+
+/** Snapshot the authored frame in world units. The editor camera and its controls are never sampled. */
+export function studioStageFrameSVG(
+  source: StudioStageFrameExportSource,
+  videoFrames?: ReadonlyMap<string, string>,
+): string {
+  const { graph, project, transitionOpacity = 1 } = source;
+  const { width, height, background } = frameSize(source.frame);
+  const theme = stageTheme(source.themeSource);
+  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const mediaAssets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const embedded = new Map<string, string>();
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
@@ -107,13 +160,13 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
   let textContext: CanvasRenderingContext2D | null | undefined;
   const textLayouts = new Map<string, SvgTextLayout>();
 
-  const assetReference = (asset: StudioAssetV1) => {
-    const saved = embedded.get(asset.id);
+  const assetReference = (key: string, href: () => string) => {
+    const saved = embedded.get(key);
     if (saved) return saved;
     const id = `asset-${embedded.size}`;
-    embedded.set(asset.id, id);
+    embedded.set(key, id);
     defs.add(
-      `<image ${attrs({ id, width: 1, height: 1, preserveAspectRatio: 'none', href: embeddedAsset(asset) })}/>`,
+      `<image ${attrs({ id, width: 1, height: 1, preserveAspectRatio: 'none', href: href() })}/>`,
     );
     return id;
   };
@@ -186,65 +239,29 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
     art.add('</text>');
   };
 
-  for (const sprite of project.sprites) {
-    const member = casts.get(sprite.castId);
-    if (!member) continue;
-    const pose = animation?.get(sprite.id);
-    const body = sprite.bodyId ? bodies.get(sprite.bodyId) : undefined;
-    const liveBody = body && liveBodies.get(body.id);
-    if (physics && body && !liveBody) continue;
-    const bodyTransform =
-      body && liveBody && project.physics
-        ? projectStudioBodySprite(
-            sprite.transform,
-            body,
-            liveBody.pose,
-            project.physics.pixelsPerMetre,
-          )
-        : undefined;
-    const { xPx, yPx } = bodyTransform ?? pose?.position ?? sprite.transform;
-    const { widthPx: w, heightPx: h } = bodyTransform ?? sprite.transform;
-    const rotationRad = body
-      ? (bodyTransform ?? sprite.transform).rotationRad
-      : (pose?.rotationRad ?? sprite.transform.rotationRad);
-    const scale = body ? 1 : (pose?.scale ?? 1);
-    const effect = behaviorOpacity.get(sprite.id);
-    const opacity =
-      effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
-        ? effect.percent / 100
-        : (pose?.opacity ?? sprite.opacity);
-
-    const cx = xPx + w / 2;
-    const cy = yPx + h / 2;
-    if (
-      opacity <= 0 ||
-      !stageSpriteIntersectsFrame(
-        source.frame,
-        { xPx, yPx, widthPx: w, heightPx: h, rotationRad },
-        scale,
-      )
-    )
-      continue;
-
-    const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
-    const colorEffect = behaviorColor.get(sprite.id);
-    const color = svgPaint(
-      colorEffect && (pose?.spanId ?? '') === colorEffect.spanId && !pose?.drivers.color
-        ? colorEffect.color
-        : pose?.color,
-      '',
-    );
-    art.add(
-      `<g ${attrs({ transform, opacity })}><svg ${attrs({ width: w, height: h, overflow: 'hidden' })}>`,
-    );
-    const { content } = member;
+  for (const { sprite, content, w, h, opacity, transform, color } of visibleArtwork(source)) {
+    let raster: string | undefined;
     if (content.kind === 'asset') {
       const asset = assets.get(content.assetId);
       if (!asset) throw new Error('A visible Stage image is missing.');
+      raster = assetReference(asset.id, () => embeddedAsset(asset));
+    } else if (content.kind === 'media') {
+      if (transitionOpacity <= 0) continue;
+      const asset = mediaAssets.get(content.assetId);
+      if (!asset) throw new Error('A visible Stage video is missing.');
+      if (asset.kind === 'audio') continue;
+      const png = videoFrames?.get(sprite.id);
+      if (!png || !/^data:image\/png;base64,[a-z\d+/]+={0,2}$/i.test(png))
+        throw new Error('A visible Stage video has no decoded frame.');
+      raster = assetReference(png, () => png);
+    }
+
+    art.add(
+      `<g ${attrs({ transform, opacity })}><svg ${attrs({ width: w, height: h, overflow: 'hidden' })}>`,
+    );
+    if (raster) {
       const filter = color ? `url(#${tintReference(color)})` : undefined;
-      art.add(
-        `<use ${attrs({ href: `#${assetReference(asset)}`, transform: `scale(${w} ${h})`, filter })}/>`,
-      );
+      art.add(`<use ${attrs({ href: `#${raster}`, transform: `scale(${w} ${h})`, filter })}/>`);
     } else {
       const appearance = stageSpritePaint(content, w, h, color || undefined);
       const button = content.kind === 'button';
@@ -287,14 +304,130 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
   return svg.finish();
 }
 
+type StageVideoAsset = Extract<StudioMediaAssetV1, { kind: 'video' }>;
+const videoDecodeTimeoutMs = 10_000;
+
+async function sampleVideoFrame(
+  asset: StageVideoAsset,
+  timeSeconds: number,
+  guard?: ExportGuard,
+): Promise<string> {
+  assertExportActive(guard);
+  if (!Number.isFinite(timeSeconds) || timeSeconds < 0)
+    throw new Error('The Stage video has an invalid captured time.');
+  const video = document.createElement('video');
+  video.preload = 'auto';
+  video.muted = true;
+  video.playsInline = true;
+  const url = URL.createObjectURL(studioMediaBlob(asset));
+  const listeners = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const decoded = new Promise<void>((resolve, reject) => {
+      let requested = false;
+      const options = { signal: listeners.signal };
+      const fail = () => reject(new Error('Could not decode the Stage video.'));
+      const ready = () => {
+        if (requested && !video.seeking && video.readyState >= 2) resolve();
+      };
+      video.addEventListener(
+        'loadedmetadata',
+        () => {
+          try {
+            if (!Number.isFinite(video.duration) || video.duration <= 0) return fail();
+            // On some decoders the exact end timestamp has no current image. Read its final still.
+            const time =
+              timeSeconds >= video.duration ? Math.max(0, video.duration - 0.001) : timeSeconds;
+            if (time !== video.currentTime) video.currentTime = time;
+            requested = true;
+            ready();
+          } catch {
+            fail();
+          }
+        },
+        options,
+      );
+      video.addEventListener('loadeddata', ready, options);
+      video.addEventListener('seeked', ready, options);
+      video.addEventListener('error', fail, options);
+      timeout = setTimeout(
+        () => reject(new Error('Timed out while decoding the Stage video.')),
+        videoDecodeTimeoutMs,
+      );
+      video.src = url;
+    });
+    await waitForExport(decoded, guard);
+    const { videoWidth: width, videoHeight: height } = video;
+    if (
+      [width, height].some(
+        (value) =>
+          !Number.isSafeInteger(value) || value < 1 || value > studioMediaLimits.sidePixels,
+      ) ||
+      width * height > studioMediaLimits.decodedPixels
+    )
+      throw new Error('The Stage video has unsupported frame dimensions.');
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    try {
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('This browser could not allocate a Stage video frame.');
+      context.drawImage(video, 0, 0);
+      const frame = canvas.toDataURL('image/png');
+      if (!frame.startsWith('data:image/png;base64,'))
+        throw new Error('Could not encode the Stage video frame as PNG.');
+      return frame;
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  } finally {
+    clearTimeout(timeout);
+    listeners.abort();
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function sampleVisibleVideos(source: StudioStageFrameExportSource, guard?: ExportGuard) {
+  if (!source.project.mediaAssets?.length || (source.transitionOpacity ?? 1) <= 0) return;
+  const assets = new Map(source.project.mediaAssets.map((asset) => [asset.id, asset]));
+  const samples = new Map<string, string>();
+  const frames = new Map<string, string>();
+  for (const { sprite, content } of visibleArtwork(source)) {
+    if (content.kind !== 'media') continue;
+    const asset = assets.get(content.assetId);
+    if (!asset) throw new Error('A visible Stage video is missing.');
+    if (asset.kind === 'audio') continue;
+    const clip = source.media?.get(sprite.id);
+    if (clip && (clip.asset.id !== asset.id || clip.asset.sha256 !== asset.sha256))
+      throw new Error('A visible Stage video changed after its frame was captured.');
+    const time = clip?.timeSeconds ?? 0;
+    const key = `${asset.id}:${time}`;
+    let frame = samples.get(key);
+    if (!frame) {
+      frame = await sampleVideoFrame(asset, time, guard);
+      samples.set(key, frame);
+    }
+    frames.set(sprite.id, frame);
+  }
+  return frames;
+}
+
 export async function renderStudioStageFrame(
   format: 'svg' | 'png',
   source: StudioStageFrameExportSource,
   guard?: ExportGuard,
 ): Promise<Blob> {
   assertExportActive(guard);
-  const { widthPx, heightPx } = source.frame;
-  const svg = new Blob([studioStageFrameSVG(source)], { type: 'image/svg+xml;charset=utf-8' });
+  const { width, height } = frameSize(source.frame);
+  const videoFrames = await sampleVisibleVideos(source, guard);
+  assertExportActive(guard);
+  const svg = new Blob([studioStageFrameSVG(source, videoFrames)], {
+    type: 'image/svg+xml;charset=utf-8',
+  });
   if (format === 'svg') {
     await checkExportActive(guard);
     return svg;
@@ -310,8 +443,8 @@ export async function renderStudioStageFrame(
     image.src = url;
     await waitForExport(loaded, guard);
     const canvas = document.createElement('canvas');
-    canvas.width = widthPx;
-    canvas.height = heightPx;
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('This browser could not allocate the Stage image.');
     try {

@@ -88,7 +88,14 @@ import { NotationLifecycle } from '../notation/lifecycle';
 import { notationAttachmentMoves } from '../notation/attachments';
 import { documentProfilePreference } from '../collaboration/profile-preference';
 import { getStudioProject, remapStudioGraph } from '../studio/document';
-import { decodeWorkspaceTransfer, workspaceBackupContainsStudio } from '../studio/transfer';
+import {
+  decodeWorkspaceTransfer,
+  projectTransferHasStudioMedia,
+  verifyStudioProjectTransferMedia,
+  verifyStudioWorkspaceTransferMedia,
+  workspaceBackupContainsStudio,
+  workspaceBackupHasStudioMedia,
+} from '../studio/transfer';
 
 export type CommandOptions = AnalysisCommandOptions & {
   /** Retained original grant and vault lease for browser outputs that outlive the request. */
@@ -582,6 +589,24 @@ export class Repository {
     source: Graph,
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
   ): Promise<Graph> {
+    if (import.meta.env.DEV && projectTransferHasStudioMedia(source?.diagram)) {
+      const operation = await this.db.captureOperation();
+      try {
+        const snapshot = structuredClone(source);
+        await verifyStudioProjectTransferMedia(snapshot, operation.signal);
+        await operation.check();
+        return await new Repository(operation.storage).importPreparedGraph(snapshot, beforeWrite);
+      } finally {
+        operation.dispose();
+      }
+    }
+    return this.importPreparedGraph(source, beforeWrite);
+  }
+
+  private async importPreparedGraph(
+    source: Graph,
+    beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+  ): Promise<Graph> {
     const collaboration = source?.diagram?.collaboration
       ? await import('../collaboration/model/remap')
       : undefined;
@@ -721,6 +746,25 @@ export class Repository {
       )
     )
       throw new StorageError(422, 'Invalid workspace backup.');
+    if (import.meta.env.DEV && workspaceBackupHasStudioMedia(backup)) {
+      const operation = await this.db.captureOperation();
+      try {
+        const snapshot = structuredClone(backup);
+        await verifyStudioWorkspaceTransferMedia(snapshot, operation.signal);
+        await operation.check();
+        return await new Repository(operation.storage).restorePrepared(snapshot, mode, beforeWrite);
+      } finally {
+        operation.dispose();
+      }
+    }
+    return this.restorePrepared(backup, mode, beforeWrite);
+  }
+
+  private async restorePrepared(
+    backup: WorkspaceBackup,
+    mode: 'merge' | 'replace',
+    beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+  ): Promise<Graph[]> {
     // Optional example code must load before opening the native restore transaction.
     await prepareTemplateFactory();
     const restored = await this.db.atomic('rw', workspaceStoreNames, async (scope) => {
@@ -828,7 +872,7 @@ export class Repository {
           ...(additional.length ? { datasets: additional } : {}),
         };
         if (ownerIdsChanged) remapStudioGraph(sourceGraph, new Map(), { relatedIds: [ownerIds] });
-        const importedGraph = await scoped.importGraph(sourceGraph);
+        const importedGraph = await scoped.importPreparedGraph(sourceGraph);
         graphs.push(importedGraph);
         archiveMappings.push({
           sourceGraph,

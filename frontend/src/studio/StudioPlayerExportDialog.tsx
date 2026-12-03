@@ -80,6 +80,9 @@ function PackageData({ reviewed }: { reviewed: ReviewedStudioPlayerPackage }) {
                 studio: {
                   ...project,
                   assets: project.assets.map(({ data, ...asset }) => asset),
+                  ...(project.mediaAssets
+                    ? { mediaAssets: project.mediaAssets.map(({ data, ...asset }) => asset) }
+                    : {}),
                 },
               },
             },

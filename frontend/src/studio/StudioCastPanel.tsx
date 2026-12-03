@@ -4,6 +4,7 @@ import {
   ImagePlus,
   List,
   MousePointerClick,
+  Music2,
   Pencil,
   Plus,
   Replace,
@@ -11,23 +12,28 @@ import {
   Trash2,
   Type,
   Workflow,
+  Video,
 } from 'lucide-react';
-import { useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
 import { writeStudioBehaviorDrag } from './behavior-drag';
 import type { StudioBehaviorTarget } from './behavior-authoring';
 import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
 import type { SpriteInstance, StudioProjectV1 } from './document';
+import type { StudioMediaAssetV1 } from './media-definition';
 import { isEditableStudioCastContent } from './StudioCastContentEditor';
+import { useStudioMediaUrl } from './StudioMediaPlayback';
 import './cast-panel.css';
 
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
 export type { StudioCastBehaviorTarget } from './cast-behaviors';
 
 const rasterImages = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
+const mediaFiles = 'audio/wav,audio/x-wav,video/mp4,video/webm,.wav,.mp4,.webm';
 const appearances = {
   asset: { icon: Image, type: 'Image' },
+  media: { icon: Video, type: 'Media' },
   ellipse: { icon: Circle, type: 'Ellipse' },
   rectangle: { icon: Square, type: 'Rectangle' },
   text: { icon: Type, type: 'Text' },
@@ -44,6 +50,7 @@ const behaviorActions: Record<StudioCastBehaviorTarget['kind'], string> = {
 const castTypes = {
   all: 'All types',
   asset: 'Images',
+  media: 'Audio and video',
   shape: 'Shapes',
   text: 'Text',
   button: 'Buttons',
@@ -96,9 +103,10 @@ interface StudioCastPanelProps {
   graph?: Graph;
   selectedCastId?: string;
   onSelect: (id: string) => void;
-  onImport: (file: File) => void;
-  onReplace: (id: string, file: File) => void;
+  onImport: (file: File, media?: boolean) => void;
+  onReplace: (id: string, file: File, media?: boolean) => void;
   onPlace: (id: string) => void;
+  onPlaceAudio?: (id: string) => void;
   scorePlacement?: CastScorePlacement;
   onRename?: (id: string, name: string) => void;
   onEditContent?: (id: string) => void;
@@ -119,6 +127,7 @@ export function StudioCastPanel({
   onImport,
   onReplace,
   onPlace,
+  onPlaceAudio,
   scorePlacement,
   onRename,
   onEditContent,
@@ -132,6 +141,7 @@ export function StudioCastPanel({
 }: StudioCastPanelProps) {
   const heading = useId();
   const importInput = useRef<HTMLInputElement>(null);
+  const mediaInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceTarget = useRef<string>(undefined);
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -144,6 +154,7 @@ export function StudioCastPanel({
   const [castType, setCastType] = useState<CastType>('all');
   const [sort, setSort] = useState<CastSort>('project');
   const [compactRows, setCompactRows] = useState(false);
+  const [previewAsset, setPreviewAsset] = useState<string>();
   const members = project?.cast ?? [];
   const behaviors = useMemo(
     () => (graph ? studioCastBehaviors(graph, project) : []),
@@ -151,6 +162,10 @@ export function StudioCastPanel({
   );
   const selected = members.find((member) => member.id === selectedCastId);
   const assets = new Map(project?.assets.map((asset) => [asset.id, asset]));
+  const media = new Map(project?.mediaAssets?.map((asset) => [asset.id, asset]));
+  const selectedMedia =
+    selected?.content.kind === 'media' ? media.get(selected.content.assetId) : undefined;
+  const isAudio = selectedMedia?.kind === 'audio';
   const uses = new Map<string, SpriteInstance[]>();
   for (const sprite of project?.sprites ?? []) {
     const instances = uses.get(sprite.castId);
@@ -158,6 +173,11 @@ export function StudioCastPanel({
     else uses.set(sprite.castId, [sprite]);
   }
   const selectedUses = selected ? uses.get(selected.id) : undefined;
+  const selectedClips = project?.audioClips?.filter(({ castId }) => castId === selected?.id);
+  const hasSelectedUses = !!(selectedUses?.length || selectedClips?.length);
+  const usageCounts = new Map([...uses].map(([id, sprites]) => [id, sprites.length]));
+  for (const clip of project?.audioClips ?? [])
+    usageCounts.set(clip.castId, (usageCounts.get(clip.castId) ?? 0) + 1);
   const usageId = `${heading}-usage`;
   const search = query.trim().toLocaleLowerCase();
   const matchesName = (name: string) => name.toLocaleLowerCase().includes(search);
@@ -170,7 +190,7 @@ export function StudioCastPanel({
     sort,
     ({ name }) => name,
     ({ content }) => castTypes[content.kind],
-    ({ id }) => uses.get(id)?.length ?? 0,
+    ({ id }) => usageCounts.get(id) ?? 0,
   );
   const visibleBehaviors = ordered(
     behaviors.filter(({ definition }) => matchesName(definition.name)),
@@ -234,11 +254,14 @@ export function StudioCastPanel({
         setDraggingFiles(false);
         if (busy) return;
         if (files.length !== 1) {
-          setDropError('Drop one image at a time.');
+          setDropError('Drop one file at a time.');
           return;
         }
         setDropError('');
-        onImport(files[0]);
+        const file = files[0];
+        if (/^(audio|video)\//.test(file.type) || /\.(wav|mp4|webm)$/i.test(file.name))
+          onImport(file, true);
+        else onImport(file);
       }}
     >
       <header className="studio-cast-header">
@@ -260,6 +283,25 @@ export function StudioCastPanel({
             if (!file || busy) return;
             setDropError('');
             onImport(file);
+          }}
+        />
+        <button type="button" disabled={busy} onClick={() => mediaInput.current?.click()}>
+          <Video size={16} aria-hidden="true" />
+          Add media
+        </button>
+        <input
+          aria-label="Import audio or video to Cast"
+          accept={mediaFiles}
+          ref={mediaInput}
+          type="file"
+          disabled={busy}
+          hidden
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (!file || busy) return;
+            setDropError('');
+            onImport(file, true);
           }}
         />
       </header>
@@ -314,7 +356,7 @@ export function StudioCastPanel({
         </div>
       )}
       {showMembers && (!compact || !members.length) && (
-        <p className="studio-cast-drop">Drop a PNG, JPEG or WebP here</p>
+        <p className="studio-cast-drop">Drop an image, WAV, MP4 or WebM here</p>
       )}
       {showMembers && (visibleMembers.length > 0 || !searchShowsBehaviors) && (
         <ul className="studio-cast-list" aria-label="Cast members" aria-busy={busy}>
@@ -326,9 +368,14 @@ export function StudioCastPanel({
           {visibleMembers.map((member) => {
             const { content } = member;
             const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
+            const original = content.kind === 'media' ? media.get(content.assetId) : undefined;
             const { icon: ThumbnailIcon, type } =
-              appearances[content.kind === 'shape' ? content.shape : content.kind];
-            const count = uses.get(member.id)?.length ?? 0;
+              original?.kind === 'audio'
+                ? { icon: Music2, type: 'Audio' }
+                : original?.kind === 'video'
+                  ? { icon: Video, type: 'Video' }
+                  : appearances[content.kind === 'shape' ? content.shape : content.kind];
+            const count = usageCounts.get(member.id) ?? 0;
             const descriptionId = `${heading}-${member.id}`;
             return (
               <li key={member.id}>
@@ -349,7 +396,7 @@ export function StudioCastPanel({
                   aria-describedby={descriptionId}
                   aria-pressed={member.id === selectedCastId}
                   disabled={busy}
-                  draggable={!busy}
+                  draggable={!busy && original?.kind !== 'audio'}
                   onClick={() => {
                     setRename(undefined);
                     onSelect(member.id);
@@ -432,6 +479,30 @@ export function StudioCastPanel({
               <li key={id}>{name}</li>
             ))}
           </ul>
+        </details>
+      )}
+      {showMembers && selectedClips && selectedClips.length > 0 && (
+        <details className="studio-cast-usage" key={selected?.id}>
+          <summary id={usageId}>
+            Used by {selectedClips.length} Score {selectedClips.length === 1 ? 'clip' : 'clips'}
+          </summary>
+          <ul aria-label="Score clips using this Cast member">
+            {selectedClips.map(({ id, name }) => (
+              <li key={id}>{name}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {showMembers && selectedMedia && (
+        <details
+          className="studio-cast-usage"
+          key={selectedMedia.id}
+          onToggle={(event) => {
+            setPreviewAsset(event.currentTarget.open ? selectedMedia.id : undefined);
+          }}
+        >
+          <summary>Preview media</summary>
+          {previewAsset === selectedMedia.id && <CastMediaPreview asset={selectedMedia} />}
         </details>
       )}
       {showMembers && onRename && selected && rename?.id === selected.id && (
@@ -523,7 +594,7 @@ export function StudioCastPanel({
           )}
           <button
             type="button"
-            disabled={busy || selected?.content.kind !== 'asset'}
+            disabled={busy || (selected?.content.kind !== 'asset' && !selectedMedia)}
             onClick={() => {
               replaceTarget.current = selected?.id;
               replaceInput.current?.click();
@@ -533,8 +604,14 @@ export function StudioCastPanel({
             Replace
           </button>
           <input
-            aria-label="Replacement Cast image"
-            accept={rasterImages}
+            aria-label={selectedMedia ? 'Replacement Cast media' : 'Replacement Cast image'}
+            accept={
+              selectedMedia
+                ? isAudio
+                  ? 'audio/wav,.wav'
+                  : 'video/mp4,video/webm,.mp4,.webm'
+                : rasterImages
+            }
             ref={replaceInput}
             type="file"
             disabled={busy}
@@ -546,16 +623,18 @@ export function StudioCastPanel({
               replaceTarget.current = undefined;
               if (!file || busy || !target || !members.some((item) => item.id === target)) return;
               setDropError('');
-              onReplace(target, file);
+              if (members.find(({ id }) => id === target)?.content.kind === 'media')
+                onReplace(target, file, true);
+              else onReplace(target, file);
             }}
           />
           {onDelete && (
             <button
               type="button"
-              disabled={busy || !selected || !!selectedUses?.length}
-              aria-describedby={selectedUses?.length ? usageId : undefined}
+              disabled={busy || !selected || hasSelectedUses}
+              aria-describedby={hasSelectedUses ? usageId : undefined}
               onClick={() => {
-                if (!selected || selectedUses?.length) return;
+                if (!selected || hasSelectedUses) return;
                 setRename(undefined);
                 setDropError('');
                 onDelete(selected.id);
@@ -565,20 +644,28 @@ export function StudioCastPanel({
               Delete
             </button>
           )}
-          <button
-            type="button"
-            className="primary"
-            disabled={busy || !selected}
-            onClick={() => {
-              if (!selected) return;
-              setDropError('');
-              onPlace(selected.id);
-            }}
-          >
-            <Plus size={15} aria-hidden="true" />
-            Place on Stage
-          </button>
-          {selected && scorePlacement && (
+          {!isAudio && (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !selected}
+              onClick={() => {
+                if (!selected) return;
+                setDropError('');
+                onPlace(selected.id);
+              }}
+            >
+              <Plus size={15} aria-hidden="true" />
+              Place on Stage
+            </button>
+          )}
+          {isAudio && selected && onPlaceAudio && (
+            <button type="button" disabled={busy} onClick={() => onPlaceAudio(selected.id)}>
+              <Plus size={15} aria-hidden="true" />
+              Place audio at Score frame
+            </button>
+          )}
+          {selected && scorePlacement && !isAudio && (
             <CastScorePlacementControl
               key={scorePlacement.sceneId}
               sceneName={scorePlacement.sceneName}
@@ -643,6 +730,37 @@ function CastScorePlacementControl({
         Place at Score frame
       </button>
     </div>
+  );
+}
+
+function CastMediaPreview({ asset }: { asset: StudioMediaAssetV1 }) {
+  const url = useStudioMediaUrl(asset);
+  const media = useRef<HTMLMediaElement | null>(null);
+  useEffect(() => {
+    const element = media.current;
+    return () => element?.pause();
+  }, []);
+  return asset.kind === 'audio' ? (
+    <audio
+      ref={(element) => {
+        media.current = element;
+      }}
+      aria-label="Cast audio preview"
+      controls
+      src={url}
+      preload="metadata"
+    />
+  ) : (
+    <video
+      ref={(element) => {
+        media.current = element;
+      }}
+      aria-label="Cast video preview"
+      controls
+      src={url}
+      preload="auto"
+      playsInline
+    />
   );
 }
 

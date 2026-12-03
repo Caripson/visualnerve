@@ -25,6 +25,7 @@ import {
 } from '../presentation/storyboard';
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
+import { studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
 import {
   studioPhysicsAdapterVersion,
   studioPhysicsBodyLimit,
@@ -77,6 +78,7 @@ export const studioCastStyleLimits = {
 
 export type CastContent =
   | { kind: 'asset'; assetId: UUID }
+  | { kind: 'media'; assetId: UUID }
   | { kind: 'shape'; shape: 'rectangle' | 'ellipse'; style?: StudioShapeStyle }
   | { kind: 'text'; text: string; style?: StudioTextStyle }
   | { kind: 'button'; text: string; action: { kind: 'goto'; markerId: UUID } }
@@ -117,6 +119,17 @@ export interface ScoreSpan {
   spriteId: UUID;
   firstFrame: number;
   endFrame: number;
+  mediaVolume?: number;
+}
+
+export interface StudioAudioClip {
+  id: UUID;
+  sceneId: UUID;
+  castId: UUID;
+  name: string;
+  firstFrame: number;
+  endFrame: number;
+  volume: number;
 }
 
 export const studioTrackProperties = ['position', 'scale', 'rotation', 'color', 'opacity'] as const;
@@ -221,6 +234,8 @@ export interface StudioProjectV1 {
   scenes: Scene[];
   channels: ScoreChannel[];
   spans: ScoreSpan[];
+  mediaAssets?: StudioMediaAssetV1[];
+  audioClips?: StudioAudioClip[];
   stageFrame?: StudioStageFrame;
   tracks?: StudioTrack[];
   markers?: StudioMarker[];
@@ -258,6 +273,8 @@ export const studioAssetLimits = {
 const projectPath = 'diagram.settings.studio';
 const requiredCollections = ['assets', 'cast', 'sprites', 'scenes', 'channels', 'spans'] as const;
 const optionalCollections = [
+  'mediaAssets',
+  'audioClips',
   'behaviorInstances',
   'frameBehaviors',
   'markers',
@@ -437,6 +454,10 @@ function asset(value: unknown, path: string, fields: FieldCheck): asserts value 
     item.widthPx * item.heightPx > studioAssetLimits.decodedPixels
   )
     limit(path, 'Studio images support at most 4096 pixels per side and 16 million pixels.');
+  validateAssetBytes(item, item.byteLength, path);
+}
+
+function validateAssetBytes(item: Record<string, unknown>, byteLength: number, path: string) {
   requireValue(
     typeof item.sha256 === 'string' && /^[\da-f]{64}$/i.test(item.sha256),
     `${path}.sha256`,
@@ -444,12 +465,12 @@ function asset(value: unknown, path: string, fields: FieldCheck): asserts value 
   );
   requireValue(
     typeof item.data === 'string' &&
-      item.data.length === 4 * Math.ceil(item.byteLength / 3) &&
+      item.data.length === 4 * Math.ceil(byteLength / 3) &&
       /^[A-Za-z0-9+/]+={0,2}$/.test(item.data),
     `${path}.data`,
     'Expected base64 data with the declared byte length.',
   );
-  const padding = (3 - (item.byteLength % 3)) % 3;
+  const padding = (3 - (byteLength % 3)) % 3;
   requireValue(
     padding === 0
       ? !item.data.endsWith('=')
@@ -457,8 +478,56 @@ function asset(value: unknown, path: string, fields: FieldCheck): asserts value 
         ? /[AEIMQUYcgkosw048]=$/.test(item.data)
         : /[AQgw]==$/.test(item.data),
     `${path}.data`,
-    'Image data must use canonical base64 padding for the declared byte length.',
+    'Asset data must use canonical base64 padding for the declared byte length.',
   );
+}
+
+function mediaAsset(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioMediaAssetV1 {
+  const isVideo = record(value) && value.kind === 'video';
+  const item = fields(value, path, [
+    'id',
+    'kind',
+    'formatVersion',
+    'mime',
+    'encoding',
+    'data',
+    'byteLength',
+    'durationMs',
+    'sha256',
+    ...(isVideo ? ['widthPx', 'heightPx'] : []),
+  ]);
+  identity(item.id, `${path}.id`);
+  requireValue(
+    item.formatVersion === 1 && item.encoding === 'base64',
+    path,
+    'Use version 1 base64 media data.',
+  );
+  requireValue(
+    isVideo
+      ? item.mime === 'video/mp4' || item.mime === 'video/webm'
+      : item.kind === 'audio' && item.mime === 'audio/wav',
+    `${path}.mime`,
+    'Choose WAV audio or MP4/WebM video.',
+  );
+  integer(item.byteLength, 1, `${path}.byteLength`);
+  if (item.byteLength > studioMediaLimits.assetBytes)
+    limit(path, 'A Studio audio or video original can be at most 8 MiB.');
+  integer(item.durationMs, 1, `${path}.durationMs`);
+  if (isVideo) {
+    integer(item.widthPx, 1, `${path}.widthPx`);
+    integer(item.heightPx, 1, `${path}.heightPx`);
+    if (
+      item.widthPx > studioMediaLimits.sidePixels ||
+      item.heightPx > studioMediaLimits.sidePixels ||
+      item.widthPx * item.heightPx > studioMediaLimits.decodedPixels
+    )
+      limit(path, 'Studio videos support at most 4096 pixels per side and 16 million pixels.');
+  }
+  validateAssetBytes(item, item.byteLength, path);
 }
 
 function textStyle(value: unknown, path: string, fields: FieldCheck) {
@@ -538,6 +607,7 @@ export function validateStudioCastContent(
   requireValue(record(content), path, 'Choose a Cast content type.');
   switch (content.kind) {
     case 'asset':
+    case 'media':
       fields(content, path, ['kind', 'assetId']);
       identity(content.assetId, `${path}.assetId`);
       return;
@@ -754,7 +824,12 @@ function channel(value: unknown, path: string, fields: FieldCheck): asserts valu
 }
 
 function span(value: unknown, path: string, fields: FieldCheck): asserts value is ScoreSpan {
-  const item = fields(value, path, ['id', 'channelId', 'spriteId', 'firstFrame', 'endFrame']);
+  const item = fields(
+    value,
+    path,
+    ['id', 'channelId', 'spriteId', 'firstFrame', 'endFrame'],
+    ['mediaVolume'],
+  );
   identity(item.id, `${path}.id`);
   identity(item.channelId, `${path}.channelId`);
   identity(item.spriteId, `${path}.spriteId`);
@@ -765,6 +840,41 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
     `${path}.endFrame`,
     'A span must end after it starts.',
   );
+  if (Object.hasOwn(item, 'mediaVolume'))
+    validateStudioMediaVolume(item.mediaVolume, `${path}.mediaVolume`);
+}
+
+export function validateStudioMediaVolume(value: unknown, path: string): asserts value is number {
+  finite(value, path);
+  requireValue(value >= 0 && value <= 1, path, 'Choose a volume from 0 to 1.');
+}
+
+export function validateStudioAudioClip(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioAudioClip {
+  const item = fields(value, path, [
+    'id',
+    'sceneId',
+    'castId',
+    'name',
+    'firstFrame',
+    'endFrame',
+    'volume',
+  ]);
+  identity(item.id, `${path}.id`);
+  identity(item.sceneId, `${path}.sceneId`);
+  identity(item.castId, `${path}.castId`);
+  name(item.name, `${path}.name`);
+  integer(item.firstFrame, 0, `${path}.firstFrame`);
+  integer(item.endFrame, 1, `${path}.endFrame`);
+  requireValue(
+    item.firstFrame < item.endFrame,
+    `${path}.endFrame`,
+    'An audio clip must end after it starts.',
+  );
+  validateStudioMediaVolume(item.volume, `${path}.volume`);
 }
 
 function validateKeyframeValue(
@@ -1567,11 +1677,22 @@ function validateProject(
   if (Object.hasOwn(project, 'stageFrame'))
     validateStageFrame(project.stageFrame, `${projectPath}.stageFrame`, fields);
   const assets = readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
+  const mediaAssets = Object.hasOwn(project, 'mediaAssets')
+    ? readCollection<StudioMediaAssetV1>(project.mediaAssets, 'mediaAssets', mediaAsset, fields)
+    : undefined;
   const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
   const sprites = readCollection<SpriteInstance>(project.sprites, 'sprites', sprite, fields);
   const scenes = readCollection<Scene>(project.scenes, 'scenes', scene, fields);
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
+  const audioClips = Object.hasOwn(project, 'audioClips')
+    ? readCollection<StudioAudioClip>(
+        project.audioClips,
+        'audioClips',
+        validateStudioAudioClip,
+        fields,
+      )
+    : undefined;
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
   validateTempoPoints(project, scenes, fields);
   validateTransitionPoints(project, scenes, fields);
@@ -1607,7 +1728,22 @@ function validateProject(
   for (const { byteLength } of assets.values()) total += byteLength;
   if (total > studioAssetLimits.projectBytes)
     limit(`${projectPath}.assets`, 'Studio projects support at most 8 MiB of original images.');
+  let totalMedia = 0;
+  for (const [index, { id, byteLength }] of [...(mediaAssets?.values() ?? [])].entries()) {
+    requireValue(
+      !assets.has(id),
+      `${projectPath}.mediaAssets.${index}.id`,
+      'Image and media originals must have distinct IDs.',
+    );
+    totalMedia += byteLength;
+  }
+  if (totalMedia > studioMediaLimits.projectBytes)
+    limit(
+      `${projectPath}.mediaAssets`,
+      'Studio projects support at most 16 MiB of original audio and video.',
+    );
 
+  const mediaByMember = new Map<string, StudioMediaAssetV1>();
   for (const [index, member] of [...cast.values()].entries()) {
     if (member.content.kind === 'asset')
       requireValue(
@@ -1615,12 +1751,36 @@ function validateProject(
         `${projectPath}.cast.${index}.content.assetId`,
         'Choose an asset in this project.',
       );
+    if (member.content.kind === 'media') {
+      const original = mediaAssets?.get(member.content.assetId);
+      requireValue(
+        original,
+        `${projectPath}.cast.${index}.content.assetId`,
+        'Choose an audio or video original in this project.',
+      );
+      mediaByMember.set(member.id, original);
+    }
     if (member.content.kind === 'button')
       requireValue(
         markers?.has(member.content.action.markerId),
         `${projectPath}.cast.${index}.content.action.markerId`,
         'The Cast button references a missing Score marker. Choose another marker or remove the button.',
       );
+  }
+  for (const [index, clip] of [...(audioClips?.values() ?? [])].entries()) {
+    const path = `${projectPath}.audioClips.${index}`;
+    const scene = scenes.get(clip.sceneId);
+    requireValue(scene, `${path}.sceneId`, 'Choose a scene in this project.');
+    requireValue(
+      mediaByMember.get(clip.castId)?.kind === 'audio',
+      `${path}.castId`,
+      'Choose an audio member from this Cast.',
+    );
+    requireValue(
+      clip.endFrame <= scene.frameCount,
+      `${path}.endFrame`,
+      'An audio clip must fit within its scene.',
+    );
   }
   for (const [index, item] of [...sprites.values()].entries()) {
     const path = `${projectPath}.sprites.${index}`;
@@ -1638,6 +1798,11 @@ function validateProject(
       );
     }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
+    requireValue(
+      mediaByMember.get(item.castId)?.kind !== 'audio',
+      `${path}.castId`,
+      'Place audio on Score and video on Stage.',
+    );
     requireValue(
       (member.content.kind !== 'chartNode' || item.nodeId !== undefined) &&
         (item.nodeId === undefined || !nodeIds || nodeIds.has(item.nodeId)),
@@ -1658,11 +1823,14 @@ function validateProject(
     const path = `${projectPath}.spans.${index}`;
     const row = channels.get(item.channelId);
     requireValue(row, `${path}.channelId`, 'Choose a Score channel in this project.');
-    requireValue(
-      sprites.has(item.spriteId),
-      `${path}.spriteId`,
-      'Choose a sprite in this project.',
-    );
+    const sprite = sprites.get(item.spriteId);
+    requireValue(sprite, `${path}.spriteId`, 'Choose a sprite in this project.');
+    if (item.mediaVolume !== undefined)
+      requireValue(
+        mediaByMember.get(sprite.castId)?.kind === 'video',
+        `${path}.mediaVolume`,
+        'Only a video span has media volume.',
+      );
     const scene = scenes.get(row.sceneId)!;
     requireValue(
       item.endFrame <= scene.frameCount,
@@ -1697,7 +1865,8 @@ function readExtension(graph: Graph): StudioProjectExtension | undefined {
   );
   const value = property.value as Record<string, unknown>;
   try {
-    jsonBytes(value);
+    // At most 24 MiB of originals plus base64, authored metadata and portable JSON overhead.
+    jsonBytes(value, Object.hasOwn(value, 'mediaAssets') ? 50 * 1024 * 1024 : undefined);
   } catch (error) {
     if (error instanceof VaultCryptoError && error.code === 'LIMIT_EXCEEDED')
       limit(projectPath, 'Studio project exceeds the workspace JSON limits.');
@@ -1745,6 +1914,8 @@ export type StudioIdMap = Record<(typeof identityCollections)[number], Map<UUID,
 export function createStudioIdMap(): StudioIdMap {
   return {
     assets: new Map(),
+    mediaAssets: new Map(),
+    audioClips: new Map(),
     cast: new Map(),
     sprites: new Map(),
     scenes: new Map(),
@@ -1821,6 +1992,8 @@ export function remapStudioGraph(
   for (const member of studio.cast) {
     if (member.content.kind === 'asset')
       member.content.assetId = remap('assets', member.content.assetId);
+    if (member.content.kind === 'media')
+      member.content.assetId = remap('mediaAssets', member.content.assetId);
     if (member.content.kind === 'button')
       member.content.action.markerId = remap('markers', member.content.action.markerId);
   }
@@ -1842,6 +2015,10 @@ export function remapStudioGraph(
   for (const item of studio.markers ?? []) item.sceneId = remap('scenes', item.sceneId);
   for (const point of studio.tempoPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
   for (const point of studio.transitionPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
+  for (const clip of studio.audioClips ?? []) {
+    clip.sceneId = remap('scenes', clip.sceneId);
+    clip.castId = remap('cast', clip.castId);
+  }
   for (const item of studio.cues ?? []) {
     item.sceneId = remap('scenes', item.sceneId);
     if (item.action.markerId !== undefined)

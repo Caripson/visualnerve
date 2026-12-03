@@ -199,7 +199,7 @@ it('captures file drops during import and emits Cast drags as copy operations', 
     fireEvent.dragOver(panel, { dataTransfer });
     expect(dataTransfer.dropEffect).toBe('copy');
     fireEvent.drop(panel, { dataTransfer: { ...dataTransfer, files: [imported, imported] } });
-    expect(screen.getByRole('alert')).toHaveTextContent('Drop one image at a time.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Drop one file at a time.');
     expect(props.onImport).not.toHaveBeenCalled();
     fireEvent.drop(panel, { dataTransfer });
     expect(props.onImport).toHaveBeenCalledExactlyOnceWith(imported);

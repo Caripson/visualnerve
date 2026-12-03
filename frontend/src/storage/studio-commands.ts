@@ -11,11 +11,11 @@ import {
   applyStudioBridgeCommands,
   assertStudioBridgeAccess,
   assertStudioBridgeVersion,
-  prepareStudioBridgeImages,
+  prepareStudioBridgeOriginals,
   readStudioBridgeBatch,
   readStudioBridgeProjection,
   StudioBridgeCommandError,
-  studioBridgeImageRequests,
+  studioBridgeOriginalRequests,
 } from '../studio/bridge-commands';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
@@ -363,19 +363,19 @@ export async function studioCommand(
   }
   if (tail === '/commands' || tail === '/commands/validate') {
     const batch = readStudioBridgeBatch(payload);
-    const requests = studioBridgeImageRequests(batch.actions);
-    let images: Awaited<ReturnType<typeof prepareStudioBridgeImages>> | undefined;
+    const requests = studioBridgeOriginalRequests(batch.actions);
+    let originals: Awaited<ReturnType<typeof prepareStudioBridgeOriginals>> | undefined;
     if (requests.length) {
       await repo.inspect(
         (graph) => assertStudioBridgeVersion(graph, batch.baseVersion),
         beforeWrite,
       );
       const signal = options.signal ? AbortSignal.any([grant, options.signal]) : grant;
-      images = await prepareStudioBridgeImages(requests, signal);
+      originals = await prepareStudioBridgeOriginals(requests, signal);
     }
     const apply = (graph: Graph) => {
       check();
-      return applyStudioBridgeCommands(graph, batch, images);
+      return applyStudioBridgeCommands(graph, batch, originals);
     };
     if (tail === '/commands/validate') {
       return repo.inspect((graph): StudioValidationResult => {

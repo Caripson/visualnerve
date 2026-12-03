@@ -58,6 +58,8 @@ Flytta Score-spelhuvudet till bildruta 10, välj **Add tempo point** och spara *
 
 För en toning på Stage väljer du **Add transition point** på Score och sparar **Fade in** från bildruta 4 med längden 4 bildrutor. Dra spelhuvudet till 4, 6 och 8 för att se innehållet dolt, halvtonat och fullt synligt över den sparade Stage-bakgrunden. Välj **Fade out** för att tona bort innehållet. Slutläget gäller fram till nästa övergång eller scen. Välj en punkt på spåret **Transitions** för att redigera den. **Undo** återställer ändringen, och Stage-export och Player använder samma toning.
 
+Välj **Add media** i Cast och importera en WAV-fil och en MP4- eller WebM-video som webbläsaren kan spela upp. Öppna **Preview media** för att granska originalet. Placera videon på **Stage** eller välj **Place at Score frame** för att lägga en instans på en vald kanal vid spelhuvudet. Välj **Place audio at Score frame** för att lägga ljudet på ett eget namngivet spår. Välj ljudspåret eller videospannet i Score för att ändra start, slut och volym. **Play** och **Pause** styr båda klippen. **Hold** stannar presentationen och medierna. Dra spelhuvudet och kontrollera att videon visar den sökta bildrutan medan ljudet är tyst. Exportera scenen som Player-paket och öppna det utan Studio för att prova samma klipp.
+
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
 ## Guidad förklaring med Explain

@@ -7,6 +7,7 @@ import {
   type StudioAssetV1,
 } from '../src/studio/document';
 import type { StudioSpriteKeyframeProjection } from '../src/studio/keyframes';
+import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
 import {
   renderStudioStageFrame,
   studioStageFrameSVG,
@@ -65,7 +66,11 @@ function parse(source: StudioStageFrameExportSource) {
   return svg;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 it('exports vector text, transforms and local shared images inside the authored transparent frame', () => {
   const input = source();
@@ -306,6 +311,147 @@ it('rejects invalid authored frames and checks authority before returning an exp
       frame: { ...input.frame, background: 'url(https://example.test/background.png)' },
     }),
   ).toThrow('Invalid Stage frame background.');
+});
+
+const videoAsset: StudioMediaAssetV1 = {
+  id: 'movie',
+  formatVersion: 1,
+  mime: 'video/webm',
+  kind: 'video',
+  encoding: 'base64',
+  data: 'AA==',
+  byteLength: 1,
+  widthPx: 40,
+  heightPx: 30,
+  durationMs: 2000,
+  sha256: '1'.repeat(64),
+};
+const decodedFrame = `data:image/png;base64,${image.data}`;
+
+function frameWithVideo() {
+  const input = source();
+  input.project.cast = [
+    { id: 'video', name: 'Film', content: { kind: 'media', assetId: videoAsset.id } },
+  ];
+  input.project.mediaAssets = [videoAsset];
+  input.project.sprites = [sprite('front', 'video', 20), sprite('outside', 'video', 200)];
+  input.media = new Map([
+    [
+      'front',
+      {
+        id: 'span',
+        name: 'Film',
+        asset: videoAsset,
+        timeSeconds: 0.6,
+        playing: true,
+        playbackRate: 1,
+        volume: 1,
+        seekKey: 'captured',
+      },
+    ],
+  ]);
+  return input;
+}
+
+function localVideoDecoder() {
+  const allocate = vi.fn(() => 'blob:http://localhost/studio-video-snapshot');
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = allocate;
+      static revokeObjectURL = revoke;
+    },
+  );
+  const create = document.createElement.bind(document);
+  const video = create('video');
+  const createVideo = vi.fn(() => video);
+  vi.spyOn(document, 'createElement').mockImplementation((tag, options) =>
+    tag === 'video' ? createVideo() : create(tag, options),
+  );
+  vi.spyOn(video, 'duration', 'get').mockReturnValue(2);
+  vi.spyOn(video, 'videoWidth', 'get').mockReturnValue(40);
+  vi.spyOn(video, 'videoHeight', 'get').mockReturnValue(30);
+  vi.spyOn(video, 'readyState', 'get').mockReturnValue(2);
+  const pause = vi.spyOn(video, 'pause').mockImplementation(() => {});
+  const load = vi.spyOn(video, 'load').mockImplementation(() => {});
+  const drawImage = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage,
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(decodedFrame);
+  return { video, createVideo, allocate, revoke, pause, load, drawImage };
+}
+
+it('embeds a decoded Stage video PNG at the sprite pose under tint and grouped fade', () => {
+  const input = frameWithVideo();
+  input.transitionOpacity = 0.5;
+  input.animation = new Map([
+    [
+      'front',
+      pose('front', {
+        position: { xPx: 10, yPx: 12 },
+        rotationRad: Math.PI / 2,
+        color: '#335577',
+        opacity: 0.6,
+      }),
+    ],
+  ]);
+  expect(() => studioStageFrameSVG(input)).toThrow('A visible Stage video has no decoded frame.');
+  expect(() =>
+    studioStageFrameSVG(input, new Map([['front', 'https://example.test/remote.png']])),
+  ).toThrow('A visible Stage video has no decoded frame.');
+  const text = studioStageFrameSVG(input, new Map([['front', decodedFrame]]));
+  const svg = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const artwork = svg.querySelector('g[clip-path] > g[opacity="0.5"] > g[opacity="0.6"]');
+  expect(artwork?.getAttribute('transform')).toBe(
+    'translate(25 22) rotate(90) scale(1) translate(-15 -10)',
+  );
+  expect(artwork?.querySelector('use')?.getAttribute('filter')).toBe('url(#tint-0)');
+  expect(svg.querySelector('image')?.getAttribute('href')).toBe(decodedFrame);
+  expect(svg.querySelectorAll('use')).toHaveLength(1);
+  expect(parse({ ...input, transitionOpacity: 0 }).querySelector('image')).toBeNull();
+});
+
+it('seeks and rasterizes deduplicated detached local video at the captured time', async () => {
+  const decoder = localVideoDecoder();
+  const input = frameWithVideo();
+  input.project.sprites.push(sprite('copy', 'video', 50));
+  input.media = new Map([...input.media!, ['copy', input.media!.get('front')!]]);
+  const blob = renderStudioStageFrame('svg', input);
+  expect(decoder.video.isConnected).toBe(false);
+  expect(decoder.video.src).toBe('blob:http://localhost/studio-video-snapshot');
+  decoder.video.dispatchEvent(new Event('loadedmetadata'));
+  expect(decoder.video.currentTime).toBe(0.6);
+  expect((await blob).type).toBe('image/svg+xml;charset=utf-8');
+  expect(decoder.createVideo).toHaveBeenCalledOnce();
+  expect(decoder.drawImage).toHaveBeenCalledExactlyOnceWith(decoder.video, 0, 0);
+  expect(decoder.pause).toHaveBeenCalledOnce();
+  expect(decoder.load).toHaveBeenCalledOnce();
+  expect(decoder.video).not.toHaveAttribute('src');
+  expect(decoder.revoke).toHaveBeenCalledExactlyOnceWith(
+    'blob:http://localhost/studio-video-snapshot',
+  );
+});
+
+it.each(['timeout', 'abort'] as const)('cleans up stalled video decoding on %s', async (reason) => {
+  vi.useFakeTimers();
+  const decoder = localVideoDecoder();
+  const controller = new AbortController();
+  const guard = { signal: controller.signal, assertCurrent: vi.fn(), check: vi.fn() };
+  const pending = renderStudioStageFrame('svg', frameWithVideo(), guard);
+  const result =
+    reason === 'timeout'
+      ? expect(pending).rejects.toThrow('Timed out while decoding the Stage video.')
+      : expect(pending).rejects.toHaveProperty('name', 'AbortError');
+  if (reason === 'timeout') await vi.advanceTimersByTimeAsync(10_000);
+  else controller.abort();
+  await result;
+  expect(decoder.drawImage).not.toHaveBeenCalled();
+  expect(decoder.pause).toHaveBeenCalledOnce();
+  expect(decoder.video).not.toHaveAttribute('src');
+  expect(decoder.revoke).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('omits absent bodies from a live frame and restores their artwork with the live pose', () => {

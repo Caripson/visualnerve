@@ -6,6 +6,8 @@ const studioActionLimit = 32
 const studioSpanRangeEditLimit = 256
 const studioImageByteLimit = 2 << 20
 const studioImageEncodedLimit = 4 * ((studioImageByteLimit + 2) / 3)
+const studioMediaByteLimit = 8 << 20
+const studioMediaEncodedLimit = 4 * ((studioMediaByteLimit + 2) / 3)
 const studioDevPolicy = "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands."
 
 func studioUUID() object { return object{"type": "string", "format": "uuid"} }
@@ -81,6 +83,25 @@ func addStudioSchemas(schemas object) {
 		"not":         object{"pattern": `[^A-Za-z0-9+/=]`},
 		"description": "Canonical padded RFC 4648 standard base64 of the original PNG, JPEG or WebP bytes. Supply 1 to 2,097,152 decoded bytes without a data URL or whitespace. The browser detects MIME from the bytes and checks the raster before storing it. The entire batch must also fit the separate 32 MiB transport envelope.",
 	}
+	mediaMetadata := object{
+		"id": id, "formatVersion": object{"type": "integer", "enum": []int{1}},
+		"encoding": behaviorChoice("base64"), "byteLength": object{"type": "integer", "minimum": 1, "maximum": studioMediaByteLimit},
+		"durationMs": behaviorInteger(1), "sha256": object{"type": "string", "pattern": "^[0-9a-f]{64}$"},
+	}
+	mediaRequired := []string{"id", "formatVersion", "encoding", "byteLength", "durationMs", "sha256", "mime"}
+	audioMetadata, videoMetadata := clone(mediaMetadata), clone(mediaMetadata)
+	audioMetadata["mime"] = behaviorChoice("audio/wav")
+	videoMetadata["mime"] = behaviorChoice("video/mp4", "video/webm")
+	videoSide := object{"type": "integer", "minimum": 1, "maximum": 4096}
+	videoMetadata["widthPx"], videoMetadata["heightPx"] = videoSide, videoSide
+	schemas["StudioMediaAssetMetadata"] = object{"oneOf": []any{
+		studioShape("audio", mediaRequired, audioMetadata),
+		studioShape("video", append(append([]string{}, mediaRequired...), "widthPx", "heightPx"), videoMetadata),
+	}}
+	mediaData := clone(schemas["StudioImageData"].(object))
+	mediaData["maxLength"] = studioMediaEncodedLimit
+	mediaData["description"] = "Canonical padded RFC 4648 standard base64 of the original WAV, MP4 or WebM, at most 8,388,608 decoded bytes. Omit data URLs and whitespace. The local browser checks the container and metadata. The complete batch must fit the separate 32 MiB transport envelope."
+	schemas["StudioMediaData"] = mediaData
 	hexColor := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}$`}
 	shapeColor := object{"type": "string", "pattern": `^(transparent|#[0-9a-fA-F]{6})$`}
 	schemas["StudioTextStyle"] = strictObject(nil, object{
@@ -94,6 +115,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioCastMember"] = strictObject([]string{"id", "name", "content"}, object{
 		"id": id, "name": name, "content": object{"oneOf": []any{
 			studioShape("asset", []string{"assetId"}, object{"assetId": id}),
+			studioShape("media", []string{"assetId"}, object{"assetId": id}),
 			studioShape("shape", []string{"shape"}, object{"shape": behaviorChoice("rectangle", "ellipse"), "style": ref("StudioShapeStyle")}),
 			studioShape("text", []string{"text"}, object{"text": text, "style": ref("StudioTextStyle")}),
 			studioShape("button", []string{"text", "action"}, object{
@@ -124,7 +146,12 @@ func addStudioSchemas(schemas object) {
 	spanEndFrame := behaviorInteger(1)
 	schemas["StudioSpan"] = strictObject([]string{"id", "channelId", "spriteId", "firstFrame", "endFrame"}, object{
 		"id": id, "channelId": id, "spriteId": id, "firstFrame": frame, "endFrame": spanEndFrame,
+		"mediaVolume": object{"type": "number", "minimum": 0, "maximum": 1, "description": "Volume for a video span. A new span defaults to 1. An existing span keeps its volume when an update omits this field."},
 	})
+	schemas["StudioAudioClip"] = strictObject([]string{"id", "sceneId", "castId", "name", "firstFrame", "endFrame", "volume"}, object{
+		"id": id, "sceneId": id, "castId": id, "name": name, "firstFrame": frame, "endFrame": spanEndFrame, "volume": studioNumber(0, 1),
+	})
+	schemas["StudioAudioClip"].(object)["description"] = "Named Score audio track for a WAV Cast member. Start is inclusive and end is exclusive. A clip must fit its saved scene and its source starts at time zero."
 	schemas["StudioSpanRangeEdit"] = strictObject([]string{"spanId", "channelId", "firstFrame", "endFrame"}, object{
 		"spanId": id, "channelId": id, "firstFrame": frame, "endFrame": spanEndFrame,
 	})
@@ -204,8 +231,9 @@ func addStudioSchemas(schemas object) {
 		"schemaVersion": object{"type": "integer", "enum": []int{1}}, "assets": behaviorArray(ref("StudioAssetMetadata")),
 		"cast": behaviorArray(ref("StudioCastMember")), "sprites": sprites,
 		"scenes": behaviorArray(ref("StudioScene")), "channels": behaviorArray(ref("StudioChannel")), "spans": behaviorArray(ref("StudioSpan")),
-		"stageFrame": ref("StudioStageFrame"),
-		"markers":    behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
+		"stageFrame":  ref("StudioStageFrame"),
+		"mediaAssets": behaviorArray(ref("StudioMediaAssetMetadata")), "audioClips": behaviorArray(ref("StudioAudioClip")),
+		"markers": behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
 		"tempoPoints":       behaviorArray(ref("StudioTempoPoint")),
 		"transitionPoints":  behaviorArray(ref("StudioTransitionPoint")),
 		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
@@ -215,7 +243,7 @@ func addStudioSchemas(schemas object) {
 		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
 	})
 	project["nullable"] = true
-	project["description"] = "Saved Studio v1 project without original image bytes, or null until Studio is enabled on this diagram."
+	project["description"] = "Saved Studio v1 project without original image, audio or video bytes, or null until Studio is enabled on this diagram."
 	schemas["StudioProjectRecord"] = project
 	schemas["StudioDocument"] = strictObject([]string{"diagramId", "baseVersion", "project", "definitions", "capabilities"}, object{
 		"diagramId": id, "baseVersion": revision, "project": ref("StudioProjectRecord"), "definitions": behaviorArray(ref("StudioDefinitionRecord")), "activeRunId": id,
@@ -258,11 +286,14 @@ func addStudioSchemas(schemas object) {
 	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
 	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
 	setTransitionPoint["description"] = "Create or edit a Stage fade on the Score timeline. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fade in or out changes artwork opacity over the saved background and applies the final opacity until another transition or scene. The model and clocks are unchanged. Existing captures retain their transition track."
+	mediaMime := behaviorChoice("audio/wav", "video/mp4", "video/webm")
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
 		behaviorAction("cast.image.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioImageData")}),
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
+		behaviorAction("cast.media.import", []string{"castId", "name", "mime", "data"}, object{"castId": id, "name": name, "mime": mediaMime, "data": ref("StudioMediaData")}),
+		behaviorAction("cast.media.replace", []string{"castId", "mime", "data"}, object{"castId": id, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
 		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
 		reorderSprite,
@@ -276,6 +307,8 @@ func addStudioSchemas(schemas object) {
 		updateSpanRanges,
 		scaleSpanRanges,
 		remove("span.remove", "spanId", "Remove the Score span, its keyframes and span-scoped Behavior bindings."),
+		behaviorAction("audioClip.upsert", []string{"clip"}, object{"clip": ref("StudioAudioClip")}),
+		remove("audioClip.remove", "clipId", "Remove the Score audio placement and retain its Cast member and original."),
 		behaviorAction("stageFrame.set", []string{"frame"}, object{"frame": stageFrameInput}),
 		behaviorAction("marker.upsert", []string{"marker"}, object{"marker": ref("StudioMarker")}),
 		behaviorAction("marker.remove", []string{"markerId"}, object{"markerId": id}),
@@ -579,7 +612,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	runs, run := studioPath+"/runs", studioPath+"/runs/{runId}"
 	commands := studioPath + "/commands"
 	validation := commands + "/validate"
-	imageErrors := "Malformed image base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data."
+	imageErrors := "Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data."
 	activationPolicy := "Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect."
 	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
 	add("POST", commands, "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
@@ -590,8 +623,8 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
 	for path, policy := range map[string]string{
 		studioPath:              "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, the maximum batch size, validation, Player package preparation, sprite activation and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
-		commands:                "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.image.replace to store verified image bytes. An image result identifies the Cast member and its stored, possibly deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
-		validation:              "Read + write. Validate the ordered batch, including any original image bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+		commands:                "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+		validation:              "Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
 		studioPlayerPreparePath: "Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings or excess attachments return 422. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
 		runs:                    "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope. A capture supports up to 500 such attachments total. Invalid source, parameters or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
 		run:                     "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
@@ -605,7 +638,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 			responses := op["responses"].(object)
 			sizeLimit := "Studio project or command limit exceeded"
 			if path == commands || path == validation {
-				sizeLimit = "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), image dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or project media budget or another Studio authoring limit exceeded (STUDIO_LIMIT)"
+				sizeLimit = "Studio image exceeds 2 MiB (STUDIO_IMAGE_TOO_LARGE), audio or video exceeds 8 MiB (STUDIO_MEDIA_TOO_LARGE), dimensions exceed the raster limits (STUDIO_INVALID_ACTION), or the project media budget or another Studio authoring limit was exceeded (STUDIO_LIMIT)"
 			}
 			for code, description := range map[string]string{
 				"403": "Local source review, workspace permission or private-project requirement not met",

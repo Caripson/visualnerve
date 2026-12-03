@@ -11,6 +11,7 @@ import {
   type StudioProjectV1,
 } from './document';
 import { removeUnusedStudioAsset } from './images';
+import { removeUnusedStudioMediaAsset } from './media-assets';
 
 function castMember(graph: Graph, id: string) {
   const project = getStudioProject(graph);
@@ -84,11 +85,25 @@ export function deleteStudioCastMember(graph: Graph, id: string): Graph {
   const { project, member } = castMember(graph, id);
   if (project.sprites.some(({ castId }) => castId === id))
     throw new StorageError(422, 'Remove the sprites that use this Cast member before deleting it.');
+  if (project.audioClips?.some(({ castId }) => castId === id))
+    throw new StorageError(
+      422,
+      'Remove the Score clips that use this Cast member before deleting it.',
+    );
 
   const cast = project.cast.filter((item) => item !== member);
   const assets =
     member.content.kind === 'asset'
       ? removeUnusedStudioAsset(project.assets, cast, member.content.assetId)
       : project.assets;
-  return withStudioProject(graph, { ...project, cast, assets });
+  const mediaAssets =
+    member.content.kind === 'media'
+      ? removeUnusedStudioMediaAsset(project.mediaAssets ?? [], cast, member.content.assetId)
+      : project.mediaAssets;
+  return withStudioProject(graph, {
+    ...project,
+    cast,
+    assets,
+    ...(mediaAssets ? { mediaAssets } : {}),
+  });
 }

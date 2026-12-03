@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { PresentationPlayer } from '../../presentation/runtime';
 import type { PresentationStep } from '../../presentation/sequence';
 import { NarrationClipStore } from '../../presentation/speech/clip-store';
+import { projectStudioMedia } from '../media-projection';
 import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
+import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from '../score-runtime';
 import type { StudioPlayerContent } from './document';
 import { PlayerCharts, PlayerStage } from './PlayerStage';
@@ -108,6 +110,7 @@ function PlayerSession({
   const start = selection.start ?? options.start;
   const selectedPosition = selectedStart(runtime, start);
   const position = live?.score.position ?? selectedPosition;
+  const media = projectStudioMedia(project, { position, state: live });
   const pickedScenario = Object.hasOwn(selection, 'scenarioId')
     ? selection.scenarioId
     : options.scenarioId;
@@ -174,6 +177,8 @@ function PlayerSession({
   const scene = project.scenes.find(({ id }) => id === position?.sceneId);
   return (
     <section className="standalone-player" aria-label="Studio Player">
+      <StudioScoreAudio clips={media.audio} />
+      <StudioMediaStatus />
       <header className="standalone-player-title">
         <h1>{graph.diagram.name}</h1>
         {canPlayFree && steps.length > 0 && (
@@ -384,6 +389,7 @@ function PlayerSession({
                 project={project}
                 position={position}
                 state={live}
+                media={media.videos}
                 spriteActivationIndex={runtime.spriteActivationIndex}
                 enabled={
                   !trustNeeded &&
@@ -450,5 +456,9 @@ export function StudioStandalonePlayer({ content }: { content: StudioPlayerConte
     () => ({ id: crypto.randomUUID(), runtime: new StudioPlayerRuntime(content) }),
     [content],
   );
-  return <PlayerSession key={session.id} content={content} runtime={session.runtime} />;
+  return (
+    <StudioMediaScope key={session.id}>
+      <PlayerSession content={content} runtime={session.runtime} />
+    </StudioMediaScope>
+  );
 }

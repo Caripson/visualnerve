@@ -410,3 +410,10 @@
 .studio-cast-behavior-uses li > button {
   margin-inline-start: 0.375rem;
 }
+.studio-cast-usage audio,
+.studio-cast-usage video {
+  display: block;
+  width: 100%;
+  max-height: 12rem;
+  margin-block-start: 0.4rem;
+}

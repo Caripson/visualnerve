@@ -4,6 +4,7 @@ import { BoundedZip } from '../../imports/bounded-zip';
 import { DEFAULT_IMPORT_LIMIT_BYTES } from '../../imports/limits';
 import { getStudioProject } from '../document';
 import { prepareStudioImage } from '../images';
+import { verifyStudioMediaAssets } from '../media-assets';
 import { studioPhysicsAdapterVersion, studioPhysicsStepTicks } from '../physics-definition';
 import { validateStudioPlayerContent, type StudioPlayerContent } from './document';
 
@@ -232,12 +233,14 @@ function describeContent(content: StudioPlayerContent) {
     languageVersions: [
       ...new Set(getBehaviorLibrary(graph).definitions.map(({ version }) => version)),
     ].sort(),
-    media: project.assets.map(({ id, mime, byteLength: bytes, sha256 }) => ({
-      id,
-      mime,
-      bytes,
-      sha256,
-    })),
+    media: [...project.assets, ...(project.mediaAssets ?? [])].map(
+      ({ id, mime, byteLength: bytes, sha256 }) => ({
+        id,
+        mime,
+        bytes,
+        sha256: sha256.toLowerCase(),
+      }),
+    ),
     ...(project.physics && project.bodies?.length
       ? {
           physics: {
@@ -257,7 +260,8 @@ async function verifyFile(file: FileDescriptor, bytes: Uint8Array, signal?: Abor
 }
 
 async function verifyMedia(content: StudioPlayerContent, signal?: AbortSignal) {
-  for (const asset of getStudioProject(content.graph)!.assets) {
+  const project = getStudioProject(content.graph)!;
+  for (const asset of project.assets) {
     signal?.throwIfAborted();
     const bytes = Uint8Array.from(atob(asset.data), (char) => char.charCodeAt(0));
     const decoded = await prepareStudioImage(
@@ -268,11 +272,12 @@ async function verifyMedia(content: StudioPlayerContent, signal?: AbortSignal) {
       decoded.mime !== asset.mime ||
       decoded.widthPx !== asset.widthPx ||
       decoded.heightPx !== asset.heightPx ||
-      decoded.sha256 !== asset.sha256 ||
+      decoded.sha256 !== asset.sha256.toLowerCase() ||
       decoded.byteLength !== asset.byteLength
     )
       throw new Error('A Player image does not match its saved media metadata.');
   }
+  if (project.mediaAssets?.length) await verifyStudioMediaAssets(project.mediaAssets, signal);
 }
 
 async function readContent(

@@ -1,0 +1,176 @@
+import { expect, test } from '@playwright/test';
+import { authored, exportStudio } from './fixtures';
+import {
+  authorScoreMedia,
+  endMediaFrame,
+  firstMediaFrame,
+  mediaScoreFixture,
+  sampleSwatchVideo,
+} from './media-clip-fixtures';
+
+test('authors WAV and video, and follows held, previewed, and reset Score positions', async ({
+  page,
+}) => {
+  const fixture = await mediaScoreFixture(true);
+  const { wav, video, saved } = await authorScoreMedia(page, fixture);
+  const project = authored(saved);
+  const tone = project.cast.find(({ name }) => name === wav.name)!;
+  const swatches = project.cast.find(({ name }) => name === video.name)!;
+  const sprite = project.sprites.find(({ castId }) => castId === swatches.id)!;
+  expect(project.mediaAssets).toMatchObject([
+    { mime: wav.mimeType, durationMs: 1000, data: wav.buffer.toString('base64') },
+    {
+      mime: video.mimeType,
+      durationMs: 1000,
+      widthPx: 48,
+      heightPx: 32,
+      data: video.buffer.toString('base64'),
+    },
+  ]);
+  expect(project.audioClips).toMatchObject([
+    { castId: tone.id, firstFrame: firstMediaFrame, endFrame: endMediaFrame, volume: 0.45 },
+  ]);
+  expect(project.spans).toContainEqual(
+    expect.objectContaining({
+      spriteId: sprite.id,
+      channelId: fixture.channelId,
+      firstFrame: firstMediaFrame,
+      endFrame: endMediaFrame,
+      mediaVolume: 0.4,
+    }),
+  );
+
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await cast.getByRole('button', { name: wav.name, exact: true }).click();
+  await cast.getByText('Preview media', { exact: true }).click();
+  const castAudio = cast.locator('audio[aria-label="Cast audio preview"]');
+  await expect(castAudio).toHaveAttribute('src', /^blob:/);
+  const waveform = await castAudio.evaluate(async (element: HTMLAudioElement) => {
+    const bytes = await (await fetch(element.src)).arrayBuffer();
+    const clip = await new OfflineAudioContext(1, 1, 16_000).decodeAudioData(bytes);
+    const pcm = clip.getChannelData(0);
+    const crossings = (firstSample: number) => {
+      let total = 0;
+      for (let i = firstSample + 1; i < firstSample + 1600; i++) {
+        if (pcm[i - 1] <= 0 && pcm[i] > 0) total++;
+      }
+      return total;
+    };
+    return { seconds: clip.duration, frequencies: [crossings(1600), crossings(9600)] };
+  });
+  expect(waveform).toEqual({ seconds: 1, frequencies: [44, 88] });
+  await cast.getByText('Preview media', { exact: true }).click();
+
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  const studio = page.getByRole('region', { name: 'Studio', exact: true });
+  const stageVideo = studio.locator(`[data-sprite-id="${sprite.id}"] video`);
+  const scoreAudio = studio.locator(':scope > audio');
+  const seek = async (frame: number) => {
+    await controls.getByLabel('Preview frame', { exact: true }).fill(String(frame));
+    await controls.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(
+      controls.getByText(`Previewing Checkout, frame ${frame}`, { exact: true }),
+    ).toBeVisible();
+  };
+  const leave = controls.getByRole('button', { name: 'Return to live Score', exact: true });
+  const videoAt = async (seconds: number, color: 'red' | 'green' | 'blue') => {
+    await expect
+      .poll(() => sampleSwatchVideo(stageVideo))
+      .toMatchObject({
+        width: 48,
+        height: 32,
+        duration: 1,
+        paused: true,
+        volume: 0.4,
+        color,
+      });
+    await expect
+      .poll(async () => (await sampleSwatchVideo(stageVideo)).time)
+      .toBeCloseTo(seconds, 2);
+  };
+  const audioAt = async (seconds: number) => {
+    await expect(scoreAudio).toHaveCount(1);
+    await expect
+      .poll(() =>
+        scoreAudio.evaluate((audio: HTMLAudioElement) => ({
+          paused: audio.paused,
+          volume: audio.volume,
+          duration: audio.duration,
+        })),
+      )
+      .toEqual({ paused: true, volume: 0.45, duration: 1 });
+    await expect
+      .poll(() => scoreAudio.evaluate((audio: HTMLAudioElement) => audio.currentTime))
+      .toBeCloseTo(seconds, 2);
+  };
+  await seek(17);
+  await videoAt(11 / 30, 'green');
+  await expect(scoreAudio).toHaveCount(0);
+  await seek(9);
+  await videoAt(0.1, 'red');
+  await seek(endMediaFrame);
+  await expect(stageVideo).toHaveCount(0);
+  await leave.click();
+
+  const clock = controls.getByText(/^Simulation /);
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(controls.getByText('Waiting for first-media', { exact: true })).toBeVisible();
+  await expect(controls.getByText('Live frame 12', { exact: true })).toBeVisible();
+  await videoAt(0.2, 'red');
+  await audioAt(0.2);
+  const whileWaiting = Number((await clock.textContent())?.split(' ')[1]);
+  await expect
+    .poll(async () => Number((await clock.textContent())?.split(' ')[1]))
+    .toBeGreaterThan(whileWaiting);
+  await videoAt(0.2, 'red');
+  await audioAt(0.2);
+  await controls.getByRole('button', { name: 'Hold Score', exact: true }).click();
+  await expect(controls.getByText(/Score held/)).toBeVisible();
+
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(controls.getByRole('status').filter({ hasText: /^Paused/ })).toBeVisible();
+  const pausedTime = await clock.textContent();
+  await seek(17);
+  await videoAt(11 / 30, 'green');
+  await expect(scoreAudio).toHaveCount(0);
+  await expect(clock).toHaveText(pausedTime!);
+  await leave.click();
+  await expect(controls.getByText('Live frame 12', { exact: true })).toBeVisible();
+  await videoAt(0.2, 'red');
+  await audioAt(0.2);
+  await expect(clock).toHaveText(pausedTime!);
+
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(controls.getByText('Waiting for first-media', { exact: true })).toBeVisible();
+  await controls
+    .getByRole('combobox', { name: 'Score marker', exact: true })
+    .selectOption(fixture.blueMarker.id);
+  await controls.getByRole('button', { name: 'Go to marker', exact: true }).click();
+  await expect(controls.getByText('Live frame 24', { exact: true })).toBeVisible();
+  await expect(controls.getByText(/^Waiting for /)).toHaveCount(0);
+  await expect(controls.getByText(/Score held/)).toBeVisible();
+  await videoAt(0.6, 'blue');
+  await audioAt(0.6);
+  const whileHeld = Number((await clock.textContent())?.split(' ')[1]);
+  await expect
+    .poll(async () => Number((await clock.textContent())?.split(' ')[1]))
+    .toBeGreaterThan(whileHeld);
+  await expect(controls.getByText('Live frame 24', { exact: true })).toBeVisible();
+  await videoAt(0.6, 'blue');
+  await audioAt(0.6);
+
+  await controls.getByRole('button', { name: 'Resume Score', exact: true }).click();
+  await expect(controls.getByText('Waiting for last-media', { exact: true })).toBeVisible();
+  await expect(
+    controls.getByText(`Live frame ${fixture.secondWaitFrame}`, { exact: true }),
+  ).toBeVisible();
+  await videoAt(0.7, 'blue');
+  await audioAt(0.7);
+
+  await controls.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(controls.getByText('Ready', { exact: true })).toBeVisible();
+  await expect(clock).toHaveText('Simulation 0.000 s');
+  await expect(stageVideo).toHaveCount(0);
+  await expect(scoreAudio).toHaveCount(0);
+  expect(await exportStudio(page)).toEqual(saved);
+});

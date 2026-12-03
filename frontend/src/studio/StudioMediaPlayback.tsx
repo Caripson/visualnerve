@@ -1,0 +1,231 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { studioMediaBlob, type StudioMediaAssetV1 } from './media-definition';
+import type { StudioMediaPlayback } from './media-projection';
+import './media-playback.css';
+
+type MediaIssue = { name: string; retry?: () => void };
+type ReportIssue = (source: symbol, issue?: MediaIssue) => void;
+const MediaContext = createContext<
+  { report: ReportIssue; issues: ReadonlyMap<symbol, MediaIssue> } | undefined
+>(undefined);
+
+const sources = new Map<string, { url: string; references: number }>();
+
+function localSource(asset: StudioMediaAssetV1) {
+  const key = `${asset.mime}:${asset.sha256}`;
+  let source = sources.get(key);
+  if (!source) {
+    source = { url: URL.createObjectURL(studioMediaBlob(asset)), references: 0 };
+    sources.set(key, source);
+  }
+  source.references++;
+  return {
+    url: source.url,
+    release() {
+      if (--source.references > 0) return;
+      sources.delete(key);
+      URL.revokeObjectURL(source.url);
+    },
+  };
+}
+
+export function useStudioMediaUrl(asset?: StudioMediaAssetV1): string | undefined {
+  const [source, setSource] = useState<{ asset: StudioMediaAssetV1; url: string }>();
+  useLayoutEffect(() => {
+    if (!asset) {
+      setSource(undefined);
+      return;
+    }
+    const url = localSource(asset);
+    setSource({ asset, url: url.url });
+    return url.release;
+  }, [asset]);
+  return source?.asset === asset ? source?.url : undefined;
+}
+
+function attachMedia(
+  element: HTMLMediaElement,
+  asset: StudioMediaAssetV1,
+  onIssue: (issue?: MediaIssue) => void,
+) {
+  const source = localSource(asset);
+  let clip: StudioMediaPlayback | undefined;
+  let seekKey: string | undefined;
+  let pending = false;
+  let blocked = false;
+  let failed = false;
+  let closed = false;
+  let generation = 0;
+  const retry = () => sync(true);
+
+  function reportFailure() {
+    if (closed || failed || !clip) return;
+    failed = true;
+    onIssue({ name: clip.name });
+  }
+
+  function sync(force = false) {
+    if (closed || !clip || failed) return;
+    const duration = Number.isFinite(element.duration) ? element.duration : Infinity;
+    const time = Math.min(clip.timeSeconds, duration);
+    const shouldPlay = clip.playing && time < duration;
+    if (!shouldPlay && (pending || blocked || !element.paused)) {
+      generation++;
+      pending = false;
+      blocked = false;
+      onIssue();
+      element.pause();
+    }
+
+    // Audio permission for a silent video need not be granted.
+    element.muted = clip.volume === 0;
+    try {
+      element.volume = clip.volume;
+      element.playbackRate = clip.playbackRate;
+      if (element.readyState >= 1) {
+        const key = `${clip.id}:${clip.seekKey}`;
+        const tolerance = shouldPlay ? 0.125 : 0.002;
+        if (key !== seekKey || force || Math.abs(element.currentTime - time) > tolerance)
+          element.currentTime = time;
+        seekKey = key;
+      }
+    } catch {
+      element.pause();
+      reportFailure();
+      return;
+    }
+
+    if (!shouldPlay || pending || !element.paused || (blocked && !force)) return;
+    blocked = false;
+    onIssue();
+    pending = true;
+    const attempt = ++generation;
+    void Promise.resolve(element.play()).then(
+      () => {
+        if (closed || attempt !== generation) return;
+        pending = false;
+      },
+      (error: unknown) => {
+        if (closed || attempt !== generation) return;
+        pending = false;
+        if (error instanceof DOMException && error.name === 'NotAllowedError' && clip) {
+          blocked = true;
+          onIssue({ name: clip.name, retry });
+        } else if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          reportFailure();
+        }
+      },
+    );
+  }
+
+  const loaded = () => sync();
+  element.addEventListener('loadedmetadata', loaded);
+  element.addEventListener('error', reportFailure);
+  element.src = source.url;
+  return {
+    update(next: StudioMediaPlayback) {
+      const resumed = !clip?.playing && next.playing;
+      clip = next;
+      sync(resumed);
+    },
+    disconnect() {
+      closed = true;
+      element.removeEventListener('loadedmetadata', loaded);
+      element.removeEventListener('error', reportFailure);
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
+      source.release();
+      onIssue();
+    },
+  };
+}
+
+function useLocalPlayback<Element extends HTMLMediaElement>(clip: StudioMediaPlayback) {
+  const ref = useRef<Element>(null);
+  const controller = useRef<ReturnType<typeof attachMedia>>(undefined);
+  const key = useRef(Symbol('Studio media element'));
+  const report = useContext(MediaContext)?.report;
+  const { asset } = clip;
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    const id = key.current;
+    const playback = attachMedia(ref.current, asset, (issue) => report?.(id, issue));
+    controller.current = playback;
+    return () => {
+      controller.current = undefined;
+      playback.disconnect();
+    };
+  }, [asset, report]);
+  useLayoutEffect(() => controller.current?.update(clip), [clip]);
+  return ref;
+}
+
+export function StudioMediaScope({ children }: { children: ReactNode }) {
+  const [issues, setIssues] = useState<ReadonlyMap<symbol, MediaIssue>>(() => new Map());
+  const report = useCallback<ReportIssue>((id, issue) => {
+    setIssues((current) => {
+      const previous = current.get(id);
+      if (previous?.name === issue?.name && previous?.retry === issue?.retry) return current;
+      const next = new Map(current);
+      if (issue) next.set(id, issue);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const value = useMemo(() => ({ report, issues }), [report, issues]);
+  return <MediaContext.Provider value={value}>{children}</MediaContext.Provider>;
+}
+
+export function StudioMediaStatus() {
+  const status = useContext(MediaContext);
+  if (!status?.issues.size) return null;
+  const issues = [...status.issues.values()];
+  const blocked = issues.flatMap(({ retry }) => (retry ? [retry] : []));
+  const failed = issues.filter(({ retry }) => !retry).map(({ name }) => name);
+  return (
+    <div className="studio-media-status" role="group" aria-label="Score media playback">
+      {failed.length > 0 && <span role="alert">Could not play {failed.join(', ')}.</span>}
+      {blocked.length > 0 && (
+        <>
+          <span role="status">Allow the browser to play this Score media.</span>
+          <button type="button" onClick={() => blocked.forEach((retry) => retry())}>
+            Enable media playback
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function StudioAudioElement({ clip }: { clip: StudioMediaPlayback }) {
+  const ref = useLocalPlayback<HTMLAudioElement>(clip);
+  return <audio ref={ref} hidden preload="auto" />;
+}
+
+export function StudioScoreAudio({ clips }: { clips: readonly StudioMediaPlayback[] }) {
+  return clips.map((clip) => <StudioAudioElement clip={clip} key={clip.id} />);
+}
+
+export function StudioStageVideo({ clip }: { clip: StudioMediaPlayback }) {
+  const ref = useLocalPlayback<HTMLVideoElement>(clip);
+  return (
+    <video
+      ref={ref}
+      aria-label={clip.name}
+      playsInline
+      preload="auto"
+      muted={clip.volume === 0}
+      style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
+    />
+  );
+}

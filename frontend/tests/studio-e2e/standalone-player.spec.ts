@@ -1,12 +1,15 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import { getStudioProject, type CastContent, type StudioEnvelope } from '../../src/studio/document';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
+import type { buildStudioPlayerPackage } from '../../src/studio/player/package';
 import { openWorkspace } from './fixtures';
+import { authorScoreMedia, mediaScoreFixture, sampleSwatchVideo } from './media-clip-fixtures';
 import {
   actor,
   approveScriptedStageSource,
@@ -207,6 +210,115 @@ test('plays saved transition opacity from an offline Player ZIP over the frame b
       'background-color',
       'rgb(32, 48, 64)',
     );
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('verifies Score WAV and video originals and plays them from an offline Player ZIP', async ({
+  browser,
+  page,
+}) => {
+  const fixture = await mediaScoreFixture();
+  const { wav, video, saved } = await authorScoreMedia(page, fixture);
+  const archive = await downloadPackage(page, [], fixture.scenarioId);
+  const decode = new TextDecoder();
+  const content = JSON.parse(decode.decode(archive.files['content.json'])) as StudioPlayerContent;
+  const manifest = JSON.parse(decode.decode(archive.files['manifest.json'])) as Awaited<
+    ReturnType<typeof buildStudioPlayerPackage>
+  >['manifest'];
+  const media = getStudioProject(content.graph)?.mediaAssets!;
+  expect(media).toEqual(getStudioProject(saved.graph)?.mediaAssets);
+  expect(manifest.media).toEqual(
+    media.map(({ id, mime, byteLength: bytes, sha256 }) => ({ id, mime, bytes, sha256 })),
+  );
+  expect(media.map(({ data }) => data)).toEqual([
+    wav.buffer.toString('base64'),
+    video.buffer.toString('base64'),
+  ]);
+  expect(content.options).toMatchObject({
+    seed: fixture.seed,
+    durationSeconds: fixture.durationSeconds,
+    scenarioId: fixture.scenarioId,
+  });
+  const altered = Buffer.from(media[0].data, 'base64');
+  altered[200] ^= 0x01;
+  media[0].data = altered.toString('base64');
+  const changedContent = new TextEncoder().encode(JSON.stringify(content));
+  const changedManifest = new TextEncoder().encode(
+    JSON.stringify({
+      ...manifest,
+      content: {
+        ...manifest.content,
+        bytes: changedContent.length,
+        sha256: createHash('sha256').update(changedContent).digest('hex'),
+      },
+    }),
+  );
+  const corrupted = zipSync({
+    ...archive.files,
+    'content.json': changedContent,
+    'manifest.json': changedManifest,
+  });
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer);
+    await open.setInputFiles({
+      name: 'changed-recording.zip',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(corrupted),
+    });
+    await expect(standalone.getByRole('alert')).toContainText(
+      'Studio media does not match its saved original.',
+    );
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: fixture.title, exact: true })).toBeVisible();
+    await playerButton(player, 'Play').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed');
+    await expect(player.getByLabel('Active scenario', { exact: true })).toHaveText(
+      fixture.scenarioName,
+    );
+    await expect(player.getByText('Live frame 31', { exact: true })).toBeVisible();
+    await expect(player.getByText('Simulation 1.050 s', { exact: true })).toBeVisible();
+    const film = player.getByRole('region', { name: 'Stage', exact: true }).locator('video');
+    await expect
+      .poll(() => sampleSwatchVideo(film))
+      .toMatchObject({
+        color: 'yellow',
+        paused: true,
+        height: 32,
+        width: 48,
+        duration: 1,
+        volume: 0.4,
+      });
+    await expect.poll(async () => (await sampleSwatchVideo(film)).time).toBeCloseTo(0.85, 2);
+    const sound = player.locator(':scope > audio');
+    await expect
+      .poll(() =>
+        sound.evaluate((element: HTMLAudioElement) => ({
+          paused: element.paused,
+          volume: element.volume,
+          duration: element.duration,
+        })),
+      )
+      .toEqual({ paused: true, volume: 0.45, duration: 1 });
+    await expect
+      .poll(() => sound.evaluate((element: HTMLAudioElement) => element.currentTime))
+      .toBeCloseTo(0.85, 2);
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();
