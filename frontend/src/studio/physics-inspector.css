@@ -19,6 +19,24 @@
   font-size: 0.85rem;
 }
 
+.studio-physics-catalog-header {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+}
+
+.studio-physics-inspector .studio-physics-pose {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.studio-physics-pose legend {
+  margin-bottom: 0.375rem;
+  padding: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .studio-physics-inspector > button {
   justify-self: start;
 }

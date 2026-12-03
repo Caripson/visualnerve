@@ -1,8 +1,18 @@
+import { getBehaviorLibrary } from '../behaviors/document';
+import { compileStudioBehavior, type BehaviorProgram } from '../behaviors/language';
+import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { ensureStudioScene, updateStudioSprite, withStudioProject } from './authoring';
-import { getStudioProject, type CastMember, type SpriteInstance } from './document';
+import { studioBehaviorTargetsBody } from './behavior-references';
+import {
+  getStudioProject,
+  StudioDocumentError,
+  type CastMember,
+  type SpriteInstance,
+  type StudioProjectV1,
+} from './document';
 import {
   studioPhysicsAdapterVersion,
   studioPhysicsDefaultCollision,
@@ -37,6 +47,7 @@ export type StudioPhysicsBodyChange = Partial<{
   friction: number;
   linearDamping: number;
   angularDamping: number;
+  pose: Partial<StudioPhysicsPose>;
   velocity: Partial<StudioPhysicsVelocity>;
 }>;
 export type StudioPhysicsSettingsChange = Partial<
@@ -234,7 +245,7 @@ function changedBody(body: StudioPhysicsBody, changes: StudioPhysicsBodyChange):
       collision.sensor);
   const common = {
     id: body.id,
-    pose: body.pose,
+    pose: changes.pose ? { ...body.pose, ...changes.pose } : body.pose,
     collider: changedCollider(body.collider, changes.collider),
     restitution: changes.restitution ?? body.restitution,
     friction: changes.friction ?? body.friction,
@@ -264,9 +275,76 @@ export function updateStudioPhysicsBody(
   if (!body) throw new StorageError(422, 'Choose a physics body in this project.');
   const updated = changedBody(body, changes);
   if (stableJson(updated) === stableJson(body)) return graph;
+  const scale = project.physics?.pixelsPerMetre;
+  const sprites =
+    scale !== undefined && stableJson(updated.pose) !== stableJson(body.pose)
+      ? project.sprites.map((sprite) =>
+          sprite.bodyId === bodyId
+            ? {
+                ...sprite,
+                transform: projectStudioBodySprite(sprite.transform, body, updated.pose, scale),
+              }
+            : sprite,
+        )
+      : project.sprites;
   return withStudioProject(graph, {
     ...project,
+    sprites,
     bodies: project.bodies?.map((item) => (item === body ? updated : item)),
+  });
+}
+
+function savedBodyBehavior(graph: Graph, project: StudioProjectV1, bodyId: string) {
+  const definitions = new Map(
+    getBehaviorLibrary(graph).definitions.map((definition) => [definition.id, definition]),
+  );
+  const linkedSprites = new Set(
+    project.sprites.filter((sprite) => sprite.bodyId === bodyId).map(({ id }) => id),
+  );
+  for (const [scope, attachments] of [
+    ['sprite', project.behaviorInstances],
+    ['frame', project.frameBehaviors],
+  ] as const) {
+    const compiled = new Map<string, BehaviorProgram | undefined>();
+    for (const attachment of attachments ?? []) {
+      const { definitionId, parameters } = attachment;
+      const definition = definitions.get(definitionId);
+      if (definition?.version !== BEHAVIOR_STUDIO_VERSION) continue;
+      if (!compiled.has(definitionId)) {
+        const result = compileStudioBehavior(definition.source, definition.version, scope);
+        compiled.set(definitionId, result.ok ? result.program : undefined);
+      }
+      const program = compiled.get(definitionId);
+      const self =
+        'spriteId' in attachment && linkedSprites.has(attachment.spriteId) ? bodyId : undefined;
+      if (program && studioBehaviorTargetsBody(program, parameters, bodyId, self))
+        return definition.name;
+    }
+  }
+}
+
+export function removeStudioPhysicsBody(graph: Graph, bodyId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const project = projectOf(graph);
+  const bodies = project.bodies ?? [];
+  const index = bodies.findIndex(({ id }) => id === bodyId);
+  if (index < 0) return graph;
+  const behavior = savedBodyBehavior(graph, project, bodyId);
+  if (behavior !== undefined)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_BODY_IN_USE',
+      `diagram.settings.studio.bodies.${index}`,
+      `“${behavior}” targets this body. Retarget the command or remove the Behavior attachment first.`,
+    );
+  return withStudioProject(graph, {
+    ...project,
+    bodies: bodies.filter(({ id }) => id !== bodyId),
+    sprites: project.sprites.map((sprite) => {
+      if (sprite.bodyId !== bodyId) return sprite;
+      const { bodyId: _bodyId, ...visual } = sprite;
+      return visual;
+    }),
   });
 }
 

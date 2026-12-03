@@ -76,14 +76,28 @@ func TestStudioImageBatchesForwardBytesAndBrowserLimits(t *testing.T) {
 	})
 }
 
+func TestStudioPhysicsBodyBatchesForwardSavedEdits(t *testing.T) {
+	const bodyID = "00000000-0000-4000-8000-000000000033"
+	const update = `{"baseVersion":3,"actions":[{"type":"physics.body.update","bodyId":"` + bodyID + `","changes":{"pose":{"yM":-1.25,"rotationRad":0.5}}}]}`
+	const remove = `{"baseVersion":4,"actions":[{"type":"physics.body.remove","bodyId":"` + bodyID + `"}]}`
+	const inUse = `{"error":"A saved Behavior references this physics body.","code":"STUDIO_BODY_IN_USE"}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", update, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
+		{studioFixturePath + "/commands", "POST", update, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"physics.body.update","id":"` + bodyID + `"}]}`, 200},
+		{studioFixturePath + "/commands/validate", "POST", remove, inUse, 422},
+		{studioFixturePath + "/commands", "POST", remove, inUse, 422},
+		{studioFixturePath + "/commands", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"physics.body.remove","id":"` + bodyID + `"}]}`, 200},
+	})
+}
+
 func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "openapi.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for path, required := range map[string][]string{
-		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioImageData"},
-		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData"},
+		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioImageData", "StudioBodyPoseChanges"},
+		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData", "StudioBodyPoseChanges"},
 		"/diagrams/{diagramId}/studio/player-packages/prepare": {"StudioPlayerPackageInput", "StudioPlayerSelection", "StudioPlayerRunOptions", "StudioPreparedPlayerPackage"},
 		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState"},
 	} {

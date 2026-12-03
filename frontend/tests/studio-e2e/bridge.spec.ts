@@ -284,6 +284,242 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
   }
 });
 
+test('REST and MCP edit saved physics bodies and keep live removal separate', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graph = createStudioPhysicsExample('impulse');
+    graph.diagram.name = 'Saved physics lifecycle';
+    const fixture = getStudioProject(graph)!;
+    const light = fixture.sprites.find(({ name }) => name === 'Light ball')!;
+    const heavy = fixture.sprites.find(({ name }) => name === 'Heavy ball')!;
+    const jointId = light.bodyId!;
+    const headlessId = heavy.bodyId!;
+    heavy.bodyId = jointId;
+    delete fixture.behaviorInstances;
+    delete graph.diagram.settings.behaviors;
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'saved-physics.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph }),
+      ),
+    });
+    await expect(
+      page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+    ).toBeVisible();
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const edits = `${studio}/commands`;
+    const validate = `${edits}/validate`;
+    const readStudio = () => rest<StudioDocument>(studio);
+    const before = await readStudio();
+    const project = before.project!;
+    const sharedBody = project.bodies!.find(({ id }) => id === jointId)!;
+    const pixelsPerMetre = project.physics!.pixelsPerMetre;
+    const pose = { xM: sharedBody.pose.xM + 1, rotationRad: Math.PI / 2 };
+    const changePose = {
+      baseVersion: before.baseVersion,
+      actions: [{ type: 'physics.body.update', bodyId: jointId, changes: { pose } }],
+    };
+    expect(await mcp(validate, 'POST', changePose)).toMatchObject({
+      baseVersion: before.baseVersion,
+      actionCount: 1,
+    });
+    expect(await readStudio()).toEqual(before);
+    const movedReceipt = await rest<AuthoringResult>(edits, 'POST', changePose);
+    expect(movedReceipt.baseVersion).toBe(before.baseVersion + 1);
+    const moved = await readStudio();
+    expect(moved.project?.bodies!.find(({ id }) => id === jointId)).toEqual({
+      ...sharedBody,
+      pose: { ...sharedBody.pose, ...pose },
+    });
+    const projectedSprites = project.sprites.filter(({ bodyId }) => bodyId === jointId);
+    expect(projectedSprites).toHaveLength(2);
+    for (const sprite of projectedSprites) {
+      const { xPx, yPx, widthPx, heightPx, rotationRad } = sprite.transform;
+      const dx = xPx + widthPx / 2 - sharedBody.pose.xM * pixelsPerMetre;
+      const dy = yPx + heightPx / 2 + sharedBody.pose.yM * pixelsPerMetre;
+      const transformed = moved.project!.sprites.find(({ id }) => id === sprite.id)!;
+      expect(transformed.bodyId).toBe(jointId);
+      expect(transformed.transform).toMatchObject({
+        xPx: expect.closeTo(pose.xM * pixelsPerMetre + dy - widthPx / 2, 8),
+        yPx: expect.closeTo(-sharedBody.pose.yM * pixelsPerMetre - dx - heightPx / 2, 8),
+        widthPx,
+        heightPx,
+        rotationRad: expect.closeTo(rotationRad - Math.PI / 2, 8),
+      });
+    }
+
+    await test.step('live removal affects the worker but the saved edit detaches sprites', async () => {
+      const runs = `${studio}/runs`;
+      const started = await rest<Run>(
+        runs,
+        'POST',
+        { baseVersion: moved.baseVersion, durationSeconds: 2 },
+        201,
+      );
+      const run = `${runs}/${started.id}`;
+      const controls = `${run}/controls`;
+      const input = { kind: 'remove', bodyId: jointId };
+      expect(
+        await mcp<Run>(controls, 'POST', { kind: 'physics-command', command: input }),
+      ).toMatchObject({
+        acceptedPhysicsTick: 50,
+      });
+      await rest(controls, 'POST', { kind: 'play' });
+      await expect
+        .poll(() => mcp<Run>(run))
+        .toMatchObject({
+          state: {
+            physics: {
+              bodies: [{ id: headlessId }],
+              commands: [{ tick: 50, source: 'user', command: input }],
+            },
+          },
+        });
+      expect((await readStudio()).project).toEqual(moved.project);
+      await rest(controls, 'POST', { kind: 'stop' });
+
+      const deletion = {
+        baseVersion: moved.baseVersion,
+        actions: [{ type: 'physics.body.remove', bodyId: jointId }],
+      };
+      expect(await rest(validate, 'POST', deletion)).toMatchObject({
+        baseVersion: moved.baseVersion,
+        actionCount: 1,
+      });
+      expect(await readStudio()).toEqual(moved);
+      const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+      const deleted = await mcp<AuthoringResult>(edits, 'POST', deletion, 200, operationId);
+      expect(deleted).toMatchObject({
+        baseVersion: moved.baseVersion + 1,
+        results: [{ type: 'physics.body.remove', id: jointId }],
+      });
+      expect(await rest(edits, 'POST', deletion, 200, operationId)).toEqual(deleted);
+      expect(await rest(edits, 'POST', { ...deletion, baseVersion: deleted.baseVersion })).toEqual(
+        deleted,
+      );
+      const detached = moved.project!.sprites.map((sprite) => {
+        if (sprite.bodyId !== jointId) return sprite;
+        const { bodyId: _bodyId, ...visual } = sprite;
+        return visual;
+      });
+      expect((await readStudio()).project).toEqual({
+        ...moved.project,
+        bodies: moved.project!.bodies!.filter(({ id }) => id !== jointId),
+        sprites: detached,
+      });
+      const stage = page.locator('.studio-stage');
+      await expect(stage.locator(`[data-sprite-id="${light.id}"]`)).toBeVisible();
+      await expect(stage.locator(`[data-sprite-id="${heavy.id}"]`)).toBeVisible();
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect.poll(async () => (await readStudio()).project).toEqual(moved.project);
+    });
+
+    const definition = {
+      id: randomUUID(),
+      name: 'Uses headless body',
+      version: 4,
+      source: `on spriteEntered\n  apply impulse 1 0 to body "${headlessId}"\nend`,
+    };
+    const target = { spriteId: light.id };
+    const binding = {
+      id: randomUUID(),
+      definitionId: definition.id,
+      enabled: true,
+      parameters: {},
+    };
+    const bound = await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: (await readStudio()).baseVersion,
+      actions: [
+        { type: 'behavior.definition.upsert', scope: 'sprite', definition },
+        { type: 'behavior.binding.upsert', target, binding },
+      ],
+    });
+    const referenced = await readStudio();
+    const removeHeadless = { type: 'physics.body.remove', bodyId: headlessId };
+    const rejected = { baseVersion: bound.baseVersion, actions: [removeHeadless] };
+    const inUse = await mcp(validate, 'POST', rejected, 422);
+    expect(inUse).toMatchObject({ code: 'STUDIO_BODY_IN_USE' });
+    expect(await rest(edits, 'POST', rejected, 422)).toEqual(inUse);
+    expect(await readStudio()).toEqual(referenced);
+    await rest(edits, 'POST', {
+      baseVersion: bound.baseVersion,
+      actions: [{ type: 'behavior.binding.remove', target, bindingId: binding.id }],
+    });
+
+    await test.step('select and edit an unprojected saved body in Physics world', async () => {
+      const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+      if (!(await inspector.isVisible())) {
+        await page.getByRole('button', { name: 'Window', exact: true }).click();
+        await page.getByRole('button', { name: 'Open Inspector', exact: true }).click();
+      }
+      await inspector.getByRole('button', { name: 'Physics world', exact: true }).click();
+      const world = inspector.getByRole('region', { name: 'Physics world', exact: true });
+      const picker = world.getByRole('combobox', { name: 'Saved physics body', exact: true });
+      await picker.selectOption(headlessId);
+      await world.getByRole('checkbox', { name: 'Show collider', exact: true }).check();
+      const headless = project.bodies!.find(({ id }) => id === headlessId)!;
+      const overlay = page.locator(`.studio-stage-collider[data-body-id="${headlessId}"]`);
+      await expect(overlay).toBeVisible();
+      const left = () => overlay.evaluate((el: HTMLElement) => Number.parseFloat(el.style.left));
+      const initialLeft = await left();
+      const startX = world.getByRole('spinbutton', { name: 'Start X (m)', exact: true });
+      const xM = headless.pose.xM + 0.6;
+      expect(Number(await startX.inputValue())).toBeCloseTo(headless.pose.xM, 8);
+      await startX.fill(String(xM));
+      await startX.press('Enter');
+      await expect.poll(left).toBeCloseTo(initialLeft + 0.6 * pixelsPerMetre, 8);
+      await expect
+        .poll(
+          async () =>
+            (await readStudio()).project?.bodies!.find(({ id }) => id === headlessId)?.pose.xM,
+        )
+        .toBeCloseTo(xM, 8);
+      const edited = await readStudio();
+      expect(edited.project?.sprites.some(({ bodyId }) => bodyId === headlessId)).toBe(false);
+
+      await world.getByRole('button', { name: 'Remove saved body', exact: true }).click();
+      const confirmation = page.getByRole('dialog', { name: 'Remove saved body', exact: true });
+      await expect(overlay).toBeVisible();
+      await confirmation
+        .getByRole('button', { name: 'Confirm saved body removal', exact: true })
+        .click();
+      await expect(overlay).toHaveCount(0);
+      await expect
+        .poll(async () => (await readStudio()).project)
+        .toEqual({
+          ...edited.project,
+          bodies: edited.project!.bodies!.filter(({ id }) => id !== headlessId),
+        });
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect.poll(async () => (await readStudio()).project).toEqual(edited.project);
+
+      await bridgeAccess(page, request, 'read');
+      const current = await readStudio();
+      const denied = { baseVersion: current.baseVersion, actions: [removeHeadless] };
+      await rest(validate, 'POST', denied, 403);
+      await mcp(edits, 'POST', denied, 403);
+      expect(await readStudio()).toEqual(current);
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP validate Studio edits and replay reserved Studio starts, an impulse, and stops', async ({
   page,
   playwright,

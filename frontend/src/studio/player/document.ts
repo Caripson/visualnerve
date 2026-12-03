@@ -9,7 +9,6 @@ import {
   compileStudioBehavior,
   validateBehaviorBindings,
   type BehaviorBindings,
-  type BehaviorProgram,
   type BehaviorStudioScope,
 } from '../../behaviors/language';
 import { StorageError } from '../../model/errors';
@@ -25,6 +24,7 @@ import type { StudioQueueSignals, StudioRunCapture } from '../../simulation/prot
 import { resolveScenario } from '../../simulation/schema';
 import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
+import { studioBehaviorStatements } from '../behavior-references';
 import { getStudioProject, validateStudioGraph, type StudioProjectV1 } from '../document';
 import { getStudioExplainStepMissingReferences } from '../explain-step-authoring';
 import { getStudioExploreTargetIssue, validateStudioExploreValue } from '../explore-controls';
@@ -291,16 +291,6 @@ function readOptions(
   };
 }
 
-type PlayerStatement = BehaviorProgram['handlers'][number]['body'][number];
-
-function* statements(body: readonly PlayerStatement[]): Generator<PlayerStatement> {
-  for (const statement of body) {
-    yield statement;
-    if (statement.kind === 'if' || statement.kind === 'repeat') yield* statements(statement.body);
-    if (statement.kind === 'if' && statement.otherwise) yield* statements(statement.otherwise);
-  }
-}
-
 function checkStudioSources(
   project: StudioProjectV1,
   definitions: ReadonlyMap<string, BehaviorDefinition>,
@@ -342,7 +332,7 @@ function checkStudioSources(
             ? input.bindings[expression.name!]
             : undefined;
       for (const { body } of result.program.handlers) {
-        for (const statement of statements(body)) {
+        for (const statement of studioBehaviorStatements(body)) {
           if (statement.kind === 'physics' || statement.kind === 'physicsMembership') {
             needsPhysics = true;
             requireValue(

@@ -17,6 +17,7 @@ import {
   studioPhysicsLimits,
   type StudioPhysicsBody,
   type StudioPhysicsCommand,
+  type StudioPhysicsPose,
 } from './physics-definition';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import {
@@ -127,6 +128,9 @@ export function StudioStageSprites({
     () => new Map(physics?.bodies.map((body) => [body.id, body])),
     [physics],
   );
+  const outlinedBody = showCollider ? bodyDefinitions.get(showCollider) : undefined;
+  const outlinedPose =
+    outlinedBody && (physics ? bodyStates.get(outlinedBody.id)?.pose : outlinedBody.pose);
 
   const canContinue = useCallback(
     (active: Drag) => {
@@ -358,7 +362,6 @@ export function StudioStageSprites({
               data-locked={sprite.locked === true}
               data-selected={interactive && selection === sprite.id}
               data-dragging={dragging || undefined}
-              data-show-collider={!!body && body.id === showCollider}
               style={{
                 left: xPx,
                 top: yPx,
@@ -425,9 +428,6 @@ export function StudioStageSprites({
                   }}
                 />
               )}
-              {body && body.id === showCollider && project.physics && (
-                <StudioCollider body={body} pixelsPerMetre={project.physics.pixelsPerMetre} />
-              )}
               {body?.type === 'dynamic' && bodyState && !sprite.locked && onPhysicsCommand && (
                 <button
                   type="button"
@@ -446,6 +446,13 @@ export function StudioStageSprites({
             </div>
           );
         })}
+        {outlinedBody && outlinedPose && project.physics && (
+          <StudioCollider
+            body={outlinedBody}
+            pose={outlinedPose}
+            pixelsPerMetre={project.physics.pixelsPerMetre}
+          />
+        )}
       </div>
     </ViewportPortal>
   );
@@ -453,9 +460,11 @@ export function StudioStageSprites({
 
 function StudioCollider({
   body,
+  pose,
   pixelsPerMetre,
 }: {
   body: StudioPhysicsBody;
+  pose: StudioPhysicsPose;
   pixelsPerMetre: number;
 }) {
   const { collider, collision } = body;
@@ -465,9 +474,13 @@ function StudioCollider({
       className="studio-stage-collider"
       aria-hidden="true"
       data-collider={collider.kind}
+      data-body-id={body.id}
       style={{
+        left: pixelsPerMetre * pose.xM,
+        top: -pixelsPerMetre * pose.yM,
         width: pixelsPerMetre * (circle ? 2 * collider.radiusM : collider.widthM),
         height: pixelsPerMetre * (circle ? 2 * collider.radiusM : collider.heightM),
+        transform: `translate(-50%, -50%) rotate(${-pose.rotationRad}rad)`,
         borderStyle: collision?.sensor ? 'dotted' : 'dashed',
       }}
     />

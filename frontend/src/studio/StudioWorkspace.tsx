@@ -98,12 +98,13 @@ import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeD
 import {
   drawStudioShape,
   enableStudioSpritePhysics,
+  removeStudioPhysicsBody,
   updateStudioPhysicsSettings,
   updateStudioPhysicsBody,
   updateStudioSpriteWithBody,
   type StudioShape,
 } from './physics-authoring';
-import type { StudioPhysicsCommand } from './physics-definition';
+import type { StudioPhysicsBody, StudioPhysicsCommand } from './physics-definition';
 import {
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
@@ -169,9 +170,9 @@ type StudioEdit = {
 type StudioSelection = { spriteId: string; spanId?: string };
 type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
 type StudioRemoval = {
-  kind: 'sprite' | 'span' | 'channel';
+  kind: 'sprite' | 'span' | 'channel' | 'body';
   id: string;
-  origin: 'stage' | 'inspector' | 'score';
+  origin: 'stage' | 'inspector' | 'score' | 'physics';
 };
 type ExploreAction =
   | { kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-stop' }
@@ -184,17 +185,42 @@ const removalChanges = {
   sprite: removeStudioSprite,
   channel: removeStudioChannel,
   span: removeStudioSpan,
+  body: removeStudioPhysicsBody,
+};
+
+const removalNouns = {
+  sprite: 'sprite',
+  channel: 'channel',
+  span: 'span',
+  body: 'saved body',
 };
 
 const removalDescriptions = {
   sprite: 'The Cast member and any linked Chart node or physics body stay in the project.',
   span: 'The sprite stays in the project.',
   channel: 'The sprites stay in the project.',
+  body: 'This removes the body from future runs and releases its sprite links. The sprites and world settings stay in the project.',
 };
+
+function physicsBodyLabel(project: StudioProjectV1, body: StudioPhysicsBody) {
+  const linked = project.sprites.filter(({ bodyId }) => bodyId === body.id);
+  const kind = body.type[0].toUpperCase() + body.type.slice(1);
+  const links =
+    linked.length === 1
+      ? linked[0].name
+      : linked.length
+        ? `${linked.length} sprites`
+        : 'No sprites';
+  return `${kind} ${body.collider.kind} · ${links} · ${body.id.slice(-8)}`;
+}
 
 function removalName(project: StudioProjectV1, { kind, id }: StudioRemoval) {
   if (kind === 'sprite') return project.sprites.find((sprite) => sprite.id === id)?.name;
   if (kind === 'channel') return project.channels.find((channel) => channel.id === id)?.name;
+  if (kind === 'body') {
+    const body = project.bodies?.find((body) => body.id === id);
+    return body && physicsBodyLabel(project, body);
+  }
   const span = project.spans.find((item) => item.id === id);
   if (!span) return undefined;
   const sprite = project.sprites.find(({ id }) => id === span.spriteId);
@@ -203,6 +229,7 @@ function removalName(project: StudioProjectV1, { kind, id }: StudioRemoval) {
 }
 
 function removalConsequences(project: StudioProjectV1, { kind, id }: StudioRemoval) {
+  if (kind === 'body') return undefined;
   const spanField = { sprite: 'spriteId', channel: 'channelId', span: 'id' } as const;
   const spans = new Set(
     project.spans.filter((span) => span[spanField[kind]] === id).map((span) => span.id),
@@ -304,6 +331,8 @@ export default function StudioWorkspace({
     { kind: 'manual' } | { kind: 'prepared'; id: string }
   >();
   const [frameError, setFrameError] = useState('');
+  const [physicsError, setPhysicsError] = useState('');
+  const [physicsBodyId, setPhysicsBodyId] = useState<string>();
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
@@ -334,7 +363,7 @@ export default function StudioWorkspace({
   const [castId, setCastId] = useState<string>();
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [inspectorTarget, setInspectorTarget] = useState<
-    'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore'
+    'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore' | 'physics'
   >(openedFromExplore ? 'explore' : 'sprite');
   const [panelRequest, setPanelRequest] = useState<
     { id: 'inspector' | 'score' | 'code' } | undefined
@@ -350,6 +379,8 @@ export default function StudioWorkspace({
   const surface = useRef<HTMLDivElement>(null);
   const stageCanvas = useRef<HTMLDivElement>(null);
   const spriteTab = useRef<HTMLButtonElement>(null);
+  const physicsTab = useRef<HTMLButtonElement>(null);
+  const physicsBodyPicker = useRef<HTMLSelectElement>(null);
   const scoreRegion = useRef<HTMLDivElement>(null);
   const coordinates = useRef<StudioStageCoordinates>(null);
   const root = useRef<HTMLElement>(null);
@@ -471,6 +502,8 @@ export default function StudioWorkspace({
   const selectedMember = project?.cast.find((member) => member.id === selected?.castId);
   const selectedCastMember = project?.cast.find((member) => member.id === castId);
   const selectedBody = project?.bodies?.find(({ id }) => id === selected?.bodyId);
+  const savedPhysicsBody =
+    project?.bodies?.find(({ id }) => id === physicsBodyId) ?? selectedBody ?? project?.bodies?.[0];
   const selectedChartNode = graph.nodes.find(({ id }) => id === selectedNodeId);
   const previewBindings = (reusableRun(run)?.project ?? project)?.chartBindings;
   const chartTargets = useMemo(
@@ -650,7 +683,7 @@ export default function StudioWorkspace({
     const { kind, id, origin } = target;
     if (
       !editAndReport(
-        `Remove ${kind}`,
+        `Remove ${removalNouns[kind]}`,
         (current) => ({ graph: removalChanges[kind](current, id) }),
         setRemovalError,
       )
@@ -662,8 +695,13 @@ export default function StudioWorkspace({
       rememberSelection({ spriteId: '' });
     else if (selection.spanId && !next?.spans.some(({ id }) => id === selection.spanId))
       rememberSelection({ spriteId: selection.spriteId });
+    if (kind === 'body') setVisibleCollider((before) => (before === id ? undefined : before));
     setRemovalTarget(undefined);
     requestAnimationFrame(() => {
+      if (origin === 'physics') {
+        (physicsBodyPicker.current ?? physicsTab.current)?.focus({ preventScroll: true });
+        return;
+      }
       const focus = origin === 'stage' ? stageCanvas : origin === 'score' ? scoreRegion : spriteTab;
       focus.current?.focus({ preventScroll: true });
     });
@@ -961,6 +999,64 @@ export default function StudioWorkspace({
       });
   }
 
+  function renderPhysicsInspector(
+    body?: StudioPhysicsBody,
+    sprite?: SpriteInstance,
+    shape?: StudioShape | 'image',
+  ) {
+    const liveBody = run?.project.bodies?.find(({ id }) => id === body?.id);
+    const report = sprite ? setError : setPhysicsError;
+    return (
+      <StudioPhysicsInspector
+        key={`${body?.id ?? sprite?.id ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
+        sprite={sprite}
+        shape={shape}
+        body={body}
+        settings={project?.physics}
+        liveBody={liveBody}
+        live={live?.physics?.bodies.find(({ id }) => id === liveBody?.id)}
+        disabled={!editable || (!!sprite && !!run)}
+        showCollider={!!body && visibleCollider === body.id}
+        onToggleCollider={
+          body
+            ? () => setVisibleCollider((before) => (before === body.id ? undefined : body.id))
+            : undefined
+        }
+        onPhysicsCommand={canSendPhysics && liveBody ? sendPhysicsCommand : undefined}
+        running={
+          live?.status === 'running' &&
+          layout.panels.inspector.open &&
+          inspectorTarget === (sprite ? 'sprite' : 'physics') &&
+          !stageOnly
+        }
+        onEnable={(id) =>
+          editAndReport('Enable sprite physics', (current) => ({
+            graph: enableStudioSpritePhysics(current, id),
+          }))
+        }
+        onUpdateBody={(id, changes) =>
+          editAndReport(
+            'Edit physics body',
+            (current) => ({ graph: updateStudioPhysicsBody(current, id, changes) }),
+            report,
+          )
+        }
+        onUpdateSettings={(changes) =>
+          editAndReport(
+            'Edit physics world',
+            (current) => ({ graph: updateStudioPhysicsSettings(current, changes) }),
+            report,
+          )
+        }
+        onRemoveSavedBody={
+          body && !sprite
+            ? () => requestRemoval({ kind: 'body', id: body.id, origin: 'physics' })
+            : undefined
+        }
+      />
+    );
+  }
+
   function chooseChartPreview(enabled: boolean) {
     previewRevision.current++;
     setChartPreview(enabled);
@@ -1256,7 +1352,12 @@ export default function StudioWorkspace({
                 opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
                 colorOverrides={previewPosition ? undefined : live?.behaviors?.spriteColor}
                 physics={previewPosition ? undefined : live?.physics}
-                showCollider={stageAudience ? undefined : visibleCollider}
+                showCollider={
+                  stageAudience ||
+                  (inspectorTarget === 'physics' && visibleCollider !== savedPhysicsBody?.id)
+                    ? undefined
+                    : visibleCollider
+                }
                 onPhysicsCommand={
                   canSendPhysics && !stageAudience && live.status === 'running'
                     ? sendPhysicsCommand
@@ -1435,54 +1536,17 @@ export default function StudioWorkspace({
               : undefined
           }
         />
-        <StudioPhysicsInspector
-          key={`${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
-          sprite={selected}
-          shape={
-            selectedMember.content.kind === 'shape'
-              ? selectedMember.content.shape === 'ellipse'
-                ? 'circle'
-                : 'rectangle'
-              : selectedMember.content.kind === 'asset'
-                ? 'image'
-                : undefined
-          }
-          body={selectedBody}
-          settings={project?.physics}
-          live={live?.physics?.bodies.find(({ id }) => id === selectedBody?.id)}
-          disabled={!editable || !!run}
-          showCollider={!!selectedBody && visibleCollider === selectedBody.id}
-          onToggleCollider={
-            selectedBody
-              ? () =>
-                  setVisibleCollider((before) =>
-                    before === selectedBody.id ? undefined : selectedBody.id,
-                  )
-              : undefined
-          }
-          onPhysicsCommand={canSendPhysics ? sendPhysicsCommand : undefined}
-          running={
-            live?.status === 'running' &&
-            layout.panels.inspector.open &&
-            inspectorTarget === 'sprite' &&
-            !stageOnly
-          }
-          onEnable={(id) =>
-            editAndReport('Enable sprite physics', (current) => ({
-              graph: enableStudioSpritePhysics(current, id),
-            }))
-          }
-          onUpdateBody={(id, changes) =>
-            editAndReport('Edit physics body', (current) => ({
-              graph: updateStudioPhysicsBody(current, id, changes),
-            }))
-          }
-          onUpdateSettings={(changes) =>
-            editAndReport('Edit physics world', (current) => ({
-              graph: updateStudioPhysicsSettings(current, changes),
-            }))
-          }
-        />
+        {renderPhysicsInspector(
+          selectedBody,
+          selected,
+          selectedMember.content.kind === 'shape'
+            ? selectedMember.content.shape === 'ellipse'
+              ? 'circle'
+              : 'rectangle'
+            : selectedMember.content.kind === 'asset'
+              ? 'image'
+              : undefined,
+        )}
         {project && selectedSpan && (
           <StudioKeyframesPanel
             project={project}
@@ -1562,6 +1626,16 @@ export default function StudioWorkspace({
         >
           Stage
         </button>
+        {project && (
+          <button
+            ref={physicsTab}
+            type="button"
+            aria-pressed={target === 'physics'}
+            onClick={() => setInspectorTarget('physics')}
+          >
+            Physics world
+          </button>
+        )}
         {editableCastMember && (
           <button
             type="button"
@@ -1603,6 +1677,42 @@ export default function StudioWorkspace({
         </div>
       )}
       <div hidden={target !== 'sprite'}>{spriteInspector}</div>
+      {project && target === 'physics' && (
+        <section className="studio-physics-catalog" aria-label="Physics world">
+          <div className="studio-physics-catalog-header">
+            {savedPhysicsBody ? (
+              <label className="studio-physics-choice">
+                Saved physics body
+                <select
+                  ref={physicsBodyPicker}
+                  value={savedPhysicsBody.id}
+                  onChange={(event) => {
+                    const id = event.currentTarget.value;
+                    setPhysicsBodyId(id);
+                    setPhysicsError('');
+                    setVisibleCollider((before) => (before ? id : undefined));
+                  }}
+                >
+                  {project.bodies?.map((body) => (
+                    <option key={body.id} value={body.id}>
+                      {physicsBodyLabel(project, body)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p className="studio-physics-help">No saved physics bodies.</p>
+            )}
+            {run && <p className="studio-physics-help">Saved changes apply to the next run.</p>}
+            {physicsError && (
+              <p className="studio-physics-error" role="alert">
+                {physicsError}
+              </p>
+            )}
+          </div>
+          {renderPhysicsInspector(savedPhysicsBody)}
+        </section>
+      )}
       {editableCastMember && project && (
         <div hidden={target !== 'cast'}>
           <StudioCastContentEditor
@@ -2249,7 +2359,10 @@ export default function StudioWorkspace({
         </p>
       )}
       {removalTarget && removalLabel !== undefined && (
-        <Modal title={`Remove ${removalTarget.kind}`} close={() => setRemovalTarget(undefined)}>
+        <Modal
+          title={`Remove ${removalNouns[removalTarget.kind]}`}
+          close={() => setRemovalTarget(undefined)}
+        >
           <p>
             <strong>{removalLabel}</strong>
           </p>
@@ -2265,7 +2378,7 @@ export default function StudioWorkspace({
               Cancel
             </button>
             <button type="button" className="danger" onClick={() => confirmRemoval(removalTarget)}>
-              Confirm {removalTarget.kind} removal
+              Confirm {removalNouns[removalTarget.kind]} removal
             </button>
           </div>
         </Modal>

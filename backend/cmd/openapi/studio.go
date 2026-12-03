@@ -247,6 +247,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id}),
 		behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id}),
 		behaviorAction("physics.body.update", []string{"bodyId", "changes"}, object{"bodyId": id, "changes": ref("StudioPhysicsBodyChanges")}),
+		remove("physics.body.remove", "bodyId", "Remove the saved body and atomically detach all sprite links. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE."),
 		behaviorAction("physics.world.update", []string{"changes"}, object{"changes": ref("StudioPhysicsWorldChanges")}),
 		behaviorAction("physics.material.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": material}),
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
@@ -282,7 +283,6 @@ func addStudioSchemas(schemas object) {
 
 func addStudioPhysicsSchemas(schemas object) {
 	id := studioUUID()
-	metres, rotation := studioNumber(-10000, 10000), studioNumber(-10000, 10000)
 	threshold := studioNumber(0, 1000000)
 	solverStep := object{"type": "integer", "enum": []int{50}}
 	worldChanges := strictObject(nil, object{"gravityMps2": studioNumber(0, 100), "impactThresholdNs": threshold})
@@ -292,7 +292,16 @@ func addStudioPhysicsSchemas(schemas object) {
 		"id": id, "pixelsPerMetre": studioNumber(1, 1000), "gravityMps2": studioNumber(0, 100),
 		"engine": behaviorChoice("planck@1.4.2"), "stepTicks": solverStep, "impactThresholdNs": threshold,
 	})
-	schemas["StudioBodyPose"] = strictObject([]string{"xM", "yM", "rotationRad"}, object{"xM": metres, "yM": metres, "rotationRad": rotation})
+	x, y, rotation := studioNumber(-10000, 10000), studioNumber(-10000, 10000), studioNumber(-10000, 10000)
+	x["description"] = "Horizontal world position in metres."
+	y["description"] = "Vertical world position in metres, with positive Y upwards."
+	rotation["description"] = "Counterclockwise rotation in radians."
+	poseFields := object{"xM": x, "yM": y, "rotationRad": rotation}
+	schemas["StudioBodyPose"] = strictObject([]string{"xM", "yM", "rotationRad"}, poseFields)
+	poseChanges := strictObject(nil, poseFields)
+	poseChanges["minProperties"] = 1
+	poseChanges["description"] = "Move and rotate the saved physics body and all linked sprite projections as one edit, preserving their offsets. If a resulting sprite transform falls outside the supported geometry, the whole edit fails. Existing run captures are preserved."
+	schemas["StudioBodyPoseChanges"] = poseChanges
 	velocity := studioNumber(-100, 100)
 	velocityFields := object{"xMps": velocity, "yMps": velocity, "angularRadps": velocity}
 	schemas["StudioBodyVelocity"] = strictObject([]string{"xMps", "yMps", "angularRadps"}, velocityFields)
@@ -321,6 +330,7 @@ func addStudioPhysicsSchemas(schemas object) {
 	}}
 	changes := strictObject(nil, object{
 		"type":      behaviorChoice("dynamic", "static", "kinematic"),
+		"pose":      ref("StudioBodyPoseChanges"),
 		"collider":  object{"oneOf": []any{studioShape("circle", nil, circle), studioShape("rectangle", nil, box)}},
 		"collision": strictObject(nil, filter), "velocity": strictObject(nil, velocityFields),
 		"massKg": dynamic["massKg"], "linearDamping": dynamic["linearDamping"], "angularDamping": dynamic["angularDamping"],

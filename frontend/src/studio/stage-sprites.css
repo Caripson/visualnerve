@@ -12,14 +12,9 @@
   touch-action: none;
 }
 
-.studio-stage-sprite[data-show-collider='true'] {
-  overflow: visible;
-}
-
 .studio-stage-collider {
   position: absolute;
-  inset: 50% auto auto 50%;
-  transform: translate(-50%, -50%);
+  box-sizing: border-box;
   border: 2px dashed var(--accent);
   z-index: 1;
   pointer-events: none;

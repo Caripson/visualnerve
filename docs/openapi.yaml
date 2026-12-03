@@ -39186,6 +39186,27 @@
           },
           {
             "additionalProperties": false,
+            "description": "Remove the saved body and atomically detach all sprite links. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "physics.body.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "bodyId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "changes": {
                 "$ref": "#/components/schemas/StudioPhysicsWorldChanges"
@@ -39373,6 +39394,7 @@
                 "behavior.binding.remove",
                 "physics.enable",
                 "physics.body.update",
+                "physics.body.remove",
                 "physics.world.update",
                 "physics.material.update",
                 "physics.gravity.update"
@@ -39752,16 +39774,19 @@
         "additionalProperties": false,
         "properties": {
           "rotationRad": {
+            "description": "Counterclockwise rotation in radians.",
             "maximum": 10000,
             "minimum": -10000,
             "type": "number"
           },
           "xM": {
+            "description": "Horizontal world position in metres.",
             "maximum": 10000,
             "minimum": -10000,
             "type": "number"
           },
           "yM": {
+            "description": "Vertical world position in metres, with positive Y upwards.",
             "maximum": 10000,
             "minimum": -10000,
             "type": "number"
@@ -39772,6 +39797,32 @@
           "yM",
           "rotationRad"
         ],
+        "type": "object"
+      },
+      "StudioBodyPoseChanges": {
+        "additionalProperties": false,
+        "description": "Move and rotate the saved physics body and all linked sprite projections as one edit, preserving their offsets. If a resulting sprite transform falls outside the supported geometry, the whole edit fails. Existing run captures are preserved.",
+        "minProperties": 1,
+        "properties": {
+          "rotationRad": {
+            "description": "Counterclockwise rotation in radians.",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "xM": {
+            "description": "Horizontal world position in metres.",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "yM": {
+            "description": "Vertical world position in metres, with positive Y upwards.",
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
         "type": "object"
       },
       "StudioBodyVelocity": {
@@ -41421,6 +41472,9 @@
             "maximum": 10000,
             "minimum": 0.001,
             "type": "number"
+          },
+          "pose": {
+            "$ref": "#/components/schemas/StudioBodyPoseChanges"
           },
           "restitution": {
             "maximum": 1,

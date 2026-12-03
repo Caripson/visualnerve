@@ -60,6 +60,7 @@ import {
 } from './images';
 import {
   enableStudioSpritePhysics,
+  removeStudioPhysicsBody,
   updateStudioPhysicsBody,
   updateStudioPhysicsGravity,
   updateStudioPhysicsMaterial,
@@ -114,6 +115,7 @@ const actionFields = {
   'behavior.binding.remove': ['target', 'bindingId'],
   'physics.enable': ['spriteId'],
   'physics.body.update': ['bodyId', 'changes'],
+  'physics.body.remove': ['bodyId'],
   'physics.world.update': ['changes'],
   'physics.material.update': ['spriteId', 'changes'],
   'physics.gravity.update': ['gravityMps2'],
@@ -652,7 +654,7 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
         input.changes,
         changesPath,
         [],
-        ['type', 'collider', 'collision', 'velocity', ...numbers],
+        ['type', 'collider', 'collision', 'pose', 'velocity', ...numbers],
       );
       if (!Object.keys(changes).length) invalid(changesPath, 'Provide at least one body change.');
       const result: StudioPhysicsBodyChange = {};
@@ -696,6 +698,15 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
           if (Object.hasOwn(velocity, key))
             result.velocity[key] = number(velocity[key], `${velocityPath}.${key}`);
       }
+      if (Object.hasOwn(changes, 'pose')) {
+        const posePath = `${changesPath}.pose`;
+        const keys = ['xM', 'yM', 'rotationRad'] as const;
+        const pose = fields(changes.pose, posePath, [], keys);
+        if (!Object.keys(pose).length) invalid(posePath, 'Provide at least one pose change.');
+        result.pose = {};
+        for (const key of keys)
+          if (Object.hasOwn(pose, key)) result.pose[key] = number(pose[key], `${posePath}.${key}`);
+      }
       if (Object.hasOwn(changes, 'collision')) {
         const filterPath = `${changesPath}.collision`;
         const filter = fields(
@@ -715,6 +726,10 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
         }
       }
       return done(updateStudioPhysicsBody(graph, bodyId, result), bodyId);
+    }
+    case 'physics.body.remove': {
+      const bodyId = stableId(input.bodyId, `${path}.bodyId`);
+      return done(removeStudioPhysicsBody(graph, bodyId), bodyId);
     }
     case 'physics.world.update': {
       if (!project.physics) invalid(`${path}.changes`, 'Enable physics on a sprite first.');

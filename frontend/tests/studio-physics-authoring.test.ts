@@ -1,7 +1,14 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
+import { getBehaviorLibrary } from '../src/behaviors/document';
+import { BEHAVIOR_STUDIO_VERSION } from '../src/behaviors/language-contract';
 import { blankGraph } from '../src/model/types';
 import { placeStudioMember, withStudioProject } from '../src/studio/authoring';
+import {
+  removeStudioBehaviorBinding,
+  saveStudioBehaviorDefinition,
+  setStudioBehaviorBinding,
+} from '../src/studio/behavior-authoring';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -11,6 +18,7 @@ import {
 import {
   drawStudioShape,
   enableStudioSpritePhysics,
+  removeStudioPhysicsBody,
   updateStudioPhysicsBody,
   updateStudioPhysicsGravity,
   updateStudioPhysicsMaterial,
@@ -21,6 +29,7 @@ import {
   studioPhysicsAdapterVersion,
   studioPhysicsStepTicks,
 } from '../src/studio/physics-definition';
+import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 
 const bounds = { xPx: 20, yPx: 30, widthPx: 120, heightPx: 60 };
 
@@ -161,4 +170,109 @@ it('keeps the existing fitted circle resize and does not change shared collider 
     collider: { kind: 'circle', radiusM: 0.25 },
   });
   expect(getStudioProject(adjusted)!.sprites[0].transform).toEqual(fitted.sprites[0].transform);
+});
+
+it('moves all projections by their own offsets and detaches them from a removed saved body', () => {
+  const graph = createStudioPhysicsExample('bounce');
+  const project = getStudioProject(graph)!;
+  const ball = project.sprites.find(({ name }) => name === 'Ball')!;
+  const body = project.bodies!.find(({ id }) => id === ball.bodyId)!;
+  const offset = {
+    ...ball,
+    id: crypto.randomUUID(),
+    name: 'Offset',
+    locked: true,
+    transform: { ...ball.transform, xPx: ball.transform.xPx + 100, rotationRad: 0.25 },
+  };
+  const shared = withStudioProject(graph, { ...project, sprites: [...project.sprites, offset] });
+  const changes = { pose: { xM: body.pose.xM + 1, rotationRad: Math.PI / 2 } };
+  const moved = updateStudioPhysicsBody(shared, body.id, changes);
+  const movedProject = getStudioProject(moved)!;
+  const first = movedProject.sprites.find(({ id }) => id === ball.id)!;
+  const second = movedProject.sprites.find(({ id }) => id === offset.id)!;
+  expect(first.transform).toEqual({
+    ...ball.transform,
+    xPx: ball.transform.xPx + project.physics!.pixelsPerMetre,
+    rotationRad: -Math.PI / 2,
+  });
+  expect(second).toMatchObject({
+    name: 'Offset',
+    locked: true,
+    transform: { rotationRad: 0.25 - Math.PI / 2 },
+  });
+  expect(second.transform.xPx).toBeCloseTo(first.transform.xPx);
+  expect(second.transform.yPx).toBeCloseTo(first.transform.yPx - 100);
+  expect(movedProject.bodies!.find(({ id }) => id === body.id)).toEqual({
+    ...body,
+    pose: { ...body.pose, ...changes.pose },
+  });
+  expect(updateStudioPhysicsBody(moved, body.id, changes)).toBe(moved);
+
+  const removed = removeStudioPhysicsBody(moved, body.id);
+  const removedProject = getStudioProject(removed)!;
+  for (const sprite of [first, second]) {
+    const saved = removedProject.sprites.find(({ id }) => id === sprite.id)!;
+    expect(saved).not.toHaveProperty('bodyId');
+    expect(saved.transform).toEqual(sprite.transform);
+  }
+  expect(removedProject.bodies).toEqual(project.bodies!.filter(({ id }) => id !== body.id));
+  expect(removedProject.physics).toEqual(project.physics);
+  expect(removedProject.cast).toEqual(project.cast);
+  expect(removedProject.spans).toEqual(project.spans);
+  expect(getBehaviorLibrary(removed)).toEqual(getBehaviorLibrary(graph));
+  expect(removeStudioPhysicsBody(removed, body.id)).toBe(removed);
+  expect(first.bodyId).toBe(body.id);
+});
+
+it('protects body targets through parameters, locals, properties and a linked sprite context', () => {
+  const graph = createStudioPhysicsExample('impulse');
+  const project = getStudioProject(graph)!;
+  const binding = project.behaviorInstances![0];
+  const sprite = project.sprites.find(({ id }) => id === binding.spriteId)!;
+  const bodyId = sprite.bodyId!;
+  expect(() => removeStudioPhysicsBody(graph, bodyId)).toThrow(
+    expect.objectContaining({
+      code: 'STUDIO_BODY_IN_USE',
+      message: expect.stringContaining('Same impulse'),
+    }),
+  );
+  const detached = removeStudioBehaviorBinding(graph, { spriteId: sprite.id }, binding.id);
+  const target = { sceneId: project.scenes[0].id, frame: 0 };
+  const definition = {
+    id: crypto.randomUUID(),
+    name: 'Kick a saved body',
+    version: BEHAVIOR_STUDIO_VERSION,
+    source: `parameter favorite as text = "${bodyId}"
+parameter caption as text = "${bodyId}"
+property remembered as text = "none"
+on frameEntered
+  local choice as text = favorite
+  set remembered to choice
+  signal score caption
+  apply impulse 1 0 to body remembered
+end`,
+  };
+  const withDefinition = saveStudioBehaviorDefinition(detached, 'frame', definition);
+  const frameBinding = {
+    id: crypto.randomUUID(),
+    definitionId: definition.id,
+    enabled: true,
+    parameters: {},
+  };
+  const attached = setStudioBehaviorBinding(withDefinition, target, frameBinding);
+  expect(() => removeStudioPhysicsBody(attached, bodyId)).toThrow(
+    expect.objectContaining({
+      code: 'STUDIO_BODY_IN_USE',
+      message: expect.stringContaining(definition.name),
+    }),
+  );
+  const retargeted = setStudioBehaviorBinding(attached, target, {
+    ...frameBinding,
+    parameters: { favorite: project.bodies!.find(({ id }) => id !== bodyId)!.id },
+  });
+  const removed = removeStudioPhysicsBody(retargeted, bodyId);
+  expect(getStudioProject(removed)!.bodies).toHaveLength(1);
+  expect(getStudioProject(removed)!.frameBehaviors).toEqual(
+    getStudioProject(retargeted)!.frameBehaviors,
+  );
 });

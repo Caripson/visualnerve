@@ -20,19 +20,21 @@ import './physics-inspector.css';
 type PhysicsSender = (command: StudioPhysicsCommand) => void;
 
 interface StudioPhysicsInspectorProps {
-  sprite: SpriteInstance;
+  sprite?: SpriteInstance;
   shape?: StudioShape | 'image';
   body?: StudioPhysicsBody;
   settings?: StudioPhysicsSettings;
+  liveBody?: StudioPhysicsBody;
   live?: StudioPhysicsBodyState;
   running?: boolean;
   disabled?: boolean;
-  onEnable: (spriteId: string) => void;
+  onEnable?: (spriteId: string) => void;
   onUpdateBody: (bodyId: string, changes: StudioPhysicsBodyChange) => void;
   onUpdateSettings: (changes: StudioPhysicsSettingsChange) => void;
   onPhysicsCommand?: PhysicsSender;
   showCollider?: boolean;
   onToggleCollider?: () => void;
+  onRemoveSavedBody?: () => void;
 }
 
 function PhysicsNumber({
@@ -465,6 +467,7 @@ export function StudioPhysicsInspector({
   shape,
   body,
   settings,
+  liveBody,
   live,
   running = false,
   disabled = false,
@@ -474,33 +477,91 @@ export function StudioPhysicsInspector({
   onPhysicsCommand,
   showCollider,
   onToggleCollider,
+  onRemoveSavedBody,
 }: StudioPhysicsInspectorProps) {
   const heading = useId();
   const dampingHelp = useId();
-  const linked = body?.id === sprite.bodyId ? body : undefined;
-  if (!linked && !shape) return null;
-  const active = live?.id === linked?.id ? live : undefined;
+  const linked = !sprite || body?.id === sprite.bodyId ? body : undefined;
+  if (!linked && (sprite ? !shape || !onEnable : !settings)) return null;
+  const runtime = liveBody ?? linked;
+  const active = live?.id === runtime?.id ? live : undefined;
   const name = linked
     ? `${bodyTypeNames[linked.type]} ${linked.collider.kind}`
     : shape === 'circle'
       ? 'Dynamic circle'
       : 'Static rectangle';
   const collision = linked?.collision ?? studioPhysicsDefaultCollision;
+  const gravityField = settings && (
+    <PhysicsNumber
+      label="Gravity (m/s²)"
+      value={settings.gravityMps2}
+      limits={studioPhysicsLimits.gravityMps2}
+      disabled={disabled}
+      onChange={(gravityMps2) => onUpdateSettings({ gravityMps2 })}
+    />
+  );
+  const impactField = settings && (
+    <PhysicsNumber
+      label="Impact threshold (N·s)"
+      value={settings.impactThresholdNs ?? studioPhysicsDefaultImpactThresholdNs}
+      limits={studioPhysicsLimits.impactThresholdNs}
+      disabled={disabled}
+      onChange={(impactThresholdNs) => onUpdateSettings({ impactThresholdNs })}
+    />
+  );
 
   return (
     <section className="studio-physics-inspector" aria-labelledby={heading}>
-      <h3 id={heading}>Physics</h3>
+      <h3 id={heading}>{sprite || linked ? 'Physics' : 'World settings'}</h3>
       <p className="studio-physics-kind">
-        <strong>{name}</strong>
+        {(sprite || linked) && <strong>{name}</strong>}
         {settings && <span>{quantity(settings.pixelsPerMetre)} px/m</span>}
       </p>
       {!linked ? (
-        <button type="button" disabled={disabled} onClick={() => onEnable(sprite.id)}>
-          Enable physics
-        </button>
+        sprite && onEnable ? (
+          <button type="button" disabled={disabled} onClick={() => onEnable(sprite.id)}>
+            Enable physics
+          </button>
+        ) : (
+          <fieldset className="studio-physics-fields" disabled={disabled}>
+            {gravityField}
+            {impactField}
+          </fieldset>
+        )
       ) : (
         <>
-          <fieldset className="studio-physics-fields" disabled={disabled} key={linked.id}>
+          {!sprite && (
+            <fieldset className="studio-physics-pose" disabled={disabled} key={`${linked.id}:pose`}>
+              <legend>Initial body pose</legend>
+              <p className="studio-physics-help">
+                Positive Y points up. Positive rotation is counterclockwise.
+              </p>
+              <div className="studio-physics-fields">
+                <PhysicsNumber
+                  label="Start X (m)"
+                  value={linked.pose.xM}
+                  limits={studioPhysicsLimits.positionM}
+                  disabled={disabled}
+                  onChange={(xM) => onUpdateBody(linked.id, { pose: { xM } })}
+                />
+                <PhysicsNumber
+                  label="Start Y (m)"
+                  value={linked.pose.yM}
+                  limits={studioPhysicsLimits.positionM}
+                  disabled={disabled}
+                  onChange={(yM) => onUpdateBody(linked.id, { pose: { yM } })}
+                />
+                <PhysicsNumber
+                  label="Start rotation (rad)"
+                  value={linked.pose.rotationRad}
+                  limits={studioPhysicsLimits.rotationRad}
+                  disabled={disabled}
+                  onChange={(rotationRad) => onUpdateBody(linked.id, { pose: { rotationRad } })}
+                />
+              </div>
+            </fieldset>
+          )}
+          <fieldset className="studio-physics-fields" disabled={disabled} key={`${linked.id}:body`}>
             <label className="studio-physics-choice">
               Body type
               <select
@@ -558,15 +619,7 @@ export function StudioPhysicsInspector({
                 onChange={(massKg) => onUpdateBody(linked.id, { massKg })}
               />
             )}
-            {settings && (
-              <PhysicsNumber
-                label="Gravity (m/s²)"
-                value={settings.gravityMps2}
-                limits={studioPhysicsLimits.gravityMps2}
-                disabled={disabled}
-                onChange={(gravityMps2) => onUpdateSettings({ gravityMps2 })}
-              />
-            )}
+            {gravityField}
             <PhysicsNumber
               label="Restitution (bounce)"
               value={linked.restitution}
@@ -688,7 +741,7 @@ export function StudioPhysicsInspector({
               )}
             </details>
           )}
-          <details className="studio-physics-details" key={linked.id}>
+          <details className="studio-physics-details" key={`${linked.id}:collision`}>
             <summary>Collision settings</summary>
             <div className="studio-physics-fields">
               <PhysicsNumber
@@ -709,15 +762,7 @@ export function StudioPhysicsInspector({
                 disabled={disabled}
                 onChange={(maskBits) => onUpdateBody(linked.id, { collision: { maskBits } })}
               />
-              {settings && (
-                <PhysicsNumber
-                  label="Impact threshold (N·s)"
-                  value={settings.impactThresholdNs ?? studioPhysicsDefaultImpactThresholdNs}
-                  limits={studioPhysicsLimits.impactThresholdNs}
-                  disabled={disabled}
-                  onChange={(impactThresholdNs) => onUpdateSettings({ impactThresholdNs })}
-                />
-              )}
+              {impactField}
             </div>
             <label className="studio-physics-check">
               <input
@@ -754,26 +799,31 @@ export function StudioPhysicsInspector({
               </dd>
             </dl>
           )}
-          {onPhysicsCommand && (
+          {runtime && onPhysicsCommand && (
             <button
               type="button"
               onClick={() =>
-                onPhysicsCommand({ kind: active ? 'remove' : 'add', bodyId: linked.id })
+                onPhysicsCommand({ kind: active ? 'remove' : 'add', bodyId: runtime.id })
               }
             >
               {active ? 'Remove body' : 'Add body'}
             </button>
           )}
-          {active && linked.type !== 'static' && onPhysicsCommand && (
+          {active && runtime && runtime.type !== 'static' && onPhysicsCommand && (
             <PhysicsCommandForm
-              key={`${linked.id}:${linked.type}`}
-              body={linked}
+              key={`${runtime.id}:${runtime.type}`}
+              body={runtime}
               live={active}
               onCommand={onPhysicsCommand}
             />
           )}
-          {active && running && linked.type === 'dynamic' && onPhysicsCommand && (
-            <HeldForce key={linked.id} body={linked} onCommand={onPhysicsCommand} />
+          {active && running && runtime?.type === 'dynamic' && onPhysicsCommand && (
+            <HeldForce key={runtime.id} body={runtime} onCommand={onPhysicsCommand} />
+          )}
+          {onRemoveSavedBody && (
+            <button type="button" disabled={disabled} onClick={onRemoveSavedBody}>
+              Remove saved body
+            </button>
           )}
         </>
       )}

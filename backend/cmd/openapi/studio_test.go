@@ -54,7 +54,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 36 {
+	if len(actions) != 37 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -81,6 +81,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"sprite.update":           {"type", "spriteId", "changes"},
 		"keyframe.remove":         {"type", "trackId", "keyframeId"},
 		"behavior.binding.remove": {"type", "target", "bindingId"},
+		"physics.body.update":     {"type", "bodyId", "changes"},
+		"physics.body.remove":     {"type", "bodyId"},
 	}
 	var actionNames []any
 	var foundSceneMove, foundStageFrame bool
@@ -101,6 +103,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			}
 			if name == "behavior.binding.remove" && props["target"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorTarget" {
 				t.Fatal("Behavior removal must use the same target as binding", action)
+			}
+			if name == "physics.body.update" && (props["bodyId"].(map[string]any)["format"] != "uuid" || props["changes"].(map[string]any)["$ref"] != "#/components/schemas/StudioPhysicsBodyChanges") {
+				t.Fatal("Body update must use a saved body UUID and strict changes", action)
+			}
+			if name == "physics.body.remove" && (props["bodyId"].(map[string]any)["format"] != "uuid" || !strings.Contains(action["description"].(string), "422 STUDIO_BODY_IN_USE")) {
+				t.Fatal("Body removal must use a saved body UUID and document the Behavior reference error", action)
 			}
 			delete(addedActions, name)
 		}
@@ -368,6 +376,19 @@ func TestStudioImageBatchContract(t *testing.T) {
 
 func TestStudioPhysicsContractDistinguishesBodyTypesAndFixedStepRunCommands(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	changes := schemas["StudioPhysicsBodyChanges"].(map[string]any)["properties"].(map[string]any)
+	pose := schemas["StudioBodyPoseChanges"].(map[string]any)
+	poseFields := pose["properties"].(map[string]any)
+	if changes["pose"].(map[string]any)["$ref"] != "#/components/schemas/StudioBodyPoseChanges" ||
+		pose["additionalProperties"] != false || pose["required"] != nil || pose["minProperties"] != float64(1) || len(poseFields) != 3 {
+		t.Fatal("body pose changes must accept a strict nonempty partial pose", pose)
+	}
+	for _, key := range []string{"xM", "yM", "rotationRad"} {
+		field := poseFields[key].(map[string]any)
+		if field["type"] != "number" || field["minimum"] != float64(-10000) || field["maximum"] != float64(10000) {
+			t.Fatal("body pose changes must use the saved pose bounds", key, field)
+		}
+	}
 	body := schemas["StudioPhysicsBody"].(map[string]any)["oneOf"].([]any)
 	if len(body) != 3 {
 		t.Fatal("expected dynamic, static and kinematic body schemas", body)
