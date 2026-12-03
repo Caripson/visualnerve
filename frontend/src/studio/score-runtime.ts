@@ -1,0 +1,422 @@
+import { BoundedRing } from '../simulation/ring';
+import type { Scene, ScoreChannel, ScoreSpan } from './document';
+
+export const studioScoreTicksPerSecond = 3_000;
+export const studioScoreFrameTicks = 100;
+
+export const studioScoreLimits = {
+  cueHopsPerTick: 64,
+  traceRows: 4_096,
+} as const;
+
+export interface StudioScorePosition {
+  sceneId: string;
+  frame: number;
+}
+
+export interface StudioMarker extends StudioScorePosition {
+  id: string;
+  name: string;
+}
+
+export interface StudioScoreCue extends StudioScorePosition {
+  id: string;
+  action:
+    | { kind: 'goto' | 'loop'; markerId: string }
+    | { kind: 'wait'; signal: string; markerId?: string };
+}
+
+export interface StudioScoreProgram {
+  scenes: readonly Scene[];
+  channels?: readonly ScoreChannel[];
+  spans?: readonly ScoreSpan[];
+  markers?: readonly StudioMarker[];
+  cues?: readonly StudioScoreCue[];
+}
+
+export type StudioScoreIntent =
+  | { kind: 'hold' }
+  | { kind: 'resume' }
+  | { kind: 'next' }
+  | { kind: 'goto'; markerId: string }
+  | { kind: 'signal'; signal: string; arrivalOrdinal?: number };
+
+export interface StudioScoreWait {
+  cueId: string;
+  signal: string;
+  markerId?: string;
+  arrivalOrdinal: number;
+}
+
+export interface StudioScoreFault {
+  code: 'invalid-marker' | 'cue-hop-limit' | 'tick-overflow';
+  message: string;
+  markerId?: string;
+  cueId?: string;
+}
+
+export interface StudioScoreProjection {
+  position: StudioScorePosition;
+  activeSpanIds: string[];
+  activeSpriteIds: string[];
+}
+
+export interface StudioScoreSnapshot extends StudioScoreProjection {
+  tick: number;
+  arrivalOrdinal: number;
+  started: boolean;
+  held: boolean;
+  waits: StudioScoreWait[];
+  nextBoundaryTick?: number;
+  fault?: StudioScoreFault;
+}
+
+type ArrivalCause =
+  | { via: 'start'; markerId?: string }
+  | { via: 'automatic' | 'next' }
+  | { via: 'goto'; markerId: string; cueId?: string }
+  | { via: 'loop' | 'signal'; markerId: string; cueId: string };
+
+type TraceDetail =
+  | ({ kind: 'arrival'; enteredSpanIds: string[]; exitedSpanIds: string[] } & ArrivalCause)
+  | { kind: 'cue'; cueId: string; action: StudioScoreCue['action'] }
+  | { kind: 'signal'; signal: string; outcome: 'matched' | 'ignored'; cueId?: string }
+  | { kind: 'control'; control: 'hold' | 'resume' }
+  | { kind: 'error'; fault: StudioScoreFault };
+
+export type StudioScoreTraceRow = TraceDetail & {
+  tick: number;
+  sequence: number;
+  position: StudioScorePosition;
+  arrivalOrdinal: number;
+};
+
+export interface StudioScoreStep {
+  snapshot: StudioScoreSnapshot;
+  events: StudioScoreTraceRow[];
+}
+
+type CueJump = { kind: 'cue-jump'; via: 'goto' | 'loop'; cueId: string; markerId: string };
+
+interface Boundary {
+  work: (StudioScoreIntent | CueJump)[];
+  events: StudioScoreTraceRow[];
+  cueHops: number;
+}
+
+/** Score phase only. The worker owns clock advancement, pause and accepted input order. */
+export class StudioScoreRuntime {
+  private readonly scenes = new Map<string, number>();
+  private readonly markers = new Map<string, StudioScorePosition>();
+  private readonly cues = new Map<string, Map<number, StudioScoreCue[]>>();
+  private readonly spans = new Map<string, ScoreSpan[]>();
+  private readonly initial: StudioScoreProjection;
+  private readonly initialMarker?: string;
+  private readonly initialHold: boolean;
+
+  private projection: StudioScoreProjection;
+  private log = new BoundedRing<StudioScoreTraceRow>(studioScoreLimits.traceRows);
+  private liveWaits: StudioScoreWait[] = [];
+  private tick = 0;
+  private sequence = 0;
+  private arrivalOrdinal = 0;
+  private held: boolean;
+  private automaticTick: number | undefined;
+  private fault: StudioScoreFault | undefined;
+
+  constructor(
+    program: StudioScoreProgram,
+    options: { start?: StudioScorePosition | { markerId: string }; held?: boolean } = {},
+  ) {
+    for (const scene of program.scenes) {
+      if (!Number.isSafeInteger(scene.frameCount) || scene.frameCount < 1) {
+        throw new RangeError(`Score scene "${scene.id}" requires a positive integer frame count.`);
+      }
+      if (this.scenes.has(scene.id)) throw new Error(`Duplicate Score scene "${scene.id}".`);
+      this.scenes.set(scene.id, scene.frameCount);
+    }
+    for (const marker of program.markers ?? []) {
+      if (this.markers.has(marker.id)) throw new Error(`Duplicate Score marker "${marker.id}".`);
+      this.markers.set(marker.id, this.checkedPosition(marker));
+    }
+    for (const cue of program.cues ?? []) {
+      this.checkedPosition(cue);
+      if (cue.action.markerId !== undefined && !this.markers.has(cue.action.markerId)) {
+        throw new Error(`Score cue "${cue.id}" points to unknown marker "${cue.action.markerId}".`);
+      }
+      const sceneCues = this.cues.get(cue.sceneId) ?? new Map<number, StudioScoreCue[]>();
+      const frameCues = sceneCues.get(cue.frame) ?? [];
+      frameCues.push({ ...cue, action: { ...cue.action } });
+      sceneCues.set(cue.frame, frameCues);
+      this.cues.set(cue.sceneId, sceneCues);
+    }
+
+    const channelSpans = new Map<string, ScoreSpan[]>();
+    for (const span of program.spans ?? []) {
+      const spans = channelSpans.get(span.channelId) ?? [];
+      spans.push({ ...span });
+      channelSpans.set(span.channelId, spans);
+    }
+    for (const channel of program.channels ?? []) {
+      const spans = this.spans.get(channel.sceneId) ?? [];
+      for (const span of channelSpans.get(channel.id) ?? []) spans.push(span);
+      this.spans.set(channel.sceneId, spans);
+    }
+
+    const firstScene = program.scenes[0];
+    if (!firstScene) throw new RangeError('Score requires a scene.');
+    const start = options.start ?? { sceneId: firstScene.id, frame: 0 };
+    if ('markerId' in start) {
+      const marker = this.markers.get(start.markerId);
+      if (!marker) throw new Error(`Unknown Score start marker "${start.markerId}".`);
+      this.initialMarker = start.markerId;
+      this.initial = this.seekPreview(marker);
+    } else {
+      this.initial = this.seekPreview(start);
+    }
+    this.initialHold = options.held ?? false;
+    this.held = this.initialHold;
+    this.projection = this.initial;
+  }
+
+  nextBoundaryTick(): number | undefined {
+    if (this.fault) return undefined;
+    return this.arrivalOrdinal === 0 ? 0 : this.automaticTick;
+  }
+
+  snapshot(): StudioScoreSnapshot {
+    const nextBoundaryTick = this.nextBoundaryTick();
+    return {
+      ...structuredClone(this.projection),
+      tick: this.tick,
+      arrivalOrdinal: this.arrivalOrdinal,
+      started: this.arrivalOrdinal > 0,
+      held: this.held,
+      waits: structuredClone(this.liveWaits),
+      ...(nextBoundaryTick === undefined ? {} : { nextBoundaryTick }),
+      ...(this.fault ? { fault: { ...this.fault } } : {}),
+    };
+  }
+
+  trace(): StudioScoreTraceRow[] {
+    return structuredClone(this.log.values());
+  }
+
+  seekPreview(position: StudioScorePosition): StudioScoreProjection {
+    return this.project(this.checkedPosition(position));
+  }
+
+  reset(): StudioScoreSnapshot {
+    this.projection = this.initial;
+    this.log = new BoundedRing(studioScoreLimits.traceRows);
+    this.liveWaits = [];
+    this.tick = 0;
+    this.sequence = 0;
+    this.arrivalOrdinal = 0;
+    this.held = this.initialHold;
+    this.automaticTick = undefined;
+    this.fault = undefined;
+    return this.snapshot();
+  }
+
+  /** Process one worker boundary. Every due Score frame must be visited explicitly. */
+  step(tick: number, intents: readonly StudioScoreIntent[] = []): StudioScoreStep {
+    if (this.fault) return { snapshot: this.snapshot(), events: [] };
+    if (!Number.isSafeInteger(tick) || tick < 0 || (this.arrivalOrdinal > 0 && tick <= this.tick)) {
+      throw new RangeError('Score requires a new, nonnegative integer boundary tick.');
+    }
+    const due = this.nextBoundaryTick();
+    if (due !== undefined && tick > due)
+      throw new RangeError(`Score boundary ${due} is still due.`);
+    this.tick = tick;
+    const boundary: Boundary = { work: [...intents], events: [], cueHops: 0 };
+
+    if (this.arrivalOrdinal === 0) {
+      const markerId = this.initialMarker;
+      this.arrive(boundary, this.initial.position, {
+        via: 'start',
+        ...(markerId ? { markerId } : {}),
+      });
+    }
+    let cursor = 0;
+    while (!this.fault) {
+      if (cursor < boundary.work.length) this.apply(boundary, boundary.work[cursor++]);
+      else if (this.automaticTick === tick) this.advance(boundary, 'automatic');
+      else break;
+    }
+    return { snapshot: this.snapshot(), events: structuredClone(boundary.events) };
+  }
+
+  private checkedPosition(position: StudioScorePosition): StudioScorePosition {
+    const frameCount = this.scenes.get(position.sceneId);
+    if (frameCount === undefined)
+      throw new RangeError(`Unknown Score scene "${position.sceneId}".`);
+    if (
+      !Number.isSafeInteger(position.frame) ||
+      position.frame < 0 ||
+      position.frame >= frameCount
+    ) {
+      throw new RangeError(`Frame ${position.frame} is outside Score scene "${position.sceneId}".`);
+    }
+    return { sceneId: position.sceneId, frame: position.frame };
+  }
+
+  private project(position: StudioScorePosition): StudioScoreProjection {
+    const spans = (this.spans.get(position.sceneId) ?? []).filter(
+      (span) => span.firstFrame <= position.frame && position.frame < span.endFrame,
+    );
+    return {
+      position,
+      activeSpanIds: spans.map((span) => span.id),
+      activeSpriteIds: [...new Set(spans.map((span) => span.spriteId))],
+    };
+  }
+
+  private record(boundary: Boundary, detail: TraceDetail) {
+    const row: StudioScoreTraceRow = {
+      ...detail,
+      tick: this.tick,
+      sequence: ++this.sequence,
+      position: this.projection.position,
+      arrivalOrdinal: this.arrivalOrdinal,
+    };
+    this.log.push(row);
+    boundary.events.push(row);
+  }
+
+  private fail(boundary: Boundary, fault: StudioScoreFault) {
+    this.fault = fault;
+    this.automaticTick = undefined;
+    this.record(boundary, { kind: 'error', fault });
+  }
+
+  private schedule(boundary: Boundary) {
+    const { sceneId, frame } = this.projection.position;
+    this.automaticTick = undefined;
+    if (this.held || this.liveWaits.length || frame + 1 >= this.scenes.get(sceneId)!) return;
+    const nextTick = this.tick + studioScoreFrameTicks;
+    if (Number.isSafeInteger(nextTick)) this.automaticTick = nextTick;
+    else
+      this.fail(boundary, {
+        code: 'tick-overflow',
+        message: 'Score reached the logical tick limit.',
+      });
+  }
+
+  private arrive(boundary: Boundary, position: StudioScorePosition, cause: ArrivalCause) {
+    const previous = this.arrivalOrdinal > 0 ? this.projection.activeSpanIds : [];
+    this.projection = this.project(position);
+    this.arrivalOrdinal++;
+    this.liveWaits = [];
+    const active = this.projection.activeSpanIds;
+    const previousSet = new Set(previous);
+    const activeSet = new Set(active);
+    this.record(boundary, {
+      kind: 'arrival',
+      ...cause,
+      exitedSpanIds: previous.filter((id) => !activeSet.has(id)),
+      enteredSpanIds: active.filter((id) => !previousSet.has(id)),
+    });
+
+    for (const cue of this.cues.get(position.sceneId)?.get(position.frame) ?? []) {
+      const { action } = cue;
+      this.record(boundary, { kind: 'cue', cueId: cue.id, action });
+      if (action.kind === 'wait') {
+        this.liveWaits.push({
+          cueId: cue.id,
+          signal: action.signal,
+          ...(action.markerId === undefined ? {} : { markerId: action.markerId }),
+          arrivalOrdinal: this.arrivalOrdinal,
+        });
+      } else {
+        if (boundary.cueHops >= studioScoreLimits.cueHopsPerTick) {
+          this.fail(boundary, {
+            code: 'cue-hop-limit',
+            message: `Score exceeded ${studioScoreLimits.cueHopsPerTick} cue jumps at tick ${this.tick}.`,
+            cueId: cue.id,
+            markerId: action.markerId,
+          });
+          return;
+        }
+        boundary.cueHops++;
+        boundary.work.push({
+          kind: 'cue-jump',
+          via: action.kind,
+          cueId: cue.id,
+          markerId: action.markerId,
+        });
+      }
+    }
+    this.schedule(boundary);
+  }
+
+  private advance(boundary: Boundary, via: 'automatic' | 'next') {
+    const { sceneId, frame } = this.projection.position;
+    if (frame + 1 < this.scenes.get(sceneId)!)
+      this.arrive(boundary, { sceneId, frame: frame + 1 }, { via });
+  }
+
+  private jump(
+    boundary: Boundary,
+    cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' }>,
+  ) {
+    const marker = this.markers.get(cause.markerId);
+    if (marker) this.arrive(boundary, marker, cause);
+    else {
+      this.fail(boundary, {
+        code: 'invalid-marker',
+        message: `Unknown Score marker "${cause.markerId}".`,
+        markerId: cause.markerId,
+        ...(cause.cueId === undefined ? {} : { cueId: cause.cueId }),
+      });
+    }
+  }
+
+  private apply(boundary: Boundary, intent: StudioScoreIntent | CueJump) {
+    switch (intent.kind) {
+      case 'hold':
+      case 'resume': {
+        const held = intent.kind === 'hold';
+        if (held !== this.held) {
+          this.held = held;
+          this.record(boundary, { kind: 'control', control: intent.kind });
+          this.schedule(boundary);
+        }
+        break;
+      }
+      case 'next':
+        this.advance(boundary, 'next');
+        break;
+      case 'goto':
+        this.jump(boundary, { via: 'goto', markerId: intent.markerId });
+        break;
+      case 'cue-jump':
+        this.jump(boundary, { via: intent.via, cueId: intent.cueId, markerId: intent.markerId });
+        break;
+      case 'signal': {
+        const wait = this.liveWaits.find(
+          (item) =>
+            item.signal === intent.signal &&
+            (intent.arrivalOrdinal === undefined || item.arrivalOrdinal === intent.arrivalOrdinal),
+        );
+        if (!wait) {
+          this.record(boundary, { kind: 'signal', signal: intent.signal, outcome: 'ignored' });
+          break;
+        }
+        this.record(boundary, {
+          kind: 'signal',
+          signal: intent.signal,
+          outcome: 'matched',
+          cueId: wait.cueId,
+        });
+        this.liveWaits = [];
+        if (wait.markerId !== undefined) {
+          this.jump(boundary, { via: 'signal', markerId: wait.markerId, cueId: wait.cueId });
+        } else {
+          this.schedule(boundary);
+        }
+        break;
+      }
+    }
+  }
+}

@@ -11,7 +11,9 @@ import {
   validateStudioGraph,
   type StudioAssetV1,
   type StudioEnvelope,
+  type StudioMarker,
   type StudioProjectV1,
+  type StudioScoreCue,
 } from '../src/studio/document';
 import studioFile from './fixtures/studio/project.json?raw';
 
@@ -80,6 +82,28 @@ function image(overrides: Partial<StudioAssetV1> = {}): StudioAssetV1 {
     sha256: '0'.repeat(64),
     ...overrides,
   };
+}
+
+function scoreFixture() {
+  const { graph, project } = fixture();
+  const normal = project.scenes[0];
+  const busy = { id: id(), name: 'Rush hour', frameCount: 45 };
+  const markers: StudioMarker[] = [
+    { id: id(), sceneId: normal.id, frame: 0, name: 'Opening' },
+    { id: id(), sceneId: busy.id, frame: 44, name: 'Opening' },
+  ];
+  const cues: StudioScoreCue[] = [
+    {
+      id: id(),
+      sceneId: normal.id,
+      frame: 17,
+      action: { kind: 'wait', signal: 'Rusning', markerId: markers[1].id },
+    },
+    { id: id(), sceneId: normal.id, frame: 17, action: { kind: 'goto', markerId: markers[1].id } },
+    { id: id(), sceneId: busy.id, frame: 44, action: { kind: 'loop', markerId: markers[0].id } },
+    { id: id(), sceneId: normal.id, frame: 0, action: { kind: 'wait', signal: 'Fortsätt' } },
+  ];
+  return { graph, project: { ...project, scenes: [normal, busy], markers, cues } };
 }
 
 describe('Studio document', () => {
@@ -318,6 +342,135 @@ describe('Studio document', () => {
     expect(invalid([{ ...left, endFrame: 61 }])).toThrow('must fit within its scene');
     expect(invalid([{ ...left, endFrame: 0 }])).toThrow('safe integer');
     expect(invalid([{ ...left, firstFrame: 0.5 }])).toThrow('safe integer');
+  });
+
+  it('preserves older documents and retains authored cue order and cross-scene targets through JSON', () => {
+    const older = fixture();
+    validateStudioGraph(older.graph);
+    expect(getStudioProject(older.graph)).toEqual(older.project);
+    expect(Object.hasOwn(older.project, 'markers')).toBe(false);
+    expect(Object.hasOwn(older.project, 'cues')).toBe(false);
+
+    const { graph, project } = scoreFixture();
+    const reopened: Graph = JSON.parse(JSON.stringify(withStudio(graph, project)));
+    validateStudioGraph(reopened);
+    expect(getStudioProject(reopened)).toEqual(project);
+    expect(
+      getStudioProject(reopened)?.cues?.map(({ frame, action }) => [frame, action.kind]),
+    ).toEqual([
+      [17, 'wait'],
+      [17, 'goto'],
+      [44, 'loop'],
+      [0, 'wait'],
+    ]);
+    expect(remapStudioGraph(reopened, new Map())).toBe(reopened);
+  });
+
+  it('checks saved marker uniqueness, cue actions, frame extent and target references', () => {
+    const { graph, project } = scoreFixture();
+    const [opening, arriving] = project.markers;
+    const [waiting, jump] = project.cues;
+    const invalid = (patch: Record<string, unknown>, field: string) => {
+      expect(() => validateStudioGraph(withStudio(graph, { ...project, ...patch }))).toThrow(
+        expect.objectContaining({
+          code: 'STUDIO_INVALID',
+          issues: [expect.objectContaining({ path: `${path}.${field}` })],
+        }),
+      );
+    };
+    invalid({ markers: [opening, opening] }, 'markers.1.id');
+    invalid({ markers: [{ ...opening, id: 'alias' }, arriving] }, 'markers.0.id');
+    invalid(
+      { markers: [opening, { ...arriving, sceneId: opening.sceneId, name: ' Opening ' }] },
+      'markers.1.name',
+    );
+    invalid({ markers: [{ ...opening, sceneId: id() }, arriving] }, 'markers.0.sceneId');
+    invalid({ markers: [opening, { ...arriving, frame: 45 }] }, 'markers.1.frame');
+    invalid({ cues: [waiting, waiting] }, 'cues.1.id');
+    invalid({ cues: [{ ...waiting, frame: -1 }] }, 'cues.0.frame');
+    invalid({ cues: [{ ...waiting, frame: 60 }] }, 'cues.0.frame');
+    invalid({ cues: [{ ...waiting, frame: 1.5 }] }, 'cues.0.frame');
+    invalid({ cues: [{ ...waiting, sceneId: id() }] }, 'cues.0.sceneId');
+    invalid({ cues: [{ ...jump, action: { kind: 'loop' } }] }, 'cues.0.action');
+    invalid(
+      { cues: [{ ...jump, action: { kind: 'goto', markerId: id() } }] },
+      'cues.0.action.markerId',
+    );
+    invalid(
+      { cues: [{ ...jump, action: { kind: 'teleport', markerId: opening.id } }] },
+      'cues.0.action.kind',
+    );
+    for (const signal of [' ', 'Line\nbreak', 'a'.repeat(81)])
+      invalid({ cues: [{ ...waiting, action: { kind: 'wait', signal } }] }, 'cues.0.action.signal');
+    invalid(
+      { cues: [{ ...waiting, action: { kind: 'wait', signal: 'Ready', markerId: id() } }] },
+      'cues.0.action.markerId',
+    );
+
+    const future = withStudio(graph, {
+      ...project,
+      cues: [{ ...jump, action: { ...jump.action, futureDuration: 4 } }],
+    });
+    validateStudioGraph(future);
+    expect(getStudioProject(future)).toBeUndefined();
+    expect(() => remapStudioGraph(future, new Map(), { clone: true })).toThrow(
+      expect.objectContaining({ code: 'STUDIO_UNSUPPORTED_VERSION' }),
+    );
+  });
+
+  it('reuses remapped marker and cue identities across a copy and its saved history', () => {
+    const { graph, project } = scoreFixture();
+    const source = withStudio(graph, project);
+    const copy = remapStudioGraph(source, new Map(), { clone: true });
+    const remapped = getStudioProject(copy)!;
+    const identity = backupGraphIdentity(source, copy);
+    const ids = identity.studio!;
+    expect(remapped.markers).toEqual(
+      project.markers.map((item) => ({
+        ...item,
+        id: ids.markers.get(item.id),
+        sceneId: ids.scenes.get(item.sceneId),
+      })),
+    );
+    expect(remapped.cues).toEqual(
+      project.cues.map((item) => ({
+        ...item,
+        id: ids.cues.get(item.id),
+        sceneId: ids.scenes.get(item.sceneId),
+        action:
+          item.action.markerId === undefined
+            ? item.action
+            : {
+                ...item.action,
+                markerId: ids.markers.get(item.action.markerId),
+              },
+      })),
+    );
+    expect(new Set([...project.markers, ...remapped.markers!].map(({ id }) => id)).size).toBe(4);
+    expect(new Set([...project.cues, ...remapped.cues!].map(({ id }) => id)).size).toBe(8);
+
+    const previousMarker = { ...project.markers[0], id: id(), name: 'Removed marker' };
+    const previousCue: StudioScoreCue = {
+      id: id(),
+      sceneId: project.scenes[1].id,
+      frame: 6,
+      action: { kind: 'goto', markerId: previousMarker.id },
+    };
+    const archive = withStudio(graph, {
+      ...project,
+      markers: [...project.markers, previousMarker],
+      cues: [...project.cues, previousCue],
+    });
+    const remapArchive = () =>
+      getStudioProject(remapStudioGraph(archive, identity.nodes, { clone: true, idMap: ids }))!;
+    const first = remapArchive();
+    expect(first.markers!.slice(0, -1)).toEqual(remapped.markers);
+    expect(first.cues!.slice(0, -1)).toEqual(remapped.cues);
+    expect(first.cues!.at(-1)?.action.markerId).toBe(first.markers!.at(-1)?.id);
+    expect(first.markers!.at(-1)?.id).not.toBe(previousMarker.id);
+    expect(first.cues!.at(-1)?.id).not.toBe(previousCue.id);
+    expect(remapArchive()).toEqual(first);
+    expect(getStudioProject(source)).toEqual(project);
   });
 
   it('checks asset encoding, identity and declared size limits before media decoding', () => {

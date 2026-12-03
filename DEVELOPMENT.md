@@ -33,6 +33,8 @@ Open **Score** to place a Cast member on a channel or use **Add to Score** in Sp
 
 Use the panel placement controls to dock, float or resize Cast, Inspector and Score. Wait for **Layout saved** before reloading the development workspace. **Reset panels** restores the default layout. **Workspace fullscreen** keeps the tools and panels visible. **Stage fullscreen** shows the canvas with its editing panels hidden, then restores focus to the same fullscreen command on exit.
 
+Import the [Normalday and Rush project](frontend/tests/fixtures/studio/queue-score.json) to try the combined clocks. In Score choose **Play** with the default queue thresholds. The burst moves the cursor to Rush at frame 30. The queue keeps running while Score waits for the return signal and sends it back to Normalday, frame 0, when the queue drops below 10. **Pause** freezes the run. Preview another frame and choose **Return to live Score** to recover the paused cursor. **Reset** reuses the captured project and seed.
+
 The Studio browser suite uses its own dev server. Stop the manual server on port 5183 before running `npx playwright test -c playwright.studio.config.ts` from `frontend`.
 
 This prototype supports standalone browser diagrams and simulator runs. The editor reports the result of each rename in the Behavior library. Simulator runs capture the active definitions and parameters at start, so their Behavior trace and replay use the original inputs. The reserve action uses a Work node with one regular slot, one reserve slot, and one required unit of the selected staff pool per case.

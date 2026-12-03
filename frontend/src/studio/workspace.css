@@ -26,6 +26,29 @@
   color: var(--muted);
 }
 
+.studio-score-workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.studio-queue-controls,
+.studio-queue-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-queue-controls {
+  flex-wrap: wrap;
+  padding: 6px 12px;
+}
+
+.studio-queue-controls input {
+  max-width: 5rem;
+}
+
 .studio-stage {
   position: relative;
   display: flex;

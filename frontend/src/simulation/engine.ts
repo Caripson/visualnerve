@@ -50,6 +50,12 @@ import {
 const ms = (s: number) => Math.round(s * 1000),
   sec = (t: number) => t / 1000;
 export const simulationExecutionLimits = { activeParticles: 200000, semanticEvents: 50000000 };
+
+export interface SimulationQueueChange {
+  readonly sequence: number;
+  readonly timeSeconds: number;
+  readonly length: number;
+}
 function isOpen(schedule: ScheduleWindow[] | undefined, t: number) {
   if (!schedule?.length) return true;
   return schedule.some((w) => {
@@ -170,6 +176,7 @@ export class SimulationEngine {
     model: SimulationModel,
     options: RunOptions = {},
     private readonly replayReserveCloses: readonly SimulationReserveClose[] = [],
+    private readonly observeQueueChange?: (change: SimulationQueueChange) => void,
   ) {
     validateSimulationModel(model);
     this.model = resolveScenario(model, options.scenarioId, options.demandMultiplier);
@@ -478,6 +485,13 @@ export class SimulationEngine {
       ...fields,
     };
     if (this.events.push(event)) this.droppedEvents++;
+    if (this.observeQueueChange && (type === 'QUEUE_ENTERED' || type === 'QUEUE_LEFT')) {
+      this.observeQueueChange({
+        sequence: event.sequence,
+        timeSeconds: event.timeSeconds,
+        length: this.queueLength,
+      });
+    }
   }
   private moveTime(t: number, commit = true) {
     if (t < this.clock) return;

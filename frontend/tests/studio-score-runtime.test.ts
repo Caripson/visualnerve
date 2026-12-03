@@ -1,0 +1,280 @@
+import { describe, expect, it } from 'vitest';
+import {
+  StudioScoreRuntime,
+  studioScoreFrameTicks,
+  studioScoreLimits,
+  studioScoreTicksPerSecond,
+  type StudioScoreIntent,
+  type StudioScoreProgram,
+  type StudioScoreTraceRow,
+} from '../src/studio/score-runtime';
+
+const normal = (frame: number) => ({ sceneId: 'normal', frame });
+const rush = (frame: number) => ({ sceneId: 'rush', frame });
+
+function program(cues: StudioScoreProgram['cues'] = []): StudioScoreProgram {
+  return {
+    scenes: [
+      { id: 'normal', name: 'Normaldag', frameCount: 6 },
+      { id: 'rush', name: 'Rusning', frameCount: 4 },
+    ],
+    markers: [
+      { ...normal(0), id: 'start', name: 'Normaldag' },
+      { ...normal(1), id: 'queue', name: 'Kö' },
+      { ...normal(4), id: 'counter', name: 'Kassa' },
+      { ...rush(2), id: 'peak', name: 'Rusning' },
+    ],
+    channels: [
+      { id: 'bg', sceneId: 'normal', name: 'Background' },
+      { id: 'front', sceneId: 'normal', name: 'Front' },
+      { id: 'rush', sceneId: 'rush', name: 'Rush hour' },
+    ],
+    spans: [
+      { id: 'skipped', channelId: 'front', spriteId: 'customer', firstFrame: 2, endFrame: 3 },
+      { id: 'always', channelId: 'bg', spriteId: 'ground', firstFrame: 0, endFrame: 6 },
+      { id: 'counter', channelId: 'front', spriteId: 'cashier', firstFrame: 4, endFrame: 6 },
+      { id: 'occupied', channelId: 'rush', spriteId: 'line', firstFrame: 1, endFrame: 3 },
+    ],
+    cues,
+  };
+}
+
+function arrivals(rows: StudioScoreTraceRow[]) {
+  return rows.filter((row) => row.kind === 'arrival');
+}
+
+describe('Studio Score runtime', () => {
+  it('uses the 30 Hz worker clock, skips intervening cues on a jump and orders visual span changes', () => {
+    const runtime = new StudioScoreRuntime(
+      program([
+        { ...normal(2), id: 'skipped-cue', action: { kind: 'goto', markerId: 'peak' } },
+        { ...normal(4), id: 'destination-cue', action: { kind: 'wait', signal: 'open' } },
+      ]),
+    );
+
+    expect(studioScoreTicksPerSecond / studioScoreFrameTicks).toBe(30);
+    expect(runtime.nextBoundaryTick()).toBe(0);
+    expect(runtime.step(0).events).toMatchObject([
+      { kind: 'arrival', tick: 0, via: 'start', position: normal(0), enteredSpanIds: ['always'] },
+    ]);
+    expect(runtime.nextBoundaryTick()).toBe(100);
+    expect(runtime.step(99).events).toEqual([]);
+
+    expect(runtime.step(100, [{ kind: 'goto', markerId: 'counter' }]).events).toMatchObject([
+      {
+        kind: 'arrival',
+        tick: 100,
+        via: 'goto',
+        markerId: 'counter',
+        position: normal(4),
+        enteredSpanIds: ['counter'],
+        exitedSpanIds: [],
+      },
+      { kind: 'cue', cueId: 'destination-cue' },
+    ]);
+    expect(runtime.snapshot().activeSpriteIds).toEqual(['ground', 'cashier']);
+    expect(runtime.nextBoundaryTick()).toBeUndefined();
+    expect(runtime.trace().some((row) => row.position.frame === 2)).toBe(false);
+
+    expect(runtime.step(160, [{ kind: 'signal', signal: 'open' }]).snapshot.nextBoundaryTick).toBe(
+      260,
+    );
+    expect(runtime.step(260).snapshot).toMatchObject({ tick: 260, position: normal(5) });
+    expect(runtime.nextBoundaryTick()).toBeUndefined();
+    expect(runtime.step(300, [{ kind: 'next' }]).events).toEqual([]);
+  });
+
+  it('handles manual Next and matching cross-scene signals during independent Hold', () => {
+    const runtime = new StudioScoreRuntime(
+      program([
+        {
+          ...normal(1),
+          id: 'wait-rush',
+          action: { kind: 'wait', signal: 'rush', markerId: 'peak' },
+        },
+      ]),
+    );
+    runtime.step(0);
+    expect(runtime.step(100, [{ kind: 'hold' }]).snapshot).toMatchObject({
+      held: true,
+      position: normal(0),
+    });
+    expect(runtime.nextBoundaryTick()).toBeUndefined();
+    expect(runtime.step(150).snapshot.position).toEqual(normal(0));
+    expect(runtime.step(201, [{ kind: 'next' }]).events).toMatchObject([
+      { kind: 'arrival', via: 'next', position: normal(1), arrivalOrdinal: 2 },
+      { kind: 'cue', cueId: 'wait-rush' },
+    ]);
+    expect(runtime.step(240, [{ kind: 'signal', signal: 'other' }]).events).toMatchObject([
+      { kind: 'signal', outcome: 'ignored' },
+    ]);
+    const triggered = runtime.step(250, [{ kind: 'signal', signal: 'rush', arrivalOrdinal: 2 }]);
+    expect(triggered.snapshot).toMatchObject({
+      tick: 250,
+      held: true,
+      position: rush(2),
+      waits: [],
+    });
+    expect(triggered.events).toMatchObject([
+      { kind: 'signal', outcome: 'matched', cueId: 'wait-rush' },
+      {
+        kind: 'arrival',
+        via: 'signal',
+        position: rush(2),
+        exitedSpanIds: ['always'],
+        enteredSpanIds: ['occupied'],
+      },
+    ]);
+    expect(runtime.nextBoundaryTick()).toBeUndefined();
+
+    expect(runtime.step(410, [{ kind: 'resume' }]).snapshot.nextBoundaryTick).toBe(510);
+    expect(runtime.step(509).events).toEqual([]);
+    expect(runtime.step(510).events).toMatchObject([
+      {
+        kind: 'arrival',
+        tick: 510,
+        via: 'automatic',
+        position: rush(3),
+        exitedSpanIds: ['occupied'],
+      },
+    ]);
+  });
+
+  it('scopes waits to distinct visits, including a deliberate reentry of the same frame', () => {
+    const runtime = new StudioScoreRuntime(
+      program([{ ...normal(1), id: 'wait', action: { kind: 'wait', signal: 'continue' } }]),
+      { start: { markerId: 'queue' } },
+    );
+    const original = runtime.step(0).snapshot.waits[0];
+    expect(original).toEqual({ cueId: 'wait', signal: 'continue', arrivalOrdinal: 1 });
+    const reentry = runtime.step(10, [
+      { kind: 'goto', markerId: 'queue' },
+      { kind: 'signal', signal: 'continue', arrivalOrdinal: original.arrivalOrdinal },
+    ]);
+    expect(reentry.events).toMatchObject([
+      { kind: 'arrival', via: 'goto', position: normal(1), arrivalOrdinal: 2 },
+      { kind: 'cue', cueId: 'wait', arrivalOrdinal: 2 },
+      { kind: 'signal', outcome: 'ignored', arrivalOrdinal: 2 },
+    ]);
+    expect(reentry.snapshot.waits).toEqual([{ ...original, arrivalOrdinal: 2 }]);
+
+    expect(
+      runtime.step(12, [{ kind: 'signal', signal: 'continue', arrivalOrdinal: 2 }]).events,
+    ).toMatchObject([{ kind: 'signal', outcome: 'matched', cueId: 'wait', arrivalOrdinal: 2 }]);
+    expect(runtime.nextBoundaryTick()).toBe(112);
+    expect(arrivals(runtime.trace()).map((row) => row.arrivalOrdinal)).toEqual([1, 2]);
+  });
+
+  it('preserves ordered cue activation and appends loop hops without rewinding the model tick', () => {
+    const runtime = new StudioScoreRuntime(
+      program([
+        { ...normal(1), id: 'z-first', action: { kind: 'goto', markerId: 'peak' } },
+        { ...normal(1), id: 'a-second', action: { kind: 'goto', markerId: 'counter' } },
+        { ...rush(2), id: 'back', action: { kind: 'loop', markerId: 'start' } },
+      ]),
+    );
+    runtime.step(0);
+    const result = runtime.step(100);
+    expect(result.events).toMatchObject([
+      { kind: 'arrival', via: 'automatic', position: normal(1), arrivalOrdinal: 2 },
+      { kind: 'cue', cueId: 'z-first' },
+      { kind: 'cue', cueId: 'a-second' },
+      { kind: 'arrival', via: 'goto', cueId: 'z-first', position: rush(2), arrivalOrdinal: 3 },
+      { kind: 'cue', cueId: 'back' },
+      { kind: 'arrival', via: 'goto', cueId: 'a-second', position: normal(4), arrivalOrdinal: 4 },
+      { kind: 'arrival', via: 'loop', cueId: 'back', position: normal(0), arrivalOrdinal: 5 },
+    ]);
+    expect(result.events.map((row) => row.tick)).toEqual(Array(7).fill(100));
+    expect(runtime.trace().map((row) => row.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(result.snapshot.nextBoundaryTick).toBe(200);
+  });
+
+  it('projects a paused preview without dispatch and replays the same trace after reset', () => {
+    const saved = program([
+      { ...rush(2), id: 'loop', action: { kind: 'loop', markerId: 'counter' } },
+    ]);
+    const runtime = new StudioScoreRuntime(saved, { start: { markerId: 'peak' }, held: true });
+    saved.scenes[1].frameCount = 1;
+    if (saved.cues?.[0].action.kind === 'loop') saved.cues[0].action.markerId = 'start';
+
+    const before = runtime.snapshot();
+    expect(before).toMatchObject({ position: rush(2), started: false, tick: 0, held: true });
+    expect(runtime.seekPreview(normal(2))).toEqual({
+      position: normal(2),
+      activeSpanIds: ['always', 'skipped'],
+      activeSpriteIds: ['ground', 'customer'],
+    });
+    expect(runtime.trace()).toEqual([]);
+    expect(runtime.snapshot()).toEqual(before);
+
+    const input: StudioScoreIntent[] = [{ kind: 'resume' }, { kind: 'goto', markerId: 'queue' }];
+    const first = runtime.step(0);
+    expect(first.snapshot).toMatchObject({ position: normal(4), held: true });
+    const second = runtime.step(40, input);
+    const replayTrace = runtime.trace();
+    runtime.seekPreview(rush(2)).activeSpanIds.length = 0;
+    runtime.trace()[0].position.frame = 99;
+    expect(runtime.trace()).toEqual(replayTrace);
+
+    expect(runtime.reset()).toEqual(before);
+    expect(runtime.trace()).toEqual([]);
+    expect(runtime.step(0)).toEqual(first);
+    expect(runtime.step(40, input)).toEqual(second);
+    expect(runtime.trace()).toEqual(replayTrace);
+  });
+
+  it('rejects invalid authored markers and refuses to skip automatic deadlines', () => {
+    expect(() => new StudioScoreRuntime(program(), { start: { markerId: 'missing' } })).toThrow(
+      'Unknown Score start marker "missing".',
+    );
+    expect(
+      () =>
+        new StudioScoreRuntime(
+          program([{ ...normal(1), id: 'bad', action: { kind: 'loop', markerId: 'missing' } }]),
+        ),
+    ).toThrow('Score cue "bad" points to unknown marker "missing".');
+    const runtime = new StudioScoreRuntime(program());
+    expect(() => runtime.step(100)).toThrow('Score boundary 0 is still due.');
+    runtime.step(0);
+    expect(() => runtime.step(101)).toThrow('Score boundary 100 is still due.');
+    expect(() => runtime.step(0)).toThrow('integer boundary tick');
+    expect(() => runtime.step(0.5)).toThrow('integer boundary tick');
+    expect(() => runtime.seekPreview(normal(7))).toThrow('outside Score scene');
+    expect(runtime.snapshot().tick).toBe(0);
+    const failed = runtime.step(20, [{ kind: 'goto', markerId: 'unknown' }]);
+    expect(failed.snapshot.position).toEqual(normal(0));
+    expect(failed.snapshot.fault).toMatchObject({ code: 'invalid-marker', markerId: 'unknown' });
+    expect(failed.events).toMatchObject([{ kind: 'error', tick: 20 }]);
+    expect(runtime.step(1000)).toEqual({ snapshot: failed.snapshot, events: [] });
+  });
+
+  it('bounds same-timestamp cue loops and retains a readable fault through the pause', () => {
+    const runtime = new StudioScoreRuntime(
+      program([{ ...normal(0), id: 'cycle', action: { kind: 'loop', markerId: 'start' } }]),
+    );
+    const result = runtime.step(0);
+    expect(arrivals(result.events)).toHaveLength(studioScoreLimits.cueHopsPerTick + 1);
+    expect(result.events.at(-1)).toMatchObject({ kind: 'error', tick: 0 });
+    expect(result.snapshot.fault).toMatchObject({
+      code: 'cue-hop-limit',
+      markerId: 'start',
+      cueId: 'cycle',
+    });
+    expect(runtime.nextBoundaryTick()).toBeUndefined();
+    expect(runtime.step(1).events).toEqual([]);
+    runtime.reset();
+    expect(runtime.step(0)).toEqual(result);
+  });
+
+  it('bounds retained observations without resetting the event sequence', () => {
+    const runtime = new StudioScoreRuntime(program(), { held: true });
+    const total = studioScoreLimits.traceRows + 5;
+    runtime.step(0);
+    for (let tick = 1; tick < total; tick++)
+      runtime.step(tick, [{ kind: 'signal', signal: 'ignored' }]);
+    const trace = runtime.trace();
+    expect(trace).toHaveLength(studioScoreLimits.traceRows);
+    expect(trace[0].sequence).toBe(6);
+    expect(trace.at(-1)).toMatchObject({ sequence: total, tick: total - 1 });
+  });
+});

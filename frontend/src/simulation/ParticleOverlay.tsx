@@ -2,7 +2,7 @@ import { useI18n } from '../i18n';
 import { useEffect, useMemo, useRef } from 'react';
 import { getSmoothStepPath, Position, useViewport } from '@xyflow/react';
 import { useEditor } from '../state/editor';
-import { useSimulation } from './useSimulation';
+import { useSimulation, type SimulationDisplayView } from './useSimulation';
 import { resolveSimulationRenderModel } from './render-model';
 import type { Graph, GraphEdge } from '../model/types';
 import { getSimulationPresentationSlots } from './presentation-slots';
@@ -26,14 +26,19 @@ interface PathGeometry {
 export function ParticleOverlay({
   renderGraph,
   visibility,
+  simulationView,
 }: {
   renderGraph?: Graph;
   visibility?: SimulationParticleVisibility;
+  simulationView?: SimulationDisplayView;
 }) {
   const { t } = useI18n();
   const baseGraph = useEditor((state) => state.graph);
   const graph = renderGraph ?? baseGraph;
-  const view = useSimulation(baseGraph?.simulation ? baseGraph.diagram.id : undefined);
+  const legacyView = useSimulation(
+    !simulationView && baseGraph?.simulation ? baseGraph.diagram.id : undefined,
+  );
+  const view = simulationView ?? legacyView;
   const model = useMemo(
     () =>
       graph?.simulation

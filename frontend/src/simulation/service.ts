@@ -1,4 +1,5 @@
 import type { WorkspaceDatabase } from '../storage/database';
+import type { Graph } from '../model/types';
 import { asWorkspaceStorage } from '../storage/adapter';
 import { workspaceStorage } from '../storage/runtime';
 import type { WorkspaceStorage, WorkspaceOperation } from '../storage/contracts';
@@ -11,7 +12,7 @@ import {
   captureBehaviorReviewScope,
 } from '../behaviors/trust';
 import { collaborationPermissions } from '../collaboration/access';
-import { SimulationClient } from './client';
+import { createStudioSimulationClient, SimulationClient } from './client';
 import { SimulationRunStore, simulationRetentionLimits } from './run-store';
 import { assertSimulationModel, resolveScenario } from './schema';
 import { compareSimulationResults } from './engine';
@@ -26,7 +27,17 @@ import type {
   SimulationResult,
   SimulationState,
 } from './types';
-import type { ExecutionOptions, SimulationSpeed, WorkerUpdate } from './protocol';
+import type {
+  ExecutionOptions,
+  SimulationSpeed,
+  StudioRunCapture,
+  StudioRunState,
+  StudioWorkerCommand,
+  WorkerUpdate,
+} from './protocol';
+import { getStudioProject } from '../studio/document';
+import { studioDevEnabled } from '../studio/feature';
+import { createEmptySimulationModel } from './starter';
 
 export type SimulationStartOptions = RunOptions & {
   speed?: SimulationSpeed;
@@ -51,6 +62,29 @@ export interface SimulationView {
   run: SimulationRunInfo;
   state?: SimulationState;
   replayTimeSeconds?: number;
+}
+export interface StudioSimulationView {
+  id: string;
+  diagramId: string;
+  diagramVersion: number;
+  project: StudioRunCapture['project'];
+  model: SimulationModel;
+  options: ExecutionOptions;
+  state?: StudioRunState;
+  error?: string;
+}
+
+type StudioSimulationStart = Pick<StudioRunCapture, 'start' | 'queueSignals'> & {
+  seed?: number;
+  durationSeconds?: number;
+};
+type StudioControl = Exclude<StudioWorkerCommand, { kind: 'studio-start' }>;
+interface LiveStudioRun {
+  view: StudioSimulationView;
+  operation: WorkspaceOperation;
+  client?: ReturnType<typeof createStudioSimulationClient>;
+  ownership?: RunOwnership;
+  abort: () => void;
 }
 interface LiveRun {
   view: SimulationView;
@@ -148,6 +182,8 @@ class SimulationCurrencyError extends StorageError {
 /** One authoritative runtime shared by UI and Repository/API commands. */
 export class SimulationService {
   private runs = new Map<string, LiveRun>();
+  private studioRuns = new Map<string, LiveStudioRun>();
+  private studioStarts = new Map<string, symbol>();
   private activeRuns = new Map<string, string>();
   private listeners = new Set<() => void>();
   private revision = 0;
@@ -172,7 +208,11 @@ export class SimulationService {
   async settleBeforeAppUpdate() {
     const busy = () =>
       this.pendingWorkers > 0 ||
-      [...this.runs.values()].some((live) => !!live.client || !!live.replayReject);
+      [...this.runs.values()].some((live) => !!live.client || !!live.replayReject) ||
+      [...this.studioRuns.values()].some(
+        ({ client, view }) =>
+          !!client && view.state?.status !== 'completed' && view.state?.status !== 'failed',
+      );
     if (busy()) {
       throw new AppUpdateBlockedError('waitForRun');
     }
@@ -202,7 +242,7 @@ export class SimulationService {
     const resident = [...this.runs.values()].reduce(
       (count, live) =>
         count + Number(!!live.client) + Number(live !== replacing && !!live.replayClient),
-      0,
+      [...this.studioRuns.values()].filter(({ client }) => !!client).length,
     );
     if (resident + this.pendingWorkers >= simulationRuntimeLimits.activeRuns)
       throw new StorageError(
@@ -230,6 +270,148 @@ export class SimulationService {
   current(diagramId: string): SimulationView | undefined {
     const id = this.activeRuns.get(diagramId);
     return id ? this.runs.get(id)?.view : undefined;
+  }
+  studioView(diagramId: string): StudioSimulationView | undefined {
+    return this.studioRuns.get(diagramId)?.view;
+  }
+
+  async startStudio(
+    graph: Graph,
+    input: StudioSimulationStart = {},
+  ): Promise<StudioSimulationView> {
+    const diagramId = graph.diagram.id;
+    if (!studioDevEnabled || collaborationPermissions.role(diagramId))
+      throw new StorageError(
+        403,
+        'Studio playback requires the local Studio development workspace.',
+      );
+    if (this.studioRuns.has(diagramId) || this.studioStarts.has(diagramId))
+      throw new StorageError(409, 'This Studio project already has a live runtime.');
+    const project = getStudioProject(graph);
+    if (!project?.scenes.length)
+      throw new StorageError(422, 'Create a Score scene before starting Studio playback.');
+    const model = graph.simulation ?? createEmptySimulationModel();
+    assertSimulationModel(model);
+    const durationSeconds =
+      input.durationSeconds ??
+      graph.simulation?.defaults.durationSeconds ??
+      Math.max(1, project.scenes.reduce((frames, scene) => frames + scene.frameCount, 0) / 30);
+    const seed = input.seed ?? model.defaults.seed;
+    if (
+      !Number.isSafeInteger(seed) ||
+      seed < 0 ||
+      !Number.isFinite(durationSeconds) ||
+      durationSeconds <= 0 ||
+      durationSeconds > 315360000
+    )
+      throw new StorageError(422, 'Choose a nonnegative seed and a positive Studio run duration.');
+    const id = crypto.randomUUID();
+    const capture: StudioRunCapture = structuredClone({
+      project,
+      model,
+      options: { durationSeconds, seed, runId: id },
+      start: input.start,
+      queueSignals: input.queueSignals,
+    });
+    const releaseWorker = this.reserveWorker();
+    const generation = this.generation;
+    const start = Symbol(diagramId);
+    this.studioStarts.set(diagramId, start);
+    let operation: WorkspaceOperation | undefined;
+    let ownership: RunOwnership | undefined;
+    let live: LiveStudioRun | undefined;
+    try {
+      operation = await this.db.captureOperation();
+      ownership = await ownRun(`studio:${diagramId}`, true);
+      const current = await operation.storage.atomic(
+        'r',
+        ['settings', 'diagrams', 'nodes', 'edges', 'owners', 'datasets', 'simulationModels'],
+        async (scope) => {
+          if ((await scope.settings.get('storage-consent'))?.value !== true)
+            throw new StorageError(
+              403,
+              'Accept local browser storage before starting Studio playback.',
+            );
+          return scope.graph(diagramId);
+        },
+      );
+      await operation.check();
+      if (generation !== this.generation || this.studioStarts.get(diagramId) !== start)
+        throw new StorageError(409, 'Studio playback was cancelled.');
+      if (collaborationPermissions.role(diagramId))
+        throw new StorageError(403, 'Studio playback requires a local project.');
+      if (!current) throw new StorageError(404, 'Studio project does not exist.');
+      if (
+        JSON.stringify(current.diagram.settings.studio) !== JSON.stringify(capture.project) ||
+        JSON.stringify(current.simulation ?? createEmptySimulationModel()) !==
+          JSON.stringify(capture.model)
+      )
+        throw new StorageError(
+          409,
+          'The saved Studio project changed. Resume from its current revision.',
+        );
+      const entry: LiveStudioRun = {
+        view: {
+          id,
+          diagramId,
+          diagramVersion: current.diagram.version,
+          project: capture.project,
+          model: capture.model,
+          options: capture.options,
+        },
+        operation,
+        ownership,
+        abort: () => this.stopStudio(diagramId, id),
+      };
+      live = entry;
+      this.studioRuns.set(diagramId, entry);
+      operation.signal.addEventListener('abort', entry.abort, { once: true });
+      entry.client = createStudioSimulationClient(capture, (update) => {
+        if (this.studioRuns.get(diagramId) !== entry || entry.operation.signal.aborted) return;
+        if (update.kind === 'error') {
+          entry.view = { ...entry.view, error: update.message };
+        } else {
+          entry.view = { ...entry.view, state: update.state, error: undefined };
+          void entry.ownership?.setPaused(update.state.status !== 'running').catch(() => undefined);
+        }
+        this.emit();
+      });
+      this.watchPermissions();
+      this.emit();
+      return entry.view;
+    } catch (error) {
+      if (live) this.stopStudio(diagramId, id);
+      else {
+        ownership?.release();
+        operation?.dispose();
+      }
+      throw error;
+    } finally {
+      if (this.studioStarts.get(diagramId) === start) this.studioStarts.delete(diagramId);
+      releaseWorker();
+    }
+  }
+
+  async controlStudio(diagramId: string, id: string, command: StudioControl) {
+    const live = this.studioRuns.get(diagramId);
+    if (!live || live.view.id !== id || !live.client)
+      throw new StorageError(409, 'The Studio runtime ended. Play the current project again.');
+    await live.operation.check();
+    if (this.studioRuns.get(diagramId) !== live || collaborationPermissions.role(diagramId))
+      throw new StorageError(403, 'Studio playback is no longer available for this project.');
+    live.client.send(command);
+  }
+
+  stopStudio(diagramId: string, id?: string) {
+    if (!id) this.studioStarts.delete(diagramId);
+    const live = this.studioRuns.get(diagramId);
+    if (!live || (id && live.view.id !== id)) return;
+    this.studioRuns.delete(diagramId);
+    live.operation.signal.removeEventListener('abort', live.abort);
+    live.client?.dispose();
+    live.ownership?.release();
+    live.operation.dispose();
+    this.emit();
   }
   async selectRun(id: string) {
     const run = await this.get(id);
@@ -274,6 +456,8 @@ export class SimulationService {
         }))
         .then(({ consent, write, diagrams }) => {
           if (!this.observer || token !== this.permissionRefresh) return;
+          for (const [diagramId, live] of this.studioRuns)
+            if (!consent || !diagrams.has(diagramId)) this.stopStudio(diagramId, live.view.id);
           for (const live of this.runs.values()) {
             const unavailable = !consent || !diagrams.has(live.view.run.diagramId);
             if (unavailable || (live.replayOrigin === 'api' && !write))
@@ -1164,6 +1348,8 @@ export class SimulationService {
   dispose() {
     this.generation++;
     this.permissionRefresh++;
+    this.studioStarts.clear();
+    for (const [diagramId, live] of this.studioRuns) this.stopStudio(diagramId, live.view.id);
     for (const [id, live] of this.runs) this.removeLive(id, live);
     this.runs.clear();
     this.activeRuns.clear();

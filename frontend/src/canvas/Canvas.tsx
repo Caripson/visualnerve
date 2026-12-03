@@ -86,7 +86,7 @@ import {
   processOverview,
   useProcessNavigation,
 } from '../simulation/process-navigation';
-import { useSimulation } from '../simulation/useSimulation';
+import { useSimulation, type SimulationDisplayView } from '../simulation/useSimulation';
 import {
   logicalNodeId,
   projectSimulationCapacityNodes,
@@ -138,7 +138,10 @@ function toggleRulers() {
     );
 }
 
-export function Canvas({ studioLayer }: { studioLayer?: ReactNode } = {}) {
+export function Canvas({
+  studioLayer,
+  studioSimulation,
+}: { studioLayer?: ReactNode; studioSimulation?: SimulationDisplayView } = {}) {
   const { t, plural } = useI18n();
   const ariaLabels = useMemo(() => canvasAriaLabels(t), [t]);
   const nodeAriaLabel = useCallback((node: GraphNode) => canvasNodeAriaLabel(t, node), [t]);
@@ -160,7 +163,10 @@ export function Canvas({ studioLayer }: { studioLayer?: ReactNode } = {}) {
   const explorationBusy = useEditor((s) => s.explorationBusy);
   const explorationError = useEditor((s) => s.explorationError);
   const viewportRequest = useEditor((s) => s.viewportRequest);
-  const simulationView = useSimulation(graph?.simulation ? graph.diagram.id : undefined);
+  const legacySimulation = useSimulation(
+    !studioSimulation && graph?.simulation ? graph.diagram.id : undefined,
+  );
+  const simulationView = studioSimulation ?? legacySimulation;
   const spatial = graph ? getSpatialView(graph).mode === '3d' : false;
   const simulationProjection = useMemo(
     () =>
@@ -1199,7 +1205,11 @@ export function Canvas({ studioLayer }: { studioLayer?: ReactNode } = {}) {
       >
         {studioLayer}
         {!overview?.active && (
-          <ParticleOverlay renderGraph={renderGraph ?? undefined} visibility={particleVisibility} />
+          <ParticleOverlay
+            renderGraph={renderGraph ?? undefined}
+            visibility={particleVisibility}
+            simulationView={studioSimulation}
+          />
         )}
         {overview && (
           <Panel position="top-right" className="overview-panel">

@@ -7,10 +7,14 @@ import {
   type BehaviorParameters,
 } from '../behaviors/document';
 import { compileBehavior, validateBehaviorBindings } from '../behaviors/language';
+import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
+import type { StudioMarker, StudioScoreCue } from './score-runtime';
+
+export type { StudioMarker, StudioScoreCue } from './score-runtime';
 
 type UUID = string;
 
@@ -85,6 +89,8 @@ export interface StudioProjectV1 {
   scenes: Scene[];
   channels: ScoreChannel[];
   spans: ScoreSpan[];
+  markers?: StudioMarker[];
+  cues?: StudioScoreCue[];
   behaviorInstances?: StudioBehaviorInstance[];
 }
 
@@ -109,7 +115,8 @@ export const studioAssetLimits = {
 
 const projectPath = 'diagram.settings.studio';
 const requiredCollections = ['assets', 'cast', 'sprites', 'scenes', 'channels', 'spans'] as const;
-const collections = [...requiredCollections, 'behaviorInstances'] as const;
+const optionalCollections = ['behaviorInstances', 'markers', 'cues'] as const;
+const collections = [...requiredCollections, ...optionalCollections] as const;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 export class StudioDocumentError extends StorageError {
@@ -359,6 +366,85 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
   );
 }
 
+function marker(value: unknown, path: string, fields: FieldCheck): asserts value is StudioMarker {
+  const item = fields(value, path, ['id', 'sceneId', 'name', 'frame']);
+  identity(item.id, `${path}.id`);
+  identity(item.sceneId, `${path}.sceneId`);
+  name(item.name, `${path}.name`);
+  integer(item.frame, 0, `${path}.frame`);
+}
+
+function cue(value: unknown, path: string, fields: FieldCheck): asserts value is StudioScoreCue {
+  const item = fields(value, path, ['id', 'sceneId', 'frame', 'action']);
+  identity(item.id, `${path}.id`);
+  identity(item.sceneId, `${path}.sceneId`);
+  integer(item.frame, 0, `${path}.frame`);
+
+  const action = item.action;
+  const actionPath = `${path}.action`;
+  requireValue(record(action), actionPath, 'Choose a Score cue action.');
+  switch (action.kind) {
+    case 'goto':
+    case 'loop':
+      fields(action, actionPath, ['kind', 'markerId']);
+      identity(action.markerId, `${actionPath}.markerId`);
+      return;
+    case 'wait':
+      fields(action, actionPath, ['kind', 'signal'], ['markerId']);
+      requireValue(
+        typeof action.signal === 'string' &&
+          action.signal.trim().length > 0 &&
+          action.signal.length <= BEHAVIOR_LIMITS.messageLength &&
+          !/\p{Cc}/u.test(action.signal),
+        `${actionPath}.signal`,
+        `A signal name must use 1–${BEHAVIOR_LIMITS.messageLength} printable characters.`,
+      );
+      if (Object.hasOwn(action, 'markerId')) identity(action.markerId, `${actionPath}.markerId`);
+      return;
+    default:
+      requireValue(false, `${actionPath}.kind`, 'Unknown Score cue action.');
+  }
+}
+
+function requireScoreFrame(
+  item: Pick<StudioMarker, 'sceneId' | 'frame'>,
+  scenes: ReadonlyMap<UUID, Scene>,
+  path: string,
+) {
+  const scene = scenes.get(item.sceneId);
+  requireValue(scene, `${path}.sceneId`, 'Choose a scene in this project.');
+  requireValue(item.frame < scene.frameCount, `${path}.frame`, 'Choose a frame within the scene.');
+}
+
+function validateScoreControls(
+  project: Record<string, unknown>,
+  scenes: ReadonlyMap<UUID, Scene>,
+  fields: FieldCheck,
+) {
+  const markers = Object.hasOwn(project, 'markers')
+    ? readCollection(project.markers, 'markers', marker, fields)
+    : undefined;
+  const names = new Set<string>();
+  for (const [index, item] of [...(markers?.values() ?? [])].entries()) {
+    const path = `${projectPath}.markers.${index}`;
+    requireScoreFrame(item, scenes, path);
+    const key = `${item.sceneId}:${item.name.trim()}`;
+    requireValue(!names.has(key), `${path}.name`, 'Marker names must be unique within a scene.');
+    names.add(key);
+  }
+  if (!Object.hasOwn(project, 'cues')) return;
+  const cues = readCollection(project.cues, 'cues', cue, fields);
+  for (const [index, item] of [...cues.values()].entries()) {
+    const path = `${projectPath}.cues.${index}`;
+    requireScoreFrame(item, scenes, path);
+    requireValue(
+      item.action.markerId === undefined || markers?.has(item.action.markerId),
+      `${path}.action.markerId`,
+      'Choose a marker in this project.',
+    );
+  }
+}
+
 function behaviorInstance(
   value: unknown,
   path: string,
@@ -463,7 +549,7 @@ function validateProject(
     value,
     projectPath,
     ['schemaVersion', ...requiredCollections],
-    ['behaviorInstances'],
+    optionalCollections,
   );
   const assets = readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
   const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
@@ -471,6 +557,7 @@ function validateProject(
   const scenes = readCollection<Scene>(project.scenes, 'scenes', scene, fields);
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
+  validateScoreControls(project, scenes, fields);
   if (Object.hasOwn(project, 'behaviorInstances'))
     validateBehaviorInstances(
       readCollection(project.behaviorInstances, 'behaviorInstances', behaviorInstance, fields),
@@ -603,6 +690,8 @@ export function createStudioIdMap(): StudioIdMap {
     channels: new Map(),
     spans: new Map(),
     behaviorInstances: new Map(),
+    markers: new Map(),
+    cues: new Map(),
   };
 }
 
@@ -654,6 +743,12 @@ export function remapStudioGraph(
   for (const item of studio.spans) {
     item.channelId = remap('channels', item.channelId);
     item.spriteId = remap('sprites', item.spriteId);
+  }
+  for (const item of studio.markers ?? []) item.sceneId = remap('scenes', item.sceneId);
+  for (const item of studio.cues ?? []) {
+    item.sceneId = remap('scenes', item.sceneId);
+    if (item.action.markerId !== undefined)
+      item.action.markerId = remap('markers', item.action.markerId);
   }
   if (studio.behaviorInstances?.length) {
     const references = new Map(

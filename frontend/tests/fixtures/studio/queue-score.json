@@ -1,0 +1,301 @@
+{
+  "format": "visual-nerve-studio",
+  "formatVersion": 1,
+  "graph": {
+    "format": "visual-nerve",
+    "formatVersion": 1,
+    "diagram": {
+      "id": "daa00000-0000-4000-8000-000000000002",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "name": "Studio · Normalday and Rush",
+      "type": "process-simulator",
+      "favorite": false,
+      "tags": [],
+      "metadata": {},
+      "settings": {
+        "grid": true,
+        "snap": false,
+        "studio": {
+          "schemaVersion": 1,
+          "assets": [],
+          "cast": [
+            {
+              "id": "daa10000-0000-4000-8000-00000000000a",
+              "name": "Normalday",
+              "content": {
+                "kind": "text",
+                "text": "Normalday"
+              }
+            },
+            {
+              "id": "daa10000-0000-4000-8000-00000000000b",
+              "name": "Rush",
+              "content": {
+                "kind": "text",
+                "text": "Rush"
+              }
+            }
+          ],
+          "sprites": [
+            {
+              "id": "daa10000-0000-4000-8000-000000000014",
+              "castId": "daa10000-0000-4000-8000-00000000000a",
+              "name": "Normalday",
+              "transform": {
+                "xPx": 80,
+                "yPx": 30,
+                "widthPx": 180,
+                "heightPx": 54,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "daa10000-0000-4000-8000-000000000015",
+              "castId": "daa10000-0000-4000-8000-00000000000b",
+              "name": "Rush",
+              "transform": {
+                "xPx": 80,
+                "yPx": 30,
+                "widthPx": 180,
+                "heightPx": 54,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            }
+          ],
+          "scenes": [
+            {
+              "id": "daa10000-0000-4000-8000-000000000001",
+              "name": "Checkout",
+              "frameCount": 120
+            }
+          ],
+          "channels": [
+            {
+              "id": "daa10000-0000-4000-8000-000000000002",
+              "sceneId": "daa10000-0000-4000-8000-000000000001",
+              "name": "Queue status"
+            }
+          ],
+          "spans": [
+            {
+              "id": "daa10000-0000-4000-8000-00000000001e",
+              "channelId": "daa10000-0000-4000-8000-000000000002",
+              "spriteId": "daa10000-0000-4000-8000-000000000014",
+              "firstFrame": 0,
+              "endFrame": 30
+            },
+            {
+              "id": "daa10000-0000-4000-8000-00000000001f",
+              "channelId": "daa10000-0000-4000-8000-000000000002",
+              "spriteId": "daa10000-0000-4000-8000-000000000015",
+              "firstFrame": 30,
+              "endFrame": 120
+            }
+          ],
+          "markers": [
+            {
+              "id": "daa10000-0000-4000-8000-000000000003",
+              "sceneId": "daa10000-0000-4000-8000-000000000001",
+              "name": "Normalday",
+              "frame": 0
+            },
+            {
+              "id": "daa10000-0000-4000-8000-000000000004",
+              "sceneId": "daa10000-0000-4000-8000-000000000001",
+              "name": "Rush",
+              "frame": 30
+            }
+          ],
+          "cues": [
+            {
+              "id": "daa10000-0000-4000-8000-000000000028",
+              "sceneId": "daa10000-0000-4000-8000-000000000001",
+              "frame": 0,
+              "action": {
+                "kind": "wait",
+                "signal": "rush",
+                "markerId": "daa10000-0000-4000-8000-000000000004"
+              }
+            },
+            {
+              "id": "daa10000-0000-4000-8000-000000000029",
+              "sceneId": "daa10000-0000-4000-8000-000000000001",
+              "frame": 30,
+              "action": {
+                "kind": "wait",
+                "signal": "normal",
+                "markerId": "daa10000-0000-4000-8000-000000000003"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "nodes": [
+      {
+        "id": "daa00001-0000-4000-8000-000000000007",
+        "version": 1,
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "diagramId": "daa00000-0000-4000-8000-000000000002",
+        "title": "Arrivals",
+        "nodeType": "start",
+        "x": 80,
+        "y": 120,
+        "width": 200,
+        "height": 86,
+        "tags": [],
+        "ownerIds": [],
+        "collapsed": false,
+        "metadata": {},
+        "externalId": "source"
+      },
+      {
+        "id": "daa00001-0000-4000-8000-000000000008",
+        "version": 1,
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "diagramId": "daa00000-0000-4000-8000-000000000002",
+        "title": "Work",
+        "nodeType": "process",
+        "x": 400,
+        "y": 120,
+        "width": 200,
+        "height": 86,
+        "tags": [],
+        "ownerIds": [],
+        "collapsed": false,
+        "metadata": {},
+        "externalId": "work"
+      },
+      {
+        "id": "daa00001-0000-4000-8000-000000000009",
+        "version": 1,
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "diagramId": "daa00000-0000-4000-8000-000000000002",
+        "title": "Revenue",
+        "nodeType": "end",
+        "x": 720,
+        "y": 120,
+        "width": 200,
+        "height": 86,
+        "tags": [],
+        "ownerIds": [],
+        "collapsed": false,
+        "metadata": {},
+        "externalId": "outcome"
+      }
+    ],
+    "edges": [
+      {
+        "id": "daa00002-0000-4000-8000-000000000007",
+        "version": 1,
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "diagramId": "daa00000-0000-4000-8000-000000000002",
+        "sourceNodeId": "daa00001-0000-4000-8000-000000000007",
+        "targetNodeId": "daa00001-0000-4000-8000-000000000008",
+        "edgeType": "relationship",
+        "direction": "forward",
+        "style": "solid",
+        "metadata": {},
+        "externalId": "source-work"
+      },
+      {
+        "id": "daa00002-0000-4000-8000-000000000008",
+        "version": 1,
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "diagramId": "daa00000-0000-4000-8000-000000000002",
+        "sourceNodeId": "daa00001-0000-4000-8000-000000000008",
+        "targetNodeId": "daa00001-0000-4000-8000-000000000009",
+        "edgeType": "relationship",
+        "direction": "forward",
+        "style": "solid",
+        "metadata": {},
+        "externalId": "work-outcome"
+      }
+    ],
+    "owners": [],
+    "simulation": {
+      "type": "process-simulator",
+      "schemaVersion": 1,
+      "currency": "SEK",
+      "particleTypes": [
+        {
+          "id": "work-item",
+          "name": "Work item",
+          "color": "#2563eb",
+          "revenue": 100,
+          "complexity": {
+            "min": 1,
+            "max": 1
+          },
+          "priority": 1
+        }
+      ],
+      "nodes": [
+        {
+          "id": "daa00001-0000-4000-8000-000000000007",
+          "name": "Arrivals",
+          "type": "source",
+          "source": {
+            "particleTypeId": "work-item",
+            "burst": 24,
+            "maxCount": 24
+          }
+        },
+        {
+          "id": "daa00001-0000-4000-8000-000000000008",
+          "name": "Work",
+          "type": "work",
+          "work": {
+            "processingSeconds": 0.2,
+            "capacity": 1,
+            "queueDiscipline": "fifo"
+          }
+        },
+        {
+          "id": "daa00001-0000-4000-8000-000000000009",
+          "name": "Revenue",
+          "type": "outcome",
+          "outcome": {
+            "status": "completed",
+            "revenue": true
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "daa00002-0000-4000-8000-000000000007",
+          "sourceNodeId": "daa00001-0000-4000-8000-000000000007",
+          "targetNodeId": "daa00001-0000-4000-8000-000000000008",
+          "travelSeconds": 0
+        },
+        {
+          "id": "daa00002-0000-4000-8000-000000000008",
+          "sourceNodeId": "daa00001-0000-4000-8000-000000000008",
+          "targetNodeId": "daa00001-0000-4000-8000-000000000009",
+          "travelSeconds": 0
+        }
+      ],
+      "resources": [],
+      "improvements": [],
+      "scenarios": [],
+      "defaults": {
+        "durationSeconds": 8,
+        "seed": 42
+      },
+      "retention": {
+        "particles": 300,
+        "events": 2000,
+        "checkpoints": 20
+      }
+    }
+  }
+}

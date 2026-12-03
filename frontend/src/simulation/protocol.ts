@@ -1,3 +1,11 @@
+import type { StudioProjectV1 } from '../studio/document';
+import type {
+  StudioScoreIntent,
+  StudioScorePosition,
+  StudioScoreProjection,
+  StudioScoreSnapshot,
+  StudioScoreTraceRow,
+} from '../studio/score-runtime';
 import type {
   RunOptions,
   SimulationModel,
@@ -33,3 +41,40 @@ export type WorkerUpdate =
       reserveClose?: { requestId: string; command?: SimulationReserveClose };
     }
   | { kind: 'error'; message: string };
+
+export interface StudioQueueSignals {
+  upper: number;
+  lower: number;
+  upSignal: string;
+  downSignal: string;
+}
+
+export interface StudioRunCapture {
+  project: StudioProjectV1;
+  model: SimulationModel;
+  options: ExecutionOptions;
+  start?: StudioScorePosition | { markerId: string };
+  queueSignals?: StudioQueueSignals;
+}
+
+export interface StudioRunState {
+  status: 'paused' | 'running' | 'completed' | 'failed';
+  tick: number;
+  horizonTick: number;
+  model: SimulationState;
+  score: StudioScoreSnapshot;
+  trace: StudioScoreTraceRow[];
+  pendingInputs: number;
+  preview?: StudioScoreProjection;
+  message?: string;
+}
+
+export type StudioWorkerCommand =
+  | { kind: 'studio-start'; capture: StudioRunCapture }
+  | { kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-leave-preview' }
+  | { kind: 'studio-input'; intent: StudioScoreIntent }
+  | { kind: 'studio-preview'; position: StudioScorePosition };
+
+export type StudioWorkerUpdate =
+  | { kind: 'studio-state'; state: StudioRunState }
+  | Extract<WorkerUpdate, { kind: 'error' }>;

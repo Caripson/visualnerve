@@ -1,10 +1,14 @@
 import { useSyncExternalStore } from 'react';
-import { simulationService } from './service';
+import { simulationService, type SimulationView } from './service';
 import { useEditor } from '../state/editor';
 import { simulationTopologyCompatible } from './topology';
 
 const inactiveSubscribe = () => () => {};
 const inactiveVersion = () => 0;
+
+export type SimulationDisplayView = Pick<SimulationView, 'state' | 'replayTimeSeconds'> & {
+  run: Pick<SimulationView['run'], 'id' | 'model' | 'options'>;
+};
 
 export function useSimulation(diagramId?: string, runId?: string) {
   const currentDiagramId = useEditor((state) => state.graph?.diagram.id);

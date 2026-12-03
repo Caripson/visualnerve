@@ -125,6 +125,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.studio-score-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 .studio-score-span,
 .studio-score-span-preview {
   position: absolute;

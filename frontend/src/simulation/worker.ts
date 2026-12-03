@@ -1,11 +1,21 @@
 /// <reference lib="webworker" />
 import { SimulationEngine } from './engine';
-import type { WorkerCommand, WorkerUpdate, SimulationSpeed, ExecutionOptions } from './protocol';
+import { studioScoreTicksPerSecond } from '../studio/score-runtime';
+import type {
+  WorkerCommand,
+  WorkerUpdate,
+  StudioWorkerCommand,
+  StudioWorkerUpdate,
+  SimulationSpeed,
+  ExecutionOptions,
+} from './protocol';
+import { StudioWorkerRun } from './studio-worker';
 import type { SimulationModel } from './types';
 
 // Execution lives here, independently of the canvas, React, and requestAnimationFrame.
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 let engine: SimulationEngine | undefined;
+let studio: StudioWorkerRun | undefined;
 let model: SimulationModel;
 let options: ExecutionOptions;
 let speed: SimulationSpeed = 1;
@@ -14,7 +24,9 @@ let stopped = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastPublish = 0;
 let target = 0;
-const post = (update: WorkerUpdate) => scope.postMessage(update);
+let studioTarget = 0;
+let studioCatchup = false;
+const post = (update: WorkerUpdate | StudioWorkerUpdate) => scope.postMessage(update);
 function publish(
   final = false,
   reserveClose?: Extract<WorkerUpdate, { kind: 'state' }>['reserveClose'],
@@ -40,6 +52,10 @@ function publish(
 }
 function tick() {
   timer = undefined;
+  if (studio) {
+    tickStudio(studio);
+    return;
+  }
   if (!engine || paused || stopped) return;
   try {
     // Wall time controls pacing only. DES timestamps and ordering are never derived from it.
@@ -54,11 +70,99 @@ function tick() {
     post({ kind: 'error', message: (error as Error).message });
   }
 }
-scope.onmessage = (event: MessageEvent<WorkerCommand>) => {
+
+function publishStudio(run: StudioWorkerRun) {
+  if (!run.canPublish) return;
+  post({ kind: 'studio-state', state: run.state() });
+  lastPublish = performance.now();
+}
+
+function tickStudio(run: StudioWorkerRun) {
+  if (!run.running) return;
+  try {
+    if (!studioCatchup) {
+      studioTarget =
+        speed === 'max'
+          ? run.horizonTick
+          : Math.min(run.horizonTick, studioTarget + (studioScoreTicksPerSecond / 40) * speed);
+    }
+    const reached = run.advance(studioTarget);
+    studioCatchup = !reached;
+    if (!run.running || performance.now() - lastPublish >= 50) publishStudio(run);
+    if (run.running) timer = setTimeout(tick, speed === 'max' || !reached ? 0 : 25);
+  } catch (error) {
+    run.dispose();
+    studio = undefined;
+    post({ kind: 'error', message: (error as Error).message });
+  }
+}
+
+function isStudioCommand(
+  command: WorkerCommand | StudioWorkerCommand,
+): command is StudioWorkerCommand {
+  return command.kind.startsWith('studio-');
+}
+
+function handleStudioCommand(command: StudioWorkerCommand) {
+  if (command.kind === 'studio-start') {
+    const run = new StudioWorkerRun(command.capture);
+    const execution = command.capture.options;
+    studio?.dispose();
+    engine?.stop();
+    engine = undefined;
+    studio = run;
+    studioTarget = 0;
+    studioCatchup = false;
+    speed = execution.animated === false ? 'max' : (execution.speed ?? 1);
+  } else {
+    if (!studio) throw new Error('Start a Studio run first.');
+    switch (command.kind) {
+      case 'studio-play': {
+        const wasRunning = studio.running;
+        studio.play();
+        if (!wasRunning && studio.running) studioTarget = studio.tick;
+        break;
+      }
+      case 'studio-pause':
+        studio.pause();
+        break;
+      case 'studio-reset':
+        studio.reset();
+        studioTarget = 0;
+        studioCatchup = false;
+        break;
+      case 'studio-input':
+        studio.input(command.intent);
+        break;
+      case 'studio-preview':
+        studio.seekPreview(command.position);
+        break;
+      case 'studio-leave-preview':
+        studio.leavePreview();
+        break;
+    }
+  }
+
+  if (!studio.running && timer !== undefined) {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  publishStudio(studio);
+  if (studio.running && timer === undefined) timer = setTimeout(tick, 0);
+}
+
+scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => {
   try {
     const command = event.data;
+    if (isStudioCommand(command)) {
+      handleStudioCommand(command);
+      return;
+    }
+    if (studio && command.kind !== 'start') return;
     if (command.kind === 'start') {
       if (timer) clearTimeout(timer);
+      studio?.dispose();
+      studio = undefined;
       engine?.stop();
       model = command.model;
       options = command.options;

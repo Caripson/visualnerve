@@ -18,6 +18,7 @@ type DragMode = 'move' | 'start' | 'end';
 interface StudioScoreProps {
   project: StudioProjectV1;
   sceneId: string;
+  playheadFrame?: number;
   selectedSpriteId?: string;
   selectedSpanId?: string;
   onSelect: (spriteId: string, spanId: string) => void;
@@ -161,6 +162,7 @@ function ScoreRangeEditor({
 export function StudioScore({
   project,
   sceneId,
+  playheadFrame,
   selectedSpriteId,
   selectedSpanId,
   onSelect,
@@ -343,6 +345,13 @@ export function StudioScore({
                     {frame}
                   </span>
                 ))}
+                {playheadFrame !== undefined && playheadFrame < scene.frameCount && (
+                  <i
+                    className="studio-score-playhead"
+                    data-playhead-frame={playheadFrame}
+                    style={{ left: playheadFrame * pixelsPerFrame }}
+                  />
+                )}
               </div>
             </div>
             <ul className="studio-score-channels" aria-label="Channels">

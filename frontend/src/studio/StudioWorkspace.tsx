@@ -1,16 +1,19 @@
 import { useReactFlow } from '@xyflow/react';
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { Canvas } from '../canvas/Canvas';
 import { collaborationPermissions } from '../collaboration/access';
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { workspace } from '../storage/workspace';
+import { simulationService } from '../simulation/service';
+import type { StudioWorkerCommand } from '../simulation/protocol';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { emptyStudioProject, getStudioProject, type SpriteInstance } from './document';
 import { importStudioImage, prepareStudioImage, replaceStudioCastImage } from './images';
 import { StudioCastPanel, studioCastDragType } from './StudioCastPanel';
 import { StudioScore } from './StudioScore';
+import { StudioScoreControls } from './StudioScoreControls';
 import { StudioStageSprites } from './StudioStageSprites';
 import { StudioSpriteInspector } from './StudioSpriteInspector';
 import {
@@ -51,6 +54,17 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
   const flow = useReactFlow();
   const diagramId = graph.diagram.id;
   const project = useMemo(() => getStudioProject(graph), [graph]);
+  useSyncExternalStore(
+    simulationService.subscribe,
+    simulationService.version,
+    simulationService.version,
+  );
+  const run = simulationService.studioView(diagramId);
+  const live = run?.state;
+  const preview = live?.preview;
+  const livePosition = preview?.position ?? live?.score.position;
+  const [runError, setRunError] = useState('');
+  const [signals, setSignals] = useState({ upper: '20', lower: '10' });
   const [layout, setLayout] = useState(() => initialLayout(graph));
   const [layoutStatus, setLayoutStatus] = useState<'saving' | 'saved'>();
   const [castId, setCastId] = useState<string>();
@@ -62,6 +76,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
   const fullscreenExit = useRef<HTMLButtonElement>(null);
   const fullscreen = useStudioFullscreen(root);
   const pending = useRef<AbortController | undefined>(undefined);
+  const starting = useRef(false);
   const userSelected = useRef(false);
   const userArrangedPanels = useRef(false);
   const layoutWrite = useRef(Promise.resolve());
@@ -77,6 +92,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
     },
     [],
   );
+  useEffect(() => () => simulationService.stopStudio(diagramId), [diagramId]);
   useEffect(() => {
     let active = true;
     void workspace.repo.db.settings
@@ -122,7 +138,8 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
   const linkedSprite = selectedNodeId
     ? project?.sprites.find((sprite) => sprite.nodeId === selectedNodeId)
     : undefined;
-  const scene = project?.scenes[0];
+  const scene =
+    project?.scenes.find(({ id }) => id === livePosition?.sceneId) ?? project?.scenes[0];
   const firstChannel = scene && project?.channels.find(({ sceneId }) => sceneId === scene.id);
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
@@ -132,6 +149,15 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = panelOpen || scoreVisible;
   const behaviorDefinitions = getBehaviorLibrary(graph).definitions;
+  const stageProject = useMemo(() => {
+    if (!live || !run) return project;
+    const active = new Set((preview ?? live.score).activeSpriteIds);
+    const scheduled = new Set(run.project.spans.map(({ spriteId }) => spriteId));
+    return {
+      ...run.project,
+      sprites: run.project.sprites.filter(({ id }) => !scheduled.has(id) || active.has(id)),
+    };
+  }, [live, preview, project, run]);
   const stagePosition = (clientX?: number, clientY?: number): StagePosition => {
     const bounds = surface.current?.getBoundingClientRect();
     const { x, y } = flow.screenToFlowPosition({
@@ -270,6 +296,54 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
     useEditor.setState({ focusNode: id });
   }
 
+  function runControl(command: Exclude<StudioWorkerCommand, { kind: 'studio-start' }>) {
+    if (!run) return;
+    setRunError('');
+    void simulationService
+      .controlStudio(diagramId, run.id, command)
+      .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
+  }
+
+  async function playStudio(markerId?: string) {
+    if (starting.current) return;
+    starting.current = true;
+    setRunError('');
+    try {
+      const currentRun = simulationService.studioView(diagramId);
+      if (
+        currentRun &&
+        currentRun.state?.status !== 'completed' &&
+        currentRun.state?.status !== 'failed' &&
+        !currentRun.error
+      ) {
+        await simulationService.controlStudio(diagramId, currentRun.id, { kind: 'studio-play' });
+        return;
+      }
+      if (currentRun) simulationService.stopStudio(diagramId, currentRun.id);
+      await workspace.settled();
+      const saved = useEditor.getState().graph;
+      if (!saved || saved.diagram.id !== diagramId) return;
+      const started = await simulationService.startStudio(saved, {
+        ...(markerId ? { start: { markerId } } : {}),
+        ...(saved.simulation
+          ? {
+              queueSignals: {
+                upper: Number(signals.upper),
+                lower: Number(signals.lower),
+                upSignal: 'rush',
+                downSignal: 'normal',
+              },
+            }
+          : {}),
+      });
+      await simulationService.controlStudio(diagramId, started.id, { kind: 'studio-play' });
+    } catch (cause) {
+      setRunError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      starting.current = false;
+    }
+  }
+
   function stageDrop(event: DragEvent<HTMLDivElement>) {
     if (!panelOpen) return;
     const { dataTransfer } = event;
@@ -303,14 +377,25 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
       onDrop={stageDrop}
     >
       <Canvas
+        studioSimulation={
+          graph.simulation && live && run
+            ? {
+                run,
+                state: {
+                  ...live.model,
+                  status: live.status === 'paused' ? 'paused' : live.model.status,
+                },
+              }
+            : undefined
+        }
         studioLayer={
-          project && (
+          stageProject && (
             <StudioStageSprites
               graph={graph}
-              project={project}
+              project={stageProject}
               selection={selection.spriteId}
               choose={chooseSprite}
-              interactive={studioToolsOpen}
+              interactive={studioToolsOpen && !preview && live?.status !== 'running'}
               move={moveSprite}
             />
           )
@@ -332,57 +417,133 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
     />
   );
 
-  const inspector = selected && selectedMember ? (
-    <StudioSpriteInspector
-      sprite={selected}
-      member={selectedMember}
-      node={graph.nodes.find(({ id }) => id === selected.nodeId)}
-      instances={project?.behaviorInstances}
-      definitions={behaviorDefinitions}
-      onUpdate={(changes) => changeSprite(selected.id, changes)}
-      onRevealNode={revealChartNode}
-      onAddToScore={
-        scoreVisible && firstChannel
-          ? () =>
-              editAndReport('Add sprite to Score', (current) => ({
-                ...addStudioSpan(current, selected.id, firstChannel.id),
-                spriteId: selected.id,
-              }))
-          : undefined
-      }
-    />
-  ) : (
-    <p className="studio-empty-panel">Select a sprite on Stage or in Score.</p>
-  );
+  const inspector =
+    selected && selectedMember ? (
+      <StudioSpriteInspector
+        sprite={selected}
+        member={selectedMember}
+        node={graph.nodes.find(({ id }) => id === selected.nodeId)}
+        instances={project?.behaviorInstances}
+        definitions={behaviorDefinitions}
+        onUpdate={(changes) => changeSprite(selected.id, changes)}
+        onRevealNode={revealChartNode}
+        onAddToScore={
+          scoreVisible && firstChannel
+            ? () =>
+                editAndReport('Add sprite to Score', (current) => ({
+                  ...addStudioSpan(current, selected.id, firstChannel.id),
+                  spriteId: selected.id,
+                }))
+            : undefined
+        }
+      />
+    ) : (
+      <p className="studio-empty-panel">Select a sprite on Stage or in Score.</p>
+    );
 
   const score =
     project && scene ? (
-      <StudioScore
-        project={project}
-        sceneId={scene.id}
-        selectedSpriteId={selection.spriteId}
-        selectedSpanId={selection.spanId}
-        onSelect={chooseSprite}
-        onAddChannel={() =>
-          editAndReport('Add Score channel', (current) => ({
-            graph: addStudioChannel(current, scene.id),
-          }))
-        }
-        onUpdateSpan={(spanId, range) =>
-          editAndReport('Edit Score span', (current) => ({
-            graph: updateStudioSpan(current, spanId, range),
-          }))
-        }
-        onDropCast={(id, target) =>
-          editAndReport('Place Cast member in Score', (current) => {
-            const { graph: placed, spriteId } = placeStudioMember(current, id, stagePosition());
-            return {
-              ...addStudioSpan(placed, spriteId, target.channelId, target.firstFrame),
-              spriteId,
-            };
-          })
-        }
-      />
+      <div className="studio-score-workspace">
+        <StudioScoreControls
+          project={project}
+          sceneId={scene.id}
+          snapshot={live?.score}
+          status={live?.status}
+          running={live?.status === 'running'}
+          preview={preview?.position}
+          error={runError || run?.error || live?.message}
+          onPlay={(markerId) => void playStudio(markerId)}
+          onPause={() => runControl({ kind: 'studio-pause' })}
+          onReset={() => runControl({ kind: 'studio-reset' })}
+          onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
+          onPreview={(position) => runControl({ kind: 'studio-preview', position })}
+          onLeavePreview={() => runControl({ kind: 'studio-leave-preview' })}
+          onAddMarker={(name, frame) =>
+            editAndReport('Add Score marker', (current) => {
+              const model = getStudioProject(current);
+              if (!model) throw new Error('Open a Studio scene.');
+              return {
+                graph: withStudioProject(current, {
+                  ...model,
+                  markers: [
+                    ...(model.markers ?? []),
+                    { id: crypto.randomUUID(), sceneId: scene.id, name, frame },
+                  ],
+                }),
+              };
+            })
+          }
+          onAddCue={(frame, action) =>
+            editAndReport('Add Score cue', (current) => {
+              const model = getStudioProject(current);
+              if (!model) throw new Error('Open a Studio scene.');
+              return {
+                graph: withStudioProject(current, {
+                  ...model,
+                  cues: [
+                    ...(model.cues ?? []),
+                    { id: crypto.randomUUID(), sceneId: scene.id, frame, action },
+                  ],
+                }),
+              };
+            })
+          }
+        />
+        {graph.simulation && (
+          <div className="studio-queue-controls">
+            <label>
+              Rush above
+              <input
+                type="number"
+                min={1}
+                value={signals.upper}
+                disabled={!!run && live?.status !== 'completed'}
+                onChange={(event) => setSignals({ ...signals, upper: event.currentTarget.value })}
+              />
+            </label>
+            <label>
+              Normal below
+              <input
+                type="number"
+                min={1}
+                value={signals.lower}
+                disabled={!!run && live?.status !== 'completed'}
+                onChange={(event) => setSignals({ ...signals, lower: event.currentTarget.value })}
+              />
+            </label>
+            {live && (
+              <output aria-label="Studio queue length">{live.model.metrics.queue.current}</output>
+            )}
+          </div>
+        )}
+        <StudioScore
+          project={project}
+          sceneId={scene.id}
+          playheadFrame={livePosition?.frame}
+          selectedSpriteId={selection.spriteId}
+          selectedSpanId={selection.spanId}
+          onSelect={chooseSprite}
+          onAddChannel={() =>
+            editAndReport('Add Score channel', (current) => ({
+              graph: addStudioChannel(current, scene.id),
+            }))
+          }
+          onUpdateSpan={(spanId, range) =>
+            editAndReport('Edit Score span', (current) => ({
+              graph: updateStudioSpan(current, spanId, range),
+            }))
+          }
+          onDropCast={(id, target) =>
+            editAndReport('Place Cast member in Score', (current) => {
+              const { graph: placed, spriteId } = placeStudioMember(current, id, stagePosition());
+              return {
+                ...addStudioSpan(placed, spriteId, target.channelId, target.firstFrame),
+                spriteId,
+              };
+            })
+          }
+        />
+      </div>
     ) : (
       <div className="studio-empty-panel">
         <button
@@ -425,10 +586,18 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
               Find sprite for node
             </button>
           )}
-          <button type="button" hidden={!!fullscreen.mode} onClick={() => void fullscreen.enter('workspace')}>
+          <button
+            type="button"
+            hidden={!!fullscreen.mode}
+            onClick={() => void fullscreen.enter('workspace')}
+          >
             Workspace fullscreen
           </button>
-          <button type="button" hidden={!!fullscreen.mode} onClick={() => void fullscreen.enter('stage')}>
+          <button
+            type="button"
+            hidden={!!fullscreen.mode}
+            onClick={() => void fullscreen.enter('stage')}
+          >
             Stage fullscreen
           </button>
           {layoutStatus && (
