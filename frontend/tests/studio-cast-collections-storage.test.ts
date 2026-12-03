@@ -1,5 +1,6 @@
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { blankGraph } from '../src/model/types';
 import { VaultCrypto } from '../src/security/vault-crypto';
 import { VaultLogicalRecordCodec } from '../src/security/vault-logical-record';
 import { VaultSession } from '../src/security/vault-session';
@@ -9,7 +10,9 @@ import { migrateWorkspace } from '../src/storage/migration';
 import { Repository } from '../src/storage/repository';
 import { studioCastCollectionsPreference } from '../src/storage/studio-cast-collections-preference';
 import { Workspace } from '../src/storage/workspace';
+import { withStudioProject } from '../src/studio/authoring';
 import type { StudioCastCollection } from '../src/studio/cast-collections';
+import { emptyStudioProject, getStudioProject, type StudioAssetV1 } from '../src/studio/document';
 import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/transfer';
 
 vi.mock(import('../src/studio/feature'), async (load) => ({
@@ -189,4 +192,71 @@ it('treats a Cast-only workspace as existing work and validates catalog migratio
     status: 'verified',
   });
   expect(await workspace.readStudioCastCollections()).toEqual([incoming]);
+});
+
+it('verifies raster originals before writing an imported project, backup or migration', async () => {
+  const data =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRygAAAAASUVORK5CYII=';
+  const bytes = Buffer.from(data, 'base64');
+  const asset: StudioAssetV1 = {
+    id: crypto.randomUUID(),
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    data,
+    byteLength: bytes.length,
+    widthPx: 1,
+    heightPx: 1,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })),
+  );
+  const member = {
+    id: crypto.randomUUID(),
+    name: 'Original artwork',
+    content: { kind: 'asset' as const, assetId: asset.id },
+  };
+  const graph = withStudioProject(blankGraph('Drawing'), {
+    ...emptyStudioProject(),
+    assets: [asset],
+    cast: [member],
+  });
+  const saved = await repo.importGraph(graph);
+  const catalog = { ...collection('Drawing kit'), assets: [asset], members: [member] };
+  await workspace.updateStudioCastCollections(() => [catalog]);
+  const backup = decodeWorkspaceTransfer(encodeWorkspaceTransfer(await db.backup()));
+
+  const forged = structuredClone(saved);
+  getStudioProject(forged)!.assets[0].widthPx = 2;
+  const beforeWrite = vi.fn();
+  await expect(repo.importGraph(forged, beforeWrite)).rejects.toMatchObject({ status: 422 });
+
+  const invalidProjectBackup = structuredClone(backup);
+  invalidProjectBackup.diagrams = [forged.diagram];
+  await expect(repo.restore(invalidProjectBackup, 'replace', beforeWrite)).rejects.toMatchObject({
+    status: 422,
+  });
+  await expect(
+    migrateWorkspace(db, invalidProjectBackup, { replaceExisting: true, beforeWrite }),
+  ).rejects.toMatchObject({ status: 422 });
+
+  const invalidCatalogBackup = structuredClone(backup);
+  invalidCatalogBackup.settings.find((entry) => entry.key === key)!.value = {
+    formatVersion: 1,
+    collections: [{ ...catalog, assets: [{ ...asset, sha256: '0'.repeat(64) }] }],
+  };
+  await expect(repo.restore(invalidCatalogBackup, 'replace', beforeWrite)).rejects.toMatchObject({
+    status: 422,
+  });
+  await expect(
+    migrateWorkspace(db, invalidCatalogBackup, { replaceExisting: true, beforeWrite }),
+  ).rejects.toMatchObject({ status: 422 });
+  expect(beforeWrite).not.toHaveBeenCalled();
+
+  await session.lock();
+  await session.unlock(password);
+  expect(await repo.getGraph(saved.diagram.id)).toEqual(saved);
+  expect(await workspace.readStudioCastCollections()).toEqual([catalog]);
 });

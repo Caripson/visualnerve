@@ -3,7 +3,12 @@ import type { Graph } from '../model/types';
 import type { WorkspaceBackup } from '../storage/database';
 import { studioCastCollectionsPreference } from '../storage/studio-cast-collections-preference';
 import { studioDevEnabled } from './feature';
-import { getStudioProject, validateStudioGraph, type StudioEnvelope } from './document';
+import {
+  getStudioProject,
+  validateStudioGraph,
+  type StudioEnvelope,
+  type StudioProjectV1,
+} from './document';
 
 const projectFormat = 'visual-nerve-studio';
 const workspaceFormat = 'visual-nerve-studio-workspace';
@@ -28,22 +33,36 @@ function hasStudio(diagram: unknown): boolean {
   return record(diagram) && record(diagram.settings) && Object.hasOwn(diagram.settings, 'studio');
 }
 
-export function projectTransferHasStudioMedia(diagram: unknown): boolean {
+export function projectTransferHasStudioOriginals(diagram: unknown): boolean {
   const project = record(diagram) && record(diagram.settings) && diagram.settings.studio;
   return (
     record(project) &&
     project.schemaVersion === 1 &&
-    Array.isArray(project.mediaAssets) &&
-    project.mediaAssets.length > 0
+    [project.assets, project.mediaAssets].some((assets) => Array.isArray(assets) && assets.length)
   );
 }
 
-export async function verifyStudioProjectTransferMedia(graph: Graph, signal?: AbortSignal) {
+export async function verifyStudioTransferOriginals(
+  collections: readonly Pick<StudioProjectV1, 'assets' | 'mediaAssets'>[],
+  signal?: AbortSignal,
+) {
+  const images = collections.flatMap(({ assets }) => assets);
+  if (images.length) {
+    const { verifyStudioImageAssets } = await import('./images');
+    await verifyStudioImageAssets(images, signal);
+  }
+  const media = collections.flatMap(({ mediaAssets }) => mediaAssets ?? []);
+  if (media.length) {
+    const { verifyStudioMediaAssets } = await import('./media-assets');
+    await verifyStudioMediaAssets(media, signal);
+  }
+  signal?.throwIfAborted();
+}
+
+export async function verifyStudioProjectTransferOriginals(graph: Graph, signal?: AbortSignal) {
   validateStudioGraph(graph);
-  const media = getStudioProject(graph)?.mediaAssets;
-  if (!media?.length) return;
-  const { verifyStudioMediaAssets } = await import('./media-assets');
-  await verifyStudioMediaAssets(media, signal);
+  const project = getStudioProject(graph);
+  if (project) await verifyStudioTransferOriginals([project], signal);
 }
 
 function requireStudioDev() {
@@ -126,10 +145,10 @@ export function workspaceBackupContainsStudio(backup: WorkspaceBackup): boolean 
   );
 }
 
-export function workspaceBackupHasStudioMedia(backup: WorkspaceBackup): boolean {
+export function workspaceBackupHasStudioOriginals(backup: WorkspaceBackup): boolean {
   return (
-    backup.diagrams.some(projectTransferHasStudioMedia) ||
-    embeddedGraphs(backup).some((graph) => projectTransferHasStudioMedia(graph.diagram))
+    backup.diagrams.some(projectTransferHasStudioOriginals) ||
+    embeddedGraphs(backup).some((graph) => projectTransferHasStudioOriginals(graph.diagram))
   );
 }
 
@@ -165,16 +184,12 @@ function validateStudioBackup(backup: WorkspaceBackup) {
   return studioGraphs;
 }
 
-export async function verifyStudioWorkspaceTransferMedia(
+export async function verifyStudioWorkspaceTransferOriginals(
   backup: WorkspaceBackup,
   signal?: AbortSignal,
 ) {
-  const media = validateStudioBackup(backup).flatMap(
-    (graph) => getStudioProject(graph)?.mediaAssets ?? [],
-  );
-  if (!media.length) return;
-  const { verifyStudioMediaAssets } = await import('./media-assets');
-  await verifyStudioMediaAssets(media, signal);
+  const projects = validateStudioBackup(backup).flatMap((graph) => getStudioProject(graph) ?? []);
+  await verifyStudioTransferOriginals(projects, signal);
 }
 
 export function isWorkspaceTransfer(value: unknown): boolean {

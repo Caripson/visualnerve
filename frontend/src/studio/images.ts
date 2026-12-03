@@ -14,6 +14,7 @@ import {
 
 const verifiedImage = Symbol('verified Studio image');
 type AssetFields = Omit<StudioAssetV1, 'id'>;
+type ImageMetadata = Pick<AssetFields, 'mime' | 'byteLength' | 'widthPx' | 'heightPx'>;
 
 /** Local validation result. The original gets its project ID only when committed. */
 export type PreparedStudioImage = Readonly<AssetFields> & {
@@ -144,20 +145,7 @@ function verifyDimensions(
   return swapsAxes(bytes, format) ? [height, width] : dimensions;
 }
 
-/** Verify the container and browser decode, then retain the exact local bytes. */
-export async function prepareStudioImage(
-  file: File,
-  signal?: AbortSignal,
-): Promise<PreparedStudioImage> {
-  signal?.throwIfAborted();
-  if (file.size === 0) throw new StorageError(422, 'The selected image is empty.');
-  if (file.size > studioAssetLimits.assetBytes)
-    throw new StorageError(413, 'A Studio image can be at most 2 MiB.');
-
-  const buffer = await waitFor(file.arrayBuffer(), signal);
-  signal?.throwIfAborted();
-  if (buffer.byteLength !== file.size)
-    throw new StorageError(422, 'The browser could not read the complete image.');
+async function inspectImage(buffer: ArrayBuffer, signal?: AbortSignal) {
   const bytes = new Uint8Array(buffer);
   const format = rasterType(bytes);
   const [widthPx, heightPx] = verifyDimensions(bytes, format);
@@ -189,19 +177,67 @@ export async function prepareStudioImage(
   const digest = new Uint8Array(await waitFor(crypto.subtle.digest('SHA-256', buffer), signal));
   signal?.throwIfAborted();
   const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return { mime, byteLength: buffer.byteLength, widthPx, heightPx, sha256 };
+}
+
+/** Verify the container and browser decode, then retain the exact local bytes. */
+export async function prepareStudioImage(
+  file: File,
+  signal?: AbortSignal,
+): Promise<PreparedStudioImage> {
+  signal?.throwIfAborted();
+  if (file.size === 0) throw new StorageError(422, 'The selected image is empty.');
+  if (file.size > studioAssetLimits.assetBytes)
+    throw new StorageError(413, 'A Studio image can be at most 2 MiB.');
+
+  const buffer = await waitFor(file.arrayBuffer(), signal);
+  signal?.throwIfAborted();
+  if (buffer.byteLength !== file.size)
+    throw new StorageError(422, 'The browser could not read the complete image.');
+  const metadata = await inspectImage(buffer, signal);
+  const bytes = new Uint8Array(buffer);
   const unpadded = base64url(bytes).replaceAll('-', '+').replaceAll('_', '/');
   return Object.freeze({
     [verifiedImage]: true as const,
     name: file.name.trim() || 'Image',
     formatVersion: 1,
-    mime,
+    ...metadata,
     encoding: 'base64',
     data: unpadded.padEnd(4 * Math.ceil(bytes.length / 3), '='),
-    byteLength: bytes.length,
-    widthPx,
-    heightPx,
-    sha256,
   });
+}
+
+function sameImageMetadata(left: ImageMetadata, right: ImageMetadata) {
+  return (
+    left.mime === right.mime &&
+    left.byteLength === right.byteLength &&
+    left.widthPx === right.widthPx &&
+    left.heightPx === right.heightPx
+  );
+}
+
+/** Check schema-validated originals at file ingress before giving them to the editor or Player. */
+export async function verifyStudioImageAssets(
+  assets: Iterable<StudioAssetV1>,
+  signal?: AbortSignal,
+): Promise<void> {
+  const verified = new Map<string, StudioAssetV1>();
+  const mismatch = () => new StorageError(422, 'A Studio image does not match its saved original.');
+  for (const asset of assets) {
+    signal?.throwIfAborted();
+    const digest = asset.sha256.toLowerCase();
+    const prior = verified.get(digest);
+    if (prior) {
+      if (prior.data !== asset.data || !sameImageMetadata(prior, asset)) throw mismatch();
+      continue;
+    }
+
+    const bytes = Uint8Array.from(atob(asset.data), (char) => char.charCodeAt(0));
+    if (bytes.length !== asset.byteLength) throw mismatch();
+    const metadata = await inspectImage(bytes.buffer, signal);
+    if (metadata.sha256 !== digest || !sameImageMetadata(metadata, asset)) throw mismatch();
+    verified.set(digest, asset);
+  }
 }
 
 function requireProject(graph: Graph): StudioProjectV1 {
@@ -230,10 +266,7 @@ function attachAsset(assets: StudioAssetV1[], image: PreparedStudioImage) {
     if (
       existing.data !== fields.data ||
       existing.sha256.toLowerCase() !== fields.sha256 ||
-      existing.mime !== fields.mime ||
-      existing.byteLength !== fields.byteLength ||
-      existing.widthPx !== fields.widthPx ||
-      existing.heightPx !== fields.heightPx
+      !sameImageMetadata(existing, fields)
     )
       throw new StorageError(422, 'An existing Studio image has inconsistent original data.');
     return { asset: existing, assets };

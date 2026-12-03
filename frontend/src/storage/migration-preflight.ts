@@ -18,6 +18,10 @@ import type { MigrationRecords } from './migration-digest';
 import { isMigrationTechnicalSetting } from './migration-settings';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import { BEHAVIOR_TEMPLATE_SETTING, readUserBehaviorTemplates } from '../behaviors/templates';
+import {
+  verifyStudioWorkspaceTransferOriginals,
+  workspaceBackupHasStudioOriginals,
+} from '../studio/transfer';
 
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -329,6 +333,8 @@ export async function prepareWorkspaceMigration(
     records.historyRows = [...history.rawRows.values()];
   }
   simulationReferences(backup, graphs);
+  if (import.meta.env.DEV && workspaceBackupHasStudioOriginals(backup))
+    await verifyStudioWorkspaceTransferOriginals(backup, signal);
   assertMigrationRecordKeys(records);
   await check();
   return { records, schemaVersion: backup.schemaVersion ?? 1 };

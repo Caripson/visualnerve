@@ -107,4 +107,22 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   const final = await exportStudio(page);
   expect(authored(final)).toEqual(original);
   expect(final.graph.nodes).toHaveLength(2);
+
+  const invalid = structuredClone(final);
+  invalid.graph.diagram.name = 'Corrupt Studio transfer';
+  authored(invalid).assets[0].widthPx = 1;
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'corrupt-studio.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(invalid)),
+  });
+  await expect(
+    page.getByText('Import failed: A Studio image does not match its saved original.'),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Studio whiteboard', level: 1 })).toBeVisible();
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(cast.getByText('image/png · 2 uses')).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(original);
 });

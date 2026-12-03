@@ -92,11 +92,11 @@ import { getStudioProject, remapStudioGraph } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
 import {
   decodeWorkspaceTransfer,
-  projectTransferHasStudioMedia,
-  verifyStudioProjectTransferMedia,
-  verifyStudioWorkspaceTransferMedia,
+  projectTransferHasStudioOriginals,
+  verifyStudioProjectTransferOriginals,
+  verifyStudioWorkspaceTransferOriginals,
   workspaceBackupContainsStudio,
-  workspaceBackupHasStudioMedia,
+  workspaceBackupHasStudioOriginals,
 } from '../studio/transfer';
 
 export type CommandOptions = AnalysisCommandOptions & {
@@ -592,11 +592,11 @@ export class Repository {
     source: Graph,
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
   ): Promise<Graph> {
-    if (import.meta.env.DEV && projectTransferHasStudioMedia(source?.diagram)) {
+    if (import.meta.env.DEV && projectTransferHasStudioOriginals(source?.diagram)) {
       const operation = await this.db.captureOperation();
       try {
         const snapshot = structuredClone(source);
-        await verifyStudioProjectTransferMedia(snapshot, operation.signal);
+        await verifyStudioProjectTransferOriginals(snapshot, operation.signal);
         await operation.check();
         return await new Repository(operation.storage).importPreparedGraph(snapshot, beforeWrite);
       } finally {
@@ -752,11 +752,11 @@ export class Repository {
     const castCollections = backup.settings.some(
       (entry) => entry?.key === studioCastCollectionsPreference,
     );
-    if (import.meta.env.DEV && (castCollections || workspaceBackupHasStudioMedia(backup))) {
+    if (import.meta.env.DEV && (castCollections || workspaceBackupHasStudioOriginals(backup))) {
       const operation = await this.db.captureOperation();
       try {
         const snapshot = structuredClone(backup);
-        await verifyStudioWorkspaceTransferMedia(snapshot, operation.signal);
+        await verifyStudioWorkspaceTransferOriginals(snapshot, operation.signal);
         const mergeCastCollections = castCollections
           ? await (
               await import('./studio-cast-collections-backup')

@@ -7,6 +7,7 @@ import {
   placeStudioImage,
   prepareStudioImage,
   replaceStudioCastImage,
+  verifyStudioImageAssets,
   type PreparedStudioImage,
 } from '../src/studio/images';
 
@@ -108,6 +109,27 @@ describe('Studio image import', () => {
       'do not match',
     );
     expect(fakeBitmap.close).toHaveBeenCalledOnce();
+  });
+
+  it('checks one copy of each original and rejects inconsistent transfer metadata', async () => {
+    const image = await prepareStudioImage(file(png, 'Whiteboard.png').file);
+    const graph = importStudioImage(studioGraph(), image).graph;
+    const [original] = getStudioProject(graph)!.assets;
+    const copy = { ...original, id: crypto.randomUUID(), sha256: original.sha256.toUpperCase() };
+    const mismatch = { status: 422, message: 'A Studio image does not match its saved original.' };
+
+    decode.mockClear();
+    await verifyStudioImageAssets([original, copy]);
+    expect(decode).toHaveBeenCalledOnce();
+    await expect(
+      verifyStudioImageAssets([{ ...original, sha256: '0'.repeat(64) }]),
+    ).rejects.toMatchObject(mismatch);
+    await expect(verifyStudioImageAssets([{ ...original, widthPx: 2 }])).rejects.toMatchObject(
+      mismatch,
+    );
+    await expect(
+      verifyStudioImageAssets([original, { ...copy, mime: 'image/webp' }]),
+    ).rejects.toMatchObject(mismatch);
   });
 
   it('uses the displayed dimensions of a rotated camera image and rejects unexplained swaps', async () => {

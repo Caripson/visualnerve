@@ -6,6 +6,7 @@ import {
   uniqueStudioCastCollectionName,
   type StudioCastCollection,
 } from '../studio/cast-collections';
+import { verifyStudioTransferOriginals } from '../studio/transfer';
 import type { WorkspaceStorage } from './contracts';
 import type { WorkspaceBackup } from './database';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
@@ -18,12 +19,7 @@ export async function readStudioCastCollectionsBackup(
   if (entries.length !== 1 || entries[0].value === undefined)
     throw new StorageError(422, 'Invalid saved Cast collections in this workspace backup.');
   const incoming = readStudioCastCollections(entries[0].value);
-  const media = incoming.flatMap(({ mediaAssets }) => mediaAssets);
-  if (media.length) {
-    const { verifyStudioMediaAssets } = await import('../studio/media-assets');
-    await verifyStudioMediaAssets(media, signal);
-  }
-  signal?.throwIfAborted();
+  await verifyStudioTransferOriginals(incoming, signal);
   return incoming;
 }
 

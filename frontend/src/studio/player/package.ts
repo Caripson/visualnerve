@@ -3,7 +3,7 @@ import { getBehaviorLibrary } from '../../behaviors/document';
 import { BoundedZip } from '../../imports/bounded-zip';
 import { DEFAULT_IMPORT_LIMIT_BYTES } from '../../imports/limits';
 import { getStudioProject } from '../document';
-import { prepareStudioImage } from '../images';
+import { verifyStudioImageAssets } from '../images';
 import { verifyStudioMediaAssets } from '../media-assets';
 import { studioPhysicsAdapterVersion, studioPhysicsStepTicks } from '../physics-definition';
 import { validateStudioPlayerContent, type StudioPlayerContent } from './document';
@@ -261,22 +261,7 @@ async function verifyFile(file: FileDescriptor, bytes: Uint8Array, signal?: Abor
 
 async function verifyMedia(content: StudioPlayerContent, signal?: AbortSignal) {
   const project = getStudioProject(content.graph)!;
-  for (const asset of project.assets) {
-    signal?.throwIfAborted();
-    const bytes = Uint8Array.from(atob(asset.data), (char) => char.charCodeAt(0));
-    const decoded = await prepareStudioImage(
-      new File([bytes], 'player-media', { type: asset.mime }),
-      signal,
-    );
-    if (
-      decoded.mime !== asset.mime ||
-      decoded.widthPx !== asset.widthPx ||
-      decoded.heightPx !== asset.heightPx ||
-      decoded.sha256 !== asset.sha256.toLowerCase() ||
-      decoded.byteLength !== asset.byteLength
-    )
-      throw new Error('A Player image does not match its saved media metadata.');
-  }
+  await verifyStudioImageAssets(project.assets, signal);
   if (project.mediaAssets?.length) await verifyStudioMediaAssets(project.mediaAssets, signal);
 }
 
