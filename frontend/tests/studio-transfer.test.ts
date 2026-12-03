@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { parseImport } from '../src/export/semantic';
 import { blankGraph, newNode } from '../src/model/types';
 import { VaultCrypto } from '../src/security/vault-crypto';
+import { createSimulationGraph } from '../src/simulation/document';
+import { createBasicModel } from '../src/simulation/examples';
 import type { WorkspaceBackup } from '../src/storage/database';
 import { emptyStudioProject } from '../src/studio/document';
 import {
@@ -70,6 +72,59 @@ function workspaceBackup(graph = blankGraph('Portable ordinary workspace')): Wor
 function legacyAccepts(value: { format: string; formatVersion: number }, format: string) {
   return value.format === format && value.formatVersion === 1;
 }
+
+it('round-trips an Explain reset using its diagram’s saved simulation scenario', () => {
+  feature.enabled = true;
+  const model = createBasicModel();
+  const scenarioId = 'lunch-rush';
+  model.scenarios.push({ id: scenarioId, name: 'Lunch rush', overrides: {} });
+  const graph = createSimulationGraph('Explain lunch rush', model);
+  const sceneId = crypto.randomUUID();
+  const markerId = crypto.randomUUID();
+  const studio = emptyStudioProject();
+  studio.scenes.push({ id: sceneId, name: 'Checkout', frameCount: 20 });
+  studio.markers = [{ id: markerId, sceneId, name: 'Lunch', frame: 2 }];
+  studio.explainSteps = [
+    {
+      id: crypto.randomUUID(),
+      title: 'Try the lunch rush',
+      instruction: '',
+      nodeIds: [],
+      edgeIds: [],
+      pauseForExperiment: true,
+      score: { markerId, mode: 'reset', scenarioId },
+    },
+  ];
+  graph.diagram.settings.studio = studio;
+  const backup = workspaceBackup(graph);
+  backup.simulationModels = [
+    {
+      diagramId: graph.diagram.id,
+      diagramVersion: graph.diagram.version,
+      model: graph.simulation!,
+    },
+  ];
+
+  const encoded = encodeWorkspaceTransfer(backup);
+  expect(decodeWorkspaceTransfer(JSON.parse(JSON.stringify(encoded)))).toEqual(backup);
+
+  const stale = structuredClone(backup);
+  stale.simulationModels![0].model.scenarios = [];
+  const wrapper = { format: 'visual-nerve-studio-workspace', formatVersion: 1 };
+  expect(() => encodeWorkspaceTransfer(stale)).toThrow('missing simulation scenario');
+  expect(() => decodeWorkspaceTransfer({ ...wrapper, backup: stale })).toThrow(
+    'missing simulation scenario',
+  );
+
+  const wrongProject = structuredClone(backup);
+  const otherDiagram = blankGraph('Different diagram').diagram;
+  wrongProject.diagrams.push(otherDiagram);
+  wrongProject.simulationModels![0].diagramId = otherDiagram.id;
+  expect(() => encodeWorkspaceTransfer(wrongProject)).toThrow('missing simulation scenario');
+
+  studio.markers = [];
+  expect(() => encodeWorkspaceTransfer(backup)).toThrow('missing Score marker');
+});
 
 afterEach(() => {
   feature.enabled = false;

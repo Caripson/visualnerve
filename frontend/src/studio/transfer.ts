@@ -122,6 +122,12 @@ function validateStudioBackup(backup: WorkspaceBackup) {
   for (const node of backup.nodes) {
     if (node) graphs.get(node.diagramId)?.nodes.push(node);
   }
+  if (Array.isArray(backup.simulationModels)) {
+    for (const simulation of backup.simulationModels) {
+      const graph = simulation && graphs.get(simulation.diagramId);
+      if (graph) graph.simulation = simulation.model;
+    }
+  }
   for (const graph of graphs.values()) validateStudioGraph(graph);
   for (const graph of embeddedGraphs(backup)) {
     if (hasStudio(graph.diagram)) validateStudioGraph(nativeGraph(graph));
