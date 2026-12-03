@@ -1,4 +1,4 @@
-import { ViewportPortal, useReactFlow } from '@xyflow/react';
+import { useReactFlow } from '@xyflow/react';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Canvas } from '../canvas/Canvas';
 import { collaborationPermissions } from '../collaboration/access';
@@ -6,119 +6,77 @@ import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { workspace } from '../storage/workspace';
-import { emptyStudioProject, getStudioProject, type StudioProjectV1 } from './document';
-import {
-  importStudioImage,
-  placeStudioImage,
-  prepareStudioImage,
-  replaceStudioCastImage,
-} from './images';
+import { getBehaviorLibrary } from '../behaviors/document';
+import { emptyStudioProject, getStudioProject, type SpriteInstance } from './document';
+import { importStudioImage, prepareStudioImage, replaceStudioCastImage } from './images';
 import { StudioCastPanel, studioCastDragType } from './StudioCastPanel';
+import { StudioScore } from './StudioScore';
+import { StudioStageSprites } from './StudioStageSprites';
+import { StudioSpriteInspector } from './StudioSpriteInspector';
+import {
+  addStudioChannel,
+  addStudioSpan,
+  ensureStudioScene,
+  placeStudioMember,
+  updateStudioSpan,
+  updateStudioSprite,
+  withStudioProject,
+} from './authoring';
 import './workspace.css';
 
 type StagePosition = { xPx: number; yPx: number };
-type StudioEdit = { graph: Graph; castId?: string; spriteId?: string };
-
-function withStudioProject(graph: Graph, studio: StudioProjectV1): Graph {
-  return {
-    ...graph,
-    diagram: { ...graph.diagram, settings: { ...graph.diagram.settings, studio } },
-  };
-}
-
-function StageSprites({
-  graph,
-  project,
-  selection,
-  choose,
-  interactive,
-}: {
-  graph: Graph;
-  project: StudioProjectV1;
-  selection: string;
-  choose: (id: string) => void;
-  interactive: boolean;
-}) {
-  const cast = new Map(project.cast.map((member) => [member.id, member]));
-  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
-  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
-  return (
-    <ViewportPortal>
-      <div className="studio-stage-layer">
-        {project.sprites.map((sprite) => {
-          const member = cast.get(sprite.castId);
-          if (!member) return null;
-          const { content } = member;
-          const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
-          const node = sprite.nodeId ? nodes.get(sprite.nodeId) : undefined;
-          const { xPx, yPx, widthPx, heightPx, rotationRad } = sprite.transform;
-          return (
-            <div
-              key={sprite.id}
-              className="studio-stage-sprite"
-              data-sprite-id={sprite.id}
-              data-locked={sprite.locked === true}
-              data-selected={interactive && selection === sprite.id}
-              style={{
-                left: xPx,
-                top: yPx,
-                width: widthPx,
-                height: heightPx,
-                opacity: sprite.opacity,
-                transform: `rotate(${rotationRad}rad)`,
-              }}
-            >
-              {asset ? (
-                <img
-                  src={`data:${asset.mime};base64,${asset.data}`}
-                  alt={member.name}
-                  draggable={false}
-                />
-              ) : (
-                <span
-                  className={
-                    content.kind === 'shape'
-                      ? `studio-stage-shape studio-stage-${content.shape}`
-                      : 'studio-stage-shape'
-                  }
-                >
-                  {content.kind === 'text' ? content.text : node?.title}
-                </span>
-              )}
-              {interactive && !sprite.locked && (
-                <button
-                  className="nodrag nopan"
-                  type="button"
-                  aria-label={`Select sprite ${sprite.name}`}
-                  onClick={() => choose(sprite.id)}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </ViewportPortal>
-  );
-}
+type StudioEdit = { graph: Graph; castId?: string; spriteId?: string; spanId?: string };
+type StudioSelection = { spriteId: string; spanId?: string };
+type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
 
 export default function StudioWorkspace({ graph }: { graph: Graph }) {
   const flow = useReactFlow();
   const diagramId = graph.diagram.id;
   const project = useMemo(() => getStudioProject(graph), [graph]);
   const [castOpen, setCastOpen] = useState(project !== undefined);
+  const [scoreOpen, setScoreOpen] = useState(!!project?.scenes.length);
   const [castId, setCastId] = useState<string>();
-  const [spriteId, setSpriteId] = useState('');
+  const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const surface = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | undefined>(undefined);
+  const userSelected = useRef(false);
+  const selectionKey = `studio-selection:${diagramId}`;
+  const selectedNodeId = useEditor((state) => state.selectedNodes[0]);
   useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    let active = true;
+    void workspace.repo.db.settings
+      .get(selectionKey)
+      .then((entry) => {
+        const value = entry?.value as Partial<StudioSelection> | undefined;
+        if (active && !userSelected.current && typeof value?.spriteId === 'string')
+          setSelection({
+            spriteId: value.spriteId,
+            ...(typeof value.spanId === 'string' ? { spanId: value.spanId } : {}),
+          });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [selectionKey]);
 
-  const selected = project?.sprites.find((sprite) => sprite.id === spriteId);
+  const selected = project?.sprites.find((sprite) => sprite.id === selection.spriteId);
+  const selectedMember = project?.cast.find((member) => member.id === selected?.castId);
+  const linkedSprite = selectedNodeId
+    ? project?.sprites.find((sprite) => sprite.nodeId === selectedNodeId)
+    : undefined;
+  const scene = project?.scenes[0];
+  const firstChannel = scene && project?.channels.find(({ sceneId }) => sceneId === scene.id);
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
   const panelOpen = castOpen && editable;
+  const scoreVisible = scoreOpen && editable;
+  const studioToolsOpen = panelOpen || scoreVisible;
+  const behaviorDefinitions = getBehaviorLibrary(graph).definitions;
   const stagePosition = (clientX?: number, clientY?: number): StagePosition => {
     const bounds = surface.current?.getBoundingClientRect();
     const { x, y } = flow.screenToFlowPosition({
@@ -127,6 +85,16 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
     });
     return { xPx: Math.round(x), yPx: Math.round(y) };
   };
+
+  function chooseSprite(spriteId: string, spanId?: string) {
+    userSelected.current = true;
+    const next = { spriteId, ...(spanId ? { spanId } : {}) };
+    setSelection(next);
+    const active = useEditor.getState().graph;
+    const sprite = active && getStudioProject(active)?.sprites.find(({ id }) => id === spriteId);
+    if (sprite) setCastId(sprite.castId);
+    void workspace.setPreference(selectionKey, next).catch(() => undefined);
+  }
 
   function edit(label: string, change: (current: Graph) => StudioEdit) {
     const state = useEditor.getState();
@@ -143,7 +111,16 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
     if (result.graph !== current && next.editRevision === state.editRevision)
       throw new Error(next.commandError || 'The Studio edit was rejected.');
     if (result.castId) setCastId(result.castId);
-    if (result.spriteId) setSpriteId(result.spriteId);
+    if (result.spriteId) chooseSprite(result.spriteId, result.spanId);
+  }
+
+  function editAndReport(label: string, change: (current: Graph) => StudioEdit) {
+    setError('');
+    try {
+      edit(label, change);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
   }
 
   async function importImage(
@@ -184,34 +161,37 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
   }
 
   function place(id: string, position = stagePosition()) {
-    setError('');
-    try {
-      edit('Place Cast image', (current) => placeStudioImage(current, id, position));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
+    editAndReport('Place Cast member', (current) => placeStudioMember(current, id, position));
   }
 
-  function toggleLock() {
-    if (!selected) return;
-    const locked = !selected.locked;
-    setError('');
-    try {
-      edit(locked ? 'Lock sprite' : 'Unlock sprite', (current) => {
-        const studio = getStudioProject(current);
-        if (!studio) throw new Error('Open the Studio sprite first.');
-        return {
-          graph: withStudioProject(current, {
-            ...studio,
-            sprites: studio.sprites.map((sprite) =>
-              sprite.id === selected.id ? { ...sprite, locked } : sprite,
-            ),
-          }),
-        };
-      });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+  function changeSprite(id: string, changes: SpriteChanges) {
+    editAndReport('Edit sprite', (current) => ({
+      graph: updateStudioSprite(current, id, changes),
+    }));
+  }
+
+  function moveSprite(id: string, position: StagePosition) {
+    editAndReport('Move sprite', (current) => {
+      const sprite = getStudioProject(current)?.sprites.find((item) => item.id === id);
+      if (!sprite || sprite.locked) return { graph: current };
+      return {
+        graph: updateStudioSprite(current, id, { transform: { ...sprite.transform, ...position } }),
+      };
+    });
+  }
+
+  function toggleScore() {
+    if (scoreOpen) {
+      setScoreOpen(false);
+      return;
     }
+    if (!scene) editAndReport('Create Score', (current) => ({ graph: ensureStudioScene(current) }));
+    setScoreOpen(true);
+  }
+
+  function revealChartNode(id: string) {
+    useEditor.getState().select([id]);
+    useEditor.setState({ focusNode: id });
   }
 
   function stageDrop(event: DragEvent<HTMLDivElement>) {
@@ -236,30 +216,38 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
           <button type="button" aria-expanded={panelOpen} onClick={() => setCastOpen(!castOpen)}>
             {panelOpen ? 'Close Cast' : 'Open Cast'}
           </button>
-          {panelOpen && !!project?.sprites.length && (
-            <>
-              <select
-                aria-label="Stage sprite"
-                value={selected?.id ?? ''}
-                onChange={(event) => setSpriteId(event.currentTarget.value)}
-              >
-                <option value="">Select a Stage sprite</option>
-                {project.sprites.map((sprite) => (
-                  <option key={sprite.id} value={sprite.id}>
-                    {sprite.name}
-                  </option>
-                ))}
-              </select>
-              <button type="button" disabled={!selected || busy} onClick={toggleLock}>
-                {selected?.locked ? 'Unlock sprite' : 'Lock sprite'}
-              </button>
-            </>
+          <button type="button" aria-expanded={scoreVisible} onClick={toggleScore}>
+            {scoreVisible ? 'Close Score' : 'Open Score'}
+          </button>
+          {studioToolsOpen && !!project?.sprites.length && (
+            <select
+              aria-label="Stage sprite"
+              value={selected?.id ?? ''}
+              onChange={(event) => chooseSprite(event.currentTarget.value)}
+            >
+              <option value="">Select a Stage sprite</option>
+              {project.sprites.map((sprite) => (
+                <option key={sprite.id} value={sprite.id}>
+                  {sprite.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {studioToolsOpen && linkedSprite && (
+            <button type="button" onClick={() => chooseSprite(linkedSprite.id)}>
+              Find sprite for node
+            </button>
           )}
         </div>
       )}
       {unsupported && (
         <p className="notice" role="status">
           Update Visual Nerve to edit this Studio project version.
+        </p>
+      )}
+      {!panelOpen && error && (
+        <p className="notice" role="alert">
+          {error}
         </p>
       )}
       <div className="studio-stage-layout">
@@ -294,18 +282,67 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
           <Canvas
             studioLayer={
               project && (
-                <StageSprites
+                <StudioStageSprites
                   graph={graph}
                   project={project}
-                  selection={spriteId}
-                  choose={setSpriteId}
-                  interactive={panelOpen}
+                  selection={selection.spriteId}
+                  choose={chooseSprite}
+                  interactive={studioToolsOpen}
+                  move={moveSprite}
                 />
               )
             }
           />
         </div>
+        {studioToolsOpen && selected && selectedMember && (
+          <StudioSpriteInspector
+            sprite={selected}
+            member={selectedMember}
+            node={graph.nodes.find(({ id }) => id === selected.nodeId)}
+            instances={project?.behaviorInstances}
+            definitions={behaviorDefinitions}
+            onUpdate={(changes) => changeSprite(selected.id, changes)}
+            onRevealNode={revealChartNode}
+            onAddToScore={
+              scoreVisible && firstChannel
+                ? () =>
+                    editAndReport('Add sprite to Score', (current) => ({
+                      ...addStudioSpan(current, selected.id, firstChannel.id),
+                      spriteId: selected.id,
+                    }))
+                : undefined
+            }
+          />
+        )}
       </div>
+      {scoreVisible && project && scene && (
+        <StudioScore
+          project={project}
+          sceneId={scene.id}
+          selectedSpriteId={selection.spriteId}
+          selectedSpanId={selection.spanId}
+          onSelect={chooseSprite}
+          onAddChannel={() =>
+            editAndReport('Add Score channel', (current) => ({
+              graph: addStudioChannel(current, scene.id),
+            }))
+          }
+          onUpdateSpan={(spanId, range) =>
+            editAndReport('Edit Score span', (current) => ({
+              graph: updateStudioSpan(current, spanId, range),
+            }))
+          }
+          onDropCast={(id, target) =>
+            editAndReport('Place Cast member in Score', (current) => {
+              const { graph: placed, spriteId } = placeStudioMember(current, id, stagePosition());
+              return {
+                ...addStudioSpan(placed, spriteId, target.channelId, target.firstFrame),
+                spriteId,
+              };
+            })
+          }
+        />
+      )}
     </section>
   );
 }

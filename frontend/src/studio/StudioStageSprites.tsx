@@ -1,0 +1,272 @@
+import { ViewportPortal, useReactFlow } from '@xyflow/react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
+import type { Graph } from '../model/types';
+import type { SpriteInstance, StudioProjectV1 } from './document';
+import './stage-sprites.css';
+
+type StagePosition = { xPx: number; yPx: number };
+
+interface Drag {
+  diagramId: string;
+  spriteId: string;
+  pointerId: number;
+  button: HTMLButtonElement;
+  startScreen: { x: number; y: number };
+  startFlow: { x: number; y: number };
+  origin: StagePosition;
+  moving: boolean;
+}
+
+const dragThresholdPx = 4;
+const arrowOffsets = {
+  ArrowUp: { xPx: 0, yPx: -1 },
+  ArrowDown: { xPx: 0, yPx: 1 },
+  ArrowLeft: { xPx: -1, yPx: 0 },
+  ArrowRight: { xPx: 1, yPx: 0 },
+};
+
+function samePosition(a: StagePosition, b: StagePosition) {
+  return a.xPx === b.xPx && a.yPx === b.yPx;
+}
+
+export function StudioStageSprites({
+  graph,
+  project,
+  selection,
+  choose,
+  interactive,
+  move,
+}: {
+  graph: Graph;
+  project: StudioProjectV1;
+  selection: string;
+  choose: (id: string) => void;
+  interactive: boolean;
+  move: (id: string, position: StagePosition) => void;
+}) {
+  const flow = useReactFlow();
+  const diagramId = graph.diagram.id;
+  const drag = useRef<Drag | undefined>(undefined);
+  const [preview, setPreview] = useState<{ spriteId: string; position: StagePosition }>();
+  const cast = useMemo(
+    () => new Map(project.cast.map((member) => [member.id, member])),
+    [project.cast],
+  );
+  const assets = useMemo(
+    () => new Map(project.assets.map((asset) => [asset.id, asset])),
+    [project.assets],
+  );
+  const nodes = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
+
+  const canContinue = useCallback(
+    (active: Drag) => {
+      if (!interactive || active.diagramId !== diagramId) return false;
+      const sprite = project.sprites.find(({ id }) => id === active.spriteId);
+      return !!sprite && !sprite.locked && samePosition(sprite.transform, active.origin);
+    },
+    [diagramId, interactive, project.sprites],
+  );
+
+  const stop = useCallback((clearPreview = true) => {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = undefined;
+    if (clearPreview) setPreview(undefined);
+    if (active.button.hasPointerCapture?.(active.pointerId))
+      active.button.releasePointerCapture(active.pointerId);
+  }, []);
+
+  useEffect(() => {
+    if (drag.current && !canContinue(drag.current)) stop();
+  }, [canContinue, stop]);
+
+  useEffect(() => {
+    const cancel = () => stop();
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('blur', cancel);
+      stop(false);
+    };
+  }, [stop]);
+
+  function toFlow(x: number, y: number) {
+    return flow.screenToFlowPosition({ x, y }, { snapToGrid: false });
+  }
+
+  function start(event: PointerEvent<HTMLButtonElement>, sprite: SpriteInstance) {
+    if (
+      event.button !== 0 ||
+      event.isPrimary === false ||
+      drag.current ||
+      !interactive ||
+      sprite.locked
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const button = event.currentTarget;
+    button.focus({ preventScroll: true });
+    choose(sprite.id);
+    try {
+      button.setPointerCapture?.(event.pointerId);
+    } catch {
+      return;
+    }
+    const startScreen = { x: event.clientX, y: event.clientY };
+    drag.current = {
+      diagramId,
+      spriteId: sprite.id,
+      pointerId: event.pointerId,
+      button,
+      startScreen,
+      startFlow: toFlow(startScreen.x, startScreen.y),
+      origin: { xPx: sprite.transform.xPx, yPx: sprite.transform.yPx },
+      moving: false,
+    };
+  }
+
+  function dragPosition(active: Drag, event: PointerEvent<HTMLButtonElement>) {
+    if (!active.moving) {
+      const { x, y } = active.startScreen;
+      if (Math.hypot(event.clientX - x, event.clientY - y) < dragThresholdPx) return;
+      active.moving = true;
+    }
+    const pointer = toFlow(event.clientX, event.clientY);
+    const xPx = active.origin.xPx + (pointer.x - active.startFlow.x);
+    const yPx = active.origin.yPx + (pointer.y - active.startFlow.y);
+    return Number.isFinite(xPx) && Number.isFinite(yPx) ? { xPx, yPx } : undefined;
+  }
+
+  function activePointer(event: PointerEvent<HTMLButtonElement>) {
+    const active = drag.current;
+    if (!active || active.pointerId !== event.pointerId || active.button !== event.currentTarget)
+      return;
+    event.stopPropagation();
+    return active;
+  }
+
+  function update(event: PointerEvent<HTMLButtonElement>) {
+    const active = activePointer(event);
+    if (!active) return;
+    if (!canContinue(active)) {
+      stop();
+      return;
+    }
+    const position = dragPosition(active, event);
+    if (position) setPreview({ spriteId: active.spriteId, position });
+  }
+
+  function finish(event: PointerEvent<HTMLButtonElement>, commit: boolean) {
+    const active = activePointer(event);
+    if (!active) return;
+    const position = commit && canContinue(active) ? dragPosition(active, event) : undefined;
+    stop();
+    if (position && !samePosition(position, active.origin)) move(active.spriteId, position);
+  }
+
+  function onKey(event: KeyboardEvent<HTMLButtonElement>, sprite: SpriteInstance) {
+    if (event.key === 'Escape' && drag.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      stop();
+      return;
+    }
+    if (
+      !interactive ||
+      sprite.locked ||
+      drag.current ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !Object.hasOwn(arrowOffsets, event.key)
+    )
+      return;
+    const { xPx, yPx } = arrowOffsets[event.key as keyof typeof arrowOffsets];
+    const amount = event.shiftKey ? 10 : 1;
+    event.preventDefault();
+    event.stopPropagation();
+    choose(sprite.id);
+    move(sprite.id, {
+      xPx: sprite.transform.xPx + amount * xPx,
+      yPx: sprite.transform.yPx + amount * yPx,
+    });
+  }
+
+  return (
+    <ViewportPortal>
+      <div className="studio-stage-layer">
+        {project.sprites.map((sprite) => {
+          const member = cast.get(sprite.castId);
+          if (!member) return null;
+          const { content } = member;
+          const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
+          const node = sprite.nodeId ? nodes.get(sprite.nodeId) : undefined;
+          const dragging = interactive && !sprite.locked && preview?.spriteId === sprite.id;
+          const { xPx, yPx } = dragging ? preview.position : sprite.transform;
+          const { widthPx, heightPx, rotationRad } = sprite.transform;
+          return (
+            <div
+              key={sprite.id}
+              className="studio-stage-sprite"
+              data-sprite-id={sprite.id}
+              data-locked={sprite.locked === true}
+              data-selected={interactive && selection === sprite.id}
+              data-dragging={dragging || undefined}
+              style={{
+                left: xPx,
+                top: yPx,
+                width: widthPx,
+                height: heightPx,
+                opacity: sprite.opacity,
+                transform: `rotate(${rotationRad}rad)`,
+              }}
+            >
+              {asset ? (
+                <img
+                  src={`data:${asset.mime};base64,${asset.data}`}
+                  alt={member.name}
+                  draggable={false}
+                />
+              ) : (
+                <span
+                  className={
+                    content.kind === 'shape'
+                      ? `studio-stage-shape studio-stage-${content.shape}`
+                      : 'studio-stage-shape'
+                  }
+                >
+                  {content.kind === 'text' ? content.text : node?.title}
+                </span>
+              )}
+              {interactive && !sprite.locked && (
+                <button
+                  className="studio-stage-sprite-control nodrag nopan"
+                  type="button"
+                  aria-label={`Select sprite ${sprite.name}`}
+                  onPointerDown={(event) => start(event, sprite)}
+                  onPointerMove={update}
+                  onPointerUp={(event) => finish(event, true)}
+                  onPointerCancel={(event) => finish(event, false)}
+                  onLostPointerCapture={(event) => finish(event, false)}
+                  onKeyDown={(event) => onKey(event, sprite)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (event.detail === 0) choose(sprite.id);
+                  }}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </ViewportPortal>
+  );
+}

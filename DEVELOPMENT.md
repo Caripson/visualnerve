@@ -27,7 +27,9 @@ Run `VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW=1 ./dev.sh` and open `http://localhost:
 
 From `frontend`, run `VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort`. Open the [Studio development workspace](http://127.0.0.1:5183/?studio=1), create its encrypted vault and import the [shared Cast fixture](frontend/tests/fixtures/studio/project.json). It carries two sprites with separate transforms and spans that both reference one Cast member and one Chart node. Import it again to exercise collision remapping. The ordinary URL on the same origin opens its separate workspace and imports the [ordinary chart fixture](frontend/tests/fixtures/studio-baseline/charts.json). [Studio model and runtime contract](docs/STUDIO_DEV_CONTRACT.md)
 
-In a 2D project, choose **Open Cast** and add or drop a local PNG, JPEG or WebP. Drop a file on Stage while Cast is open to import and place it in one edit. Use **Place on Stage** or drag the Cast row to place the same original again. Select a sprite and choose **Lock sprite** to leave a sketch fixed while editing the diagram. **Replace** retains the Stage instances and their transforms.
+In a 2D project, choose **Open Cast** and add or drop a local PNG, JPEG or WebP. Drop a file on Stage while Cast is open to import and place it in one edit. Use **Place on Stage** or drag the Cast row to place the same original again. Select a sprite and use **Lock geometry** in Sprite Inspector to leave a sketch fixed while editing the diagram. **Replace** retains the Stage instances and their transforms.
+
+Open **Score** to place a Cast member on a channel or use **Add to Score** in Sprite Inspector. Selecting a span selects the same sprite on Stage. Stage position and Score range are separate undoable edits. Use the range fields to enter exact first and exclusive end frames.
 
 The Studio browser suite uses its own dev server. Stop the manual server on port 5183 before running `npx playwright test -c playwright.studio.config.ts` from `frontend`.
 

@@ -1,0 +1,152 @@
+import { StorageError } from '../model/errors';
+import type { Graph } from '../model/types';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type ScoreSpan,
+  type SpriteInstance,
+  type StudioProjectV1,
+  validateStudioGraph,
+} from './document';
+import { placeStudioImage, type StudioImagePosition } from './images';
+
+const defaultSceneFrames = 120;
+const defaultSpanFrames = 30;
+
+export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame'>;
+
+export function withStudioProject(graph: Graph, studio: StudioProjectV1): Graph {
+  const updated = {
+    ...graph,
+    diagram: { ...graph.diagram, settings: { ...graph.diagram.settings, studio } },
+  };
+  validateStudioGraph(updated);
+  return updated;
+}
+
+function editableProject(graph: Graph): StudioProjectV1 {
+  const studio = getStudioProject(graph);
+  if (!studio) throw new StorageError(422, 'Open a supported Studio project first.');
+  return studio;
+}
+
+export function ensureStudioScene(graph: Graph): Graph {
+  const studio =
+    graph.diagram.settings.studio === undefined ? emptyStudioProject() : editableProject(graph);
+  if (studio.scenes.length) return graph;
+  const sceneId = crypto.randomUUID();
+  return withStudioProject(graph, {
+    ...studio,
+    scenes: [{ id: sceneId, name: 'Scene 1', frameCount: defaultSceneFrames }],
+    channels: [{ id: crypto.randomUUID(), sceneId, name: 'Channel 1' }],
+  });
+}
+
+export function addStudioChannel(graph: Graph, sceneId: string): Graph {
+  const studio = editableProject(graph);
+  const scene = studio.scenes.find(({ id }) => id === sceneId);
+  if (!scene) throw new StorageError(422, 'Choose a Studio scene.');
+  const count = studio.channels.filter((channel) => channel.sceneId === sceneId).length;
+  const channel = { id: crypto.randomUUID(), sceneId, name: `Channel ${count + 1}` };
+  return withStudioProject(graph, { ...studio, channels: [...studio.channels, channel] });
+}
+
+export function updateStudioSprite(
+  graph: Graph,
+  id: string,
+  changes: Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>,
+): Graph {
+  const studio = editableProject(graph);
+  const current = studio.sprites.find((sprite) => sprite.id === id);
+  if (!current) throw new StorageError(422, 'Choose a sprite in this project.');
+  if (current.locked && changes.transform && changes.locked !== false)
+    throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
+  const updated = { ...current, ...changes };
+  if (JSON.stringify(updated) === JSON.stringify(current)) return graph;
+  const sprites = studio.sprites.map((sprite) => (sprite === current ? updated : sprite));
+  return withStudioProject(graph, { ...studio, sprites });
+}
+
+export function placeStudioMember(graph: Graph, castId: string, position: StudioImagePosition) {
+  const studio = editableProject(graph);
+  const cast = studio.cast.find(({ id }) => id === castId);
+  if (!cast) throw new StorageError(422, 'Choose a member from this project’s Cast.');
+  if (cast.content.kind === 'asset') return placeStudioImage(graph, castId, position);
+  const reference = studio.sprites.find((sprite) => sprite.castId === castId);
+  if (cast.content.kind === 'chartNode' && !reference?.nodeId)
+    throw new StorageError(422, 'Choose a Cast member with a Chart node to show.');
+  const sprite: SpriteInstance = {
+    id: crypto.randomUUID(),
+    castId,
+    name: cast.name,
+    ...(cast.content.kind === 'chartNode' ? { nodeId: reference?.nodeId } : {}),
+    transform: {
+      xPx: position.xPx,
+      yPx: position.yPx,
+      widthPx: position.widthPx ?? reference?.transform.widthPx ?? 180,
+      heightPx: position.heightPx ?? reference?.transform.heightPx ?? 80,
+      rotationRad: 0,
+    },
+    opacity: 1,
+  };
+  return {
+    graph: withStudioProject(graph, { ...studio, sprites: [...studio.sprites, sprite] }),
+    spriteId: sprite.id,
+  };
+}
+
+export function addStudioSpan(
+  graph: Graph,
+  spriteId: string,
+  channelId: string,
+  firstFrame?: number,
+) {
+  const studio = editableProject(graph);
+  const channel = studio.channels.find(({ id }) => id === channelId);
+  const scene = studio.scenes.find(({ id }) => id === channel?.sceneId);
+  if (!scene) throw new StorageError(422, 'Choose a Score channel.');
+  const visibleChannels = new Set(
+    studio.channels.filter(({ sceneId }) => sceneId === scene.id).map(({ id }) => id),
+  );
+  const intervals = studio.spans
+    .filter(
+      (span) =>
+        span.channelId === channelId ||
+        (span.spriteId === spriteId && visibleChannels.has(span.channelId)),
+    )
+    .sort((a, b) => a.firstFrame - b.firstFrame);
+  let start = firstFrame ?? 0;
+  if (firstFrame === undefined) {
+    for (const interval of intervals) {
+      if (start + defaultSpanFrames <= interval.firstFrame) break;
+      start = Math.max(start, interval.endFrame);
+    }
+  }
+  const span: ScoreSpan = {
+    id: crypto.randomUUID(),
+    spriteId,
+    channelId,
+    firstFrame: start,
+    endFrame: Math.min(scene.frameCount, start + defaultSpanFrames),
+  };
+  return {
+    graph: withStudioProject(graph, { ...studio, spans: [...studio.spans, span] }),
+    spanId: span.id,
+  };
+}
+
+export function updateStudioSpan(graph: Graph, spanId: string, range: ScoreRange): Graph {
+  const studio = editableProject(graph);
+  const current = studio.spans.find(({ id }) => id === spanId);
+  if (!current) throw new StorageError(422, 'Choose a span in this Score.');
+  if (
+    current.channelId === range.channelId &&
+    current.firstFrame === range.firstFrame &&
+    current.endFrame === range.endFrame
+  )
+    return graph;
+  return withStudioProject(graph, {
+    ...studio,
+    spans: studio.spans.map((span) => (span === current ? { ...span, ...range } : span)),
+  });
+}

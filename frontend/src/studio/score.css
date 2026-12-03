@@ -1,0 +1,281 @@
+.studio-score {
+  --score-channel-width: 8rem;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: min(46vh, 20rem);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.studio-score-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  padding: 0.375rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.studio-score-header h2 {
+  margin: 0;
+  font-size: 0.94rem;
+}
+
+.studio-score-scene {
+  flex: 1 auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-score-empty {
+  margin: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.studio-score-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--canvas);
+}
+
+.studio-score-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.studio-score-grid {
+  width: calc(var(--score-channel-width) + var(--score-time-width));
+}
+
+.studio-score-ruler,
+.studio-score-row {
+  display: grid;
+  grid-template-columns: var(--score-channel-width) var(--score-time-width);
+  min-width: 0;
+}
+
+.studio-score-ruler {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  min-height: 1.5rem;
+  background: var(--surface-alt);
+}
+
+.studio-score-channels {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-score-row {
+  min-height: 2rem;
+}
+
+.studio-score-track-label {
+  position: sticky;
+  z-index: 2;
+  left: 0;
+  align-content: center;
+  min-width: 0;
+  padding: 0 0.625rem;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-score-ruler .studio-score-track-label {
+  background: var(--surface-alt);
+  color: var(--muted);
+}
+
+.studio-score-time-labels,
+.studio-score-track {
+  position: relative;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+  background-size: var(--score-frame-width) 100%;
+}
+
+.studio-score-time-labels span {
+  position: absolute;
+  top: 0.125rem;
+  padding: 0.125rem 0.25rem;
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-score-span,
+.studio-score-span-preview {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  min-width: 0;
+  border-radius: 4px;
+}
+
+.studio-score-span {
+  touch-action: none;
+  user-select: none;
+}
+
+.studio-score-span[data-preview-origin='true'] {
+  opacity: 0.4;
+}
+
+.studio-score-span button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: inherit;
+  background: var(--accent-bg);
+  color: var(--text);
+  cursor: grab;
+  font-size: 0.73rem;
+  white-space: nowrap;
+}
+
+.studio-score-span button span {
+  min-width: 0;
+  padding: 0 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-score-span button:hover,
+.studio-score-span[data-same-sprite='true'] button {
+  border-color: var(--accent);
+}
+
+.studio-score-span button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.studio-score-span button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
+}
+
+.studio-score-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(25%, 7px);
+  cursor: ew-resize;
+}
+
+.studio-score-grip-start {
+  left: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.studio-score-grip-end {
+  right: 0;
+  border-radius: 0 4px 4px 0;
+}
+
+.studio-score-grip:hover {
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+
+.studio-score-grip::after {
+  position: absolute;
+  inset: 30% auto;
+  left: 50%;
+  width: 1px;
+  background: currentColor;
+  content: '';
+  opacity: 0;
+}
+
+.studio-score-span:hover .studio-score-grip::after,
+.studio-score-span:focus-within .studio-score-grip::after {
+  opacity: 0.6;
+}
+
+.studio-score-span-preview {
+  z-index: 1;
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  pointer-events: none;
+}
+
+.studio-score-cast-target {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.studio-score-range {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.375rem 0.625rem;
+  padding: 0.375rem 0.75rem 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.studio-score-range label {
+  display: grid;
+  gap: 0.125rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.studio-score-range select,
+.studio-score-range input {
+  width: 8.5rem;
+  max-width: 100%;
+  min-height: 1.875rem;
+  padding: 0.25rem 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.studio-score-range input {
+  width: 5.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-score-shortcuts {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

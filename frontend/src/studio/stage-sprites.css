@@ -1,0 +1,8 @@
+.studio-stage-sprite > .studio-stage-sprite-control {
+  cursor: grab;
+  touch-action: none;
+}
+
+.studio-stage-sprite[data-dragging='true'] > .studio-stage-sprite-control {
+  cursor: grabbing;
+}
