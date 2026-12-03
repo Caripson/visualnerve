@@ -10,9 +10,17 @@ import {
 } from 'react';
 import type { Graph } from '../model/types';
 import type { SpriteInstance, StudioProjectV1 } from './document';
+import type { StudioSpriteKeyframeProjection } from './keyframes';
 import './stage-sprites.css';
 
 type StagePosition = { xPx: number; yPx: number };
+
+export interface StudioSpriteOpacityOverride {
+  spriteId: string;
+  spanId: string;
+  instanceId: string;
+  percent: number;
+}
 
 interface Drag {
   diagramId: string;
@@ -44,6 +52,8 @@ export function StudioStageSprites({
   choose,
   interactive,
   move,
+  animation,
+  opacityOverrides,
 }: {
   graph: Graph;
   project: StudioProjectV1;
@@ -51,6 +61,8 @@ export function StudioStageSprites({
   choose: (id: string) => void;
   interactive: boolean;
   move: (id: string, position: StagePosition) => void;
+  animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
+  opacityOverrides?: readonly StudioSpriteOpacityOverride[];
 }) {
   const flow = useReactFlow();
   const diagramId = graph.diagram.id;
@@ -65,6 +77,10 @@ export function StudioStageSprites({
     [project.assets],
   );
   const nodes = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
+  const behaviorOpacity = useMemo(
+    () => new Map(opacityOverrides?.map((change) => [change.spriteId, change])),
+    [opacityOverrides],
+  );
 
   const canContinue = useCallback(
     (active: Drag) => {
@@ -210,13 +226,23 @@ export function StudioStageSprites({
           const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
           const node = sprite.nodeId ? nodes.get(sprite.nodeId) : undefined;
           const dragging = interactive && !sprite.locked && preview?.spriteId === sprite.id;
-          const { xPx, yPx } = dragging ? preview.position : sprite.transform;
+          const pose = animation?.get(sprite.id);
+          const { xPx, yPx } = dragging ? preview.position : (pose?.position ?? sprite.transform);
           const { widthPx, heightPx, rotationRad } = sprite.transform;
+          const assetUrl = asset ? `data:${asset.mime};base64,${asset.data}` : undefined;
+          const color = pose?.color;
+          const scale = pose?.scale ?? 1;
+          const effect = behaviorOpacity.get(sprite.id);
+          const opacity =
+            effect && pose?.spanId === effect.spanId && !pose.drivers.opacity
+              ? effect.percent / 100
+              : (pose?.opacity ?? sprite.opacity);
           return (
             <div
               key={sprite.id}
               className="studio-stage-sprite"
               data-sprite-id={sprite.id}
+              data-span-id={pose?.spanId}
               data-locked={sprite.locked === true}
               data-selected={interactive && selection === sprite.id}
               data-dragging={dragging || undefined}
@@ -225,16 +251,21 @@ export function StudioStageSprites({
                 top: yPx,
                 width: widthPx,
                 height: heightPx,
-                opacity: sprite.opacity,
-                transform: `rotate(${rotationRad}rad)`,
+                opacity,
+                transform: `rotate(${rotationRad}rad)${scale !== 1 ? ` scale(${scale})` : ''}`,
               }}
             >
-              {asset ? (
-                <img
-                  src={`data:${asset.mime};base64,${asset.data}`}
-                  alt={member.name}
-                  draggable={false}
-                />
+              {assetUrl ? (
+                <>
+                  <img src={assetUrl} alt={member.name} draggable={false} />
+                  {color && (
+                    <span
+                      className="studio-stage-asset-tint"
+                      aria-hidden="true"
+                      style={{ backgroundColor: color, maskImage: `url("${assetUrl}")` }}
+                    />
+                  )}
+                </>
               ) : (
                 <span
                   className={
@@ -242,6 +273,7 @@ export function StudioStageSprites({
                       ? `studio-stage-shape studio-stage-${content.shape}`
                       : 'studio-stage-shape'
                   }
+                  style={color ? { backgroundColor: color } : undefined}
                 >
                   {content.kind === 'text' ? content.text : node?.title}
                 </span>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getBehaviorLibrary } from '../src/behaviors/document';
+import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
+import { BEHAVIOR_STUDIO_VERSION } from '../src/behaviors/language';
 import { blankGraph, newNode, type Graph } from '../src/model/types';
 import { backupGraphIdentity } from '../src/storage/backup-identity';
 import {
@@ -11,9 +12,11 @@ import {
   validateStudioGraph,
   type StudioAssetV1,
   type StudioEnvelope,
+  type StudioFrameBehaviorInstance,
   type StudioMarker,
   type StudioProjectV1,
   type StudioScoreCue,
+  type StudioTrack,
 } from '../src/studio/document';
 import studioFile from './fixtures/studio/project.json?raw';
 
@@ -104,6 +107,73 @@ function scoreFixture() {
     { id: id(), sceneId: normal.id, frame: 0, action: { kind: 'wait', signal: 'Fortsätt' } },
   ];
   return { graph, project: { ...project, scenes: [normal, busy], markers, cues } };
+}
+
+function frameBehaviorFixture() {
+  const { graph: oldGraph }: StudioEnvelope = JSON.parse(studioFile);
+  const project = getStudioProject(oldGraph)!;
+  const library = getBehaviorLibrary(oldGraph);
+  const definition = {
+    id: id(),
+    name: 'Score signal',
+    version: BEHAVIOR_STUDIO_VERSION,
+    source: 'parameter signalName as text\non frameEntered\n  signal score signalName\nend',
+  };
+  const graph = setBehaviorLibrary(oldGraph, {
+    ...library,
+    definitions: [...library.definitions, definition],
+  });
+  const scene = project.scenes[0];
+  const frame: StudioFrameBehaviorInstance = {
+    id: id(),
+    sceneId: scene.id,
+    frame: scene.frameCount - 1,
+    definitionId: definition.id,
+    enabled: true,
+    parameters: { signalName: graph.nodes[0].id },
+  };
+  const frameBehaviors = [frame, { ...frame, id: id(), frame: 0, enabled: false, parameters: {} }];
+  return { oldGraph, graph, project: { ...project, frameBehaviors }, definition };
+}
+
+function trackFixture() {
+  const { graph, project } = fixture();
+  const [first, second] = project.spans;
+  const span = { ...first, firstFrame: 12, endFrame: 42 };
+  const tracks: StudioTrack[] = [
+    {
+      id: id(),
+      spanId: span.id,
+      property: 'position',
+      keyframes: [
+        { id: id(), frame: 29, value: { xPx: -24.5, yPx: 32 } },
+        { id: id(), frame: 0, value: { xPx: 0, yPx: 10 } },
+      ],
+    },
+    {
+      id: id(),
+      spanId: span.id,
+      property: 'scale',
+      keyframes: [{ id: id(), frame: 0, value: 1.5 }],
+    },
+    {
+      id: id(),
+      spanId: span.id,
+      property: 'color',
+      keyframes: [{ id: id(), frame: 0, value: '#2aCF09' }],
+    },
+    {
+      id: id(),
+      spanId: span.id,
+      property: 'opacity',
+      keyframes: [
+        { id: id(), frame: 0, value: 0 },
+        { id: id(), frame: 29, value: 1 },
+      ],
+    },
+    { id: id(), spanId: second.id, property: 'position', keyframes: [] },
+  ];
+  return { graph, project: { ...project, spans: [span, second], tracks } };
 }
 
 describe('Studio document', () => {
@@ -319,6 +389,116 @@ describe('Studio document', () => {
     expect(getStudioProject(graph)?.behaviorInstances).toEqual(project.behaviorInstances);
   });
 
+  it('round-trips optional frame Behavior instances and preserves future fields as opaque data', () => {
+    const { oldGraph, graph, project } = frameBehaviorFixture();
+    validateStudioGraph(oldGraph);
+    expect(Object.hasOwn(getStudioProject(oldGraph)!, 'frameBehaviors')).toBe(false);
+
+    const imported: Graph = JSON.parse(JSON.stringify(withStudio(graph, project)));
+    validateStudioGraph(imported);
+    expect(getStudioProject(imported)).toEqual(project);
+    expect(getStudioProject(imported)?.frameBehaviors).toEqual(project.frameBehaviors);
+
+    const future = withStudio(graph, {
+      ...project,
+      frameBehaviors: [{ ...project.frameBehaviors[0], futureScope: 'score-clip' }],
+    });
+    validateStudioGraph(future);
+    expect(getStudioProject(future)).toBeUndefined();
+    expect(remapStudioGraph(future, new Map())).toBe(future);
+    expect(() => remapStudioGraph(future, new Map(), { clone: true })).toThrow(
+      expect.objectContaining({ code: 'STUDIO_UNSUPPORTED_VERSION' }),
+    );
+  });
+
+  it('validates frame Behavior scope records, typed values, scene bounds and instance identity', () => {
+    const { graph, project, definition } = frameBehaviorFixture();
+    const [frame] = project.frameBehaviors;
+    const invalid = (frameBehaviors: unknown, field: string) => {
+      expect(() => validateStudioGraph(withStudio(graph, { ...project, frameBehaviors }))).toThrow(
+        expect.objectContaining({
+          code: 'STUDIO_INVALID',
+          issues: [expect.objectContaining({ path: `${path}.frameBehaviors${field}` })],
+        }),
+      );
+    };
+    invalid(null, '');
+    invalid([{ ...frame, id: 'name' }], '.0.id');
+    invalid([{ ...frame, sceneId: id() }], '.0.sceneId');
+    invalid([{ ...frame, sceneId: 'name' }], '.0.sceneId');
+    for (const offset of [-1, 0.5, project.scenes[0].frameCount])
+      invalid([{ ...frame, frame: offset }], '.0.frame');
+    invalid([frame, frame], '.1.id');
+    invalid([{ ...frame, id: project.behaviorInstances![0].id }], '.0.id');
+    invalid([{ ...frame, definitionId: id() }], '.0.definitionId');
+    invalid([{ ...frame, enabled: 'true' }], '.0.enabled');
+    invalid([{ ...frame, parameters: { signalName: [] } }], '.0.parameters');
+    invalid([{ ...frame, parameters: { signalName: 32 } }], '.0.parameters');
+    expect(() =>
+      validateStudioGraph(
+        setBehaviorLibrary(withStudio(graph, project), {
+          ...getBehaviorLibrary(graph),
+          definitions: getBehaviorLibrary(graph).definitions.filter(
+            ({ id }) => id !== definition.id,
+          ),
+        }),
+      ),
+    ).toThrow('Choose a Behavior definition in this diagram');
+  });
+
+  it('remaps frame Behavior and scene identity through collision and saved history', () => {
+    const { graph, project } = frameBehaviorFixture();
+    const source = withStudio(graph, project);
+    const nodes = graph.nodes.map((node) => ({ ...node, id: id() }));
+    const nodeIds = new Map(graph.nodes.map((node, index) => [node.id, nodes[index].id]));
+    const cloned = remapStudioGraph({ ...source, nodes }, nodeIds, { clone: true });
+    const copied = getStudioProject(cloned)!;
+    const identity = backupGraphIdentity(source, cloned);
+    const ids = identity.studio!;
+    expect(getBehaviorLibrary(cloned)).toEqual(getBehaviorLibrary(source));
+    expect(copied.frameBehaviors).toEqual(
+      project.frameBehaviors.map((frame) => ({
+        ...frame,
+        id: ids.frameBehaviors.get(frame.id),
+        sceneId: ids.scenes.get(frame.sceneId),
+      })),
+    );
+    expect(copied.frameBehaviors![0].id).not.toBe(project.frameBehaviors[0].id);
+    expect(copied.frameBehaviors![0].sceneId).not.toBe(project.frameBehaviors[0].sceneId);
+    expect(copied.frameBehaviors![0].parameters.signalName).toBe(graph.nodes[0].id);
+
+    const archivedScene = { id: id(), name: 'Earlier Score', frameCount: 6 };
+    const archivedFrame = {
+      ...project.frameBehaviors[0],
+      id: id(),
+      sceneId: archivedScene.id,
+      frame: 5,
+      definitionId: project.behaviorInstances![0].definitionId,
+      parameters: { recipient: graph.nodes[1].id, label: graph.nodes[0].id },
+    };
+    const archived = withStudio(
+      { ...graph, nodes },
+      {
+        ...project,
+        scenes: [...project.scenes, archivedScene],
+        frameBehaviors: [...project.frameBehaviors, archivedFrame],
+      },
+    );
+    const remapHistory = () =>
+      getStudioProject(remapStudioGraph(archived, identity.nodes, { clone: true, idMap: ids }))!;
+    const restored = remapHistory();
+    expect(restored.frameBehaviors?.slice(0, -1)).toEqual(copied.frameBehaviors);
+    expect(restored.frameBehaviors?.at(-1)).toEqual({
+      ...archivedFrame,
+      id: ids.frameBehaviors.get(archivedFrame.id),
+      sceneId: restored.scenes.at(-1)?.id,
+      parameters: { recipient: nodes[1].id, label: graph.nodes[0].id },
+    });
+    expect(restored.frameBehaviors?.at(-1)?.id).not.toBe(archivedFrame.id);
+    expect(remapHistory()).toEqual(restored);
+    expect(getStudioProject(source)).toEqual(project);
+  });
+
   it('allows end-to-start adjacency and reuse across scenes, and rejects both forms of overlap', () => {
     const { graph, project } = fixture();
     const [left, right] = project.spans;
@@ -471,6 +651,129 @@ describe('Studio document', () => {
     expect(first.cues!.at(-1)?.id).not.toBe(previousCue.id);
     expect(remapArchive()).toEqual(first);
     expect(getStudioProject(source)).toEqual(project);
+  });
+
+  it('round-trips optional typed keyframe tracks with authored order and span-relative frames', () => {
+    const older = fixture();
+    validateStudioGraph(older.graph);
+    expect(Object.hasOwn(getStudioProject(older.graph)!, 'tracks')).toBe(false);
+
+    const { graph, project } = trackFixture();
+    const reopened: Graph = JSON.parse(JSON.stringify(withStudio(graph, project)));
+    validateStudioGraph(reopened);
+    const authored = getStudioProject(reopened);
+    expect(authored).toEqual(project);
+    expect(authored?.tracks?.[0].keyframes.map(({ frame }) => frame)).toEqual([29, 0]);
+    expect(remapStudioGraph(reopened, new Map())).toBe(reopened);
+  });
+
+  it('rejects invalid keyframe references, identities, frame offsets and property values', () => {
+    const { graph, project } = trackFixture();
+    const [position, scale, color, opacity] = project.tracks;
+    const invalid = (tracks: unknown, field: string) => {
+      expect(() => validateStudioGraph(withStudio(graph, { ...project, tracks }))).toThrow(
+        expect.objectContaining({
+          code: 'STUDIO_INVALID',
+          issues: [expect.objectContaining({ path: `${path}.tracks${field}` })],
+        }),
+      );
+    };
+    invalid(null, '');
+    invalid([{ ...position, id: 'position' }], '.0.id');
+    invalid([{ ...position, spanId: id() }], '.0.spanId');
+    invalid([{ ...position, keyframes: {} }], '.0.keyframes');
+    invalid([{ ...position, property: 'rotation' }], '.0.property');
+    invalid([position, position], '.1.id');
+    invalid([position, { ...position, id: id(), keyframes: [] }], '.1.property');
+    const first = position.keyframes[0];
+    for (const frame of [-1, 0.5, 30])
+      invalid([{ ...position, keyframes: [{ ...first, frame }] }], '.0.keyframes.0.frame');
+    invalid([{ ...position, keyframes: [{ ...first, id: 'first' }] }], '.0.keyframes.0.id');
+    invalid([{ ...position, keyframes: [first, { ...first, id: id() }] }], '.0.keyframes.1.frame');
+    invalid(
+      [position, { ...scale, keyframes: [{ ...scale.keyframes[0], id: first.id }] }],
+      '.1.keyframes.0.id',
+    );
+    const badValues = [
+      [position, 12, ''],
+      [position, { xPx: 1, yPx: '2' }, '.yPx'],
+      [position, { xPx: 1 }, ''],
+      [scale, 0, ''],
+      [scale, '2', ''],
+      [color, '#fff', ''],
+      [color, '#12345678', ''],
+      [color, 'abcdef', ''],
+      [opacity, -0.01, ''],
+      [opacity, 1.01, ''],
+    ] as const;
+    for (const [track, value, field] of badValues)
+      invalid(
+        [{ ...track, keyframes: [{ ...track.keyframes[0], value }] }],
+        `.0.keyframes.0.value${field}`,
+      );
+    expect(
+      getStudioProject(
+        withStudio(graph, {
+          ...project,
+          tracks: [{ ...scale, keyframes: [{ ...scale.keyframes[0], value: Infinity }] }],
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('remaps track, span and keyframe identities consistently through a clone and saved history', () => {
+    const { graph, project } = trackFixture();
+    const source = withStudio(graph, project);
+    const copy = remapStudioGraph(source, new Map(), { clone: true });
+    const cloned = getStudioProject(copy)!;
+    const identity = backupGraphIdentity(source, copy);
+    const ids = identity.studio!;
+    const assertRemap = (original: StudioTrack, after: StudioTrack) => {
+      expect(after.id).toBe(ids.tracks.get(original.id));
+      expect(after.id).not.toBe(original.id);
+      expect(after.spanId).toBe(ids.spans.get(original.spanId));
+      expect(after.spanId).not.toBe(original.spanId);
+      expect(after.property).toBe(original.property);
+      expect(after.keyframes).toEqual(
+        original.keyframes.map((key) => ({ ...key, id: ids.keyframes.get(key.id) })),
+      );
+      for (const [index, key] of original.keyframes.entries())
+        expect(after.keyframes[index].id).not.toBe(key.id);
+    };
+    for (const [index, track] of project.tracks.entries())
+      assertRemap(track, cloned.tracks![index]);
+
+    const previousKey = { id: id(), frame: 8, value: { xPx: 16, yPx: -5 } };
+    const [live, ...otherTracks] = project.tracks;
+    const edited = { ...live, keyframes: [previousKey, ...live.keyframes] };
+    const previousSpan = { ...project.spans[0], id: id(), firstFrame: 42, endFrame: 60 };
+    const previousTrack: StudioTrack = {
+      id: id(),
+      spanId: previousSpan.id,
+      property: 'opacity',
+      keyframes: [{ id: id(), frame: 17, value: 0.25 }],
+    };
+    const archive = withStudio(graph, {
+      ...project,
+      spans: [...project.spans, previousSpan],
+      tracks: [edited, ...otherTracks, previousTrack],
+    });
+    const remapArchive = () =>
+      getStudioProject(remapStudioGraph(archive, identity.nodes, { clone: true, idMap: ids }))!;
+    const restored = remapArchive();
+    assertRemap(edited, restored.tracks![0]);
+    assertRemap(previousTrack, restored.tracks!.at(-1)!);
+    expect(restored.tracks![0].keyframes.slice(1)).toEqual(cloned.tracks![0].keyframes);
+    expect(remapArchive()).toEqual(restored);
+    expect(getStudioProject(source)).toEqual(project);
+
+    const singleKeyRemap = createStudioIdMap();
+    const replacementId = id();
+    singleKeyRemap.keyframes.set(live.keyframes[0].id, replacementId);
+    expect(
+      getStudioProject(remapStudioGraph(source, new Map(), { idMap: singleKeyRemap }))?.tracks?.[0]
+        .keyframes[0].id,
+    ).toBe(replacementId);
   });
 
   it('checks asset encoding, identity and declared size limits before media decoding', () => {

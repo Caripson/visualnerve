@@ -118,7 +118,33 @@ interface StudioProjectV1 {
 - Score uses scene-local, zero-based integer frames at 30 logical frames per second in runtime version 1. Scene length is positive and scene-local frame and tick values must fit safe integers. Authoring sorts channel rows in stored channel order. A span is visible on the half-open interval `[firstFrame, endFrame)`, with `0 <= firstFrame < endFrame <= scene.frameCount`. Consecutive spans can meet at the same frame. Reject overlap in the same channel and simultaneous spans for the same sprite in a scene. A sprite can return later in a scene or appear in another scene. Stage transforms and Score ranges are independent authored properties.
 - CAR-313 adds local PNG, JPEG and WebP ingestion. Validate actual format and decoded dimensions, up to 2 MiB per asset, 8 MiB total original bytes per project, 4096 pixels per side and 16 million decoded pixels per image, within existing project and transport limits. One immutable asset holds the original once per project and repeated equal bytes reuse it. Validate SHA-256, byte length and MIME together. Cast drop inserts the original and Cast member together. Stage drop also adds its first instance in the same operation. Keep small dev payloads inline under the Graph transaction and normal encryption. Carry the original through save, undo and Studio transfer. The production storage work in CAR-343 owns any move to independently allocated encrypted asset records, including migration, atomic replacement and retention by history, exports and captured runs. [History](../frontend/src/history/store.ts) · [Vault payload boundaries](../frontend/src/security/vault-workspace-fields.ts)
 
-Each saved instance refers to its own sprite and an existing library definition. The source stays in the library. Parameter values and enabled state belong to the instance. Copies remap typed node parameters and keep plain text intact. CAR-317 uses these records for reviewed runtime dispatch.
+Each saved instance refers to a sprite or a scene and frame, and an existing library definition. The source stays in the library. Parameter values and enabled state belong to the instance. Copies remap typed node parameters and keep plain text intact.
+
+### Studio Behavior source
+
+Studio development builds admit Visual Nerve Script version 4 in **Sprite Behaviors** in the Inspector and **Frame code** in Score. Attach one saved definition to several sprites to reuse its source with different parameters. Frame code attaches to one scene and frame. Save a source, choose **Review saved source**, and allow that exact version and source for the open project. Imported definitions need the same local review before an enabled attachment can run. [Visual Nerve Script contract](BEHAVIOR_LANGUAGE_CONTRACT.md)
+
+```text
+parameter opacity as number = 75
+property visits as number = 0
+on spriteEntered
+  set visits to visits + 1
+  set opacity of sprite to opacity
+end
+```
+
+```text
+parameter presentation as text = "present-rush"
+on frameEntered
+  signal score presentation
+end
+```
+
+All three handlers (`spriteEntered`, `spriteExited`, `frameEntered`) read `event.sceneId`, `event.frame`, `event.tick` and `event.arrivalOrdinal`. Sprite handlers also read `event.spriteId` and `event.spanId`. Scene, sprite and span IDs are text. The frame, tick and arrival ordinal are exact integers. Each enabled attachment owns its own scalar parameters and property state for the lifetime of the captured run. Reset initializes the properties from source.
+
+`set opacity of sprite to` proposes a whole percent from 0 through 100 for the attached sprite. The current span owns an accepted override until exit. A Score opacity track takes precedence, and subsequent Behavior instances requesting an already leased property receive a conflict trace. `signal score` queues a printable text name for a matching Score wait in the same logical boundary. A handler can produce 32 actions, with at most 128 script signals per tick and 4,096 per run. Trace entries carry the source location, object, attachment ID and outcome.
+
+In the Checkout Behavior fixture, the upper queue crossing first moves Score to frame 60. The reviewed frame handler emits `present-rush`, which advances Score to Rush at frame 30. Two Checkout staff sprites share a Cast member and one source. Their distinct opacity values take effect on entry. The lower crossing returns Score to Normalday at frame 0, and the staff sprite spans release their opacity overrides. [Fixture](../frontend/tests/fixtures/studio/queue-behaviors.json)
 
 ### Copy, import and history
 

@@ -6,9 +6,11 @@ import {
   type ScoreSpan,
   type SpriteInstance,
   type StudioProjectV1,
+  type StudioTrack,
   validateStudioGraph,
 } from './document';
 import { placeStudioImage, type StudioImagePosition } from './images';
+import type { StudioKeyframeInput } from './keyframes';
 
 const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
@@ -148,5 +150,71 @@ export function updateStudioSpan(graph: Graph, spanId: string, range: ScoreRange
   return withStudioProject(graph, {
     ...studio,
     spans: studio.spans.map((span) => (span === current ? { ...span, ...range } : span)),
+  });
+}
+
+export function addStudioKeyframe(
+  graph: Graph,
+  spanId: string,
+  property: StudioTrack['property'],
+  input: StudioKeyframeInput,
+): Graph {
+  const studio = editableProject(graph);
+  const tracks = studio.tracks ?? [];
+  const track = tracks.find((item) => item.spanId === spanId && item.property === property);
+  const keyframe = { ...input, id: crypto.randomUUID() };
+  return withStudioProject(graph, {
+    ...studio,
+    tracks: track
+      ? tracks.map((item) =>
+          item === track ? { ...item, keyframes: [...item.keyframes, keyframe] } : item,
+        )
+      : [...tracks, { id: crypto.randomUUID(), spanId, property, keyframes: [keyframe] }],
+  });
+}
+
+export function updateStudioKeyframe(
+  graph: Graph,
+  trackId: string,
+  keyframeId: string,
+  input: StudioKeyframeInput,
+): Graph {
+  const studio = editableProject(graph);
+  const tracks = studio.tracks ?? [];
+  const track = tracks.find(({ id }) => id === trackId);
+  const keyframe = track?.keyframes.find(({ id }) => id === keyframeId);
+  if (!track || !keyframe) throw new StorageError(422, 'Choose a keyframe on this Score track.');
+  if (
+    keyframe.frame === input.frame &&
+    JSON.stringify(keyframe.value) === JSON.stringify(input.value)
+  )
+    return graph;
+  return withStudioProject(graph, {
+    ...studio,
+    tracks: tracks.map((item) =>
+      item === track
+        ? {
+            ...item,
+            keyframes: item.keyframes.map((current) =>
+              current === keyframe ? { ...input, id: current.id } : current,
+            ),
+          }
+        : item,
+    ),
+  });
+}
+
+export function removeStudioKeyframe(graph: Graph, trackId: string, keyframeId: string): Graph {
+  const studio = editableProject(graph);
+  const tracks = studio.tracks ?? [];
+  const track = tracks.find(({ id }) => id === trackId);
+  if (!track?.keyframes.some(({ id }) => id === keyframeId))
+    throw new StorageError(422, 'Choose a keyframe on this Score track.');
+  const keyframes = track.keyframes.filter(({ id }) => id !== keyframeId);
+  return withStudioProject(graph, {
+    ...studio,
+    tracks: keyframes.length
+      ? tracks.map((item) => (item === track ? { ...item, keyframes } : item))
+      : tracks.filter((item) => item !== track),
   });
 }

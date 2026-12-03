@@ -49,7 +49,7 @@ export interface StudioScoreWait {
 }
 
 export interface StudioScoreFault {
-  code: 'invalid-marker' | 'cue-hop-limit' | 'tick-overflow';
+  code: 'invalid-marker' | 'cue-hop-limit' | 'tick-overflow' | 'behavior-limit';
   message: string;
   markerId?: string;
   cueId?: string;
@@ -96,10 +96,29 @@ export interface StudioScoreStep {
   events: StudioScoreTraceRow[];
 }
 
-type CueJump = { kind: 'cue-jump'; via: 'goto' | 'loop'; cueId: string; markerId: string };
+export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' }>;
+
+type ArrivalHandler = (
+  arrival: StudioScoreArrival,
+  depth: number,
+) => { signals: string[]; fault?: string };
+
+type CueJump = {
+  kind: 'cue-jump';
+  via: 'goto' | 'loop';
+  cueId: string;
+  markerId: string;
+  depth: number;
+};
+type BehaviorSignal = {
+  kind: 'behavior-signal';
+  signal: string;
+  depth: number;
+  arrivalOrdinal: number;
+};
 
 interface Boundary {
-  work: (StudioScoreIntent | CueJump)[];
+  work: (StudioScoreIntent | CueJump | BehaviorSignal)[];
   events: StudioScoreTraceRow[];
   cueHops: number;
 }
@@ -113,6 +132,7 @@ export class StudioScoreRuntime {
   private readonly initial: StudioScoreProjection;
   private readonly initialMarker?: string;
   private readonly initialHold: boolean;
+  private readonly onArrival: ArrivalHandler | undefined;
 
   private projection: StudioScoreProjection;
   private log = new BoundedRing<StudioScoreTraceRow>(studioScoreLimits.traceRows);
@@ -126,8 +146,13 @@ export class StudioScoreRuntime {
 
   constructor(
     program: StudioScoreProgram,
-    options: { start?: StudioScorePosition | { markerId: string }; held?: boolean } = {},
+    options: {
+      start?: StudioScorePosition | { markerId: string };
+      held?: boolean;
+      onArrival?: ArrivalHandler;
+    } = {},
   ) {
+    this.onArrival = options.onArrival;
     for (const scene of program.scenes) {
       if (!Number.isSafeInteger(scene.frameCount) || scene.frameCount < 1) {
         throw new RangeError(`Score scene "${scene.id}" requires a positive integer frame count.`);
@@ -272,8 +297,8 @@ export class StudioScoreRuntime {
     };
   }
 
-  private record(boundary: Boundary, detail: TraceDetail) {
-    const row: StudioScoreTraceRow = {
+  private record<Detail extends TraceDetail>(boundary: Boundary, detail: Detail) {
+    const row = {
       ...detail,
       tick: this.tick,
       sequence: ++this.sequence,
@@ -282,6 +307,7 @@ export class StudioScoreRuntime {
     };
     this.log.push(row);
     boundary.events.push(row);
+    return row;
   }
 
   private fail(boundary: Boundary, fault: StudioScoreFault) {
@@ -303,7 +329,12 @@ export class StudioScoreRuntime {
       });
   }
 
-  private arrive(boundary: Boundary, position: StudioScorePosition, cause: ArrivalCause) {
+  private arrive(
+    boundary: Boundary,
+    position: StudioScorePosition,
+    cause: ArrivalCause,
+    depth = 0,
+  ) {
     const previous = this.arrivalOrdinal > 0 ? this.projection.activeSpanIds : [];
     this.projection = this.project(position);
     this.arrivalOrdinal++;
@@ -311,7 +342,7 @@ export class StudioScoreRuntime {
     const active = this.projection.activeSpanIds;
     const previousSet = new Set(previous);
     const activeSet = new Set(active);
-    this.record(boundary, {
+    const arrival = this.record(boundary, {
       kind: 'arrival',
       ...cause,
       exitedSpanIds: previous.filter((id) => !activeSet.has(id)),
@@ -344,9 +375,22 @@ export class StudioScoreRuntime {
           via: action.kind,
           cueId: cue.id,
           markerId: action.markerId,
+          depth,
         });
       }
     }
+    const effects = this.onArrival?.(arrival, depth);
+    if (effects?.fault) {
+      this.fail(boundary, { code: 'behavior-limit', message: effects.fault });
+      return;
+    }
+    for (const signal of effects?.signals ?? [])
+      boundary.work.push({
+        kind: 'behavior-signal',
+        signal,
+        depth: depth + 1,
+        arrivalOrdinal: this.arrivalOrdinal,
+      });
     this.schedule(boundary);
   }
 
@@ -359,9 +403,10 @@ export class StudioScoreRuntime {
   private jump(
     boundary: Boundary,
     cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' }>,
+    depth = 0,
   ) {
     const marker = this.markers.get(cause.markerId);
-    if (marker) this.arrive(boundary, marker, cause);
+    if (marker) this.arrive(boundary, marker, cause, depth);
     else {
       this.fail(boundary, {
         code: 'invalid-marker',
@@ -372,7 +417,7 @@ export class StudioScoreRuntime {
     }
   }
 
-  private apply(boundary: Boundary, intent: StudioScoreIntent | CueJump) {
+  private apply(boundary: Boundary, intent: StudioScoreIntent | CueJump | BehaviorSignal) {
     switch (intent.kind) {
       case 'hold':
       case 'resume': {
@@ -391,8 +436,13 @@ export class StudioScoreRuntime {
         this.jump(boundary, { via: 'goto', markerId: intent.markerId });
         break;
       case 'cue-jump':
-        this.jump(boundary, { via: intent.via, cueId: intent.cueId, markerId: intent.markerId });
+        this.jump(
+          boundary,
+          { via: intent.via, cueId: intent.cueId, markerId: intent.markerId },
+          intent.depth,
+        );
         break;
+      case 'behavior-signal':
       case 'signal': {
         const wait = this.liveWaits.find(
           (item) =>
@@ -411,7 +461,11 @@ export class StudioScoreRuntime {
         });
         this.liveWaits = [];
         if (wait.markerId !== undefined) {
-          this.jump(boundary, { via: 'signal', markerId: wait.markerId, cueId: wait.cueId });
+          this.jump(
+            boundary,
+            { via: 'signal', markerId: wait.markerId, cueId: wait.cueId },
+            intent.kind === 'behavior-signal' ? intent.depth : 0,
+          );
         } else {
           this.schedule(boundary);
         }

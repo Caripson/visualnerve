@@ -1,11 +1,14 @@
 import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
+  BEHAVIOR_STUDIO_VERSION,
   behaviorLanguageContract,
+  studioBehaviorLanguageContract,
   type BehaviorActionKind,
   type BehaviorComparison,
   type BehaviorContext,
   type BehaviorLanguageContract,
+  type BehaviorLanguageEventKind,
   type BehaviorParameterType,
 } from './language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
@@ -14,6 +17,7 @@ export {
   BEHAVIOR_DEVELOPMENT_VERSION,
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
+  BEHAVIOR_STUDIO_VERSION,
   BEHAVIOR_WORKFLOW_VERSION,
 } from './language-contract';
 export type { BehaviorContext, BehaviorParameterType } from './language-contract';
@@ -53,7 +57,22 @@ export type BehaviorEditorEvent = {
 export type BehaviorSimulationEvent =
   | { kind: 'queueChanged'; nodeId: string; previous: number; current: number }
   | { kind: 'message'; name: string; source: string; target: string };
-export type BehaviorEvent = BehaviorEditorEvent | BehaviorSimulationEvent | { kind: 'run' };
+type StudioEventPosition = {
+  sceneId: string;
+  frame: number;
+  tick: number;
+  arrivalOrdinal: number;
+};
+export type BehaviorStudioEvent = StudioEventPosition &
+  (
+    | { kind: 'frameEntered' }
+    | { kind: 'spriteEntered' | 'spriteExited'; spriteId: string; spanId: string }
+  );
+export type BehaviorEvent =
+  | BehaviorEditorEvent
+  | BehaviorSimulationEvent
+  | BehaviorStudioEvent
+  | { kind: 'run' };
 
 export type BehaviorEditorAction = BehaviorLocation &
   (
@@ -79,10 +98,16 @@ export type BehaviorWorkflowAction = BehaviorLocation &
       }
     | { kind: 'exportVideo'; source: string }
   );
+export type BehaviorStudioAction = BehaviorLocation &
+  (
+    | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
+    | { kind: 'signalScore'; signal: string }
+  );
 export type BehaviorAction =
   | BehaviorEditorAction
   | BehaviorSimulationAction
-  | BehaviorWorkflowAction;
+  | BehaviorWorkflowAction
+  | BehaviorStudioAction;
 
 export interface BehaviorBindingResolver {
   nodeExists?: (id: string) => boolean;
@@ -155,12 +180,19 @@ type Statement = BehaviorLocation &
         width: Expression;
       }
     | { kind: 'exportVideo'; source: Expression }
+    | { kind: 'setSpriteOpacity'; percent: Expression }
+    | { kind: 'signalScore'; name: Expression }
   );
 
+type NamedEventKind = Exclude<BehaviorLanguageEventKind, 'message'>;
 type Handler = BehaviorLocation & { body: readonly Statement[] } & (
-    | { kind: 'connectionAdded' | 'queueChanged' | 'run' }
+    | { kind: NamedEventKind }
     | { kind: 'message'; name: string }
   );
+
+type CompilerContract = BehaviorLanguageContract<never, BehaviorLanguageEventKind>;
+
+export type BehaviorStudioScope = 'sprite' | 'frame';
 
 export interface BehaviorProgram {
   readonly version: number;
@@ -204,6 +236,19 @@ function integerInRange(value: BehaviorValue, max: number, where: BehaviorLocati
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > max)
     fail('limit', where, `${label} must be an integer from 0 through ${max}.`);
   return value;
+}
+
+function propertiesAvailable(
+  contract: CompilerContract,
+  event: BehaviorLanguageEventKind,
+): boolean {
+  const context = contract.events[event]?.context;
+  const properties = contract.properties;
+  return (
+    !!context &&
+    !!properties &&
+    (context === properties.context || !!properties.additionalContexts?.includes(context))
+  );
 }
 
 function failure(error: unknown): { ok: false; error: BehaviorDiagnostic } {
@@ -265,12 +310,20 @@ function stringValue(token: Token): string {
 }
 
 function messageName(token: Token): string {
-  const name = stringValue(token);
-  if (!name.trim() || name.length > BEHAVIOR_LIMITS.messageLength || /\p{Cc}/u.test(name)) {
+  return signalName(stringValue(token), token, 'A message name');
+}
+
+function signalName(name: BehaviorValue, where: BehaviorLocation, label: string): string {
+  if (
+    typeof name !== 'string' ||
+    !name.trim() ||
+    name.length > BEHAVIOR_LIMITS.messageLength ||
+    /\p{Cc}/u.test(name)
+  ) {
     fail(
       'type',
-      token,
-      `A message name must use 1–${BEHAVIOR_LIMITS.messageLength} printable characters.`,
+      where,
+      `${label} must use 1–${BEHAVIOR_LIMITS.messageLength} printable characters.`,
     );
   }
   return name;
@@ -300,7 +353,7 @@ class Parser {
   constructor(
     private readonly lines: readonly string[],
     private readonly end: BehaviorLocation,
-    private readonly contract: BehaviorLanguageContract,
+    private readonly contract: CompilerContract,
   ) {}
 
   private get extended() {
@@ -369,9 +422,7 @@ class Parser {
     line.expect('as');
     const typeToken = line.take();
     const type = this.contract.parameterTypes.find((type) => type === typeToken.text);
-    if (!type) {
-      fail('type', typeToken, 'Expected text, number, boolean, node or resource.');
-    }
+    if (!type) fail('type', typeToken, this.parameterTypeMessage());
     const parameter: BehaviorParameter = { ...location(name), name: name.text, type };
     if (line.accept('=')) {
       const value = line.take();
@@ -390,6 +441,12 @@ class Parser {
 
   private isReservedName(name: string) {
     return this.contract.keywords.has(name);
+  }
+
+  private parameterTypeMessage() {
+    return this.contract.version === BEHAVIOR_STUDIO_VERSION
+      ? 'Expected text, number or boolean.'
+      : 'Expected text, number, boolean, node or resource.';
   }
 
   private parseProperty(
@@ -426,17 +483,18 @@ class Parser {
     line.finish();
     if (
       event.kind === 'word' &&
-      (event.text === 'connectionAdded' ||
-        event.text === 'queueChanged' ||
-        (event.text === 'run' && this.contract.events.run))
+      event.text !== 'message' &&
+      Object.hasOwn(this.contract.events, event.text)
     ) {
-      const kind = event.text;
+      const kind = event.text as NamedEventKind;
       if (this.handlers.some((handler) => handler.kind === kind)) {
         fail('syntax', event, 'This event already has a handler.');
       }
       this.handlers.push({ ...location(start), kind, body: this.parseBlock(kind, 0).body });
       return;
     }
+    if (this.contract.version === BEHAVIOR_STUDIO_VERSION)
+      fail('syntax', event, 'Expected spriteEntered, spriteExited or frameEntered.');
     if (event.kind !== 'string')
       fail(
         'syntax',
@@ -606,6 +664,15 @@ class Parser {
         line.finish();
         return { ...where, kind: 'exportVideo', source };
       }
+      case 'signal': {
+        if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
+        const args = this.actionArguments('signalScore', event, start);
+        line.expect('score');
+        const name = this.parseExpression(line, event, args.name);
+        if (name.kind === 'literal') signalName(name.value, name, 'A Score signal name');
+        line.finish();
+        return { ...where, kind: 'signalScore', name };
+      }
     }
     if (this.extended) {
       if (start.text === 'local') return this.parseLocal(line, start, event);
@@ -624,6 +691,8 @@ class Parser {
           body: this.parseBlock(event, depth + 1, 'repeat').body,
         };
       }
+      if (this.contract.version === BEHAVIOR_STUDIO_VERSION)
+        fail('syntax', start, 'Expected if, local, set, repeat or signal score.');
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
     fail('syntax', start, 'Expected if, rename, send or open reserve slot.');
@@ -635,7 +704,7 @@ class Parser {
     line.expect('as');
     const typeToken = line.take();
     const type = this.contract.parameterTypes.find((type) => type === typeToken.text);
-    if (!type) fail('type', typeToken, 'Expected text, number, boolean, node or resource.');
+    if (!type) fail('type', typeToken, this.parameterTypeMessage());
     line.expect('=');
     const value = this.parseExpression(line, event, type);
     line.finish();
@@ -667,6 +736,23 @@ class Parser {
   }
 
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
+    const opacityLimit = this.contract.studioOpacityPercent;
+    if (
+      opacityLimit !== undefined &&
+      line.peek().text === 'opacity' &&
+      line.peek(1).text === 'of'
+    ) {
+      const args = this.actionArguments('setSpriteOpacity', event, start);
+      line.take();
+      line.take();
+      line.expect('sprite');
+      line.expect('to');
+      const percent = this.parseExpression(line, event, args.percent);
+      if (percent.kind === 'literal')
+        integerInRange(percent.value, opacityLimit, percent, 'Sprite opacity percent');
+      line.finish();
+      return { ...location(start), kind: 'setSpriteOpacity', percent };
+    }
     if (this.contract.diagramSettings && line.accept('diagram')) {
       const args = this.actionArguments('setDiagram', event, start);
       const setting = this.parseExpression(line, event, args.setting);
@@ -710,7 +796,7 @@ class Parser {
 
   private readProperty(name: Token, event: BehaviorEvent['kind']) {
     const property = this.properties.get(name.text);
-    if (property && this.contract.events[event]?.context !== this.contract.properties?.context)
+    if (property && !propertiesAvailable(this.contract, event))
       fail('context', name, 'Properties are only available during simulation.');
     return property;
   }
@@ -801,6 +887,36 @@ export function compileBehavior(
 ): Result<{ program: BehaviorProgram }> {
   const contract = behaviorLanguageContract(version);
   if (!contract) return unsupportedVersion(version);
+  return compile(source, contract);
+}
+
+/** Studio source is admitted only by a host that explicitly compiles for Studio. */
+export function compileStudioBehavior(
+  source: string,
+  version: number = BEHAVIOR_STUDIO_VERSION,
+  scope?: BehaviorStudioScope,
+): Result<{ program: BehaviorProgram }> {
+  if (version !== BEHAVIOR_STUDIO_VERSION) return unsupportedVersion(version);
+  const contract: CompilerContract = studioBehaviorLanguageContract();
+  const result = compile(source, contract);
+  if (!scope || !result.ok) return result;
+  const context = scope === 'sprite' ? 'studio-sprite' : 'studio-frame';
+  const invalid = result.program.handlers.find(
+    ({ kind }) => contract.events[kind]?.context !== context,
+  );
+  return invalid
+    ? {
+        ok: false,
+        error: {
+          ...location(invalid),
+          code: 'context',
+          message: `This handler cannot run in ${scope} scope.`,
+        },
+      }
+    : result;
+}
+
+function compile(source: string, contract: CompilerContract): Result<{ program: BehaviorProgram }> {
   try {
     if (source.length > contract.limits.sourceLength)
       fail('limit', START, 'Behavior source is too long.');
@@ -815,6 +931,12 @@ export function compileBehavior(
   }
 }
 
+function runtimeContract(version: number): CompilerContract | undefined {
+  return version === BEHAVIOR_STUDIO_VERSION
+    ? studioBehaviorLanguageContract()
+    : behaviorLanguageContract(version);
+}
+
 /** Validate a source against the original version 1 preview. */
 export function compilePreviewBehavior(source: string, version: number) {
   return version === BEHAVIOR_PREVIEW_VERSION
@@ -827,7 +949,7 @@ export function validateBehaviorBindings(
   bindings: BehaviorBindings,
   resolver: BehaviorBindingResolver = {},
 ): Result<{ bindings: BehaviorBindings }> {
-  const contract = behaviorLanguageContract(program.version);
+  const contract = runtimeContract(program.version);
   if (!contract) return unsupportedVersion(program.version);
   try {
     const values: Record<string, BehaviorValue> = Object.create(null);
@@ -897,19 +1019,34 @@ export class BehaviorBudget {
   private messagesInRun = 0;
 
   chargeSends(sends: readonly BehaviorLocation[], timeSeconds: number, depth: number): void {
+    this.chargeMessages(sends, timeSeconds, depth, 'Message', 'messages', 'simulation');
+  }
+
+  chargeScoreSignals(signals: readonly BehaviorLocation[], tick: number, depth: number): void {
+    this.chargeMessages(signals, tick, depth, 'Score signal', 'Score signals', 'Studio');
+  }
+
+  private chargeMessages(
+    sends: readonly BehaviorLocation[],
+    time: number,
+    depth: number,
+    singular: string,
+    plural: string,
+    host: string,
+  ): void {
     if (!sends.length) return;
     if (depth >= BEHAVIOR_LIMITS.messageDepth)
-      fail('limit', sends[0], 'Message chain is too deep.');
-    const alreadyAtTime = this.lastTime === timeSeconds ? this.messagesAtTime : 0;
+      fail('limit', sends[0], `${singular} chain is too deep.`);
+    const alreadyAtTime = this.lastTime === time ? this.messagesAtTime : 0;
     const remainingInRun = BEHAVIOR_LIMITS.messagesPerRun - this.messagesInRun;
     const remainingAtTime = BEHAVIOR_LIMITS.messagesPerTime - alreadyAtTime;
     if (sends.length > remainingInRun && remainingInRun <= remainingAtTime) {
-      fail('limit', sends[remainingInRun], 'Too many messages in this simulation run.');
+      fail('limit', sends[remainingInRun], `Too many ${plural} in this ${host} run.`);
     }
     if (sends.length > remainingAtTime) {
-      fail('limit', sends[remainingAtTime], 'Too many messages at this simulation time.');
+      fail('limit', sends[remainingAtTime], `Too many ${plural} at this ${host} time.`);
     }
-    this.lastTime = timeSeconds;
+    this.lastTime = time;
     this.messagesAtTime = alreadyAtTime + sends.length;
     this.messagesInRun += sends.length;
   }
@@ -933,6 +1070,18 @@ function eventFields(event: BehaviorEvent): BehaviorBindings {
       return { 'queue.previousLength': event.previous, 'queue.length': event.current };
     case 'message':
       return { 'event.source': event.source, 'event.target': event.target };
+    case 'frameEntered':
+    case 'spriteEntered':
+    case 'spriteExited':
+      return {
+        'event.sceneId': event.sceneId,
+        'event.frame': event.frame,
+        'event.tick': event.tick,
+        'event.arrivalOrdinal': event.arrivalOrdinal,
+        ...('spriteId' in event
+          ? { 'event.spriteId': event.spriteId, 'event.spanId': event.spanId }
+          : {}),
+      };
   }
 }
 
@@ -991,12 +1140,12 @@ export function runBehavior(
   event: BehaviorEvent,
   options: BehaviorRunOptions = {},
 ): Result<{ actions: BehaviorAction[]; state?: BehaviorInstanceState }> {
-  const contract = behaviorLanguageContract(program.version);
+  const contract = runtimeContract(program.version);
   if (!contract) return unsupportedVersion(program.version);
-  const { limits, repeatCount = 0, delayedSendSeconds = 0 } = contract;
+  const { limits, repeatCount = 0, delayedSendSeconds = 0, studioOpacityPercent = 0 } = contract;
   const handler = findHandler(program, event);
   let stagedState: Record<string, BehaviorValue> | undefined;
-  if ((event.kind === 'queueChanged' || event.kind === 'message') && program.properties?.length) {
+  if (propertiesAvailable(contract, event.kind) && program.properties?.length) {
     const copied = copyInstanceState(
       program.properties,
       options.state ?? createBehaviorInstanceState(program),
@@ -1163,6 +1312,26 @@ export function runBehavior(
         case 'exportVideo':
           actions.push({ ...where, kind: 'exportVideo', source: read(statement.source) as string });
           break;
+        case 'setSpriteOpacity': {
+          if (event.kind !== 'spriteEntered' && event.kind !== 'spriteExited')
+            fail('context', where, 'Sprite opacity can only be changed during a sprite event.');
+          const value = statement.percent;
+          const percent = integerInRange(
+            read(value),
+            studioOpacityPercent,
+            value,
+            'Sprite opacity percent',
+          );
+          actions.push({ ...where, kind: 'setSpriteOpacity', spriteId: event.spriteId, percent });
+          break;
+        }
+        case 'signalScore':
+          actions.push({
+            ...where,
+            kind: 'signalScore',
+            signal: signalName(read(statement.name), statement.name, 'A Score signal name'),
+          });
+          break;
       }
     }
   }
@@ -1180,6 +1349,9 @@ export function runBehavior(
         options.timeSeconds ?? 0,
         depth,
       );
+    const signals = actions.filter((action) => action.kind === 'signalScore');
+    if (signals.length && 'tick' in event)
+      (options.budget ?? createBehaviorBudget()).chargeScoreSignals(signals, event.tick, depth);
     return success(actions);
   } catch (error) {
     return failure(error);

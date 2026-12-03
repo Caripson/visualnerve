@@ -1,0 +1,121 @@
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Page } from '@playwright/test';
+import { authored, exportStudio, openWorkspace } from './fixtures';
+
+const countdown = fileURLToPath(new URL('../fixtures/studio/countdown.json', import.meta.url));
+
+async function openCountdown(page: Page) {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(countdown);
+  await expect(page.getByRole('heading', { name: 'Studio · Countdown', level: 1 })).toBeVisible();
+  return password;
+}
+
+function countdownCard(page: Page) {
+  return page.locator('.studio-stage [data-sprite-id="daa20000-0000-4000-8000-000000000028"]');
+}
+
+test('previews and plays the countdown, including the animated card in Stage fullscreen', async ({
+  page,
+}) => {
+  await openCountdown(page);
+  const stage = page.locator('.studio-stage');
+  const card = countdownCard(page);
+  const control = page.getByRole('region', { name: 'Score controls', exact: true });
+  const frame = control.getByLabel('Preview frame', { exact: true });
+  const preview = control.getByRole('button', { name: 'Preview', exact: true });
+  const leave = control.getByRole('button', { name: 'Return to live Score', exact: true });
+  const play = control.getByRole('button', { name: 'Play', exact: true });
+  const pause = control.getByRole('button', { name: 'Pause', exact: true });
+
+  await expect(card).toHaveCSS('left', '72px');
+  await frame.fill('12');
+  await preview.click();
+  await expect(control.getByText('Previewing Countdown, frame 12')).toBeVisible();
+  await expect(card).toHaveCSS('left', '-64px');
+  await expect(card).toHaveCSS('opacity', '0.85');
+  await expect(card).toHaveCSS('transform', 'matrix(0.95, 0, 0, 0.95, 0, 0)');
+  await expect(card.locator('.studio-stage-shape')).toHaveCSS(
+    'background-color',
+    'rgb(75, 126, 112)',
+  );
+  await expect(control.getByText('Simulation 0.000 s')).toBeVisible();
+
+  await frame.fill('60');
+  await preview.click();
+  await expect(stage.getByText('2', { exact: true })).toBeVisible();
+  await expect(stage.getByText('3', { exact: true })).toBeHidden();
+  const fullscreen = page.getByRole('button', { name: 'Stage fullscreen', exact: true });
+  await fullscreen.click();
+  await expect(control).toBeHidden();
+  await expect(stage.getByText('2', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
+  await expect(fullscreen).toBeFocused();
+  await expect(control.getByText('Previewing Countdown, frame 60')).toBeVisible();
+  await leave.click();
+  await expect(control.getByText('Ready', { exact: true })).toBeVisible();
+
+  await play.click();
+  await expect(
+    stage
+      .locator('[data-span-id="daa20000-0000-4000-8000-000000000033"]')
+      .getByText('3', { exact: true }),
+  ).toBeVisible();
+  await pause.click();
+  await expect(control.getByText('Paused', { exact: true })).toBeVisible();
+  const frozen = await control.getByText(/^Simulation /).textContent();
+  const frozenOpacity = await card.evaluate((element) => getComputedStyle(element).opacity);
+  await frame.fill('149');
+  await preview.click();
+  await expect(control.getByText('Previewing Countdown, frame 149')).toBeVisible();
+  await expect(card).toHaveCSS('opacity', '0');
+  await expect(control.getByText(/^Simulation /)).toHaveText(frozen!);
+  await leave.click();
+  await expect(control.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(card).toHaveCSS('opacity', frozenOpacity);
+  await control.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(control.getByText('Ready', { exact: true })).toBeVisible();
+  await expect(card).toHaveCSS('left', '-200px');
+});
+
+test('adds, edits, removes, undoes and reopens keyframes with stable IDs', async ({ page }) => {
+  const password = await openCountdown(page);
+  await page
+    .getByRole('combobox', { name: 'Stage sprite' })
+    .selectOption({ label: 'Countdown card' });
+  const editor = page.getByRole('region', { name: 'Keyframes', exact: true });
+  const choices = editor.getByRole('combobox', { name: 'Keyframe', exact: true });
+  const offset = editor.getByLabel('Frame offset', { exact: true });
+  const x = editor.getByLabel('X position (px)', { exact: true });
+  await offset.fill('12');
+  await x.fill('-60');
+  await editor.getByRole('button', { name: 'Add keyframe', exact: true }).click();
+  const added = authored(await exportStudio(page)).tracks?.find(
+    (track) => track.property === 'position',
+  );
+  const key = added?.keyframes.find(({ frame }) => frame === 12);
+  expect(key?.value).toEqual({ xPx: -60, yPx: 108 });
+
+  await choices.selectOption({ label: 'Offset 12' });
+  await offset.fill('14');
+  await x.fill('-24');
+  await editor.getByRole('button', { name: 'Save keyframe', exact: true }).click();
+  const modified = authored(await exportStudio(page)).tracks?.find(({ id }) => id === added?.id);
+  expect(modified?.keyframes.find(({ id }) => id === key?.id)).toEqual({
+    id: key?.id,
+    frame: 14,
+    value: { xPx: -24, yPx: 108 },
+  });
+  await editor.getByRole('button', { name: 'Remove keyframe', exact: true }).click();
+  await expect(choices.getByRole('option', { name: 'Offset 14', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(choices.getByRole('option', { name: 'Offset 14', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(choices.getByRole('option', { name: 'Offset 14', exact: true })).toHaveCount(1);
+  expect(authored(await exportStudio(page)).tracks?.find(({ id }) => id === added?.id)).toEqual(
+    modified,
+  );
+});

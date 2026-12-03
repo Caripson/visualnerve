@@ -1,0 +1,337 @@
+{
+  "format": "visual-nerve-studio",
+  "formatVersion": 1,
+  "graph": {
+    "format": "visual-nerve",
+    "formatVersion": 1,
+    "diagram": {
+      "id": "daa20000-0000-4000-8000-000000000001",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "name": "Studio · Countdown",
+      "type": "freeform",
+      "favorite": false,
+      "tags": [],
+      "metadata": {},
+      "settings": {
+        "grid": true,
+        "snap": false,
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "studio": {
+          "schemaVersion": 1,
+          "assets": [],
+          "cast": [
+            {
+              "id": "daa20000-0000-4000-8000-00000000001e",
+              "name": "Countdown card",
+              "content": {
+                "kind": "shape",
+                "shape": "rectangle"
+              }
+            },
+            {
+              "id": "daa20000-0000-4000-8000-00000000001f",
+              "name": "Clock note",
+              "content": {
+                "kind": "text",
+                "text": "Countdown · 30 Score frames per second"
+              }
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000020",
+              "name": "3",
+              "content": {
+                "kind": "text",
+                "text": "3"
+              }
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000021",
+              "name": "2",
+              "content": {
+                "kind": "text",
+                "text": "2"
+              }
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000022",
+              "name": "1",
+              "content": {
+                "kind": "text",
+                "text": "1"
+              }
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000023",
+              "name": "Go!",
+              "content": {
+                "kind": "text",
+                "text": "Go!"
+              }
+            }
+          ],
+          "sprites": [
+            {
+              "id": "daa20000-0000-4000-8000-000000000028",
+              "castId": "daa20000-0000-4000-8000-00000000001e",
+              "name": "Countdown card",
+              "transform": {
+                "xPx": 72,
+                "yPx": 108,
+                "widthPx": 244,
+                "heightPx": 170,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000029",
+              "castId": "daa20000-0000-4000-8000-00000000001f",
+              "name": "Clock note",
+              "transform": {
+                "xPx": 72,
+                "yPx": 62,
+                "widthPx": 244,
+                "heightPx": 33,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "daa20000-0000-4000-8000-00000000002a",
+              "castId": "daa20000-0000-4000-8000-000000000020",
+              "name": "3",
+              "transform": {
+                "xPx": 146,
+                "yPx": 153,
+                "widthPx": 96,
+                "heightPx": 66,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "daa20000-0000-4000-8000-00000000002b",
+              "castId": "daa20000-0000-4000-8000-000000000021",
+              "name": "2",
+              "transform": {
+                "xPx": 146,
+                "yPx": 153,
+                "widthPx": 96,
+                "heightPx": 66,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "daa20000-0000-4000-8000-00000000002c",
+              "castId": "daa20000-0000-4000-8000-000000000022",
+              "name": "1",
+              "transform": {
+                "xPx": 146,
+                "yPx": 153,
+                "widthPx": 96,
+                "heightPx": 66,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "daa20000-0000-4000-8000-00000000002d",
+              "castId": "daa20000-0000-4000-8000-000000000023",
+              "name": "Go!",
+              "transform": {
+                "xPx": 146,
+                "yPx": 153,
+                "widthPx": 96,
+                "heightPx": 66,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            }
+          ],
+          "scenes": [
+            {
+              "id": "daa20000-0000-4000-8000-000000000002",
+              "name": "Countdown",
+              "frameCount": 150
+            }
+          ],
+          "channels": [
+            {
+              "id": "daa20000-0000-4000-8000-000000000003",
+              "sceneId": "daa20000-0000-4000-8000-000000000002",
+              "name": "Card"
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000004",
+              "sceneId": "daa20000-0000-4000-8000-000000000002",
+              "name": "Numbers"
+            }
+          ],
+          "spans": [
+            {
+              "id": "daa20000-0000-4000-8000-000000000032",
+              "channelId": "daa20000-0000-4000-8000-000000000003",
+              "spriteId": "daa20000-0000-4000-8000-000000000028",
+              "firstFrame": 0,
+              "endFrame": 150
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000033",
+              "channelId": "daa20000-0000-4000-8000-000000000004",
+              "spriteId": "daa20000-0000-4000-8000-00000000002a",
+              "firstFrame": 30,
+              "endFrame": 60
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000034",
+              "channelId": "daa20000-0000-4000-8000-000000000004",
+              "spriteId": "daa20000-0000-4000-8000-00000000002b",
+              "firstFrame": 60,
+              "endFrame": 90
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000035",
+              "channelId": "daa20000-0000-4000-8000-000000000004",
+              "spriteId": "daa20000-0000-4000-8000-00000000002c",
+              "firstFrame": 90,
+              "endFrame": 120
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000036",
+              "channelId": "daa20000-0000-4000-8000-000000000004",
+              "spriteId": "daa20000-0000-4000-8000-00000000002d",
+              "firstFrame": 120,
+              "endFrame": 150
+            }
+          ],
+          "markers": [
+            {
+              "id": "daa20000-0000-4000-8000-000000000005",
+              "sceneId": "daa20000-0000-4000-8000-000000000002",
+              "name": "Start",
+              "frame": 0
+            }
+          ],
+          "tracks": [
+            {
+              "id": "daa20000-0000-4000-8000-00000000003c",
+              "spanId": "daa20000-0000-4000-8000-000000000032",
+              "property": "position",
+              "keyframes": [
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003c0",
+                  "frame": 0,
+                  "value": {
+                    "xPx": -200,
+                    "yPx": 108
+                  }
+                },
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003c1",
+                  "frame": 24,
+                  "value": {
+                    "xPx": 72,
+                    "yPx": 108
+                  }
+                }
+              ]
+            },
+            {
+              "id": "daa20000-0000-4000-8000-00000000003d",
+              "spanId": "daa20000-0000-4000-8000-000000000032",
+              "property": "scale",
+              "keyframes": [
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003d0",
+                  "frame": 0,
+                  "value": 0.9
+                },
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003d1",
+                  "frame": 24,
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "id": "daa20000-0000-4000-8000-00000000003e",
+              "spanId": "daa20000-0000-4000-8000-000000000032",
+              "property": "color",
+              "keyframes": [
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003e0",
+                  "frame": 0,
+                  "value": "#1e453e"
+                },
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003e1",
+                  "frame": 24,
+                  "value": "#78b6a1"
+                }
+              ]
+            },
+            {
+              "id": "daa20000-0000-4000-8000-00000000003f",
+              "spanId": "daa20000-0000-4000-8000-000000000032",
+              "property": "opacity",
+              "keyframes": [
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003f0",
+                  "frame": 0,
+                  "value": 0.7
+                },
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003f1",
+                  "frame": 24,
+                  "value": 1
+                },
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003f2",
+                  "frame": 129,
+                  "value": 1
+                },
+                {
+                  "id": "daa20000-0000-4000-8000-0000000003f3",
+                  "frame": 149,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "id": "daa20000-0000-4000-8000-000000000040",
+              "spanId": "daa20000-0000-4000-8000-000000000036",
+              "property": "opacity",
+              "keyframes": [
+                {
+                  "id": "daa20000-0000-4000-8000-000000000400",
+                  "frame": 0,
+                  "value": 1
+                },
+                {
+                  "id": "daa20000-0000-4000-8000-000000000401",
+                  "frame": 19,
+                  "value": 1
+                },
+                {
+                  "id": "daa20000-0000-4000-8000-000000000402",
+                  "frame": 29,
+                  "value": 0
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "nodes": [],
+    "edges": [],
+    "owners": []
+  }
+}

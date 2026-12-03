@@ -153,3 +153,31 @@
   ) {
   display: none;
 }
+.studio-frame-code,
+.studio-behavior-trace {
+  margin: 0.5rem 0;
+  min-width: 0;
+}
+
+.studio-frame-code > summary,
+.studio-behavior-trace > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.studio-frame-code > .studio-behavior-editor {
+  margin-top: 0.5rem;
+  max-width: 42rem;
+}
+
+.studio-behavior-trace ol,
+.studio-frame-code ol {
+  max-height: 15rem;
+  overflow: auto;
+  margin-bottom: 0;
+}
+
+.studio-behavior-trace small {
+  display: block;
+  overflow-wrap: anywhere;
+}

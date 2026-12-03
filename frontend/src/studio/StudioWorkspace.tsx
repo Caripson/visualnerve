@@ -9,13 +9,23 @@ import { workspace } from '../storage/workspace';
 import { simulationService } from '../simulation/service';
 import type { StudioWorkerCommand } from '../simulation/protocol';
 import { getBehaviorLibrary } from '../behaviors/document';
+import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { emptyStudioProject, getStudioProject, type SpriteInstance } from './document';
 import { importStudioImage, prepareStudioImage, replaceStudioCastImage } from './images';
 import { StudioCastPanel, studioCastDragType } from './StudioCastPanel';
 import { StudioScore } from './StudioScore';
 import { StudioScoreControls } from './StudioScoreControls';
+import { StudioKeyframesPanel } from './StudioKeyframesPanel';
 import { StudioStageSprites } from './StudioStageSprites';
 import { StudioSpriteInspector } from './StudioSpriteInspector';
+import { StudioBehaviorEditor } from './StudioBehaviorEditor';
+import { StudioBehaviorTrace } from './StudioBehaviorTrace';
+import { StudioModelBehaviors } from './StudioModelBehaviors';
+import {
+  removeStudioBehaviorBinding,
+  saveStudioBehaviorDefinition,
+  setStudioBehaviorBinding,
+} from './behavior-authoring';
 import {
   defaultStudioPanelLayout,
   parseStudioPanelLayout,
@@ -23,11 +33,16 @@ import {
   type StudioPanelLayoutV1,
 } from './StudioDock';
 import { useStudioFullscreen } from './useStudioFullscreen';
+import { projectStudioKeyframes } from './keyframes';
+import type { StudioScorePosition } from './score-runtime';
 import {
   addStudioChannel,
+  addStudioKeyframe,
   addStudioSpan,
   ensureStudioScene,
   placeStudioMember,
+  removeStudioKeyframe,
+  updateStudioKeyframe,
   updateStudioSpan,
   updateStudioSprite,
   withStudioProject,
@@ -61,10 +76,16 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
   );
   const run = simulationService.studioView(diagramId);
   const live = run?.state;
+  const [editorPreview, setEditorPreview] = useState<StudioScorePosition>();
+  const [animationsEnabled, setAnimationsEnabled] = useState(true);
   const preview = live?.preview;
-  const livePosition = preview?.position ?? live?.score.position;
+  const previewPosition = preview?.position ?? (!run ? editorPreview : undefined);
+  const livePosition = previewPosition ?? live?.score.position;
   const [runError, setRunError] = useState('');
   const [signals, setSignals] = useState({ upper: '20', lower: '10' });
+  const [runModelBehaviors, setRunModelBehaviors] = useState(false);
+  const [reserveNode, setReserveNode] = useState('');
+  const [codeFrame, setCodeFrame] = useState('0');
   const [layout, setLayout] = useState(() => initialLayout(graph));
   const [layoutStatus, setLayoutStatus] = useState<'saving' | 'saved'>();
   const [castId, setCastId] = useState<string>();
@@ -149,15 +170,47 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = panelOpen || scoreVisible;
   const behaviorDefinitions = getBehaviorLibrary(graph).definitions;
+  const legacyBehaviorIds = new Set(
+    behaviorDefinitions
+      .filter(({ version }) => version !== BEHAVIOR_STUDIO_VERSION)
+      .map(({ id }) => id),
+  );
+  const frameTarget =
+    scene &&
+    codeFrame.trim() &&
+    Number.isSafeInteger(Number(codeFrame)) &&
+    Number(codeFrame) >= 0 &&
+    Number(codeFrame) < scene.frameCount
+      ? { sceneId: scene.id, frame: Number(codeFrame) }
+      : undefined;
+  const capture = live && run ? run.project : project;
+  const frame = livePosition?.frame;
+  const frameScene = livePosition?.sceneId;
+  const pose = useMemo(
+    () =>
+      capture && frameScene !== undefined && frame !== undefined
+        ? projectStudioKeyframes(capture, { sceneId: frameScene, frame }, animationsEnabled)
+        : undefined,
+    [capture, frameScene, frame, animationsEnabled],
+  );
   const stageProject = useMemo(() => {
-    if (!live || !run) return project;
-    const active = new Set((preview ?? live.score).activeSpriteIds);
-    const scheduled = new Set(run.project.spans.map(({ spriteId }) => spriteId));
+    if (!capture || !pose) return capture;
+    const scheduled = new Set(capture.spans.map(({ spriteId }) => spriteId));
     return {
-      ...run.project,
-      sprites: run.project.sprites.filter(({ id }) => !scheduled.has(id) || active.has(id)),
+      ...capture,
+      sprites: capture.sprites.filter(({ id }) => !scheduled.has(id) || pose.has(id)),
     };
-  }, [live, preview, project, run]);
+  }, [capture, pose]);
+  const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
+  const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
+  const selectedSpan =
+    selectedSpans.find(({ id }) => id === selection.spanId) ??
+    selectedSpans.find(({ id }) => id === visibleSpan) ??
+    selectedSpans.find((span) =>
+      project?.channels.some(
+        (channel) => channel.id === span.channelId && channel.sceneId === scene?.id,
+      ),
+    );
   const stagePosition = (clientX?: number, clientY?: number): StagePosition => {
     const bounds = surface.current?.getBoundingClientRect();
     const { x, y } = flow.screenToFlowPosition({
@@ -325,6 +378,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
       if (!saved || saved.diagram.id !== diagramId) return;
       const started = await simulationService.startStudio(saved, {
         ...(markerId ? { start: { markerId } } : {}),
+        useModelBehaviors: runModelBehaviors,
         ...(saved.simulation
           ? {
               queueSignals: {
@@ -332,6 +386,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
                 lower: Number(signals.lower),
                 upSignal: 'rush',
                 downSignal: 'normal',
+                ...(runModelBehaviors && reserveNode ? { closeReserveNodeId: reserveNode } : {}),
               },
             }
           : {}),
@@ -395,8 +450,10 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
               project={stageProject}
               selection={selection.spriteId}
               choose={chooseSprite}
-              interactive={studioToolsOpen && !preview && live?.status !== 'running'}
+              interactive={studioToolsOpen && !livePosition}
               move={moveSprite}
+              animation={pose}
+              opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
             />
           )
         }
@@ -419,24 +476,82 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
 
   const inspector =
     selected && selectedMember ? (
-      <StudioSpriteInspector
-        sprite={selected}
-        member={selectedMember}
-        node={graph.nodes.find(({ id }) => id === selected.nodeId)}
-        instances={project?.behaviorInstances}
-        definitions={behaviorDefinitions}
-        onUpdate={(changes) => changeSprite(selected.id, changes)}
-        onRevealNode={revealChartNode}
-        onAddToScore={
-          scoreVisible && firstChannel
-            ? () =>
-                editAndReport('Add sprite to Score', (current) => ({
-                  ...addStudioSpan(current, selected.id, firstChannel.id),
-                  spriteId: selected.id,
+      <>
+        <StudioSpriteInspector
+          sprite={selected}
+          member={selectedMember}
+          node={graph.nodes.find(({ id }) => id === selected.nodeId)}
+          instances={project?.behaviorInstances?.filter(({ definitionId }) =>
+            legacyBehaviorIds.has(definitionId),
+          )}
+          definitions={behaviorDefinitions}
+          behaviorEditor={
+            <StudioBehaviorEditor
+              key={selected.id}
+              graph={graph}
+              scope="sprite"
+              targetLabel={selected.name}
+              bindings={
+                project?.behaviorInstances?.filter(
+                  ({ spriteId, definitionId }) =>
+                    spriteId === selected.id && !legacyBehaviorIds.has(definitionId),
+                ) ?? []
+              }
+              disabled={!editable}
+              onSaveDefinition={(definition) =>
+                edit('Save Studio Behavior source', (current) => ({
+                  graph: saveStudioBehaviorDefinition(current, 'sprite', definition),
                 }))
-            : undefined
-        }
-      />
+              }
+              onSetBinding={(binding) =>
+                edit('Set sprite Behavior', (current) => ({
+                  graph: setStudioBehaviorBinding(current, { spriteId: selected.id }, binding),
+                }))
+              }
+              onRemoveBinding={(id) =>
+                edit('Remove sprite Behavior', (current) => ({
+                  graph: removeStudioBehaviorBinding(current, { spriteId: selected.id }, id),
+                }))
+              }
+            />
+          }
+          onUpdate={(changes) => changeSprite(selected.id, changes)}
+          onRevealNode={revealChartNode}
+          onAddToScore={
+            scoreVisible && firstChannel
+              ? () =>
+                  editAndReport('Add sprite to Score', (current) => ({
+                    ...addStudioSpan(current, selected.id, firstChannel.id),
+                    spriteId: selected.id,
+                  }))
+              : undefined
+          }
+        />
+        {project && selectedSpan && (
+          <StudioKeyframesPanel
+            project={project}
+            spanId={selectedSpan.id}
+            position={livePosition}
+            enabled={animationsEnabled}
+            drivers={visibleSpan === selectedSpan.id ? pose?.get(selected.id)?.drivers : undefined}
+            onAddKeyframe={(spanId, property, input) =>
+              editAndReport('Add keyframe', (current) => ({
+                graph: addStudioKeyframe(current, spanId, property, input),
+              }))
+            }
+            onUpdateKeyframe={(trackId, keyframeId, input) =>
+              editAndReport('Edit keyframe', (current) => ({
+                graph: updateStudioKeyframe(current, trackId, keyframeId, input),
+              }))
+            }
+            onRemoveKeyframe={(trackId, keyframeId) =>
+              editAndReport('Remove keyframe', (current) => ({
+                graph: removeStudioKeyframe(current, trackId, keyframeId),
+              }))
+            }
+          />
+        )}
+      </>
     ) : (
       <p className="studio-empty-panel">Select a sprite on Stage or in Score.</p>
     );
@@ -450,14 +565,20 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
           snapshot={live?.score}
           status={live?.status}
           running={live?.status === 'running'}
-          preview={preview?.position}
+          preview={previewPosition}
           error={runError || run?.error || live?.message}
           onPlay={(markerId) => void playStudio(markerId)}
           onPause={() => runControl({ kind: 'studio-pause' })}
           onReset={() => runControl({ kind: 'studio-reset' })}
           onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
-          onPreview={(position) => runControl({ kind: 'studio-preview', position })}
-          onLeavePreview={() => runControl({ kind: 'studio-leave-preview' })}
+          onPreview={(position) => {
+            if (run) runControl({ kind: 'studio-preview', position });
+            else setEditorPreview(position);
+          }}
+          onLeavePreview={() => {
+            if (run) runControl({ kind: 'studio-leave-preview' });
+            else setEditorPreview(undefined);
+          }}
           onAddMarker={(name, frame) =>
             editAndReport('Add Score marker', (current) => {
               const model = getStudioProject(current);
@@ -516,6 +637,17 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
             )}
           </div>
         )}
+        {graph.simulation && (
+          <StudioModelBehaviors
+            graph={graph}
+            enabled={runModelBehaviors}
+            reserveNode={reserveNode}
+            state={live?.model}
+            locked={!!run && live?.status !== 'completed' && live?.status !== 'failed'}
+            onEnable={setRunModelBehaviors}
+            onReserveNode={setReserveNode}
+          />
+        )}
         <StudioScore
           project={project}
           sceneId={scene.id}
@@ -543,6 +675,59 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
             })
           }
         />
+        <details className="studio-frame-code">
+          <summary>Frame code</summary>
+          <div className="studio-queue-controls">
+            <label>
+              Frame for code
+              <input
+                type="number"
+                min={0}
+                max={scene.frameCount - 1}
+                value={codeFrame}
+                onChange={(event) => setCodeFrame(event.currentTarget.value)}
+              />
+            </label>
+            {livePosition?.sceneId === scene.id && (
+              <button type="button" onClick={() => setCodeFrame(String(livePosition.frame))}>
+                Use playhead
+              </button>
+            )}
+          </div>
+          {frameTarget && (
+            <StudioBehaviorEditor
+              key={`${frameTarget.sceneId}:${frameTarget.frame}`}
+              graph={graph}
+              scope="frame"
+              targetLabel={`${scene.name} · Frame ${frameTarget.frame}`}
+              bindings={
+                project.frameBehaviors?.filter(
+                  ({ sceneId, frame }) =>
+                    sceneId === frameTarget.sceneId && frame === frameTarget.frame,
+                ) ?? []
+              }
+              disabled={!editable}
+              onSaveDefinition={(definition) =>
+                edit('Save frame Behavior source', (current) => ({
+                  graph: saveStudioBehaviorDefinition(current, 'frame', definition),
+                }))
+              }
+              onSetBinding={(binding) =>
+                edit('Set frame Behavior', (current) => ({
+                  graph: setStudioBehaviorBinding(current, frameTarget, binding),
+                }))
+              }
+              onRemoveBinding={(id) =>
+                edit('Remove frame Behavior', (current) => ({
+                  graph: removeStudioBehaviorBinding(current, frameTarget, id),
+                }))
+              }
+            />
+          )}
+        </details>
+        {run && live?.behaviors && (
+          <StudioBehaviorTrace rows={live.behaviors.trace} project={run.project} />
+        )}
       </div>
     ) : (
       <div className="studio-empty-panel">
@@ -585,6 +770,16 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
             <button type="button" onClick={() => chooseSprite(linkedSprite.id)}>
               Find sprite for node
             </button>
+          )}
+          {!!project?.tracks?.length && (
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={animationsEnabled}
+                onChange={(event) => setAnimationsEnabled(event.target.checked)}
+              />
+              Animate keyframes
+            </label>
           )}
           <button
             type="button"

@@ -1,4 +1,5 @@
 import type { StudioProjectV1 } from '../studio/document';
+import type { StudioBehaviorSnapshot, StudioBehaviorSource } from '../studio/behavior-runtime';
 import type {
   StudioScoreIntent,
   StudioScorePosition,
@@ -47,6 +48,7 @@ export interface StudioQueueSignals {
   lower: number;
   upSignal: string;
   downSignal: string;
+  closeReserveNodeId?: string;
 }
 
 export interface StudioRunCapture {
@@ -55,6 +57,7 @@ export interface StudioRunCapture {
   options: ExecutionOptions;
   start?: StudioScorePosition | { markerId: string };
   queueSignals?: StudioQueueSignals;
+  behaviorSources?: StudioBehaviorSource[];
 }
 
 export interface StudioRunState {
@@ -64,6 +67,7 @@ export interface StudioRunState {
   model: SimulationState;
   score: StudioScoreSnapshot;
   trace: StudioScoreTraceRow[];
+  behaviors?: StudioBehaviorSnapshot;
   pendingInputs: number;
   preview?: StudioScoreProjection;
   message?: string;

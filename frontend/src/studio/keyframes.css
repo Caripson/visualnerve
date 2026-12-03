@@ -1,0 +1,98 @@
+.studio-keyframes {
+  display: grid;
+  flex: none;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.studio-dock-panel-content:has(> .studio-keyframes) > .studio-sprite-inspector {
+  flex: none;
+  overflow: visible;
+}
+
+.studio-keyframe-heading,
+.studio-keyframe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.studio-keyframe-heading {
+  justify-content: space-between;
+}
+
+.studio-keyframe-heading h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.studio-keyframe-heading span,
+.studio-keyframe-source {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.73rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-keyframe-source strong {
+  color: var(--text);
+}
+
+.studio-keyframes form,
+.studio-keyframes label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.studio-keyframes form {
+  gap: 0.5rem;
+}
+
+.studio-keyframes label {
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.studio-keyframe-coordinates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.studio-keyframes input,
+.studio-keyframes select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 1.75rem;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.75rem;
+}
+
+.studio-keyframes input[type='color'] {
+  width: 3rem;
+  padding: 0.125rem;
+}
+
+.studio-keyframe-actions button {
+  gap: 0.25rem;
+  min-height: 1.75rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+.studio-keyframe-error {
+  margin: 0;
+  color: var(--danger, var(--text));
+  font-size: 0.75rem;
+}

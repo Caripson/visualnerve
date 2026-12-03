@@ -1,4 +1,5 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import { StudioBehaviorRuntime } from '../studio/behavior-runtime';
 import {
   StudioScoreRuntime,
   studioScoreTicksPerSecond,
@@ -23,6 +24,7 @@ interface Boundary {
   native: boolean;
   signals: StudioScoreIntent[];
   signalOverflow: boolean;
+  closeReserve: boolean;
 }
 
 function validateQueueSignals(config: StudioQueueSignals) {
@@ -55,6 +57,7 @@ export class StudioWorkerRun {
   readonly horizonTick: number;
   private readonly capture: StudioRunCapture;
   private score: StudioScoreRuntime;
+  private behaviors: StudioBehaviorRuntime | undefined;
   private engine: SimulationEngine;
   private status: StudioRunState['status'] = 'paused';
   private completedThrough = -1;
@@ -71,7 +74,8 @@ export class StudioWorkerRun {
     if (this.capture.project.schemaVersion !== 1)
       throw new Error('Unsupported Studio project version.');
     if (this.capture.queueSignals) validateQueueSignals(this.capture.queueSignals);
-    this.score = this.createScore();
+    this.behaviors = this.createBehaviors();
+    this.score = this.createScore(this.behaviors);
     this.engine = this.createEngine();
     this.horizonTick = nativeTick(this.engine.options.durationSeconds);
   }
@@ -97,6 +101,7 @@ export class StudioWorkerRun {
       model: this.engine.state(),
       score: this.score.snapshot(),
       trace: this.score.trace(),
+      ...(this.behaviors ? { behaviors: this.behaviors.snapshot() } : {}),
       pendingInputs: this.pending.length,
       ...(this.preview ? { preview: structuredClone(this.preview) } : {}),
       ...(this.message ? { message: this.message } : {}),
@@ -139,9 +144,11 @@ export class StudioWorkerRun {
   }
 
   reset() {
-    const score = this.createScore();
+    const behaviors = this.createBehaviors();
+    const score = this.createScore(behaviors);
     const engine = this.createEngine();
     this.dispose();
+    this.behaviors = behaviors;
     this.score = score;
     this.engine = engine;
     this.status = 'paused';
@@ -181,7 +188,13 @@ export class StudioWorkerRun {
         this.completedThrough = target;
         return true;
       }
-      this.boundary ??= { tick, native: tick === delegate, signals: [], signalOverflow: false };
+      this.boundary ??= {
+        tick,
+        native: tick === delegate,
+        signals: [],
+        signalOverflow: false,
+        closeReserve: false,
+      };
       if (
         this.boundary.native &&
         !this.engine.advance(
@@ -198,8 +211,16 @@ export class StudioWorkerRun {
     return !this.running;
   }
 
-  private createScore() {
-    return new StudioScoreRuntime(this.capture.project, { start: this.capture.start });
+  private createScore(behaviors?: StudioBehaviorRuntime) {
+    return new StudioScoreRuntime(this.capture.project, {
+      start: this.capture.start,
+      onArrival: behaviors ? (arrival, depth) => behaviors.arrive(arrival, depth) : undefined,
+    });
+  }
+
+  private createBehaviors() {
+    const sources = this.capture.behaviorSources;
+    return sources?.length ? new StudioBehaviorRuntime(this.capture.project, sources) : undefined;
   }
 
   private createEngine() {
@@ -228,6 +249,7 @@ export class StudioWorkerRun {
     const crossing = this.pressureHigh ? length < config.lower : length > config.upper;
     if (!crossing) return;
     this.pressureHigh = !this.pressureHigh;
+    boundary.closeReserve = !this.pressureHigh;
     if (boundary.signals.length === limits.signalsPerBoundary) boundary.signalOverflow = true;
     else
       boundary.signals.push({
@@ -239,6 +261,8 @@ export class StudioWorkerRun {
   private finishBoundary(boundary: Boundary) {
     this.boundary = undefined;
     this.completedThrough = boundary.tick;
+    const reserveNode = this.capture.queueSignals?.closeReserveNodeId;
+    if (boundary.closeReserve && reserveNode) this.engine.closeReserveSlot(reserveNode);
     if (this.engine.getStatus() === 'failed') {
       this.fail(this.engine.state().message ?? 'The simulation model failed.');
     } else if (boundary.signalOverflow) {

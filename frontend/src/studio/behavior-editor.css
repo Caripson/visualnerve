@@ -1,0 +1,50 @@
+.studio-behavior-editor,
+.studio-behavior-source,
+.studio-behavior-instance {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-behavior-editor h3,
+.studio-behavior-editor p,
+.studio-behavior-source pre {
+  margin: 0;
+}
+
+.studio-behavior-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-behavior-source textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-family: monospace;
+}
+
+.studio-behavior-source pre {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.studio-behavior-instance {
+  margin: 0;
+  border: 1px solid var(--border);
+}
+
+.studio-behavior-editor label:not(.studio-behavior-checkbox) {
+  display: grid;
+  gap: 4px;
+}
+
+.studio-behavior-editor .studio-behavior-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

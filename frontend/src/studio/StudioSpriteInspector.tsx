@@ -1,5 +1,5 @@
 import { LocateFixed, Plus } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { BehaviorDefinition } from '../behaviors/document';
 import { Field } from '../components/Field';
 import { useI18n } from '../i18n';
@@ -19,6 +19,7 @@ export interface StudioSpriteInspectorProps {
   onAddToScore?: () => void;
   instances?: readonly StudioBehaviorInstance[];
   definitions?: readonly BehaviorDefinition[];
+  behaviorEditor?: ReactNode;
 }
 
 const geometry: readonly {
@@ -120,6 +121,7 @@ export function StudioSpriteInspector({
   onAddToScore,
   instances,
   definitions,
+  behaviorEditor,
 }: StudioSpriteInspectorProps) {
   const { t } = useI18n();
   const heading = useId();
@@ -203,35 +205,38 @@ export function StudioSpriteInspector({
           onCommit={(opacity) => onUpdate({ opacity })}
         />
       </section>
-      <section>
-        <h3>Saved Behaviors</h3>
-        {attachments.length ? (
-          <ul className="studio-inspector-behaviors">
-            {attachments.map(({ id, definitionId, enabled, parameters }) => (
-              <li key={id}>
-                <div className="studio-inspector-behavior-heading">
-                  <strong>
-                    {definitions?.find(({ id }) => id === definitionId)?.name ?? definitionId}
-                  </strong>
-                  <span>{enabled ? 'Enabled' : 'Disabled'}</span>
-                </div>
-                {Object.keys(parameters).length > 0 && (
-                  <dl className="studio-inspector-facts">
-                    {Object.entries(parameters).map(([name, value]) => (
-                      <div key={name}>
-                        <dt>{name}</dt>
-                        <dd>{String(value)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>No saved Behaviors.</p>
-        )}
-      </section>
+      {(!behaviorEditor || attachments.length > 0) && (
+        <section>
+          <h3>Saved Behaviors</h3>
+          {attachments.length ? (
+            <ul className="studio-inspector-behaviors">
+              {attachments.map(({ id, definitionId, enabled, parameters }) => (
+                <li key={id}>
+                  <div className="studio-inspector-behavior-heading">
+                    <strong>
+                      {definitions?.find(({ id }) => id === definitionId)?.name ?? definitionId}
+                    </strong>
+                    <span>{enabled ? 'Enabled' : 'Disabled'}</span>
+                  </div>
+                  {Object.keys(parameters).length > 0 && (
+                    <dl className="studio-inspector-facts">
+                      {Object.entries(parameters).map(([name, value]) => (
+                        <div key={name}>
+                          <dt>{name}</dt>
+                          <dd>{String(value)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No saved Behaviors.</p>
+          )}
+        </section>
+      )}
+      {behaviorEditor}
       {onAddToScore && (
         <button type="button" onClick={onAddToScore}>
           <Plus size={15} aria-hidden="true" />

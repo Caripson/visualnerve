@@ -2,6 +2,7 @@
 export const BEHAVIOR_PREVIEW_VERSION = 1;
 export const BEHAVIOR_DEVELOPMENT_VERSION = 2;
 export const BEHAVIOR_WORKFLOW_VERSION = 3;
+export const BEHAVIOR_STUDIO_VERSION = 4;
 
 export const BEHAVIOR_LIMITS = {
   sourceLength: 16_384,
@@ -21,11 +22,14 @@ const contexts = ['editor', 'simulation'] as const;
 const parameterTypes = ['text', 'number', 'boolean', 'node', 'resource'] as const;
 const comparisons = ['==', '!=', '<', '<=', '>', '>='] as const;
 
-export type BehaviorContext = (typeof contexts)[number];
+const studioContexts = ['studio-sprite', 'studio-frame'] as const;
+export type BehaviorContext = (typeof contexts)[number] | (typeof studioContexts)[number];
 export type BehaviorParameterType = (typeof parameterTypes)[number];
 export type BehaviorComparison = (typeof comparisons)[number];
 type OriginalBehaviorEvent = 'connectionAdded' | 'queueChanged' | 'message';
 export type BehaviorEventKind = OriginalBehaviorEvent | 'run';
+export type BehaviorStudioEventKind = 'spriteEntered' | 'spriteExited' | 'frameEntered';
+export type BehaviorLanguageEventKind = BehaviorEventKind | BehaviorStudioEventKind;
 export type BehaviorActionKind =
   | 'rename'
   | 'setStatus'
@@ -36,7 +40,9 @@ export type BehaviorActionKind =
   | 'connectNodes'
   | 'drawLine'
   | 'drawRectangle'
-  | 'exportVideo';
+  | 'exportVideo'
+  | 'setSpriteOpacity'
+  | 'signalScore';
 
 export const behaviorDiagramSettings = {
   grid: { key: 'grid', type: 'boolean', default: true },
@@ -50,9 +56,9 @@ interface EventContract {
   readonly fields: Readonly<Record<string, BehaviorParameterType>>;
 }
 
-interface ActionContract<Argument extends string> {
+interface ActionContract<Argument extends string, Event extends BehaviorLanguageEventKind> {
   readonly syntax: string;
-  readonly events: readonly BehaviorEventKind[];
+  readonly events: readonly Event[];
   readonly arguments: Readonly<Record<Argument, BehaviorParameterType>>;
   readonly optionalArguments?: Readonly<Record<string, BehaviorParameterType>>;
   readonly result?: { readonly name: string; readonly type: BehaviorParameterType };
@@ -70,15 +76,20 @@ interface ActionArguments {
   drawLine: 'x1' | 'y1' | 'x2' | 'y2' | 'ink' | 'thickness';
   drawRectangle: ActionArguments['drawLine'];
   exportVideo: 'source';
+  setSpriteOpacity: 'percent';
+  signalScore: 'name';
 }
 
-type ActionContracts = {
-  readonly [Kind in BehaviorActionKind]?: ActionContract<ActionArguments[Kind]>;
+type ActionContracts<Event extends BehaviorLanguageEventKind> = {
+  readonly [Kind in BehaviorActionKind]?: ActionContract<ActionArguments[Kind], Event>;
 };
 
 type BehaviorLimits = { readonly [Key in keyof typeof BEHAVIOR_LIMITS]: number };
 
-export interface BehaviorLanguageContract {
+export interface BehaviorLanguageContract<
+  RequiredEvent extends BehaviorLanguageEventKind = OriginalBehaviorEvent,
+  ActionEvent extends BehaviorLanguageEventKind = BehaviorEventKind,
+> {
   readonly version: number;
   readonly contexts: readonly BehaviorContext[];
   readonly parameterTypes: readonly BehaviorParameterType[];
@@ -86,16 +97,20 @@ export interface BehaviorLanguageContract {
   readonly comparisons: readonly BehaviorComparison[];
   /** Highest precedence first. Every level is evaluated from left to right. */
   readonly precedence: readonly (readonly string[])[];
-  readonly events: Readonly<Record<OriginalBehaviorEvent, EventContract> & { run?: EventContract }>;
-  readonly actions: ActionContracts;
+  readonly events: Readonly<
+    Record<RequiredEvent, EventContract> & Partial<Record<BehaviorLanguageEventKind, EventContract>>
+  >;
+  readonly actions: ActionContracts<ActionEvent>;
   readonly limits: BehaviorLimits;
   readonly properties?: {
-    readonly context: 'simulation';
+    readonly context: BehaviorContext;
+    readonly additionalContexts?: readonly BehaviorContext[];
     readonly types: readonly ('text' | 'number' | 'boolean')[];
     readonly limit: number;
   };
   readonly repeatCount?: number;
   readonly delayedSendSeconds?: number;
+  readonly studioOpacityPercent?: number;
   readonly diagramSettings?: typeof behaviorDiagramSettings;
 }
 
@@ -273,6 +288,62 @@ const workflowContract: BehaviorLanguageContract = {
   diagramSettings: behaviorDiagramSettings,
 };
 
+const scoreEventFields = {
+  'event.sceneId': 'text',
+  'event.frame': 'number',
+  'event.tick': 'number',
+  'event.arrivalOrdinal': 'number',
+} as const;
+const spriteEventFields = {
+  ...scoreEventFields,
+  'event.spriteId': 'text',
+  'event.spanId': 'text',
+} as const;
+const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, BehaviorStudioEventKind> = {
+  version: BEHAVIOR_STUDIO_VERSION,
+  contexts: studioContexts,
+  parameterTypes: ['text', 'number', 'boolean'],
+  keywords: new Set([...developmentContract.keywords, 'signal']),
+  comparisons,
+  precedence: developmentContract.precedence,
+  events: {
+    spriteEntered: {
+      context: 'studio-sprite',
+      syntax: 'on spriteEntered',
+      fields: spriteEventFields,
+    },
+    spriteExited: {
+      context: 'studio-sprite',
+      syntax: 'on spriteExited',
+      fields: spriteEventFields,
+    },
+    frameEntered: { context: 'studio-frame', syntax: 'on frameEntered', fields: scoreEventFields },
+  },
+  actions: {
+    setSpriteOpacity: {
+      syntax: 'set opacity of sprite to percent',
+      events: ['spriteEntered', 'spriteExited'],
+      arguments: { percent: 'number' },
+      unavailable: 'Sprite opacity can only be changed during a sprite event.',
+    },
+    signalScore: {
+      syntax: 'signal score name',
+      events: ['spriteEntered', 'spriteExited', 'frameEntered'],
+      arguments: { name: 'text' },
+      unavailable: 'Score signals are only available during a Studio event.',
+    },
+  },
+  limits: developmentContract.limits,
+  repeatCount: developmentContract.repeatCount,
+  properties: {
+    context: 'studio-sprite',
+    additionalContexts: ['studio-frame'],
+    types: ['text', 'number', 'boolean'],
+    limit: 16,
+  },
+  studioOpacityPercent: 100,
+};
+
 const contracts: readonly BehaviorLanguageContract[] = [
   previewContract,
   developmentContract,
@@ -285,4 +356,9 @@ export function behaviorLanguageContracts(): readonly BehaviorLanguageContract[]
 
 export function behaviorLanguageContract(version: number): BehaviorLanguageContract | undefined {
   return contracts.find((contract) => contract.version === version);
+}
+
+/** Studio authoring opts into its own host capabilities without changing ordinary discovery. */
+export function studioBehaviorLanguageContract() {
+  return studioContract;
 }

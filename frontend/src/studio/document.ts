@@ -6,7 +6,13 @@ import {
   validateBehaviorLibrary,
   type BehaviorParameters,
 } from '../behaviors/document';
-import { compileBehavior, validateBehaviorBindings } from '../behaviors/language';
+import {
+  BEHAVIOR_STUDIO_VERSION,
+  compileBehavior,
+  compileStudioBehavior,
+  validateBehaviorBindings,
+  type BehaviorStudioScope,
+} from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -73,12 +79,37 @@ export interface ScoreSpan {
   endFrame: number;
 }
 
-export interface StudioBehaviorInstance {
+export type StudioTrackProperty = 'position' | 'scale' | 'color' | 'opacity';
+export type StudioKeyframeValue = number | string | { xPx: number; yPx: number };
+
+export interface StudioKeyframe {
   id: UUID;
-  spriteId: UUID;
+  /** Frame offset from the containing span's first frame. */
+  frame: number;
+  value: StudioKeyframeValue;
+}
+
+export interface StudioTrack {
+  id: UUID;
+  spanId: UUID;
+  property: StudioTrackProperty;
+  keyframes: StudioKeyframe[];
+}
+
+interface StudioBehaviorConfiguration {
+  id: UUID;
   definitionId: string;
   enabled: boolean;
   parameters: BehaviorParameters;
+}
+
+export interface StudioBehaviorInstance extends StudioBehaviorConfiguration {
+  spriteId: UUID;
+}
+
+export interface StudioFrameBehaviorInstance extends StudioBehaviorConfiguration {
+  sceneId: UUID;
+  frame: number;
 }
 
 export interface StudioProjectV1 {
@@ -89,9 +120,11 @@ export interface StudioProjectV1 {
   scenes: Scene[];
   channels: ScoreChannel[];
   spans: ScoreSpan[];
+  tracks?: StudioTrack[];
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
   behaviorInstances?: StudioBehaviorInstance[];
+  frameBehaviors?: StudioFrameBehaviorInstance[];
 }
 
 export type StudioProjectExtension =
@@ -115,8 +148,15 @@ export const studioAssetLimits = {
 
 const projectPath = 'diagram.settings.studio';
 const requiredCollections = ['assets', 'cast', 'sprites', 'scenes', 'channels', 'spans'] as const;
-const optionalCollections = ['behaviorInstances', 'markers', 'cues'] as const;
+const optionalCollections = [
+  'behaviorInstances',
+  'frameBehaviors',
+  'markers',
+  'cues',
+  'tracks',
+] as const;
 const collections = [...requiredCollections, ...optionalCollections] as const;
+const identityCollections = [...collections, 'keyframes'] as const;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 export class StudioDocumentError extends StorageError {
@@ -366,6 +406,106 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
   );
 }
 
+function validateKeyframeValue(
+  value: unknown,
+  property: StudioTrackProperty,
+  path: string,
+  fields: FieldCheck,
+) {
+  switch (property) {
+    case 'position': {
+      const position = fields(value, path, ['xPx', 'yPx']);
+      finite(position.xPx, `${path}.xPx`);
+      finite(position.yPx, `${path}.yPx`);
+      return;
+    }
+    case 'scale':
+      finite(value, path);
+      requireValue(value > 0, path, 'Scale must be positive.');
+      return;
+    case 'color':
+      requireValue(
+        typeof value === 'string' && /^#[\da-f]{6}$/i.test(value),
+        path,
+        'Use a six-digit hexadecimal color.',
+      );
+      return;
+    case 'opacity':
+      finite(value, path);
+      requireValue(value >= 0 && value <= 1, path, 'Opacity must be between 0 and 1.');
+  }
+}
+
+function track(value: unknown, path: string, fields: FieldCheck): asserts value is StudioTrack {
+  const item = fields(value, path, ['id', 'spanId', 'property', 'keyframes']);
+  identity(item.id, `${path}.id`);
+  identity(item.spanId, `${path}.spanId`);
+  const property = item.property;
+  requireValue(
+    property === 'position' ||
+      property === 'scale' ||
+      property === 'color' ||
+      property === 'opacity',
+    `${path}.property`,
+    'Choose a position, scale, color or opacity track.',
+  );
+  requireValue(
+    Array.isArray(item.keyframes),
+    `${path}.keyframes`,
+    'Expected a keyframe collection.',
+  );
+  for (const [index, entry] of item.keyframes.entries()) {
+    const keyframePath = `${path}.keyframes.${index}`;
+    const keyframe = fields(entry, keyframePath, ['id', 'frame', 'value']);
+    identity(keyframe.id, `${keyframePath}.id`);
+    integer(keyframe.frame, 0, `${keyframePath}.frame`);
+    validateKeyframeValue(keyframe.value, property, `${keyframePath}.value`, fields);
+  }
+}
+
+function validateKeyframeTracks(
+  tracks: ReadonlyMap<UUID, StudioTrack>,
+  spans: ReadonlyMap<UUID, ScoreSpan>,
+) {
+  const spanProperties = new Set<string>();
+  const keyframeIds = new Set<UUID>();
+  for (const [index, item] of [...tracks.values()].entries()) {
+    const path = `${projectPath}.tracks.${index}`;
+    const span = spans.get(item.spanId);
+    requireValue(span, `${path}.spanId`, 'Choose a Score span in this project.');
+    const spanProperty = `${item.spanId}:${item.property}`;
+    requireValue(
+      !spanProperties.has(spanProperty),
+      `${path}.property`,
+      'A span may contain only one track for each property.',
+    );
+    spanProperties.add(spanProperty);
+
+    const duration = span.endFrame - span.firstFrame;
+    const frames = new Set<number>();
+    for (const [index, keyframe] of item.keyframes.entries()) {
+      const keyframePath = `${path}.keyframes.${index}`;
+      requireValue(
+        !keyframeIds.has(keyframe.id),
+        `${keyframePath}.id`,
+        'Keyframe IDs must be unique in the project.',
+      );
+      requireValue(
+        keyframe.frame < duration,
+        `${keyframePath}.frame`,
+        'Choose a frame within the span duration.',
+      );
+      requireValue(
+        !frames.has(keyframe.frame),
+        `${keyframePath}.frame`,
+        'A track can have only one keyframe per frame.',
+      );
+      keyframeIds.add(keyframe.id);
+      frames.add(keyframe.frame);
+    }
+  }
+}
+
 function marker(value: unknown, path: string, fields: FieldCheck): asserts value is StudioMarker {
   const item = fields(value, path, ['id', 'sceneId', 'name', 'frame']);
   identity(item.id, `${path}.id`);
@@ -445,14 +585,9 @@ function validateScoreControls(
   }
 }
 
-function behaviorInstance(
-  value: unknown,
-  path: string,
-  fields: FieldCheck,
-): asserts value is StudioBehaviorInstance {
-  const item = fields(value, path, ['id', 'spriteId', 'definitionId', 'enabled', 'parameters']);
-  identity(item.id, `${path}.id`);
-  identity(item.spriteId, `${path}.spriteId`);
+const behaviorConfigurationFields = ['id', 'definitionId', 'enabled', 'parameters'] as const;
+
+function validateBehaviorConfiguration(item: Record<string, unknown>, path: string) {
   requireValue(
     typeof item.definitionId === 'string' && item.definitionId.length > 0,
     `${path}.definitionId`,
@@ -466,35 +601,68 @@ function behaviorInstance(
   );
 }
 
+function behaviorInstance(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioBehaviorInstance {
+  const item = fields(value, path, [...behaviorConfigurationFields, 'spriteId']);
+  identity(item.id, `${path}.id`);
+  identity(item.spriteId, `${path}.spriteId`);
+  validateBehaviorConfiguration(item, path);
+}
+
+function frameBehaviorInstance(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioFrameBehaviorInstance {
+  const item = fields(value, path, [...behaviorConfigurationFields, 'sceneId', 'frame']);
+  identity(item.id, `${path}.id`);
+  identity(item.sceneId, `${path}.sceneId`);
+  integer(item.frame, 0, `${path}.frame`);
+  validateBehaviorConfiguration(item, path);
+}
+
 function validateBehaviorInstances(
-  instances: ReadonlyMap<UUID, StudioBehaviorInstance>,
+  project: Record<string, unknown>,
   sprites: ReadonlyMap<UUID, SpriteInstance>,
+  scenes: ReadonlyMap<UUID, Scene>,
   graph: Graph,
+  fields: FieldCheck,
   nodeIds?: ReadonlySet<string>,
 ) {
-  if (!instances.size) return;
+  const spriteInstances = Object.hasOwn(project, 'behaviorInstances')
+    ? readCollection(project.behaviorInstances, 'behaviorInstances', behaviorInstance, fields)
+    : undefined;
+  const frameInstances = Object.hasOwn(project, 'frameBehaviors')
+    ? readCollection(project.frameBehaviors, 'frameBehaviors', frameBehaviorInstance, fields)
+    : undefined;
+  if (!spriteInstances?.size && !frameInstances?.size) return;
   const library = getBehaviorLibrary(graph);
   validateBehaviorLibrary(library);
   const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
   const programs = new Map<string, ReturnType<typeof compileBehavior>>();
-  for (const [index, instance] of [...instances.values()].entries()) {
-    const path = `${projectPath}.behaviorInstances.${index}`;
-    requireValue(
-      sprites.has(instance.spriteId),
-      `${path}.spriteId`,
-      'Choose a sprite in this project.',
-    );
+  const validateDefinition = (
+    instance: StudioBehaviorConfiguration,
+    path: string,
+    scope: BehaviorStudioScope,
+  ) => {
     const definition = definitions.get(instance.definitionId);
     requireValue(
       definition,
       `${path}.definitionId`,
       'Choose a Behavior definition in this diagram.',
     );
+    const key = `${scope}:${definition.id}`;
     const compiled =
-      programs.get(definition.id) ?? compileBehavior(definition.source, definition.version);
-    programs.set(definition.id, compiled);
-    // Keep saved instances portable when their source is a draft or uses an unknown version.
-    if (!compiled.ok) continue;
+      programs.get(key) ??
+      (definition.version === BEHAVIOR_STUDIO_VERSION
+        ? compileStudioBehavior(definition.source, definition.version, scope)
+        : compileBehavior(definition.source, definition.version));
+    programs.set(key, compiled);
+    // Keep saved instances portable while their source cannot run in this scope.
+    if (!compiled.ok) return;
     const program = {
       ...compiled.program,
       parameters: compiled.program.parameters.filter(({ name }) =>
@@ -505,6 +673,25 @@ function validateBehaviorInstances(
       nodeExists: (id) => nodeIds?.has(id) ?? true,
     });
     if (!result.ok) requireValue(false, `${path}.parameters`, result.error.message);
+  };
+  for (const [index, instance] of [...(spriteInstances?.values() ?? [])].entries()) {
+    const path = `${projectPath}.behaviorInstances.${index}`;
+    requireValue(
+      sprites.has(instance.spriteId),
+      `${path}.spriteId`,
+      'Choose a sprite in this project.',
+    );
+    validateDefinition(instance, path, 'sprite');
+  }
+  for (const [index, instance] of [...(frameInstances?.values() ?? [])].entries()) {
+    const path = `${projectPath}.frameBehaviors.${index}`;
+    requireValue(
+      !spriteInstances?.has(instance.id),
+      `${path}.id`,
+      'Behavior instance IDs must be unique across sprites and frames.',
+    );
+    requireScoreFrame(instance, scenes, path);
+    validateDefinition(instance, path, 'frame');
   }
 }
 
@@ -558,13 +745,7 @@ function validateProject(
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
   validateScoreControls(project, scenes, fields);
-  if (Object.hasOwn(project, 'behaviorInstances'))
-    validateBehaviorInstances(
-      readCollection(project.behaviorInstances, 'behaviorInstances', behaviorInstance, fields),
-      sprites,
-      graph,
-      nodeIds,
-    );
+  validateBehaviorInstances(project, sprites, scenes, graph, fields, nodeIds);
 
   let total = 0;
   for (const { byteLength } of assets.values()) total += byteLength;
@@ -623,6 +804,8 @@ function validateProject(
   }
   requireDisjoint(byChannel, 'Spans in one Score channel cannot overlap.');
   requireDisjoint(bySpriteAndScene, 'A sprite cannot occupy overlapping spans in one scene.');
+  if (Object.hasOwn(project, 'tracks'))
+    validateKeyframeTracks(readCollection(project.tracks, 'tracks', track, fields), spans);
   return recognized ? (project as unknown as StudioProjectV1) : undefined;
 }
 
@@ -679,7 +862,7 @@ export function validateStudioGraph(graph: Graph): void {
   if (value?.schemaVersion === 1) validateProject(value, graph);
 }
 
-export type StudioIdMap = Record<(typeof collections)[number], Map<UUID, UUID>>;
+export type StudioIdMap = Record<(typeof identityCollections)[number], Map<UUID, UUID>>;
 
 export function createStudioIdMap(): StudioIdMap {
   return {
@@ -690,8 +873,11 @@ export function createStudioIdMap(): StudioIdMap {
     channels: new Map(),
     spans: new Map(),
     behaviorInstances: new Map(),
+    frameBehaviors: new Map(),
     markers: new Map(),
     cues: new Map(),
+    tracks: new Map(),
+    keyframes: new Map(),
   };
 }
 
@@ -705,7 +891,9 @@ export function remapStudioGraph(
   if (value === undefined) return graph;
   const changes = (ids: ReadonlyMap<string, string>) => [...ids].some(([from, to]) => from !== to);
   const remapping =
-    clone || changes(nodeIds) || (!!idMap && collections.some((key) => changes(idMap[key])));
+    clone ||
+    changes(nodeIds) ||
+    (!!idMap && identityCollections.some((key) => changes(idMap[key])));
   const project = value.schemaVersion === 1 ? validateProject(value, graph, !remapping) : undefined;
   if (!project) {
     if (remapping)
@@ -744,21 +932,29 @@ export function remapStudioGraph(
     item.channelId = remap('channels', item.channelId);
     item.spriteId = remap('sprites', item.spriteId);
   }
+  for (const item of studio.tracks ?? []) {
+    item.spanId = remap('spans', item.spanId);
+    for (const keyframe of item.keyframes) keyframe.id = remap('keyframes', keyframe.id);
+  }
   for (const item of studio.markers ?? []) item.sceneId = remap('scenes', item.sceneId);
   for (const item of studio.cues ?? []) {
     item.sceneId = remap('scenes', item.sceneId);
     if (item.action.markerId !== undefined)
       item.action.markerId = remap('markers', item.action.markerId);
   }
-  if (studio.behaviorInstances?.length) {
+  for (const instance of studio.behaviorInstances ?? [])
+    instance.spriteId = remap('sprites', instance.spriteId);
+  for (const instance of studio.frameBehaviors ?? [])
+    instance.sceneId = remap('scenes', instance.sceneId);
+  const behaviorInstances = [...(studio.behaviorInstances ?? []), ...(studio.frameBehaviors ?? [])];
+  if (behaviorInstances.length) {
     const references = new Map(
       getBehaviorLibrary(graph).definitions.map((definition) => [
         definition.id,
         behaviorReferenceParameters(definition),
       ]),
     );
-    for (const instance of studio.behaviorInstances) {
-      instance.spriteId = remap('sprites', instance.spriteId);
+    for (const instance of behaviorInstances) {
       instance.parameters = remapBehaviorParameters(
         instance.parameters,
         references.get(instance.definitionId) ?? [],
@@ -768,7 +964,8 @@ export function remapStudioGraph(
   }
   validateProject(studio, graph);
   if (idMap)
-    for (const key of collections) for (const [from, to] of maps[key]) idMap[key].set(from, to);
+    for (const key of identityCollections)
+      for (const [from, to] of maps[key]) idMap[key].set(from, to);
 
   return {
     ...graph,

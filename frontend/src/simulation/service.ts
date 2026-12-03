@@ -6,6 +6,8 @@ import type { WorkspaceStorage, WorkspaceOperation } from '../storage/contracts'
 import { StorageError } from '../model/validation';
 import { AppUpdateBlockedError } from '../updates/errors';
 import { behaviorsEnabled } from '../behaviors/feature';
+import { getBehaviorLibrary } from '../behaviors/document';
+import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
   behaviorTrust,
   captureBehaviorAuthority,
@@ -16,7 +18,11 @@ import { createStudioSimulationClient, SimulationClient } from './client';
 import { SimulationRunStore, simulationRetentionLimits } from './run-store';
 import { assertSimulationModel, resolveScenario } from './schema';
 import { compareSimulationResults } from './engine';
-import { initializeSimulationBehaviorSnapshot, SimulationBehaviorError } from './behaviors';
+import {
+  captureSimulationBehaviors,
+  initializeSimulationBehaviorSnapshot,
+  SimulationBehaviorError,
+} from './behaviors';
 import { canHaveWorker, ownRun, runOwners, type RunOwnership } from './run-ownership';
 import type { SimulationRunRecord } from './storage';
 import type {
@@ -77,6 +83,7 @@ export interface StudioSimulationView {
 type StudioSimulationStart = Pick<StudioRunCapture, 'start' | 'queueSignals'> & {
   seed?: number;
   durationSeconds?: number;
+  useModelBehaviors?: boolean;
 };
 type StudioControl = Exclude<StudioWorkerCommand, { kind: 'studio-start' }>;
 interface LiveStudioRun {
@@ -84,6 +91,7 @@ interface LiveStudioRun {
   operation: WorkspaceOperation;
   client?: ReturnType<typeof createStudioSimulationClient>;
   ownership?: RunOwnership;
+  behaviorAuthority?: BehaviorAuthority;
   abort: () => void;
 }
 interface LiveRun {
@@ -306,12 +314,46 @@ export class SimulationService {
     )
       throw new StorageError(422, 'Choose a nonnegative seed and a positive Studio run duration.');
     const id = crypto.randomUUID();
+    const activeDefinitions = new Set(
+      [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])]
+        .filter(({ enabled }) => enabled)
+        .map(({ definitionId }) => definitionId),
+    );
+    const behaviorSources = getBehaviorLibrary(graph)
+      .definitions.filter(
+        ({ id, version }) => activeDefinitions.has(id) && version === BEHAVIOR_STUDIO_VERSION,
+      )
+      .map(({ id, version, name, source }) => ({ id, version, name, source }));
+    const savedModelBehaviors = input.useModelBehaviors
+      ? captureSimulationBehaviors(graph)
+      : undefined;
+    const modelBehaviors = savedModelBehaviors
+      ? initializeSimulationBehaviorSnapshot(savedModelBehaviors, model)
+      : undefined;
+    const reviewedSources = [...behaviorSources, ...(modelBehaviors?.definitions ?? [])];
+    if (
+      input.queueSignals?.closeReserveNodeId !== undefined &&
+      (!modelBehaviors ||
+        !model.nodes.some(
+          ({ id, type }) => id === input.queueSignals?.closeReserveNodeId && type === 'work',
+        ))
+    )
+      throw new StorageError(
+        422,
+        'Choose a work node and enable reviewed model Behaviors to close its reserve.',
+      );
     const capture: StudioRunCapture = structuredClone({
       project,
       model,
-      options: { durationSeconds, seed, runId: id },
+      options: {
+        durationSeconds,
+        seed,
+        runId: id,
+        ...(modelBehaviors ? { behaviors: modelBehaviors } : {}),
+      },
       start: input.start,
       queueSignals: input.queueSignals,
+      ...(behaviorSources.length ? { behaviorSources } : {}),
     });
     const releaseWorker = this.reserveWorker();
     const generation = this.generation;
@@ -350,6 +392,28 @@ export class SimulationService {
           409,
           'The saved Studio project changed. Resume from its current revision.',
         );
+      let behaviorAuthority: BehaviorAuthority | undefined;
+      if (reviewedSources.length) {
+        const saved = new Map(
+          getBehaviorLibrary(current).definitions.map((definition) => [definition.id, definition]),
+        );
+        if (
+          reviewedSources.some(
+            ({ id, source, version }) =>
+              saved.get(id)?.source !== source || saved.get(id)?.version !== version,
+          ) ||
+          (input.useModelBehaviors &&
+            JSON.stringify(captureSimulationBehaviors(current)) !==
+              JSON.stringify(savedModelBehaviors))
+        )
+          throw new StorageError(
+            409,
+            'A saved Studio Behavior changed. Play the current project again.',
+          );
+        behaviorAuthority = captureBehaviorAuthority(diagramId, reviewedSources);
+        assertBehaviorAuthority(diagramId, behaviorAuthority);
+        this.watchBehaviorAuthority();
+      }
       const entry: LiveStudioRun = {
         view: {
           id,
@@ -361,6 +425,7 @@ export class SimulationService {
         },
         operation,
         ownership,
+        behaviorAuthority,
         abort: () => this.stopStudio(diagramId, id),
       };
       live = entry;
@@ -399,6 +464,7 @@ export class SimulationService {
     await live.operation.check();
     if (this.studioRuns.get(diagramId) !== live || collaborationPermissions.role(diagramId))
       throw new StorageError(403, 'Studio playback is no longer available for this project.');
+    if (live.behaviorAuthority) assertBehaviorAuthority(diagramId, live.behaviorAuthority);
     live.client.send(command);
   }
 
@@ -500,6 +566,10 @@ export class SimulationService {
   }
   private watchBehaviorAuthority() {
     this.behaviorObserver ??= behaviorTrust.subscribe(() => {
+      for (const [diagramId, live] of this.studioRuns) {
+        if (live.behaviorAuthority && !live.behaviorAuthority())
+          this.stopStudio(diagramId, live.view.id);
+      }
       let replayChanged = false;
       for (const [id, live] of this.runs) {
         const { diagramId } = live.view.run;

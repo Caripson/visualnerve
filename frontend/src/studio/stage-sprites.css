@@ -6,3 +6,19 @@
 .studio-stage-sprite[data-dragging='true'] > .studio-stage-sprite-control {
   cursor: grabbing;
 }
+
+.studio-stage-asset-tint {
+  position: absolute;
+  inset: 0;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.studio-stage:has(.studio-stage-sprite) .canvas-empty,
+.studio-workspace[data-studio-fullscreen='stage']
+  .studio-stage:has(.studio-stage-layer)
+  .canvas-empty {
+  display: none;
+}

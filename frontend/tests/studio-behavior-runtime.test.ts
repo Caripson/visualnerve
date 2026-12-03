@@ -1,0 +1,307 @@
+import { describe, expect, it } from 'vitest';
+import { createBasicModel } from '../src/simulation/examples';
+import type { StudioRunCapture } from '../src/simulation/protocol';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { emptyStudioProject } from '../src/studio/document';
+
+const spriteSource = {
+  id: 'dim',
+  name: 'Dim sprite',
+  version: 4,
+  source: `parameter amount as number
+property visits as number = 0
+on spriteEntered
+  set visits to visits + 1
+  set opacity of sprite to amount + visits
+end
+on spriteExited
+  set opacity of sprite to 0
+end`,
+};
+const frameSource = {
+  id: 'announce',
+  name: 'Announce frame',
+  version: 4,
+  source: `parameter name as text
+on frameEntered
+  signal score name
+end`,
+};
+
+function fixture(): StudioRunCapture {
+  const project = emptyStudioProject();
+  project.scenes = [{ id: 'checkout', name: 'Checkout', frameCount: 6 }];
+  project.markers = [
+    { id: 'normal', name: 'Normalday', sceneId: 'checkout', frame: 0 },
+    { id: 'rush', name: 'Rush', sceneId: 'checkout', frame: 3 },
+  ];
+  project.channels = ['status', 'background'].map((id) => ({
+    id,
+    sceneId: 'checkout',
+    name: id,
+  }));
+  project.cast = [{ id: 'cast', name: 'Shared', content: { kind: 'text', text: 'Checkout' } }];
+  project.sprites = ['a', 'b'].map((id) => ({
+    id,
+    name: id,
+    castId: 'cast',
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 20, heightPx: 20, rotationRad: 0 },
+  }));
+  project.spans = [
+    { id: 'a-span', spriteId: 'a', channelId: 'status', firstFrame: 0, endFrame: 3 },
+    { id: 'b-span', spriteId: 'b', channelId: 'background', firstFrame: 0, endFrame: 6 },
+  ];
+  project.behaviorInstances = [19, 79].map((amount, index) => ({
+    id: `binding-${index}`,
+    spriteId: project.sprites[index].id,
+    definitionId: spriteSource.id,
+    enabled: true,
+    parameters: { amount },
+  }));
+  project.frameBehaviors = [
+    {
+      id: 'announce-rush',
+      sceneId: 'checkout',
+      frame: 3,
+      definitionId: frameSource.id,
+      enabled: true,
+      parameters: { name: 'rush-appeared' },
+    },
+  ];
+  project.cues = [
+    {
+      id: 'busy',
+      sceneId: 'checkout',
+      frame: 0,
+      action: { kind: 'wait', signal: 'rush', markerId: 'rush' },
+    },
+    {
+      id: 'quiet',
+      sceneId: 'checkout',
+      frame: 3,
+      action: { kind: 'wait', signal: 'normal', markerId: 'normal' },
+    },
+  ];
+  const model = createBasicModel({ particles: 6, processingSeconds: 0.1 });
+  const source = model.nodes[0];
+  if (source.type !== 'source') throw new Error('Missing seed fixture source.');
+  source.source.startSeconds = 0.05;
+  return {
+    project,
+    model,
+    options: { durationSeconds: 1, seed: 42, runId: 'same-seed' },
+    queueSignals: { upper: 3, lower: 2, upSignal: 'rush', downSignal: 'normal' },
+    behaviorSources: [spriteSource, frameSource],
+  };
+}
+
+describe('Studio Behavior worker integration', () => {
+  it('uses the existing native reserve handler and drains at the return threshold with the same model trace', () => {
+    const capture = fixture();
+    capture.model = createBasicModel({ particles: 24, processingSeconds: 0.1 });
+    const work = capture.model.nodes.find((node) => node.type === 'work')!;
+    capture.model.resources = [
+      { id: 'staff', name: 'Checkout staff', capacity: 2, unit: 'person' },
+    ];
+    work.work.resourceRequirements = [{ resourceId: 'staff', units: 1 }];
+    capture.options.durationSeconds = 3;
+    capture.options.behaviors = {
+      definitions: [
+        {
+          id: 'queue',
+          name: 'Watch checkout queue',
+          version: 1,
+          source: `parameter checkout as node
+on queueChanged
+  if queue.previousLength <= 20 and queue.length > 20 then
+    send "add staff" to node checkout
+  end if
+end`,
+        },
+        {
+          id: 'reserve',
+          name: 'Open reserve checkout',
+          version: 1,
+          source: `parameter staff as resource
+on "add staff"
+  open reserve slot using resource staff
+end`,
+        },
+      ],
+      bindings: [
+        { id: 'queue', definitionId: 'queue', nodeId: work.id, parameters: { checkout: work.id } },
+        { id: 'reserve', definitionId: 'reserve', nodeId: work.id, parameters: { staff: 'staff' } },
+      ],
+    };
+    capture.queueSignals = {
+      upper: 20,
+      lower: 10,
+      upSignal: 'rush',
+      downSignal: 'normal',
+      closeReserveNodeId: work.id,
+    };
+    const run = new StudioWorkerRun(capture);
+    run.play();
+    while (!run.advance(0)) {}
+    expect(run.state().model.reserveSlots?.[work.id].status).toBe('open');
+    expect(run.state().score.position.frame).toBe(3);
+    while (!run.advance(9_000)) {}
+    const final = run.state();
+    expect(final.model.nodes[work.id].capacity).toBe(1);
+    expect(final.model.metrics.completed).toBe(24);
+    expect(final.score.position.frame).toBe(0);
+    expect(final.model.behaviorTrace?.filter(({ kind }) => kind === 'reserve')).toMatchObject([
+      { decision: 'opened-and-allocated' },
+      { decision: 'closing-after-current' },
+      { decision: 'closed' },
+    ]);
+
+    const plain = new StudioWorkerRun({
+      ...capture,
+      behaviorSources: undefined,
+      project: { ...capture.project, behaviorInstances: [], frameBehaviors: [] },
+    });
+    plain.play();
+    while (!plain.advance(9_000)) {}
+    expect(plain.state().model).toEqual(final.model);
+  });
+
+  it('keeps sprite state local through exit and reentry and records frame code separately', () => {
+    const capture = fixture();
+    const run = new StudioWorkerRun(capture);
+    run.play();
+    run.advance(0);
+    const initial = run.state().behaviors!;
+    expect(initial.spriteOpacity).toMatchObject([
+      { instanceId: 'binding-0', spriteId: 'a', percent: 20 },
+      { instanceId: 'binding-1', spriteId: 'b', percent: 80 },
+    ]);
+    run.advance(150);
+    const rush = run.state();
+    expect(rush.score.position.frame).toBe(3);
+    expect(rush.behaviors?.spriteOpacity).toMatchObject([{ spriteId: 'b', percent: 80 }]);
+    expect(rush.behaviors?.trace.slice(-4)).toMatchObject([
+      { event: { kind: 'spriteExited', spriteId: 'a', frame: 3, tick: 150 }, outcome: 'handled' },
+      { event: { kind: 'spriteExited' }, outcome: 'conflict', line: 8, column: 3 },
+      { event: { kind: 'frameEntered' }, instanceId: 'announce-rush', outcome: 'handled' },
+      {
+        event: { kind: 'frameEntered' },
+        detail: 'Score signal: rush-appeared',
+        line: 3,
+        column: 3,
+      },
+    ]);
+    run.seekPreview({ sceneId: 'checkout', frame: 1 });
+    expect(run.state().behaviors).toEqual(rush.behaviors);
+    run.leavePreview();
+    run.play();
+    while (!run.advance(3_000)) {}
+    const returned = run.state();
+    expect(returned.score.position.frame).toBe(0);
+    expect(returned.behaviors?.spriteOpacity).toMatchObject([
+      { spriteId: 'b', percent: 80 },
+      { spriteId: 'a', percent: 21 },
+    ]);
+    expect(
+      returned.trace.filter((item) => item.kind === 'signal' && item.outcome === 'matched'),
+    ).toMatchObject([{ signal: 'rush' }, { signal: 'normal' }]);
+
+    run.reset();
+    expect(run.state().behaviors).toEqual({ spriteOpacity: [], trace: [] });
+    run.play();
+    for (let tick = 30; tick <= 3_000; tick += 30) while (!run.advance(tick)) {}
+    expect(run.state()).toEqual(returned);
+
+    const withoutVisualEffects = new StudioWorkerRun({
+      ...capture,
+      project: { ...capture.project, behaviorInstances: [] },
+    });
+    withoutVisualEffects.play();
+    while (!withoutVisualEffects.advance(3_000)) {}
+    expect(withoutVisualEffects.state().model).toEqual(returned.model);
+  });
+
+  it('respects opacity ownership and retains the authored model and tracks', () => {
+    const capture = fixture();
+    capture.project.behaviorInstances!.push({
+      id: 'competing',
+      spriteId: 'b',
+      definitionId: spriteSource.id,
+      enabled: true,
+      parameters: { amount: 13 },
+    });
+    capture.project.tracks = [
+      { id: 'opacity', property: 'opacity', spanId: 'a-span', keyframes: [] },
+    ];
+    const run = new StudioWorkerRun(capture);
+    run.play();
+    run.advance(0);
+    expect(run.state().behaviors).toMatchObject({
+      spriteOpacity: [{ spriteId: 'b', instanceId: 'binding-1', percent: 80 }],
+      trace: expect.arrayContaining([
+        {
+          definitionId: 'dim',
+          name: 'Dim sprite',
+          event: {
+            sceneId: 'checkout',
+            frame: 0,
+            tick: 0,
+            arrivalOrdinal: 1,
+            kind: 'spriteEntered',
+            spriteId: 'a',
+            spanId: 'a-span',
+          },
+          instanceId: 'binding-0',
+          outcome: 'conflict',
+          detail: 'A Score keyframe track controls opacity in this span.',
+          line: 5,
+          column: 3,
+        },
+        expect.objectContaining({
+          instanceId: 'competing',
+          outcome: 'conflict',
+          detail: 'Another Behavior instance controls opacity in this span.',
+        }),
+      ]),
+    });
+    expect(capture.project.sprites.map(({ opacity }) => opacity)).toEqual([1, 1]);
+  });
+
+  it('bounds a feedback loop through live waits at one tick and permits reset and preview', () => {
+    const capture = fixture();
+    capture.project.cues = [
+      {
+        id: 'again',
+        sceneId: 'checkout',
+        frame: 0,
+        action: { kind: 'wait', signal: 'again', markerId: 'normal' },
+      },
+    ];
+    capture.project.frameBehaviors![0] = {
+      ...capture.project.frameBehaviors![0],
+      frame: 0,
+      parameters: { name: 'again' },
+    };
+    const run = new StudioWorkerRun(capture);
+    run.play();
+    expect(run.advance(0)).toBe(true);
+    expect(run.state()).toMatchObject({
+      status: 'failed',
+      score: { arrivalOrdinal: 17, fault: { code: 'behavior-limit' } },
+      message: 'Announce frame (3:3): Score signal chain is too deep.',
+    });
+    expect(run.state().behaviors?.trace.at(-1)).toMatchObject({
+      outcome: 'error',
+      line: 3,
+      column: 3,
+    });
+    run.reset();
+    run.seekPreview({ sceneId: 'checkout', frame: 1 });
+    expect(run.state()).toMatchObject({
+      status: 'paused',
+      preview: { position: { frame: 1 } },
+      behaviors: { spriteOpacity: [], trace: [] },
+    });
+  });
+});
