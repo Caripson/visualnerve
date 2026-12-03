@@ -34,6 +34,7 @@ import {
   type StudioPhysicsSettings,
 } from './physics-definition';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
+import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
 
 export type { StudioPhysicsBody, StudioPhysicsSettings } from './physics-definition';
 export type { StudioMarker, StudioScoreCue } from './score-runtime';
@@ -1329,6 +1330,7 @@ function validateBehaviorInstances(
   project: Record<string, unknown>,
   sprites: ReadonlyMap<UUID, SpriteInstance>,
   scenes: ReadonlyMap<UUID, Scene>,
+  markers: ReadonlyMap<UUID, StudioMarker> | undefined,
   graph: Graph,
   fields: FieldCheck,
   nodeIds?: ReadonlySet<string>,
@@ -1344,6 +1346,7 @@ function validateBehaviorInstances(
   validateBehaviorLibrary(library);
   const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
   const programs = new Map<string, ReturnType<typeof compileBehavior>>();
+  const markerParameters = new Map<string, ReadonlySet<string>>();
   const validateDefinition = (
     instance: StudioBehaviorConfiguration,
     path: string,
@@ -1364,6 +1367,19 @@ function validateBehaviorInstances(
     programs.set(key, compiled);
     // Keep saved instances portable while their source cannot run in this scope.
     if (!compiled.ok) return;
+    if (scope === 'sprite') {
+      const references = markerParameters.get(key) ?? studioMarkerParameters(compiled.program);
+      markerParameters.set(key, references);
+      for (const name of references) {
+        const target = instance.parameters[name];
+        requireValue(
+          (target === undefined && !instance.enabled) ||
+            (typeof target === 'string' && markers?.has(target)),
+          `${path}.parameters.${name}`,
+          `Choose a Score marker in this project for “${name}”.`,
+        );
+      }
+    }
     const program = {
       ...compiled.program,
       parameters: compiled.program.parameters.filter(({ name }) =>
@@ -1442,7 +1458,7 @@ function validateProject(
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
   validateExplainSteps(project, graph, markers, fields);
   validateExploreControls(project, fields);
-  validateBehaviorInstances(project, sprites, scenes, graph, fields, nodeIds);
+  validateBehaviorInstances(project, sprites, scenes, markers, graph, fields, nodeIds);
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
   const opaqueBodies = hasBodies && !hasPhysics;
@@ -1728,11 +1744,9 @@ export function remapStudioGraph(
     instance.sceneId = remap('scenes', instance.sceneId);
   const behaviorInstances = [...(studio.behaviorInstances ?? []), ...(studio.frameBehaviors ?? [])];
   if (behaviorInstances.length) {
+    const definitions = getBehaviorLibrary(graph).definitions;
     const references = new Map(
-      getBehaviorLibrary(graph).definitions.map((definition) => [
-        definition.id,
-        behaviorReferenceParameters(definition),
-      ]),
+      definitions.map((definition) => [definition.id, behaviorReferenceParameters(definition)]),
     );
     for (const instance of behaviorInstances) {
       instance.parameters = remapBehaviorParameters(
@@ -1741,6 +1755,17 @@ export function remapStudioGraph(
         nodeIds,
       );
     }
+    const markerReferences = new Map(
+      [...studioSpritePrograms(studio, definitions)].map(([id, program]) => [
+        id,
+        studioMarkerParameters(program),
+      ]),
+    );
+    for (const instance of studio.behaviorInstances ?? [])
+      for (const name of markerReferences.get(instance.definitionId) ?? []) {
+        const target = instance.parameters[name];
+        if (typeof target === 'string') instance.parameters[name] = remap('markers', target);
+      }
   }
   validateProject(studio, graph);
   if (idMap)

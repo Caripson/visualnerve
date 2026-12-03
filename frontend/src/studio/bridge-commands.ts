@@ -145,6 +145,7 @@ export interface StudioBridgeProjection {
     maxBatchActions: number;
     validateBatch: boolean;
     preparePlayerPackage: boolean;
+    spriteActivation: boolean;
   };
   project:
     | (Omit<StudioProjectV1, 'assets'> & {
@@ -291,6 +292,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       maxBatchActions: actionLimit,
       validateBatch: true,
       preparePlayerPackage: true,
+      spriteActivation: true,
     },
     project: project
       ? { ...project, assets: project.assets.map(({ data: _data, ...asset }) => asset) }

@@ -22,11 +22,15 @@ const studioFixturePreparePath = studioFixturePath + "/player-packages/prepare"
 const studioFixturePrepareInput = `{"baseVersion":3,"selection":{"sceneIds":["checkout"],"explainStepIds":[],"controlIds":[]},"options":{"seed":42,"durationSeconds":8,"start":{"sceneId":"checkout","frame":0}}}`
 const studioFixturePrepareSummary = `{"id":"00000000-0000-4000-8000-000000000066","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"archiveBytes":8192,"runtimeId":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`
 
+const studioFixtureActivationRun = studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
+const studioFixtureActivationInput = `{"kind":"sprite-activate","spriteId":"00000000-0000-4000-8000-000000000055"}`
+const studioFixtureActivationAck = `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused","acceptedActivationTick":0}`
+
 func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 	run := studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
 	remove := `{"baseVersion":3,"actions":[{"type":"sprite.remove","spriteId":"00000000-0000-4000-8000-000000000031"},{"type":"span.remove","spanId":"00000000-0000-4000-8000-000000000032"},{"type":"channel.remove","channelId":"00000000-0000-4000-8000-000000000033"}]}`
 	assertSemanticTransportParity(t, []semanticTransportCase{
-		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true},"preparedPlayerPackage":` + studioFixturePrepareSummary + `}`, 200},
+		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true,"spriteActivation":true},"preparedPlayerPackage":` + studioFixturePrepareSummary + `}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
 		{studioFixturePath + "/commands", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"scene.upsert","id":"00000000-0000-4000-8000-000000000033"}]}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":3}`, 200},
@@ -127,6 +131,40 @@ func TestStudioGroupedSpanRangesForwardOneAtomicAction(t *testing.T) {
 	})
 }
 
+func TestStudioSpriteActivationForwardsWorkerAcknowledgmentAndOutcomes(t *testing.T) {
+	const controls = studioFixtureActivationRun + "/controls"
+	const result = `{
+		"id":"00000000-0000-4000-8000-000000000044",
+		"diagramId":"00000000-0000-4000-8000-000000000022",
+		"baseVersion":4,"seed":42,"durationSeconds":8,"status":"running",
+		"state":{
+			"tick":0,
+			"inputs":[{"tick":0,"sequence":1,"intent":{"kind":"sprite-activate","spriteId":"00000000-0000-4000-8000-000000000055","input":"api"}}],
+			"trace":[{
+				"kind":"spriteActivation","tick":0,"sequence":2,"arrivalOrdinal":1,
+				"position":{"sceneId":"00000000-0000-4000-8000-000000000033","frame":0},
+				"spriteId":"00000000-0000-4000-8000-000000000055","input":"api","outcome":"handled"
+			}],
+			"behaviors":{"trace":[{
+				"instanceId":"00000000-0000-4000-8000-000000000056",
+				"definitionId":"00000000-0000-4000-8000-000000000057","name":"Activation",
+				"event":{
+					"kind":"spriteActivated","sceneId":"00000000-0000-4000-8000-000000000033","frame":0,"tick":0,"arrivalOrdinal":1,
+					"spriteId":"00000000-0000-4000-8000-000000000055","spanId":"","bodyId":"","input":"api"
+				},
+				"outcome":"handled","line":1,"column":1
+			}]}
+		}
+	}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{controls, "POST", studioFixtureActivationInput, studioFixtureActivationAck, 200},
+		{studioFixtureActivationRun, "GET", `null`, result, 200},
+		{controls, "POST", studioFixtureActivationInput, `{"error":"Choose a sprite with a captured Stage activation."}`, 422},
+		{controls, "POST", studioFixtureActivationInput, `{"error":"Leave the Score preview before activating a sprite."}`, 409},
+		{controls, "POST", studioFixtureActivationInput, `{"error":"Reset this Studio run before sending more inputs."}`, 409},
+	})
+}
+
 func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "openapi.yaml"))
 	if err != nil {
@@ -136,7 +174,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
 		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
 		"/diagrams/{diagramId}/studio/player-packages/prepare": {"StudioPlayerPackageInput", "StudioPlayerSelection", "StudioPlayerRunOptions", "StudioPreparedPlayerPackage"},
-		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState"},
+		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"},
 	} {
 		output, err := endpointOpenAPI(data, path, "POST")
 		if err != nil {
@@ -184,6 +222,7 @@ func TestStudioWritesKeepOriginalBrowserReceiptIdentity(t *testing.T) {
 		{studioFixturePreparePath, studioFixturePrepareInput, `{"baseVersion":3,"selection":{"sceneIds":["checkout"],"explainStepIds":[],"controlIds":[]},"options":{"seed":43,"durationSeconds":8,"start":{"sceneId":"checkout","frame":0}}}`, studioFixturePrepareSummary, 200},
 		{studioFixturePath + "/runs", `{"baseVersion":4,"seed":42}`, `{"baseVersion":4,"seed":43}`, `{"id":"00000000-0000-4000-8000-000000000044","status":"paused"}`, 201},
 		{studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044/controls", `{"kind":"physics-command","command":{"kind":"impulse","bodyId":"00000000-0000-4000-8000-000000000055","x":4,"y":0}}`, `{"kind":"reset"}`, `{"id":"00000000-0000-4000-8000-000000000044","acceptedPhysicsTick":50}`, 200},
+		{studioFixtureActivationRun + "/controls", studioFixtureActivationInput, `{"kind":"sprite-activate","spriteId":"00000000-0000-4000-8000-000000000077"}`, studioFixtureActivationAck, 200},
 	} {
 		started := startOperationForward(handler, ctx, entry.path, "POST", entry.input, "")
 		initial := readOperationCommand(t, conn)

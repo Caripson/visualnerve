@@ -75,9 +75,11 @@ type StudioContactPosition = StudioSpritePosition & {
   otherBodyId: string;
   otherColliderId: string;
 };
+export type StudioSpriteActivationInput = 'pointer' | 'touch' | 'keyboard' | 'api';
 export type BehaviorStudioEvent =
   | (StudioEventPosition & { kind: 'frameEntered' })
   | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteExited' })
+  | (StudioSpritePosition & { kind: 'spriteActivated'; input: StudioSpriteActivationInput })
   | (StudioContactPosition & {
       kind: 'spriteContact';
       contactId?: string;
@@ -127,6 +129,7 @@ export type BehaviorStudioAction = BehaviorLocation &
     | { kind: 'physics'; command: StudioPhysicsCommand }
     | { kind: 'setExploreControl'; controlId: string; value: boolean | number }
     | { kind: 'signalScore'; signal: string }
+    | { kind: 'gotoScoreMarker'; markerId: string }
   );
 export type BehaviorAction =
   | BehaviorEditorAction
@@ -160,6 +163,7 @@ type Operand = BehaviorLocation & { type: BehaviorParameterType } & (
     | { kind: 'local'; slot: number }
   );
 type Expression = Operand | (BehaviorLocation & { kind: 'sum'; type: 'number'; terms: Operand[] });
+type StudioMarkerTarget = BehaviorLocation & { kind: 'parameter'; type: 'text'; name: string };
 
 interface LocalVariable {
   slot: number;
@@ -218,6 +222,7 @@ type Statement = BehaviorLocation &
     | { kind: 'physicsMembership'; command: 'add' | 'remove'; bodyId: Expression }
     | { kind: 'setExploreControl'; control: Expression; value: Expression }
     | { kind: 'signalScore'; name: Expression }
+    | { kind: 'gotoScoreMarker'; target: StudioMarkerTarget }
   );
 
 type NamedEventKind = Exclude<BehaviorLanguageEventKind, 'message'>;
@@ -383,6 +388,15 @@ function spriteColor(value: BehaviorValue, where: BehaviorLocation): string {
 function physicsBodyId(value: BehaviorValue, where: BehaviorLocation): string {
   if (typeof value !== 'string' || !value.trim())
     fail('type', where, 'A physics body ID must use nonempty text.');
+  return value;
+}
+
+function scoreMarkerId(value: BehaviorValue, where: BehaviorLocation): string {
+  if (
+    typeof value !== 'string' ||
+    !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value)
+  )
+    fail('type', where, 'A Score marker target must be a saved marker UUID.');
   return value;
 }
 
@@ -734,6 +748,25 @@ class Parser {
         line.finish();
         return { ...where, kind: 'signalScore', name };
       }
+      case 'go': {
+        if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
+        const args = this.actionArguments('gotoScoreMarker', event, start);
+        line.expect('to');
+        line.expect('marker');
+        const operand = this.parseExpression(line, event, args.target);
+        line.finish();
+        if (
+          operand.kind !== 'parameter' ||
+          this.parameters.get(operand.name)?.defaultValue !== undefined
+        )
+          fail(
+            'syntax',
+            operand,
+            'Use a required text parameter without a default and choose the saved marker in the binding.',
+          );
+        const target: StudioMarkerTarget = { ...operand, kind: 'parameter', type: 'text' };
+        return { ...where, kind: 'gotoScoreMarker', target };
+      }
       case 'apply': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
         const command = line.take();
@@ -781,7 +814,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, repeat, signal score, apply, add or remove.',
+          'Expected if, local, set, repeat, signal score, go to marker, apply, add or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -1235,6 +1268,7 @@ function eventFields(event: BehaviorEvent): BehaviorBindings {
     case 'frameEntered':
     case 'spriteEntered':
     case 'spriteExited':
+    case 'spriteActivated':
     case 'spriteContact':
     case 'spriteContactBegin':
     case 'spriteContactImpact':
@@ -1262,6 +1296,7 @@ function eventFields(event: BehaviorEvent): BehaviorBindings {
                 event.kind === 'spriteContactImpact' ? event.normalImpulseMilliNs : 0,
             }
           : {}),
+        ...(event.kind === 'spriteActivated' ? { 'event.input': event.input } : {}),
       };
   }
 }
@@ -1560,6 +1595,13 @@ export function runBehavior(
             ...where,
             kind: 'signalScore',
             signal: signalName(read(statement.name), statement.name, 'A Score signal name'),
+          });
+          break;
+        case 'gotoScoreMarker':
+          actions.push({
+            ...where,
+            kind: 'gotoScoreMarker',
+            markerId: scoreMarkerId(read(statement.target), statement.target),
           });
           break;
       }

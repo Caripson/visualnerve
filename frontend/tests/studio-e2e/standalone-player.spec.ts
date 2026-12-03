@@ -7,6 +7,16 @@ import { unzipSync } from 'fflate';
 import { getStudioProject, type CastContent, type StudioEnvelope } from '../../src/studio/document';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import { openWorkspace } from './fixtures';
+import {
+  actor,
+  approveScriptedStageSource,
+  decorative,
+  futureActor,
+  offstageActor,
+  openScriptedStage,
+  scriptedStageFixture,
+  title as scriptedStageTitle,
+} from './scripted-stage';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 const countdown = fileURLToPath(new URL('../fixtures/studio/countdown.json', import.meta.url));
@@ -256,6 +266,79 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
     await playerButton(player, 'Reset').tap();
     await visible.click();
     await expect(detail).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('activates scripted Stage artwork from an offline ZIP after reviewing its exact source', async ({
+  browser,
+  page,
+}) => {
+  const fixture = scriptedStageFixture();
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, fixture);
+  const archive = await downloadPackage(page);
+  await page.close();
+  const published = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  expect(published.graph.diagram.settings.behaviors?.definitions).toEqual([fixture.definition]);
+  expect(getStudioProject(published.graph)?.behaviorInstances).toContainEqual(fixture.binding);
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block', hasTouch: true });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer);
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(
+      player.getByRole('heading', { name: scriptedStageTitle, exact: true }),
+    ).toBeVisible();
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const activation = playerButton(stage, `Activate ${actor}`);
+    const sprite = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
+    const status = player.getByLabel('Playback status', { exact: true });
+    await expect(status).toHaveText('Ready');
+    await expect(activation).toBeDisabled();
+    await expect(playerButton(player, 'Play')).toBeDisabled();
+    await expect(sprite).toHaveCSS('opacity', '1');
+
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText(`${fixture.definition.name} · v4`, { exact: true }).click();
+    expect(
+      await sources
+        .getByLabel(`Source for ${fixture.definition.name}`, { exact: true })
+        .textContent(),
+    ).toBe(fixture.definition.source);
+    await playerButton(sources, `Allow ${fixture.definition.name}`).click();
+    await expect(activation).toBeEnabled();
+    await expect(status).toHaveText('Ready');
+    for (const ineligible of [futureActor, offstageActor, decorative]) {
+      await expect(playerButton(stage, `Activate ${ineligible}`)).toHaveCount(0);
+    }
+
+    await activation.click();
+    await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(sprite).toHaveCSS('opacity', '0.31');
+    await expect(playerButton(stage, `Activate ${futureActor}`)).toBeEnabled();
+    await activation.tap();
+    await expect(sprite).toHaveCSS('opacity', '0.62');
+    await activation.focus();
+    await expect(activation).toBeFocused();
+    await activation.press('Enter');
+    await expect(sprite).toHaveCSS('opacity', '0.83');
+    await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

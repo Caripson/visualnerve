@@ -9,6 +9,7 @@ import type {
   StudioScoreProjection,
   StudioScoreSnapshot,
   StudioScoreTraceRow,
+  StudioSpriteActivationIntent,
 } from '../studio/score-runtime';
 import type {
   RunOptions,
@@ -71,6 +72,7 @@ export type StudioExploreIntent = {
 export type StudioRuntimeIntent =
   | StudioScoreIntent
   | { kind: 'chart-activate'; nodeId: string }
+  | StudioSpriteActivationIntent
   | { kind: 'physics-command'; command: StudioPhysicsCommand }
   | StudioExploreIntent;
 
@@ -132,15 +134,16 @@ export type StudioControlCommand =
 export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
   | StudioControlCommand
-  | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand };
+  | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
+  | { kind: 'studio-activation-command'; requestId: string; intent: StudioSpriteActivationIntent };
 
-export type StudioPhysicsResult = { kind: 'studio-physics-result'; requestId: string } & (
-  | { tick: number }
-  | { error: { status: number; message: string } }
-);
+export type StudioInputResult = {
+  kind: 'studio-physics-result' | 'studio-activation-result';
+  requestId: string;
+} & ({ tick: number } | { error: { status: number; message: string } });
 
 export type StudioWorkerViewUpdate =
   | { kind: 'studio-state'; state: StudioRunState }
   | Extract<WorkerUpdate, { kind: 'error' }>;
 
-export type StudioWorkerUpdate = StudioWorkerViewUpdate | StudioPhysicsResult;
+export type StudioWorkerUpdate = StudioWorkerViewUpdate | StudioInputResult;

@@ -1,4 +1,9 @@
-import type { BehaviorBindings, BehaviorProgram } from '../behaviors/language';
+import {
+  compileStudioBehavior,
+  type BehaviorBindings,
+  type BehaviorProgram,
+} from '../behaviors/language';
+import type { StudioProjectV1 } from './document';
 
 type StudioStatement = BehaviorProgram['handlers'][number]['body'][number];
 type BodyOperand = Extract<StudioStatement, { kind: 'physics' }>['bodyId'];
@@ -13,6 +18,55 @@ export function* studioBehaviorStatements(
     if (statement.kind === 'if' && statement.otherwise)
       yield* studioBehaviorStatements(statement.otherwise);
   }
+}
+
+type StudioSource = { id: string; version: number; source: string };
+
+export function studioMarkerParameters(program: BehaviorProgram): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const { body } of program.handlers)
+    for (const statement of studioBehaviorStatements(body))
+      if (statement.kind === 'gotoScoreMarker') names.add(statement.target.name);
+  return names;
+}
+
+export function studioSpritePrograms(
+  project: Pick<StudioProjectV1, 'behaviorInstances'>,
+  sources: readonly StudioSource[],
+): ReadonlyMap<string, BehaviorProgram> {
+  const ids = new Set(project.behaviorInstances?.map(({ definitionId }) => definitionId));
+  const programs = new Map<string, BehaviorProgram>();
+  for (const source of sources) {
+    if (!ids.has(source.id)) continue;
+    const compiled = compileStudioBehavior(source.source, source.version, 'sprite');
+    if (compiled.ok) programs.set(source.id, compiled.program);
+  }
+  return programs;
+}
+
+export function studioSpriteActivationIds(
+  project: Pick<StudioProjectV1, 'behaviorInstances'> | undefined,
+  sources: readonly StudioSource[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (!project?.behaviorInstances?.length) return ids;
+  const programs = studioSpritePrograms(project, sources);
+  for (const { enabled, definitionId, spriteId } of project.behaviorInstances)
+    if (
+      enabled &&
+      programs.get(definitionId)?.handlers.some(({ kind }) => kind === 'spriteActivated')
+    )
+      ids.add(spriteId);
+  return ids;
+}
+
+export function studioStageButtonMarker(
+  project: StudioProjectV1,
+  spriteId: string,
+): string | undefined {
+  const sprite = project.sprites.find(({ id }) => id === spriteId);
+  const content = project.cast.find(({ id }) => id === sprite?.castId)?.content;
+  return content?.kind === 'button' ? content.action.markerId : undefined;
 }
 
 /** Follow known text operands and their saved values without executing handlers. */

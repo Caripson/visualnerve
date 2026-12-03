@@ -5,12 +5,19 @@ import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import {
   getStudioProject,
   emptyStudioProject,
+  remapStudioGraph,
   type StudioAssetV1,
   type StudioEnvelope,
 } from '../src/studio/document';
+import { getBehaviorLibrary } from '../src/behaviors/document';
+import {
+  saveStudioBehaviorDefinition,
+  setStudioBehaviorBinding,
+} from '../src/studio/behavior-authoring';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
+import { removeStudioMarker } from '../src/studio/score-authoring';
 import {
   createStudioPlayerCapture,
   projectStudioPlayer,
@@ -180,6 +187,58 @@ function projectedFixture() {
     sharedAsset,
   };
 }
+
+it('retains scripted marker destinations in Player and remaps only the bound marker on copy', () => {
+  const { graph, studio, opening, global } = projectedFixture();
+  const scene = { id: id(), name: 'Script destination', frameCount: 6 };
+  const marker = { id: id(), sceneId: scene.id, name: 'Details', frame: 2 };
+  studio.scenes.push(scene);
+  studio.markers!.push(marker);
+  const definition = {
+    id: id(),
+    name: 'Open details',
+    version: 4,
+    source: 'parameter target as text\non spriteActivated\n  go to marker target\nend',
+  };
+  const source = saveStudioBehaviorDefinition(graph, 'sprite', definition);
+  const binding = {
+    id: id(),
+    definitionId: definition.id,
+    enabled: true,
+    parameters: { target: marker.id },
+  };
+  const target = { spriteId: global };
+  expect(() =>
+    setStudioBehaviorBinding(source, target, { ...binding, parameters: { target: id() } }),
+  ).toThrow('Choose a Score marker in this project');
+  const attached = setStudioBehaviorBinding(source, target, binding);
+  expect(() => removeStudioMarker(attached, marker.id)).toThrow(
+    expect.objectContaining({
+      code: 'STUDIO_MARKER_IN_USE',
+      message: expect.stringContaining('Open details'),
+    }),
+  );
+  const clone = remapStudioGraph(attached, new Map(), { clone: true });
+  const copied = getStudioProject(clone)!;
+  const copiedMarker = copied.markers!.find(({ name }) => name === marker.name)!;
+  const copiedBinding = copied.behaviorInstances!.find(
+    ({ definitionId }) => definitionId === definition.id,
+  )!;
+  expect(copiedMarker.id).not.toBe(marker.id);
+  expect(copiedBinding.parameters).toEqual({ target: copiedMarker.id });
+  expect(getBehaviorLibrary(clone).definitions.find(({ id }) => id === definition.id)?.source).toBe(
+    definition.source,
+  );
+
+  const { content, dependencies } = projectStudioPlayer(
+    attached,
+    { sceneIds: [opening.id], explainStepIds: [], controlIds: [] },
+    defaultRun,
+  );
+  expect(dependencies.addedSceneIds).toContain(scene.id);
+  expect(getStudioProject(content.graph)?.markers).toContainEqual(marker);
+  expect(validateStudioPlayerContent(content)).toEqual(content);
+});
 
 it('retains the complete cue, Stage button and Chart dependency chain without unpublished sprites or metadata', () => {
   const fixture = projectedFixture();

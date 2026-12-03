@@ -6,7 +6,7 @@ import { studioScoreTicksPerSecond } from '../studio/score-runtime';
 import type {
   WorkerCommand,
   WorkerUpdate,
-  StudioPhysicsResult,
+  StudioInputResult,
   StudioWorkerCommand,
   StudioWorkerUpdate,
   SimulationSpeed,
@@ -112,7 +112,7 @@ function handleStudioCommand(
   command: StudioWorkerCommand,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
-  let physicsResult: StudioPhysicsResult | undefined;
+  let inputResult: StudioInputResult | undefined;
   if (command.kind === 'studio-start') {
     const run = new StudioWorkerRun(command.capture, physicsRuntime);
     const execution = command.capture.options;
@@ -124,9 +124,15 @@ function handleStudioCommand(
     studioCatchup = false;
     speed = execution.animated === false ? 'max' : (execution.speed ?? 1);
   } else {
-    if (!studio && command.kind === 'studio-physics-command') {
+    if (
+      !studio &&
+      (command.kind === 'studio-physics-command' || command.kind === 'studio-activation-command')
+    ) {
       post({
-        kind: 'studio-physics-result',
+        kind:
+          command.kind === 'studio-physics-command'
+            ? 'studio-physics-result'
+            : 'studio-activation-result',
         requestId: command.requestId,
         error: { status: 409, message: 'Start a Studio run first.' },
       });
@@ -155,15 +161,20 @@ function handleStudioCommand(
           studioCatchup = true;
         }
         break;
-      case 'studio-physics-command': {
+      case 'studio-physics-command':
+      case 'studio-activation-command': {
         const { requestId } = command;
+        const physics = command.kind === 'studio-physics-command';
+        const kind = physics ? 'studio-physics-result' : 'studio-activation-result';
         try {
-          const tick = studio.input({ kind: 'physics-command', command: command.command });
-          physicsResult = { kind: 'studio-physics-result', requestId, tick };
+          const tick = studio.input(
+            physics ? { kind: 'physics-command', command: command.command } : command.intent,
+          );
+          inputResult = { kind, requestId, tick };
         } catch (error) {
           if (!(error instanceof StorageError)) throw error;
           post({
-            kind: 'studio-physics-result',
+            kind,
             requestId,
             error: { status: error.status, message: error.message },
           });
@@ -191,7 +202,7 @@ function handleStudioCommand(
     timer = undefined;
   }
   publishStudio(studio);
-  if (physicsResult) post(physicsResult);
+  if (inputResult) post(inputResult);
   if (studio.running && timer === undefined) timer = setTimeout(tick, 0);
 }
 

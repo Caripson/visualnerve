@@ -52,6 +52,8 @@ Open `http://127.0.0.1:8765/queue/` in a fresh browser profile. Keep the first v
 
 Open **Behavior sources** when scripts are included. Expand a Behavior to inspect its exact source and version, then use its **Allow** button. The Player enables playback after all included sources are allowed. Approval belongs to the currently opened package in that tab and is cleared by reopening the package or reloading the page. Studio’s authoring approval carries no execution authority into a package.
 
+An active sprite with a saved activation can receive a click, tap, Enter or Space inside the presentation frame. A timed sprite must be in its active span. The package includes Score scenes reached through marker targets bound to published sprite Behaviors. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
+
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.
 
 ## Version and integrity

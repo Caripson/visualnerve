@@ -94,6 +94,98 @@ function exploreCapture(): StudioRunCapture {
 }
 
 describe('Studio worker boundary adapter', () => {
+  it('replays a Stage activation at its assigned boundary and skips a sprite that has left the scene', () => {
+    const config = capture();
+    const spriteId = crypto.randomUUID();
+    const markerId = crypto.randomUUID();
+    const castId = crypto.randomUUID();
+    const channelId = crypto.randomUUID();
+    const spanId = crypto.randomUUID();
+    const definitionId = 'activation-demo';
+    const { project } = config;
+    project.cast = [{ id: castId, name: 'Tile', content: { kind: 'shape', shape: 'rectangle' } }];
+    project.sprites = [
+      {
+        id: spriteId,
+        castId,
+        name: 'Tile',
+        opacity: 1,
+        transform: { xPx: 0, yPx: 0, widthPx: 32, heightPx: 32, rotationRad: 0 },
+      },
+    ];
+    project.markers = [{ ...rush(4), id: markerId, name: 'Detail' }];
+    project.channels = [{ id: channelId, sceneId: 'normal', name: 'Stage' }];
+    project.spans = [{ id: spanId, channelId, spriteId, firstFrame: 0, endFrame: 10 }];
+    project.behaviorInstances = [
+      {
+        id: crypto.randomUUID(),
+        spriteId,
+        definitionId,
+        enabled: true,
+        parameters: { target: markerId },
+      },
+    ];
+    config.behaviorSources = [
+      {
+        id: definitionId,
+        version: 4,
+        name: 'Tile shortcut',
+        source:
+          'parameter target as text\non spriteActivated\n  set color of sprite to "#fedcba"\n  go to marker target\nend',
+      },
+    ];
+    const run = new StudioWorkerRun(config);
+    const keyboard = { kind: 'sprite-activate', spriteId, input: 'keyboard' } as const;
+    const touch = { ...keyboard, input: 'touch' } as const;
+    expect(() => run.input({ ...keyboard, spriteId: 'missing' })).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+    expect(run.input({ kind: 'hold' })).toBe(0);
+    expect(run.input(keyboard)).toBe(0);
+    expect(run.input(touch)).toBe(0);
+    expect(run.state().inputs).toEqual([]);
+    run.play();
+    run.advance(50);
+    const observed = run.state();
+    expect(observed.score).toMatchObject({ held: true, position: rush(4) });
+    expect(observed.trace.filter(({ kind }) => kind === 'spriteActivation')).toMatchObject([
+      { tick: 0, spriteId, input: 'keyboard', outcome: 'handled', position: normal(0) },
+      { tick: 0, spriteId, input: 'touch', outcome: 'inactive', position: rush(4) },
+    ]);
+    expect(observed.behaviors?.trace.filter(({ outcome }) => outcome === 'handled')).toMatchObject([
+      { event: { kind: 'spriteActivated', input: 'keyboard', spriteId, spanId, tick: 0 } },
+    ]);
+    const replay = new StudioWorkerRun(config);
+    for (const { intent } of observed.inputs) replay.input(intent);
+    replay.play();
+    replay.advance(50);
+    expect(replay.state()).toEqual(observed);
+
+    run.reset();
+    expect(run.state().inputs).toEqual([]);
+    run.seekPreview(normal(3));
+    expect(() => run.input(keyboard)).toThrow(expect.objectContaining({ status: 409 }));
+
+    const nativeMarker = { ...normal(2), id: crypto.randomUUID(), name: 'Button default' };
+    project.markers.push(nativeMarker);
+    project.cast[0].content = {
+      kind: 'button',
+      text: 'Tile',
+      action: { kind: 'goto', markerId: nativeMarker.id },
+    };
+    const mixed = new StudioWorkerRun(config);
+    mixed.input(keyboard);
+    mixed.play();
+    mixed.advance(50);
+    expect(mixed.state().score.position).toEqual(rush(4));
+    expect(mixed.state().trace.filter(({ kind }) => kind === 'arrival')).toHaveLength(2);
+    const native = new StudioWorkerRun({ ...config, behaviorSources: undefined });
+    native.input(keyboard);
+    native.play();
+    native.advance(50);
+    expect(native.state().score.position).toEqual(normal(2));
+  });
+
   it('uses eligible native routes, retains in-flight work, and replays committed input order', () => {
     const value = exploreCapture();
     const run = new StudioWorkerRun(value);

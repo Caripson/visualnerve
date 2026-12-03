@@ -34,6 +34,21 @@ end
 
 The host validates the value against the control captured by the run, then queues it for the next eligible model boundary. The change appears in the live Explore journal with source `behavior`. The saved diagram and the control's initial value remain intact. Reset reinitializes the model from the capture. [Studio host contract](STUDIO_DEV_CONTRACT.md)
 
+## Studio version 4 Stage activation
+
+`on spriteActivated` runs for a reviewed sprite attachment when the audience activates it in Stage or Player. `event.input` is `"pointer"`, `"touch"`, `"keyboard"` or `"api"`. The event also includes the sprite, current Score position and any active span or linked body. The worker processes activation at an ordered Score boundary and runs the attachment once per admitted input while it is active.
+
+```text
+parameter destination as text
+
+on spriteActivated
+  set color of sprite to "#23644d"
+  go to marker destination
+end
+```
+
+Bind `destination` to a saved Score marker in that attachment. `go to marker` takes a required text parameter without a source default. Each instance can choose its own destination. The saved binding retains the marker reference on document copies, and a Player export includes the destination scene. Inspect and allow the exact source before playback. The Studio bridge reports `capabilities.spriteActivation` for builds that provide this host operation. [Studio run controls](STUDIO_DEV_MCP.md#activate-a-stage-sprite) · [Player source review](STUDIO_PLAYER_PACKAGE.md)
+
 ## Studio version 4 physics
 
 `on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` receive the shared contact ID and the receiving sprite's oriented body and collider IDs. In each handler, `event.contactKind` gives the phase and `event.normalImpulseMilliNs` supplies the normal impulse in milli-newton-seconds for impact, or zero for the other phases. Compare `event.otherBodyId` to filter a handler to a counterparty. Existing `on spriteContact` definitions still receive begin events. `event.bodyId` in a sprite entry or exit handler resolves through the captured sprite's body reference, so a reusable definition can survive project copies.

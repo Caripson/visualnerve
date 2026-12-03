@@ -31,6 +31,7 @@ export type BehaviorEventKind = OriginalBehaviorEvent | 'run';
 export type BehaviorStudioEventKind =
   | 'spriteEntered'
   | 'spriteExited'
+  | 'spriteActivated'
   | 'spriteContact'
   | 'spriteContactBegin'
   | 'spriteContactImpact'
@@ -56,7 +57,8 @@ export type BehaviorActionKind =
   | 'addBody'
   | 'removeBody'
   | 'setExploreControl'
-  | 'signalScore';
+  | 'signalScore'
+  | 'gotoScoreMarker';
 
 export const behaviorDiagramSettings = {
   grid: { key: 'grid', type: 'boolean', default: true },
@@ -99,6 +101,7 @@ interface ActionArguments {
   removeBody: 'bodyId';
   setExploreControl: 'control';
   signalScore: 'name';
+  gotoScoreMarker: 'target';
 }
 
 type ActionContracts<Event extends BehaviorLanguageEventKind> = {
@@ -333,6 +336,7 @@ const spriteContactFields = {
 const studioSpriteEvents = [
   'spriteEntered',
   'spriteExited',
+  'spriteActivated',
   'spriteContact',
   'spriteContactBegin',
   'spriteContactImpact',
@@ -358,6 +362,11 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       context: 'studio-sprite',
       syntax: 'on spriteExited',
       fields: spriteEventFields,
+    },
+    spriteActivated: {
+      context: 'studio-sprite',
+      syntax: 'on spriteActivated',
+      fields: { ...spriteEventFields, 'event.input': 'text' },
     },
     spriteContact: {
       context: 'studio-sprite',
@@ -436,6 +445,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioEvents,
       arguments: { name: 'text' },
       unavailable: 'Score signals are only available during a Studio event.',
+    },
+    gotoScoreMarker: {
+      syntax: 'go to marker target',
+      events: ['spriteActivated'],
+      arguments: { target: 'text' },
+      unavailable: 'A marker jump requires a spriteActivated handler.',
     },
   },
   limits: developmentContract.limits,

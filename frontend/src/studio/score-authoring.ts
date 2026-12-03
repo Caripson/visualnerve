@@ -1,6 +1,8 @@
 import { StorageError } from '../model/errors';
+import { getBehaviorLibrary } from '../behaviors/document';
 import type { Graph } from '../model/types';
 import { filterStudioSpans, withStudioProject } from './authoring';
+import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
 import {
   getStudioProject,
   StudioDocumentError,
@@ -24,12 +26,21 @@ function upsert<T extends { id: string }>(items: readonly T[], item: T): T[] {
 
 function markerReferences(
   graph: Graph,
-  project: Pick<StudioProjectV1, 'scenes' | 'chartBindings' | 'cues' | 'cast' | 'explainSteps'>,
+  project: StudioProjectV1,
   markerIds: ReadonlySet<string>,
   removedSceneId?: string,
 ): string[] {
   const nodes = new Map(graph.nodes.map(({ id, title }) => [id, title]));
   const scenes = new Map(project.scenes.map(({ id, name }) => [id, name]));
+  const definitions = getBehaviorLibrary(graph).definitions;
+  const definitionNames = new Map(definitions.map(({ id, name }) => [id, name]));
+  const spriteNames = new Map(project.sprites.map(({ id, name }) => [id, name]));
+  const behaviorTargets = new Map(
+    [...studioSpritePrograms(project, definitions)].map(([id, program]) => [
+      id,
+      studioMarkerParameters(program),
+    ]),
+  );
   return [
     ...(project.chartBindings ?? [])
       .filter(({ action }) => markerIds.has(action.markerId))
@@ -42,6 +53,18 @@ function markerReferences(
     ...(project.explainSteps ?? [])
       .filter(({ score }) => score && markerIds.has(score.markerId))
       .map(({ title }) => `Explain step “${title}”`),
+    ...(project.behaviorInstances ?? []).flatMap(({ definitionId, spriteId, parameters }) => {
+      const targets = behaviorTargets.get(definitionId);
+      return targets &&
+        [...targets].some((name) => {
+          const id = parameters[name];
+          return typeof id === 'string' && markerIds.has(id);
+        })
+        ? [
+            `Behavior “${definitionNames.get(definitionId)}” on sprite “${spriteNames.get(spriteId)}”`,
+          ]
+        : [];
+    }),
     ...(project.cues ?? [])
       .filter(
         ({ sceneId, action }) =>

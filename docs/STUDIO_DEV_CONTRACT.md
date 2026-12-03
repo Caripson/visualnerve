@@ -181,7 +181,9 @@ on frameEntered
 end
 ```
 
-All Studio handlers read `event.sceneId`, `event.frame`, `event.tick` and `event.arrivalOrdinal`. The frame, tick and arrival ordinal are exact integers. `spriteEntered`, `spriteExited` and `spriteContact` also read `event.spriteId` and `event.spanId`. The `spriteContact` handler additionally reads `event.bodyId`, `event.colliderId`, `event.otherBodyId` and `event.otherColliderId`. IDs are read-only text. Each enabled attachment owns its own scalar parameters and property state for the lifetime of the captured run. Reset initializes the properties from source.
+All Studio handlers read `event.sceneId`, `event.frame`, `event.tick` and `event.arrivalOrdinal`. The frame, tick and arrival ordinal are exact integers. Sprite handlers also read `event.spriteId`, `event.spanId` and `event.bodyId`. An untimed sprite uses the empty string as its span ID. A sprite without physics uses the empty string as its body ID. Contact handlers also read `event.colliderId`, `event.otherBodyId` and `event.otherColliderId`. `spriteActivated` adds `event.input` for pointer, touch, keyboard and API activation. IDs are read-only text. Each enabled attachment owns its own scalar parameters and property state for the lifetime of the captured run. Reset initializes the properties from source.
+
+An admitted `sprite-activate` input enters the same ordered Score boundary queue as Chart and viewer controls. The boundary uses the Score position and body membership after preceding inputs. A timed sprite must have an active span. The Score trace records `handled` or `inactive` and the input type. Inactive sprites run no handlers. Active handlers apply their normal visual effects and their Score signal and marker proposals in order. A captured Cast button supplies its default marker when the handler returns no marker jump. Scripted jumps share the per-boundary cue jump limit. Activation works during Score Hold. A globally paused run queues the input until Play. Score seek preview blocks new activations. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
 
 ```text
 property bounces as number = 0

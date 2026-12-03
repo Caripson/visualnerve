@@ -42,6 +42,7 @@ import type {
   WorkerUpdate,
 } from './protocol';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
+import { studioSpriteActivationIds } from '../studio/behavior-references';
 import { studioDevEnabled } from '../studio/feature';
 import { studioBridgeGrant } from '../studio/bridge-authority';
 import { getStudioExploreTargetIssue } from '../studio/explore-controls';
@@ -79,6 +80,7 @@ export interface StudioSimulationView {
   project: StudioRunCapture['project'];
   model: SimulationModel;
   options: ExecutionOptions;
+  spriteActivationIds?: ReadonlySet<string>;
   state?: StudioRunState;
   error?: string;
 }
@@ -461,6 +463,7 @@ export class SimulationService {
           project: capture.project,
           model: capture.model,
           options: capture.options,
+          spriteActivationIds: studioSpriteActivationIds(capture.project, behaviorSources),
         },
         origin: input.origin ?? 'ui',
         operation,
@@ -541,16 +544,23 @@ export class SimulationService {
       if (live.view.state?.preview)
         throw new StorageError(409, 'Leave the Score preview before changing Explore controls.');
     }
-    if (command.kind === 'studio-input' && command.intent.kind === 'physics-command') {
-      validateStudioPhysicsCommand(command.intent.command, live.view.project.bodies ?? []);
+    if (
+      command.kind === 'studio-input' &&
+      (command.intent.kind === 'physics-command' || command.intent.kind === 'sprite-activate')
+    ) {
+      const { intent } = command;
+      if (intent.kind === 'physics-command')
+        validateStudioPhysicsCommand(intent.command, live.view.project.bodies ?? []);
       if (live.view.error)
-        throw new StorageError(409, 'Reset the Studio run before sending physics commands.');
+        throw new StorageError(409, 'Reset the Studio run before sending more inputs.');
       const signal = AbortSignal.any([
         live.operation.signal,
         ...(requestGrant ? [requestGrant] : []),
         ...(live.bridgeGrant ? [live.bridgeGrant] : []),
       ]);
-      const tick = await client.sendPhysics(command.intent.command, signal);
+      const tick = await (intent.kind === 'physics-command'
+        ? client.sendPhysics(intent.command, signal)
+        : client.sendActivation(intent, signal));
       signal.throwIfAborted();
       checkAuthority();
       return tick;

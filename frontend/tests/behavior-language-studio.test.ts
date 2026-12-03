@@ -38,6 +38,82 @@ function program(source: string, scope?: BehaviorStudioScope) {
 }
 
 describe('Studio scripts in the shared Behavior compiler', () => {
+  it('evaluates a typed sprite activation and resolves a required bound marker', () => {
+    const markerId = 'c0bf4708-5cc1-44ed-abff-193068dc6cfe';
+    const code = program(
+      `parameter marker as text
+on spriteActivated
+  if event.input == "keyboard" then
+    set opacity of sprite to 45
+    signal score event.bodyId
+    go to marker marker
+  end if
+end`,
+      'sprite',
+    );
+    const event: BehaviorStudioEvent = {
+      ...sprite,
+      kind: 'spriteActivated',
+      bodyId: 'body-1',
+      input: 'keyboard',
+    };
+    expect(code.handlers[0].body).toMatchObject([
+      {
+        kind: 'if',
+        body: [
+          { kind: 'setSpriteOpacity' },
+          { kind: 'signalScore' },
+          { kind: 'gotoScoreMarker', target: { kind: 'parameter', type: 'text', name: 'marker' } },
+        ],
+      },
+    ]);
+    expect(runBehavior(code, { marker: markerId }, event)).toMatchObject({
+      ok: true,
+      actions: [
+        { kind: 'setSpriteOpacity', spriteId: 'person-a', percent: 45 },
+        { kind: 'signalScore', signal: 'body-1' },
+        { kind: 'gotoScoreMarker', markerId },
+      ],
+    });
+    expect(runBehavior(code, { marker: markerId }, { ...event, input: 'pointer' })).toMatchObject({
+      ok: true,
+      actions: [],
+    });
+    expect(runBehavior(code, { marker: 'not-an-id' }, event)).toMatchObject({
+      ok: false,
+      error: { code: 'type', message: expect.stringContaining('saved marker UUID') },
+    });
+  });
+
+  it('leaves sprite activation in sprite scope and marker targets in remappable bindings', () => {
+    const markerId = 'c0bf4708-5cc1-44ed-abff-193068dc6cfe';
+    const source = (prefix: string, operand: string) =>
+      `${prefix}on spriteActivated\n  go to marker ${operand}\nend`;
+    for (const invalid of [
+      source('', JSON.stringify(markerId)),
+      source(`parameter target as text = "${markerId}"\n`, 'target'),
+      source('', 'event.spriteId'),
+      `on spriteActivated\n  local target as text = "${markerId}"\n  go to marker target\nend`,
+    ]) {
+      expect(compileStudioBehavior(invalid, 4, 'sprite')).toMatchObject({
+        ok: false,
+        error: { code: 'syntax', message: expect.stringContaining('required text parameter') },
+      });
+    }
+    expect(
+      compileStudioBehavior(source('parameter target as text\n', 'target'), 4, 'frame'),
+    ).toMatchObject({ ok: false, error: { code: 'context' } });
+    expect(
+      compileStudioBehavior('on spriteEntered\n  signal score event.input\nend'),
+    ).toMatchObject({ ok: false, error: { code: 'context' } });
+    expect(
+      compileStudioBehavior(
+        'parameter target as text\non spriteEntered\n  go to marker target\nend',
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'context' } });
+    expect(compileBehavior('on spriteActivated\nend', 3)).toMatchObject({ ok: false });
+  });
+
   it('keeps Studio admission explicit and ordinary language discovery unchanged', () => {
     const source = 'on frameEntered\n  signal score "rush"\nend';
     expect(behaviorLanguageContracts().map(({ version }) => version)).toEqual([1, 2, 3]);

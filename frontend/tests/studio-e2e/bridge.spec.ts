@@ -13,6 +13,15 @@ import type {
   StudioBridgeProjection,
 } from '../../src/studio/bridge-commands';
 import { openWorkspace, whiteboard } from './fixtures';
+import {
+  actor,
+  approveScriptedStageSource,
+  decorative,
+  futureActor,
+  offstageActor,
+  openScriptedStage,
+  scriptedStageFixture,
+} from './scripted-stage';
 
 const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -36,6 +45,7 @@ type Run = {
   durationSeconds: number;
   scenarioId?: string;
   acceptedPhysicsTick?: number;
+  acceptedActivationTick?: number;
   status: StudioRunState['status'];
   state?: StudioRunState;
 };
@@ -113,6 +123,161 @@ async function bridgeAccess(
     .toBe(access);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 }
+
+test.describe('Scripted Stage input', () => {
+  test.use({ hasTouch: true });
+
+  test('Preview and the bridge deliver one ordered activation for each Stage input', async ({
+    page,
+    playwright,
+  }) => {
+    const bridge = new URL(bridgeOrigin!);
+    expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+    const fixture = scriptedStageFixture();
+    await openScriptedStage(page, fixture);
+    const request = await playwright.request.newContext({
+      baseURL: bridge.origin,
+      extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    });
+    try {
+      const rest = client(request, 'rest');
+      const mcp = client(request, 'mcp');
+      await bridgeAccess(page, request, 'write', bridge);
+      const graphPath = `/diagrams/${fixture.envelope.graph.diagram.id}`;
+      const studio = `${graphPath}/studio`;
+      const runs = `${studio}/runs`;
+      const readStudio = () => mcp<StudioDocument>(studio);
+      const original = await readStudio();
+      expect(original.capabilities.spriteActivation).toBe(true);
+      const stage = page.locator('.studio-stage-viewport');
+      const sprite = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
+      const activation = stage.getByRole('button', { name: `Activate ${actor}`, exact: true });
+      const preview = page.getByRole('button', { name: 'Preview Stage', exact: true });
+      await stage.getByRole('button', { name: `Select sprite ${actor}`, exact: true }).click();
+      await expect(sprite).toHaveAttribute('data-selected', 'true');
+      await expect(activation).toHaveCount(0);
+      expect((await readStudio()).activeRunId).toBeUndefined();
+      expect(await rest(runs, 'POST', { baseVersion: original.baseVersion }, 403)).toMatchObject({
+        code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+      });
+
+      await preview.click();
+      await activation.click();
+      await expect(
+        page
+          .getByText('Review and allow the saved Behavior source before running this simulation.', {
+            exact: true,
+          })
+          .first(),
+      ).toBeVisible();
+      expect((await readStudio()).activeRunId).toBeUndefined();
+      await preview.click();
+      await approveScriptedStageSource(page, fixture);
+      await preview.click();
+      for (const ineligible of [futureActor, offstageActor, decorative]) {
+        await expect(
+          stage.getByRole('button', { name: `Activate ${ineligible}`, exact: true }),
+        ).toHaveCount(0);
+      }
+      expect((await readStudio()).activeRunId).toBeUndefined();
+      const saved = await rest<Graph>(graphPath);
+
+      await activation.click();
+      await expect(sprite).toHaveCSS('opacity', '0.31');
+      await expect(
+        stage.getByRole('button', { name: `Activate ${futureActor}`, exact: true }),
+      ).toBeVisible();
+      const runId = (await readStudio()).activeRunId!;
+      expect(runId).toBeTruthy();
+      const run = `${runs}/${runId}`;
+      const controls = `${run}/controls`;
+      await activation.tap();
+      await expect(sprite).toHaveCSS('opacity', '0.62');
+      await activation.focus();
+      await expect(activation).toBeFocused();
+      await activation.press('Space');
+      await expect(sprite).toHaveCSS('opacity', '0.83');
+      const remote = { kind: 'sprite-activate', spriteId: fixture.spriteId };
+      await rest(controls, 'POST', { ...remote, input: 'keyboard' }, 422);
+      await mcp(controls, 'POST', { ...remote, spriteId: fixture.decorativeId }, 422);
+      const mcpActivation = await mcp<Run>(controls, 'POST', remote);
+      await expect(sprite).toHaveCSS('opacity', '0.94');
+      const restActivation = await rest<Run>(controls, 'POST', remote);
+      await expect(sprite).toHaveCSS('opacity', '0.95');
+
+      const { state } = await mcp<Run>(run);
+      const classes = ['pointer', 'touch', 'keyboard', 'api', 'api'];
+      const inputs = state!.inputs.filter(({ intent }) => intent.kind === 'sprite-activate');
+      const handled = state!.behaviors!.trace.filter(
+        ({ outcome, event }) => outcome === 'handled' && event.kind === 'spriteActivated',
+      );
+      expect(inputs.map(({ intent }) => intent)).toEqual(
+        classes.map((input) => ({
+          kind: 'sprite-activate',
+          spriteId: fixture.spriteId,
+          input,
+        })),
+      );
+      expect(mcpActivation.acceptedActivationTick).toBe(inputs[3].tick);
+      expect(restActivation.acceptedActivationTick).toBe(inputs[4].tick);
+      expect(handled).toHaveLength(classes.length);
+      for (const [index, input] of inputs.entries()) {
+        expect(handled[index]).toMatchObject({
+          instanceId: fixture.binding.id,
+          definitionId: fixture.definition.id,
+          event: {
+            kind: 'spriteActivated',
+            spriteId: fixture.spriteId,
+            input: classes[index],
+            tick: input.tick,
+          },
+        });
+        if (index > 0) {
+          expect(input.sequence).toBeGreaterThan(inputs[index - 1].sequence);
+          expect(input.tick).toBeGreaterThanOrEqual(inputs[index - 1].tick);
+        }
+      }
+      const activated = state!.trace.filter(
+        (row) => row.kind === 'spriteActivation' || (row.kind === 'arrival' && row.via === 'goto'),
+      );
+      expect(activated).toMatchObject(
+        inputs.flatMap(({ tick }, index) => [
+          {
+            kind: 'spriteActivation',
+            tick,
+            spriteId: fixture.spriteId,
+            input: classes[index],
+            outcome: 'handled',
+          },
+          { kind: 'arrival', tick, via: 'goto', markerId: fixture.markerId },
+        ]),
+      );
+      expect(state!.score.position).toEqual({ sceneId: fixture.sceneId, frame: 30 });
+      expect(state!.behaviors?.instanceProperties).toContainEqual(
+        expect.objectContaining({
+          instanceId: fixture.binding.id,
+          values: { calls: 5 },
+        }),
+      );
+      const position = { sceneId: fixture.sceneId, frame: 0 };
+      await mcp(controls, 'POST', { kind: 'preview', position });
+      await expect
+        .poll(async () => (await rest<Run>(run)).state?.preview?.position)
+        .toEqual(position);
+      expect(await rest(controls, 'POST', remote, 409)).toMatchObject({
+        error: 'Leave the Score preview before activating a sprite.',
+      });
+      await mcp(controls, 'POST', { kind: 'leave-preview' });
+      await expect.poll(async () => (await rest<Run>(run)).state?.preview).toBeUndefined();
+      await bridgeAccess(page, request, 'read');
+      await mcp(controls, 'POST', remote, 403);
+      expect((await rest<Run>(run)).state?.inputs).toEqual(state!.inputs);
+      expect(await rest<Graph>(graphPath)).toEqual(saved);
+    } finally {
+      await request.dispose();
+    }
+  });
+});
 
 test('shares physics authoring and ordered live commands through REST and MCP', async ({
   page,

@@ -61,6 +61,32 @@
   outline-offset: -3px;
 }
 
+.studio-stage-sprite > button.studio-stage-actor-action {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.studio-stage-sprite > button.studio-stage-actor-action:not(:disabled) {
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.studio-stage-sprite > button.studio-stage-actor-action:disabled {
+  pointer-events: none;
+}
+
+.studio-stage-sprite > button.studio-stage-actor-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
 .studio-stage-asset-tint {
   position: absolute;
   inset: 0;

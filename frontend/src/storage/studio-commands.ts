@@ -192,7 +192,7 @@ type RuntimeCommand = StudioControlCommand | { kind: 'studio-stop' };
 function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
   const input = fields(
     payload,
-    ['kind', 'markerId', 'signal', 'position', 'controlId', 'value', 'command'],
+    ['kind', 'markerId', 'spriteId', 'signal', 'position', 'controlId', 'value', 'command'],
     'a Studio control',
   );
   switch (input.kind) {
@@ -218,6 +218,11 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
     case 'signal':
       fields(payload, ['kind', 'signal'], 'a signal control');
       return { kind: 'studio-input', intent: { kind: 'signal', signal: signalName(input.signal) } };
+    case 'sprite-activate': {
+      fields(payload, ['kind', 'spriteId'], 'a Stage activation');
+      const spriteId = entityId(input.spriteId, 'spriteId');
+      return { kind: 'studio-input', intent: { kind: 'sprite-activate', spriteId, input: 'api' } };
+    }
     case 'explore-set': {
       fields(payload, ['kind', 'controlId', 'value'], 'an Explore control');
       const controlId = entityId(input.controlId, 'controlId');
@@ -420,7 +425,7 @@ export async function studioCommand(
 
   const command = control(payload, live);
   const commandGrant = options.signal ? AbortSignal.any([grant, options.signal]) : grant;
-  const acceptedPhysicsTick = await simulationService.controlStudio(
+  const acceptedTick = await simulationService.controlStudio(
     diagramId,
     live.id,
     command,
@@ -430,6 +435,10 @@ export async function studioCommand(
   const current = simulationService.studioView(diagramId);
   return {
     ...runProjection(current?.id === live.id ? current : live, command.kind === 'studio-stop'),
-    ...(acceptedPhysicsTick === undefined ? {} : { acceptedPhysicsTick }),
+    ...(acceptedTick === undefined
+      ? {}
+      : command.kind === 'studio-input' && command.intent.kind === 'sprite-activate'
+        ? { acceptedActivationTick: acceptedTick }
+        : { acceptedPhysicsTick: acceptedTick }),
   };
 }

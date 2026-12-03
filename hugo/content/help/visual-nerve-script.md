@@ -15,13 +15,15 @@ For setup, troubleshooting and editable templates, see the [Behaviors guide](/he
 | 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator. |
 | 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator. |
 | 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
-| 4 | Sprite and frame events, Score signals, sprite paint, physics commands and live Explore inputs | The Studio development workspace. |
+| 4 | Sprite and frame events, Stage activation, Score signals and marker jumps, sprite paint, physics commands and live Explore inputs | The Studio development workspace and compatible Player packages. |
 
 The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1`. Every saved source requires approval in the current open diagram before execution.
 
 Every definition keeps its stored version. A version 1 definition continues to use version 1 syntax and behavior. You can inspect source saved under a version the current app cannot execute. Such a definition reports an unsupported-version diagnostic at line 1, column 1. The language version is independent of the native diagram or workspace backup format version.
 
 In Studio development, use `set control ID to VALUE` in a reviewed frame or sprite Behavior to update a control in the running model. The first expression supplies the saved Explore control UUID as text. The second supplies an allowed boolean or numeric value. The runtime applies the change at a model boundary and records it in Explore. Reset restores the captured initial values.
+
+Use `on spriteActivated` to handle a click, tap or keyboard activation of a sprite in Preview or Player. `event.input` gives the input type. For example, declare `parameter destination as text` and use `go to marker destination` inside the handler. Bind that parameter to a saved Score marker in **Sprite Behaviors**. **Activation preset** can set up a reusable marker jump or opacity change. Review and allow the saved source before playing.
 
 Use `on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` for typed contacts. A contact exposes `event.bodyId`, `event.otherBodyId`, their collider IDs, `event.contactId`, `event.contactKind` and `event.normalImpulseMilliNs`. In a sprite entry handler, `apply impulse 4 0 to body event.bodyId` gives the sprite's linked dynamic body one horizontal impulse of 4 N·s. `apply force X Y to body ID` applies force for one step. `set velocity X Y of body ID` drives a kinematic body. Commands run at a fixed solver step, and can be compared using the **Mass and impulse** example under **Window → Physics examples**.
 

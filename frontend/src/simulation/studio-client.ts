@@ -1,11 +1,17 @@
 import type {
   StudioControlCommand,
   StudioRunCapture,
+  StudioWorkerCommand,
   StudioWorkerUpdate,
   StudioWorkerViewUpdate,
 } from './protocol';
 import { StorageError } from '../model/errors';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
+import type { StudioSpriteActivationIntent } from '../studio/score-runtime';
+
+type AcknowledgedCommand =
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>;
 
 export function createStudioSimulationClient(
   capture: StudioRunCapture,
@@ -22,7 +28,7 @@ export function createStudioSimulationClient(
   const worker = createWorker();
   worker.onmessage = ({ data: event }: MessageEvent<StudioWorkerUpdate>) => {
     if (closed) return;
-    if (event.kind === 'studio-physics-result') {
+    if ('requestId' in event) {
       const request = pending.get(event.requestId);
       if ('error' in event)
         request?.reject(new StorageError(event.error.status, event.error.message));
@@ -61,7 +67,10 @@ export function createStudioSimulationClient(
     worker.postMessage(command);
   }
 
-  async function sendPhysics(command: StudioPhysicsCommand, signal?: AbortSignal): Promise<number> {
+  async function sendAcknowledged(
+    command: AcknowledgedCommand,
+    signal?: AbortSignal,
+  ): Promise<number> {
     signal?.throwIfAborted();
     if (closed) throw closed.reason;
     if (runtimeError) throw runtimeError;
@@ -86,7 +95,7 @@ export function createStudioSimulationClient(
       });
       signal?.addEventListener('abort', abort, { once: true });
       try {
-        worker.postMessage({ kind: 'studio-physics-command', requestId, command });
+        worker.postMessage({ ...command, requestId });
       } catch (error) {
         fail(error);
       }
@@ -99,5 +108,12 @@ export function createStudioSimulationClient(
     dispose(error);
     throw error;
   }
-  return { send, sendPhysics, dispose };
+  return {
+    send,
+    sendPhysics: (command: StudioPhysicsCommand, signal?: AbortSignal) =>
+      sendAcknowledged({ kind: 'studio-physics-command', command }, signal),
+    sendActivation: (intent: StudioSpriteActivationIntent, signal?: AbortSignal) =>
+      sendAcknowledged({ kind: 'studio-activation-command', intent }, signal),
+    dispose,
+  };
 }

@@ -1,4 +1,5 @@
 import { getBehaviorLibrary } from '../../behaviors/document';
+import type { StudioSpriteActivationInput } from '../../behaviors/language';
 import type { StudioExplainHost } from '../../presentation/runtime';
 import { createStudioSimulationClient } from '../../simulation/studio-client';
 import type {
@@ -8,11 +9,14 @@ import type {
   StudioWorkerViewUpdate,
 } from '../../simulation/protocol';
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
+import { studioSpriteActivationIds, studioStageButtonMarker } from '../behavior-references';
 import { getStudioProject, validateStudioExploreValue } from '../document';
 import { createStudioPlayerCapture, type StudioPlayerContent } from './document';
 
 export type PlayerRunSelection = { scenarioId?: string; start?: StudioRunCapture['start'] };
-type Client = Pick<ReturnType<typeof createStudioSimulationClient>, 'send' | 'dispose'>;
+type StudioClient = ReturnType<typeof createStudioSimulationClient>;
+type Client = Pick<StudioClient, 'send' | 'dispose'> &
+  Partial<Pick<StudioClient, 'sendActivation'>>;
 type OpenClient = (
   capture: StudioRunCapture,
   receive: (update: StudioWorkerViewUpdate) => void,
@@ -40,6 +44,7 @@ const aborted = () => new DOMException('The presentation changed.', 'AbortError'
 export class StudioPlayerRuntime {
   readonly sources;
   readonly project;
+  readonly spriteActivationIds;
   private readonly controls;
   private view: RuntimeView = { approved: new Set() };
   private readonly listeners = new Set<() => void>();
@@ -55,6 +60,7 @@ export class StudioPlayerRuntime {
     if (!project) throw new Error('This package has no supported Studio project.');
     this.project = project;
     this.sources = getBehaviorLibrary(content.graph).definitions;
+    this.spriteActivationIds = studioSpriteActivationIds(project, this.sources);
     const exposed = new Set(content.exposedControlIds);
     this.controls = new Map(
       (project.exploreControls ?? [])
@@ -236,14 +242,28 @@ export class StudioPlayerRuntime {
     });
   }
 
-  activateButton(spriteId: string, selection?: PlayerRunSelection) {
+  activateSprite(
+    spriteId: string,
+    input: Exclude<StudioSpriteActivationInput, 'api'>,
+    selection?: PlayerRunSelection,
+  ) {
     return this.enqueue(async () => {
-      const sprite = this.project.sprites.find(({ id }) => id === spriteId);
-      const content = this.project.cast.find(({ id }) => id === sprite?.castId)?.content;
-      if (content?.kind !== 'button') throw new Error('Choose a saved Stage button.');
+      const scripted = this.spriteActivationIds.has(spriteId);
+      const markerId = scripted ? undefined : studioStageButtonMarker(this.project, spriteId);
+      const intent = scripted
+        ? ({ kind: 'sprite-activate', spriteId, input } as const)
+        : markerId
+          ? ({ kind: 'goto', markerId } as const)
+          : undefined;
+      if (!intent) throw new Error('Choose a saved Stage activation.');
       const run = this.run ?? this.start(selection);
       await this.wait(run, () => true);
-      this.send(run, { kind: 'studio-input', intent: content.action });
+      if (intent.kind === 'sprite-activate' && run.client?.sendActivation) {
+        if (this.run !== run) throw aborted();
+        await run.client.sendActivation(intent);
+      } else {
+        this.send(run, { kind: 'studio-input', intent });
+      }
       if (this.view.live?.status !== 'running') await this.setPaused(run, false);
     });
   }

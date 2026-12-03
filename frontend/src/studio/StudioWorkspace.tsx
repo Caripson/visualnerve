@@ -75,7 +75,7 @@ import {
 } from './explore-controls';
 import { createStudioExploreExample } from './explore-examples';
 import { StudioKeyframesPanel } from './StudioKeyframesPanel';
-import { StudioStageSprites } from './StudioStageSprites';
+import { StudioStageSprites, type StageActivationInput } from './StudioStageSprites';
 import { StudioStageExportDialog } from './StudioStageExportDialog';
 import { StudioStageFramePanel } from './StudioStageFramePanel';
 import { StudioStageTools, type StudioStageTool } from './StudioStageTools';
@@ -110,6 +110,7 @@ import {
   saveStudioBehaviorDefinition,
   setStudioBehaviorBinding,
 } from './behavior-authoring';
+import { studioSpriteActivationIds, studioStageButtonMarker } from './behavior-references';
 import {
   defaultStudioPanelLayout,
   parseStudioPanelLayout,
@@ -162,7 +163,7 @@ type StageMemberDraft = {
 };
 type StudioPreviewActivation =
   | { kind: 'chart'; nodeId: string }
-  | { kind: 'stage-button'; spriteId: string };
+  | { kind: 'stage-sprite'; spriteId: string; input: StageActivationInput };
 type StudioEdit = {
   graph: Graph;
   castId?: string;
@@ -300,12 +301,6 @@ function removalConsequences(project: StudioProjectV1, { kind, id }: StudioRemov
     .filter(({ count }) => count > 0)
     .map(({ count, label }) => `${count} ${label}${count === 1 ? '' : 's'}`);
   return counts.length ? new Intl.ListFormat('en').format(counts) : undefined;
-}
-
-function stageButtonAction(project: StudioProjectV1 | undefined, spriteId: string) {
-  const castId = project?.sprites.find(({ id }) => id === spriteId)?.castId;
-  const member = project?.cast.find(({ id }) => id === castId);
-  return member?.content.kind === 'button' ? member.content.action : undefined;
 }
 
 function reusableRun(run?: StudioSimulationView) {
@@ -617,12 +612,33 @@ export default function StudioWorkspace({
     !!live?.physics &&
     !previewPosition &&
     (live.status === 'running' || live.status === 'paused');
+  const behaviorDefinitions = useMemo(() => getBehaviorLibrary(graph).definitions, [graph]);
+  const authoredActivationIds = useMemo(
+    () => studioSpriteActivationIds(stageAudience ? project : undefined, behaviorDefinitions),
+    [behaviorDefinitions, project, stageAudience],
+  );
+  const stageActivationIds = run?.spriteActivationIds ?? authoredActivationIds;
+  const visibleActivationIds = useMemo(() => {
+    const first = capture?.scenes[0];
+    if (!first || livePosition || !stageActivationIds.size) return stageActivationIds;
+    const scheduled = new Set(capture.spans.map(({ spriteId }) => spriteId));
+    const openingPose = projectStudioKeyframes(
+      capture,
+      { sceneId: first.id, frame: 0 },
+      animationsEnabled,
+    );
+    return new Set(
+      [...stageActivationIds].filter((id) => !scheduled.has(id) || openingPose.has(id)),
+    );
+  }, [animationsEnabled, capture, livePosition, stageActivationIds]);
   const stageTransport =
-    stageOnly && (!!stageFrame || !!capture?.cast.some(({ content }) => content.kind === 'button'));
+    stageOnly &&
+    (!!stageFrame ||
+      !!stageActivationIds.size ||
+      !!capture?.cast.some(({ content }) => content.kind === 'button'));
   const stageRunError = runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && !previewPosition;
   const canDraw = canEditStage && !run && !previewPosition;
-  const behaviorDefinitions = getBehaviorLibrary(graph).definitions;
   const legacyBehaviorIds = new Set(
     behaviorDefinitions
       .filter(({ version }) => version !== BEHAVIOR_STUDIO_VERSION)
@@ -1257,10 +1273,14 @@ export default function StudioWorkspace({
           )
             throw new Error('This Chart node has no saved click action.');
           if (
-            activation?.kind === 'stage-button' &&
-            !stageButtonAction(savedProject, activation.spriteId)
+            activation?.kind === 'stage-sprite' &&
+            (!savedProject ||
+              (!studioStageButtonMarker(savedProject, activation.spriteId) &&
+                !studioSpriteActivationIds(savedProject, getBehaviorLibrary(saved).definitions).has(
+                  activation.spriteId,
+                )))
           )
-            throw new Error('This Stage button has no saved action.');
+            throw new Error('This Stage sprite has no saved activation.');
           active = await simulationService.startStudio(saved, {
             ...studioStartOptions(saved),
             ...(markerId ? { start: { markerId } } : {}),
@@ -1283,13 +1303,21 @@ export default function StudioWorkspace({
             intent: { kind: 'chart-activate', nodeId: activation.nodeId },
           });
         }
-        if (activation?.kind === 'stage-button') {
-          if (active.state?.preview) throw new Error('Return to live Score to use Stage buttons.');
-          const action = stageButtonAction(active.project, activation.spriteId);
-          if (!action) throw new Error('This Stage button has no action in the captured run.');
+        if (activation?.kind === 'stage-sprite') {
+          if (active.state?.preview)
+            throw new Error('Return to live Score to use Stage interactions.');
+          const { spriteId, input } = activation;
+          const scripted = active.spriteActivationIds?.has(spriteId);
+          const markerId = scripted ? undefined : studioStageButtonMarker(active.project, spriteId);
+          const intent = scripted
+            ? ({ kind: 'sprite-activate', spriteId, input } as const)
+            : markerId
+              ? ({ kind: 'goto', markerId } as const)
+              : undefined;
+          if (!intent) throw new Error('This Stage sprite has no activation in the captured run.');
           await simulationService.controlStudio(diagramId, active.id, {
             kind: 'studio-input',
-            intent: action,
+            intent,
           });
         }
         if (current() && active.state?.status !== 'running')
@@ -1415,12 +1443,16 @@ export default function StudioWorkspace({
                     ? sendPhysicsCommand
                     : undefined
                 }
-                activateButton={
+                spriteActivationIds={visibleActivationIds}
+                onActivateSprite={
                   stageAudience && editable
-                    ? (spriteId) => playStudio(undefined, { kind: 'stage-button', spriteId })
+                    ? (spriteId, input) =>
+                        playStudio(undefined, { kind: 'stage-sprite', spriteId, input })
                     : undefined
                 }
-                buttonAvailable={() => !previewPosition}
+                buttonAvailable={(id) =>
+                  !previewPosition && (!stageActivationIds.has(id) || visibleActivationIds.has(id))
+                }
                 interactionFrame={stageAudience ? stageFrame : undefined}
               />
             )}
@@ -1566,6 +1598,17 @@ export default function StudioWorkspace({
                     spriteId === selected.id && !legacyBehaviorIds.has(definitionId),
                 ) ?? []
               }
+              activationPreset={{
+                markers: project.markers ?? [],
+                onCreate: (definition, binding) =>
+                  edit('Add marker activation Behavior', (current) => ({
+                    graph: setStudioBehaviorBinding(
+                      saveStudioBehaviorDefinition(current, 'sprite', definition),
+                      { spriteId: selected.id },
+                      binding,
+                    ),
+                  })),
+              }}
               disabled={!editable}
               onSaveDefinition={(definition) =>
                 edit('Save Studio Behavior source', (current) => ({

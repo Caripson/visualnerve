@@ -7,7 +7,7 @@ import type { StudioProjectV1 } from '../document';
 import { projectStudioKeyframes } from '../keyframes';
 import type { StudioScorePosition } from '../score-runtime';
 import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
-import { StudioStageSprites } from '../StudioStageSprites';
+import { StudioStageSprites, type StageActivationInput } from '../StudioStageSprites';
 import { StudioStageViewport, type StudioStageCoordinates } from '../StudioStageViewport';
 import '@xyflow/react/dist/style.css';
 import './player.css';
@@ -19,6 +19,7 @@ export function PlayerStage({
   project,
   position,
   state,
+  spriteActivationIds,
   onActivate,
   enabled,
 }: {
@@ -26,7 +27,8 @@ export function PlayerStage({
   project: StudioProjectV1;
   position?: StudioScorePosition;
   state?: StudioRunState;
-  onActivate: (spriteId: string) => void;
+  spriteActivationIds: ReadonlySet<string>;
+  onActivate: (spriteId: string, input: StageActivationInput) => void;
   enabled: boolean;
 }) {
   const coordinates = useRef<StudioStageCoordinates>(null);
@@ -70,7 +72,8 @@ export function PlayerStage({
               opacityOverrides={state?.behaviors?.spriteOpacity}
               colorOverrides={state?.behaviors?.spriteColor}
               physics={state?.physics}
-              activateButton={onActivate}
+              spriteActivationIds={spriteActivationIds}
+              onActivateSprite={onActivate}
               buttonAvailable={() => enabled}
               interactionFrame={project.stageFrame}
             />

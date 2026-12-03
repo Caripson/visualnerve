@@ -2,13 +2,16 @@ import { ViewportPortal, useReactFlow } from '@xyflow/react';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
 } from 'react';
+import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import type { SpriteInstance, StudioProjectV1, StudioStageFrame } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
@@ -28,6 +31,7 @@ import {
 import './stage-sprites.css';
 
 type StagePosition = { xPx: number; yPx: number };
+export type StageActivationInput = Exclude<StudioSpriteActivationInput, 'api'>;
 
 export interface StudioSpriteOpacityOverride {
   spriteId: string;
@@ -66,6 +70,79 @@ function samePosition(a: StagePosition, b: StagePosition) {
   return a.xPx === b.xPx && a.yPx === b.yPx;
 }
 
+function StageActivationButton({
+  castButton,
+  label,
+  style,
+  hidden,
+  available,
+  children,
+  onActivate,
+}: {
+  castButton?: boolean;
+  label?: string;
+  style?: CSSProperties;
+  hidden?: boolean;
+  available: boolean;
+  children?: ReactNode;
+  onActivate: (input: StageActivationInput) => void;
+}) {
+  const control = useRef<HTMLButtonElement>(null);
+  const pointer = useRef<StageActivationInput>(undefined);
+  useLayoutEffect(() => {
+    const button = control.current;
+    return () => {
+      if (!button || document.activeElement !== button) return;
+      const artwork = button.closest<HTMLElement>('.studio-stage-layer');
+      requestAnimationFrame(() => {
+        if (!artwork?.isConnected || document.activeElement !== document.body) return;
+        const next = artwork.querySelector<HTMLButtonElement>(
+          'button.studio-stage-actor-action:not(:disabled), button.studio-stage-button:not(:disabled)',
+        );
+        (next ?? artwork).focus({ preventScroll: true });
+      });
+    };
+  }, []);
+  return (
+    <button
+      ref={control}
+      type="button"
+      className={
+        castButton
+          ? 'studio-stage-shape studio-stage-button nodrag nopan'
+          : 'studio-stage-actor-action nodrag nopan'
+      }
+      style={style}
+      disabled={hidden || !available}
+      inert={hidden || undefined}
+      aria-hidden={hidden || undefined}
+      aria-label={label}
+      onPointerDown={(event) => {
+        pointer.current = event.pointerType === 'touch' ? 'touch' : 'pointer';
+      }}
+      onPointerCancel={() => {
+        pointer.current = undefined;
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        const native = event.nativeEvent;
+        const pointerType = 'pointerType' in native ? native.pointerType : undefined;
+        const input = pointerType
+          ? pointerType === 'touch'
+            ? 'touch'
+            : 'pointer'
+          : event.detail === 0
+            ? 'keyboard'
+            : (pointer.current ?? 'pointer');
+        pointer.current = undefined;
+        onActivate(input);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function StudioStageSprites({
   graph,
   project,
@@ -79,7 +156,8 @@ export function StudioStageSprites({
   physics,
   showCollider,
   onPhysicsCommand,
-  activateButton,
+  spriteActivationIds,
+  onActivateSprite,
   buttonAvailable,
   interactionFrame,
 }: {
@@ -95,7 +173,8 @@ export function StudioStageSprites({
   physics?: StudioPhysicsSnapshot;
   showCollider?: string;
   onPhysicsCommand?: (command: StudioPhysicsCommand) => void;
-  activateButton?: (spriteId: string) => void;
+  spriteActivationIds?: ReadonlySet<string>;
+  onActivateSprite?: (spriteId: string, input: StageActivationInput) => void;
   buttonAvailable?: (spriteId: string) => boolean;
   interactionFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
 }) {
@@ -286,7 +365,12 @@ export function StudioStageSprites({
 
   return (
     <ViewportPortal>
-      <div className="studio-stage-layer">
+      <div
+        className="studio-stage-layer"
+        role={onActivateSprite ? 'group' : undefined}
+        aria-label={onActivateSprite ? 'Stage artwork' : undefined}
+        tabIndex={onActivateSprite ? -1 : undefined}
+      >
         {project.sprites.map((sprite) => {
           const member = cast.get(sprite.castId);
           if (!member) return null;
@@ -323,7 +407,10 @@ export function StudioStageSprites({
           const paint = stageSpritePaint(content, widthPx, heightPx, color);
           const text = paint.textStyle;
           const button = content.kind === 'button';
-          const activate = button ? activateButton : undefined;
+          const activate =
+            !interactive && (button || spriteActivationIds?.has(sprite.id))
+              ? onActivateSprite
+              : undefined;
           const scale = body ? 1 : (pose?.scale ?? 1);
           const offFrame =
             activate && interactionFrame
@@ -352,6 +439,8 @@ export function StudioStageSprites({
             effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
               ? effect.percent / 100
               : (pose?.opacity ?? sprite.opacity);
+          const invisible = offFrame || opacity <= 0;
+          const available = buttonAvailable?.(sprite.id) !== false;
           return (
             <div
               key={sprite.id}
@@ -382,21 +471,16 @@ export function StudioStageSprites({
                     />
                   )}
                 </>
-              ) : activate ? (
-                <button
-                  type="button"
-                  className="studio-stage-shape studio-stage-button nodrag nopan"
+              ) : button && activate ? (
+                <StageActivationButton
+                  castButton
                   style={appearance}
-                  disabled={offFrame || buttonAvailable?.(sprite.id) === false}
-                  inert={offFrame || undefined}
-                  aria-hidden={offFrame || undefined}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    activate(sprite.id);
-                  }}
+                  hidden={invisible}
+                  available={available}
+                  onActivate={(input) => activate(sprite.id, input)}
                 >
                   {artwork}
-                </button>
+                </StageActivationButton>
               ) : (
                 <span
                   className={
@@ -410,6 +494,13 @@ export function StudioStageSprites({
                 >
                   {artwork}
                 </span>
+              )}
+              {activate && !button && !invisible && (
+                <StageActivationButton
+                  label={`Activate ${sprite.name}`}
+                  available={available}
+                  onActivate={(input) => activate(sprite.id, input)}
+                />
               )}
               {interactive && !sprite.locked && !activate && (
                 <button

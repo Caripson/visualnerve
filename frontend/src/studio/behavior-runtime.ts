@@ -11,6 +11,7 @@ import {
   type BehaviorProgram,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
+  type StudioSpriteActivationInput,
 } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { BoundedRing } from '../simulation/ring';
@@ -21,6 +22,11 @@ import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
 
 export type StudioBehaviorSource = Pick<BehaviorDefinition, 'id' | 'name' | 'version' | 'source'>;
 export type { StudioPhysicsCommand } from './physics-definition';
+export type { StudioSpriteActivationInput } from '../behaviors/language';
+
+export type StudioSpriteActivationScoreIntent =
+  | { kind: 'signal'; signal: string }
+  | { kind: 'goto'; markerId: string };
 
 export interface StudioSpriteOpacity {
   spriteId: string;
@@ -89,9 +95,10 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
   else index.set(key, [value]);
 }
 
-/** Evaluates captured Score and contact events. It has no model, timers or subscriptions. */
+/** Evaluates captured Score, activation and contact events without timers or subscriptions. */
 export class StudioBehaviorRuntime {
   private readonly sprites = new Map<string, ActiveBinding[]>();
+  private readonly activations = new Map<string, ActiveBinding[]>();
   private readonly frames = new Map<string, ActiveBinding[]>();
   private readonly spans: Map<string, ScoreSpan>;
   private readonly bodyBySprite = new Map<string, string>();
@@ -113,6 +120,7 @@ export class StudioBehaviorRuntime {
     sources: readonly StudioBehaviorSource[],
     private readonly applyExplore?: (id: string, value: boolean | number) => void,
     private readonly applyPhysics?: (command: StudioPhysicsCommand) => void,
+    private readonly applyMarker?: (markerId: string) => void,
   ) {
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     for (const { id, bodyId } of project.sprites) {
@@ -163,6 +171,8 @@ export class StudioBehaviorRuntime {
       if (active) {
         active.spriteId = binding.spriteId;
         register(this.sprites, binding.spriteId, active);
+        if (active.program.handlers.some(({ kind }) => kind === 'spriteActivated'))
+          register(this.activations, binding.spriteId, active);
         if (active.program.properties?.length) this.propertyBindings.push(active);
       }
     }
@@ -212,6 +222,43 @@ export class StudioBehaviorRuntime {
   private spriteBodyAbsent(spriteId: string) {
     const bodyId = this.bodyBySprite.get(spriteId);
     return bodyId !== undefined && this.absentBodies.has(bodyId);
+  }
+
+  canActivate(spriteId: string): boolean {
+    return this.activations.has(spriteId);
+  }
+
+  activate(
+    spriteId: string,
+    input: StudioSpriteActivationInput,
+    tick: number,
+    score: StudioScoreSnapshot,
+  ): { scoreIntents: StudioSpriteActivationScoreIntent[]; fault?: string; activated: boolean } {
+    const bindings = this.activations.get(spriteId);
+    if (!bindings || this.spriteBodyAbsent(spriteId)) return { scoreIntents: [], activated: false };
+    const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
+    if (spanId === undefined && this.scheduledSprites.has(spriteId))
+      return { scoreIntents: [], activated: false };
+
+    const scoreIntents: StudioSpriteActivationScoreIntent[] = [];
+    this.startTick(tick);
+    const fault = this.dispatch(
+      bindings,
+      {
+        ...score.position,
+        kind: 'spriteActivated',
+        tick,
+        arrivalOrdinal: score.arrivalOrdinal,
+        spriteId,
+        spanId: spanId ?? '',
+        bodyId: this.bodyBySprite.get(spriteId) ?? '',
+        input,
+      },
+      0,
+      [],
+      scoreIntents,
+    );
+    return fault ? { scoreIntents: [], fault, activated: true } : { scoreIntents, activated: true };
   }
 
   arrive(arrival: StudioScoreArrival, depth: number): { signals: string[]; fault?: string } {
@@ -318,6 +365,7 @@ export class StudioBehaviorRuntime {
     received: BehaviorStudioEvent,
     depth: number,
     signals: string[],
+    activationIntents?: StudioSpriteActivationScoreIntent[],
   ): string | undefined {
     for (const entry of bindings ?? []) {
       const event: BehaviorStudioEvent =
@@ -362,15 +410,20 @@ export class StudioBehaviorRuntime {
       record('handled', handler);
       for (const effect of evaluation.actions) {
         if (effect.kind === 'signalScore') {
-          signals.push(effect.signal);
+          if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
+          else signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
-        } else if (effect.kind === 'setExploreControl' || effect.kind === 'physics') {
+        } else if (
+          effect.kind === 'setExploreControl' ||
+          effect.kind === 'physics' ||
+          effect.kind === 'gotoScoreMarker'
+        ) {
           try {
             if (effect.kind === 'setExploreControl') {
               if (!this.applyExplore) throw new Error('The active run has no Explore host.');
               this.applyExplore(effect.controlId, effect.value);
               record('applied', effect, `Explore control: ${effect.controlId} = ${effect.value}`);
-            } else {
+            } else if (effect.kind === 'physics') {
               if (!this.applyPhysics) throw new Error('The active run has no physics host.');
               this.applyPhysics(effect.command);
               record(
@@ -378,6 +431,12 @@ export class StudioBehaviorRuntime {
                 effect,
                 `Physics ${effect.command.kind} for body ${effect.command.bodyId}.`,
               );
+            } else {
+              if (!activationIntents)
+                throw new Error('Score marker jumps require sprite activation.');
+              this.applyMarker?.(effect.markerId);
+              activationIntents.push({ kind: 'goto', markerId: effect.markerId });
+              record('applied', effect, `Score marker: ${effect.markerId}`);
             }
           } catch (cause) {
             const detail = cause instanceof Error ? cause.message : String(cause);

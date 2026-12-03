@@ -25,6 +25,7 @@ import {
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
+import type { StudioMarker } from './document';
 import './behavior-editor.css';
 
 export interface StudioBehaviorBindingInput {
@@ -44,6 +45,97 @@ export interface StudioBehaviorEditorProps {
   onSaveDefinition: (definition: BehaviorDefinition) => void | Promise<void>;
   onSetBinding: (binding: StudioBehaviorBindingInput) => void | Promise<void>;
   onRemoveBinding: (id: string) => void | Promise<void>;
+  activationPreset?: {
+    markers: readonly Pick<StudioMarker, 'id' | 'name'>[];
+    onCreate: (
+      definition: BehaviorDefinition,
+      binding: StudioBehaviorBindingInput,
+    ) => void | Promise<void>;
+  };
+}
+
+const markerActivation = {
+  name: 'Go to marker on activation',
+  source: 'parameter target as text\n\non spriteActivated\n  go to marker target\nend',
+};
+const opacityActivation = {
+  name: 'Set opacity on activation',
+  source:
+    'parameter amount as number\n\non spriteActivated\n  set opacity of sprite to amount\nend',
+};
+
+function ActivationMarkerPicker({
+  markers,
+  value,
+  onChange,
+  disabled,
+}: {
+  markers: NonNullable<StudioBehaviorEditorProps['activationPreset']>['markers'];
+  value: string;
+  onChange: (id: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label>
+      Activation marker
+      <select
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        disabled={disabled}
+      >
+        <option value="" disabled>
+          Choose a Score marker
+        </option>
+        {markers.map(({ id, name }) => (
+          <option value={id} key={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ActivationOpacityForm({
+  value,
+  create,
+  disabled,
+  onApply,
+}: {
+  value?: number;
+  create?: boolean;
+  disabled?: boolean;
+  onApply: (amount: number) => void;
+}) {
+  return (
+    <form
+      className="studio-behavior-source"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const field = event.currentTarget.elements.namedItem('amount');
+        if (!(field instanceof HTMLInputElement) || !field.reportValidity()) return;
+        const amount = field.valueAsNumber;
+        if (Number.isFinite(amount) && amount >= 0 && amount <= 100) onApply(amount);
+      }}
+    >
+      <label>
+        Activation opacity (%)
+        <input
+          type="number"
+          name="amount"
+          min={0}
+          max={100}
+          step="any"
+          required
+          defaultValue={value}
+          disabled={disabled}
+        />
+      </label>
+      <button type="submit" disabled={disabled}>
+        {create ? 'Add opacity activation Behavior' : 'Save activation opacity'}
+      </button>
+    </form>
+  );
 }
 
 type Draft = {
@@ -113,6 +205,7 @@ export function StudioBehaviorEditor({
   onSaveDefinition,
   onSetBinding,
   onRemoveBinding,
+  activationPreset,
 }: StudioBehaviorEditorProps) {
   const diagramId = graph.diagram.id;
   const { definitions } = getBehaviorLibrary(graph);
@@ -141,6 +234,7 @@ export function StudioBehaviorEditor({
   const [review, setReview] = useState<BehaviorDefinition>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [activationMarkerId, setActivationMarkerId] = useState('');
   const savedBehavior = useRef<HTMLSelectElement>(null);
   const handledSelection = useRef<StudioBehaviorEditorProps['selectionRequest']>(undefined);
   const requestedId = choices.find(
@@ -154,6 +248,21 @@ export function StudioBehaviorEditor({
     [draft?.source, scope],
   );
   const busy = disabled || pending;
+  const presets = scope === 'sprite' ? activationPreset : undefined;
+  const savedPreset = (source: string) =>
+    presets &&
+    definitions.find(
+      (definition) =>
+        definition.version === BEHAVIOR_STUDIO_VERSION && definition.source === source,
+    );
+  const savedMarkerPreset = savedPreset(markerActivation.source);
+  const savedOpacityPreset = savedPreset(opacityActivation.source);
+  const presetAttached = (definition?: BehaviorDefinition) =>
+    !!definition && bindings.some(({ definitionId }) => definitionId === definition.id);
+  const atDefinitionLimit = definitions.length >= behaviorDocumentLimits.definitions;
+  const showMarkerPreset = !!presets?.markers.length && !presetAttached(savedMarkerPreset);
+  const showOpacityPreset = !!presets && !presetAttached(savedOpacityPreset);
+  const presetMarker = presets?.markers.find(({ id }) => id === activationMarkerId);
 
   useLayoutEffect(() => {
     if (!requestedId || pending || selectionRequest === handledSelection.current) return;
@@ -219,6 +328,32 @@ export function StudioBehaviorEditor({
         parameters,
       }),
     );
+  }
+
+  function addActivation(
+    preset: Pick<BehaviorDefinition, 'name' | 'source'>,
+    saved: BehaviorDefinition | undefined,
+    parameters: BehaviorParameters,
+  ) {
+    if (!presets || presetAttached(saved) || (!saved && atDefinitionLimit)) return;
+    perform(async () => {
+      const definition = saved ?? {
+        ...preset,
+        id: crypto.randomUUID(),
+        version: BEHAVIOR_STUDIO_VERSION,
+      };
+      const binding: StudioBehaviorBindingInput = {
+        id: crypto.randomUUID(),
+        definitionId: definition.id,
+        enabled: false,
+        parameters,
+      };
+      if (saved) await onSetBinding(binding);
+      else await presets.onCreate(definition, binding);
+      setSelectedId(definition.id);
+      setDraft(undefined);
+      setReview(undefined);
+    });
   }
 
   return (
@@ -317,6 +452,39 @@ export function StudioBehaviorEditor({
           Attach Behavior
         </button>
       </div>
+      {presets && (showMarkerPreset || showOpacityPreset) && (
+        <details className="studio-behavior-source">
+          <summary>Activation preset</summary>
+          {showMarkerPreset && (
+            <div className="studio-behavior-source">
+              <ActivationMarkerPicker
+                markers={presets.markers}
+                value={presetMarker?.id ?? ''}
+                onChange={setActivationMarkerId}
+                disabled={busy}
+              />
+              <button
+                type="button"
+                disabled={busy || !presetMarker || (!savedMarkerPreset && atDefinitionLimit)}
+                onClick={() => {
+                  if (presetMarker)
+                    addActivation(markerActivation, savedMarkerPreset, { target: presetMarker.id });
+                }}
+              >
+                Add marker activation Behavior
+              </button>
+            </div>
+          )}
+          {showOpacityPreset && (
+            <ActivationOpacityForm
+              value={50}
+              create
+              disabled={busy || (!savedOpacityPreset && atDefinitionLimit)}
+              onApply={(amount) => addActivation(opacityActivation, savedOpacityPreset, { amount })}
+            />
+          )}
+        </details>
+      )}
       {draft && (
         <form
           className="studio-behavior-source"
@@ -415,31 +583,78 @@ export function StudioBehaviorEditor({
               <p>Review the saved source to run this Behavior.</p>
             )}
             {definition?.compiled.ok &&
-              definition.compiled.program.parameters.map((parameter) => (
-                <BehaviorParameter
-                  key={parameter.name}
-                  graph={graph}
-                  simulation={false}
-                  parameter={parameter}
-                  value={
-                    Object.hasOwn(binding.parameters, parameter.name)
-                      ? binding.parameters[parameter.name]
-                      : parameter.defaultValue
-                  }
-                  onChange={(value) => {
-                    const parameters = { ...binding.parameters };
-                    if (value === undefined) delete parameters[parameter.name];
-                    else
-                      Object.defineProperty(parameters, parameter.name, {
-                        value,
-                        enumerable: true,
-                        writable: true,
-                        configurable: true,
-                      });
-                    perform(() => onSetBinding({ ...binding, parameters }));
-                  }}
-                />
-              ))}
+              definition.compiled.program.parameters.map((parameter) => {
+                if (
+                  presets &&
+                  definition.definition.source === markerActivation.source &&
+                  parameter.name === 'target'
+                )
+                  return (
+                    <ActivationMarkerPicker
+                      key={parameter.name}
+                      markers={presets.markers}
+                      value={
+                        presets.markers.find(({ id }) => id === binding.parameters.target)?.id ?? ''
+                      }
+                      onChange={(target) =>
+                        perform(() =>
+                          onSetBinding({
+                            ...binding,
+                            parameters: { ...binding.parameters, target },
+                          }),
+                        )
+                      }
+                    />
+                  );
+                if (
+                  presets &&
+                  definition.definition.source === opacityActivation.source &&
+                  parameter.name === 'amount'
+                ) {
+                  const amount = binding.parameters.amount;
+                  return (
+                    <ActivationOpacityForm
+                      key={`${parameter.name}:${String(amount)}`}
+                      value={typeof amount === 'number' ? amount : undefined}
+                      disabled={busy}
+                      onApply={(next) => {
+                        if (next !== amount)
+                          perform(() =>
+                            onSetBinding({
+                              ...binding,
+                              parameters: { ...binding.parameters, amount: next },
+                            }),
+                          );
+                      }}
+                    />
+                  );
+                }
+                return (
+                  <BehaviorParameter
+                    key={parameter.name}
+                    graph={graph}
+                    simulation={false}
+                    parameter={parameter}
+                    value={
+                      Object.hasOwn(binding.parameters, parameter.name)
+                        ? binding.parameters[parameter.name]
+                        : parameter.defaultValue
+                    }
+                    onChange={(value) => {
+                      const parameters = { ...binding.parameters };
+                      if (value === undefined) delete parameters[parameter.name];
+                      else
+                        Object.defineProperty(parameters, parameter.name, {
+                          value,
+                          enumerable: true,
+                          writable: true,
+                          configurable: true,
+                        });
+                      perform(() => onSetBinding({ ...binding, parameters }));
+                    }}
+                  />
+                );
+              })}
             {configured && !configured.ok && (
               <BehaviorDiagnosticMessage diagnostic={configured.error} />
             )}

@@ -24,7 +24,11 @@ import type { StudioQueueSignals, StudioRunCapture } from '../../simulation/prot
 import { resolveScenario } from '../../simulation/schema';
 import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
-import { studioBehaviorStatements } from '../behavior-references';
+import {
+  studioBehaviorStatements,
+  studioMarkerParameters,
+  studioSpritePrograms,
+} from '../behavior-references';
 import { getStudioProject, validateStudioGraph, type StudioProjectV1 } from '../document';
 import { getStudioExplainStepMissingReferences } from '../explain-step-authoring';
 import { getStudioExploreTargetIssue, validateStudioExploreValue } from '../explore-controls';
@@ -297,6 +301,7 @@ function checkStudioSources(
 ) {
   const controls = index(project.exploreControls);
   const bodies = index(project.bodies);
+  const markers = index(project.markers);
   const used = new Set<string>();
   const declaredParameters = new Map<string, ReadonlySet<string>>();
   let needsPhysics = false;
@@ -331,6 +336,13 @@ function checkStudioSources(
           : expression.kind === 'parameter'
             ? input.bindings[expression.name!]
             : undefined;
+      for (const name of studioMarkerParameters(result.program)) {
+        const markerId = input.bindings[name];
+        requireValue(
+          typeof markerId === 'string' && markers.has(markerId),
+          `${source.name} references a missing Score marker “${String(markerId)}”.`,
+        );
+      }
       for (const { body } of result.program.handlers) {
         for (const statement of studioBehaviorStatements(body)) {
           if (statement.kind === 'physics' || statement.kind === 'physicsMembership') {
@@ -485,11 +497,23 @@ export function projectStudioPlayer(
   const markers = index(original.markers);
   const sprites = index(original.sprites);
   const cast = index(original.cast);
+  const library = getBehaviorLibrary(graph);
+  validateBehaviorLibrary(library);
   const nodes = index(graph.nodes);
   const edges = index(graph.edges);
   const channelScene = new Map(original.channels.map(({ id, sceneId }) => [id, sceneId]));
   const spansByScene = group(original.spans, ({ channelId }) => channelScene.get(channelId)!);
   const cuesByScene = group(original.cues ?? [], ({ sceneId }) => sceneId);
+  const behaviorsBySprite = group(
+    (original.behaviorInstances ?? []).filter(({ enabled }) => enabled),
+    ({ spriteId }) => spriteId,
+  );
+  const markerParameters = new Map(
+    [...studioSpritePrograms(original, library.definitions)].map(([id, program]) => [
+      id,
+      studioMarkerParameters(program),
+    ]),
+  );
   const bindingByNode = new Map(
     original.chartBindings?.map((binding) => [binding.nodeId, binding]),
   );
@@ -554,6 +578,12 @@ export function projectStudioPlayer(
     includedCast.add(sprite.castId);
     const { content } = cast.get(sprite.castId)!;
     if (content.kind === 'button') addMarker(content.action.markerId);
+    for (const { definitionId, parameters } of behaviorsBySprite.get(id) ?? [])
+      for (const name of markerParameters.get(definitionId) ?? []) {
+        const markerId = parameters[name];
+        requireValue(typeof markerId === 'string', `Set the Score marker for “${name}”.`);
+        addMarker(markerId);
+      }
   };
   for (const id of requestedScenes) add('scene', id);
   if (run.start) {
@@ -630,8 +660,6 @@ export function projectStudioPlayer(
       : {}),
     ...(original.physics ? { physics: original.physics, bodies: original.bodies ?? [] } : {}),
   };
-  const library = getBehaviorLibrary(graph);
-  validateBehaviorLibrary(library);
   const studioSources = checkStudioSources(project, index(library.definitions));
   if (project.behaviorInstances)
     project.behaviorInstances = project.behaviorInstances.map((binding) =>

@@ -32,6 +32,7 @@ export function StudioBehaviorTrace({
               {outcome}
               {detail ? ` · ${detail}` : ''}
               <small>Instance {instanceId}</small>
+              {event.kind === 'spriteActivated' && <small>Input {event.input}</small>}
               {'contactId' in event && (
                 <small>
                   {event.bodyId} · {event.otherBodyId} · {event.contactKind}

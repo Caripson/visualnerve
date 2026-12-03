@@ -277,11 +277,12 @@ func addStudioSchemas(schemas object) {
 		properties := action.(object)["properties"].(object)
 		actionNames = append(actionNames, properties["type"].(object)["enum"].([]string)[0])
 	}
-	schemas["StudioAuthoringCapabilities"] = strictObject([]string{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage"}, object{
+	schemas["StudioAuthoringCapabilities"] = strictObject([]string{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage", "spriteActivation"}, object{
 		"authoringActions":     object{"type": "array", "uniqueItems": true, "items": behaviorChoice(actionNames...)},
 		"maxBatchActions":      object{"type": "integer", "enum": []int{studioActionLimit}},
 		"validateBatch":        object{"type": "boolean"},
 		"preparePlayerPackage": object{"type": "boolean"},
+		"spriteActivation":     object{"type": "boolean", "description": "The connected browser supports the sprite-activate run control."},
 	})
 	schemas["StudioCommandBatch"] = strictObject([]string{"baseVersion", "actions"}, object{
 		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": studioActionLimit, "items": ref("StudioAction")},
@@ -381,7 +382,9 @@ func addStudioRunSchemas(schemas object, signal object) {
 	id, count, ordinal := studioUUID(), behaviorInteger(0), behaviorInteger(1)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	scalar := object{"oneOf": []any{text, number, boolean}}
-	span := object{"oneOf": []any{id, object{"type": "string", "maxLength": 0}}}
+	spriteReference := object{"oneOf": []any{id, object{"type": "string", "maxLength": 0}}}
+	schemas["StudioSpriteActivationInput"] = behaviorChoice("pointer", "touch", "keyboard", "api")
+	activationInput := ref("StudioSpriteActivationInput")
 	status := behaviorChoice("paused", "running", "completed", "failed")
 	projection := object{"position": ref("StudioPosition"), "activeSpanIds": behaviorArray(id), "activeSpriteIds": behaviorArray(id)}
 	schemas["StudioScoreProjection"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds"}, projection)
@@ -395,26 +398,27 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioScoreState"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds", "tick", "arrivalOrdinal", "started", "held", "waits"}, score)
 	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
 		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
-		"kind": behaviorChoice("arrival", "cue", "signal", "control", "error"),
+		"kind": behaviorChoice("arrival", "cue", "signal", "control", "spriteActivation", "error"),
 		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal"), "markerId": id, "cueId": id,
 		"enteredSpanIds": behaviorArray(id), "exitedSpanIds": behaviorArray(id), "action": ref("StudioCueAction"),
-		"signal": signal, "outcome": behaviorChoice("matched", "ignored"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
+		"signal": signal, "outcome": behaviorChoice("matched", "ignored", "handled", "inactive"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
+		"spriteId": id, "input": activationInput,
 	})
 	schemas["StudioBehaviorEvent"] = strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
-		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd"),
-		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "spanId": id,
-		"bodyId": id, "colliderId": id, "otherBodyId": id, "otherColliderId": id,
+		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteActivated", "spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd"),
+		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "spanId": spriteReference,
+		"bodyId": spriteReference, "colliderId": id, "otherBodyId": id, "otherColliderId": id, "input": activationInput,
 		"contactId": text, "contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 	})
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{
-			"spriteId": id, "spanId": span, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
+			"spriteId": id, "spanId": spriteReference, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
 		})),
 		"spriteColor": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "color"}, object{
-			"spriteId": id, "spanId": span, "instanceId": id, "color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+			"spriteId": id, "spanId": spriteReference, "instanceId": id, "color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
 		})),
 		"instanceProperties": behaviorArray(strictObject([]string{"instanceId", "values"}, object{
-			"instanceId": id, "spriteId": id, "spanId": span, "values": object{"type": "object", "additionalProperties": scalar},
+			"instanceId": id, "spriteId": id, "spanId": spriteReference, "values": object{"type": "object", "additionalProperties": scalar},
 		})),
 		"trace": behaviorArray(strictObject([]string{"instanceId", "definitionId", "name", "event", "outcome", "line", "column"}, object{
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
@@ -450,6 +454,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("signal", []string{"signal"}, object{"signal": signal, "arrivalOrdinal": ordinal}),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
+		studioShape("sprite-activate", []string{"spriteId", "input"}, object{"spriteId": id, "input": activationInput}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
 		studioShape("physics-command", []string{"command"}, object{"command": ref("StudioPhysicsCommand")}),
 	}}
@@ -478,6 +483,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
 		"acceptedPhysicsTick": object{"type": "integer", "minimum": 50, "multipleOf": 50, "description": "On an accepted physics control response, the fixed solver boundary selected by the worker."},
+		"acceptedActivationTick": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991,
+			"description": "On an accepted sprite activation response, the scheduled Score boundary selected by the worker."},
 	})
 	schemas["StudioRunInput"] = strictObject([]string{"baseVersion"}, object{
 		"baseVersion": ordinal, "seed": count,
@@ -490,6 +497,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview")}),
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("signal", []string{"signal"}, object{"signal": signal}),
+		studioShape("sprite-activate", []string{"spriteId"}, object{"spriteId": id}),
 		studioShape("preview", []string{"position"}, object{"position": ref("StudioPosition")}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
 		studioShape("physics-command", []string{"command"}, object{"command": ref("StudioPhysicsCommand")}),
@@ -532,6 +540,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	commands := studioPath + "/commands"
 	validation := commands + "/validate"
 	imageErrors := "Malformed image base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data."
+	activationPolicy := "Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect."
 	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
 	add("POST", commands, "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
 	add("POST", validation, "Validate an ordered Studio authoring batch without saving", "StudioCommandBatch", "StudioCommandValidation", "200")
@@ -540,13 +549,13 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	add("GET", run, "Inspect the current Studio development run projection", "", "StudioRun", "200")
 	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
 	for path, policy := range map[string]string{
-		studioPath:              "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, the maximum batch size, validation support and Player package preparation support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+		studioPath:              "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, the maximum batch size, validation, Player package preparation and sprite activation support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
 		commands:                "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.image.replace to store verified image bytes. An image result identifies the Cast member and its stored, possibly deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
 		validation:              "Read + write. Validate the ordered batch, including any original image bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
 		studioPlayerPreparePath: "Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
 		runs:                    "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
 		run:                     "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections.",
-		run + "/controls":       "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. An identical retry with the same retained operation ID returns the original response, including the accepted physics tick when present, without dispatching the control again.",
+		run + "/controls":       "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. " + activationPolicy + " An identical retry with the same retained operation ID returns the original response, including the accepted physics or activation tick when present, without dispatching the control again.",
 	} {
 		for _, raw := range paths[path].(object) {
 			op := raw.(object)

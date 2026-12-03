@@ -1,6 +1,7 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import { StudioBehaviorRuntime } from '../studio/behavior-runtime';
+import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
   validateStudioExploreValue,
   type StudioChartBinding,
@@ -21,6 +22,8 @@ import {
   type StudioScoreIntent,
   type StudioScorePosition,
   type StudioScoreProjection,
+  type StudioScoreSnapshot,
+  type StudioSpriteActivationIntent,
 } from '../studio/score-runtime';
 import { SimulationEngine, type SimulationQueueChange } from './engine';
 import type {
@@ -96,6 +99,8 @@ export class StudioWorkerRun {
   private readonly capture: StudioRunCapture;
   private readonly chartActivations: ReadonlyMap<string, StudioChartBinding>;
   private readonly exploreControls: ReadonlyMap<string, StudioExploreControl>;
+  private readonly scheduledSprites: ReadonlySet<string>;
+  private readonly markers: ReadonlySet<string>;
   private score: StudioScoreRuntime;
   private behaviors: StudioBehaviorRuntime | undefined;
   private physics: StudioPhysicsRuntime | undefined;
@@ -133,6 +138,8 @@ export class StudioWorkerRun {
     this.exploreControls = new Map(
       this.capture.project.exploreControls?.map((control) => [control.id, control]),
     );
+    this.scheduledSprites = new Set(this.capture.project.spans.map(({ spriteId }) => spriteId));
+    this.markers = new Set(this.capture.project.markers?.map(({ id }) => id));
     if (this.capture.queueSignals) validateQueueSignals(this.capture.queueSignals);
     this.behaviors = this.createBehaviors();
     this.physics = this.createPhysics();
@@ -215,6 +222,17 @@ export class StudioWorkerRun {
     }
     if (intent.kind === 'chart-activate' && !this.chartActivations.has(intent.nodeId)) {
       throw new Error('This Chart node has no Score activation binding in the captured run.');
+    }
+    if (intent.kind === 'sprite-activate') {
+      if (this.preview || this.pendingPreview)
+        throw new StorageError(409, 'Leave the Score preview before activating a sprite.');
+      if (!['pointer', 'touch', 'keyboard', 'api'].includes(intent.input))
+        throw new StorageError(422, 'Choose a supported Stage activation input.');
+      if (
+        !this.behaviors?.canActivate(intent.spriteId) &&
+        !studioStageButtonMarker(this.capture.project, intent.spriteId)
+      )
+        throw new StorageError(422, 'Choose a sprite with a captured Stage activation.');
     }
     const tick = this.queueInput(intent, 'user');
     if (intent.kind === 'explore-set' && (!this.running || this.pauseAfterExplore !== undefined)) {
@@ -508,7 +526,33 @@ export class StudioWorkerRun {
         this.physicsScene = sceneId;
         return behaviors?.arrive(arrival, depth) ?? { signals: [] };
       },
+      onSpriteActivation: (intent, score) => this.activateSprite(behaviors, intent, score),
     });
+  }
+
+  private activateSprite(
+    behaviors: StudioBehaviorRuntime | undefined,
+    { spriteId, input }: StudioSpriteActivationIntent,
+    score: StudioScoreSnapshot,
+  ) {
+    const project = this.capture.project;
+    const effects = behaviors?.activate(spriteId, input, score.tick, score) ?? {
+      activated: false,
+      scoreIntents: [],
+    };
+    const markerId = studioStageButtonMarker(project, spriteId);
+    if (!markerId || 'fault' in effects || effects.scoreIntents.some(({ kind }) => kind === 'goto'))
+      return effects;
+    const bodyId = project.sprites.find(({ id }) => id === spriteId)?.bodyId;
+    if (
+      (this.scheduledSprites.has(spriteId) && !score.activeSpriteIds.includes(spriteId)) ||
+      (bodyId && !this.physics?.hasBody(bodyId))
+    )
+      return effects;
+    return {
+      activated: true,
+      scoreIntents: [...effects.scoreIntents, { kind: 'goto' as const, markerId }],
+    };
   }
 
   private createBehaviors() {
@@ -520,6 +564,10 @@ export class StudioWorkerRun {
           (controlId, value) =>
             this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
           (command) => this.queueInput({ kind: 'physics-command', command }, 'behavior'),
+          (markerId) => {
+            if (!this.markers.has(markerId))
+              throw new StorageError(422, 'Choose a Score marker captured by this Studio run.');
+          },
         )
       : undefined;
   }

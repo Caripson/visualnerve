@@ -182,6 +182,14 @@ Run creation can include a saved simulation `scenarioId`. Omit it to use the def
 
 For native shared-staff reinforcement, apply reviewed Work-node Behaviors through the ordinary versioned Behavior commands. Request `useModelBehaviors: true` to capture these bindings with the selected scenario's enabled flags and parameter overrides. Supply `queueSignals.closeReserveNodeId` using the canonical Work ID when the scenario should close that reserve at its lower crossing. Review each exact participating model source separately in the browser. [Behavior commands](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+## Activate a Stage sprite
+
+The Studio projection reports `capabilities.spriteActivation` on hosts that support ordered sprite inputs. Start a run with **Read + write** at the saved revision. Any enabled Behavior in the capture requires exact source review in the browser. Send `{"kind":"sprite-activate","spriteId":"<sprite UUID>"}` to the run's `/controls` endpoint via REST or MCP.
+
+The worker returns `acceptedActivationTick`. A globally paused run queues the activation until Play. `state.inputs` records the executed input with `input: "api"` and its actual tick. A sprite that becomes inactive before the assigned boundary records an `inactive` Score trace and produces no handler effect. For a handled activation, `state.behaviors.trace` reports the receiving sprite, binding, input and source location. The same journal uses `pointer`, `touch` and `keyboard` for direct Stage or Player interaction.
+
+An unknown sprite or a sprite without a captured activation returns 422. A terminal run or a seek preview returns 409. Use an ordinary reserved operation ID for retries, which recover the original acknowledgement. An activation changes the run and its journal. The authored revision and Undo history remain intact. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
+
 ## Inspect and edit a physical sprite
 
 Create an ellipse Cast member and place its sprite, or open a project with an existing placed ellipse. Use `physics.enable` with its sprite UUID. This creates or retains that sprite's linked circle body. Do the same for a rectangle sprite to create the static floor. Use `GET /studio` to inspect `project.physics`, the sprite's `bodyId` and the linked `project.bodies` records. The body ID and collider ID stay stable when material properties change.

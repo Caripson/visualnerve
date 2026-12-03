@@ -202,6 +202,7 @@ describe('Studio bridge edits', () => {
       maxBatchActions: 32,
       validateBatch: true,
       preparePlayerPackage: true,
+      spriteActivation: true,
       authoringActions: expect.arrayContaining(['sprite.update', ...edits.map(({ type }) => type)]),
     });
   });
@@ -361,6 +362,7 @@ describe('Studio bridge edits', () => {
         maxBatchActions: 32,
         validateBatch: true,
         preparePlayerPackage: true,
+        spriteActivation: true,
       },
       project: null,
       definitions: [],

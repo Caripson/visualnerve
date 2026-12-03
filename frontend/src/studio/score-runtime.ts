@@ -1,4 +1,5 @@
 import { BoundedRing } from '../simulation/ring';
+import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Scene, ScoreChannel, ScoreSpan } from './document';
 
 export const studioScoreTicksPerSecond = 3_000;
@@ -48,9 +49,16 @@ export interface StudioChartActivation {
   bindingId: string;
 }
 
+export interface StudioSpriteActivationIntent {
+  kind: 'sprite-activate';
+  spriteId: string;
+  input: StudioSpriteActivationInput;
+}
+
 export type StudioScoreBoundaryIntent =
   | Exclude<StudioScoreIntent, StudioScoreGoto>
-  | (StudioScoreGoto & { chartActivation?: StudioChartActivation });
+  | (StudioScoreGoto & { chartActivation?: StudioChartActivation })
+  | StudioSpriteActivationIntent;
 
 export interface StudioScoreWait {
   cueId: string;
@@ -93,6 +101,12 @@ type TraceDetail =
   | { kind: 'cue'; cueId: string; action: StudioScoreCue['action'] }
   | { kind: 'signal'; signal: string; outcome: 'matched' | 'ignored'; cueId?: string }
   | { kind: 'control'; control: 'hold' | 'resume' }
+  | {
+      kind: 'spriteActivation';
+      spriteId: string;
+      input: StudioSpriteActivationInput;
+      outcome: 'handled' | 'inactive';
+    }
   | { kind: 'error'; fault: StudioScoreFault };
 
 export type StudioScoreTraceRow = TraceDetail & {
@@ -113,6 +127,14 @@ type ArrivalHandler = (
   arrival: StudioScoreArrival,
   depth: number,
 ) => { signals: string[]; fault?: string };
+type ActivationHandler = (
+  intent: StudioSpriteActivationIntent,
+  snapshot: StudioScoreSnapshot,
+) => {
+  activated: boolean;
+  scoreIntents: (StudioScoreGoto | { kind: 'signal'; signal: string })[];
+  fault?: string;
+};
 
 type CueJump = {
   kind: 'cue-jump';
@@ -144,6 +166,7 @@ export class StudioScoreRuntime {
   private readonly initialMarker?: string;
   private readonly initialHold: boolean;
   private readonly onArrival: ArrivalHandler | undefined;
+  private readonly onSpriteActivation: ActivationHandler | undefined;
 
   private projection: StudioScoreProjection;
   private log = new BoundedRing<StudioScoreTraceRow>(studioScoreLimits.traceRows);
@@ -161,9 +184,11 @@ export class StudioScoreRuntime {
       start?: StudioScorePosition | { markerId: string };
       held?: boolean;
       onArrival?: ArrivalHandler;
+      onSpriteActivation?: ActivationHandler;
     } = {},
   ) {
     this.onArrival = options.onArrival;
+    this.onSpriteActivation = options.onSpriteActivation;
     for (const scene of program.scenes) {
       if (!Number.isSafeInteger(scene.frameCount) || scene.frameCount < 1) {
         throw new RangeError(`Score scene "${scene.id}" requires a positive integer frame count.`);
@@ -468,6 +493,42 @@ export class StudioScoreRuntime {
           ...(intent.chartActivation ? { chartActivation: intent.chartActivation } : {}),
         });
         break;
+      case 'sprite-activate': {
+        const activation = this.onSpriteActivation?.(intent, this.snapshot());
+        this.record(boundary, {
+          kind: 'spriteActivation',
+          spriteId: intent.spriteId,
+          input: intent.input,
+          outcome: activation?.activated ? 'handled' : 'inactive',
+        });
+        if (activation?.fault) {
+          this.fail(boundary, { code: 'behavior-limit', message: activation.fault });
+          break;
+        }
+        for (const effect of activation?.scoreIntents ?? []) {
+          if (effect.kind === 'signal') {
+            this.apply(boundary, {
+              kind: 'behavior-signal',
+              signal: effect.signal,
+              depth: 1,
+              arrivalOrdinal: this.arrivalOrdinal,
+            });
+          } else {
+            if (boundary.cueHops >= studioScoreLimits.cueHopsPerTick) {
+              this.fail(boundary, {
+                code: 'cue-hop-limit',
+                message: `Score exceeded ${studioScoreLimits.cueHopsPerTick} marker jumps at tick ${this.tick}.`,
+                markerId: effect.markerId,
+              });
+              break;
+            }
+            boundary.cueHops++;
+            this.jump(boundary, { via: 'goto', markerId: effect.markerId }, 1);
+          }
+          if (this.fault) break;
+        }
+        break;
+      }
       case 'cue-jump':
         this.jump(
           boundary,

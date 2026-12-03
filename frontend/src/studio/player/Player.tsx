@@ -350,15 +350,16 @@ function PlayerSession({
                 project={project}
                 position={position}
                 state={live}
+                spriteActivationIds={runtime.spriteActivationIds}
                 enabled={
                   !trustNeeded &&
                   !moving &&
                   live?.status !== 'completed' &&
                   live?.status !== 'failed'
                 }
-                onActivate={(id) =>
+                onActivate={(id, input) =>
                   void act(async () => {
-                    await runtime.activateButton(id, selection);
+                    await runtime.activateSprite(id, input, selection);
                     if (explain && player.status === 'paused') await presentation.play();
                   })
                 }

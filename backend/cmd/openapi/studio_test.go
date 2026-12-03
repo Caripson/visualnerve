@@ -3,6 +3,7 @@ package main
 import (
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -258,11 +259,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	capabilityFields := capabilities["properties"].(map[string]any)
 	authoringActions := capabilityFields["authoringActions"].(map[string]any)
 	if project["capabilities"].(map[string]any)["$ref"] != "#/components/schemas/StudioAuthoringCapabilities" ||
-		!reflect.DeepEqual(capabilities["required"], []any{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage"}) ||
+		!reflect.DeepEqual(capabilities["required"], []any{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage", "spriteActivation"}) ||
 		!reflect.DeepEqual(authoringActions["items"].(map[string]any)["enum"], actionNames) ||
 		!reflect.DeepEqual(capabilityFields["maxBatchActions"].(map[string]any)["enum"], []any{batchActions["maxItems"]}) ||
 		capabilityFields["validateBatch"].(map[string]any)["type"] != "boolean" ||
-		capabilityFields["preparePlayerPackage"].(map[string]any)["type"] != "boolean" {
+		capabilityFields["preparePlayerPackage"].(map[string]any)["type"] != "boolean" ||
+		capabilityFields["spriteActivation"].(map[string]any)["type"] != "boolean" {
 		t.Fatal("Studio discovery must mirror the action and batch contract", capabilities)
 	}
 	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
@@ -459,6 +461,59 @@ func TestStudioPhysicsContractDistinguishesBodyTypesAndFixedStepRunCommands(t *t
 	ack := run["acceptedPhysicsTick"].(map[string]any)
 	if ack["multipleOf"] != float64(50) || ack["minimum"] != float64(50) {
 		t.Fatal("physics acknowledgments must report a fixed solver boundary", ack)
+	}
+}
+
+func TestStudioSpriteActivationContractSeparatesRequestAndJournal(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	properties := func(schema map[string]any) map[string]any {
+		return schema["properties"].(map[string]any)
+	}
+	findActivation := func(schema map[string]any) map[string]any {
+		t.Helper()
+		for _, raw := range schema["oneOf"].([]any) {
+			candidate := raw.(map[string]any)
+			if properties(candidate)["kind"].(map[string]any)["enum"].([]any)[0] == "sprite-activate" {
+				return candidate
+			}
+		}
+		t.Fatal("Sprite activation variant missing", schema)
+		return nil
+	}
+	inputRef := "#/components/schemas/StudioSpriteActivationInput"
+	request := findActivation(schemas["StudioRunControl"].(map[string]any))
+	requestFields := properties(request)
+	if request["additionalProperties"] != false || len(requestFields) != 2 || !reflect.DeepEqual(request["required"], []any{"kind", "spriteId"}) ||
+		requestFields["spriteId"].(map[string]any)["format"] != "uuid" {
+		t.Fatal("Sprite activation requests must take only the saved sprite UUID", request)
+	}
+	state := properties(schemas["StudioRunState"].(map[string]any))
+	inputs := state["inputs"].(map[string]any)["items"].(map[string]any)
+	intent := findActivation(properties(inputs)["intent"].(map[string]any))
+	if intent["additionalProperties"] != false || !reflect.DeepEqual(intent["required"], []any{"kind", "spriteId", "input"}) ||
+		properties(intent)["input"].(map[string]any)["$ref"] != inputRef ||
+		!reflect.DeepEqual(schemas["StudioSpriteActivationInput"].(map[string]any)["enum"], []any{"pointer", "touch", "keyboard", "api"}) {
+		t.Fatal("The journal must record the host-defined activation input", intent)
+	}
+	trace := properties(schemas["StudioScoreTraceRow"].(map[string]any))
+	if !slices.Contains(trace["kind"].(map[string]any)["enum"].([]any), "spriteActivation") ||
+		!reflect.DeepEqual(trace["outcome"].(map[string]any)["enum"], []any{"matched", "ignored", "handled", "inactive"}) ||
+		trace["input"].(map[string]any)["$ref"] != inputRef || trace["spriteId"].(map[string]any)["format"] != "uuid" {
+		t.Fatal("The Score trace must include handled and inactive sprite outcomes", trace)
+	}
+	event := properties(schemas["StudioBehaviorEvent"].(map[string]any))
+	for _, key := range []string{"spanId", "bodyId"} {
+		variants := event[key].(map[string]any)["oneOf"].([]any)
+		if variants[0].(map[string]any)["format"] != "uuid" || variants[1].(map[string]any)["maxLength"] != float64(0) {
+			t.Fatal("The Behavior trace must allow omitted sprite context as empty text", key, variants)
+		}
+	}
+	if !slices.Contains(event["kind"].(map[string]any)["enum"].([]any), "spriteActivated") || event["input"].(map[string]any)["$ref"] != inputRef {
+		t.Fatal("Behavior activation events must record the host-defined input", event)
+	}
+	ack := properties(schemas["StudioRun"].(map[string]any))["acceptedActivationTick"].(map[string]any)
+	if ack["type"] != "integer" || ack["minimum"] != float64(0) {
+		t.Fatal("Sprite activation must acknowledge a nonnegative logical tick", ack)
 	}
 }
 
