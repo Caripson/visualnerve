@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  background: #f7f8f6;
+  color: #17241e;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+.standalone-player-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem clamp(0.75rem, 3vw, 2rem);
+  border-bottom: 1px solid #d5ddd7;
+  background: #fff;
+}
+
+.standalone-player-header label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.875rem;
+}
+
+.standalone-player-header input {
+  max-width: 100%;
+}
+
+.standalone-player-status {
+  margin: 1rem clamp(0.75rem, 3vw, 2rem);
+}
+
+.standalone-player-status[role='alert'] {
+  color: #8b241a;
+}

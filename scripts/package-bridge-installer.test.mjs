@@ -327,6 +327,7 @@ test("deployment uploads pinned source before its installer with immutable and r
     "bridge-downloads.mjs",
     "site-icons.mjs",
     "fingerprinted-assets.mjs",
+    "player-runtime-assets.mjs",
   ])
     copyFileSync(
       resolve(repository, "scripts", file),

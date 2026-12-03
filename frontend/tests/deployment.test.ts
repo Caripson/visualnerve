@@ -11,6 +11,7 @@ import {
   symlinkSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -52,7 +53,12 @@ describe('static delivery and canonical storage origin', () => {
         new URL('../../scripts/audit-static.mjs', import.meta.url),
         join(scripts, 'audit-static.mjs'),
       );
-      for (const file of ['site-icons.mjs', 'fingerprinted-assets.mjs', 'bridge-downloads.mjs'])
+      for (const file of [
+        'site-icons.mjs',
+        'fingerprinted-assets.mjs',
+        'bridge-downloads.mjs',
+        'player-runtime-assets.mjs',
+      ])
         copyFileSync(new URL(`../../scripts/${file}`, import.meta.url), join(scripts, file));
       for (const path of [
         'index.html',
@@ -277,6 +283,50 @@ describe('static delivery and canonical storage origin', () => {
         '{"format":"visual-nerve-workspace"}',
       );
       expect(() => auditStatic(directory)).toThrow('Unexpected file');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('audits the complete standalone Player inventory and detects a modified asset', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'visual-nerve-player-audit-'));
+    try {
+      for (const path of ['editor', 'privacy', 'player-runtime/assets'])
+        mkdirSync(join(directory, path), { recursive: true });
+      for (const path of [
+        'index.html',
+        'error.html',
+        'sw.js',
+        'appearance.js',
+        'privacy/index.html',
+        'editor/app.js',
+      ])
+        writeFileSync(join(directory, path), 'static code');
+      const entry = 'assets/index-SomeHash.js';
+      const code = [
+        [entry, 'document.querySelector("#visual-nerve-player").textContent = "Player";'],
+        [
+          'index.html',
+          `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; connect-src 'self';"><div id="visual-nerve-player"></div><script type="module" src="./${entry}"></script>`,
+        ],
+      ];
+      const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+      const files = code.map(([path, value]) => {
+        writeFileSync(join(directory, 'player-runtime', path), value);
+        return { path, bytes: Buffer.byteLength(value), sha256: sha256(value) };
+      });
+      writeFileSync(
+        join(directory, 'player-runtime/runtime.json'),
+        JSON.stringify({
+          format: 'visual-nerve-player-runtime',
+          formatVersion: 1,
+          id: sha256(JSON.stringify(files)),
+          files,
+        }),
+      );
+      expect(auditStatic(directory)).toContain('player-runtime/runtime.json');
+      writeFileSync(join(directory, 'player-runtime', entry), 'modified');
+      expect(() => auditStatic(directory)).toThrow('Studio Player runtime digest mismatch');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -19,6 +19,7 @@ function worker(editor = 'editor workspace') {
     const fixture: Record<string, string> = {
       'index.html': 'public product home',
       'app/index.html': editor,
+      'player-runtime/index.html': 'independent Player shell',
       'appearance.js': 'appearance',
       'error.html': 'error page',
       'privacy/index.html': 'privacy',
@@ -61,6 +62,10 @@ function worker(editor = 'editor workspace') {
     copyFileSync(
       new URL('../../scripts/fingerprinted-assets.mjs', import.meta.url),
       join(dirname(script), 'fingerprinted-assets.mjs'),
+    );
+    copyFileSync(
+      new URL('../../scripts/player-runtime-assets.mjs', import.meta.url),
+      join(dirname(script), 'player-runtime-assets.mjs'),
     );
     execFileSync(process.execPath, [script], { stdio: 'pipe' });
     const source = readFileSync(join(directory, 'public/sw.js'), 'utf8');
@@ -144,6 +149,7 @@ describe('public home and editor offline routing', () => {
       ]),
     );
     expect(runtime.manifest.assets).not.toContain('/api/docs/');
+    expect(runtime.manifest.assets).not.toContain('/player-runtime/');
     expect(runtime.manifest.assets).not.toContain('/editor/speech/voice.onnx');
     expect(runtime.manifest.lazyAssets).toEqual(['/editor/speech/voice.onnx']);
   });

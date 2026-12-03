@@ -87,6 +87,7 @@ import { StudioBehaviorEditor } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
 import { StudioPhysicsInspector } from './StudioPhysicsInspector';
+import { StudioPlayerExportDialog } from './StudioPlayerExportDialog';
 import { StudioPhysicsReadouts } from './StudioPhysicsReadouts';
 import { createStudioPhysicsExample } from './physics-examples';
 import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeDrawing';
@@ -237,6 +238,7 @@ export default function StudioWorkspace({
   const [exploreReset, setExploreReset] = useState(0);
   const [creatingExploreExample, setCreatingExploreExample] = useState(false);
   const [stageExport, setStageExport] = useState<StudioStageFrameExportSource>();
+  const [playerExport, setPlayerExport] = useState(false);
   const [frameError, setFrameError] = useState('');
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
@@ -2090,6 +2092,13 @@ export default function StudioWorkspace({
       {stageExport && (
         <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />
       )}
+      {playerExport && project && editable && (
+        <StudioPlayerExportDialog
+          graph={graph}
+          initial={studioStartOptions(graph)}
+          close={() => setPlayerExport(false)}
+        />
+      )}
       {stageMemberDraft && (
         <Modal
           title={`Add ${stageMemberDraft.member.name.toLowerCase()} to Stage`}
@@ -2113,6 +2122,17 @@ export default function StudioWorkspace({
         windowHost={fullscreen.mode ? null : windowHost}
         windowOptions={(dismissWindow) => (
           <>
+            {editable && project && (
+              <button
+                type="button"
+                onClick={() => {
+                  dismissWindow();
+                  setPlayerExport(true);
+                }}
+              >
+                Export Player package
+              </button>
+            )}
             <details className="studio-dock-arrange">
               <summary>Physics examples</summary>
               <div>

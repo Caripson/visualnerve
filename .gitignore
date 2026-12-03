@@ -11,6 +11,7 @@ frontend/coverage/
 hugo/resources/
 hugo/.hugo_build.lock
 hugo/static/editor/
+hugo/static/player-runtime/
 hugo/static/swagger/
 hugo/static/openapi.yaml
 hugo/static/licenses/

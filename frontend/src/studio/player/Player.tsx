@@ -1,0 +1,414 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { PresentationPlayer } from '../../presentation/runtime';
+import type { PresentationStep } from '../../presentation/sequence';
+import { NarrationClipStore } from '../../presentation/speech/clip-store';
+import { StudioExploreControls } from '../StudioExploreControls';
+import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
+import { studioScoreTicksPerSecond, type StudioScorePosition } from '../score-runtime';
+import type { StudioPlayerContent } from './document';
+import { PlayerCharts, PlayerStage } from './PlayerStage';
+import { StudioPlayerRuntime, type PlayerRunSelection } from './runtime';
+import './player.css';
+
+const noAudio = () => {};
+const disabledAudio = async (): Promise<never> => {
+  throw new Error('Audio narration is unavailable in this player.');
+};
+const statusNames = {
+  paused: 'Paused',
+  running: 'Playing',
+  completed: 'Completed',
+  failed: 'Failed',
+} as const;
+
+function selectedStart(
+  runtime: StudioPlayerRuntime,
+  start: PlayerRunSelection['start'],
+): StudioScorePosition | undefined {
+  if (start && 'markerId' in start) {
+    const marker = runtime.project.markers?.find(({ id }) => id === start.markerId);
+    if (marker) return { sceneId: marker.sceneId, frame: marker.frame };
+  } else if (start) return start;
+  const scene = runtime.project.scenes[0];
+  return scene && { sceneId: scene.id, frame: 0 };
+}
+
+function PlayerSession({
+  content,
+  runtime,
+}: {
+  content: StudioPlayerContent;
+  runtime: StudioPlayerRuntime;
+}) {
+  const { graph, options } = content;
+  const { project } = runtime;
+  const canPlayFree = !!(project.scenes.length || project.exploreControls?.length);
+  const [focus, setFocus] = useState<PresentationStep>();
+  const [selection, setSelection] = useState<PlayerRunSelection>({});
+  const [error, setError] = useState('');
+  const [panel, setPanel] = useState<'free' | 'explain'>(canPlayFree ? 'free' : 'explain');
+  const presentation = useMemo(
+    () =>
+      new PresentationPlayer({
+        graph: () => graph,
+        voice: disabledAudio,
+        prepare: disabledAudio,
+        preloadVoice: disabledAudio,
+        clipStore: () =>
+          new NarrationClipStore({
+            origin: 'https://player.invalid',
+            memoryBytes: 0,
+            spillBytes: 0,
+          }),
+        focus: async () => {},
+        focusStep: async (step, signal) => {
+          signal.throwIfAborted();
+          setFocus(step);
+        },
+        cancelCamera: noAudio,
+        releaseHighlight: () => setFocus(undefined),
+        explainHost: () => runtime.explainHost,
+        narration: {
+          unlock: async () => {},
+          play: async () => 0,
+          pause: noAudio,
+          resume: noAudio,
+          stop: noAudio,
+          dispose: noAudio,
+        },
+      }),
+    [graph, runtime],
+  );
+  const player = useSyncExternalStore(presentation.subscribe, presentation.getState);
+  const state = useSyncExternalStore(runtime.subscribe, runtime.getState);
+  const trustNeeded = runtime.sources.some(({ id }) => !state.approved.has(id));
+  useEffect(
+    () => () => {
+      presentation.close();
+      runtime.clear();
+    },
+    [presentation, runtime],
+  );
+  useEffect(() => {
+    if (!canPlayFree && !trustNeeded && !presentation.getState().open) {
+      presentation.open('explain');
+    }
+  }, [canPlayFree, presentation, trustNeeded]);
+
+  const live = state.live;
+  const explain = panel === 'explain';
+  const moving = !!state.initializing || (explain && player.status === 'moving');
+  const running = live ? live.status === 'running' : explain && player.status === 'playing';
+  const errorText =
+    error || state.error || (explain && player.status === 'error' ? player.message : '');
+  const start = selection.start ?? options.start;
+  const selectedPosition = selectedStart(runtime, start);
+  const position = live?.score.position ?? selectedPosition;
+  const pickedScenario = Object.hasOwn(selection, 'scenarioId')
+    ? selection.scenarioId
+    : options.scenarioId;
+  const activeScenario = graph.simulation?.scenarios.find(
+    ({ id }) => id === (live ? runtime.currentScenario() : pickedScenario),
+  );
+  const scopes = new Set(content.exposedControlIds);
+  const controls = project.exploreControls?.filter(({ id }) => scopes.has(id)) ?? [];
+  const readout = studioExploreReadout(controls, runtime.currentModel(), live);
+  const steps = project.explainSteps ?? [];
+  const currentStep = steps.find(({ id }) => id === player.explainStepId);
+  const status = moving
+    ? 'Preparing'
+    : live
+      ? live.status === 'paused' && !live.score.started
+        ? 'Ready'
+        : statusNames[live.status]
+      : running
+        ? 'Playing'
+        : explain && player.status === 'paused'
+          ? 'Paused'
+          : 'Ready';
+
+  async function act(action: () => unknown) {
+    setError('');
+    try {
+      await action();
+    } catch (issue) {
+      if (!(issue instanceof DOMException && issue.name === 'AbortError'))
+        setError(issue instanceof Error ? issue.message : String(issue));
+    }
+  }
+
+  function chooseMode(mode: typeof panel) {
+    runtime.clear();
+    presentation.close();
+    setError('');
+    setPanel(mode);
+    if (mode === 'explain') presentation.open('explain');
+  }
+
+  function selectRun(pick: PlayerRunSelection) {
+    runtime.clear();
+    setError('');
+    setSelection({ ...selection, ...pick });
+  }
+
+  const scene = project.scenes.find(({ id }) => id === position?.sceneId);
+  return (
+    <section className="standalone-player" aria-label="Studio Player">
+      <header className="standalone-player-title">
+        <h1>{graph.diagram.name}</h1>
+        {canPlayFree && steps.length > 0 && (
+          <div className="standalone-player-tools" role="group" aria-label="Player mode">
+            <button
+              type="button"
+              aria-pressed={!explain}
+              disabled={!explain}
+              onClick={() => chooseMode('free')}
+            >
+              Free play
+            </button>
+            <button
+              type="button"
+              aria-pressed={explain}
+              disabled={explain || trustNeeded}
+              onClick={() => void act(() => chooseMode('explain'))}
+            >
+              Explain
+            </button>
+          </div>
+        )}
+      </header>
+      {runtime.sources.length > 0 && (
+        <section className="standalone-player-source" aria-label="Behavior sources">
+          <details open={trustNeeded || undefined}>
+            <summary>Behavior sources</summary>
+            {trustNeeded && <p>Review and allow the included Behavior sources before playing.</p>}
+            {runtime.sources.map((definition) => (
+              <details key={definition.id}>
+                <summary>
+                  {definition.name} · v{definition.version}
+                </summary>
+                <pre aria-label={`Source for ${definition.name}`}>
+                  <code>{definition.source}</code>
+                </pre>
+                {state.approved.has(definition.id) ? (
+                  <p>Allowed for this session</p>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`Allow ${definition.name}`}
+                    onClick={() =>
+                      void act(() =>
+                        runtime.approve(definition.id, definition.version, definition.source),
+                      )
+                    }
+                  >
+                    Allow source
+                  </button>
+                )}
+              </details>
+            ))}
+          </details>
+        </section>
+      )}
+      {errorText && (
+        <p className="standalone-player-error" role="alert">
+          {errorText}
+        </p>
+      )}
+      <div className="standalone-player-transport" role="group" aria-label="Playback">
+        <div className="standalone-player-tools">
+          <button
+            type="button"
+            disabled={trustNeeded || moving || running}
+            onClick={() =>
+              void act(() => (explain ? presentation.play() : runtime.play(selection)))
+            }
+          >
+            Play
+          </button>
+          <button
+            type="button"
+            disabled={!running || moving}
+            onClick={() => void act(() => (explain ? presentation.pause() : runtime.pause()))}
+          >
+            Pause
+          </button>
+          <button
+            type="button"
+            disabled={trustNeeded || moving || (!explain && !live)}
+            onClick={() => void act(() => (explain ? presentation.restart() : runtime.reset()))}
+          >
+            Reset
+          </button>
+        </div>
+        <div className="standalone-player-tools">
+          {explain ? (
+            <>
+              <button
+                type="button"
+                disabled={player.index <= 0}
+                onClick={() => void act(() => presentation.skip(-1))}
+              >
+                Previous step
+              </button>
+              <label>
+                Explain step
+                <select
+                  value={player.explainStepId ?? ''}
+                  disabled={trustNeeded || !player.open}
+                  onChange={(event) =>
+                    void act(() => presentation.seekStep(event.currentTarget.value))
+                  }
+                >
+                  {steps.map(({ id, title }) => (
+                    <option key={id} value={id}>
+                      {title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={player.index + 1 >= player.total}
+                onClick={() => void act(() => presentation.skip(1))}
+              >
+                Next step
+              </button>
+            </>
+          ) : (
+            <>
+              {project.scenes.length > 1 && (
+                <label>
+                  Scene
+                  <select
+                    value={selectedPosition?.sceneId ?? ''}
+                    disabled={moving}
+                    onChange={(event) =>
+                      selectRun({ start: { sceneId: event.currentTarget.value, frame: 0 } })
+                    }
+                  >
+                    {project.scenes.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!!graph.simulation?.scenarios.length && (
+                <label>
+                  Scenario
+                  <select
+                    value={pickedScenario ?? ''}
+                    disabled={moving}
+                    onChange={(event) =>
+                      selectRun({ scenarioId: event.currentTarget.value || undefined })
+                    }
+                  >
+                    <option value="">Base scenario</option>
+                    {graph.simulation.scenarios.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+      <div className="standalone-player-live" aria-label="Playback state">
+        <output aria-label="Playback status">{status}</output>
+        <span>Simulation {((live?.tick ?? 0) / studioScoreTicksPerSecond).toFixed(3)} s</span>
+        {graph.simulation && (
+          <span aria-label="Active scenario">{activeScenario?.name ?? 'Base scenario'}</span>
+        )}
+        {scene && <span aria-label="Live scene">{scene.name}</span>}
+        {position && <span>Live frame {position.frame}</span>}
+        {live?.score.held ? (
+          <span>Score held</span>
+        ) : (
+          !!live?.score.waits.length && <span>Score waiting</span>
+        )}
+      </div>
+      {currentStep && (
+        <section className="standalone-explain-step" aria-label="Current Explain step">
+          <h2>{currentStep.title}</h2>
+          {!!currentStep.instruction && <p>{currentStep.instruction}</p>}
+          {currentStep.pauseForExperiment && player.status === 'paused' && <p>Experiment paused</p>}
+          {currentStep.view?.mode === '3d' && <p>Showing these Chart objects in 2D.</p>}
+        </section>
+      )}
+      <div className="standalone-player-surfaces">
+        {(project.sprites.length > 0 || controls.length > 0) && (
+          <section aria-label="Stage" className="standalone-player-pane">
+            <h2>Stage</h2>
+            {!!project.sprites.length && (
+              <PlayerStage
+                graph={graph}
+                project={project}
+                position={position}
+                state={live}
+                enabled={
+                  !trustNeeded &&
+                  !moving &&
+                  live?.status !== 'completed' &&
+                  live?.status !== 'failed'
+                }
+                onActivate={(id) =>
+                  void act(async () => {
+                    await runtime.activateButton(id, selection);
+                    if (explain && player.status === 'paused') await presentation.play();
+                  })
+                }
+              />
+            )}
+            <StudioExploreReadout surface="Stage" facts={readout.facts} />
+          </section>
+        )}
+        {!!graph.nodes.length && (
+          <section aria-label="Charts" className="standalone-player-pane">
+            <h2>Charts</h2>
+            <PlayerCharts
+              graph={graph}
+              focus={explain ? focus : undefined}
+              state={live}
+              edgeEnabled={readout.edgeEnabled}
+            />
+            <StudioExploreReadout surface="Charts" facts={readout.facts} />
+          </section>
+        )}
+      </div>
+      {controls.length > 0 && (
+        <StudioExploreControls
+          controls={controls}
+          values={live?.explore?.values}
+          status={
+            Object.keys(live?.explore?.pendingValues ?? {}).length ? 'Applying change' : undefined
+          }
+          disabled={
+            trustNeeded || moving || live?.status === 'completed' || live?.status === 'failed'
+          }
+          onChange={async (id, value) => {
+            try {
+              await runtime.setControl(id, value, selection);
+              return true;
+            } catch (issue) {
+              if (issue instanceof DOMException && issue.name === 'AbortError') return false;
+              throw issue;
+            }
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+export function StudioStandalonePlayer({ content }: { content: StudioPlayerContent }) {
+  const session = useMemo(
+    () => ({ id: crypto.randomUUID(), runtime: new StudioPlayerRuntime(content) }),
+    [content],
+  );
+  return <PlayerSession key={session.id} content={content} runtime={session.runtime} />;
+}

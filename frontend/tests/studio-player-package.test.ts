@@ -1,0 +1,136 @@
+import { Blob, File } from 'node:buffer';
+import { createHash, webcrypto } from 'node:crypto';
+import { unzipSync, zipSync } from 'fflate';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getStudioProject } from '../src/studio/document';
+import { createStudioExploreExample } from '../src/studio/explore-examples';
+import { projectStudioPlayer } from '../src/studio/player/document';
+import {
+  buildStudioPlayerPackage,
+  openHostedStudioPlayer,
+  openStudioPlayerPackage,
+  validateStudioPlayerRuntime,
+} from '../src/studio/player/package';
+
+const base = new URL('https://static.example.test/project/');
+const text = (value: string) => new TextEncoder().encode(value);
+const json = (value: unknown) => text(JSON.stringify(value));
+const load = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes));
+const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+beforeEach(() => {
+  vi.stubGlobal('crypto', webcrypto);
+  vi.stubGlobal('Blob', Blob);
+  vi.stubGlobal('File', File);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function serve(files: Record<string, Uint8Array>) {
+  const fetch = vi.fn(async (url: URL, options: RequestInit) => {
+    expect(url.origin).toBe(base.origin);
+    expect(options).toMatchObject({ credentials: 'omit', redirect: 'error' });
+    const file = files[url.pathname.slice(base.pathname.length)];
+    return file ? new Response(Uint8Array.from(file).buffer) : new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+function displayRuntime() {
+  const files = {
+    'assets/player-a1.js': text('const playerVersion = 1;'),
+    'index.html': text('<main>Player</main>'),
+  };
+  const entries = Object.entries(files).map(([path, bytes]) => ({
+    path,
+    bytes: bytes.length,
+    sha256: sha(bytes),
+  }));
+  const descriptor = {
+    format: 'visual-nerve-player-runtime',
+    formatVersion: 1,
+    id: sha(json(entries)),
+    files: entries,
+  };
+  return { descriptor, files: { ...files, 'runtime.json': json(descriptor) } };
+}
+
+async function bundle() {
+  const graph = createStudioExploreExample('redundancy');
+  const project = getStudioProject(graph)!;
+  const { content } = projectStudioPlayer(
+    graph,
+    {
+      sceneIds: [],
+      explainStepIds: [],
+      controlIds: [project.exploreControls![0].id],
+    },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { files, descriptor } = displayRuntime();
+  serve(files);
+  const archive = await buildStudioPlayerPackage(content, base);
+  const bytes = new Uint8Array(await archive.arrayBuffer());
+  const runtime = await validateStudioPlayerRuntime(descriptor);
+  return { content, runtime, bytes, entries: unzipSync(bytes) };
+}
+
+function file(entries: Record<string, Uint8Array>) {
+  return new File([zipSync(entries)], 'player.zip') as unknown as globalThis.File;
+}
+
+it('pins the runtime and saved revision in a runnable static bundle and locally opens only its data', async () => {
+  const { content, runtime, entries } = await bundle();
+  expect(Object.keys(entries).sort()).toEqual([
+    'assets/player-a1.js',
+    'content.json',
+    'index.html',
+    'manifest.json',
+    'runtime.json',
+  ]);
+  expect(load(entries['manifest.json'])).toMatchObject({
+    format: 'visual-nerve-player',
+    hostVersion: 1,
+    runtime: { id: runtime.id },
+    revision: { diagramId: content.graph.diagram.id, version: content.graph.diagram.version },
+    content: { sha256: sha(entries['content.json']) },
+  });
+  const fetch = serve(entries);
+  expect(await openHostedStudioPlayer(base, runtime)).toEqual(content);
+  const hostedLoads = fetch.mock.calls.length;
+  expect(await openStudioPlayerPackage(file(entries), runtime)).toEqual(content);
+  expect(fetch).toHaveBeenCalledTimes(hostedLoads);
+});
+
+it('rejects missing or changed files, another runtime, and future versions before playback', async () => {
+  const { runtime, entries } = await bundle();
+  const missing = { ...entries };
+  delete missing['assets/player-a1.js'];
+  await expect(openStudioPlayerPackage(file(missing), runtime)).rejects.toThrow('declared files');
+  await expect(
+    openStudioPlayerPackage(file({ ...entries, 'assets/player-a1.js': text('altered') }), runtime),
+  ).rejects.toThrow('does not match its manifest');
+  await expect(
+    openStudioPlayerPackage(file(entries), { ...runtime, id: 'a'.repeat(64) }),
+  ).rejects.toThrow('included Player runtime');
+  const manifest = load(entries['manifest.json']);
+  await expect(
+    openStudioPlayerPackage(
+      file({ ...entries, 'manifest.json': json({ ...manifest, formatVersion: 9 }) }),
+      runtime,
+    ),
+  ).rejects.toThrow('Unsupported Player package');
+  serve({ ...entries, 'content.json': text('{}') });
+  await expect(openHostedStudioPlayer(base, runtime)).rejects.toThrow();
+});
+
+it('rejects unrelated paths and unauthenticated runtime metadata', async () => {
+  const { descriptor } = displayRuntime();
+  const files = [{ ...descriptor.files[0], path: 'assets/../index.html' }, descriptor.files[1]];
+  await expect(
+    validateStudioPlayerRuntime({ ...descriptor, id: sha(json(files)), files }),
+  ).rejects.toThrow('package paths');
+  await expect(validateStudioPlayerRuntime({ ...descriptor, id: 'b'.repeat(64) })).rejects.toThrow(
+    'runtime identity',
+  );
+});

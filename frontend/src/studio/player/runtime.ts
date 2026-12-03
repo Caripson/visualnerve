@@ -1,0 +1,308 @@
+import { getBehaviorLibrary } from '../../behaviors/document';
+import type { StudioExplainHost } from '../../presentation/runtime';
+import { createStudioSimulationClient } from '../../simulation/studio-client';
+import type {
+  StudioControlCommand,
+  StudioRunCapture,
+  StudioRunState,
+  StudioWorkerViewUpdate,
+} from '../../simulation/protocol';
+import PlayerWorker from '../../simulation/worker.ts?worker&inline';
+import { getStudioProject, validateStudioExploreValue } from '../document';
+import { createStudioPlayerCapture, type StudioPlayerContent } from './document';
+
+export type PlayerRunSelection = { scenarioId?: string; start?: StudioRunCapture['start'] };
+type Client = Pick<ReturnType<typeof createStudioSimulationClient>, 'send' | 'dispose'>;
+type OpenClient = (
+  capture: StudioRunCapture,
+  receive: (update: StudioWorkerViewUpdate) => void,
+) => Client;
+interface Run {
+  client?: Client;
+  capture: StudioRunCapture;
+  workerError?: string;
+}
+interface RuntimeView {
+  live?: StudioRunState;
+  initializing?: boolean;
+  error?: string;
+  approved: ReadonlySet<string>;
+}
+
+const openWorker: OpenClient = (capture, update) =>
+  createStudioSimulationClient(capture, update, () => new PlayerWorker());
+const reviewMessage = 'Review and allow the included Behavior sources before playing.';
+const ended = (state?: StudioRunState) =>
+  state?.status === 'completed' || state?.status === 'failed';
+const aborted = () => new DOMException('The presentation changed.', 'AbortError');
+
+/** A detached run, with approval, controls and worker ownership scoped to one opened package. */
+export class StudioPlayerRuntime {
+  readonly sources;
+  readonly project;
+  private readonly controls;
+  private view: RuntimeView = { approved: new Set() };
+  private readonly listeners = new Set<() => void>();
+  private run?: Run;
+  private queue = Promise.resolve();
+  private epoch = 0;
+
+  constructor(
+    private readonly content: StudioPlayerContent,
+    private readonly open = openWorker,
+  ) {
+    const project = getStudioProject(content.graph);
+    if (!project) throw new Error('This package has no supported Studio project.');
+    this.project = project;
+    this.sources = getBehaviorLibrary(content.graph).definitions;
+    const exposed = new Set(content.exposedControlIds);
+    this.controls = new Map(
+      (project.exploreControls ?? [])
+        .filter(({ id }) => exposed.has(id))
+        .map((control) => [control.id, control]),
+    );
+  }
+
+  getState = () => this.view;
+  currentModel = () => this.run?.capture.model ?? this.content.graph.simulation;
+  currentScenario = () => this.run?.capture.options.scenarioId;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  private publish(changes: Partial<RuntimeView>) {
+    this.view = { ...this.view, ...changes };
+    for (const listener of this.listeners) listener();
+  }
+
+  approve(id: string, version: number, reviewedText: string) {
+    const definition = this.sources.find((source) => source.id === id);
+    if (!definition || definition.version !== version || definition.source !== reviewedText)
+      throw new Error('Open the exact included source before allowing it.');
+    this.publish({ approved: new Set([...this.view.approved, id]), error: undefined });
+  }
+
+  private stopRun() {
+    const current = this.run;
+    this.run = undefined;
+    current?.client?.dispose();
+    this.publish({ live: undefined, initializing: false, error: undefined });
+  }
+
+  /** Discard a run when switching modes or packages. No commands outlive this scope. */
+  clear = () => {
+    ++this.epoch;
+    this.queue = Promise.resolve();
+    this.stopRun();
+  };
+
+  private enqueue(work: () => void | Promise<void>, signal?: AbortSignal) {
+    const epoch = this.epoch;
+    const result = this.queue.then(async () => {
+      signal?.throwIfAborted();
+      if (epoch !== this.epoch) throw aborted();
+      if (this.view.error) this.publish({ error: undefined });
+      try {
+        await work();
+      } catch (issue) {
+        if (
+          epoch === this.epoch &&
+          !signal?.aborted &&
+          !(issue instanceof DOMException && issue.name === 'AbortError')
+        )
+          this.publish({
+            error: issue instanceof Error ? issue.message : String(issue),
+            initializing: false,
+          });
+        throw issue;
+      }
+    });
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  private start(selection?: PlayerRunSelection): Run {
+    if (this.sources.some(({ id }) => !this.view.approved.has(id))) throw new Error(reviewMessage);
+    const capture = createStudioPlayerCapture(this.content, crypto.randomUUID(), selection);
+    this.stopRun();
+    const run: Run = { capture };
+    this.run = run;
+    this.publish({ initializing: true });
+    try {
+      run.client = this.open(capture, (update) => {
+        if (this.run !== run) return;
+        run.workerError = update.kind === 'error' ? update.message : undefined;
+        if (update.kind === 'error') this.publish({ error: update.message, initializing: false });
+        else
+          this.publish({
+            live: update.state,
+            initializing: false,
+            error: update.state.message || undefined,
+          });
+      });
+    } catch (issue) {
+      this.stopRun();
+      throw issue;
+    }
+    return run;
+  }
+
+  private wait(run: Run, ready: (state: StudioRunState) => boolean, signal?: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+      const finish = (error?: unknown) => {
+        clearTimeout(timeout);
+        off();
+        signal?.removeEventListener('abort', onAbort);
+        if (error === undefined) resolve();
+        else reject(error);
+      };
+      const onAbort = () => finish(signal?.reason ?? aborted());
+      const inspect = () => {
+        const { live } = this.view;
+        if (this.run !== run) finish(aborted());
+        else if (run.workerError) finish(new Error(run.workerError));
+        else if (live?.status === 'failed')
+          finish(new Error(live.message || 'The presentation run failed.'));
+        else if (live && ready(live)) finish();
+        else if (ended(live))
+          finish(new Error('The run ended before reaching the requested state.'));
+      };
+      const timeout = setTimeout(
+        () => finish(new Error('The presentation worker did not respond.')),
+        10_000,
+      );
+      const off = this.subscribe(inspect);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      if (signal?.aborted) onAbort();
+      else inspect();
+    });
+  }
+
+  private send(run: Run, message: StudioControlCommand) {
+    if (this.run !== run || !run.client) throw aborted();
+    if (this.view.error) this.publish({ error: undefined });
+    run.client.send(message);
+  }
+
+  private async setPaused(run: Run, paused: boolean, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (ended(this.view.live)) return;
+    this.send(run, { kind: paused ? 'studio-pause' : 'studio-play' });
+    await this.wait(
+      run,
+      (state) => state.status === (paused ? 'paused' : 'running') || ended(state),
+      signal,
+    );
+  }
+
+  play(selection?: PlayerRunSelection) {
+    return this.enqueue(async () => {
+      const run =
+        this.run && !ended(this.view.live) && !this.run.workerError
+          ? this.run
+          : this.start(selection);
+      await this.wait(run, () => true);
+      await this.setPaused(run, false);
+    });
+  }
+
+  pause() {
+    return this.enqueue(async () => {
+      if (this.run) await this.setPaused(this.run, true);
+    });
+  }
+
+  reset() {
+    return this.enqueue(async () => {
+      const run = this.run;
+      if (!run) return;
+      this.send(run, { kind: 'studio-reset' });
+      await this.wait(run, (state) => state.status === 'paused' && !state.score.started);
+    });
+  }
+
+  setControl(id: string, value: boolean | number, selection?: PlayerRunSelection) {
+    return this.enqueue(async () => {
+      const control = this.controls.get(id);
+      if (!control) throw new Error('This control is not exposed by the presentation.');
+      validateStudioExploreValue(control, value);
+      const run = this.run ?? this.start(selection);
+      await this.wait(run, () => true);
+      this.send(run, {
+        kind: 'studio-input',
+        intent: { kind: 'explore-set', controlId: id, value },
+      });
+    });
+  }
+
+  activateButton(spriteId: string, selection?: PlayerRunSelection) {
+    return this.enqueue(async () => {
+      const sprite = this.project.sprites.find(({ id }) => id === spriteId);
+      const content = this.project.cast.find(({ id }) => id === sprite?.castId)?.content;
+      if (content?.kind !== 'button') throw new Error('Choose a saved Stage button.');
+      const run = this.run ?? this.start(selection);
+      await this.wait(run, () => true);
+      this.send(run, { kind: 'studio-input', intent: content.action });
+      if (this.view.live?.status !== 'running') await this.setPaused(run, false);
+    });
+  }
+
+  readonly explainHost: StudioExplainHost = {
+    enterStep: (step, signal, reason) =>
+      this.enqueue(async () => {
+        const current = this.run;
+        const action = step.score;
+        if (!action) {
+          if (current && reason === 'restart') {
+            this.send(current, { kind: 'studio-reset' });
+            await this.wait(
+              current,
+              (state) => state.status === 'paused' && !state.score.started,
+              signal,
+            );
+          } else if (current && step.pauseForExperiment)
+            await this.setPaused(current, true, signal);
+          return;
+        }
+        if (current && action.mode === 'continue' && reason !== 'restart') {
+          if (ended(this.view.live))
+            throw new Error('The run ended. Reset it or choose a step that starts a new run.');
+          const after =
+            (this.view.live?.inputs.at(-1)?.sequence ?? 0) + (this.view.live?.pendingInputs ?? 0);
+          this.send(current, {
+            kind: 'studio-explain-marker',
+            markerId: action.markerId,
+            pause: step.pauseForExperiment,
+          });
+          await this.wait(
+            current,
+            (state) =>
+              (!step.pauseForExperiment || state.status === 'paused') &&
+              state.inputs.some(
+                ({ sequence, intent }) =>
+                  sequence > after && intent.kind === 'goto' && intent.markerId === action.markerId,
+              ),
+            signal,
+          );
+          return;
+        }
+        const run = this.start({
+          ...(action.mode === 'reset' ? { scenarioId: action.scenarioId } : {}),
+          start: { markerId: action.markerId },
+        });
+        await this.wait(run, () => true, signal);
+        signal.throwIfAborted();
+        this.send(run, { kind: 'studio-explain-marker', pause: step.pauseForExperiment });
+        await this.wait(
+          run,
+          (state) => state.score.started && (!step.pauseForExperiment || state.status === 'paused'),
+          signal,
+        );
+      }, signal),
+    setPaused: (_step, paused, signal) =>
+      this.enqueue(async () => {
+        if (this.run) await this.setPaused(this.run, paused, signal);
+      }, signal),
+  };
+}

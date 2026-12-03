@@ -1,0 +1,324 @@
+import { ReactFlowProvider } from '@xyflow/react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Graph, GraphNode } from '../../model/types';
+import type { StoryboardView } from '../../presentation/storyboard';
+import type { StudioRunState } from '../../simulation/protocol';
+import type { StudioProjectV1 } from '../document';
+import { projectStudioKeyframes } from '../keyframes';
+import type { StudioScorePosition } from '../score-runtime';
+import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
+import { StudioStageSprites } from '../StudioStageSprites';
+import { StudioStageViewport, type StudioStageCoordinates } from '../StudioStageViewport';
+import '@xyflow/react/dist/style.css';
+import './player.css';
+
+const noEdit = () => {};
+
+export function PlayerStage({
+  graph,
+  project,
+  position,
+  state,
+  onActivate,
+  enabled,
+}: {
+  graph: Graph;
+  project: StudioProjectV1;
+  position?: StudioScorePosition;
+  state?: StudioRunState;
+  onActivate: (spriteId: string) => void;
+  enabled: boolean;
+}) {
+  const coordinates = useRef<StudioStageCoordinates>(null);
+  const sceneId = position?.sceneId;
+  const frame = position?.frame;
+  const pose = useMemo(
+    () =>
+      sceneId !== undefined && frame !== undefined
+        ? projectStudioKeyframes(project, { sceneId, frame }, true)
+        : undefined,
+    [project, sceneId, frame],
+  );
+  const visible = useMemo(() => {
+    if (!pose) return project;
+    const scheduled = new Set(project.spans.map(({ spriteId }) => spriteId));
+    return {
+      ...project,
+      sprites: project.sprites.filter(({ id }) => !scheduled.has(id) || pose.has(id)),
+    };
+  }, [project, pose]);
+  return (
+    <>
+      <div className="standalone-stage-surface">
+        <ReactFlowProvider>
+          <StudioStageViewport
+            coordinates={coordinates}
+            sprites={project.sprites}
+            stageOnly
+            frame={project.stageFrame}
+            drawing={false}
+            presentation
+          >
+            <StudioStageSprites
+              graph={graph}
+              project={visible}
+              selection=""
+              choose={noEdit}
+              move={noEdit}
+              interactive={false}
+              animation={pose}
+              opacityOverrides={state?.behaviors?.spriteOpacity}
+              colorOverrides={state?.behaviors?.spriteColor}
+              physics={state?.physics}
+              activateButton={onActivate}
+              buttonAvailable={() => enabled}
+              interactionFrame={project.stageFrame}
+            />
+          </StudioStageViewport>
+        </ReactFlowProvider>
+      </div>
+      {project.bodies?.length ? (
+        <StudioPhysicsReadouts
+          project={project}
+          live={state?.physics}
+          properties={state?.behaviors?.instanceProperties}
+        />
+      ) : null}
+    </>
+  );
+}
+
+type Viewport = { x: number; y: number; width: number; height: number };
+type ChartFocus = { nodeIds: readonly string[]; edgeIds: readonly string[]; view?: StoryboardView };
+
+function fitNodes(nodes: readonly GraphNode[]): Viewport {
+  if (!nodes.length) return { x: 0, y: 0, width: 640, height: 380 };
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const { x, y, width, height } of nodes) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x + width);
+    bottom = Math.max(bottom, y + height);
+  }
+  const w = right - left;
+  const h = bottom - top;
+  const padding = Math.max(28, Math.min(120, Math.max(w, h) * 0.075));
+  return { x: left - padding, y: top - padding, width: w + padding * 2, height: h + padding * 2 };
+}
+
+function edgeGeometry(source: GraphNode, target: GraphNode) {
+  const x = source.x + source.width / 2;
+  const y = source.y + source.height / 2;
+  const tx = target.x + target.width / 2;
+  const ty = target.y + target.height / 2;
+  const dx = tx - x;
+  const dy = ty - y;
+  if (dx === 0 && dy === 0) {
+    const right = source.x + source.width;
+    return {
+      path: `M ${right} ${y} C ${right + 35} ${y} ${right + 35} ${source.y - 20} ${x} ${source.y}`,
+      x: right + 26,
+      y: source.y - 8,
+    };
+  }
+  const trim = ({ width, height }: GraphNode) =>
+    Math.min(
+      dx ? width / (2 * Math.abs(dx)) : Infinity,
+      dy ? height / (2 * Math.abs(dy)) : Infinity,
+      0.49,
+    );
+  const start = trim(source);
+  const end = trim(target);
+  return {
+    path: `M ${x + dx * start} ${y + dy * start} L ${tx - dx * end} ${ty - dy * end}`,
+    x: (x + tx) / 2,
+    y: (y + ty) / 2 - 7,
+  };
+}
+
+function safeColor(value?: string) {
+  return value && /^#[\da-f]{6}$/i.test(value) ? value : undefined;
+}
+
+export function PlayerCharts({
+  graph,
+  focus,
+  state,
+  edgeEnabled,
+}: {
+  graph: Graph;
+  focus?: ChartFocus;
+  state?: StudioRunState;
+  edgeEnabled?: Readonly<Record<string, boolean>>;
+}) {
+  const arrow = useId();
+  const chart = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState({ width: 640, height: 380 });
+  useLayoutEffect(() => {
+    const element = chart.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setSize({ width, height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const nodes = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
+  const workNodes = useMemo(
+    () =>
+      new Set(graph.simulation?.nodes.filter(({ type }) => type === 'work').map(({ id }) => id)),
+    [graph.simulation],
+  );
+  const focusEdges = new Set(focus?.edgeIds);
+  const focusNodes = new Set(focus?.nodeIds);
+  for (const edge of graph.edges) {
+    if (focusEdges.has(edge.id)) {
+      focusNodes.add(edge.sourceNodeId);
+      focusNodes.add(edge.targetNodeId);
+    }
+  }
+  const highlighted = graph.nodes.filter(({ id }) => focusNodes.has(id));
+  const saved = focus?.view?.mode === '2d' ? focus.view.viewport : undefined;
+  const bounds =
+    saved && size.width >= 480
+      ? {
+          x: -saved.x / saved.zoom,
+          y: -saved.y / saved.zoom,
+          width: size.width / saved.zoom,
+          height: size.height / saved.zoom,
+        }
+      : fitNodes(highlighted.length ? highlighted : graph.nodes);
+  return (
+    <>
+      <svg
+        ref={chart}
+        className="standalone-chart-surface"
+        viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
+        role="img"
+        aria-label="Chart diagram"
+      >
+        <defs>
+          <marker
+            id={arrow}
+            viewBox="0 0 8 8"
+            refX="8"
+            refY="4"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 0 L 8 4 L 0 8 z" fill="context-stroke" />
+          </marker>
+        </defs>
+        {graph.edges.map((edge) => {
+          const source = nodes.get(edge.sourceNodeId);
+          const target = nodes.get(edge.targetNodeId);
+          if (!source || !target) return null;
+          const geometry = edgeGeometry(source, target);
+          const closed = edgeEnabled?.[edge.id] === false;
+          const selected = focusEdges.has(edge.id);
+          return (
+            <g
+              key={edge.id}
+              data-edge-id={edge.id}
+              data-enabled={!closed}
+              data-highlighted={selected || undefined}
+            >
+              <path
+                d={geometry.path}
+                className="standalone-chart-edge"
+                data-dimmed={(focusEdges.size > 0 && !selected) || undefined}
+                strokeDasharray={
+                  closed || edge.style === 'dashed'
+                    ? '6 5'
+                    : edge.style === 'dotted'
+                      ? '2 4'
+                      : undefined
+                }
+                markerEnd={
+                  edge.direction === 'forward' || edge.direction === 'both'
+                    ? `url(#${arrow})`
+                    : undefined
+                }
+                markerStart={
+                  edge.direction === 'backward' || edge.direction === 'both'
+                    ? `url(#${arrow})`
+                    : undefined
+                }
+              />
+              {edge.label && (
+                <text x={geometry.x} y={geometry.y} className="standalone-chart-edge-label">
+                  {edge.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {graph.nodes.map((node) => {
+          const selected = focusNodes.has(node.id);
+          const model = state?.model.nodes[node.id];
+          const work = workNodes.has(node.id);
+          return (
+            <g
+              key={node.id}
+              data-node-id={node.id}
+              data-highlighted={selected || undefined}
+              className="standalone-chart-node"
+              data-dimmed={(focusNodes.size > 0 && !selected) || undefined}
+            >
+              <title>{node.title}</title>
+              <rect
+                x={node.x}
+                y={node.y}
+                width={node.width}
+                height={node.height}
+                rx={8}
+                style={{
+                  fill: safeColor(node.backgroundColor),
+                  stroke: selected ? undefined : safeColor(node.color),
+                }}
+              />
+              <svg
+                x={node.x + 5}
+                y={node.y}
+                width={Math.max(1, node.width - 10)}
+                height={node.height}
+              >
+                <text x="50%" y={model && work ? '40%' : '50%'}>
+                  {node.title}
+                </text>
+                {model && work && (
+                  <text x="50%" y="69%" className="standalone-chart-node-value">
+                    Queue {model.queue.current} · in service {model.busy}
+                  </text>
+                )}
+              </svg>
+            </g>
+          );
+        })}
+      </svg>
+      {state && graph.simulation && (
+        <dl className="standalone-player-metrics" aria-label="Live model values">
+          <div>
+            <dt>Queue length</dt>
+            <dd>
+              <output aria-label="Queue length">{state.model.metrics.queue.current}</output>
+            </dd>
+          </div>
+          <div>
+            <dt>Completed</dt>
+            <dd>{state.model.metrics.completed}</dd>
+          </div>
+          <div>
+            <dt>Failed</dt>
+            <dd>{state.model.metrics.failed}</dd>
+          </div>
+        </dl>
+      )}
+    </>
+  );
+}

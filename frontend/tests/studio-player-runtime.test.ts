@@ -1,0 +1,187 @@
+import { expect, it, vi } from 'vitest';
+import type {
+  StudioControlCommand,
+  StudioRunCapture,
+  StudioWorkerViewUpdate,
+} from '../src/simulation/protocol';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { withStudioProject } from '../src/studio/authoring';
+import {
+  getStudioProject,
+  type StudioEnvelope,
+  type StudioExplainStep,
+} from '../src/studio/document';
+import { createStudioExploreExample } from '../src/studio/explore-examples';
+import { createStudioPhysicsExample } from '../src/studio/physics-examples';
+import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
+import { projectStudioPlayer } from '../src/studio/player/document';
+import { StudioPlayerRuntime } from '../src/studio/player/runtime';
+import queueFile from './fixtures/studio/queue-score.json?raw';
+
+function workers() {
+  const dispose = vi.fn();
+  const commands = vi.fn<(command: StudioControlCommand) => void>();
+  const open = vi.fn(
+    (capture: StudioRunCapture, update: (value: StudioWorkerViewUpdate) => void) => {
+      const run = new StudioWorkerRun(capture, StudioPhysicsRuntime);
+      function publish() {
+        update({ kind: 'studio-state', state: run.state() });
+      }
+      publish();
+      return {
+        dispose,
+        send(command: StudioControlCommand) {
+          commands(command);
+          switch (command.kind) {
+            case 'studio-play':
+              run.play();
+              run.advance(run.tick + 100);
+              break;
+            case 'studio-pause':
+              run.pause();
+              break;
+            case 'studio-reset':
+              run.reset();
+              break;
+            case 'studio-input':
+              run.input(command.intent);
+              if (run.pausedExploreTarget !== undefined) run.advance(run.pausedExploreTarget);
+              break;
+            case 'studio-explain-marker':
+              run.enterExplainMarker(command.markerId, command.pause);
+              run.advance(run.tick + 100);
+              break;
+            default:
+              throw new Error('Unexpected public Player command.');
+          }
+          publish();
+        },
+      };
+    },
+  );
+  return { open, commands, dispose };
+}
+
+it('requires exact source review before opening a worker, with approval kept only in the active package session', async () => {
+  const graph = createStudioPhysicsExample('impulse');
+  const project = getStudioProject(graph)!;
+  const { content } = projectStudioPlayer(
+    graph,
+    {
+      sceneIds: project.scenes.map(({ id }) => id),
+      explainStepIds: [],
+      controlIds: [],
+    },
+    { seed: 1, durationSeconds: 2 },
+  );
+  const { open, dispose } = workers();
+  const runtime = new StudioPlayerRuntime(content, open);
+  const source = runtime.sources[0];
+  await expect(runtime.play()).rejects.toThrow('Review and allow');
+  expect(() => runtime.approve(source.id, source.version, `${source.source}\n`)).toThrow('exact');
+  expect(open).not.toHaveBeenCalled();
+  runtime.approve(source.id, source.version, source.source);
+  await runtime.play();
+  expect(open).toHaveBeenCalledOnce();
+  for (const [name, speed] of [
+    ['Light ball', 4],
+    ['Heavy ball', 1],
+  ] as const) {
+    const bodyId = runtime.project.sprites.find((sprite) => sprite.name === name)?.bodyId;
+    const body = runtime.getState().live?.physics?.bodies.find(({ id }) => id === bodyId);
+    expect(body?.velocity.xMps).toBeCloseTo(speed);
+  }
+  runtime.clear();
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(runtime.getState().live).toBeUndefined();
+  await expect(new StudioPlayerRuntime(content, open).play()).rejects.toThrow('Review and allow');
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it('admits only a published Explore control with its authored value bounds', async () => {
+  const graph = createStudioExploreExample('redundancy');
+  const [load, primary] = getStudioProject(graph)!.exploreControls!;
+  const { content } = projectStudioPlayer(
+    graph,
+    {
+      sceneIds: [],
+      explainStepIds: [],
+      controlIds: [load.id],
+    },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const { open, commands } = workers();
+  const runtime = new StudioPlayerRuntime(content, open);
+  await expect(runtime.setControl(primary.id, false)).rejects.toThrow('not exposed');
+  await expect(runtime.setControl(load.id, 100000)).rejects.toThrow('0 to 7200');
+  expect(open).not.toHaveBeenCalled();
+  await runtime.setControl(load.id, 7200);
+  expect(commands).toHaveBeenCalledExactlyOnceWith({
+    kind: 'studio-input',
+    intent: { kind: 'explore-set', controlId: load.id, value: 7200 },
+  });
+  expect(runtime.getState().live?.explore?.values[load.id]).toBe(7200);
+  await expect(runtime.setControl(load.id, -1)).rejects.toThrow('nonnegative');
+  await runtime.setControl(load.id, 1800);
+  expect(open).toHaveBeenCalledOnce();
+  expect(runtime.getState().live?.explore?.values[load.id]).toBe(1800);
+  await runtime.reset();
+  expect(runtime.getState().live?.explore?.values[load.id]).toBe(3600);
+});
+
+it('continues an Explain run at the next marker and uses a new run for a reset entry', async () => {
+  const graph = (JSON.parse(queueFile) as StudioEnvelope).graph;
+  const project = getStudioProject(graph)!;
+  const [normal, rush] = project.markers!;
+  const step = (
+    title: string,
+    markerId: string,
+    mode: 'continue' | 'reset',
+  ): StudioExplainStep => ({
+    id: crypto.randomUUID(),
+    title,
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId, mode },
+    pauseForExperiment: true,
+  });
+  const steps = [
+    step('Start', normal.id, 'continue'),
+    step('Rush', rush.id, 'continue'),
+    step('Restart', normal.id, 'reset'),
+  ];
+  const { content } = projectStudioPlayer(
+    withStudioProject(graph, { ...project, explainSteps: steps }),
+    {
+      sceneIds: [],
+      explainStepIds: steps.map(({ id }) => id),
+      controlIds: [],
+    },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const { open, dispose } = workers();
+  const runtime = new StudioPlayerRuntime(content, open);
+  const signal = new AbortController().signal;
+  await runtime.explainHost.enterStep(steps[0], signal, 'initial');
+  expect(runtime.getState().live).toMatchObject({
+    status: 'paused',
+    score: { position: { frame: 0 } },
+  });
+  const firstTick = runtime.getState().live!.tick;
+  await runtime.explainHost.enterStep(steps[1], signal, 'next');
+  expect(runtime.getState().live).toMatchObject({
+    status: 'paused',
+    score: { position: { frame: 30 } },
+  });
+  expect(runtime.getState().live!.tick).toBeGreaterThanOrEqual(firstTick);
+  expect(open).toHaveBeenCalledOnce();
+  await runtime.explainHost.enterStep(steps[2], signal, 'jump');
+  expect(runtime.getState().live).toMatchObject({
+    status: 'paused',
+    tick: firstTick,
+    score: { position: { frame: 0 } },
+  });
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(dispose).toHaveBeenCalledOnce();
+});

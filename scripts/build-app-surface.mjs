@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { auditStatic } from "./audit-static.mjs";
+import { playerRuntimeAssetPath } from "./player-runtime-assets.mjs";
 import {
   appSurfaceOptions,
   appResponseHeaders,
@@ -188,7 +189,7 @@ export async function buildAppSurface(
       );
     // Installer/source downloads are explicit setup actions, not offline app assets.
     const assets = filesIn(output)
-      .filter((path) => !path.startsWith("downloads/"))
+      .filter((path) => !path.startsWith("downloads/") && !playerRuntimeAssetPath(path))
       .map((path) => `/${path.replace(/index\.html$/, "")}`);
     await buildServiceWorker(output, { surface: "app", assets });
     const files = auditAppSurface(output);

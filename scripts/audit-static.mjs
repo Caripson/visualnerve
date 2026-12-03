@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { SITE_ICON_FILES, validateSiteIcons } from "./site-icons.mjs";
 import { fingerprintSource } from "./fingerprinted-assets.mjs";
+import { auditPlayerRuntime, playerRuntimeAssetPath } from "./player-runtime-assets.mjs";
 import {
   auditBridgeDownloads,
   bridgeDownloadPath,
@@ -132,6 +133,7 @@ helpScreenshots.push(
 function allowedStaticPath(path) {
   return (
     bridgeDownloadPath(path) ||
+    playerRuntimeAssetPath(path) ||
     SITE_ICON_FILES.includes(path) ||
     [
       "index.html",
@@ -242,6 +244,7 @@ export function auditStatic(directory) {
     }
   }
   visit();
+  auditPlayerRuntime(directory, files);
   auditBridgeDownloads(directory);
   if (SITE_ICON_FILES.some((path) => files.includes(path)))
     validateSiteIcons(directory);

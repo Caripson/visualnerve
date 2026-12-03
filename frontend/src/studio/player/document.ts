@@ -1,0 +1,940 @@
+import {
+  getBehaviorLibrary,
+  validateBehaviorLibrary,
+  type BehaviorDefinition,
+} from '../../behaviors/document';
+import {
+  BEHAVIOR_LIMITS,
+  compileBehavior,
+  compileStudioBehavior,
+  validateBehaviorBindings,
+  type BehaviorBindings,
+  type BehaviorProgram,
+  type BehaviorStudioScope,
+} from '../../behaviors/language';
+import { StorageError } from '../../model/errors';
+import type { Graph } from '../../model/types';
+import { validateGraph } from '../../model/validation';
+import { getPresentation } from '../../presentation/definition';
+import { validateLogicalJson } from '../../security/vault-logical-json';
+import {
+  captureSimulationBehaviors,
+  initializeSimulationBehaviorSnapshot,
+} from '../../simulation/behaviors';
+import type { StudioQueueSignals, StudioRunCapture } from '../../simulation/protocol';
+import { resolveScenario } from '../../simulation/schema';
+import { createEmptySimulationModel } from '../../simulation/starter';
+import type { SimulationModel } from '../../simulation/types';
+import { getStudioProject, validateStudioGraph, type StudioProjectV1 } from '../document';
+import { getStudioExplainStepMissingReferences } from '../explain-step-authoring';
+import { getStudioExploreTargetIssue, validateStudioExploreValue } from '../explore-controls';
+import { validateStudioPhysicsCommand } from '../physics-definition';
+
+export interface StudioPlayerSelection {
+  sceneIds: string[];
+  explainStepIds: string[];
+  controlIds: string[];
+}
+
+export interface StudioPlayerRunOptions {
+  seed: number;
+  durationSeconds: number;
+  scenarioId?: string;
+  start?: StudioRunCapture['start'];
+  queueSignals?: StudioQueueSignals;
+  useModelBehaviors?: boolean;
+}
+
+export interface StudioPlayerContent {
+  format: 'visual-nerve-player-content';
+  formatVersion: 1;
+  graph: Graph;
+  exposedControlIds: string[];
+  options: StudioPlayerRunOptions;
+}
+
+export interface StudioPlayerDependencies {
+  sceneIds: string[];
+  addedSceneIds: string[];
+  explainStepIds: string[];
+  spriteIds: string[];
+  castIds: string[];
+  assetIds: string[];
+  bodyIds: string[];
+  nodeIds: string[];
+  edgeIds: string[];
+  behaviorDefinitionIds: string[];
+  controlIds: string[];
+  scenarioIds: string[];
+}
+
+const graphKeys = [
+  'format',
+  'formatVersion',
+  'diagram',
+  'nodes',
+  'edges',
+  'owners',
+  'simulation',
+] as const;
+const baseKeys = ['id', 'version', 'createdAt', 'updatedAt'] as const;
+const diagramKeys = [...baseKeys, 'name', 'description', 'type', 'notation'] as const;
+const settingsKeys = [
+  'studio',
+  'behaviors',
+  'presentation',
+  'spatialView',
+  'timelineScale',
+] as const;
+const nodeKeys = [
+  ...baseKeys,
+  'diagramId',
+  'nodeType',
+  'flowchartSymbol',
+  'notation',
+  'title',
+  'description',
+  'x',
+  'y',
+  'width',
+  'height',
+  'status',
+  'color',
+  'backgroundColor',
+  'startDate',
+  'endDate',
+  'dueDate',
+  'parentId',
+  'collapsed',
+] as const;
+const edgeKeys = [
+  ...baseKeys,
+  'diagramId',
+  'sourceNodeId',
+  'targetNodeId',
+  'label',
+  'edgeType',
+  'notation',
+  'direction',
+  'style',
+  'description',
+] as const;
+const optionKeys = [
+  'seed',
+  'durationSeconds',
+  'scenarioId',
+  'start',
+  'queueSignals',
+  'useModelBehaviors',
+] as const;
+const definitionKeys = ['id', 'name', 'version', 'source'] as const;
+const bindingKeys = ['id', 'definitionId', 'nodeId', 'enabled', 'parameters'] as const;
+
+function requireValue(value: unknown, message: string): asserts value {
+  if (!value) throw new StorageError(422, message);
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function fields(value: unknown, allowed: readonly string[], label: string) {
+  requireValue(
+    record(value) && Object.keys(value).every((key) => allowed.includes(key)),
+    `Unsupported ${label} fields.`,
+  );
+  return value;
+}
+
+function pick<T extends object, K extends keyof T>(source: T, keys: readonly K[]): Pick<T, K> {
+  return Object.fromEntries(
+    keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]),
+  ) as Pick<T, K>;
+}
+
+function index<T extends { id: string }>(items: readonly T[] = []) {
+  return new Map(items.map((item) => [item.id, item]));
+}
+
+function ids(items: readonly { id: string }[] = []) {
+  return items.map(({ id }) => id);
+}
+
+function selectedIds(
+  values: unknown,
+  available: ReadonlyMap<string, unknown>,
+  label: string,
+): Set<string> {
+  requireValue(Array.isArray(values), `Choose ${label} as an ID list.`);
+  const result = new Set<string>();
+  for (const id of values) {
+    requireValue(typeof id === 'string', `Choose ${label} IDs as text.`);
+    requireValue(available.has(id), `Missing ${label} ID “${id}”.`);
+    requireValue(!result.has(id), `Choose each ${label} only once.`);
+    result.add(id);
+  }
+  return result;
+}
+
+function group<T>(items: readonly T[], keyOf: (item: T) => string) {
+  const result = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const existing = result.get(key);
+    if (existing) existing.push(item);
+    else result.set(key, [item]);
+  }
+  return result;
+}
+
+function readStart(input: unknown, project: StudioProjectV1): StudioPlayerRunOptions['start'] {
+  if (input === undefined) return;
+  const start = fields(input, ['markerId', 'sceneId', 'frame'], 'Player start');
+  if (Object.hasOwn(start, 'markerId')) {
+    fields(start, ['markerId'], 'Player marker start');
+    const { markerId } = start;
+    requireValue(
+      typeof markerId === 'string' && project.markers?.some(({ id }) => id === markerId),
+      'Player start references a missing Score marker.',
+    );
+    return { markerId };
+  }
+  const { sceneId, frame } = start;
+  const scene = project.scenes.find(({ id }) => id === sceneId);
+  requireValue(
+    scene &&
+      typeof frame === 'number' &&
+      Number.isSafeInteger(frame) &&
+      frame >= 0 &&
+      frame < scene.frameCount,
+    'Player start references a missing Score frame.',
+  );
+  return { sceneId: scene.id, frame };
+}
+
+function readOptions(
+  value: unknown,
+  project: StudioProjectV1,
+  model?: SimulationModel,
+): StudioPlayerRunOptions {
+  const options = fields(value, optionKeys, 'Player run option');
+  const { seed, durationSeconds, scenarioId, useModelBehaviors } = options;
+  requireValue(
+    typeof seed === 'number' && Number.isSafeInteger(seed) && seed >= 0,
+    'Choose a nonnegative Player seed.',
+  );
+  requireValue(
+    typeof durationSeconds === 'number' &&
+      Number.isFinite(durationSeconds) &&
+      durationSeconds > 0 &&
+      durationSeconds <= 315360000,
+    'Choose a positive Player duration of at most ten years.',
+  );
+  requireValue(
+    scenarioId === undefined ||
+      (typeof scenarioId === 'string' && model?.scenarios.some(({ id }) => id === scenarioId)),
+    'Player references a missing simulation scenario.',
+  );
+  requireValue(
+    useModelBehaviors === undefined || typeof useModelBehaviors === 'boolean',
+    'Choose whether Player uses native model Behaviors.',
+  );
+  const start = readStart(options.start, project);
+  let queueSignals: StudioQueueSignals | undefined;
+  if (options.queueSignals !== undefined) {
+    requireValue(model, 'Player queue signals require a simulation model.');
+    const config = fields(
+      options.queueSignals,
+      ['upper', 'lower', 'upSignal', 'downSignal', 'closeReserveNodeId'],
+      'Player queue signal',
+    );
+    const { upper, lower, upSignal, downSignal, closeReserveNodeId } = config;
+    const validSignal = (signal: unknown): signal is string =>
+      typeof signal === 'string' &&
+      !!signal.trim() &&
+      signal.length <= BEHAVIOR_LIMITS.messageLength &&
+      !/\p{Cc}/u.test(signal);
+    requireValue(
+      typeof upper === 'number' &&
+        Number.isSafeInteger(upper) &&
+        typeof lower === 'number' &&
+        Number.isSafeInteger(lower) &&
+        lower >= 0 &&
+        upper > lower &&
+        validSignal(upSignal) &&
+        validSignal(downSignal) &&
+        upSignal !== downSignal,
+      'Choose distinct Player queue signals and ordered nonnegative thresholds.',
+    );
+    requireValue(
+      closeReserveNodeId === undefined ||
+        (typeof closeReserveNodeId === 'string' &&
+          useModelBehaviors &&
+          model.nodes.some(({ id, type }) => id === closeReserveNodeId && type === 'work')),
+      'Player reserve closure requires a Work node and native model Behaviors.',
+    );
+    queueSignals = {
+      upper,
+      lower,
+      upSignal,
+      downSignal,
+      ...(closeReserveNodeId === undefined ? {} : { closeReserveNodeId }),
+    };
+  }
+  return {
+    seed,
+    durationSeconds,
+    ...(scenarioId === undefined ? {} : { scenarioId }),
+    ...(start === undefined ? {} : { start }),
+    ...(queueSignals === undefined ? {} : { queueSignals }),
+    ...(useModelBehaviors === undefined ? {} : { useModelBehaviors }),
+  };
+}
+
+type PlayerStatement = BehaviorProgram['handlers'][number]['body'][number];
+
+function* statements(body: readonly PlayerStatement[]): Generator<PlayerStatement> {
+  for (const statement of body) {
+    yield statement;
+    if (statement.kind === 'if' || statement.kind === 'repeat') yield* statements(statement.body);
+    if (statement.kind === 'if' && statement.otherwise) yield* statements(statement.otherwise);
+  }
+}
+
+function checkStudioSources(
+  project: StudioProjectV1,
+  definitions: ReadonlyMap<string, BehaviorDefinition>,
+) {
+  const controls = index(project.exploreControls);
+  const bodies = index(project.bodies);
+  const used = new Set<string>();
+  const declaredParameters = new Map<string, ReadonlySet<string>>();
+  let needsPhysics = false;
+  for (const [scope, bindings] of [
+    ['sprite', project.behaviorInstances ?? []],
+    ['frame', project.frameBehaviors ?? []],
+  ] as const satisfies readonly [
+    BehaviorStudioScope,
+    readonly { id: string; definitionId: string; enabled: boolean; parameters: BehaviorBindings }[],
+  ][]) {
+    for (const binding of bindings) {
+      requireValue(binding.enabled, 'Published Studio Behavior attachments must be enabled.');
+      const source = definitions.get(binding.definitionId);
+      requireValue(source, `Missing Player Behavior definition “${binding.definitionId}”.`);
+      const result = compileStudioBehavior(source.source, source.version, scope);
+      requireValue(
+        result.ok,
+        (!result.ok &&
+          `${source.name} at ${result.error.line}:${result.error.column}. ${result.error.message}`) ||
+          'Invalid Player Behavior.',
+      );
+      const input = validateBehaviorBindings(result.program, binding.parameters);
+      requireValue(
+        input.ok,
+        (!input.ok && `${source.name}. ${input.error.message}`) ||
+          'Invalid Player Behavior parameters.',
+      );
+      declaredParameters.set(source.id, new Set(result.program.parameters.map(({ name }) => name)));
+      const staticValue = (expression: { kind: string; value?: unknown; name?: string }) =>
+        expression.kind === 'literal'
+          ? expression.value
+          : expression.kind === 'parameter'
+            ? input.bindings[expression.name!]
+            : undefined;
+      for (const { body } of result.program.handlers) {
+        for (const statement of statements(body)) {
+          if (statement.kind === 'physics' || statement.kind === 'physicsMembership') {
+            needsPhysics = true;
+            requireValue(
+              project.physics && bodies.size,
+              `${source.name} needs a published physics world.`,
+            );
+            const bodyId = staticValue(statement.bodyId);
+            if (typeof bodyId === 'string') {
+              const target = bodies.get(bodyId);
+              requireValue(target, `${source.name} references a missing physics body “${bodyId}”.`);
+              if (statement.kind === 'physics') {
+                const x = staticValue(statement.x);
+                const y = staticValue(statement.y);
+                const angular = statement.angular && staticValue(statement.angular);
+                validateStudioPhysicsCommand(
+                  {
+                    kind: statement.command,
+                    bodyId,
+                    x: x ?? 0,
+                    y: y ?? 0,
+                    ...(angular === undefined ? {} : { angularRadps: angular }),
+                  },
+                  [target],
+                );
+              }
+            }
+          } else if (statement.kind === 'setExploreControl') {
+            requireValue(controls.size, `${source.name} needs a published Explore control.`);
+            const controlId = staticValue(statement.control);
+            if (typeof controlId === 'string') {
+              const control = controls.get(controlId);
+              requireValue(
+                control,
+                `${source.name} references a missing Explore control “${controlId}”.`,
+              );
+              const value = staticValue(statement.value);
+              if (value !== undefined)
+                validateStudioExploreValue(
+                  control,
+                  value,
+                  `Behavior “${source.name}” Explore value`,
+                );
+            }
+          }
+        }
+      }
+      used.add(source.id);
+    }
+  }
+  return { used, needsPhysics, declaredParameters };
+}
+
+function scenarioIds(project: StudioProjectV1, options: StudioPlayerRunOptions) {
+  const result = new Set<string>();
+  if (options.scenarioId !== undefined) result.add(options.scenarioId);
+  for (const step of project.explainSteps ?? []) {
+    if (step.score?.scenarioId !== undefined) result.add(step.score.scenarioId);
+  }
+  return result;
+}
+
+function modelSources(
+  graph: Graph,
+  model: SimulationModel | undefined,
+  options: StudioPlayerRunOptions,
+  scenarios: ReadonlySet<string>,
+) {
+  const definitions = new Set<string>();
+  const bindings = new Set<string>();
+  if (!options.useModelBehaviors) return { definitions, bindings };
+  requireValue(model, 'Player native model Behaviors require a simulation model.');
+  for (const scenarioId of [undefined, ...scenarios]) {
+    const snapshot = captureSimulationBehaviors(graph, undefined, scenarioId);
+    if (snapshot) {
+      initializeSimulationBehaviorSnapshot(snapshot, resolveScenario(model, scenarioId));
+      for (const item of snapshot.definitions) definitions.add(item.id);
+      for (const item of snapshot.bindings) bindings.add(item.id);
+    }
+    if (options.queueSignals?.closeReserveNodeId && scenarioId === options.scenarioId)
+      requireValue(snapshot, 'Player reserve closure requires captured native model Behaviors.');
+  }
+  return { definitions, bindings };
+}
+
+function portableModel(
+  model: SimulationModel,
+  scenarios: ReadonlySet<string>,
+  bindings: ReadonlyMap<string, boolean>,
+): SimulationModel {
+  const copy = structuredClone(model);
+  for (const entry of [...copy.nodes, ...copy.resources, ...copy.particleTypes])
+    delete entry.metadata;
+  copy.scenarios = copy.scenarios.filter(({ id }) => scenarios.has(id));
+  for (const { overrides } of copy.scenarios) {
+    for (const items of [overrides.nodes, overrides.resources, overrides.particleTypes]) {
+      for (const patch of Object.values(items ?? {})) if (patch) delete patch.metadata;
+    }
+    const applicable = Object.entries(overrides.behaviors ?? {}).filter(([id]) => bindings.has(id));
+    for (const [id, override] of applicable)
+      if (!(override.enabled ?? bindings.get(id))) delete override.parameters;
+    if (applicable.length) overrides.behaviors = Object.fromEntries(applicable);
+    else delete overrides.behaviors;
+  }
+  return copy;
+}
+
+function checkedProject(graph: Graph) {
+  validateStudioGraph(graph);
+  const project = getStudioProject(graph);
+  requireValue(project, 'Choose a supported Studio project for Player.');
+  return project;
+}
+
+function portableParameters<T extends { definitionId: string; parameters: BehaviorBindings }>(
+  binding: T,
+  declared: ReadonlyMap<string, ReadonlySet<string>>,
+): T {
+  return {
+    ...binding,
+    parameters: Object.fromEntries(
+      Object.entries(binding.parameters).filter(([name]) =>
+        declared.get(binding.definitionId)?.has(name),
+      ),
+    ),
+  };
+}
+
+function nativeParameterNames(
+  definitions: readonly BehaviorDefinition[],
+  native: ReadonlySet<string>,
+) {
+  const result = new Map<string, ReadonlySet<string>>();
+  for (const definition of definitions) {
+    if (!native.has(definition.id)) continue;
+    const compiled = compileBehavior(definition.source, definition.version);
+    requireValue(compiled.ok, `Invalid published native Behavior “${definition.name}”.`);
+    result.set(definition.id, new Set(compiled.program.parameters.map(({ name }) => name)));
+  }
+  return result;
+}
+
+export function projectStudioPlayer(
+  graph: Graph,
+  selection: StudioPlayerSelection,
+  options: StudioPlayerRunOptions,
+): { content: StudioPlayerContent; dependencies: StudioPlayerDependencies } {
+  const original = checkedProject(graph);
+  const run = readOptions(options, original, graph.simulation);
+  const scenes = index(original.scenes);
+  const markers = index(original.markers);
+  const sprites = index(original.sprites);
+  const cast = index(original.cast);
+  const nodes = index(graph.nodes);
+  const edges = index(graph.edges);
+  const channelScene = new Map(original.channels.map(({ id, sceneId }) => [id, sceneId]));
+  const spansByScene = group(original.spans, ({ channelId }) => channelScene.get(channelId)!);
+  const cuesByScene = group(original.cues ?? [], ({ sceneId }) => sceneId);
+  const bindingByNode = new Map(
+    original.chartBindings?.map((binding) => [binding.nodeId, binding]),
+  );
+  const bindingsByScene = group(
+    original.chartBindings ?? [],
+    ({ action }) => markers.get(action.markerId)!.sceneId,
+  );
+  const requestedScenes = selectedIds(selection.sceneIds, scenes, 'Score scene');
+  const requestedSteps = selectedIds(
+    selection.explainStepIds,
+    index(original.explainSteps),
+    'Explain step',
+  );
+  const exposed = selectedIds(
+    selection.controlIds,
+    index(original.exploreControls),
+    'Explore control',
+  );
+  requireValue(
+    requestedScenes.size || requestedSteps.size || exposed.size || run.start,
+    'Choose at least one scene, Explain step or Explore control for Player.',
+  );
+  const explainSteps = (original.explainSteps ?? []).filter(({ id }) => requestedSteps.has(id));
+  if (!run.start) {
+    const firstScene = original.scenes.find(({ id }) => requestedScenes.has(id));
+    const firstExplain = explainSteps.find(({ score }) => score)?.score;
+    if (firstScene) run.start = { sceneId: firstScene.id, frame: 0 };
+    else if (firstExplain) run.start = { markerId: firstExplain.markerId };
+  }
+
+  const includedScenes = new Set<string>();
+  const includedNodes = new Set<string>();
+  const includedEdges = new Set<string>();
+  const includedSprites = new Set<string>();
+  const includedCast = new Set<string>();
+  const pending: { kind: 'scene' | 'node'; id: string }[] = [];
+  const add = (kind: 'scene' | 'node', id: string) => {
+    const current = kind === 'scene' ? includedScenes : includedNodes;
+    const available = kind === 'scene' ? scenes : nodes;
+    requireValue(available.has(id), `Player references a missing ${kind} “${id}”.`);
+    if (current.has(id)) return;
+    current.add(id);
+    pending.push({ kind, id });
+  };
+  const addMarker = (id: string) => {
+    const marker = markers.get(id);
+    requireValue(marker, `Player references a missing Score marker “${id}”.`);
+    add('scene', marker.sceneId);
+  };
+  const addEdge = (id: string) => {
+    const edge = edges.get(id);
+    requireValue(edge, `Player references a missing Chart connection “${id}”.`);
+    includedEdges.add(id);
+    add('node', edge.sourceNodeId);
+    add('node', edge.targetNodeId);
+  };
+  const addSprite = (id: string) => {
+    if (includedSprites.has(id)) return;
+    const sprite = sprites.get(id)!;
+    includedSprites.add(id);
+    if (sprite.nodeId !== undefined) add('node', sprite.nodeId);
+    includedCast.add(sprite.castId);
+    const { content } = cast.get(sprite.castId)!;
+    if (content.kind === 'button') addMarker(content.action.markerId);
+  };
+  for (const id of requestedScenes) add('scene', id);
+  if (run.start) {
+    if ('markerId' in run.start) addMarker(run.start.markerId);
+    else add('scene', run.start.sceneId);
+  }
+  for (const step of explainSteps) {
+    for (const id of step.nodeIds) add('node', id);
+    for (const id of step.edgeIds) addEdge(id);
+    if (step.score) addMarker(step.score.markerId);
+  }
+  for (const node of graph.simulation?.nodes ?? []) add('node', node.id);
+  for (const edge of graph.simulation?.edges ?? []) addEdge(edge.id);
+  const scheduled = new Set(original.spans.map(({ spriteId }) => spriteId));
+  for (const { id } of original.sprites) if (!scheduled.has(id)) addSprite(id);
+  for (const { kind, id } of pending) {
+    if (kind === 'node') {
+      const node = nodes.get(id)!;
+      if (node.parentId) add('node', node.parentId);
+      const binding = bindingByNode.get(id);
+      if (binding) addMarker(binding.action.markerId);
+    } else {
+      for (const span of spansByScene.get(id) ?? []) addSprite(span.spriteId);
+      for (const { action } of cuesByScene.get(id) ?? [])
+        if (action.markerId !== undefined) addMarker(action.markerId);
+      for (const { nodeId } of bindingsByScene.get(id) ?? []) add('node', nodeId);
+    }
+  }
+  const keptChannels = original.channels.filter(({ sceneId }) => includedScenes.has(sceneId));
+  const spans = original.spans.filter(({ channelId }) =>
+    includedScenes.has(channelScene.get(channelId)!),
+  );
+  const spanIds = new Set(ids(spans));
+  const members = original.cast.filter(({ id }) => includedCast.has(id));
+  const assetIds = new Set(
+    members.flatMap(({ content }) => (content.kind === 'asset' ? [content.assetId] : [])),
+  );
+  const project: StudioProjectV1 = {
+    schemaVersion: 1,
+    assets: original.assets.filter(({ id }) => assetIds.has(id)),
+    cast: members,
+    sprites: original.sprites.filter(({ id }) => includedSprites.has(id)),
+    scenes: original.scenes.filter(({ id }) => includedScenes.has(id)),
+    channels: keptChannels,
+    spans,
+    explainSteps,
+    ...(original.stageFrame ? { stageFrame: original.stageFrame } : {}),
+    ...(original.tracks
+      ? { tracks: original.tracks.filter(({ spanId }) => spanIds.has(spanId)) }
+      : {}),
+    ...(original.markers
+      ? { markers: original.markers.filter(({ sceneId }) => includedScenes.has(sceneId)) }
+      : {}),
+    ...(original.cues
+      ? { cues: original.cues.filter(({ sceneId }) => includedScenes.has(sceneId)) }
+      : {}),
+    ...(original.chartBindings
+      ? { chartBindings: original.chartBindings.filter(({ nodeId }) => includedNodes.has(nodeId)) }
+      : {}),
+    ...(original.exploreControls ? { exploreControls: original.exploreControls } : {}),
+    ...(original.behaviorInstances
+      ? {
+          behaviorInstances: original.behaviorInstances.filter(
+            ({ enabled, spriteId }) => enabled && includedSprites.has(spriteId),
+          ),
+        }
+      : {}),
+    ...(original.frameBehaviors
+      ? {
+          frameBehaviors: original.frameBehaviors.filter(
+            ({ enabled, sceneId }) => enabled && includedScenes.has(sceneId),
+          ),
+        }
+      : {}),
+    ...(original.physics ? { physics: original.physics, bodies: original.bodies ?? [] } : {}),
+  };
+  const library = getBehaviorLibrary(graph);
+  validateBehaviorLibrary(library);
+  const studioSources = checkStudioSources(project, index(library.definitions));
+  if (project.behaviorInstances)
+    project.behaviorInstances = project.behaviorInstances.map((binding) =>
+      portableParameters(binding, studioSources.declaredParameters),
+    );
+  if (project.frameBehaviors)
+    project.frameBehaviors = project.frameBehaviors.map((binding) =>
+      portableParameters(binding, studioSources.declaredParameters),
+    );
+  if (!studioSources.needsPhysics && !project.sprites.some(({ bodyId }) => bodyId !== undefined)) {
+    delete project.physics;
+    delete project.bodies;
+  }
+  const selectedScenarios = scenarioIds(project, run);
+  const nativeSources = modelSources(graph, graph.simulation, run, selectedScenarios);
+  const definitions = library.definitions
+    .filter(({ id }) => studioSources.used.has(id) || nativeSources.definitions.has(id))
+    .map((item) => pick(item, definitionKeys));
+  const nativeParameters = nativeParameterNames(definitions, nativeSources.definitions);
+  const bindings = library.bindings
+    .filter(({ id }) => nativeSources.bindings.has(id))
+    .map((binding) => portableParameters(pick(binding, bindingKeys), nativeParameters));
+  const canonicalGraph: Graph = {
+    format: 'visual-nerve',
+    formatVersion: 1,
+    diagram: {
+      ...pick(graph.diagram, diagramKeys),
+      favorite: false,
+      tags: [],
+      metadata: {},
+      settings: {
+        ...pick(graph.diagram.settings, ['spatialView', 'timelineScale']),
+        ...(graph.diagram.settings.presentation
+          ? { presentation: { ...getPresentation(graph), nodeIds: [] } }
+          : {}),
+        ...(definitions.length ? { behaviors: { definitions, bindings } } : {}),
+        studio: project,
+      },
+    },
+    nodes: graph.nodes
+      .filter(({ id }) => includedNodes.has(id))
+      .map((node) => ({ ...pick(node, nodeKeys), ownerIds: [], tags: [], metadata: {} })),
+    edges: graph.edges
+      .filter(
+        (edge) =>
+          includedEdges.has(edge.id) ||
+          (graph.simulation &&
+            edge.edgeType === 'simulation-resource' &&
+            includedNodes.has(edge.sourceNodeId) &&
+            includedNodes.has(edge.targetNodeId)),
+      )
+      .map((edge) => ({ ...pick(edge, edgeKeys), metadata: {} })),
+    owners: [],
+    ...(graph.simulation
+      ? {
+          simulation: portableModel(
+            graph.simulation,
+            selectedScenarios,
+            new Map(bindings.map(({ id, enabled }) => [id, enabled])),
+          ),
+        }
+      : {}),
+  };
+  const content = validateStudioPlayerContent(
+    JSON.parse(
+      JSON.stringify({
+        format: 'visual-nerve-player-content',
+        formatVersion: 1,
+        graph: canonicalGraph,
+        options: run,
+        exposedControlIds: [...exposed],
+      }),
+    ),
+  );
+  return {
+    content,
+    dependencies: {
+      sceneIds: ids(project.scenes),
+      addedSceneIds: ids(project.scenes).filter((id) => !requestedScenes.has(id)),
+      explainStepIds: ids(project.explainSteps),
+      spriteIds: ids(project.sprites),
+      castIds: ids(project.cast),
+      assetIds: ids(project.assets),
+      bodyIds: ids(project.bodies),
+      nodeIds: ids(canonicalGraph.nodes),
+      edgeIds: ids(canonicalGraph.edges),
+      behaviorDefinitionIds: ids(definitions),
+      controlIds: ids(project.exploreControls),
+      scenarioIds: ids(canonicalGraph.simulation?.scenarios),
+    },
+  };
+}
+
+function emptyField(value: unknown): boolean {
+  return record(value) && Object.keys(value).length === 0;
+}
+
+function validatePortableGraph(value: unknown): Graph {
+  const raw = fields(value, graphKeys, 'Player graph');
+  const diagram = fields(
+    raw.diagram,
+    [...diagramKeys, 'favorite', 'tags', 'metadata', 'settings'],
+    'Player diagram',
+  );
+  const settings = fields(diagram.settings, settingsKeys, 'Player diagram settings');
+  const emptyList = (value: unknown) => Array.isArray(value) && value.length === 0;
+  requireValue(
+    emptyList(raw.owners) &&
+      emptyList(diagram.tags) &&
+      diagram.favorite === false &&
+      emptyField(diagram.metadata),
+    'Player projects cannot contain workspace owners or diagram metadata.',
+  );
+  requireValue(
+    Array.isArray(raw.nodes) && Array.isArray(raw.edges),
+    'Provide Player nodes and connections.',
+  );
+  for (const value of raw.nodes) {
+    const node = fields(value, [...nodeKeys, 'ownerIds', 'tags', 'metadata'], 'Player Chart node');
+    requireValue(
+      emptyList(node.ownerIds) && emptyList(node.tags) && emptyField(node.metadata),
+      'Player Chart nodes cannot contain owners, tags or metadata.',
+    );
+  }
+  for (const value of raw.edges) {
+    const edge = fields(value, [...edgeKeys, 'metadata'], 'Player Chart connection');
+    requireValue(emptyField(edge.metadata), 'Player Chart connections cannot contain metadata.');
+  }
+  const graph = raw as unknown as Graph;
+  validateGraph(graph);
+  if (settings.behaviors !== undefined) {
+    fields(settings.behaviors, ['definitions', 'bindings'], 'Player Behavior library');
+    const library = getBehaviorLibrary(graph);
+    for (const definition of library.definitions)
+      fields(definition, definitionKeys, 'Player Behavior definition');
+    for (const binding of library.bindings) fields(binding, bindingKeys, 'Player Behavior binding');
+  }
+  return graph;
+}
+
+function assertDeclaredParameters(
+  bindings: readonly { definitionId: string; parameters: BehaviorBindings }[],
+  declared: ReadonlyMap<string, ReadonlySet<string>>,
+) {
+  for (const { definitionId, parameters } of bindings) {
+    const names = declared.get(definitionId);
+    requireValue(
+      Object.keys(parameters).every((key) => names?.has(key)),
+      `Player contains unused parameters for Behavior “${definitionId}”.`,
+    );
+  }
+}
+
+/** Validate author-visible data without resolving execution authority or opening a workspace. */
+export function validateStudioPlayerContent(value: unknown): StudioPlayerContent {
+  try {
+    validateLogicalJson(value, { bytes: 0, values: 0 });
+  } catch {
+    throw new StorageError(422, 'Player content must contain bounded JSON data.');
+  }
+  const input = fields(
+    value,
+    ['format', 'formatVersion', 'graph', 'exposedControlIds', 'options'],
+    'Player content',
+  );
+  requireValue(
+    input.format === 'visual-nerve-player-content' && input.formatVersion === 1,
+    'Unsupported Player content version.',
+  );
+  const graph = validatePortableGraph(input.graph);
+  const project = checkedProject(graph);
+  const options = readOptions(input.options, project, graph.simulation);
+  const controls = project.exploreControls ?? [];
+  const exposed = selectedIds(input.exposedControlIds, index(controls), 'Explore control');
+  requireValue(
+    project.scenes.length || project.explainSteps?.length || exposed.size,
+    'Player content has no published scene or control.',
+  );
+  for (const step of project.explainSteps ?? []) {
+    const missing = getStudioExplainStepMissingReferences(graph, step);
+    requireValue(
+      !missing.nodeIds.length && !missing.edgeIds.length,
+      `Explain step “${step.title}” references missing Chart objects.`,
+    );
+  }
+  for (const control of controls) {
+    const issue = getStudioExploreTargetIssue(graph, control);
+    requireValue(!issue, issue ?? 'Invalid Player Explore target.');
+  }
+  const library = getBehaviorLibrary(graph);
+  const studio = checkStudioSources(project, index(library.definitions));
+  assertDeclaredParameters(
+    [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])],
+    studio.declaredParameters,
+  );
+  const publishedScenarios = scenarioIds(project, options);
+  const native = modelSources(graph, graph.simulation, options, publishedScenarios);
+  const nativeParameters = nativeParameterNames(library.definitions, native.definitions);
+  assertDeclaredParameters(library.bindings, nativeParameters);
+  for (const definition of library.definitions)
+    requireValue(
+      studio.used.has(definition.id) || native.definitions.has(definition.id),
+      `Player includes an unused Behavior “${definition.name}”.`,
+    );
+  for (const binding of library.bindings)
+    requireValue(
+      native.bindings.has(binding.id),
+      `Player includes an unused native Behavior attachment “${binding.id}”.`,
+    );
+  if (graph.simulation)
+    requireValue(
+      JSON.stringify(graph.simulation) ===
+        JSON.stringify(
+          portableModel(
+            graph.simulation,
+            publishedScenarios,
+            new Map(library.bindings.map(({ id, enabled }) => [id, enabled])),
+          ),
+        ),
+      'Player simulation contains unpublished scenarios or metadata.',
+    );
+  const usedMembers = new Set(project.sprites.map(({ castId }) => castId));
+  const usedAssets = new Set(
+    project.cast.flatMap(({ content }) => (content.kind === 'asset' ? [content.assetId] : [])),
+  );
+  requireValue(
+    project.cast.every(({ id }) => usedMembers.has(id)) &&
+      project.assets.every(({ id }) => usedAssets.has(id)),
+    'Player content contains unused Cast members or media.',
+  );
+  return {
+    format: 'visual-nerve-player-content',
+    formatVersion: 1,
+    graph,
+    exposedControlIds: [...exposed],
+    options,
+  };
+}
+
+/** Build a detached capture. The receiving Player decides whether to execute its inspected source. */
+export function createStudioPlayerCapture(
+  content: StudioPlayerContent,
+  runId: string,
+  overrides: { scenarioId?: string; start?: StudioPlayerRunOptions['start'] } = {},
+): StudioRunCapture {
+  const { graph, options } = content;
+  const project = getStudioProject(graph);
+  requireValue(
+    project && (project.scenes.length || project.exploreControls?.length),
+    'Player has no Score or Explore run to start.',
+  );
+  const model = graph.simulation ?? createEmptySimulationModel();
+  const scenarioId = Object.hasOwn(overrides, 'scenarioId')
+    ? overrides.scenarioId
+    : options.scenarioId;
+  requireValue(
+    scenarioId === undefined || model.scenarios.some(({ id }) => id === scenarioId),
+    'Choose a scenario published in this Player package.',
+  );
+  const start = readStart(
+    Object.hasOwn(overrides, 'start') ? overrides.start : options.start,
+    project,
+  );
+  const native = options.useModelBehaviors
+    ? captureSimulationBehaviors(graph, undefined, scenarioId)
+    : undefined;
+  const behaviors = native
+    ? initializeSimulationBehaviorSnapshot(native, resolveScenario(model, scenarioId))
+    : undefined;
+  requireValue(
+    options.queueSignals?.closeReserveNodeId === undefined || behaviors,
+    'Player reserve closing needs enabled native Behaviors in the selected scenario.',
+  );
+  const sourceIds = new Set(
+    [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])]
+      .filter(({ enabled }) => enabled)
+      .map(({ definitionId }) => definitionId),
+  );
+  const behaviorSources = getBehaviorLibrary(graph)
+    .definitions.filter(({ id }) => sourceIds.has(id))
+    .map((item) => pick(item, definitionKeys));
+  return structuredClone({
+    project,
+    model,
+    options: {
+      runId,
+      seed: options.seed,
+      durationSeconds: options.durationSeconds,
+      ...(scenarioId === undefined ? {} : { scenarioId }),
+      ...(behaviors ? { behaviors } : {}),
+    },
+    ...(start === undefined ? {} : { start }),
+    ...(options.queueSignals === undefined ? {} : { queueSignals: options.queueSignals }),
+    ...(behaviorSources.length ? { behaviorSources } : {}),
+  });
+}

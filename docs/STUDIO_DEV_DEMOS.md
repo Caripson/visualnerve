@@ -34,6 +34,12 @@ Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappe
 
 I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.
 
+## Dela en körning i den fristående Playern
+
+Öppna **Window → Export Player package** i Studio. Välj vilka Score-scener, Explain-steg och Explore-reglage som ska delas. Tryck **Review package** för att se projektets sparade revision, inkopplade scener och skript före **Download Player package**.
+
+Öppna ZIP-filen från en Player med samma runtime, eller publicera den uppackade katalogen på en statisk HTTPS-adress. När paketet har lästs in fungerar uppspelningen utan nätåtkomst. Mottagaren granskar och godkänner medföljande Behavior-källor i sin egen session. [Player lokalt](http://127.0.0.1:5183/player-runtime/index.html) · [Så fungerar Player-paketet](STUDIO_PLAYER_PACKAGE.md)
+
 ## Prova vägval och köer i Explore
 
 Välj **Explore** och **Open redundancy example** för att skapa ett lokalt exempeldiagram. Tryck **Play** i Explore. Låt båda vägarna vara öppna tills **Last route** visar **Primary route** i Charts och Stage. Stäng primärvägen och följ nästa trafik till **Reserve route**. Stäng även reservvägen och följ **Failed deliveries**. Öppna reservvägen för att återuppta leveranserna. Trafik som redan har lämnat routern fortsätter längs sitt valda spår. Demot använder ett abstrakt flöde med prioriterat vägval och en ankomst per sekund vid start.

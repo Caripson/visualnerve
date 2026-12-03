@@ -41,6 +41,7 @@ function deployment() {
     'retire-public-workspace.mjs',
     'site-icons.mjs',
     'fingerprinted-assets.mjs',
+    'player-runtime-assets.mjs',
   ])
     copyFileSync(new URL(`../../scripts/${file}`, import.meta.url), join(scripts, file));
   for (const file of [

@@ -1,0 +1,393 @@
+import { createHash } from 'node:crypto';
+import { expect, it } from 'vitest';
+import { blankGraph, newEdge, newNode } from '../src/model/types';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import {
+  getStudioProject,
+  emptyStudioProject,
+  type StudioAssetV1,
+  type StudioEnvelope,
+} from '../src/studio/document';
+import { createStudioExploreExample } from '../src/studio/explore-examples';
+import { createStudioPhysicsExample } from '../src/studio/physics-examples';
+import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
+import {
+  createStudioPlayerCapture,
+  projectStudioPlayer,
+  validateStudioPlayerContent,
+} from '../src/studio/player/document';
+import queueFixture from './fixtures/studio/queue-behaviors.json?raw';
+
+const id = () => crypto.randomUUID();
+const defaultRun = { seed: 42, durationSeconds: 8 };
+
+function makeAsset(): StudioAssetV1 {
+  const data =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR88AAAAASUVORK5CYII=';
+  const bytes = Buffer.from(data, 'base64');
+  return {
+    id: id(),
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    data,
+    byteLength: bytes.length,
+    widthPx: 1,
+    heightPx: 1,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+
+function projectedFixture() {
+  const graph = blankGraph('Selected publication');
+  graph.diagram.metadata = { private: 'Private diagram metadata' };
+  graph.diagram.folder = 'Private folder';
+  graph.diagram.settings.privateEditorSetting = 'Keep out';
+  const parent = newNode(graph.diagram.id, { title: 'Lane' });
+  const chart = newNode(graph.diagram.id, {
+    title: 'Continue',
+    parentId: parent.id,
+    notes: 'Private comment',
+    url: 'https://example.test/hidden',
+    metadata: { editor: 'private' },
+  });
+  const decoy = newNode(graph.diagram.id, { title: 'Private chart' });
+  const edge = newEdge(graph.diagram.id, parent.id, chart.id, {
+    label: 'Visible edge',
+    metadata: { opaque: true },
+  });
+  graph.nodes.push(parent, chart, decoy);
+  graph.edges.push(edge);
+  const studio = emptyStudioProject();
+  const [opening, waitTarget, buttonTarget, chartTarget, omitted] = [
+    'Opening',
+    'Wait target',
+    'Button target',
+    'Chart target',
+    'Never published',
+  ].map((name) => ({ id: id(), name, frameCount: 6 }));
+  studio.scenes.push(chartTarget, opening, waitTarget, buttonTarget, omitted);
+  const [waitMarker, buttonMarker, chartMarker] = [waitTarget, buttonTarget, chartTarget].map(
+    (scene, index) => ({ id: id(), sceneId: scene.id, name: `Marker ${index}`, frame: 2 }),
+  );
+  studio.markers = [waitMarker, buttonMarker, chartMarker];
+  studio.cues = [
+    {
+      id: id(),
+      sceneId: opening.id,
+      frame: 1,
+      action: { kind: 'wait', signal: 'go', markerId: waitMarker.id },
+    },
+  ];
+  const sharedAsset = makeAsset();
+  const privateAsset = makeAsset();
+  const makeSprite = (
+    name: string,
+    content: (typeof studio.cast)[number]['content'],
+    scene?: typeof opening,
+  ) => {
+    const member = { id: id(), name, content };
+    const sprite = {
+      id: id(),
+      name,
+      castId: member.id,
+      transform: { xPx: 0, yPx: 0, widthPx: 64, heightPx: 64, rotationRad: 0 },
+      opacity: 1,
+    };
+    studio.cast.push(member);
+    studio.sprites.push({
+      ...sprite,
+      ...(content.kind === 'chartNode' ? { nodeId: chart.id } : {}),
+    });
+    if (scene) {
+      const channel = { id: id(), name: 'Stage', sceneId: scene.id };
+      studio.channels.push(channel);
+      studio.spans.push({
+        id: id(),
+        channelId: channel.id,
+        spriteId: sprite.id,
+        firstFrame: 0,
+        endFrame: 3,
+      });
+    }
+    return sprite.id;
+  };
+  const global = makeSprite('Global background', { kind: 'asset', assetId: sharedAsset.id });
+  const button = makeSprite(
+    'Next button',
+    { kind: 'button', text: 'Show more', action: { kind: 'goto', markerId: buttonMarker.id } },
+    waitTarget,
+  );
+  const linked = makeSprite('Linked Chart', { kind: 'chartNode' }, buttonTarget);
+  const hidden = makeSprite(
+    'Private scheduled sprite',
+    { kind: 'asset', assetId: privateAsset.id },
+    omitted,
+  );
+  studio.assets = [sharedAsset, privateAsset];
+  studio.chartBindings = [
+    {
+      id: id(),
+      nodeId: chart.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: chartMarker.id },
+    },
+  ];
+  const firstStep = {
+    id: id(),
+    title: 'Opening explanation',
+    instruction: 'Show the Stage.',
+    nodeIds: [],
+    edgeIds: [edge.id],
+    pauseForExperiment: true,
+  };
+  studio.explainSteps = [
+    firstStep,
+    { ...firstStep, id: id(), title: 'Private explanation', nodeIds: [decoy.id] },
+  ];
+  const definition = {
+    id: id(),
+    name: 'Shared appearance',
+    version: 4,
+    source: 'on spriteEntered\n  set opacity of sprite to 80\nend',
+    draftSource: 'Private draft',
+  };
+  studio.behaviorInstances = [linked, hidden].map((spriteId) => ({
+    id: id(),
+    definitionId: definition.id,
+    spriteId,
+    enabled: true,
+    parameters: { obsolete: 'Unused private input' },
+  }));
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  graph.diagram.settings.studio = studio;
+  return {
+    graph,
+    studio,
+    opening,
+    waitTarget,
+    buttonTarget,
+    chartTarget,
+    omitted,
+    firstStep,
+    global,
+    button,
+    linked,
+    edge,
+    parent,
+    chart,
+    hidden,
+    sharedAsset,
+  };
+}
+
+it('retains the complete cue, Stage button and Chart dependency chain without unpublished sprites or metadata', () => {
+  const fixture = projectedFixture();
+  const {
+    graph,
+    opening,
+    waitTarget,
+    buttonTarget,
+    chartTarget,
+    firstStep,
+    edge,
+    parent,
+    chart,
+    global,
+    button,
+    linked,
+    sharedAsset,
+  } = fixture;
+  const selection = { sceneIds: [opening.id], explainStepIds: [firstStep.id], controlIds: [] };
+  const { content, dependencies } = projectStudioPlayer(graph, selection, defaultRun);
+  const studio = getStudioProject(content.graph)!;
+  expect(dependencies).toMatchObject({
+    sceneIds: [chartTarget.id, opening.id, waitTarget.id, buttonTarget.id],
+    addedSceneIds: [chartTarget.id, waitTarget.id, buttonTarget.id],
+    explainStepIds: [firstStep.id],
+    spriteIds: [global, button, linked],
+    assetIds: [sharedAsset.id],
+    nodeIds: [parent.id, chart.id],
+    edgeIds: [edge.id],
+  });
+  expect(content.options.start).toEqual({ sceneId: opening.id, frame: 0 });
+  expect(createStudioPlayerCapture(content, 'opening').start).toEqual(content.options.start);
+  expect(studio.explainSteps).toEqual([firstStep]);
+  expect(studio.spans.map(({ spriteId }) => spriteId)).toEqual([button, linked]);
+  expect(
+    studio.behaviorInstances?.map(({ spriteId, parameters }) => ({ spriteId, parameters })),
+  ).toEqual([{ spriteId: linked, parameters: {} }]);
+  expect(studio.assets).toEqual([sharedAsset]);
+  expect(content.graph.diagram.id).toBe(graph.diagram.id);
+  expect(content.graph.edges[0].id).toBe(edge.id);
+  expect(JSON.stringify(content)).not.toMatch(/Private|Keep out|example\.test/);
+  expect(validateStudioPlayerContent(JSON.parse(JSON.stringify(content)))).toEqual(content);
+  expect(fixture.studio.sprites.some(({ id }) => id === fixture.hidden)).toBe(true);
+});
+
+it('keeps canonical native topology, script-only controls and the selected scenario snapshot', () => {
+  const { graph } = JSON.parse(queueFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const model = graph.simulation!;
+  const library = graph.diagram.settings.behaviors!;
+  const watcher = library.bindings[0];
+  const workId = model.nodes.find(({ type }) => type === 'work')!.id;
+  const extra = makeAsset().id;
+  project.exploreControls = [
+    {
+      id: extra,
+      label: 'Private until exposed',
+      help: '',
+      unit: '',
+      target: { kind: 'work-capacity', nodeId: workId },
+      input: {
+        kind: 'choice',
+        initial: 1,
+        options: [
+          { label: 'One', value: 1 },
+          { label: 'Two', value: 2 },
+        ],
+      },
+    },
+    {
+      id: id(),
+      label: 'Open connection',
+      help: '',
+      unit: '',
+      target: { kind: 'edge-enabled', edgeId: model.edges[0].id },
+      input: { kind: 'boolean', initial: true },
+    },
+  ];
+  model.nodes[0].metadata = { tracking: 'excluded' };
+  model.scenarios = [
+    {
+      id: 'rush',
+      name: 'Rush',
+      overrides: { behaviors: { [watcher.id]: { parameters: { threshold: 8 } } } },
+    },
+    {
+      id: 'quiet',
+      name: 'Quiet',
+      overrides: {
+        behaviors: { [watcher.id]: { enabled: false, parameters: { obsolete: 'Private' } } },
+      },
+    },
+    { id: 'unpublished', name: 'Unpublished', overrides: {} },
+  ];
+  const quietStep = {
+    id: id(),
+    title: 'Quiet scenario',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: project.markers![0].id, mode: 'reset' as const, scenarioId: 'quiet' },
+    pauseForExperiment: false,
+  };
+  project.explainSteps = [quietStep];
+  const { content } = projectStudioPlayer(
+    graph,
+    {
+      sceneIds: [project.scenes[0].id],
+      explainStepIds: [quietStep.id],
+      controlIds: [project.exploreControls[1].id],
+    },
+    { ...defaultRun, scenarioId: 'rush', useModelBehaviors: true },
+  );
+  expect(content.exposedControlIds).toEqual([project.exploreControls[1].id]);
+  expect(getStudioProject(content.graph)?.exploreControls).toEqual(project.exploreControls);
+  expect(content.graph.simulation?.nodes.map(({ id }) => id)).toEqual(
+    model.nodes.map(({ id }) => id),
+  );
+  expect(content.graph.simulation?.nodes[0].metadata).toBeUndefined();
+  expect(content.graph.simulation?.scenarios.map(({ id }) => id)).toEqual(['rush', 'quiet']);
+  expect(content.graph.simulation?.scenarios[1].overrides.behaviors).toEqual({
+    [watcher.id]: { enabled: false },
+  });
+  const capture = createStudioPlayerCapture(content, 'player');
+  expect(
+    capture.options.behaviors?.bindings.find(({ id }) => id === watcher.id)?.parameters.threshold,
+  ).toBe(8);
+  expect(capture.options.scenarioId).toBe('rush');
+  expect(
+    createStudioPlayerCapture(content, 'baseline', { scenarioId: undefined }).options.scenarioId,
+  ).toBeUndefined();
+  expect(() =>
+    createStudioPlayerCapture(content, 'unpublished', { scenarioId: 'unpublished' }),
+  ).toThrow('published');
+  expect(capture.behaviorSources?.some(({ source }) => source.includes('signal score'))).toBe(true);
+});
+
+it('pins the whole solver capture including a collider without Stage art and reuses the actual physics worker', () => {
+  const graph = createStudioPhysicsExample('bounce');
+  const project = getStudioProject(graph)!;
+  const ground = project.bodies!.find(({ type }) => type === 'static')!;
+  const bodyId = id();
+  const headless = {
+    ...ground,
+    id: bodyId,
+    collider: { ...ground.collider, id: id() },
+    pose: { ...ground.pose, xM: 50 },
+  };
+  project.bodies!.push(headless);
+  const { content, dependencies } = projectStudioPlayer(
+    graph,
+    { sceneIds: [project.scenes[0].id], explainStepIds: [], controlIds: [] },
+    defaultRun,
+  );
+  expect(dependencies.bodyIds).toContain(bodyId);
+  expect(getStudioProject(content.graph)?.bodies).toContainEqual(headless);
+  const capture = createStudioPlayerCapture(content, 'physics-player');
+  const worker = new StudioWorkerRun(capture, StudioPhysicsRuntime);
+  worker.play();
+  while (!worker.advance(5_000)) {}
+  expect(worker.state().physics?.contacts).toContainEqual(
+    expect.objectContaining({ kind: 'impact' }),
+  );
+  expect(worker.state().physics?.engine).toBe('planck@1.4.2');
+  expect(
+    worker.state().behaviors?.instanceProperties.some(({ values }) => Number(values.hits) > 0),
+  ).toBe(true);
+});
+
+it('supports Explore without Score and rejects unrecognized, unsafe or dangling packaged data', () => {
+  const graph = createStudioExploreExample('redundancy');
+  const control = getStudioProject(graph)!.exploreControls!.find(
+    ({ target }) => target.kind === 'edge-enabled',
+  )!;
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [], explainStepIds: [], controlIds: [control.id] },
+    defaultRun,
+  );
+  expect(getStudioProject(content.graph)?.scenes).toEqual([]);
+  expect(() => new StudioWorkerRun(createStudioPlayerCapture(content, 'explore'))).not.toThrow();
+  expect(() => validateStudioPlayerContent({ ...content, formatVersion: 2 })).toThrow(
+    'Unsupported Player content version',
+  );
+  expect(() => validateStudioPlayerContent({ ...content, exposedControlIds: [id()] })).toThrow(
+    'Missing Explore control',
+  );
+  const withWorkspace = structuredClone(content);
+  withWorkspace.graph.diagram.settings.mcpGrant = 'unexpected';
+  expect(() => validateStudioPlayerContent(withWorkspace)).toThrow(
+    'Unsupported Player diagram settings',
+  );
+  const missingTarget = structuredClone(content);
+  const bound = getStudioProject(missingTarget.graph)!.exploreControls!.find(
+    ({ id }) => id === control.id,
+  )!;
+  if (bound.target.kind !== 'edge-enabled') throw new Error('Expected native Explore connection');
+  bound.target.edgeId = id();
+  expect(() => validateStudioPlayerContent(missingTarget)).toThrow('needs a simulation connection');
+  const fixture = projectedFixture();
+  const valid = projectStudioPlayer(
+    fixture.graph,
+    { sceneIds: [fixture.opening.id], explainStepIds: [fixture.firstStep.id], controlIds: [] },
+    defaultRun,
+  ).content;
+  const damaged = structuredClone(valid);
+  damaged.graph.edges = [];
+  expect(() => validateStudioPlayerContent(damaged)).toThrow('references missing Chart objects');
+  getStudioProject(valid.graph)!.assets = [];
+  expect(() => validateStudioPlayerContent(valid)).toThrow('Choose an asset');
+});

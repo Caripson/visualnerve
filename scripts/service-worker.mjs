@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { OfflineAssetPlan } from "./offline-asset-plan.mjs";
 import { SITE_ICON_PATHS } from "./site-icons.mjs";
 import { fingerprintSource } from "./fingerprinted-assets.mjs";
+import { playerRuntimeAssetPath } from "./player-runtime-assets.mjs";
 
 const curatedImage =
   /^\/(?:site\/images\/[\w.-]+-[a-f0-9]{16}\.webp|help\/images\/[\w.-]+-[a-f0-9]{16}\.webp|site\/devices\/[\w.-]+-[a-f0-9]{16}\.svg)$/;
@@ -64,7 +65,8 @@ export function buildServiceWorker(
               (path) =>
                 path.endsWith("/index.html") &&
                 !path.startsWith("/api/") &&
-                !path.startsWith("/editor/"),
+                !path.startsWith("/editor/") &&
+                !playerRuntimeAssetPath(path.slice(1)),
             )
             .map(route),
           ...files(resolve(publicDir, "site"), "/site"),

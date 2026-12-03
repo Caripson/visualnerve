@@ -1,0 +1,288 @@
+.standalone-player {
+  color-scheme: light;
+  --surface: #fff;
+  --surface-muted: #f3f6fa;
+  --text: #182437;
+  --muted: #536176;
+  --border: #d3dae4;
+  --accent: #215e47;
+  --accent-bg: #e2f0e9;
+  --danger: #a32135;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  max-width: 77rem;
+  margin: 0 auto;
+  padding: clamp(0.75rem, 3vw, 2rem);
+  color: var(--text);
+  font:
+    0.9375rem / 1.5 system-ui,
+    sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  .standalone-player {
+    color-scheme: dark;
+    --surface: #202936;
+    --surface-muted: #17212d;
+    --text: #edf2fb;
+    --muted: #acbbcd;
+    --border: #4a5970;
+    --accent: #a1debb;
+    --accent-bg: #2a483e;
+    --danger: #ffafb8;
+  }
+}
+
+.standalone-player :is(h1, h2, p, dl) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.standalone-player h1 {
+  font-size: clamp(1.5rem, 4vw, 2.25rem);
+  line-height: 1.16;
+}
+
+.standalone-player h2 {
+  font-size: 1rem;
+}
+
+.standalone-player :is(button, input, select) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.standalone-player :is(button, select, input[type='number']) {
+  min-height: 2.6rem;
+  padding: 0.375rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.standalone-player button:not(:disabled),
+.standalone-player summary {
+  cursor: pointer;
+}
+
+.standalone-player button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.standalone-player button:disabled {
+  opacity: 0.56;
+}
+
+.standalone-player :is(button, input, select, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.standalone-player
+  :is(
+    .standalone-player-title,
+    .standalone-player-tools,
+    .standalone-player-transport,
+    .standalone-player-live
+  ) {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.standalone-player :is(.standalone-player-title, .standalone-player-transport) {
+  justify-content: space-between;
+}
+
+.standalone-player label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.83rem;
+}
+
+.standalone-player .studio-explore-check {
+  display: flex;
+}
+
+.standalone-player-live {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
+}
+
+.standalone-player-live output {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.standalone-player-source,
+.standalone-explain-step,
+.standalone-player-pane,
+.standalone-player .studio-explore {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--surface);
+}
+
+.standalone-player-source,
+.standalone-explain-step,
+.standalone-player-pane h2 {
+  padding: 0.75rem;
+}
+
+.standalone-explain-step p + p,
+.standalone-player-source details[open] > :not(summary) {
+  margin-top: 0.5rem;
+}
+
+.standalone-player-source pre {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 16rem;
+  padding: 0.6rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: var(--surface-muted);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.standalone-player-error {
+  color: var(--danger);
+}
+
+.standalone-player-surfaces {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  min-width: 0;
+  gap: 1rem;
+  align-items: start;
+}
+
+.standalone-stage-surface,
+.standalone-chart-surface {
+  display: block;
+  width: 100%;
+  height: clamp(17rem, 42vh, 30rem);
+  border-block: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.standalone-stage-surface,
+.standalone-player-pane {
+  overflow: hidden;
+}
+
+.standalone-player .studio-stage-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.standalone-player .studio-stage-sprite {
+  position: absolute;
+  overflow: hidden;
+}
+
+.standalone-player .studio-stage-sprite img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+.standalone-player .studio-stage-shape {
+  display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+}
+
+.standalone-player .studio-stage-shape.studio-stage-ellipse {
+  border-radius: 50%;
+}
+
+.standalone-chart-edge {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+
+.standalone-chart-surface [data-enabled='false'] > path {
+  stroke: var(--danger);
+}
+
+.standalone-chart-surface [data-highlighted='true'] > :is(path, rect) {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.standalone-chart-surface [data-dimmed='true'] {
+  opacity: 0.38;
+}
+
+.standalone-chart-node rect {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.standalone-chart-node text,
+.standalone-chart-edge-label {
+  fill: var(--text);
+  font:
+    14px system-ui,
+    sans-serif;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.standalone-chart-node text.standalone-chart-node-value,
+.standalone-chart-edge-label {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.standalone-chart-edge-label {
+  paint-order: stroke;
+  stroke: var(--surface-muted);
+  stroke-width: 3;
+}
+
+.standalone-player-metrics,
+.standalone-player .studio-physics-readouts {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.standalone-player-metrics > div,
+.standalone-player .studio-physics-readouts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.standalone-player-metrics dd {
+  margin: 0;
+  font-weight: 650;
+}

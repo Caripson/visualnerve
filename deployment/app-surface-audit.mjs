@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { SITE_ICON_FILES, validateSiteIcons } from "../scripts/site-icons.mjs";
 import {
+  auditPlayerRuntime,
+  playerRuntimeAssetPath,
+} from "../scripts/player-runtime-assets.mjs";
+import {
   auditBridgeDownloads,
   bridgeDownloadPath,
 } from "../scripts/bridge-downloads.mjs";
@@ -57,6 +61,7 @@ const generatedFiles = [
 ];
 export const copiedAsset = (path) =>
   bridgeDownloadPath(path) ||
+  playerRuntimeAssetPath(path) ||
   SITE_ICON_FILES.includes(path) ||
   [
     "appearance.js",
@@ -98,6 +103,7 @@ export function auditAppSurface(
     throw new Error("The app output must not be a symlink.");
   const files = filesIn(directory);
   auditBridgeDownloads(directory);
+  auditPlayerRuntime(directory, files);
   const previousIcons =
     allowPreviousIconInventory &&
     SITE_ICON_FILES.every((path) => !files.includes(path));
@@ -138,7 +144,7 @@ export function auditAppSurface(
       )
     )
       throw new Error(`Analytics/consent code found in app surface: ${path}`);
-    if (!path.endsWith(".html")) continue;
+    if (!path.endsWith(".html") || playerRuntimeAssetPath(path)) continue;
     const html = text(directory, path);
     const metaPolicy = appContentSecurityPolicy(
       options.bridgePorts,

@@ -317,6 +317,7 @@ async function shellFixture(withBridgeDownloads = false) {
     'scripts/site-icons.mjs',
     'scripts/bridge-downloads.mjs',
     'scripts/fingerprinted-assets.mjs',
+    'scripts/player-runtime-assets.mjs',
     'deployment/verify-app-hosting.mjs',
     'deployment/app-surface-audit.mjs',
     'deployment/app-policy.mjs',

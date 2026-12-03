@@ -2,10 +2,12 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { loadEnv } from 'vite';
 import { piperBrowserRuntime, vendorChunk } from './build/browser-runtime';
+import { studioPlayerRuntimeDev } from './build/player-runtime';
 
 export default defineConfig(({ command, mode }) => ({
   base: command === 'build' ? '/editor/' : '/',
-  plugins: [piperBrowserRuntime(), react()],
+  plugins: [piperBrowserRuntime(), react(), studioPlayerRuntimeDev()],
+  define: { __VISUAL_NERVE_PLAYER_RUNTIME__: 'false' },
   optimizeDeps: {
     exclude: ['@diffusionstudio/piper-wasm/build/piper_phonemize.js'],
     // Prime the lazy worker dependency before Studio opens the encrypted workspace.
