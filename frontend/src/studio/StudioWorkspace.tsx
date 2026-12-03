@@ -15,7 +15,7 @@ import type { Graph } from '../model/types';
 import { getSpatialView } from '../spatial/types';
 import { useEditor } from '../state/editor';
 import type { WorkspaceOperation } from '../storage/contracts';
-import { workspace } from '../storage/workspace';
+import { studioLayoutSetsPreference, workspace } from '../storage/workspace';
 import { simulationService, type StudioSimulationView } from '../simulation/service';
 import type { StudioWorkerCommand } from '../simulation/protocol';
 import { getBehaviorLibrary } from '../behaviors/document';
@@ -62,6 +62,13 @@ import {
   StudioDock,
   type StudioPanelLayoutV1,
 } from './StudioDock';
+import { StudioLayoutSets } from './StudioLayoutSets';
+import {
+  builtInStudioLayoutSets,
+  readStudioLayoutSets,
+  studioLayoutSetName,
+  type StudioLayoutSet,
+} from './layout-sets';
 import { useStudioFullscreen } from './useStudioFullscreen';
 import { projectStudioKeyframes } from './keyframes';
 import type { StudioScorePosition } from './score-runtime';
@@ -176,6 +183,9 @@ export default function StudioWorkspace({
   const [layout, setLayout] = useState(() => initialLayout(graph));
   const currentLayout = useRef(layout);
   const [layoutStatus, setLayoutStatus] = useState<'saving' | 'saved'>();
+  const [customLayoutSets, setCustomLayoutSets] = useState<StudioLayoutSet[]>([]);
+  const layoutSets = [...builtInStudioLayoutSets, ...customLayoutSets];
+  const [layoutSetError, setLayoutSetError] = useState('');
   const [castId, setCastId] = useState<string>();
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [inspectorTarget, setInspectorTarget] = useState<'chart' | 'sprite'>('sprite');
@@ -242,6 +252,31 @@ export default function StudioWorkspace({
       active = false;
     };
   }, [hasProject, scoreAvailable]);
+  useEffect(() => {
+    const { db } = workspace.repo;
+    let revision = 0;
+    const refresh = () => {
+      const current = ++revision;
+      void db.settings
+        .get(studioLayoutSetsPreference)
+        .then((entry) => {
+          if (current !== revision) return;
+          setCustomLayoutSets(readStudioLayoutSets(entry?.value));
+          setLayoutSetError('');
+        })
+        .catch(() => {
+          if (current === revision) setLayoutSetError('The saved layouts could not be loaded.');
+        });
+    };
+    refresh();
+    const unsubscribe = db.subscribe(({ stores }) => {
+      if (stores.includes('settings')) refresh();
+    });
+    return () => {
+      revision++;
+      unsubscribe();
+    };
+  }, []);
   useEffect(() => {
     if (fullscreen.mode) fullscreenExit.current?.focus({ preventScroll: true });
   }, [fullscreen.mode]);
@@ -531,6 +566,11 @@ export default function StudioWorkspace({
       });
   }
 
+  async function updateLayoutSets(change: (sets: StudioLayoutSet[]) => StudioLayoutSet[]) {
+    setLayoutSetError('');
+    await workspace.updateStudioLayoutSets((stored) => change(readStudioLayoutSets(stored)));
+  }
+
   function revealChartNode(id: string) {
     useEditor.getState().select([id]);
     useEditor.setState({ focusNode: id });
@@ -702,7 +742,7 @@ export default function StudioWorkspace({
       }}
       onDrop={stageDrop}
     >
-      {editable && !stageOnly && (
+      {editable && !stageOnly && layout.stageToolsVisible !== false && (
         <StudioStageTools shape={shapeTool} disabled={!canDraw} onChange={chooseStageTool} />
       )}
       <div className="studio-stage-surface" ref={surface}>
@@ -1371,6 +1411,60 @@ export default function StudioWorkspace({
         layout={layout}
         toolbar={workspaceTools}
         windowHost={fullscreen.mode ? null : windowHost}
+        windowOptions={(dismissWindow) => (
+          <>
+            <button
+              type="button"
+              aria-label="Stage tools"
+              aria-pressed={layout.stageToolsVisible !== false}
+              onClick={() => {
+                const current = currentLayout.current;
+                if (current.stageToolsVisible !== false) chooseStageTool();
+                rearrangePanels({
+                  ...current,
+                  stageToolsVisible: current.stageToolsVisible === false,
+                });
+              }}
+            >
+              Stage tools
+            </button>
+            <StudioLayoutSets
+              sets={layoutSets}
+              error={layoutSetError}
+              onApply={(id) => {
+                const selectedSet = layoutSets.find((entry) => entry.id === id);
+                if (!selectedSet) return;
+                if (selectedSet.layout.stageToolsVisible === false) chooseStageTool();
+                rearrangePanels(parseStudioPanelLayout(selectedSet.layout));
+                setLayoutSetError('');
+                dismissWindow();
+              }}
+              onSave={(name) => {
+                const snapshot = currentLayout.current;
+                const id = crypto.randomUUID();
+                return updateLayoutSets((sets) => [
+                  ...sets,
+                  {
+                    id,
+                    name: studioLayoutSetName(name, sets),
+                    layout: snapshot,
+                  },
+                ]);
+              }}
+              onRename={(id, name) =>
+                updateLayoutSets((sets) => {
+                  if (!sets.some((entry) => entry.id === id))
+                    throw new Error('That saved layout is no longer available.');
+                  const nextName = studioLayoutSetName(name, sets, id);
+                  return sets.map((entry) =>
+                    entry.id === id ? { ...entry, name: nextName } : entry,
+                  );
+                })
+              }
+              onRemove={(id) => updateLayoutSets((sets) => sets.filter((entry) => entry.id !== id))}
+            />
+          </>
+        )}
         panelRequest={panelRequest}
         onChange={rearrangePanels}
         charts={

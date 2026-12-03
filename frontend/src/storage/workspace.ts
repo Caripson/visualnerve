@@ -218,6 +218,8 @@ function cameraRebased(before: Graph, local: Graph, committed: Graph): Graph {
   return { ...committed, diagram: { ...committed.diagram, settings } };
 }
 
+export const studioLayoutSetsPreference = 'studio-panel-layout-sets';
+
 /** Optimistic editor state backed exclusively by committed IndexedDB transactions. */
 export class Workspace {
   private voiceSelection?: string;
@@ -1121,6 +1123,19 @@ export class Workspace {
     }
     bridgeSessionToken().clear();
     useEditor.setState({ mcpAccess: 'off' });
+  }
+  async updateStudioLayoutSets<T>(change: (stored: unknown) => T): Promise<T> {
+    return this.withOperation((job) =>
+      job.operation.storage.atomic('rw', ['settings'], async (scope) => {
+        await this.requireStorageConsent(scope);
+        const key = studioLayoutSetsPreference;
+        const entry = await scope.settings.get(key);
+        const value = change(entry?.value);
+        await job.check();
+        await scope.settings.put({ key, value });
+        return value;
+      }),
+    );
   }
   async setPreference(key: string, value: unknown, originatingOperation?: WorkspaceOperation) {
     if (key === 'bridge-url') localBridgeUrl(String(value));

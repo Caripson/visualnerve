@@ -676,9 +676,16 @@ export function Canvas({
       }
     }
   }, [viewportRequest, flow, spatial]);
+  const initializedStudioChart = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!graph || spatial) return;
+    if (!graph || spatial) {
+      initializedStudioChart.current = undefined;
+      return;
+    }
+    // The Studio dock's resize handler keeps the same camera when the layout crosses a breakpoint.
+    if (studioDocked && initializedStudioChart.current === diagramId) return;
     const frame = requestAnimationFrame(() => {
+      if (studioDocked) initializedStudioChart.current = diagramId;
       if (getOverviewConfig(graph).enabled) {
         window.dispatchEvent(new Event(OVERVIEW_RESET_VIEW));
         return;
@@ -728,7 +735,7 @@ export function Canvas({
         });
     });
     return () => cancelAnimationFrame(frame);
-  }, [diagramId, touch, spatial]);
+  }, [diagramId, touch, spatial, studioDocked]);
   const persistViewport = useCallback(
     (viewport: { x: number; y: number; zoom: number }) => {
       if (processProjection?.active) return;

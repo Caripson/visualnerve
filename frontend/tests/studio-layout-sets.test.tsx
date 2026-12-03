@@ -1,0 +1,68 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { StudioLayoutSets, type StudioLayoutSetSummary } from '../src/studio/StudioLayoutSets';
+
+const sets: StudioLayoutSetSummary[] = [
+  { id: 'diagram', name: 'Diagram', builtIn: true },
+  { id: 'my-layout', name: 'My layout' },
+];
+
+function actions() {
+  return { onSave: vi.fn(), onApply: vi.fn(), onRename: vi.fn(), onRemove: vi.fn() };
+}
+
+it('keeps focus within the menu when rejecting a duplicate name or cancelling with Escape', async () => {
+  const callbacks = actions();
+  callbacks.onSave.mockRejectedValueOnce(new Error('A layout already uses this name.'));
+  const keyboard = vi.fn();
+  render(
+    <div onKeyDown={keyboard}>
+      <StudioLayoutSets sets={sets} {...callbacks} />
+    </div>,
+  );
+  fireEvent.click(screen.getByText('Layout sets'));
+  const save = screen.getByRole('button', { name: 'Save current layout' });
+  fireEvent.click(save);
+  const name = screen.getByLabelText('Layout name');
+  expect(name).toHaveFocus();
+  fireEvent.change(name, { target: { value: '  mY lAyOuT  ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save layout' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('A layout already uses this name.');
+  expect(callbacks.onSave).toHaveBeenCalledExactlyOnceWith('mY lAyOuT');
+
+  fireEvent.keyDown(name, { key: 'Escape' });
+  expect(keyboard).not.toHaveBeenCalled();
+  expect(save).toHaveFocus();
+  expect(screen.queryByLabelText('Layout name')).not.toBeInTheDocument();
+
+  fireEvent.click(save);
+  fireEvent.change(screen.getByLabelText('Layout name'), {
+    target: { value: '  Animation review  ' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save layout' }));
+  await waitFor(() => expect(screen.queryByLabelText('Layout name')).not.toBeInTheDocument());
+  expect(callbacks.onSave).toHaveBeenLastCalledWith('Animation review');
+  expect(save).toHaveFocus();
+});
+
+it('retains the original layout identity and working name when an async rename is rejected', async () => {
+  const callbacks = actions();
+  callbacks.onRename.mockRejectedValueOnce(new Error('The saved layout changed.'));
+  const { rerender } = render(<StudioLayoutSets sets={sets} {...callbacks} />);
+  fireEvent.click(screen.getByText('Layout sets'));
+  expect(screen.queryByRole('button', { name: 'Rename layout' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Layout'), { target: { value: 'my-layout' } });
+  const rename = screen.getByRole('button', { name: 'Rename layout' });
+  fireEvent.click(rename);
+  const name = screen.getByLabelText('Layout name');
+  expect(name).toHaveValue('My layout');
+  fireEvent.change(name, { target: { value: 'Draft name' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The saved layout changed.');
+  expect(callbacks.onRename).toHaveBeenCalledExactlyOnceWith('my-layout', 'Draft name');
+  expect(name).toHaveValue('Draft name');
+  rerender(<StudioLayoutSets sets={sets} {...callbacks} error="Layout storage is unavailable." />);
+  expect(screen.getByRole('alert')).toHaveTextContent('Layout storage is unavailable.');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(rename).toHaveFocus();
+});

@@ -1,0 +1,260 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import './layout-sets.css';
+
+export interface StudioLayoutSetSummary {
+  id: string;
+  name: string;
+  builtIn?: boolean;
+}
+
+type LayoutSetResult = void | boolean | Promise<void | boolean>;
+
+interface StudioLayoutSetsProps {
+  sets: readonly StudioLayoutSetSummary[];
+  onSave: (name: string) => LayoutSetResult;
+  onApply: (id: string) => LayoutSetResult;
+  onRename: (id: string, name: string) => LayoutSetResult;
+  onRemove: (id: string) => LayoutSetResult;
+  error?: string;
+}
+
+type Edit =
+  | { kind: 'save'; name: string }
+  | { kind: 'rename'; id: string; name: string }
+  | { kind: 'remove'; id: string };
+
+const nameLimit = 80;
+
+export function StudioLayoutSets({
+  sets,
+  onSave,
+  onApply,
+  onRename,
+  onRemove,
+  error,
+}: StudioLayoutSetsProps) {
+  const [pickedId, setPickedId] = useState('');
+  const [edit, setEdit] = useState<Edit>();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const summary = useRef<HTMLElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const focusPicker = useRef(false);
+  const picked = sets.find(({ id }) => id === pickedId) ?? sets[0];
+  const target =
+    edit && 'id' in edit ? sets.find(({ id, builtIn }) => id === edit.id && !builtIn) : undefined;
+  const presets = sets.filter(({ builtIn }) => builtIn);
+  const saved = sets.filter(({ builtIn }) => !builtIn);
+  const editKind = edit?.kind;
+
+  useLayoutEffect(() => {
+    if (editKind === 'remove') cancel.current?.focus();
+    else if (editKind) nameInput.current?.focus();
+    else if (focusPicker.current) {
+      focusPicker.current = false;
+      picker.current?.focus();
+    }
+  }, [editKind]);
+
+  const start = (next: Edit, button: HTMLButtonElement) => {
+    if (busy || edit) return;
+    trigger.current = button;
+    setProblem('');
+    setEdit(next);
+  };
+
+  const close = (removed = false) => {
+    focusPicker.current = removed;
+    const focus = removed || !trigger.current?.isConnected ? summary.current : trigger.current;
+    focus?.focus();
+    setEdit(undefined);
+    setProblem('');
+  };
+
+  const perform = async (action: () => LayoutSetResult, success?: () => void) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      if ((await action()) === false) setProblem('The layout change could not be saved.');
+      else success?.();
+    } catch (cause) {
+      setProblem(cause instanceof Error ? cause.message : 'The layout change could not be saved.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details
+      className="studio-layout-sets"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !edit) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) close();
+      }}
+    >
+      <summary ref={summary}>Layout sets</summary>
+      <div className="studio-layout-sets-content" aria-busy={busy}>
+        {picked && (
+          <label>
+            Layout
+            <select
+              ref={picker}
+              value={picked.id}
+              disabled={busy || !!edit}
+              onChange={(event) => {
+                setPickedId(event.currentTarget.value);
+                setProblem('');
+              }}
+            >
+              {presets.length > 0 && (
+                <optgroup label="Presets">
+                  {presets.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {saved.length > 0 && (
+                <optgroup label="Saved layouts">
+                  {saved.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </label>
+        )}
+        <div className="studio-layout-sets-actions">
+          {picked && (
+            <button
+              type="button"
+              aria-disabled={busy || !!edit}
+              onClick={() => {
+                if (!edit) void perform(() => onApply(picked.id));
+              }}
+            >
+              Apply layout
+            </button>
+          )}
+          <button
+            type="button"
+            aria-disabled={busy || !!edit}
+            onClick={(event) => start({ kind: 'save', name: '' }, event.currentTarget)}
+          >
+            Save current layout
+          </button>
+          {picked && !picked.builtIn && (
+            <>
+              <button
+                type="button"
+                aria-disabled={busy || !!edit}
+                onClick={(event) =>
+                  start({ kind: 'rename', id: picked.id, name: picked.name }, event.currentTarget)
+                }
+              >
+                Rename layout
+              </button>
+              <button
+                type="button"
+                aria-disabled={busy || !!edit}
+                onClick={(event) => start({ kind: 'remove', id: picked.id }, event.currentTarget)}
+              >
+                Remove layout
+              </button>
+            </>
+          )}
+        </div>
+        {edit && edit.kind !== 'remove' && (
+          <form
+            aria-label={edit.kind === 'save' ? 'Save current layout' : 'Rename layout'}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const name = edit.name.trim();
+              if (!name || name.length > nameLimit || (edit.kind === 'rename' && !target)) return;
+              void perform(
+                () => (edit.kind === 'save' ? onSave(name) : onRename(edit.id, name)),
+                () => close(),
+              );
+            }}
+          >
+            <label>
+              Layout name
+              <input
+                ref={nameInput}
+                value={edit.name}
+                maxLength={nameLimit}
+                required
+                readOnly={busy}
+                onChange={(event) => {
+                  setProblem('');
+                  setEdit({ ...edit, name: event.currentTarget.value });
+                }}
+              />
+            </label>
+            <div className="studio-layout-sets-actions">
+              <button
+                type="submit"
+                aria-disabled={busy || !edit.name.trim() || (edit.kind === 'rename' && !target)}
+              >
+                {edit.kind === 'save' ? 'Save layout' : 'Save name'}
+              </button>
+              <button
+                type="button"
+                aria-disabled={busy}
+                onClick={() => {
+                  if (!busy) close();
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+        {edit?.kind === 'remove' && (
+          <div className="studio-layout-sets-remove" role="group" aria-label="Remove saved layout">
+            {target && <p>Remove “{target.name}”?</p>}
+            <div className="studio-layout-sets-actions">
+              <button
+                type="button"
+                aria-disabled={busy || !target}
+                onClick={() => {
+                  if (target)
+                    void perform(
+                      () => onRemove(edit.id),
+                      () => close(true),
+                    );
+                }}
+              >
+                Confirm removal
+              </button>
+              <button
+                type="button"
+                ref={cancel}
+                aria-disabled={busy}
+                onClick={() => {
+                  if (!busy) close();
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+        {(error || problem) && (
+          <p className="studio-layout-sets-error" role="alert">
+            {error || problem}
+          </p>
+        )}
+      </div>
+    </details>
+  );
+}

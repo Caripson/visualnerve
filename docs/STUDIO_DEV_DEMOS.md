@@ -14,6 +14,12 @@ Använd **Charts** för diagram och processmodell. **Stage** visar sprites, inkl
 
 Dra i panelens grepp och släpp vid den markerade kanten för att docka den. Släpp inne i arbetsytan för att låta panelen flyta. **Window → Arrange panels** väljer också placering. När greppet har fokus dockar **Alt + piltangent** panelen åt det hållet, och **Alt + F** gör den flytande. Ändringar av arbetsytan sparas separat från diagrammet.
 
+Dra greppet i **Stage** eller **Charts** till en markerad kant för att placera de två vyerna bredvid eller ovanför varandra. Du kan också använda **Alt + piltangent** på greppet eller välja placering och storleksfördelning under **Window → Arrange surfaces**. På en smal skärm får varje vy plats för sig. Den sparade delningen används när båda ryms igen.
+
+Släpp en panel på en annan panelrubrik för att gruppera dem som flikar. Du kan också välja **Tab with panel** under **Window → Arrange panels**. Använd piltangenterna för att byta aktiv flik. **Fold tab group** fäller ihop gruppen och **Alt + Shift + piltangent** dockar hela gruppen. Du kan öppna nya vyer och återvända till en flik med den pågående redigeringen kvar.
+
+Öppna **Window → Layout sets** och välj **Diagram**, **Interactive explanation** eller **Animation**. **Save current layout** sparar den aktuella placeringen, storlekarna, flikgrupperna och synligheten under ett eget namn i arbetsytan. Välj en sparad layout för att använda, döpa om eller ta bort den. **Window → Stage tools** visar eller döljer ritpaletten utan att stänga Stage.
+
 I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.
 
 ## 1. Från skiss till Normaldag och Rusning
@@ -32,7 +38,7 @@ Importera kön med Behaviors för att se en faktisk reservkassa. De två sprites
 
 1. Importera nedräkningsexemplet. [Nedräkning](../frontend/tests/fixtures/studio/countdown.json)
 2. Klicka eller dra i tidslinjalen i Score. **Score zoom** ändrar tidslinjens skala. Det går också att välja en frame under **Preview frame** och trycka **Preview**. Rutan ändrar position, storlek, färg och opacitet längs de sparade nyckelbilderna. Välj **Stage fullscreen** i Stage-rubriken och använd **Exit fullscreen** eller Escape för att återställa fokus.
-3. Återgå till Score, tryck **Play** och sedan **Pause**. Siffran följer Score-klockan. **Reset** återställer startläget. För att prova redigering, välj ett sprite-intervall i Score och ändra en nyckelbild i Inspector. Spara, ångra och ladda om för att verifiera ändringen.
+3. Återgå till Score, tryck **Play** och sedan **Pause**. Siffran följer Score-klockan. **Reset** återställer startläget. Välj ett sprite-intervall i Score och redigera en nyckelbild i Inspector. Prova **Rotation** i radianer och välj en kurva under **Easing to next keyframe**. Spara, ångra och ladda om för att verifiera ändringen.
 4. Prova **Animate keyframes** i köexemplet. Växlingen styr vad som renderas på Stage. Samma seed och indata ger samma modellvärden.
 
 Välj **Scene to edit** för att redigera en scen oberoende av körningen, eller **Follow playhead** för att följa den scen som visas. Under **Scene settings** kan du byta namn, ändra längd, flytta scenen i ordningen eller ta bort den. Markörer, cues och frame-Behaviors ligger på egna spår. Välj en punkt i kodspåret för att öppna motsvarande bildruta i Code.

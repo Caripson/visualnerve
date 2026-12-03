@@ -1,0 +1,114 @@
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Page } from '@playwright/test';
+import { exportStudio, openWorkspace } from './fixtures';
+
+const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+const title = 'Studio · Shared Cast and two sprites';
+
+async function openLayoutSets(page: Page) {
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  if ((await window.getAttribute('aria-expanded')) !== 'true') await window.click();
+  const layout = page.getByRole('combobox', { name: 'Layout', exact: true });
+  if (!(await layout.isVisible())) await page.getByText('Layout sets', { exact: true }).click();
+  return layout;
+}
+
+async function applyLayout(page: Page, name: string) {
+  const layout = await openLayoutSets(page);
+  await layout.selectOption({ label: name });
+  await page.getByRole('button', { name: 'Apply layout', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Window', exact: true })).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+}
+
+test('switches, renames and reopens encrypted workspace layouts without editing the project', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  const heading = page.getByRole('heading', { name: title, level: 1 });
+  await expect(heading).toBeVisible();
+  const original = await exportStudio(page);
+
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  const charts = page.locator('.studio-dock-charts');
+  const stage = page.locator('.studio-dock-stage');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const tools = page.getByRole('group', { name: 'Stage tools', exact: true });
+  const palette = page.getByRole('button', { name: 'Stage tools', exact: true });
+
+  await score.getByRole('combobox', { name: 'Dock Score panel' }).selectOption('top');
+  await expect(score).toHaveAttribute('data-dock', 'top');
+  await expect(tools).toBeVisible();
+  await window.click();
+  await palette.click();
+  await expect(palette).toHaveAttribute('aria-pressed', 'false');
+  await expect(stage).toBeVisible();
+  await expect(tools).toBeHidden();
+
+  await openLayoutSets(page);
+  await page.getByRole('button', { name: 'Save current layout', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Layout name', exact: true }).fill('Score above');
+  await page.getByRole('button', { name: 'Save layout', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Layout', exact: true })).toContainText(
+    'Score above',
+  );
+
+  await page.getByRole('button', { name: 'Save current layout', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Layout name', exact: true });
+  await name.fill('score ABOVE');
+  await name.press('Enter');
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'A layout already has that name.' }),
+  ).toBeVisible();
+  await expect(name).toHaveValue('score ABOVE');
+  await name.press('Escape');
+  await expect(name).toBeHidden();
+
+  await applyLayout(page, 'Diagram');
+  await expect(charts).toBeVisible();
+  await expect(stage).toBeHidden();
+  await expect(score).toBeHidden();
+  await applyLayout(page, 'Animation');
+  await expect(charts).toBeHidden();
+  await expect(stage).toBeVisible();
+  await expect(score).toHaveAttribute('data-dock', 'bottom');
+  await expect(tools).toBeVisible();
+
+  const picker = await openLayoutSets(page);
+  await picker.selectOption({ label: 'Score above' });
+  await page.getByRole('button', { name: 'Rename layout', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Layout name', exact: true }).fill('Review animation');
+  await page.getByRole('button', { name: 'Save name', exact: true }).click();
+  await expect(picker).toContainText('Review animation');
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(tools).toBeVisible();
+  await applyLayout(page, 'Review animation');
+  await expect(charts).toBeVisible();
+  await expect(stage).toBeVisible();
+  await expect(score).toHaveAttribute('data-dock', 'top');
+  await expect(tools).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrowPicker = await openLayoutSets(page);
+  await narrowPicker.selectOption({ label: 'Review animation' });
+  await page.getByRole('button', { name: 'Remove layout', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm removal', exact: true }).click();
+  await expect(narrowPicker).not.toContainText('Review animation');
+  await window.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(score).toHaveAttribute('data-dock', 'top');
+  const restored = await exportStudio(page);
+  expect(restored.graph).toEqual({
+    ...original.graph,
+    diagram: {
+      ...original.graph.diagram,
+      version: restored.graph.diagram.version,
+      updatedAt: restored.graph.diagram.updatedAt,
+    },
+  });
+});

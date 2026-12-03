@@ -15,7 +15,8 @@ import './dock.css';
 
 const basePanelIds = ['cast', 'inspector', 'score'] as const;
 const panelIds = [...basePanelIds, 'code'] as const;
-const placements = ['left', 'right', 'top', 'bottom', 'floating'] as const;
+const surfacePlacements = ['left', 'right', 'top', 'bottom'] as const;
+const placements = [...surfacePlacements, 'floating'] as const;
 const placementNames = {
   left: 'Left',
   right: 'Right',
@@ -24,9 +25,26 @@ const placementNames = {
   floating: 'Floating',
 };
 const panelNames = { cast: 'Cast', inspector: 'Inspector', score: 'Score', code: 'Code' };
+const surfaceNames = { charts: 'Charts', stage: 'Stage' };
 
 export type StudioPanelId = (typeof panelIds)[number];
 export type StudioPanelPlacement = (typeof placements)[number];
+type SurfaceId = keyof typeof surfaceNames;
+type SurfacePlacement = (typeof surfacePlacements)[number];
+
+interface SurfaceLayout {
+  stagePlacement: SurfacePlacement;
+  stageSize: number;
+}
+
+const oppositePlacement: Record<SurfacePlacement, SurfacePlacement> = {
+  left: 'right',
+  right: 'left',
+  top: 'bottom',
+  bottom: 'top',
+};
+const defaultSurfaceLayout: SurfaceLayout = { stagePlacement: 'right', stageSize: 40 };
+const stageSizeRange = { min: 25, max: 75, step: 5 };
 
 interface FloatingRect {
   x: number;
@@ -42,12 +60,21 @@ interface StudioPanelStateV1 {
   floating: FloatingRect;
 }
 
+interface StudioPanelTabGroup {
+  panels: StudioPanelId[];
+  active: StudioPanelId;
+  folded?: boolean;
+}
+
 export interface StudioPanelLayoutV1 {
   schemaVersion: 1;
   panels: Record<StudioPanelId, StudioPanelStateV1>;
   chartsOpen: boolean;
   stageOpen: boolean;
   order?: StudioPanelId[];
+  tabGroups?: StudioPanelTabGroup[];
+  stageToolsVisible?: boolean;
+  surfaceLayout?: SurfaceLayout;
 }
 
 export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
@@ -105,6 +132,54 @@ function validPanel(value: unknown): value is StudioPanelStateV1 {
   );
 }
 
+function parseSurfaceLayout(value: unknown): SurfaceLayout | undefined {
+  if (!record(value) || !surfacePlacements.includes(value.stagePlacement as SurfacePlacement))
+    return undefined;
+  const { stageSize } = value;
+  return {
+    stagePlacement: value.stagePlacement as SurfacePlacement,
+    stageSize:
+      typeof stageSize === 'number' && Number.isFinite(stageSize)
+        ? clamp(
+            Math.round(stageSize / stageSizeRange.step) * stageSizeRange.step,
+            stageSizeRange.min,
+            stageSizeRange.max,
+          )
+        : defaultSurfaceLayout.stageSize,
+  };
+}
+
+function parseTabGroups(value: unknown): StudioPanelTabGroup[] {
+  const groups: StudioPanelTabGroup[] = [];
+  const used = new Set<StudioPanelId>();
+  if (!Array.isArray(value)) return groups;
+  for (const group of value) {
+    if (!record(group) || !Array.isArray(group.panels) || group.panels.length < 2) continue;
+    const members = group.panels as StudioPanelId[];
+    const active = group.active as StudioPanelId;
+    if (
+      !members.includes(active) ||
+      new Set(members).size !== members.length ||
+      members.some((id) => !panelIds.includes(id) || used.has(id))
+    )
+      continue;
+    members.forEach((id) => used.add(id));
+    groups.push({
+      panels: [...members],
+      active,
+      ...(group.folded === true ? { folded: true } : {}),
+    });
+  }
+  return groups;
+}
+
+function panelWithGeometry(
+  panel: StudioPanelStateV1,
+  { placement, size, floating }: StudioPanelStateV1,
+): StudioPanelStateV1 {
+  return { ...panel, placement, size, floating };
+}
+
 export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   if (!record(value) || value.schemaVersion !== 1 || !record(value.panels))
     return defaultStudioPanelLayout();
@@ -118,17 +193,28 @@ export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
     panelIds.every((id) => rawOrder.includes(id))
       ? (rawOrder as StudioPanelId[])
       : undefined;
+  const panels = {
+    cast,
+    inspector,
+    score,
+    code: validPanel(code) ? code : defaultStudioPanelLayout().panels.code,
+  };
+  const tabGroups = parseTabGroups(value.tabGroups);
+  const surfaceLayout = parseSurfaceLayout(value.surfaceLayout);
+  for (const group of tabGroups)
+    for (const id of group.panels)
+      panels[id] = panelWithGeometry(panels[id], panels[group.panels[0]]);
   return {
     schemaVersion: 1,
     chartsOpen: value.chartsOpen !== false || value.stageOpen === false,
     stageOpen: value.stageOpen !== false,
     ...(order ? { order: [...order] } : {}),
-    panels: {
-      cast,
-      inspector,
-      score,
-      code: validPanel(code) ? code : defaultStudioPanelLayout().panels.code,
-    },
+    ...(tabGroups.length ? { tabGroups } : {}),
+    ...(typeof value.stageToolsVisible === 'boolean'
+      ? { stageToolsVisible: value.stageToolsVisible }
+      : {}),
+    ...(surfaceLayout ? { surfaceLayout } : {}),
+    panels,
   };
 }
 
@@ -140,6 +226,7 @@ interface StudioDockProps {
   panels: Record<(typeof basePanelIds)[number], ReactNode> & { code?: ReactNode };
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
+  windowOptions?: (dismissWindow: () => void) => ReactNode;
   panelRequest?: { id: 'inspector' | 'code' | 'score' };
   toolbar?: ReactNode;
   chartsOnly?: boolean;
@@ -159,9 +246,42 @@ interface Gesture {
   startY: number;
 }
 
+interface SurfaceGesture {
+  id: SurfaceId;
+  pointerId: number;
+  kind: 'surface-move';
+  source?: SurfaceLayout;
+  startX: number;
+  startY: number;
+}
+
+function removeFromTabGroup(groups: readonly StudioPanelTabGroup[], id: StudioPanelId) {
+  return groups.flatMap((group) => {
+    if (!group.panels.includes(id)) return [group];
+    const panels = group.panels.filter((panel) => panel !== id);
+    if (panels.length < 2) return [];
+    return [{ ...group, panels, active: group.active === id ? panels[0] : group.active }];
+  });
+}
+
+function orderKeepingTabSlot(
+  order: readonly StudioPanelId[],
+  group: StudioPanelTabGroup | undefined,
+  id: StudioPanelId,
+) {
+  if (!group || order.find((member) => group.panels.includes(member)) !== id) return [...order];
+  const index = order.indexOf(id);
+  const next = order.slice(index + 1).find((member) => group.panels.includes(member));
+  const result = order.filter((member) => member !== next);
+  if (next) result.splice(index + 1, 0, next);
+  return result;
+}
+
 const minStage = { width: 240, height: 148 };
+const minSplitSurface = { width: 140, height: 96 };
 const minSide = 148;
 const minStack = 124;
+const foldedStack = 72;
 const minFloat = { width: 176, height: 136 };
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const stackDock = (placement: StudioPanelPlacement) =>
@@ -230,6 +350,7 @@ export function StudioDock({
   panels,
   castHost,
   windowHost,
+  windowOptions,
   panelRequest,
   toolbar,
   chartsOnly = false,
@@ -239,6 +360,8 @@ export function StudioDock({
   const idPrefix = useId();
   const body = useRef<HTMLDivElement>(null);
   const switchers = useRef(new Map<StudioPanelId, HTMLButtonElement>());
+  const headers = useRef(new Map<Element, StudioPanelId>());
+  const tabToFocus = useRef<StudioPanelId>(undefined);
   const windowButton = useRef<HTMLButtonElement>(null);
   const windowPicker = useRef<HTMLDivElement>(null);
   const windowSlot = useRef<HTMLDivElement>(null);
@@ -256,10 +379,15 @@ export function StudioDock({
     mount.className = 'studio-dock-cast-slot';
     return mount;
   });
-  const drag = useRef<Gesture>(undefined);
+  const drag = useRef<Gesture | SurfaceGesture>(undefined);
   const [dimensions, setDimensions] = useState<Bounds>({ width: 1024, height: 640 });
   const [draft, setDraft] = useState<{ id: StudioPanelId; panel: StudioPanelStateV1 }>();
-  const [drop, setDrop] = useState<{ placement?: StudioPanelPlacement; floating?: FloatingRect }>();
+  const [drop, setDrop] = useState<{
+    placement?: StudioPanelPlacement;
+    floating?: FloatingRect;
+    tabTarget?: StudioPanelId;
+    surfaceOnly?: boolean;
+  }>();
   const [arrangeId, setArrangeId] = useState<StudioPanelId>('cast');
   const [compactPanel, setCompactPanel] = useState<StudioPanelId>();
   const [compactSurface, setCompactSurface] = useState<'charts' | 'stage'>('charts');
@@ -303,16 +431,42 @@ export function StudioDock({
   const chartsOpen = layout.chartsOpen;
   const stageOpen = !desk || layout.stageOpen;
   const availablePanels = panels.code === undefined ? basePanelIds : panelIds;
+  const panelAvailable = (id: StudioPanelId) => availablePanels.some((panel) => panel === id);
+  const groups = layout.tabGroups ?? [];
+  const groupOf = (id: StudioPanelId) => groups.find((group) => group.panels.includes(id));
+  const openMembers = (group: StudioPanelTabGroup) =>
+    group.panels.filter((id) => panelAvailable(id) && layout.panels[id].open);
+  const activeTab = (group: StudioPanelTabGroup) => {
+    const members = openMembers(group);
+    return members.includes(group.active) ? group.active : members[0];
+  };
+  const panelOrder = layout.order ?? panelIds;
+  const slotOf = (id: StudioPanelId) => {
+    const group = groupOf(id);
+    return group ? panelOrder.find((member) => group.panels.includes(member))! : id;
+  };
+  const activeAt = (id: StudioPanelId) => {
+    const group = groupOf(id);
+    return group ? activeTab(group) : layout.panels[id].open ? id : undefined;
+  };
+  const panelStatesWithGeometry = (id: StudioPanelId, panel: StudioPanelStateV1) => {
+    const states = { ...layout.panels, [id]: panel };
+    for (const member of groupOf(id)?.panels ?? [])
+      if (member !== id) states[member] = panelWithGeometry(states[member], panel);
+    return states;
+  };
   const compact = dimensions.width < 720 || dimensions.height < 294;
   const overlayId = compact ? compactPanel : maximized;
   const overlay =
     !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
-  const view = draft ? { ...layout.panels, [draft.id]: draft.panel } : layout.panels;
+  const view = draft ? panelStatesWithGeometry(draft.id, draft.panel) : layout.panels;
   const regular = !surfaceOnly && !compact && !overlay;
   const windowVisible = desk && !surfaceOnly;
   const showSwitcher = !desk || compact || !!overlay || !windowHost || toolbar != null;
   const inlineHost =
-    desk && regular && view.cast.open && view.cast.placement === 'left' ? castHost : null;
+    desk && regular && view.cast.open && view.cast.placement === 'left' && !groupOf('cast')
+      ? castHost
+      : null;
 
   useLayoutEffect(() => {
     const target = inlineHost ?? castSlot.current;
@@ -342,7 +496,16 @@ export function StudioDock({
 
   useLayoutEffect(() => () => windowMount?.remove(), [windowMount]);
 
+  useLayoutEffect(() => {
+    const id = tabToFocus.current;
+    if (!id) return;
+    tabToFocus.current = undefined;
+    document.getElementById(`${idPrefix}-tab-${id}`)?.focus();
+  });
+
   const requestedPanelOpen = !!(panelRequest && layout.panels[panelRequest.id].open);
+  const requestedGroup = panelRequest && groupOf(panelRequest.id);
+  const requestedTab = requestedGroup && activeTab(requestedGroup);
   useLayoutEffect(() => {
     if (
       !panelRequest ||
@@ -354,6 +517,15 @@ export function StudioDock({
     const { id } = panelRequest;
     const panel = document.getElementById(`${idPrefix}-${id}`);
     if (!panel) return;
+    if (requestedGroup && (requestedTab !== id || requestedGroup.folded)) {
+      onChange({
+        ...layout,
+        tabGroups: layout.tabGroups?.map((group) =>
+          group === requestedGroup ? { ...group, active: id, folded: undefined } : group,
+        ),
+      });
+      return;
+    }
     if (compact && compactPanel !== id) {
       setCompactPanel(id);
       return;
@@ -367,55 +539,119 @@ export function StudioDock({
     const editor = panel.querySelector<HTMLElement>('[data-studio-request-focus]:not([disabled])');
     if (editor && !editor.closest('[hidden], [inert], details:not([open])')) editor.focus();
     else if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
-  }, [compact, compactPanel, idPrefix, overlay, panelRequest, requestedPanelOpen, surfaceOnly]);
+  }, [
+    compact,
+    compactPanel,
+    idPrefix,
+    layout,
+    onChange,
+    overlay,
+    panelRequest,
+    requestedGroup,
+    requestedPanelOpen,
+    requestedTab,
+    surfaceOnly,
+  ]);
 
   const isVisible = (id: StudioPanelId) =>
-    !surfaceOnly && view[id].open && (compact || overlay ? overlay === id : true);
-  const panelOrder = layout.order ?? panelIds;
+    !surfaceOnly && view[id].open && (compact || overlay ? overlay === id : activeAt(id) === id);
+  const openSlots = panelOrder.filter(
+    (id) => slotOf(id) === id && !!activeAt(id) && (groupOf(id) || panelAvailable(id)),
+  );
   const inDock = (placement: StudioPanelPlacement) =>
     regular
-      ? panelOrder.filter(
-          (id) =>
-            availablePanels.some((panel) => panel === id) &&
-            view[id].open &&
-            view[id].placement === placement &&
-            !(id === 'cast' && inlineHost),
-        )
+      ? openSlots.filter((id) => view[id].placement === placement && !(id === 'cast' && inlineHost))
       : [];
   const left = inDock('left');
   const right = inDock('right');
   const top = inDock('top');
   const bottom = inDock('bottom');
   const canvasRow = top.length + 1;
+  const canvasColumn = left.length + 1;
   const deskColumns = desk && regular;
-  const preview = deskColumns && chartsOpen && stageOpen;
-  const inspectorColumn = right.indexOf('inspector');
+  const surfaceLayout = layout.surfaceLayout ?? defaultSurfaceLayout;
+  const { stagePlacement, stageSize } = surfaceLayout;
+  const split = deskColumns && chartsOpen && stageOpen && !!layout.surfaceLayout;
+  const verticalSplit = split && stackDock(stagePlacement);
+  const horizontalSplit = split && !verticalSplit;
+  const stageFirst = stagePlacement === 'left' || stagePlacement === 'top';
+  const primaryTrack = 'minmax(0, 1fr)';
+  const splitMinimum = verticalSplit ? minSplitSurface.height : minSplitSurface.width;
+  const stageTrack = `minmax(${splitMinimum}px, ${stageSize}fr)`;
+  const chartsTrack = `minmax(${splitMinimum}px, ${100 - stageSize}fr)`;
+  const splitTracks = stageFirst ? [stageTrack, chartsTrack] : [chartsTrack, stageTrack];
+  const preview = deskColumns && chartsOpen && stageOpen && !split;
+  const inspectorSlot = activeAt('inspector') ? slotOf('inspector') : undefined;
+  const inspectorColumn = inspectorSlot === undefined ? -1 : right.indexOf(inspectorSlot);
   const previewWidth =
     preview && inspectorColumn < 0 ? clamp(Math.round(dimensions.width / 3), 224, 340) : 0;
   const previewHeight = clamp(Math.round(dimensions.height * 0.48), 220, dimensions.height - 112);
-  const chartsColumn = left.length + 1;
-  const stageColumn = preview ? chartsColumn + Math.max(0, inspectorColumn) + 1 : chartsColumn;
-  const sideBudget = Math.max(0, dimensions.width - minStage.width - previewWidth);
-  const stackBudget = Math.max(0, dimensions.height - minStage.height);
+  const surfaceColumns = horizontalSplit
+    ? splitTracks
+    : [primaryTrack, ...(previewWidth ? [`${previewWidth}px`] : [])];
+  const surfaceRows = verticalSplit ? splitTracks : [primaryTrack];
+  const chartsColumn = canvasColumn + Number(horizontalSplit && stageFirst);
+  const chartsRow = canvasRow + Number(verticalSplit && stageFirst);
+  const stageColumn = preview
+    ? canvasColumn + Math.max(0, inspectorColumn) + 1
+    : canvasColumn + Number(horizontalSplit && !stageFirst);
+  const stageRow = canvasRow + Number(verticalSplit && !stageFirst);
+  const stacks = [...top, ...bottom];
+  const minCanvasWidth = horizontalSplit
+    ? Math.min(
+        2 * minStage.width,
+        Math.max(
+          2 * minSplitSurface.width,
+          dimensions.width - minSide * (left.length + right.length),
+        ),
+      )
+    : minStage.width;
+  const minCanvasHeight = verticalSplit
+    ? Math.min(
+        2 * minStage.height,
+        Math.max(2 * minSplitSurface.height, dimensions.height - minStack * stacks.length),
+      )
+    : minStage.height;
+  const sideBudget = Math.max(0, dimensions.width - minCanvasWidth - previewWidth);
+  const foldedStacks = stacks.filter((id) => groupOf(id)?.folded);
+  const availableStackHeight = Math.max(0, dimensions.height - minCanvasHeight);
+  const foldedHeight = Math.min(
+    foldedStack,
+    Math.floor(availableStackHeight / Math.max(1, foldedStacks.length)),
+  );
+  const stackBudget = availableStackHeight - foldedHeight * foldedStacks.length;
   const widths = new Map(sizesWithin([...left, ...right], view, sideBudget, minSide));
-  const heights = new Map(sizesWithin([...top, ...bottom], view, stackBudget, minStack));
+  const heights = new Map(
+    sizesWithin(
+      stacks.filter((id) => !foldedStacks.includes(id)),
+      view,
+      stackBudget,
+      minStack,
+    ),
+  );
+  for (const id of foldedStacks) heights.set(id, foldedHeight);
   const bodyStyle = {
     gridTemplateColumns: [
       ...left.map((id) => `${widths.get(id)}px`),
-      'minmax(0, 1fr)',
-      ...(previewWidth ? [`${previewWidth}px`] : []),
+      ...surfaceColumns,
       ...right.map((id) => `${widths.get(id)}px`),
     ].join(' '),
     gridTemplateRows: [
       ...top.map((id) => `${heights.get(id)}px`),
-      'minmax(0, 1fr)',
+      ...surfaceRows,
       ...bottom.map((id) => `${heights.get(id)}px`),
     ].join(' '),
   };
 
+  const arrangeSurface = (id: SurfaceId, placement: SurfacePlacement) => {
+    const stagePlacement = id === 'stage' ? placement : oppositePlacement[placement];
+    if (layout.surfaceLayout?.stagePlacement === stagePlacement) return;
+    onChange({ ...layout, surfaceLayout: { stagePlacement, stageSize } });
+  };
+
   const update = (id: StudioPanelId, panel: StudioPanelStateV1) => {
     if (!samePanel(layout.panels[id], panel))
-      onChange({ ...layout, panels: { ...layout.panels, [id]: panel } });
+      onChange({ ...layout, panels: panelStatesWithGeometry(id, panel) });
   };
 
   const placePanel = (
@@ -426,33 +662,122 @@ export function StudioDock({
     const source = layout.panels[id];
     if (maximized === id) setMaximized(undefined);
     if (placement === 'floating') setRaised(id);
-    update(id, { ...source, placement, floating: floating ?? source.floating });
+    const panel = { ...source, placement, floating: floating ?? source.floating };
+    const group = groupOf(id);
+    if (group) {
+      const tabGroups = removeFromTabGroup(groups, id);
+      onChange({
+        ...layout,
+        order: orderKeepingTabSlot(panelOrder, group, id),
+        tabGroups: tabGroups.length ? tabGroups : undefined,
+        panels: { ...layout.panels, [id]: panel },
+      });
+    } else update(id, panel);
+  };
+
+  const placeGroup = (id: StudioPanelId, placement: StudioPanelPlacement) => {
+    const active = activeAt(id) ?? id;
+    if (maximized === active) setMaximized(undefined);
+    if (placement === 'floating') setRaised(slotOf(id));
+    update(id, { ...layout.panels[id], placement });
+  };
+
+  const toggleFold = (group: StudioPanelTabGroup) => {
+    onChange({
+      ...layout,
+      tabGroups: groups.map((item) =>
+        item === group ? { ...group, folded: group.folded ? undefined : true } : item,
+      ),
+    });
+  };
+
+  const revealTab = (id: StudioPanelId, focus = false) => {
+    const group = groupOf(id);
+    if (!group) return;
+    if (compact) setCompactPanel(id);
+    else if (overlay) setMaximized(id);
+    if (focus) tabToFocus.current = id;
+    if (layout.panels[id].open && group.active === id) {
+      if (focus) document.getElementById(`${idPrefix}-tab-${id}`)?.focus();
+      return;
+    }
+    setRaised(slotOf(id));
+    onChange({
+      ...layout,
+      tabGroups: groups.map((item) => (item === group ? { ...item, active: id } : item)),
+      panels: { ...layout.panels, [id]: { ...layout.panels[id], open: true } },
+    });
+  };
+
+  const groupWith = (id: StudioPanelId, target: StudioPanelId) => {
+    const sourceGroup = groupOf(id);
+    const targetGroup = groupOf(target);
+    if (
+      id === target ||
+      (sourceGroup && sourceGroup === targetGroup) ||
+      !layout.panels[target].open
+    )
+      return;
+    const otherGroups = removeFromTabGroup(groups, id).filter((group) => group !== targetGroup);
+    const members = [...(targetGroup?.panels ?? [target]), id];
+    const targetSlot = slotOf(target);
+    const order = orderKeepingTabSlot(panelOrder, sourceGroup, id).filter(
+      (member) => member !== id,
+    );
+    order.splice(order.indexOf(targetSlot) + 1, 0, id);
+    if (compact) setCompactPanel(id);
+    else if (maximized) setMaximized(undefined);
+    setRaised(targetSlot);
+    onChange({
+      ...layout,
+      order,
+      tabGroups: [...otherGroups, { panels: members, active: id }],
+      panels: {
+        ...layout.panels,
+        [id]: panelWithGeometry({ ...layout.panels[id], open: true }, layout.panels[target]),
+      },
+    });
+  };
+
+  const separate = (id: StudioPanelId) => {
+    const { placement, floating } = layout.panels[id];
+    placePanel(
+      id,
+      placement,
+      placement === 'floating'
+        ? fitFloating({ ...floating, x: floating.x + 32, y: floating.y + 32 }, dimensions)
+        : undefined,
+    );
   };
 
   const arrangedPanel = layout.panels[arrangeId];
-  const arrangedSiblings = panelOrder.filter(
+  const arrangedGroup = groupOf(arrangeId);
+  const tabTargets = availablePanels.filter(
     (id) =>
-      availablePanels.some((panel) => panel === id) &&
+      id !== arrangeId &&
       layout.panels[id].open &&
-      layout.panels[id].placement === arrangedPanel.placement,
+      (!arrangedGroup || groupOf(id) !== arrangedGroup),
   );
-  const arrangedIndex = arrangedSiblings.indexOf(arrangeId);
+  const arrangedSlot = slotOf(arrangeId);
+  const arrangedSiblings = openSlots.filter(
+    (id) => layout.panels[id].placement === arrangedPanel.placement,
+  );
+  const arrangedIndex = arrangedSiblings.indexOf(arrangedSlot);
+  const insertArranged = (target: StudioPanelId, after: boolean) => {
+    const moved = panelOrder.filter((id) => slotOf(id) === arrangedSlot);
+    const order = panelOrder.filter((id) => !moved.includes(id));
+    order.splice(order.indexOf(target) + Number(after), 0, ...moved);
+    setRaised(undefined);
+    onChange({ ...layout, order });
+  };
   const moveArranged = (delta: -1 | 1) => {
     const other = arrangedSiblings[arrangedIndex + delta];
     if (arrangedIndex < 0 || !other) return;
-    const order = [...panelOrder];
-    const index = order.indexOf(arrangeId);
-    const otherIndex = order.indexOf(other);
-    [order[index], order[otherIndex]] = [other, arrangeId];
-    onChange({ ...layout, order });
+    insertArranged(other, delta > 0);
   };
 
   const layerArranged = (target: StudioPanelId | undefined, front: boolean) => {
-    if (!target || target === arrangeId) return;
-    const order = panelOrder.filter((id) => id !== arrangeId);
-    order.splice(order.indexOf(target) + Number(front), 0, arrangeId);
-    setRaised(undefined);
-    onChange({ ...layout, order });
+    if (target && target !== arrangedSlot) insertArranged(target, front);
   };
 
   const showWorkspace = (surface?: 'charts' | 'stage') => {
@@ -470,14 +795,27 @@ export function StudioDock({
   };
 
   const close = (id: StudioPanelId) => {
-    if (compactPanel === id) setCompactPanel(undefined);
-    if (maximized === id) setMaximized(undefined);
-    update(id, { ...layout.panels[id], open: false });
-    focusWindow(id);
+    const group = groupOf(id);
+    const next = group && openMembers(group).find((member) => member !== id);
+    if (compactPanel === id) setCompactPanel(next);
+    if (maximized === id) setMaximized(next);
+    onChange({
+      ...layout,
+      ...(next && group?.active === id
+        ? { tabGroups: groups.map((item) => (item === group ? { ...item, active: next } : item)) }
+        : {}),
+      panels: { ...layout.panels, [id]: { ...layout.panels[id], open: false } },
+    });
+    if (next && document.activeElement?.closest('.studio-dock-panel')) tabToFocus.current = next;
+    else focusWindow(id);
   };
 
   const toggle = (id: StudioPanelId) => {
     const panel = layout.panels[id];
+    if (groupOf(id) && !isVisible(id)) {
+      revealTab(id);
+      return;
+    }
     if (compact || (!desk && overlay)) {
       if (overlay === id) {
         if (compact) showWorkspace();
@@ -495,15 +833,18 @@ export function StudioDock({
   };
 
   const resizeLimits = (id: StudioPanelId, placement: StudioPanelPlacement) => {
+    const slot = slotOf(id);
     const vertical = stackDock(placement);
-    const sizes = vertical ? heights : widths;
+    const sizes = vertical
+      ? new Map([...heights].filter(([member]) => !foldedStacks.includes(member)))
+      : widths;
     const available = vertical ? stackBudget : sideBudget;
-    const count = sizes.size + Number(!sizes.has(id));
+    const count = sizes.size + Number(!sizes.has(slot));
     const minimum = Math.min(vertical ? minStack : minSide, Math.floor(available / count));
     const spare = available - minimum * count;
     const others = [...sizes.keys()].reduce(
       (total, other) =>
-        total + (other === id ? 0 : clamp(view[other].size, minimum, available) - minimum),
+        total + (other === slot ? 0 : clamp(view[other].size, minimum, available) - minimum),
       0,
     );
     const extra = available - minimum;
@@ -511,7 +852,7 @@ export function StudioDock({
     return {
       min: minimum,
       max: Math.floor(max),
-      size: sizes.get(id) ?? view[id].size,
+      size: sizes.get(slot) ?? view[id].size,
       available,
       minimum,
       others,
@@ -519,12 +860,24 @@ export function StudioDock({
     };
   };
 
+  const capturePointer = (event: PointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const start = (event: PointerEvent<HTMLElement>, id: StudioPanelId, kind: GestureKind) => {
     if (
       event.button !== 0 ||
       event.isPrimary === false ||
       drag.current ||
-      !(kind === 'panel-move' ? isVisible(id) : regular)
+      !(kind === 'panel-move' ? isVisible(id) : regular) ||
+      !capturePointer(event)
     )
       return;
     const source = layout.panels[id];
@@ -539,15 +892,27 @@ export function StudioDock({
       startX: event.clientX,
       startY: event.clientY,
     };
-    event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
-    try {
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-    } catch {
-      drag.current = undefined;
+    if (source.placement === 'floating') setRaised(slotOf(id));
+  };
+
+  const startSurface = (event: PointerEvent<HTMLElement>, id: SurfaceId) => {
+    if (
+      event.button !== 0 ||
+      event.isPrimary === false ||
+      drag.current ||
+      surfaceOnly ||
+      overlay ||
+      !capturePointer(event)
+    )
       return;
-    }
-    if (source.placement === 'floating') setRaised(id);
+    drag.current = {
+      id,
+      kind: 'surface-move',
+      pointerId: event.pointerId,
+      source: layout.surfaceLayout,
+      startX: event.clientX,
+      startY: event.clientY,
+    };
   };
 
   const resizeOrMove = (active: Gesture, x: number, y: number): StudioPanelStateV1 => {
@@ -587,20 +952,52 @@ export function StudioDock({
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     if (done) cancelDrag();
-    if (!apply || !samePanel(active.source, layout.panels[active.id])) return;
+    if (!apply) return;
     const deltaX = event.clientX - active.startX;
     const deltaY = event.clientY - active.startY;
+    if (active.kind === 'surface-move') {
+      if (surfaceOnly || overlay || active.source !== layout.surfaceLayout) return;
+      const bounds = body.current?.getBoundingClientRect();
+      if (!bounds?.width || !bounds.height || Math.hypot(deltaX, deltaY) < 6) {
+        setDrop(undefined);
+        return;
+      }
+      const zone = dropPlacement(bounds, event.clientX, event.clientY);
+      const placement = zone === 'floating' ? undefined : zone;
+      if (done) {
+        if (placement) arrangeSurface(active.id, placement);
+      } else setDrop({ surfaceOnly: true, placement });
+      return;
+    }
+    if (!samePanel(active.source, layout.panels[active.id])) return;
     if (active.kind === 'panel-move') {
       if (!isVisible(active.id)) return;
       const bounds = body.current?.getBoundingClientRect();
-      if (!bounds?.width || !bounds.height) return;
       if (Math.hypot(deltaX, deltaY) < 6) {
         setDraft(undefined);
         setDrop(undefined);
         return;
       }
+      const header = document
+        .elementFromPoint?.(event.clientX, event.clientY)
+        ?.closest('.studio-dock-panel-header');
+      const tabTarget = header && headers.current.get(header);
+      if (
+        tabTarget &&
+        tabTarget !== active.id &&
+        slotOf(tabTarget) !== slotOf(active.id) &&
+        isVisible(tabTarget)
+      ) {
+        if (done) groupWith(active.id, tabTarget);
+        else {
+          setDraft(undefined);
+          setDrop({ tabTarget });
+        }
+        return;
+      }
+      if (!bounds?.width || !bounds.height) return;
       const placement = dropPlacement(bounds, event.clientX, event.clientY);
-      const movingFloat = active.source.placement === 'floating' && regular;
+      const movingFloat = active.source.placement === 'floating' && regular && !groupOf(active.id);
       const floating =
         placement === 'floating'
           ? movingFloat
@@ -638,6 +1035,33 @@ export function StudioDock({
     setDrop(undefined);
   };
 
+  const surfaceGrip = (id: SurfaceId) => (
+    <button
+      type="button"
+      className="studio-dock-drag"
+      aria-label={`Move ${surfaceNames[id]} panel`}
+      aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
+      title="Drag or press Alt+arrow to move this panel."
+      onPointerDown={(event) => startSurface(event, id)}
+      onKeyDown={(event) => {
+        const placement = moveShortcuts[event.key];
+        if (
+          !event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          !placement ||
+          placement === 'floating'
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        arrangeSurface(id, placement);
+      }}
+    >
+      <GripHorizontal size={16} aria-hidden="true" />
+    </button>
+  );
+
   const changeWithArrow = (event: KeyboardEvent, id: StudioPanelId, kind: GestureKind) => {
     if (event.ctrlKey || event.metaKey) return;
     if (kind === 'panel-move' && event.altKey && isVisible(id)) {
@@ -645,7 +1069,8 @@ export function StudioDock({
       if (placement) {
         event.preventDefault();
         event.stopPropagation();
-        placePanel(id, placement);
+        if (event.shiftKey && groupOf(id)) placeGroup(id, placement);
+        else placePanel(id, placement);
       }
       return;
     }
@@ -670,25 +1095,61 @@ export function StudioDock({
     );
   };
 
+  const changeTabWithKey = (event: KeyboardEvent, members: StudioPanelId[], id: StudioPanelId) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = members.indexOf(id);
+    const next = {
+      ArrowLeft: members.at(index - 1),
+      ArrowRight: members[(index + 1) % members.length],
+      Home: members[0],
+      End: members.at(-1),
+    }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    event.stopPropagation();
+    revealTab(next, true);
+  };
+
   const panelStyle = (id: StudioPanelId): CSSProperties => {
     const panel = view[id];
-    if (overlay === id) return { position: 'absolute', inset: 0, zIndex: 12 };
+    const slot = slotOf(id);
+    const folded = groupOf(id)?.folded;
+    if (overlay === id)
+      return {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: folded ? 'auto' : 0,
+        left: 0,
+        zIndex: 12,
+      };
     if (id === 'cast' && inlineHost) return {};
     switch (panel.placement) {
       case 'left':
-        return { gridColumn: left.indexOf(id) + 1, gridRow: deskColumns ? '1 / -1' : canvasRow };
+        return {
+          gridColumn: left.indexOf(slot) + 1,
+          gridRow: deskColumns ? '1 / -1' : canvasRow,
+          alignSelf: folded ? 'start' : undefined,
+        };
       case 'right':
         return {
-          gridColumn: chartsColumn + right.indexOf(id) + (previewWidth ? 2 : 1),
+          gridColumn: canvasColumn + surfaceColumns.length + right.indexOf(slot),
           gridRow: deskColumns ? '1 / -1' : canvasRow,
-          marginTop: preview && id === 'inspector' ? previewHeight : undefined,
+          alignSelf: folded ? 'start' : undefined,
+          marginTop: preview && slot === inspectorSlot ? previewHeight : undefined,
         };
       case 'top':
       case 'bottom':
         return {
-          gridColumn: deskColumns ? chartsColumn : '1 / -1',
+          gridColumn: !deskColumns
+            ? '1 / -1'
+            : horizontalSplit
+              ? `${canvasColumn} / span 2`
+              : canvasColumn,
           gridRow:
-            panel.placement === 'top' ? top.indexOf(id) + 1 : canvasRow + bottom.indexOf(id) + 1,
+            panel.placement === 'top'
+              ? top.indexOf(slot) + 1
+              : canvasRow + surfaceRows.length + bottom.indexOf(slot),
         };
       case 'floating': {
         const { x, y, width, height } = fitFloating(panel.floating, dimensions);
@@ -697,8 +1158,8 @@ export function StudioDock({
           left: x,
           top: y,
           width,
-          height,
-          zIndex: raised === id ? 8 : 3 + panelOrder.indexOf(id),
+          height: folded ? undefined : height,
+          zIndex: raised === slot ? 8 : 3 + panelOrder.indexOf(slot),
         };
       }
     }
@@ -711,7 +1172,7 @@ export function StudioDock({
   const stageStyle: CSSProperties =
     preview && inspectorColumn >= 0
       ? { gridColumn: stageColumn, gridRow: '1 / -1', alignSelf: 'start', height: previewHeight }
-      : { gridColumn: stageColumn, gridRow: preview ? '1 / -1' : canvasRow };
+      : { gridColumn: stageColumn, gridRow: preview ? '1 / -1' : stageRow };
 
   const reset = () => {
     setCompactPanel(undefined);
@@ -725,6 +1186,15 @@ export function StudioDock({
   const dismissWindow = () => {
     setWindowOpen(false);
     windowButton.current?.focus({ preventScroll: true });
+  };
+
+  const dismissLayoutOptions = () => {
+    setCompactPanel(undefined);
+    setCompactSurface('charts');
+    setMaximized(undefined);
+    setRaised(undefined);
+    cancelDrag();
+    dismissWindow();
   };
 
   const runWindowAction = (action: () => void) => {
@@ -867,7 +1337,7 @@ export function StudioDock({
                 </button>
               ))}
               {availablePanels.map((id) => {
-                const open = compact ? isVisible(id) : view[id].open;
+                const open = compact || groupOf(id) ? isVisible(id) : view[id].open;
                 return (
                   <button
                     type="button"
@@ -897,6 +1367,50 @@ export function StudioDock({
                       ))}
                     </select>
                   </label>
+                  {tabTargets.length > 0 && (
+                    <label>
+                      Tab with panel
+                      <select
+                        value=""
+                        onChange={(event) => {
+                          const target = event.target.value as StudioPanelId;
+                          if (target) groupWith(arrangeId, target);
+                        }}
+                      >
+                        <option value="">Choose a panel</option>
+                        {tabTargets.map((id) => (
+                          <option key={id} value={id}>
+                            {panelNames[id]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {arrangedGroup && (
+                    <>
+                      <label>
+                        Group placement
+                        <select
+                          value={arrangedPanel.placement}
+                          onChange={(event) =>
+                            placeGroup(arrangeId, event.target.value as StudioPanelPlacement)
+                          }
+                        >
+                          {placements.map((placement) => (
+                            <option key={placement} value={placement}>
+                              {placementNames[placement]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button type="button" onClick={() => toggleFold(arrangedGroup)}>
+                        {arrangedGroup.folded ? 'Unfold tab group' : 'Fold tab group'}
+                      </button>
+                      <button type="button" onClick={() => separate(arrangeId)}>
+                        Separate tab
+                      </button>
+                    </>
+                  )}
                   <label>
                     Panel placement
                     <select
@@ -954,6 +1468,50 @@ export function StudioDock({
                     )}
                 </div>
               </details>
+              <details className="studio-dock-arrange">
+                <summary>Arrange surfaces</summary>
+                <div>
+                  {(Object.keys(surfaceNames) as SurfaceId[]).map((id) => (
+                    <label key={id}>
+                      {surfaceNames[id]} placement
+                      <select
+                        value={id === 'stage' ? stagePlacement : oppositePlacement[stagePlacement]}
+                        onChange={(event) =>
+                          arrangeSurface(id, event.target.value as SurfacePlacement)
+                        }
+                      >
+                        {surfacePlacements.map((placement) => (
+                          <option key={placement} value={placement}>
+                            {placementNames[placement]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                  <label>
+                    Stage split percentage
+                    <input
+                      type="range"
+                      min={stageSizeRange.min}
+                      max={stageSizeRange.max}
+                      step={stageSizeRange.step}
+                      value={stageSize}
+                      aria-valuetext={`${stageSize}%`}
+                      onChange={(event) =>
+                        onChange({
+                          ...layout,
+                          surfaceLayout: {
+                            stagePlacement,
+                            stageSize: event.currentTarget.valueAsNumber,
+                          },
+                        })
+                      }
+                    />
+                    <span aria-hidden="true">{stageSize}%</span>
+                  </label>
+                </div>
+              </details>
+              {windowOpen && windowOptions?.(dismissLayoutOptions)}
               <button type="button" onClick={() => runWindowAction(reset)}>
                 <RotateCcw size={14} aria-hidden="true" />
                 Reset panels
@@ -973,7 +1531,7 @@ export function StudioDock({
       >
         {drop && (
           <div className="studio-dock-drop-zones" aria-hidden="true">
-            {placements.map((placement) => (
+            {(drop.surfaceOnly ? surfacePlacements : placements).map((placement) => (
               <div
                 key={placement}
                 className="studio-dock-drop-zone"
@@ -1001,13 +1559,15 @@ export function StudioDock({
             id={`${idPrefix}-charts`}
             className="studio-dock-charts"
             data-covered={chartsCovered}
+            data-surface-placement={oppositePlacement[stagePlacement]}
             inert={chartsCovered ? true : undefined}
-            style={{ gridColumn: chartsColumn, gridRow: canvasRow }}
+            style={{ gridColumn: chartsColumn, gridRow: chartsRow }}
           >
             <header
               className="studio-dock-panel-header studio-dock-surface-header"
               hidden={surfaceOnly}
             >
+              {surfaceGrip('charts')}
               <h2>Charts</h2>
             </header>
             {charts}
@@ -1018,6 +1578,8 @@ export function StudioDock({
           className="studio-dock-stage"
           data-covered={stageCovered}
           data-preview={preview}
+          data-split={split}
+          data-surface-placement={stagePlacement}
           inert={stageCovered ? true : undefined}
           style={stageStyle}
         >
@@ -1026,6 +1588,7 @@ export function StudioDock({
               className="studio-dock-panel-header studio-dock-surface-header"
               hidden={surfaceOnly}
             >
+              {surfaceGrip('stage')}
               <h2>Stage</h2>
               {onStageFullscreen && (
                 <button
@@ -1046,6 +1609,9 @@ export function StudioDock({
           const panel = view[id];
           const name = panelNames[id];
           const visible = isVisible(id);
+          const group = groupOf(id);
+          const tabs = group && openMembers(group);
+          const slot = slotOf(id);
           const floating = panel.placement === 'floating';
           const inline = id === 'cast' && !!inlineHost;
           const { min, max, size } = resizeLimits(id, panel.placement);
@@ -1055,7 +1621,8 @@ export function StudioDock({
               data-dock={panel.placement}
               data-expanded={overlay === id}
               data-inline={inline}
-              data-stage-stack={preview && id === 'inspector' && panel.placement === 'right'}
+              data-tab-group={!!group}
+              data-stage-stack={preview && slot === inspectorSlot && panel.placement === 'right'}
               key={id}
               id={`${idPrefix}-${id}`}
               aria-label={`${name} panel`}
@@ -1063,32 +1630,49 @@ export function StudioDock({
               hidden={!visible}
               style={visible ? panelStyle(id) : undefined}
               onPointerDownCapture={() => {
-                if (floating && regular) setRaised(id);
+                if (floating && regular) setRaised(slot);
               }}
               onFocusCapture={() => {
-                if (floating && regular) setRaised(id);
+                if (floating && regular) setRaised(slot);
               }}
             >
-              <header className="studio-dock-panel-header">
+              <header
+                className="studio-dock-panel-header"
+                data-tab-drop={drop?.tabTarget === id || undefined}
+                ref={(header) => {
+                  if (header) {
+                    headers.current.set(header, id);
+                    return () => {
+                      headers.current.delete(header);
+                    };
+                  }
+                }}
+              >
                 {visible && (
                   <button
                     type="button"
                     className="studio-dock-drag"
                     aria-label={`Move ${floating ? 'floating ' : ''}${name} panel`}
-                    aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+F"
-                    aria-description={
-                      floating
-                        ? 'Arrow keys move the floating panel. Alt plus an arrow docks it. Alt+F floats it.'
-                        : 'Drag to move the panel. Alt plus an arrow docks it. Alt+F floats it.'
+                    aria-keyshortcuts={
+                      group
+                        ? 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+F Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Alt+Shift+ArrowUp Alt+Shift+ArrowDown Alt+Shift+F'
+                        : 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+F'
                     }
-                    title="Drag to dock or float. Alt+arrow docks, Alt+F floats."
+                    aria-description={
+                      group
+                        ? 'Drag to move this tab. Add Shift to Alt plus an arrow or F to move the whole group.'
+                        : floating
+                          ? 'Arrow keys move the floating panel. Alt plus an arrow docks it. Alt+F floats it.'
+                          : 'Drag to move the panel. Alt plus an arrow docks it. Alt+F floats it.'
+                    }
+                    title="Drag to dock, float or join another panel’s tabs. Alt+arrow docks, Alt+F floats."
                     onPointerDown={(event) => start(event, id, 'panel-move')}
                     onKeyDown={(event) => changeWithArrow(event, id, 'panel-move')}
                   >
                     <GripHorizontal size={16} aria-hidden="true" />
                   </button>
                 )}
-                <h2>{name}</h2>
+                {!group && <h2>{name}</h2>}
                 {!compact && (
                   <select
                     aria-label={`Dock ${name} panel`}
@@ -1116,6 +1700,18 @@ export function StudioDock({
                     )}
                   </button>
                 )}
+                {group && (
+                  <button
+                    type="button"
+                    aria-label={group.folded ? 'Unfold tab group' : 'Fold tab group'}
+                    title={group.folded ? 'Unfold tab group' : 'Fold tab group'}
+                    aria-expanded={!group.folded}
+                    aria-controls={`${idPrefix}-content-${id}`}
+                    onClick={() => toggleFold(group)}
+                  >
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label={`Close ${name} panel`}
@@ -1124,11 +1720,44 @@ export function StudioDock({
                 >
                   <X size={15} aria-hidden="true" />
                 </button>
+                {visible && tabs && (
+                  <div className="studio-dock-tabs" role="tablist" aria-label="Grouped panels">
+                    {tabs.map((member) => (
+                      <button
+                        key={member}
+                        type="button"
+                        id={`${idPrefix}-tab-${member}`}
+                        role="tab"
+                        aria-selected={member === id}
+                        aria-controls={`${idPrefix}-content-${member}`}
+                        tabIndex={member === id ? 0 : -1}
+                        onClick={() => revealTab(member, true)}
+                        onKeyDown={(event) => changeTabWithKey(event, tabs, member)}
+                      >
+                        {panelNames[member]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {drop?.tabTarget === id && (
+                  <span className="studio-dock-tab-target" aria-hidden="true">
+                    Tab with {name}
+                  </span>
+                )}
               </header>
-              <div className="studio-dock-panel-content">{panels[id]}</div>
+              <div
+                className="studio-dock-panel-content"
+                id={`${idPrefix}-content-${id}`}
+                role={group ? 'tabpanel' : undefined}
+                aria-labelledby={visible && group ? `${idPrefix}-tab-${id}` : undefined}
+                hidden={group?.folded}
+              >
+                {panels[id]}
+              </div>
               {visible &&
                 regular &&
                 !inline &&
+                !group?.folded &&
                 (floating ? (
                   <button
                     type="button"
