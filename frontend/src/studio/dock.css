@@ -180,6 +180,10 @@
   top: 0;
 }
 
+.studio-dock-drop-zones[data-surfaces='true'] .studio-dock-drop-zone[data-dock-zone='top'] {
+  align-items: end;
+}
+
 .studio-dock-drop-zone[data-dock-zone='bottom'] {
   bottom: 0;
 }

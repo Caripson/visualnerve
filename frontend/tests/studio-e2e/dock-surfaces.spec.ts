@@ -10,7 +10,7 @@ async function dragSurface(
   handle: Locator,
   target:
     | { edge: 'top' | 'left' }
-    | { surface: 'stage' | 'charts'; pane: Locator; title?: Locator },
+    | { surface: 'stage' | 'charts'; pane: Locator; title?: Locator; blankTitle?: boolean },
 ) {
   const body = page.locator('.studio-dock-body');
   const destination = 'edge' in target ? body : (target.title ?? target.pane);
@@ -25,12 +25,16 @@ async function dragSurface(
   await page.mouse.down();
   try {
     await page.mouse.move(dropPoint.x, dropPoint.y, { steps: 12 });
-    if ('edge' in target)
+    if ('edge' in target) {
+      const marker = body.locator(`[data-dock-zone="${target.edge}"] span`);
+      await expect(marker).toBeVisible();
+      const label = (await marker.boundingBox())!;
+      await page.mouse.move(label.x + label.width / 2, label.y + label.height / 2);
       await expect(body.locator(`[data-dock-zone="${target.edge}"]`)).toHaveAttribute(
         'data-active',
         'true',
       );
-    else {
+    } else {
       if (target.title) {
         const topZone = body.locator('[data-dock-zone="top"]');
         await expect(topZone).toBeVisible();
@@ -39,6 +43,17 @@ async function dragSurface(
         expect(dropPoint.x).toBeLessThan(bounds.x + bounds.width);
         expect(dropPoint.y).toBeGreaterThan(bounds.y);
         expect(dropPoint.y).toBeLessThan(bounds.y + bounds.height);
+        if (target.blankTitle) {
+          expect(
+            await page.evaluate(({ x, y }) => {
+              const hit = document.elementFromPoint(x, y);
+              return (
+                !!hit?.closest('.studio-dock-surface-header') &&
+                !hit.closest('.studio-dock-surface-title, button')
+              );
+            }, dropPoint),
+          ).toBe(true);
+        }
         await expect(topZone).toHaveAttribute('data-active', 'false');
       }
       await expect(target.pane.locator(`[data-surface-drop="${target.surface}"]`)).toBeVisible();
@@ -102,6 +117,21 @@ test('docks Stage and Charts by their titles and resizes and restores the split'
     surface: 'charts',
     pane: charts,
     title: chartsTitleText,
+  });
+  await expectBefore(charts, stage, 'x');
+
+  await dragSurface(page, stageTitle, {
+    surface: 'charts',
+    pane: charts,
+    title: chartsTitle,
+    blankTitle: true,
+  });
+  await expectBefore(stage, charts, 'x');
+  await dragSurface(page, chartsTitle, {
+    surface: 'stage',
+    pane: stage,
+    title: stageTitle,
+    blankTitle: true,
   });
   await expectBefore(charts, stage, 'x');
 
@@ -190,6 +220,13 @@ test.describe('Studio surface touch', () => {
     await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
     try {
       await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
+      const marker = body.locator('[data-dock-zone="top"] span');
+      await expect(marker).toBeVisible();
+      const label = (await marker.boundingBox())!;
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: label.x + label.width / 2, y: label.y + label.height / 2 }],
+      });
       await expect(body.locator('[data-dock-zone="top"]')).toHaveAttribute('data-active', 'true');
     } finally {
       await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

@@ -1059,8 +1059,8 @@ export function StudioDock({
       const otherPlacement =
         other === 'charts' ? oppositePlacement[stagePlacement] : stagePlacement;
       const hit = document.elementFromPoint(clientX, clientY);
-      const overTitle = !!hit?.closest('.studio-dock-surface-title, .studio-dock-drag');
-      const swap = otherVisible && otherPane?.contains(hit) && (overTitle || zone === 'floating');
+      const overHeader = hit?.closest('.studio-dock-surface-header');
+      const swap = otherVisible && otherPane?.contains(hit) && (overHeader || zone === 'floating');
       const placement = swap ? otherPlacement : zone === 'floating' ? undefined : zone;
       if (done) {
         if (placement) arrangeSurface(active.id, placement);
@@ -1145,7 +1145,7 @@ export function StudioDock({
       className="studio-dock-drag"
       aria-label={`Move ${surfaceNames[id]} panel`}
       aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
-      title="Drag to an edge to dock, onto the other panel title to swap, or use Alt+arrow."
+      title="Drag to an edge to dock, onto the other panel’s title bar to swap, or use Alt+arrow."
       onKeyDown={(event) => {
         const placement = moveShortcuts[event.key];
         if (
@@ -1661,7 +1661,11 @@ export function StudioDock({
         onLostPointerCapture={(event) => pointer(event, true, false)}
       >
         {drop && (
-          <div className="studio-dock-drop-zones" aria-hidden="true">
+          <div
+            className="studio-dock-drop-zones"
+            aria-hidden="true"
+            data-surfaces={drop.surfaceOnly}
+          >
             {(drop.surfaceOnly ? surfacePlacements : placements).map((placement) => (
               <div
                 key={placement}
