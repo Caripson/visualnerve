@@ -75,6 +75,56 @@ it('renders adjacent half-open spans and selects the same sprite as Stage', () =
   expect(props.onAddChannel).toHaveBeenCalledOnce();
 });
 
+it('toggles channel preview state separately from channel and span selection', () => {
+  const props = {
+    ...scoreProps(),
+    onRemoveChannel: vi.fn(),
+    onToggleChannelHidden: vi.fn(),
+    onToggleChannelSolo: vi.fn(),
+  };
+  const { rerender } = render(<StudioScore {...props} />);
+  const select = screen.getByRole('button', { name: 'Select channel Channel one' });
+  const hide = screen.getByRole('button', { name: 'Hide channel Channel one' });
+  const solo = screen.getByRole('button', { name: 'Solo channel Channel one' });
+  const secondSolo = screen.getByRole('button', { name: 'Solo channel Channel two' });
+  fireEvent.click(select);
+  expect(select).toHaveAttribute('aria-pressed', 'true');
+  expect(hide).toHaveAttribute('aria-pressed', 'false');
+  expect(hide).toHaveAttribute('title', 'Hide channel in the Stage editor');
+  expect(solo).toHaveAttribute('aria-pressed', 'false');
+  expect(solo).toHaveAttribute('title', 'Solo channel in the Stage editor');
+
+  hide.focus();
+  fireEvent.click(hide);
+  expect(props.onToggleChannelHidden).toHaveBeenCalledExactlyOnceWith(firstTrack);
+  expect(props.onToggleChannelSolo).not.toHaveBeenCalled();
+  const hidden = new Set([firstTrack]);
+  rerender(<StudioScore {...props} hiddenChannelIds={hidden} />);
+  expect(hide).toHaveFocus();
+  expect(hide).toHaveAttribute('aria-pressed', 'true');
+  expect(hide.parentElement).toHaveAttribute('data-preview-hidden', 'true');
+  expect(select).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: /frames 5 through 11/ })).toBeVisible();
+
+  fireEvent.click(solo);
+  expect(props.onToggleChannelSolo).toHaveBeenCalledExactlyOnceWith(firstTrack);
+  rerender(<StudioScore {...props} hiddenChannelIds={hidden} soloChannelId={firstTrack} />);
+  expect(solo).toHaveAttribute('aria-pressed', 'true');
+  expect(hide).toHaveAttribute('aria-pressed', 'true');
+  expect(hide.parentElement).not.toHaveAttribute('data-preview-hidden');
+  expect(secondSolo).toHaveAttribute('aria-pressed', 'false');
+  expect(secondSolo.parentElement).toHaveAttribute('data-preview-hidden', 'true');
+
+  fireEvent.click(solo);
+  expect(props.onToggleChannelSolo).toHaveBeenNthCalledWith(2, firstTrack);
+  rerender(<StudioScore {...props} hiddenChannelIds={hidden} />);
+  expect(hide.parentElement).toHaveAttribute('data-preview-hidden', 'true');
+  expect(secondSolo.parentElement).not.toHaveAttribute('data-preview-hidden');
+  expect(props.onSelect).not.toHaveBeenCalled();
+  expect(props.onUpdateSpan).not.toHaveBeenCalled();
+  expect(props.onRemoveChannel).not.toHaveBeenCalled();
+});
+
 it('previews a pointer move and commits one timed range in the targeted channel', () => {
   const props = scoreProps();
   const { container } = render(<StudioScore {...props} />);

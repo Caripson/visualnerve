@@ -206,10 +206,24 @@ export function addStudioSpan(
     )
     .sort((a, b) => a.firstFrame - b.firstFrame);
   let start = firstFrame ?? 0;
+  let end = scene.frameCount;
   if (firstFrame === undefined) {
     for (const interval of intervals) {
       if (start + defaultSpanFrames <= interval.firstFrame) break;
       start = Math.max(start, interval.endFrame);
+    }
+  } else {
+    if (!Number.isSafeInteger(start) || start < 0 || start >= scene.frameCount)
+      throw new StorageError(422, 'Choose a frame within the Score scene.');
+    for (const interval of intervals) {
+      if (interval.endFrame <= start) continue;
+      if (interval.firstFrame <= start)
+        throw new StorageError(
+          422,
+          `Score frame ${start} is occupied by a span on this channel or sprite.`,
+        );
+      end = interval.firstFrame;
+      break;
     }
   }
   const span: ScoreSpan = {
@@ -217,7 +231,7 @@ export function addStudioSpan(
     spriteId,
     channelId,
     firstFrame: start,
-    endFrame: Math.min(scene.frameCount, start + defaultSpanFrames),
+    endFrame: Math.min(end, start + defaultSpanFrames),
   };
   return {
     graph: withStudioProject(graph, { ...studio, spans: [...studio.spans, span] }),

@@ -140,6 +140,7 @@ import {
 } from './layout-sets';
 import { useStudioFullscreen } from './useStudioFullscreen';
 import { projectStudioKeyframes } from './keyframes';
+import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import {
   moveStudioScene,
@@ -379,6 +380,9 @@ export default function StudioWorkspace({
   );
   const [editorPreview, setEditorPreview] = useState<StudioScorePosition>();
   const [editingSceneId, setEditingSceneId] = useState<string>();
+  const [channelViews, setChannelViews] = useState<ReadonlyMap<string, StudioChannelVisibility>>(
+    () => new Map(),
+  );
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
   const [chartPreview, setChartPreview] = useState(false);
   const [stagePreview, setStagePreview] = useState(false);
@@ -586,7 +590,13 @@ export default function StudioWorkspace({
     project?.scenes.find(({ id }) => id === livePosition?.sceneId) ??
     project?.scenes[0];
   const codeScene = project?.scenes.find(({ id }) => id === codeSceneId) ?? scene;
-  const firstChannel = scene && project?.channels.find(({ sceneId }) => sceneId === scene.id);
+  const sceneChannels = project?.channels.filter(({ sceneId }) => sceneId === scene?.id) ?? [];
+  const firstChannel = sceneChannels[0];
+  const sceneChannelView = scene && channelViews.get(scene.id);
+  const scorePlacementFrame =
+    scene && livePosition?.sceneId === scene.id
+      ? Math.min(livePosition.frame, scene.frameCount - 1)
+      : 0;
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
@@ -683,14 +693,21 @@ export default function StudioWorkspace({
       first && projectStudioKeyframes(capture, { sceneId: first.id, frame: 0 }, animationsEnabled);
     return studioSpriteActivationIdsAt(stageActivationIndex, openingPose);
   }, [animationsEnabled, capture, pose, stageActivationIndex]);
-  const stageProject = useMemo(() => {
-    if (!capture || !pose) return capture;
-    const scheduled = new Set(capture.spans.map(({ spriteId }) => spriteId));
-    return {
-      ...capture,
-      sprites: capture.sprites.filter(({ id }) => !scheduled.has(id) || pose.has(id)),
-    };
-  }, [capture, pose]);
+  const stageSceneId = livePosition?.sceneId ?? scene?.id;
+  const stageChannelView =
+    !stageAudience && stageSceneId ? channelViews.get(stageSceneId) : undefined;
+  const stageProject = useMemo(
+    () =>
+      capture &&
+      projectStudioStage(
+        capture,
+        pose,
+        stageChannelView && stageSceneId
+          ? { ...stageChannelView, sceneId: stageSceneId }
+          : undefined,
+      ),
+    [capture, pose, stageChannelView, stageSceneId],
+  );
   const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
   const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
   const selectedSpan =
@@ -840,6 +857,43 @@ export default function StudioWorkspace({
       ...placeStudioMember(current, id, position),
       openStage: true,
     }));
+  }
+
+  function placeInScore(
+    id: string,
+    target: { channelId: string; firstFrame: number },
+    fromCast = false,
+  ) {
+    editAndReport(
+      'Place Cast member in Score',
+      (current) => {
+        const { graph: placed, spriteId } = placeStudioMember(current, id, stagePosition());
+        return {
+          ...addStudioSpan(placed, spriteId, target.channelId, target.firstFrame),
+          spriteId,
+          openStage: fromCast,
+        };
+      },
+      fromCast ? setError : setScoreEditError,
+    );
+  }
+
+  function toggleScoreChannel(channelId: string, action: 'hide' | 'solo') {
+    if (!scene) return;
+    setChannelViews((previous) => {
+      const current = previous.get(scene.id);
+      const hiddenChannelIds = new Set(current?.hiddenChannelIds);
+      let soloChannelId = current?.soloChannelId;
+      if (action === 'solo') soloChannelId = soloChannelId === channelId ? undefined : channelId;
+      else if (hiddenChannelIds.has(channelId)) hiddenChannelIds.delete(channelId);
+      else hiddenChannelIds.add(channelId);
+
+      const next = new Map(previous);
+      if (hiddenChannelIds.size || soloChannelId)
+        next.set(scene.id, { hiddenChannelIds, soloChannelId });
+      else next.delete(scene.id);
+      return next;
+    });
   }
 
   function changeSprite(id: string, changes: SpriteChanges) {
@@ -1620,6 +1674,18 @@ export default function StudioWorkspace({
       onImport={(file) => void importImage(file)}
       onReplace={(id, file) => void importImage(file, { replaceCastId: id })}
       onPlace={place}
+      scorePlacement={
+        editable && scene
+          ? {
+              sceneId: scene.id,
+              sceneName: scene.name,
+              frame: scorePlacementFrame,
+              channels: sceneChannels,
+              onPlace: (id, channelId) =>
+                placeInScore(id, { channelId, firstFrame: scorePlacementFrame }, true),
+            }
+          : undefined
+      }
       onEditContent={editable && !run ? editCastContent : undefined}
       onOpenBehavior={openCastBehavior}
       onOpenBehaviorLibrary={openBehaviorLibrary}
@@ -2270,6 +2336,10 @@ export default function StudioWorkspace({
           }}
           selectedSpriteId={selection.spriteId}
           selectedSpanId={selection.spanId}
+          hiddenChannelIds={sceneChannelView?.hiddenChannelIds}
+          soloChannelId={sceneChannelView?.soloChannelId}
+          onToggleChannelHidden={(channelId) => toggleScoreChannel(channelId, 'hide')}
+          onToggleChannelSolo={(channelId) => toggleScoreChannel(channelId, 'solo')}
           onSelect={chooseSprite}
           onAddChannel={() =>
             editAndReport('Add Score channel', (current) => ({
@@ -2297,15 +2367,7 @@ export default function StudioWorkspace({
           onRemoveChannel={
             editable ? (id) => requestRemoval({ kind: 'channel', id, origin: 'score' }) : undefined
           }
-          onDropCast={(id, target) =>
-            editAndReport('Place Cast member in Score', (current) => {
-              const { graph: placed, spriteId } = placeStudioMember(current, id, stagePosition());
-              return {
-                ...addStudioSpan(placed, spriteId, target.channelId, target.firstFrame),
-                spriteId,
-              };
-            })
-          }
+          onDropCast={placeInScore}
         />
         {graph.simulation && (
           <div className="studio-queue-controls">
@@ -2858,7 +2920,7 @@ export default function StudioWorkspace({
             >
               <Settings2 size={14} aria-hidden="true" />
             </button>
-            {stageProject && (
+            {capture && (
               <>
                 <button
                   type="button"
@@ -2877,7 +2939,7 @@ export default function StudioWorkspace({
                     onClick={() =>
                       setStageExport({
                         frame: stageFrame,
-                        project: stageProject,
+                        project: projectStudioStage(capture, pose),
                         graph,
                         animation: pose,
                         opacityOverrides: previewPosition

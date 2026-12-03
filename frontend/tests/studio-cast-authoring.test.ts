@@ -114,6 +114,38 @@ it('creates a Stage member and its first sprite together and edits shared conten
   expect(getStudioProject(reopened)).toEqual(updated);
 });
 
+it('keeps exact-frame placement inside the available gap on the selected channel', () => {
+  const { graph, channel } = fixture();
+  const original = addStudioStageMember(graph, {
+    name: 'Shared title',
+    content: { kind: 'text', text: 'Start' },
+    position,
+  });
+  const occupied = addStudioSpan(original.graph, original.spriteId, channel.id, 12);
+  useEditor.getState().setGraph(occupied.graph);
+  useEditor.getState().command('Place Cast member in Score', (current) => {
+    const placed = placeStudioMember(current, original.castId, position);
+    return addStudioSpan(placed.graph, placed.spriteId, channel.id, 7).graph;
+  });
+  const placed = getStudioProject(useEditor.getState().graph!)!;
+  expect(placed.spans).toEqual([
+    expect.objectContaining({ id: occupied.spanId, firstFrame: 12, endFrame: 42 }),
+    expect.objectContaining({
+      channelId: channel.id,
+      firstFrame: 7,
+      endFrame: 12,
+      spriteId: placed.sprites[1].id,
+    }),
+  ]);
+  const invalid = placeStudioMember(useEditor.getState().graph!, original.castId, position);
+  expect(() => addStudioSpan(invalid.graph, invalid.spriteId, channel.id, 11)).toThrow('occupied');
+  expect(() => addStudioSpan(invalid.graph, invalid.spriteId, channel.id, 60)).toThrow(
+    'within the Score scene',
+  );
+  useEditor.getState().undo();
+  expect(getStudioProject(useEditor.getState().graph!)).toEqual(getStudioProject(occupied.graph));
+});
+
 it('keeps Cast buttons on their canonical marker through copy and protects their references during removal', () => {
   const { graph, scene, marker, otherMarker } = fixture();
   const { graph: linked, castId } = addStudioStageMember(graph, {

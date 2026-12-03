@@ -60,6 +60,14 @@ type CastType = keyof typeof castTypes;
 type CastSort = keyof typeof castSortOrders;
 type CastBehavior = ReturnType<typeof studioCastBehaviors>[number];
 
+interface CastScorePlacement {
+  sceneId: string;
+  sceneName: string;
+  frame: number;
+  channels: readonly { id: string; name: string }[];
+  onPlace: (castId: string, channelId: string) => void;
+}
+
 const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 function ordered<T>(
@@ -91,6 +99,7 @@ interface StudioCastPanelProps {
   onImport: (file: File) => void;
   onReplace: (id: string, file: File) => void;
   onPlace: (id: string) => void;
+  scorePlacement?: CastScorePlacement;
   onRename?: (id: string, name: string) => void;
   onEditContent?: (id: string) => void;
   onDelete?: (id: string) => void;
@@ -110,6 +119,7 @@ export function StudioCastPanel({
   onImport,
   onReplace,
   onPlace,
+  scorePlacement,
   onRename,
   onEditContent,
   onDelete,
@@ -568,9 +578,71 @@ export function StudioCastPanel({
             <Plus size={15} aria-hidden="true" />
             Place on Stage
           </button>
+          {selected && scorePlacement && (
+            <CastScorePlacementControl
+              key={scorePlacement.sceneId}
+              sceneName={scorePlacement.sceneName}
+              frame={scorePlacement.frame}
+              channels={scorePlacement.channels}
+              busy={busy}
+              onPlace={(channelId) => {
+                setDropError('');
+                scorePlacement.onPlace(selected.id, channelId);
+              }}
+            />
+          )}
         </footer>
       )}
     </aside>
+  );
+}
+
+function CastScorePlacementControl({
+  sceneName,
+  frame,
+  channels,
+  busy,
+  onPlace,
+}: Pick<CastScorePlacement, 'sceneName' | 'frame' | 'channels'> & {
+  busy: boolean;
+  onPlace: (channelId: string) => void;
+}) {
+  const positionId = useId();
+  const [channelId, setChannelId] = useState(channels[0]?.id);
+  const channel = channels.find(({ id }) => id === channelId) ?? channels[0];
+  return (
+    <div className="studio-cast-score-placement" role="group" aria-label="Score placement">
+      <span id={positionId}>
+        {sceneName} · Frame {frame}
+        {channels.length === 1 && channel && ` · ${channel.name}`}
+      </span>
+      {channels.length > 1 && (
+        <label>
+          Score channel
+          <select
+            value={channel?.id}
+            disabled={busy}
+            onChange={(event) => setChannelId(event.currentTarget.value)}
+          >
+            {channels.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!channel && <span>Add a Score channel to place this member.</span>}
+      <button
+        type="button"
+        aria-describedby={positionId}
+        disabled={busy || !channel}
+        onClick={() => channel && onPlace(channel.id)}
+      >
+        <Plus size={15} aria-hidden="true" />
+        Place at Score frame
+      </button>
+    </div>
   );
 }
 

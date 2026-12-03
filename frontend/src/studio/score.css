@@ -11,6 +11,10 @@
   color: var(--text);
 }
 
+.studio-score[data-channel-preview='true'] {
+  --score-channel-width: 10rem;
+}
+
 .studio-score-header {
   display: flex;
   flex: none;
@@ -114,17 +118,24 @@
   min-height: 2rem;
 }
 
-.studio-score-track-label {
+.studio-score-track-label,
+.studio-score-channel-header {
   position: sticky;
   z-index: 2;
   left: 0;
-  align-content: center;
   min-width: 0;
-  padding: 0 0.625rem;
   overflow: hidden;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+}
+
+.studio-score-track-label,
+.studio-score-channel-name {
+  align-content: center;
+  min-width: 0;
+  padding: 0 0.625rem;
+  overflow: hidden;
   color: var(--text);
   font-size: 0.74rem;
   text-overflow: ellipsis;
@@ -136,21 +147,69 @@
   color: var(--muted);
 }
 
-button.studio-score-track-label {
+.studio-score-channel-header {
+  display: flex;
+  align-items: stretch;
+}
+
+.studio-score[data-channel-preview='true'] .studio-score-channel-header {
+  padding-inline-end: 0.125rem;
+}
+
+.studio-score-channel-name {
   display: block;
-  width: 100%;
-  border-top: 0;
-  border-left: 0;
+  flex: 1 1 0;
+}
+
+button.studio-score-channel-name {
+  min-height: 0;
+  border: 0;
   border-radius: 0;
+  background: var(--surface);
   text-align: left;
 }
 
-button.studio-score-track-label[aria-pressed='true'] {
+.studio-score-channel-header:where([data-preview-hidden='true']) .studio-score-channel-name {
+  color: var(--muted);
+}
+
+button.studio-score-channel-name:hover,
+button.studio-score-channel-name[aria-pressed='true'] {
   background: var(--surface-alt);
+}
+
+button.studio-score-channel-name[aria-pressed='true'] {
   color: var(--accent);
 }
 
-button.studio-score-track-label:focus-visible {
+.studio-score-channel-toggle {
+  display: grid;
+  flex: 0 0 1.75rem;
+  align-self: center;
+  place-items: center;
+  width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  touch-action: manipulation;
+}
+
+.studio-score-channel-toggle:hover {
+  color: var(--text);
+}
+
+.studio-score-channel-toggle[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.studio-score-channel-name:focus-visible,
+.studio-score-channel-toggle:focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 

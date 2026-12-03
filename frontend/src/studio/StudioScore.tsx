@@ -1,4 +1,4 @@
-import { ArrowRight, Code2, Flag, Plus } from 'lucide-react';
+import { ArrowRight, Code2, Eye, EyeOff, Flag, Focus, Plus } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -32,12 +32,16 @@ interface StudioScoreProps {
   previewFrame?: number;
   selectedSpriteId?: string;
   selectedSpanId?: string;
+  hiddenChannelIds?: ReadonlySet<string>;
+  soloChannelId?: string;
   onSelect: (spriteId: string, spanId: string) => void;
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange) => void;
   onUpdateSpans?: (edits: StudioSpanRangeEdit[]) => void;
   onRemoveSpan?: (spanId: string) => void;
   onRemoveChannel?: (channelId: string) => void;
+  onToggleChannelHidden?: (channelId: string) => void;
+  onToggleChannelSolo?: (channelId: string) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
   onDropBehavior?: (
     definitionId: string,
@@ -200,6 +204,71 @@ function ScorePointLane({
           />
         )}
       </div>
+    </div>
+  );
+}
+
+function ScoreChannelHeader({
+  channel: { id, name },
+  selected,
+  hidden,
+  soloChannelId,
+  onSelect,
+  onToggleHidden,
+  onToggleSolo,
+}: {
+  channel: ScoreChannel;
+  selected: boolean;
+  hidden: boolean;
+  soloChannelId?: string;
+  onSelect?: (channelId: string) => void;
+  onToggleHidden?: (channelId: string) => void;
+  onToggleSolo?: (channelId: string) => void;
+}) {
+  const solo = soloChannelId === id;
+  const previewHidden = soloChannelId ? !solo : hidden;
+  return (
+    <div className="studio-score-channel-header" data-preview-hidden={previewHidden || undefined}>
+      {onSelect ? (
+        <button
+          type="button"
+          className="studio-score-channel-name"
+          title={name}
+          aria-label={`Select channel ${name}`}
+          aria-pressed={selected}
+          onClick={() => onSelect(id)}
+        >
+          {name}
+        </button>
+      ) : (
+        <span className="studio-score-channel-name" title={name}>
+          {name}
+        </span>
+      )}
+      {onToggleHidden && (
+        <button
+          type="button"
+          className="studio-score-channel-toggle"
+          aria-label={`Hide channel ${name}`}
+          title={hidden ? 'Clear channel hide' : 'Hide channel in the Stage editor'}
+          aria-pressed={hidden}
+          onClick={() => onToggleHidden(id)}
+        >
+          {hidden ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+        </button>
+      )}
+      {onToggleSolo && (
+        <button
+          type="button"
+          className="studio-score-channel-toggle"
+          aria-label={`Solo channel ${name}`}
+          title={solo ? 'Clear channel solo' : 'Solo channel in the Stage editor'}
+          aria-pressed={solo}
+          onClick={() => onToggleSolo(id)}
+        >
+          <Focus size={15} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }
@@ -440,12 +509,16 @@ export function StudioScore({
   previewFrame,
   selectedSpriteId,
   selectedSpanId,
+  hiddenChannelIds,
+  soloChannelId,
   onSelect,
   onAddChannel,
   onUpdateSpan,
   onUpdateSpans,
   onRemoveSpan,
   onRemoveChannel,
+  onToggleChannelHidden,
+  onToggleChannelSolo,
   onDropCast,
   onDropBehavior,
   onPreviewFrame,
@@ -510,6 +583,7 @@ export function StudioScore({
   const selectedChannel =
     channels.find(({ id }) => id === selectedChannelId) ??
     channels.find(({ id }) => id === selectedSpan?.channelId);
+  const previewSolo = channels.find(({ id }) => id === soloChannelId)?.id;
   const frameCount = scene?.frameCount ?? 1;
   const displayedFrame = clamp(previewFrame ?? playheadFrame ?? 0, 0, frameCount - 1);
   const hasTimeline =
@@ -856,6 +930,7 @@ export function StudioScore({
       className="studio-score"
       aria-labelledby={heading}
       data-multiple-spans={selectedSpans.length > 1 || undefined}
+      data-channel-preview={Boolean(onToggleChannelHidden || onToggleChannelSolo) || undefined}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) setBehaviorPreview(undefined);
       }}
@@ -993,22 +1068,15 @@ export function StudioScore({
             <ul className="studio-score-channels" aria-label="Channels">
               {channels.map((channel) => (
                 <li className="studio-score-row" key={channel.id}>
-                  {onRemoveChannel ? (
-                    <button
-                      type="button"
-                      className="studio-score-track-label"
-                      title={channel.name}
-                      aria-label={`Select channel ${channel.name}`}
-                      aria-pressed={selectedChannel?.id === channel.id}
-                      onClick={() => setSelectedChannelId(channel.id)}
-                    >
-                      {channel.name}
-                    </button>
-                  ) : (
-                    <span className="studio-score-track-label" title={channel.name}>
-                      {channel.name}
-                    </span>
-                  )}
+                  <ScoreChannelHeader
+                    channel={channel}
+                    selected={selectedChannel?.id === channel.id}
+                    hidden={hiddenChannelIds?.has(channel.id) ?? false}
+                    soloChannelId={previewSolo}
+                    onSelect={onRemoveChannel ? setSelectedChannelId : undefined}
+                    onToggleHidden={onToggleChannelHidden}
+                    onToggleSolo={onToggleChannelSolo}
+                  />
                   <div
                     className="studio-score-track"
                     data-channel-id={channel.id}

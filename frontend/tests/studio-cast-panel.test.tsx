@@ -67,6 +67,75 @@ it('shows Cast member identity, media, use counts and independent keyboard-acces
   expect(props.onReplace).not.toHaveBeenCalled();
 });
 
+it('places the selected member at the displayed Score frame using a valid channel', () => {
+  const props = panelProps();
+  const placement = {
+    sceneId: 'checkout',
+    sceneName: 'Checkout',
+    frame: 0,
+    channels: [
+      { id: 'notes', name: 'Notes' },
+      { id: 'actors', name: 'Actors' },
+    ],
+    onPlace: vi.fn(),
+  };
+  const { rerender } = render(
+    <StudioCastPanel {...props} scorePlacement={placement} compact selectedCastId={imageId} />,
+  );
+  const group = within(screen.getByRole('group', { name: 'Score placement' }));
+  const channel = group.getByRole('combobox', { name: 'Score channel' });
+  const place = group.getByRole('button', { name: 'Place at Score frame' });
+  expect(channel).toHaveValue('notes');
+  expect(place).toHaveAccessibleDescription('Checkout · Frame 0');
+  fireEvent.change(channel, { target: { value: 'actors' } });
+  expect(channel).toHaveValue('actors');
+
+  rerender(
+    <StudioCastPanel
+      {...props}
+      scorePlacement={{
+        ...placement,
+        frame: 12,
+        channels: [{ id: 'background', name: 'Background' }, ...placement.channels],
+      }}
+      compact
+      selectedCastId={shapeId}
+    />,
+  );
+  expect(channel).toHaveValue('actors');
+  expect(place).toHaveAccessibleDescription('Checkout · Frame 12');
+  fireEvent.click(place);
+  expect(placement.onPlace).toHaveBeenCalledExactlyOnceWith(shapeId, 'actors');
+  expect(props.onPlace).not.toHaveBeenCalled();
+
+  rerender(
+    <StudioCastPanel
+      {...props}
+      scorePlacement={{ ...placement, channels: placement.channels.slice(0, 1) }}
+      compact
+      selectedCastId={shapeId}
+    />,
+  );
+  expect(group.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(place).toHaveAccessibleDescription('Checkout · Frame 0 · Notes');
+  fireEvent.click(place);
+  expect(placement.onPlace).toHaveBeenLastCalledWith(shapeId, 'notes');
+
+  rerender(
+    <StudioCastPanel
+      {...props}
+      scorePlacement={{ ...placement, sceneId: 'opening', sceneName: 'Opening' }}
+      compact
+      busy
+      selectedCastId={shapeId}
+    />,
+  );
+  const opening = within(screen.getByRole('group', { name: 'Score placement' }));
+  expect(opening.getByRole('combobox', { name: 'Score channel' })).toHaveValue('notes');
+  expect(opening.getByRole('button', { name: 'Place at Score frame' })).toBeDisabled();
+  expect(placement.onPlace).toHaveBeenCalledTimes(2);
+});
+
 it('imports file picker selections and preserves the replacement target when selection changes', () => {
   const props = panelProps();
   const { rerender } = render(<StudioCastPanel {...props} selectedCastId={imageId} />);
