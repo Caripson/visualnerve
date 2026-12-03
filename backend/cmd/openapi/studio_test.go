@@ -37,12 +37,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 19 {
+	if len(actions) != 20 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
 	scoreRemovals := map[string]string{"marker.remove": "markerId", "cue.remove": "cueId", "scene.remove": "sceneId"}
-	var foundSceneMove bool
+	var foundSceneMove, foundStageFrame bool
 	for _, raw := range actions {
 		action := raw.(map[string]any)
 		props := action["properties"].(map[string]any)
@@ -69,6 +69,13 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 				t.Fatal("scene moves must address a saved UUID and a zero-based position", action)
 			}
 		}
+		if name == "stageFrame.set" {
+			foundStageFrame = true
+			frame := props["frame"].(map[string]any)
+			if !reflect.DeepEqual(action["required"], []any{"type", "frame"}) || frame["nullable"] != true || frame["additionalProperties"] != false {
+				t.Fatal("Stage frame command must take a strict frame object or null", action)
+			}
+		}
 	}
 	if len(chartActions) != 0 {
 		t.Fatal("missing documented Chart binding commands", chartActions)
@@ -79,7 +86,25 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	if !foundSceneMove {
 		t.Fatal("missing documented scene move command")
 	}
+	if !foundStageFrame {
+		t.Fatal("missing documented Stage frame command")
+	}
 	projectRecord := schemas["StudioProjectRecord"].(map[string]any)["properties"].(map[string]any)
+	stageFrame := schemas["StudioStageFrame"].(map[string]any)
+	if projectRecord["stageFrame"].(map[string]any)["$ref"] != "#/components/schemas/StudioStageFrame" ||
+		!reflect.DeepEqual(stageFrame["required"], []any{"widthPx", "heightPx", "background"}) || stageFrame["nullable"] == true {
+		t.Fatal("Studio projection must use the saved non-null Stage frame shape", stageFrame)
+	}
+	frameProperties := stageFrame["properties"].(map[string]any)
+	for _, key := range []string{"widthPx", "heightPx"} {
+		dimension := frameProperties[key].(map[string]any)
+		if dimension["type"] != "integer" || dimension["minimum"] != float64(1) || dimension["maximum"] != float64(8192) {
+			t.Fatal("Stage frame dimensions must be bounded world pixels", dimension)
+		}
+	}
+	if frameProperties["background"].(map[string]any)["pattern"] != `^(transparent|#[0-9A-Fa-f]{6})$` {
+		t.Fatal("Stage frame backgrounds must be transparent or six-digit hexadecimal", frameProperties)
+	}
 	chartBindings := projectRecord["chartBindings"].(map[string]any)["items"].(map[string]any)
 	if chartBindings["$ref"] != "#/components/schemas/StudioChartBinding" {
 		t.Fatal("Studio inspection must expose saved Chart bindings", chartBindings)

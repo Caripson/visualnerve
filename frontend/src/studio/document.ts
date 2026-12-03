@@ -144,6 +144,15 @@ export interface StudioChartBinding {
   action: { kind: 'goto'; markerId: UUID };
 }
 
+export interface StudioStageFrame {
+  widthPx: number;
+  heightPx: number;
+  background: string;
+}
+
+export const studioStageFrameMaxPixels = 8192;
+export const studioStageFrameFields = ['widthPx', 'heightPx', 'background'] as const;
+
 export interface StudioProjectV1 {
   schemaVersion: 1;
   assets: StudioAssetV1[];
@@ -152,6 +161,7 @@ export interface StudioProjectV1 {
   scenes: Scene[];
   channels: ScoreChannel[];
   spans: ScoreSpan[];
+  stageFrame?: StudioStageFrame;
   tracks?: StudioTrack[];
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
@@ -246,6 +256,27 @@ function integer(value: unknown, minimum: number, path: string): asserts value i
     typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum,
     path,
     `Expected a safe integer of at least ${minimum}.`,
+  );
+}
+
+function validateStageFrame(value: unknown, path: string, fields: FieldCheck) {
+  const frame = fields(value, path, studioStageFrameFields);
+  for (const key of ['widthPx', 'heightPx'] as const) {
+    const dimension = frame[key];
+    requireValue(
+      typeof dimension === 'number' &&
+        Number.isSafeInteger(dimension) &&
+        dimension >= 1 &&
+        dimension <= studioStageFrameMaxPixels,
+      `${path}.${key}`,
+      `Enter a whole Stage frame dimension from 1 to ${studioStageFrameMaxPixels} pixels.`,
+    );
+  }
+  requireValue(
+    typeof frame.background === 'string' &&
+      (frame.background === 'transparent' || /^#[0-9a-f]{6}$/i.test(frame.background)),
+    `${path}.background`,
+    'Choose transparent or a six-digit hexadecimal Stage background.',
   );
 }
 
@@ -901,8 +932,10 @@ function validateProject(
     value,
     projectPath,
     ['schemaVersion', ...requiredCollections],
-    [...optionalCollections, 'physics'],
+    [...optionalCollections, 'physics', 'stageFrame'],
   );
+  if (Object.hasOwn(project, 'stageFrame'))
+    validateStageFrame(project.stageFrame, `${projectPath}.stageFrame`, fields);
   const assets = readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
   const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
   const sprites = readCollection<SpriteInstance>(project.sprites, 'sprites', sprite, fields);

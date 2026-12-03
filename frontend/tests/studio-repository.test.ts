@@ -27,6 +27,7 @@ import {
 import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/transfer';
 import { instantiate } from '../src/templates/templates';
 import fixture from './fixtures/studio/project.json?raw';
+import queueFixture from './fixtures/studio/queue-score.json?raw';
 
 vi.mock(import('../src/studio/feature'), async (load) => ({
   ...(await load()),
@@ -46,6 +47,38 @@ afterEach(async () => {
 });
 
 const project = () => parseImport('json', fixture);
+
+it('persists Stage frame changes and preserves the diagram revision when clearing an absent frame', async () => {
+  await db.settings.put({ key: 'mcp-access', value: 'write' });
+  const saved = await repo.importGraph(parseImport('json', queueFixture));
+  expect(saved.simulation).toBeDefined();
+  const path = `/diagrams/${saved.diagram.id}/studio`;
+  const frame = { widthPx: 960, heightPx: 540, background: '#203040' };
+  const change = (baseVersion: number, nextFrame: typeof frame | null) =>
+    repo.request<{ baseVersion: number; results: StudioBridgeActionResult[] }>(
+      `${path}/commands`,
+      'POST',
+      {
+        baseVersion,
+        actions: [{ type: 'stageFrame.set', frame: nextFrame }],
+      },
+    );
+  const cleared = await change(saved.diagram.version, null);
+  expect(cleared.baseVersion).toBe(saved.diagram.version);
+  const changed = await change(cleared.baseVersion, frame);
+  expect(changed.baseVersion).toBeGreaterThan(cleared.baseVersion);
+  expect(changed.results).toEqual([{ type: 'stageFrame.set', id: saved.diagram.id }]);
+  db.close();
+  await db.open();
+  expect((await repo.request<StudioBridgeProjection>(path)).project?.stageFrame).toEqual(frame);
+  const reopened = await repo.getGraph(saved.diagram.id);
+  expect(reopened.nodes).toEqual(saved.nodes);
+  expect(reopened.edges).toEqual(saved.edges);
+  expect(reopened.simulation).toEqual(saved.simulation);
+  const removed = await change(changed.baseVersion, null);
+  expect(removed.baseVersion).toBeGreaterThan(changed.baseVersion);
+  expect(getStudioProject(await repo.getGraph(saved.diagram.id))).toEqual(getStudioProject(saved));
+});
 
 async function setArchivedStudio(backup: WorkspaceBackup, studio: StudioProjectExtension) {
   const [snapshot] = backup.history!.snapshots;

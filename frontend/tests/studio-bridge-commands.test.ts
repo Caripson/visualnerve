@@ -109,6 +109,41 @@ function fixture() {
 }
 
 describe('Studio bridge edits', () => {
+  it('sets and clears the Stage frame without exposing a mutable origin or creating a project on clear', () => {
+    const { graph, actions } = fixture();
+    const verb = 'stageFrame.set';
+    const frame = { widthPx: 1920, heightPx: 1080, background: 'transparent' };
+    const send = (current: Graph, frame: unknown) =>
+      applyStudioBridgeCommands(current, { baseVersion: 9, actions: [{ type: verb, frame }] });
+    const cleared = send(graph, null);
+    expect(cleared.graph).toBe(graph);
+    expect(cleared.results).toEqual([{ type: verb, id: graph.diagram.id }]);
+    const framed = send(graph, frame);
+    expect(readStudioBridgeProjection(framed.graph).project?.stageFrame).toEqual(frame);
+    expect(framed.results).toEqual(cleared.results);
+    expect(send(framed.graph, frame).graph).toBe(framed.graph);
+
+    const initialized = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const modified = send(initialized, frame).graph;
+    expect(send(modified, null).graph).toEqual(initialized);
+    expect(() => send(initialized, { ...frame, xPx: 20 })).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_INVALID_INPUT',
+        issues: [expect.objectContaining({ path: 'actions.0.frame.xPx' })],
+      }),
+    );
+    expect(() => send(initialized, { ...frame, widthPx: 8193 })).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_INVALID',
+        issues: [expect.objectContaining({ path: 'diagram.settings.studio.stageFrame.widthPx' })],
+      }),
+    );
+    expect(() => send(initialized, undefined)).toThrow(
+      expect.objectContaining({ code: 'STUDIO_INVALID_INPUT' }),
+    );
+    expect(readStudioBridgeProjection(initialized).project?.stageFrame).toBeUndefined();
+  });
+
   it('reorders scenes and removes their authored timeline while keeping reusable sprites', () => {
     const { graph, actions, ball, marker, binding } = fixture();
     const followup = { id: id(), name: 'Dispatch', frameCount: 90 };

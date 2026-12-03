@@ -425,7 +425,24 @@ test('REST and MCP author one editable queue project and share reviewed Studio r
       baseVersion: reordered.baseVersion,
       actions: [{ type: 'scene.remove', sceneId: extraScene.id }],
     });
-    expect((await mcp<StudioDocument>(path)).project).toEqual(editable.project);
+    const restored = await mcp<StudioDocument>(path);
+    expect(restored.project).toEqual(editable.project);
+    const frame = { widthPx: 640, heightPx: 360, background: '#123456' };
+    const framed = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: restored.baseVersion,
+      actions: [{ type: 'stageFrame.set', frame }],
+    });
+    expect((await mcp<StudioDocument>(path)).project?.stageFrame).toEqual(frame);
+    await expect(page.locator('[data-stage-frame]')).toHaveCSS(
+      'background-color',
+      'rgb(18, 52, 86)',
+    );
+    await mcp(edits, 'POST', {
+      baseVersion: framed.baseVersion,
+      actions: [{ type: 'stageFrame.set', frame: null }],
+    });
+    expect((await rest<StudioDocument>(path)).project).toEqual(restored.project);
+    await expect(page.locator('[data-stage-frame]')).toHaveCount(0);
   } finally {
     await request.dispose();
   }

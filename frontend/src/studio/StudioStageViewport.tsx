@@ -3,14 +3,23 @@ import {
   Controls,
   getViewportForBounds,
   ReactFlow,
+  ViewportPortal,
   useReactFlow,
   useStore,
   type Viewport,
 } from '@xyflow/react';
 import { Maximize } from 'lucide-react';
-import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { resizedCanvasViewport } from '../canvas/navigation';
-import type { SpriteInstance } from './document';
+import type { SpriteInstance, StudioStageFrame } from './document';
+import './stage-viewport.css';
 
 export type StudioStageCoordinates = (point: { x: number; y: number }) => {
   x: number;
@@ -21,10 +30,13 @@ type StageSize = { width: number; height: number };
 type StageCamera = {
   automatic: boolean;
   size?: StageSize;
-  fullscreen?: { viewport: Viewport; size?: StageSize };
+  frame?: StageSize;
+  preview?: Viewport;
 };
 
 const emptySprites: readonly SpriteInstance[] = [];
+const stageMinZoom = 0.02;
+const framedStageMinZoom = 0.001;
 
 function spriteBounds(sprites: readonly SpriteInstance[]) {
   if (!sprites.length) return undefined;
@@ -48,11 +60,55 @@ function spriteBounds(sprites: readonly SpriteInstance[]) {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-function fittedStageViewport(sprites: readonly SpriteInstance[], size: StageSize): Viewport {
-  const bounds = spriteBounds(sprites);
+function fittedStageViewport(
+  sprites: readonly SpriteInstance[],
+  size: StageSize,
+  frame?: StageSize,
+): Viewport {
+  let bounds = spriteBounds(sprites);
+  if (frame) {
+    const x = Math.min(0, bounds?.x ?? 0);
+    const y = Math.min(0, bounds?.y ?? 0);
+    bounds = {
+      x,
+      y,
+      width: Math.max(frame.width, bounds ? bounds.x + bounds.width : 0) - x,
+      height: Math.max(frame.height, bounds ? bounds.y + bounds.height : 0) - y,
+    };
+  }
   return bounds
-    ? getViewportForBounds(bounds, size.width, size.height, 0.02, 1, 0.12)
+    ? getViewportForBounds(
+        bounds,
+        size.width,
+        size.height,
+        frame ? framedStageMinZoom : stageMinZoom,
+        1,
+        0.12,
+      )
     : { x: 0, y: 0, zoom: 1 };
+}
+
+function containedStageViewport(frame: StageSize, size: StageSize): Viewport {
+  const zoom = Math.min(size.width / frame.width, size.height / frame.height);
+  return {
+    x: (size.width - frame.width * zoom) / 2,
+    y: (size.height - frame.height * zoom) / 2,
+    zoom,
+  };
+}
+
+function StageFrameSurface({ background }: Pick<StudioStageFrame, 'background'>) {
+  const zoom = useStore((state) => state.transform[2]);
+  return (
+    <ViewportPortal>
+      <div
+        className="studio-stage-frame"
+        data-stage-frame=""
+        aria-hidden="true"
+        style={{ backgroundColor: background, outlineWidth: 1.5 / zoom }}
+      />
+    </ViewportPortal>
+  );
 }
 
 export function StudioStageViewport({
@@ -60,12 +116,16 @@ export function StudioStageViewport({
   sprites = emptySprites,
   stageOnly,
   drawing,
+  frame,
+  presentation = false,
   children,
 }: {
   coordinates: Ref<StudioStageCoordinates>;
   sprites?: readonly SpriteInstance[];
   stageOnly: boolean;
   drawing: boolean;
+  frame?: StudioStageFrame;
+  presentation?: boolean;
   children?: ReactNode;
 }) {
   const flow = useReactFlow();
@@ -73,6 +133,10 @@ export function StudioStageViewport({
   const height = useStore((state) => state.height);
   const camera = useRef<StageCamera>({ automatic: true });
   const authoredSprites = useRef(sprites);
+  const frameWidth = frame?.widthPx;
+  const frameHeight = frame?.heightPx;
+  const audience = !!frame && (presentation || stageOnly);
+  const fixedCamera = audience || stageOnly;
 
   useImperativeHandle(
     coordinates,
@@ -88,39 +152,49 @@ export function StudioStageViewport({
     if (!width || !height || !flow.viewportInitialized) return;
     const state = camera.current;
     const nextSize = { width, height };
-    const restored = stageOnly ? undefined : state.fullscreen;
-    if (restored) {
-      state.fullscreen = undefined;
-      state.size = restored.size;
-      if (drawing) void flow.setViewport(restored.viewport);
+    const frameSize =
+      frameWidth && frameHeight ? { width: frameWidth, height: frameHeight } : undefined;
+    if (fixedCamera) {
+      state.preview ??= flow.getViewport();
+      void flow.setViewport(
+        audience && frameSize
+          ? containedStageViewport(frameSize, nextSize)
+          : fittedStageViewport(authoredSprites.current, nextSize),
+      );
+      return;
     }
-    if (drawing) return;
 
-    if (stageOnly && !state.fullscreen) {
-      state.fullscreen = { viewport: flow.getViewport(), size: state.size };
-      state.size = undefined;
+    const restored = state.preview;
+    state.preview = undefined;
+    if (drawing) {
+      if (restored) void flow.setViewport(restored);
+      return;
     }
     const previousSize = state.size;
     const resized = previousSize?.width !== width || previousSize.height !== height;
-    if (!resized && !restored) return;
+    const frameChanged = state.frame?.width !== frameWidth || state.frame?.height !== frameHeight;
+    const refit = state.automatic && frameChanged;
+    state.frame = frameSize;
+    if (!resized && !restored && !refit) return;
 
-    const previous = restored?.viewport;
     let viewport: Viewport;
-    if (previous && !resized) viewport = previous;
-    else if (stageOnly || state.automatic || !previousSize)
-      viewport = fittedStageViewport(authoredSprites.current, nextSize);
-    else viewport = resizedCanvasViewport(previous ?? flow.getViewport(), previousSize, nextSize);
+    if (restored && !resized && !refit) viewport = restored;
+    else if (state.automatic || !previousSize)
+      viewport = fittedStageViewport(authoredSprites.current, nextSize, frameSize);
+    else viewport = resizedCanvasViewport(restored ?? flow.getViewport(), previousSize, nextSize);
 
     state.size = nextSize;
     void flow.setViewport(viewport);
-  }, [drawing, flow, height, stageOnly, width]);
+  }, [audience, drawing, fixedCamera, flow, frameHeight, frameWidth, height, width]);
 
   const fit = () => {
     if (!width || !height || !flow.viewportInitialized) return;
     const size = { width, height };
+    const frameSize = frame && { width: frame.widthPx, height: frame.heightPx };
     camera.current.automatic = true;
     camera.current.size = size;
-    void flow.setViewport(fittedStageViewport(sprites, size));
+    camera.current.frame = frameSize;
+    void flow.setViewport(fittedStageViewport(sprites, size, frameSize));
   };
 
   const useManualCamera = () => {
@@ -130,13 +204,24 @@ export function StudioStageViewport({
   return (
     <ReactFlow
       className="studio-stage-viewport"
-      minZoom={0.02}
+      data-stage-frame-mode={frame ? (audience ? 'presentation' : 'build') : undefined}
+      style={
+        frame &&
+        ({
+          '--studio-stage-frame-width': `${frame.widthPx}px`,
+          '--studio-stage-frame-height': `${frame.heightPx}px`,
+        } as CSSProperties)
+      }
+      minZoom={frame ? framedStageMinZoom : stageMinZoom}
       maxZoom={4}
       onMove={(event) => {
-        if (event && !stageOnly) useManualCamera();
+        if (event && !fixedCamera) useManualCamera();
       }}
-      panOnDrag={!stageOnly}
-      zoomOnScroll={!stageOnly}
+      panOnDrag={!fixedCamera}
+      panActivationKeyCode={audience ? null : undefined}
+      zoomOnScroll={!fixedCamera}
+      zoomOnPinch={!audience}
+      zoomActivationKeyCode={audience ? null : undefined}
       zoomOnDoubleClick={false}
       nodesDraggable={false}
       nodesConnectable={false}
@@ -145,8 +230,9 @@ export function StudioStageViewport({
       preventScrolling={false}
       proOptions={{ hideAttribution: true }}
     >
+      {frame && <StageFrameSurface background={frame.background} />}
       {children}
-      {!stageOnly && !drawing && (
+      {!fixedCamera && !drawing && (
         <Controls
           position="bottom-right"
           showFitView={false}

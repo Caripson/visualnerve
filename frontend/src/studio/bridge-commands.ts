@@ -21,6 +21,7 @@ import {
   getStudioProject,
   isStudioKeyframeEasing,
   isStudioTrackProperty,
+  studioStageFrameFields,
   type CastMember,
   type Scene,
   type ScoreChannel,
@@ -30,6 +31,7 @@ import {
   type StudioMarker,
   type StudioProjectV1,
   type StudioScoreCue,
+  type StudioStageFrame,
 } from './document';
 import { studioDevEnabled } from './feature';
 import {
@@ -46,6 +48,7 @@ import {
   upsertStudioMarker,
   upsertStudioScene,
 } from './score-authoring';
+import { setStudioStageFrame } from './stage-frame-authoring';
 
 const actionFields = {
   'cast.upsert': ['member'],
@@ -55,6 +58,7 @@ const actionFields = {
   'scene.remove': ['sceneId'],
   'channel.upsert': ['channel'],
   'span.upsert': ['span'],
+  'stageFrame.set': ['frame'],
   'marker.upsert': ['marker'],
   'marker.remove': ['markerId'],
   'chartBinding.set': ['nodeId', 'markerId'],
@@ -231,7 +235,11 @@ function applyAction(graph: Graph, value: unknown, path: string) {
     type === 'sprite.place' ? ['name', 'nodeId'] : [],
   );
   const project = studioProject(graph) ?? emptyStudioProject();
-  if (graph.diagram.settings.studio === undefined && !type.endsWith('.remove'))
+  if (
+    graph.diagram.settings.studio === undefined &&
+    !type.endsWith('.remove') &&
+    type !== 'stageFrame.set'
+  )
     graph = withStudioProject(graph, project);
   const done = (next: Graph, id: string, trackId?: string) => ({
     graph: next,
@@ -239,6 +247,14 @@ function applyAction(graph: Graph, value: unknown, path: string) {
   });
 
   switch (type) {
+    case 'stageFrame.set': {
+      const { frame } = input;
+      if (frame !== null) fields(frame, `${path}.frame`, studioStageFrameFields);
+      return done(
+        setStudioStageFrame(graph, frame === null ? undefined : (frame as StudioStageFrame)),
+        graph.diagram.id,
+      );
+    }
     case 'cast.upsert': {
       const member = entity<CastMember>(input.member, `${path}.member`, ['name', 'content']);
       const contentPath = `${path}.member.content`;

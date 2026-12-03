@@ -38570,6 +38570,49 @@
           {
             "additionalProperties": false,
             "properties": {
+              "frame": {
+                "additionalProperties": false,
+                "description": "Stage frame to save, or null to restore a freely fitted Stage.",
+                "nullable": true,
+                "properties": {
+                  "background": {
+                    "pattern": "^(transparent|#[0-9A-Fa-f]{6})$",
+                    "type": "string"
+                  },
+                  "heightPx": {
+                    "maximum": 8192,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "widthPx": {
+                    "maximum": 8192,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "widthPx",
+                  "heightPx",
+                  "background"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "stageFrame.set"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "frame"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "marker": {
                 "$ref": "#/components/schemas/StudioMarker"
               },
@@ -40213,6 +40256,9 @@
             },
             "type": "array"
           },
+          "stageFrame": {
+            "$ref": "#/components/schemas/StudioStageFrame"
+          },
           "tracks": {
             "items": {
               "$ref": "#/components/schemas/StudioTrack"
@@ -41045,6 +41091,32 @@
           "enabled",
           "parameters",
           "spriteId"
+        ],
+        "type": "object"
+      },
+      "StudioStageFrame": {
+        "additionalProperties": false,
+        "description": "Authored Stage frame in world pixels with its top-left corner at (0, 0).",
+        "properties": {
+          "background": {
+            "pattern": "^(transparent|#[0-9A-Fa-f]{6})$",
+            "type": "string"
+          },
+          "heightPx": {
+            "maximum": 8192,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "widthPx": {
+            "maximum": 8192,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "widthPx",
+          "heightPx",
+          "background"
         ],
         "type": "object"
       },

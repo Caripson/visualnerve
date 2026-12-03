@@ -182,6 +182,37 @@
   color: var(--accent);
 }
 
+.studio-stage-frame-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.studio-stage-frame-panel h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.studio-stage-frame-actions,
+.studio-stage-playback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.studio-stage[data-stage-player='true'] {
+  flex-direction: column;
+}
+
+.studio-stage-playback {
+  flex: none;
+  justify-content: center;
+  padding: 6px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
 .studio-chart-behaviors {
   display: grid;
   gap: 8px;

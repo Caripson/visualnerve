@@ -1,0 +1,23 @@
+.studio-stage-frame {
+  position: absolute;
+  z-index: -2;
+  inset: 0 auto auto 0;
+  width: var(--studio-stage-frame-width);
+  height: var(--studio-stage-frame-height);
+  pointer-events: none;
+}
+
+.studio-stage-viewport[data-stage-frame-mode='build'] .studio-stage-frame {
+  outline-style: solid;
+  outline-color: var(--accent);
+}
+
+.studio-stage-viewport[data-stage-frame-mode='presentation'] {
+  background: #000;
+}
+
+.studio-stage-viewport[data-stage-frame-mode='presentation'] .react-flow__viewport-portal {
+  width: var(--studio-stage-frame-width);
+  height: var(--studio-stage-frame-height);
+  clip-path: inset(0);
+}

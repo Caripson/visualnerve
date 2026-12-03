@@ -1,0 +1,203 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { blankGraph } from '../src/model/types';
+import {
+  emptyStudioProject,
+  studioStageFrameMaxPixels,
+  type SpriteInstance,
+  type StudioAssetV1,
+} from '../src/studio/document';
+import type { StudioSpriteKeyframeProjection } from '../src/studio/keyframes';
+import {
+  renderStudioStageFrame,
+  studioStageFrameSVG,
+  type StudioStageFrameExportSource,
+} from '../src/studio/stage-frame-export';
+
+const image: StudioAssetV1 = {
+  id: 'asset',
+  formatVersion: 1,
+  mime: 'image/png',
+  encoding: 'base64',
+  data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQDJ0JAAF6AQArmWdNAAAAAElFTkSuQmCC',
+  byteLength: 69,
+  widthPx: 1,
+  heightPx: 1,
+  sha256: '0'.repeat(64),
+};
+
+function sprite(id: string, castId: string, xPx: number, yPx = 0): SpriteInstance {
+  return {
+    id,
+    castId,
+    name: id,
+    opacity: 1,
+    transform: { xPx, yPx, widthPx: 30, heightPx: 20, rotationRad: 0 },
+  };
+}
+
+function pose(
+  id: string,
+  changes: Partial<StudioSpriteKeyframeProjection>,
+): StudioSpriteKeyframeProjection {
+  return {
+    spanId: 'span',
+    spriteId: id,
+    position: { xPx: 0, yPx: 0 },
+    scale: 1,
+    rotationRad: 0,
+    opacity: 1,
+    drivers: {},
+    ...changes,
+  };
+}
+
+function source(): StudioStageFrameExportSource {
+  return {
+    frame: { widthPx: 180, heightPx: 100, background: 'transparent' },
+    graph: blankGraph('Stage export'),
+    project: emptyStudioProject(),
+  };
+}
+
+function parse(source: StudioStageFrameExportSource) {
+  const svg = new DOMParser().parseFromString(studioStageFrameSVG(source), 'image/svg+xml');
+  expect(svg.querySelector('parsererror')).toBeNull();
+  return svg;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+it('exports vector text, transforms and local shared images inside the authored transparent frame', () => {
+  const input = source();
+  const text = sprite('shown text', 'text', 20);
+  text.transform.widthPx = 125;
+  input.project.cast = [
+    { id: 'text', name: 'Text', content: { kind: 'text', text: 'Q & <test>' } },
+    { id: 'offstage', name: 'Text', content: { kind: 'text', text: 'kept off stage' } },
+    { id: 'shape', name: 'Shape', content: { kind: 'shape', shape: 'ellipse' } },
+    { id: 'image', name: 'Image', content: { kind: 'asset', assetId: image.id } },
+  ];
+  input.project.assets = [image];
+  input.project.sprites = [
+    text,
+    sprite('oval', 'shape', 100),
+    sprite('tinted', 'image', 110),
+    sprite('copy', 'image', 165),
+    sprite('off-frame', 'offstage', 1000),
+  ];
+  input.animation = new Map([
+    [
+      'shown text',
+      pose('shown text', {
+        position: { xPx: 20, yPx: 10 },
+        rotationRad: Math.PI / 2,
+        opacity: 0.6,
+        scale: 0.5,
+      }),
+    ],
+    [
+      'oval',
+      pose('oval', {
+        position: { xPx: 100, yPx: 20 },
+        opacity: 0.7,
+        drivers: { opacity: 'track' },
+      }),
+    ],
+    ['tinted', pose('tinted', { position: { xPx: 110, yPx: 10 }, color: '#335577' })],
+  ]);
+  input.opacityOverrides = ['shown text', 'oval'].map((spriteId) => ({
+    spriteId,
+    spanId: 'span',
+    instanceId: 'effect',
+    percent: 35,
+  }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
+  const svg = parse(input);
+  expect(svg.documentElement.getAttribute('viewBox')).toBe('0 0 180 100');
+  const clip = svg.querySelector('clipPath#frame rect')!;
+  expect(clip.getAttribute('width')).toBe('180');
+  expect(clip.getAttribute('height')).toBe('100');
+  const content = svg.querySelector('g[clip-path="url(#frame)"]')!;
+  expect(content.querySelector(':scope > rect')).toBeNull();
+  expect(content.querySelector('text')?.textContent).toBe('Q & <test>');
+  expect(content.textContent).not.toContain('kept off stage');
+  expect(content.firstElementChild?.getAttribute('transform')).toBe(
+    'translate(82.5 20) rotate(90) scale(0.5) translate(-62.5 -10)',
+  );
+  expect(content.firstElementChild?.getAttribute('opacity')).toBe('0.35');
+  expect(content.children[1].getAttribute('opacity')).toBe('0.7');
+  expect(content.querySelector('ellipse')).not.toBeNull();
+  expect(svg.querySelectorAll('image')).toHaveLength(1);
+  expect(svg.querySelector('image')?.getAttribute('href')).toBe(
+    `data:image/png;base64,${image.data}`,
+  );
+  expect(content.querySelectorAll('use[href="#asset-0"]')).toHaveLength(2);
+  expect(svg.querySelector('filter feFlood')?.getAttribute('flood-color')).toBe('#335577');
+});
+
+it('uses the captured body pose over Score motion while keeping the frame background', () => {
+  const input = source();
+  input.frame.background = '#203040';
+  input.project.cast = [
+    { id: 'shape', name: 'Shape', content: { kind: 'shape', shape: 'rectangle' } },
+  ];
+  input.project.sprites = [{ ...sprite('linked', 'shape', 0), bodyId: 'body' }];
+  input.project.physics = { id: 'physics', pixelsPerMetre: 10, gravityMps2: 9.81 };
+  input.project.bodies = [
+    {
+      id: 'body',
+      type: 'static',
+      collider: { id: 'collider', kind: 'rectangle', widthM: 3, heightM: 2 },
+      pose: { xM: 1.5, yM: -1, rotationRad: 0 },
+      restitution: 0,
+      friction: 0.4,
+    },
+  ];
+  input.physics = {
+    tick: 20,
+    bodies: [
+      {
+        id: 'body',
+        pose: { xM: 4, yM: -2, rotationRad: Math.PI / 2 },
+        velocity: { xMps: 0, yMps: 0, angularRadps: 0 },
+      },
+    ],
+  };
+  input.animation = new Map([
+    ['linked', pose('linked', { position: { xPx: 500, yPx: 500 }, scale: 3, rotationRad: 1 })],
+  ]);
+
+  const svg = parse(input);
+  const content = svg.querySelector('g[clip-path="url(#frame)"]')!;
+  expect(content.firstElementChild?.getAttribute('fill')).toBe('#203040');
+  expect(content.lastElementChild?.getAttribute('transform')).toBe(
+    'translate(40 20) rotate(-90) scale(1) translate(-15 -10)',
+  );
+});
+
+it('rejects invalid authored frames and checks authority before returning an export', async () => {
+  const input = source();
+  const controller = new AbortController();
+  const guard = { signal: controller.signal, assertCurrent: vi.fn(), check: vi.fn() };
+  const blob = await renderStudioStageFrame('svg', input, guard);
+  expect(blob.type).toBe('image/svg+xml;charset=utf-8');
+  expect(guard.check).toHaveBeenCalledOnce();
+  controller.abort();
+  await expect(renderStudioStageFrame('svg', input, guard)).rejects.toHaveProperty(
+    'name',
+    'AbortError',
+  );
+  expect(() =>
+    studioStageFrameSVG({
+      ...input,
+      frame: { ...input.frame, widthPx: studioStageFrameMaxPixels + 1 },
+    }),
+  ).toThrow('Invalid Stage frame dimensions.');
+  expect(() =>
+    studioStageFrameSVG({
+      ...input,
+      frame: { ...input.frame, background: 'url(https://example.test/background.png)' },
+    }),
+  ).toThrow('Invalid Stage frame background.');
+});

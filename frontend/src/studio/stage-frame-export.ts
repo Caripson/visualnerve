@@ -1,0 +1,275 @@
+import {
+  assertExportActive,
+  checkExportActive,
+  waitForExport,
+  type ExportGuard,
+} from '../export/guard';
+import { attrs, SVG_FONT, svgPaint, SvgTextLayout, SvgWriter, xml } from '../export/svg-native';
+import { svgColor } from '../export/vector-svg';
+import type { Graph } from '../model/types';
+import {
+  studioStageFrameMaxPixels,
+  type StudioAssetV1,
+  type StudioProjectV1,
+  type StudioStageFrame,
+} from './document';
+import type { StudioSpriteKeyframeProjection } from './keyframes';
+import { projectStudioBodySprite } from './physics-authoring';
+import type { StudioPhysicsSnapshot } from './physics-runtime';
+import type { StudioSpriteOpacityOverride } from './StudioStageSprites';
+
+export interface StudioStageFrameExportSource {
+  frame: StudioStageFrame;
+  /** Stage projection whose sprites have already been filtered to the displayed frame. */
+  project: StudioProjectV1;
+  graph: Graph;
+  animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
+  opacityOverrides?: readonly StudioSpriteOpacityOverride[];
+  physics?: StudioPhysicsSnapshot;
+  themeSource?: HTMLElement;
+}
+
+function frameSize(frame: StudioStageFrame) {
+  const { widthPx: width, heightPx: height, background } = frame;
+  if (
+    [width, height].some(
+      (value) => !Number.isSafeInteger(value) || value < 1 || value > studioStageFrameMaxPixels,
+    )
+  )
+    throw new Error('Invalid Stage frame dimensions.');
+  if (background !== 'transparent' && !/^#[\da-f]{6}$/i.test(background))
+    throw new Error('Invalid Stage frame background.');
+  return { width, height, background };
+}
+
+function stageTheme(source?: HTMLElement) {
+  const element =
+    source ?? (typeof document === 'undefined' ? undefined : document.documentElement);
+  const style = element && getComputedStyle(element);
+  const fontSize = parseFloat(style?.fontSize ?? '') || 14;
+  const fontWeight = Number(style?.fontWeight) || 400;
+  const lineHeight = parseFloat(style?.lineHeight ?? '') || fontSize * 1.5;
+  const color = (property: string, fallback: string) =>
+    svgPaint(svgColor(style?.getPropertyValue(property).trim() ?? ''), fallback);
+  return {
+    fontSize,
+    fontWeight,
+    lineHeight,
+    fill: color('--surface', '#ffffff'),
+    border: color('--border', '#d2d7de'),
+    text: color('--text', '#22252a'),
+  };
+}
+
+function embeddedAsset(asset: StudioAssetV1): string {
+  if (
+    !['image/png', 'image/jpeg', 'image/webp'].includes(asset.mime) ||
+    !/^[a-z\d+/]+={0,2}$/i.test(asset.data)
+  )
+    throw new Error('The Stage contains an unsupported raster asset.');
+  return `data:${asset.mime};base64,${asset.data}`;
+}
+
+/** Snapshot the authored frame in world units. The editor camera and its controls are never sampled. */
+export function studioStageFrameSVG(source: StudioStageFrameExportSource): string {
+  const { graph, project, animation, opacityOverrides, physics } = source;
+  const { width, height, background } = frameSize(source.frame);
+  const theme = stageTheme(source.themeSource);
+  const casts = new Map(project.cast.map((member) => [member.id, member]));
+  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const bodies = new Map(project.bodies?.map((body) => [body.id, body]));
+  const liveBodies = new Map(physics?.bodies.map((body) => [body.id, body]));
+  const behaviorOpacity = new Map(opacityOverrides?.map((change) => [change.spriteId, change]));
+  const embedded = new Map<string, string>();
+  const tints = new Map<string, string>();
+  const defs = new SvgWriter();
+  const art = new SvgWriter();
+  let textLayout: SvgTextLayout | undefined;
+
+  const assetReference = (asset: StudioAssetV1) => {
+    const saved = embedded.get(asset.id);
+    if (saved) return saved;
+    const id = `asset-${embedded.size}`;
+    embedded.set(asset.id, id);
+    defs.add(
+      `<image ${attrs({ id, width: 1, height: 1, preserveAspectRatio: 'none', href: embeddedAsset(asset) })}/>`,
+    );
+    return id;
+  };
+
+  const tintReference = (color: string) => {
+    const saved = tints.get(color);
+    if (saved) return saved;
+    const id = `tint-${tints.size}`;
+    tints.set(color, id);
+    defs.add(
+      `<filter ${attrs({ id, x: 0, y: 0, width: 1, height: 1, 'color-interpolation-filters': 'sRGB' })}>`,
+    );
+    defs.add(
+      `<feFlood ${attrs({ 'flood-color': color, result: 'tint' })}/><feComposite in="tint" in2="SourceAlpha" operator="in" result="masked"/><feBlend in="masked" in2="SourceGraphic" mode="multiply"/></filter>`,
+    );
+    return id;
+  };
+
+  const drawText = (text: string, w: number, h: number) => {
+    const textWidth = w - 18;
+    if (textWidth <= 0 || !text.trim()) return;
+    if (!textLayout) {
+      const context =
+        typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+      textLayout = new SvgTextLayout({
+        measure: (text, size, weight) => {
+          if (!context) return Array.from(text).length * size * 0.6;
+          context.font = `${weight} ${size}px ${SVG_FONT}`;
+          return context.measureText(text).width;
+        },
+      });
+    }
+    const lines = textLayout.wrap(
+      text.replace(/[\t\n\f\r ]+/g, ' ').trim(),
+      textWidth,
+      theme.fontSize,
+      theme.fontWeight,
+    );
+    const top = (h - (lines.length - 1) * theme.lineHeight) / 2;
+    art.add(
+      `<text ${attrs({ x: w / 2, 'font-size': theme.fontSize, 'font-weight': theme.fontWeight, 'font-family': SVG_FONT, fill: theme.text, 'text-anchor': 'middle', 'dominant-baseline': 'central' })}>`,
+    );
+    for (const [index, line] of lines.entries()) {
+      const y = top + index * theme.lineHeight;
+      art.add(`<tspan ${attrs({ x: w / 2, y })}>${xml(line)}</tspan>`);
+    }
+    art.add('</text>');
+  };
+
+  for (const sprite of project.sprites) {
+    const member = casts.get(sprite.castId);
+    if (!member) continue;
+    const pose = animation?.get(sprite.id);
+    const body = sprite.bodyId ? bodies.get(sprite.bodyId) : undefined;
+    const liveBody = body && liveBodies.get(body.id);
+    const bodyTransform =
+      body && liveBody && project.physics
+        ? projectStudioBodySprite(
+            sprite.transform,
+            body,
+            liveBody.pose,
+            project.physics.pixelsPerMetre,
+          )
+        : undefined;
+    const { xPx, yPx } = bodyTransform ?? pose?.position ?? sprite.transform;
+    const { widthPx: w, heightPx: h } = bodyTransform ?? sprite.transform;
+    const rotationRad = body
+      ? (bodyTransform ?? sprite.transform).rotationRad
+      : (pose?.rotationRad ?? sprite.transform.rotationRad);
+    const scale = body ? 1 : (pose?.scale ?? 1);
+    const effect = behaviorOpacity.get(sprite.id);
+    const opacity =
+      effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
+        ? effect.percent / 100
+        : (pose?.opacity ?? sprite.opacity);
+
+    const cx = xPx + w / 2;
+    const cy = yPx + h / 2;
+    const cos = Math.abs(Math.cos(rotationRad));
+    const sin = Math.abs(Math.sin(rotationRad));
+    const halfWidth = ((w * cos + h * sin) * scale) / 2;
+    const halfHeight = ((h * cos + w * sin) * scale) / 2;
+    if (
+      opacity <= 0 ||
+      cx + halfWidth <= 0 ||
+      cx - halfWidth >= width ||
+      cy + halfHeight <= 0 ||
+      cy - halfHeight >= height
+    )
+      continue;
+
+    const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
+    const color = svgPaint(pose?.color, '');
+    art.add(
+      `<g ${attrs({ transform, opacity })}><svg ${attrs({ width: w, height: h, overflow: 'hidden' })}>`,
+    );
+    const { content } = member;
+    if (content.kind === 'asset') {
+      const asset = assets.get(content.assetId);
+      if (!asset) throw new Error('A visible Stage image is missing.');
+      const filter = color ? `url(#${tintReference(color)})` : undefined;
+      art.add(
+        `<use ${attrs({ href: `#${assetReference(asset)}`, transform: `scale(${w} ${h})`, filter })}/>`,
+      );
+    } else {
+      const paint = { fill: color || theme.fill, stroke: theme.border };
+      art.add(
+        content.kind === 'shape' && content.shape === 'ellipse'
+          ? `<ellipse ${attrs({ ...paint, cx: w / 2, cy: h / 2, rx: Math.max(0, (w - 1) / 2), ry: Math.max(0, (h - 1) / 2) })}/>`
+          : `<rect ${attrs({ ...paint, x: 0.5, y: 0.5, width: Math.max(0, w - 1), height: Math.max(0, h - 1), rx: 5 })}/>`,
+      );
+      if (content.kind === 'text') drawText(content.text, w, h);
+      else if (content.kind === 'chartNode')
+        drawText(nodes.get(sprite.nodeId ?? '')?.title ?? '', w, h);
+    }
+    art.add('</svg></g>');
+  }
+
+  const svg = new SvgWriter();
+  svg.add(
+    `<svg ${attrs({ xmlns: 'http://www.w3.org/2000/svg', width, height, viewBox: `0 0 ${width} ${height}`, overflow: 'hidden' })}>`,
+  );
+  svg.add(`<defs><clipPath id="frame"><rect ${attrs({ width, height })}/></clipPath>`);
+  svg.add(defs.finish());
+  svg.add('</defs><g clip-path="url(#frame)">');
+  if (background !== 'transparent')
+    svg.add(`<rect ${attrs({ width, height, fill: background })}/>`);
+  svg.add(art.finish());
+  svg.add('</g></svg>');
+  return svg.finish();
+}
+
+export async function renderStudioStageFrame(
+  format: 'svg' | 'png',
+  source: StudioStageFrameExportSource,
+  guard?: ExportGuard,
+): Promise<Blob> {
+  assertExportActive(guard);
+  const { widthPx, heightPx } = source.frame;
+  const svg = new Blob([studioStageFrameSVG(source)], { type: 'image/svg+xml;charset=utf-8' });
+  if (format === 'svg') {
+    await checkExportActive(guard);
+    return svg;
+  }
+
+  const url = URL.createObjectURL(svg);
+  try {
+    const image = new Image();
+    const loaded = new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('Could not decode the Stage frame.'));
+    });
+    image.src = url;
+    await waitForExport(loaded, guard);
+    const canvas = document.createElement('canvas');
+    canvas.width = widthPx;
+    canvas.height = heightPx;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('This browser could not allocate the Stage image.');
+    try {
+      context.drawImage(image, 0, 0);
+      const png = await waitForExport(
+        new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error('Could not encode the Stage frame as PNG.'));
+          }, 'image/png');
+        }),
+        guard,
+      );
+      await checkExportActive(guard);
+      return png;
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

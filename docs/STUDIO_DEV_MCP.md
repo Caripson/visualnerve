@@ -34,6 +34,8 @@ For `keyframe.upsert`, `property: "rotation"` accepts a signed numeric value in 
 
 Use `chartBinding.set` with `nodeId` and `markerId` to set the saved action a Chart node triggers in interactive Preview. Send `chartBinding.remove` with `nodeId` to clear it. A saved binding appears under `project.chartBindings`.
 
+Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
+
 ## Create the checkout presentation through MCP
 
 Create an ordinary process simulator diagram using `POST /diagrams` with `{"name":"Checkout from MCP","template":"process-simulator-blank"}`. Read the resulting graph and its current version with `GET /diagrams/{diagramId}`. Set the simulator model with `PUT /diagrams/{diagramId}/simulation` at that version. From the repository root, the following emits the request data using the synthetic checkout model. Pass the JSON as the MCP `data` argument or REST body.

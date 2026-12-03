@@ -223,6 +223,7 @@ interface StudioDockProps {
   onChange: (layout: StudioPanelLayoutV1) => void;
   charts?: ReactNode;
   stage: ReactNode;
+  stageActions?: ReactNode;
   panels: Record<(typeof basePanelIds)[number], ReactNode> & { code?: ReactNode };
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
@@ -347,6 +348,7 @@ export function StudioDock({
   onChange,
   charts,
   stage,
+  stageActions,
   panels,
   castHost,
   windowHost,
@@ -1590,6 +1592,7 @@ export function StudioDock({
             >
               {surfaceGrip('stage')}
               <h2>Stage</h2>
+              {stageActions}
               {onStageFullscreen && (
                 <button
                   type="button"

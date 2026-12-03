@@ -1,0 +1,159 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Page } from '@playwright/test';
+import type { StudioEnvelope } from '../../src/studio/document';
+import { authored, openWorkspace } from './fixtures';
+
+const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+const title = 'Studio · Shared Cast and two sprites';
+const expectedFrame = { widthPx: 300, heightPx: 240, background: '#123456' };
+
+async function setStageFrame(page: Page) {
+  await page.getByRole('button', { name: 'Stage settings', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Stage frame', exact: true });
+  await form.getByLabel('Frame width (px)').fill(String(expectedFrame.widthPx));
+  await form.getByLabel('Frame height (px)').fill(String(expectedFrame.heightPx));
+  await form.getByRole('combobox', { name: 'Background', exact: true }).selectOption('solid');
+  await form.getByLabel('Background color').fill(expectedFrame.background);
+  await form.getByRole('button', { name: 'Create frame', exact: true }).click();
+  const frame = page.locator('[data-stage-frame]');
+  await expect(frame).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+  return frame;
+}
+
+async function exportFrame(page: Page, format: 'png' | 'svg', transparent = false) {
+  await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
+  await dialog
+    .getByRole('combobox', { name: 'Stage export format', exact: true })
+    .selectOption(format);
+  if (transparent) await dialog.getByLabel('Transparent background').check();
+  const file = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const contents = await readFile((await (await file).path())!);
+  await expect(dialog).toBeHidden();
+  return contents;
+}
+
+test('authors and restores the frame and leaves sprites outside it editable in Build', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  const heading = page.getByRole('heading', { name: title, level: 1 });
+  await expect(heading).toBeVisible();
+  await expect(page.locator('[data-stage-frame]')).toHaveCount(0);
+  const frame = await setStageFrame(page);
+  await expect(frame).toHaveCSS('width', '300px');
+  await expect(frame).toHaveCSS('height', '240px');
+
+  const detail = page.getByRole('button', { name: 'Select sprite Intake detail', exact: true });
+  await expect(detail).toBeVisible();
+  expect((await detail.boundingBox())!.x).toBeGreaterThan(
+    (await frame.boundingBox())!.x + (await frame.boundingBox())!.width,
+  );
+  await detail.press('Shift+ArrowRight');
+  await expect(detail.locator('..')).toHaveCSS('left', '350px');
+  await page.getByRole('button', { name: 'Move Stage panel', exact: true }).press('Alt+ArrowUp');
+  await expect(frame).toHaveCSS('width', '300px');
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(page.locator('.studio-dock-stage')).toHaveAttribute('data-surface-placement', 'top');
+  await expect(frame).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+  await expect(detail.locator('..')).toHaveCSS('left', '350px');
+  await page.getByRole('button', { name: 'Stage settings', exact: true }).click();
+  await expect(page.getByLabel('Frame width (px)')).toHaveValue('300');
+  await page.getByRole('button', { name: 'Remove frame', exact: true }).click();
+  await expect(frame).toHaveCount(0);
+  await expect(detail).toBeVisible();
+});
+
+test('clips animated sprites in preview, Stage playback, SVG and PNG', async ({ page }) => {
+  await openWorkspace(page);
+  const fixture = JSON.parse(await readFile(projectFile, 'utf8')) as StudioEnvelope;
+  const studio = authored(fixture);
+  const sprite = studio.sprites[0];
+  studio.tracks = [
+    {
+      id: 'dad10000-0000-4000-8000-000000000101',
+      spanId: studio.spans[0].id,
+      property: 'position',
+      keyframes: [
+        { id: 'dad10000-0000-4000-8000-000000000102', frame: 0, value: { xPx: 100, yPx: 120 } },
+        { id: 'dad10000-0000-4000-8000-000000000103', frame: 24, value: { xPx: 340, yPx: 120 } },
+      ],
+    },
+  ];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'crossing-frame.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  const frame = await setStageFrame(page);
+  const viewport = page.locator('.studio-stage-viewport');
+  const spriteElement = viewport.locator(`[data-sprite-id="${sprite.id}"]`);
+  const preview = page.getByRole('form', { name: 'Preview Score position', exact: true });
+  const seek = async (position: number) => {
+    await preview.getByLabel('Preview frame').fill(String(position));
+    await preview.getByRole('button', { name: 'Preview', exact: true }).click();
+  };
+
+  await seek(12);
+  await expect(viewport).toHaveAttribute('data-stage-frame-mode', 'presentation');
+  await expect(spriteElement).toHaveCSS('left', '220px');
+  await expect(frame.locator('..')).toHaveCSS('clip-path', 'inset(0px)');
+  await expect(
+    viewport.getByRole('button', { name: 'Select sprite Intake front', exact: true }),
+  ).toHaveCount(0);
+  const svg = (await exportFrame(page, 'svg')).toString('utf8');
+  expect(svg).toContain('viewBox="0 0 300 240"');
+  expect(svg).toContain('#123456');
+
+  const transparentSample = async () => {
+    const png = await exportFrame(page, 'png', true);
+    return page.evaluate(async (data) => {
+      const source = new Image();
+      source.src = `data:image/png;base64,${data}`;
+      await source.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = source.naturalWidth;
+      canvas.height = source.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(source, 0, 0);
+      return {
+        width: canvas.width,
+        height: canvas.height,
+        corner: context.getImageData(0, 0, 1, 1).data[3],
+        edge: context.getImageData(293, 155, 1, 1).data[3],
+      };
+    }, png.toString('base64'));
+  };
+  const crossing = await transparentSample();
+  expect(crossing).toMatchObject({ width: 300, height: 240, corner: 0 });
+  expect(crossing.edge).toBeGreaterThan(0);
+  await seek(24);
+  await expect(spriteElement).toHaveCSS('left', '340px');
+  expect(await transparentSample()).toEqual({ width: 300, height: 240, corner: 0, edge: 0 });
+
+  await page.getByRole('button', { name: 'Stage fullscreen', exact: true }).click();
+  await expect(viewport).toHaveAttribute('data-stage-frame-mode', 'presentation');
+  const player = page.getByRole('group', { name: 'Stage playback', exact: true });
+  await player.getByRole('button', { name: 'Play Stage', exact: true }).click();
+  const pause = player.getByRole('button', { name: 'Pause Stage', exact: true });
+  await expect(pause).toBeEnabled();
+  await pause.click();
+  await player.getByRole('button', { name: 'Reset Stage', exact: true }).click();
+  await expect(viewport).toHaveAttribute('data-stage-frame-mode', 'presentation');
+  await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
+  const previewStage = page.getByRole('button', { name: 'Preview Stage', exact: true });
+  await previewStage.click();
+  await expect(viewport).toHaveAttribute('data-stage-frame-mode', 'presentation');
+  await previewStage.click();
+  await expect(viewport).toHaveAttribute('data-stage-frame-mode', 'build');
+});

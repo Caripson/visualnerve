@@ -20,6 +20,8 @@ Släpp en panel på en annan panelrubrik för att gruppera dem som flikar. Du ka
 
 Öppna **Window → Layout sets** och välj **Diagram**, **Interactive explanation** eller **Animation**. **Save current layout** sparar den aktuella placeringen, storlekarna, flikgrupperna och synligheten under ett eget namn i arbetsytan. Välj en sparad layout för att använda, döpa om eller ta bort den. **Window → Stage tools** visar eller döljer ritpaletten utan att stänga Stage.
 
+Öppna **Stage settings** i Stage-rubriken för att ange presentationsramens bredd, höjd och bakgrund. I Build går det att markera och flytta sprites även utanför ramen. **Fit Stage** visar både ramen och objekten. **Preview Stage**, Score-förhandsvisning och Stage-helskärm visar ramen beskuren till projektets mått. I helskärm kan du spela, pausa och återställa Score när projektet har en scen. **Export Stage** sparar bildrutan som SVG eller PNG med ramens exakta mått. En enfärgad rambakgrund kan väljas bort i exportdialogen.
+
 I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.
 
 ## 1. Från skiss till Normaldag och Rusning

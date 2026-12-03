@@ -21,6 +21,16 @@ func addStudioSchemas(schemas object) {
 	signal := object{"type": "string", "minLength": 1, "maxLength": 80, "description": "Nonblank printable name, matched exactly."}
 	position := strictObject([]string{"sceneId", "frame"}, object{"sceneId": id, "frame": frame})
 	schemas["StudioPosition"] = position
+	frameDimension := object{"type": "integer", "minimum": 1, "maximum": 8192}
+	stageFrame := strictObject([]string{"widthPx", "heightPx", "background"}, object{
+		"widthPx": frameDimension, "heightPx": frameDimension,
+		"background": object{"type": "string", "pattern": `^(transparent|#[0-9A-Fa-f]{6})$`},
+	})
+	stageFrame["description"] = "Authored Stage frame in world pixels with its top-left corner at (0, 0)."
+	schemas["StudioStageFrame"] = stageFrame
+	stageFrameInput := clone(stageFrame)
+	stageFrameInput["nullable"] = true
+	stageFrameInput["description"] = "Stage frame to save, or null to restore a freely fitted Stage."
 	schemas["StudioAssetMetadata"] = strictObject([]string{"id", "formatVersion", "mime", "encoding", "byteLength", "widthPx", "heightPx", "sha256"}, object{
 		"id": id, "formatVersion": object{"type": "integer", "enum": []int{1}}, "mime": behaviorChoice("image/png", "image/jpeg", "image/webp"),
 		"encoding": behaviorChoice("base64"), "byteLength": behaviorInteger(1), "widthPx": behaviorInteger(1), "heightPx": behaviorInteger(1),
@@ -94,7 +104,8 @@ func addStudioSchemas(schemas object) {
 		"schemaVersion": object{"type": "integer", "enum": []int{1}}, "assets": behaviorArray(ref("StudioAssetMetadata")),
 		"cast": behaviorArray(ref("StudioCastMember")), "sprites": behaviorArray(ref("StudioSprite")),
 		"scenes": behaviorArray(ref("StudioScene")), "channels": behaviorArray(ref("StudioChannel")), "spans": behaviorArray(ref("StudioSpan")),
-		"markers": behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
+		"stageFrame": ref("StudioStageFrame"),
+		"markers":    behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
 		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
 		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
 		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
@@ -118,6 +129,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("scene.remove", []string{"sceneId"}, object{"sceneId": id}),
 		behaviorAction("channel.upsert", []string{"channel"}, object{"channel": ref("StudioChannel")}),
 		behaviorAction("span.upsert", []string{"span"}, object{"span": ref("StudioSpan")}),
+		behaviorAction("stageFrame.set", []string{"frame"}, object{"frame": stageFrameInput}),
 		behaviorAction("marker.upsert", []string{"marker"}, object{"marker": ref("StudioMarker")}),
 		behaviorAction("marker.remove", []string{"markerId"}, object{"markerId": id}),
 		behaviorAction("chartBinding.set", []string{"nodeId", "markerId"}, object{"nodeId": id, "markerId": id}),
