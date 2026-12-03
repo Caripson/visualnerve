@@ -14,6 +14,8 @@ import { playerRuntimeAssetPath } from "./player-runtime-assets.mjs";
 
 const curatedImage =
   /^\/(?:site\/images\/[\w.-]+-[a-f0-9]{16}\.webp|help\/images\/[\w.-]+-[a-f0-9]{16}\.webp|site\/devices\/[\w.-]+-[a-f0-9]{16}\.svg)$/;
+const onDemandHomepageAsset =
+  /^\/site\/(?:queue-demo(?:\.js|\.css|-data\.json)|images\/studio-(?:workspace|physics)(?:-dark)?(?:-[a-f0-9]{16})?\.webp)$/;
 
 function verifiedImageAliases(directory, inventory) {
   const paths = new Set(inventory),
@@ -82,7 +84,11 @@ export function buildServiceWorker(
       : managedAssets,
     // Keep stable URLs published and managed, without downloading/storing the
     // identical image twice. The runtime can serve either URL from one cache entry.
-    lazyAssets: [...speechAssets, ...Object.keys(assetAliases)],
+    lazyAssets: [
+      ...speechAssets,
+      ...Object.keys(assetAliases),
+      ...managedAssets.filter((path) => onDemandHomepageAsset.test(path)),
+    ],
   });
   const { assets, lazyAssets } = plan;
   const runtime = readFileSync(

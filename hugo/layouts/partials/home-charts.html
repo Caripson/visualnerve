@@ -1,0 +1,28 @@
+<section id="demo" class="home-section section-width" aria-labelledby="charts-heading">
+  <div class="section-heading">
+    <h2 id="charts-heading">One kiosk, three ways to understand it.</h2>
+    <p>A kiosk adds parcel pickup. Follow both customer flows in Charts, walk through their shared checkout, then see what a busier opening hour changes.</p>
+  </div>
+  <div class="demo-layout">
+    {{ partial "screen-capture.html" (dict "src" "/help/images/simulation.webp" "alt" "The kiosk diagram showing store customers and parcel pickups, their shared staff, and queue metrics from the Process Simulator" "caption" "Both customer flows in the real kiosk example. The diagram shows which work competes for the same staff." "width" 1440 "height" 900 "class" "product-screenshot") }}
+    <div class="demo-copy home-kiosk-tour">
+      <h3>Walk through the kiosk</h3>
+      <details name="kiosk-walkthrough" open>
+        <summary>Follow the two customer flows</summary>
+        <p>Store customers arrive to buy something. A separate arrival stream brings people collecting parcels. Each stream has its own queue and service time.</p>
+      </details>
+      <details name="kiosk-walkthrough">
+        <summary>Find where the flows meet</summary>
+        <p>Both flows draw on the same staff. When pickups use more of that capacity, store customers can wait longer even if their own arrival rate stays fixed.</p>
+      </details>
+      <details name="kiosk-walkthrough">
+        <summary>Try a different staffing decision</summary>
+        <p>Compare the opening hour before and after a rise in pickups. Give pickups dedicated capacity and see what happens to each queue.</p>
+      </details>
+      <div class="site-actions">
+        <a class="site-button" href="{{ partial "workspace-url.html" . }}?demo=kiosk">Open the kiosk example <span aria-hidden="true">↗</span></a>
+        <a class="site-text-link" href="/help/presentations/#make-your-first-numbered-walkthrough">Make a walkthrough <span aria-hidden="true">→</span></a>
+      </div>
+    </div>
+  </div>
+</section>

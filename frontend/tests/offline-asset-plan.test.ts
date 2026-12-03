@@ -103,6 +103,27 @@ it('keeps explicitly managed site notices precached and existing speech assets l
   expect(plan.lazyAssets).toEqual(speech);
 });
 
+it('keeps the homepage experiment and Studio captures available without precaching them', () => {
+  const { directory, assets, put } = fixture();
+  const captures = ['/site/images/studio-workspace.webp', '/site/images/studio-physics-dark.webp'];
+  const fingerprinted = captures.map((path) => {
+    const bytes = `Product capture for ${path}`;
+    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+    const alias = path.replace(/\.webp$/, `-${hash}.webp`);
+    put(path, bytes);
+    put(alias, bytes);
+    return alias;
+  });
+  const experiment = ['/site/queue-demo.js', '/site/queue-demo.css', '/site/queue-demo-data.json'];
+  for (const path of experiment) put(path, `Queue experiment file ${path}`);
+  const deferred = [...captures, ...fingerprinted, ...experiment];
+  const site = buildServiceWorker(directory, { assets: [...assets, ...deferred] });
+  expect(site.lazyAssets).toEqual(expect.arrayContaining(deferred));
+  expect(site.assets.some((path) => deferred.includes(path))).toBe(false);
+  const app = buildServiceWorker(directory, { surface: 'app', assets });
+  expect(app.lazyAssets.some((path) => deferred.includes(path))).toBe(false);
+});
+
 it.each([
   'https://other.test/license',
   '//other.test/license',

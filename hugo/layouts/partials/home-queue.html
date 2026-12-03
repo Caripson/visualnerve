@@ -1,0 +1,63 @@
+<section id="try-a-queue" class="home-section section-width" data-queue-example aria-labelledby="queue-heading">
+  <div class="section-heading">
+    <h2 id="queue-heading">What happens when the queue grows?</h2>
+    <p>A kiosk serves shoppers and package pickups at one counter. Change demand or give pickups their own staff and counters.</p>
+  </div>
+  <div class="demo-copy" data-queue-intro>
+    <p>Compare the first hour of four runs recorded from the Process Simulator. You can play a run or inspect it a minute at a time.</p>
+    <div class="site-actions">
+      <button class="site-button" type="button" data-queue-start>Start queue experiment</button>
+      <a class="site-text-link" href="{{ partial "workspace-url.html" . }}?demo=kiosk">Open the editable kiosk example <span aria-hidden="true">↗</span></a>
+    </div>
+    <p class="demo-note" data-queue-load-status role="status"></p>
+  </div>
+  <div class="queue-demo" data-queue-panel hidden>
+    <div class="queue-demo-settings" role="group" aria-label="Queue experiment settings">
+      <label>
+        Package demand
+        <select data-queue-demand>
+          <option value="10">10 pickups per opening day</option>
+          <option value="1000">1,000 pickups per opening day</option>
+        </select>
+      </label>
+      <label>
+        Staffing and counters
+        <select data-queue-staff>
+          <option value="shared">One shared employee and counter</option>
+          <option value="dedicated">Dedicated pickup staff and counters</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="queue-demo-transport" role="group" aria-label="Queue playback">
+      <button class="site-button site-button-small" type="button" data-queue-play>Play</button>
+      <button class="queue-demo-secondary" type="button" data-queue-step>Step one minute</button>
+      <button class="queue-demo-secondary" type="button" data-queue-reset>Reset</button>
+      <span class="queue-demo-time" data-queue-time>Minute 0 of 60</span>
+    </div>
+
+    <div class="queue-demo-flows">
+      {{ range (slice "Store purchases" "Package pickups") }}
+      <section class="queue-demo-flow" aria-label="{{ . }}" data-queue-flow>
+        <h3>{{ . }}</h3>
+        <div class="queue-demo-track" aria-hidden="true"><span data-queue-bar></span></div>
+        <dl>
+          <div><dt>Waiting</dt><dd data-queue-value>0</dd></div>
+          <div><dt>In service</dt><dd data-queue-value>0</dd></div>
+          <div><dt>Completed</dt><dd data-queue-value>0</dd></div>
+          <div><dt>Left the queue</dt><dd data-queue-value>0</dd></div>
+        </dl>
+      </section>
+      {{ end }}
+    </div>
+
+    <p class="queue-demo-status" data-queue-status role="status"></p>
+    <details class="queue-demo-assumptions">
+      <summary>Model assumptions and metrics</summary>
+      <p>The kiosk has a 12-hour opening day with 300 evenly spaced store customers. Purchases take 2 minutes and pickups take 4. Customers leave after waiting 4 minutes for purchases or 8 minutes for pickups. Each connection adds 3 seconds of travel.</p>
+      <p>The shared configuration has one employee and one counter. The dedicated setup adds two pickup employees and two pickup counter slots while keeping the shared employee and counter for store purchases. All four runs use seed 42.</p>
+      <p>Waiting and in service are counts at the displayed minute. Completed and left the queue are totals since opening. Changing a setting or choosing Reset returns to minute 0.</p>
+    </details>
+    <a class="site-text-link" href="{{ partial "workspace-url.html" . }}?demo=kiosk">Open the editable kiosk example <span aria-hidden="true">↗</span></a>
+  </div>
+</section>

@@ -501,6 +501,55 @@ input:focus-visible {
   line-height: 1.7;
   max-width: 330px;
 }
+.home-kiosk-tour details {
+  border-bottom: 1px solid var(--border);
+  padding-block: 0.6rem;
+}
+.home-kiosk-tour summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.home-kiosk-tour details p,
+.home-studio-tools dd {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+.home-kiosk-tour .site-actions {
+  margin-top: 1rem;
+}
+.home-studio-tools {
+  margin: 0 0 1.375rem;
+}
+.home-studio-tools dt {
+  font-weight: 600;
+}
+.home-studio-tools dd + dt {
+  margin-top: 1rem;
+}
+.home-physics-layout {
+  margin-top: 2rem;
+}
+#studio-uses .feature-card h3 {
+  margin-top: 0;
+}
+.home-help-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem 1rem;
+  margin-top: 1.375rem;
+}
+.home-help-links a {
+  padding-block: 0.35rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1174,7 +1223,7 @@ input:focus-visible {
     padding-top: 36px;
   }
   .home-hero h1 {
-    font-size: 58px;
+    font-size: clamp(42px, 12vw, 58px);
     letter-spacing: -3px;
   }
   .hero-summary {

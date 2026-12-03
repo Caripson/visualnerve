@@ -29,3 +29,21 @@
       if (event.matches) close();
     });
 })();
+
+const queueStarter = document.querySelector("[data-queue-start]");
+if (queueStarter) {
+  queueStarter.addEventListener("click", async () => {
+    if (queueStarter.getAttribute("aria-disabled") === "true") return;
+    const experiment = queueStarter.closest("[data-queue-example]");
+    const status = experiment.querySelector("[data-queue-load-status]");
+    queueStarter.setAttribute("aria-disabled", "true");
+    status.textContent = "Loading queue experiment…";
+    try {
+      const { mountQueueDemo } = await import("./queue-demo.js");
+      await mountQueueDemo(experiment);
+    } catch {
+      status.textContent = "The queue experiment could not load. Try again.";
+      queueStarter.removeAttribute("aria-disabled");
+    }
+  });
+}

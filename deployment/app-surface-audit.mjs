@@ -48,6 +48,7 @@ const guideNames = [
   "infrastructure-capacity",
   "behaviors",
   "visual-nerve-script",
+  "studio-templates",
 ];
 export const policyNames = ["privacy", "security", "license"];
 const generatedFiles = [

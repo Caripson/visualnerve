@@ -1,7 +1,10 @@
 {{- $description := .Params.description | default .Params.summary | default "A local-first workspace for diagrams, data, code and process simulation. Understand what connects, then explore what changes." | plainify -}}
 {{- $private := or (eq .Type "app") (ne site.Params.environment "production") -}}
 {{- $title := printf "%s · Visual Nerve" .Title -}}
-{{- if .IsHome }}{{ $title = "Visual Nerve — Diagrams, data and process simulation" }}{{ end -}}
+{{- if .IsHome -}}
+  {{- $title = "Visual Nerve — Diagrams, data and process simulation" -}}
+  {{- $description = "Build editable charts, explore queues and capacity, and walk through a process. Explore interactive explanations in the Studio development preview." -}}
+{{- end -}}
 {{- $image := "site/images/social.webp" | absURL -}}
 {{- $imageAlt := "Visual Nerve customer delivery flowchart with colored symbols on a desktop workspace" -}}
 <meta charset="utf-8">
