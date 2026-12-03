@@ -60,6 +60,8 @@ För en toning på Stage väljer du **Add transition point** på Score och spara
 
 Välj **Add media** i Cast och importera en WAV-fil och en MP4- eller WebM-video som webbläsaren kan spela upp. Öppna **Preview media** för att granska originalet. Placera videon på **Stage** eller välj **Place at Score frame** för att lägga en instans på en vald kanal vid spelhuvudet. Välj **Place audio at Score frame** för att lägga ljudet på ett eget namngivet spår. Välj ljudspåret eller videospannet i Score för att ändra start, slut och volym. **Play** och **Pause** styr båda klippen. **Hold** stannar presentationen och medierna. Dra spelhuvudet och kontrollera att videon visar den sökta bildrutan medan ljudet är tyst. Exportera scenen som Player-paket och öppna det utan Studio för att prova samma klipp.
 
+Starta köexemplet, pausa efter att Score har börjat och välj **Verify replay**. Tidpunkten visas när den fångade körningen har återskapats med samma klockor, köer, Score och behandlade indata. Välj **Play** för att fortsätta därifrån. Samma kontroll finns i fristående Player för en pausad eller avslutad körning i den aktuella sessionen.
+
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
 ## Guidad förklaring med Explain

@@ -187,7 +187,7 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
   };
 }
 
-type RuntimeCommand = StudioControlCommand | { kind: 'studio-stop' };
+type RuntimeCommand = StudioControlCommand | { kind: 'studio-stop' } | { kind: 'studio-replay' };
 
 function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
   const input = fields(
@@ -199,6 +199,7 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
     case 'play':
     case 'pause':
     case 'reset':
+    case 'replay':
     case 'stop':
     case 'leave-preview':
       fields(payload, ['kind'], 'this control');
@@ -263,6 +264,7 @@ function runProjection(live: StudioSimulationView, stopped = false) {
     ...(live.options.scenarioId === undefined ? {} : { scenarioId: live.options.scenarioId }),
     status: stopped ? 'stopped' : live.error ? 'failed' : (live.state?.status ?? 'paused'),
     ...(!stopped && live.state ? { state: live.state } : {}),
+    ...(!stopped && live.lastReplay ? { lastReplay: live.lastReplay } : {}),
     ...(!stopped && live.error ? { error: live.error } : {}),
   };
 }
@@ -435,7 +437,7 @@ export async function studioCommand(
   const current = simulationService.studioView(diagramId);
   return {
     ...runProjection(current?.id === live.id ? current : live, command.kind === 'studio-stop'),
-    ...(acceptedTick === undefined
+    ...(typeof acceptedTick !== 'number'
       ? {}
       : command.kind === 'studio-input' && command.intent.kind === 'sprite-activate'
         ? { acceptedActivationTick: acceptedTick }

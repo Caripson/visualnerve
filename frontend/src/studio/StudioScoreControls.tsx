@@ -1,6 +1,7 @@
 import { Pause, Play, RotateCcw, SkipForward, Square } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
+import type { StudioReplayVerification } from '../simulation/protocol';
 import type { Scene, StudioProjectV1 } from './document';
 import {
   studioScoreTicksPerSecond,
@@ -34,6 +35,9 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   onPlay: (markerId?: string) => void;
   onPause: () => void;
   onReset: () => void;
+  onReplay?: () => void;
+  replaying?: boolean;
+  lastReplay?: StudioReplayVerification;
   onStop?: () => void;
   onIntent: (intent: StudioScoreIntent) => void;
   onPreview: (position: StudioScorePosition) => void;
@@ -330,6 +334,9 @@ export function StudioScoreControls({
   onPlay,
   onPause,
   onReset,
+  onReplay,
+  replaying,
+  lastReplay,
   onStop,
   onIntent,
   onPreview,
@@ -364,7 +371,7 @@ export function StudioScoreControls({
         ? livePosition.frame
         : 0;
   const previewFrame = activeDraft?.frame ?? String(currentFrame);
-  const runError = pausedOnBehaviorFault ? undefined : error || snapshot?.fault?.message;
+  const runError = error || (pausedOnBehaviorFault ? undefined : snapshot?.fault?.message);
   const canControl =
     running && !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
 
@@ -392,6 +399,17 @@ export function StudioScoreControls({
             <RotateCcw size={14} aria-hidden="true" />
             Reset
           </button>
+          {onReplay && (
+            <button
+              type="button"
+              disabled={
+                replaying || running || !!preview || !snapshot?.started || status === 'failed'
+              }
+              onClick={onReplay}
+            >
+              {replaying ? 'Verifying replay…' : 'Verify replay'}
+            </button>
+          )}
           {onStop && (
             <button type="button" onClick={onStop}>
               <Square size={14} aria-hidden="true" />
@@ -399,6 +417,11 @@ export function StudioScoreControls({
             </button>
           )}
         </div>
+        {lastReplay && (
+          <span role="status">
+            Replay verified at {(lastReplay.tick / studioScoreTicksPerSecond).toFixed(3)} s
+          </span>
+        )}
         <div
           className="studio-score-transport-buttons"
           role="group"

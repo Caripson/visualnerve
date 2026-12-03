@@ -315,11 +315,22 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio must expose structured Behavior fault attribution in both run and Score", fault)
 	}
 	controls := schemas["StudioRunControl"].(map[string]any)["oneOf"].([]any)
+	foundReplay := false
 	for _, raw := range controls {
-		props := raw.(map[string]any)["properties"].(map[string]any)
+		control := raw.(map[string]any)
+		props := control["properties"].(map[string]any)
 		if props["baseVersion"] != nil || props["source"] != nil || props["kind"] == nil {
 			t.Fatal("Studio runtime controls are scoped to a run ID and take no source or authored revision", props)
 		}
+		if reflect.DeepEqual(props["kind"].(map[string]any)["enum"], []any{"replay"}) {
+			foundReplay = len(props) == 1 && control["additionalProperties"] == false
+		}
+	}
+	run := schemas["StudioRun"].(map[string]any)["properties"].(map[string]any)
+	replay := schemas["StudioReplayVerification"].(map[string]any)
+	if !foundReplay || run["lastReplay"].(map[string]any)["$ref"] != "#/components/schemas/StudioReplayVerification" ||
+		!reflect.DeepEqual(replay["required"], []any{"version", "tick", "commandCount", "inputCount"}) {
+		t.Fatal("Studio replay must use the live capture and expose the verified boundary", replay)
 	}
 }
 

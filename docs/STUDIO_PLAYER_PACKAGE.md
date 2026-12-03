@@ -62,6 +62,8 @@ The package includes the saved Tempo points in its retained scenes. The Tempo tr
 
 The package also includes the referenced WAV audio and MP4/WebM video originals for retained clips and sprites. Their checksummed bytes are local to the package. At load the browser checks the originals and shows a compatibility error if it cannot decode them. Play, Pause and Reset use the same Score transport as Studio. If the browser blocks audio playback, select **Enable media playback**. Video uses its authored span volume, and each named audio track uses its own saved volume and frame range.
 
+Select **Verify replay** after pausing or finishing a run. Player reconstructs the current run from the exact in-memory capture and prior controls. It verifies the clocks, model, Score, physics, effects and pending work before replacing the runtime. In a paused run, **Play** continues at the verified boundary. A reset, new run or closed session releases the recorded history.
+
 The package also retains Stage fades in those scenes. Player samples the artwork opacity for the current Score frame over the saved background.
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.

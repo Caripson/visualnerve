@@ -7,6 +7,7 @@ import type {
   StudioWorkerUpdate,
 } from '../src/simulation/protocol';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import {
   emptyStudioProject,
   type StudioChartBinding,
@@ -94,6 +95,59 @@ function exploreCapture(): StudioRunCapture {
 }
 
 describe('Studio worker boundary adapter', () => {
+  it('replays commands admitted during sliced native work and preserves the paused input queue', () => {
+    const config = capture();
+    config.project.scenes[0].frameCount = 2;
+    config.model = createBasicModel({ particles: 1200, processingSeconds: 0.01 });
+    const source = config.model.nodes[0];
+    if (source.type !== 'source') throw new Error('Missing fixture source');
+    source.source.startSeconds = 0.067;
+    const original = new StudioWorkerRun(config);
+    const history = new StudioReplayHistory();
+    history.apply(original, { kind: 'studio-play' });
+    expect(original.advance(151)).toBe(true);
+    expect(original.advance(201)).toBe(false);
+    expect(original.replayCheckpoint()).toEqual({
+      through: 151,
+      boundary: { tick: 201, nativeSlices: 1 },
+    });
+    history.apply(original, { kind: 'studio-input', intent: { kind: 'hold' } });
+    expect(original.advance(201)).toBe(false);
+    history.apply(original, { kind: 'studio-input', intent: { kind: 'goto', markerId: 'rush' } });
+    history.apply(original, { kind: 'studio-pause' });
+    while (!original.advance(201)) {}
+    expect(original.state()).toMatchObject({ status: 'paused', tick: 201, pendingInputs: 2 });
+    const replay = history.prepare(original);
+    let verified = false;
+    for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.verification).toEqual({ version: 1, tick: 201, commandCount: 4, inputCount: 0 });
+    expect(replay.candidate.replayProjection()).toEqual(original.replayProjection());
+    original.play();
+    replay.candidate.play();
+    while (!original.advance(350)) {}
+    while (!replay.candidate.advance(350)) {}
+    expect(replay.candidate.state()).toEqual(original.state());
+    expect(replay.candidate.state().score).toMatchObject({ held: true, position: rush(4) });
+  });
+
+  it('keeps the original runtime when a command was not recorded', () => {
+    const original = new StudioWorkerRun(capture());
+    const history = new StudioReplayHistory();
+    history.apply(original, { kind: 'studio-play' });
+    original.advance(100);
+    original.input({ kind: 'goto', markerId: 'rush' });
+    original.advance(102);
+    expect(() => history.prepare(original)).toThrow('Pause the Studio run');
+    history.apply(original, { kind: 'studio-pause' });
+    const before = original.replayProjection();
+    const replay = history.prepare(original);
+    expect(() => {
+      while (!replay.advance()) {}
+    }).toThrow('did not reproduce');
+    expect(original.replayProjection()).toEqual(before);
+  });
+
   it('delivers a delayed native Behavior message while Score is held', () => {
     const value = capture([], 0.1);
     const work = value.model.nodes.find((node) => node.type === 'work');
@@ -886,6 +940,42 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     const native = new SimulationEngine(value.model, value.options);
     native.advance(value.options.durationSeconds);
     expect(final.model).toEqual(native.state());
+  });
+
+  it('cancels a replay when a new live command arrives and leaves the original owner usable', async () => {
+    send({ kind: 'studio-start', capture: capture() });
+    send({ kind: 'studio-play' });
+    await vi.advanceTimersByTimeAsync(1);
+    send({ kind: 'studio-pause' });
+    const before = state();
+    send({ kind: 'studio-replay', requestId: 'original' });
+    send({ kind: 'studio-replay', requestId: 'contender' });
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-replay-result',
+      requestId: 'contender',
+      error: { status: 409 },
+    });
+    send({ kind: 'studio-input', intent: { kind: 'hold' } });
+    expect(messages).toContainEqual({
+      kind: 'studio-replay-result',
+      requestId: 'original',
+      error: { status: 409, message: 'The Studio run changed while replay was being verified.' },
+    });
+    await vi.runAllTimersAsync();
+    expect(state()).toEqual({ ...before, pendingInputs: 1 });
+    send({ kind: 'studio-replay', requestId: 'after-change' });
+    await vi.runAllTimersAsync();
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-replay-result',
+      requestId: 'after-change',
+      verification: { version: 1, tick: before.tick, inputCount: 0 },
+    });
+    expect(state()).toEqual({ ...before, pendingInputs: 1 });
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    expect(state().inputs).toEqual([
+      { tick: before.tick + 1, sequence: 1, intent: { kind: 'hold' } },
+    ]);
   });
 
   it('rejects malformed queue thresholds before replacing the current capture', async () => {

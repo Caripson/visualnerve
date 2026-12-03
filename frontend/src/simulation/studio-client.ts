@@ -1,4 +1,5 @@
 import type {
+  StudioAcknowledgedResult,
   StudioControlCommand,
   StudioRunCapture,
   StudioWorkerCommand,
@@ -11,14 +12,18 @@ import type { StudioSpriteActivationIntent } from '../studio/score-runtime';
 
 type AcknowledgedCommand =
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
-  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>;
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>
+  | { kind: 'studio-replay' };
 
 export function createStudioSimulationClient(
   capture: StudioRunCapture,
   update: (value: StudioWorkerViewUpdate) => void,
   createWorker: () => Worker,
 ) {
-  const pending = new Map<string, { resolve(tick: number): void; reject(reason: unknown): void }>();
+  const pending = new Map<
+    string,
+    { resolve(result: StudioAcknowledgedResult): void; reject(reason: unknown): void }
+  >();
   let closed: { reason: unknown } | undefined;
   let runtimeError: StorageError | undefined;
   let sequence = 0;
@@ -32,7 +37,7 @@ export function createStudioSimulationClient(
       const request = pending.get(event.requestId);
       if ('error' in event)
         request?.reject(new StorageError(event.error.status, event.error.message));
-      else request?.resolve(event.tick);
+      else request?.resolve(event);
       return;
     }
     if (event.kind === 'error') {
@@ -70,12 +75,12 @@ export function createStudioSimulationClient(
   async function sendAcknowledged(
     command: AcknowledgedCommand,
     signal?: AbortSignal,
-  ): Promise<number> {
+  ): Promise<StudioAcknowledgedResult> {
     signal?.throwIfAborted();
     if (closed) throw closed.reason;
     if (runtimeError) throw runtimeError;
     const requestId = String(++sequence);
-    return new Promise<number>((resolve, reject) => {
+    return new Promise<StudioAcknowledgedResult>((resolve, reject) => {
       const cleanup = () => {
         pending.delete(requestId);
         signal?.removeEventListener('abort', abort);
@@ -87,9 +92,9 @@ export function createStudioSimulationClient(
       // Aborting a request stops waiting for its reply. The worker may already have admitted it.
       const abort = () => fail(signal?.reason);
       pending.set(requestId, {
-        resolve: (tick) => {
+        resolve: (result) => {
           cleanup();
-          resolve(tick);
+          resolve(result);
         },
         reject: fail,
       });
@@ -102,6 +107,15 @@ export function createStudioSimulationClient(
     });
   }
 
+  async function sendInput(
+    command: Exclude<AcknowledgedCommand, { kind: 'studio-replay' }>,
+    signal?: AbortSignal,
+  ) {
+    const result = await sendAcknowledged(command, signal);
+    if ('tick' in result) return result.tick;
+    throw new StorageError(500, 'Studio sent an invalid input response.');
+  }
+
   try {
     worker.postMessage({ kind: 'studio-start', capture });
   } catch (error) {
@@ -111,9 +125,14 @@ export function createStudioSimulationClient(
   return {
     send,
     sendPhysics: (command: StudioPhysicsCommand, signal?: AbortSignal) =>
-      sendAcknowledged({ kind: 'studio-physics-command', command }, signal),
+      sendInput({ kind: 'studio-physics-command', command }, signal),
     sendActivation: (intent: StudioSpriteActivationIntent, signal?: AbortSignal) =>
-      sendAcknowledged({ kind: 'studio-activation-command', intent }, signal),
+      sendInput({ kind: 'studio-activation-command', intent }, signal),
+    verifyReplay: async (signal?: AbortSignal) => {
+      const result = await sendAcknowledged({ kind: 'studio-replay' }, signal);
+      if (result.kind === 'studio-replay-result') return result.verification;
+      throw new StorageError(500, 'Studio sent an invalid replay response.');
+    },
     dispose,
   };
 }

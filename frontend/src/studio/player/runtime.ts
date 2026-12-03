@@ -5,6 +5,7 @@ import { createStudioSimulationClient } from '../../simulation/studio-client';
 import {
   blockedByStudioBehaviorFault,
   type StudioControlCommand,
+  type StudioReplayVerification,
   type StudioRunCapture,
   type StudioRunState,
   type StudioWorkerViewUpdate,
@@ -17,7 +18,7 @@ import { createStudioPlayerCapture, type StudioPlayerContent } from './document'
 export type PlayerRunSelection = { scenarioId?: string; start?: StudioRunCapture['start'] };
 type StudioClient = ReturnType<typeof createStudioSimulationClient>;
 type Client = Pick<StudioClient, 'send' | 'dispose'> &
-  Partial<Pick<StudioClient, 'sendActivation'>>;
+  Partial<Pick<StudioClient, 'sendActivation' | 'verifyReplay'>>;
 type OpenClient = (
   capture: StudioRunCapture,
   receive: (update: StudioWorkerViewUpdate) => void,
@@ -25,12 +26,15 @@ type OpenClient = (
 interface Run {
   client?: Client;
   capture: StudioRunCapture;
+  lifetime: AbortController;
   workerError?: string;
 }
 interface RuntimeView {
   live?: StudioRunState;
   initializing?: boolean;
   error?: string;
+  replaying?: boolean;
+  lastReplay?: StudioReplayVerification;
   approved: ReadonlySet<string>;
 }
 
@@ -95,8 +99,15 @@ export class StudioPlayerRuntime {
   private stopRun() {
     const current = this.run;
     this.run = undefined;
+    current?.lifetime.abort(aborted());
     current?.client?.dispose();
-    this.publish({ live: undefined, initializing: false, error: undefined });
+    this.publish({
+      live: undefined,
+      initializing: false,
+      error: undefined,
+      replaying: false,
+      lastReplay: undefined,
+    });
   }
 
   /** Discard a run when switching modes or packages. No commands outlive this scope. */
@@ -106,14 +117,14 @@ export class StudioPlayerRuntime {
     this.stopRun();
   };
 
-  private enqueue(work: () => void | Promise<void>, signal?: AbortSignal) {
+  private enqueue<T>(work: () => T | Promise<T>, signal?: AbortSignal) {
     const epoch = this.epoch;
     const result = this.queue.then(async () => {
       signal?.throwIfAborted();
       if (epoch !== this.epoch) throw aborted();
       if (this.view.error) this.publish({ error: undefined });
       try {
-        await work();
+        return await work();
       } catch (issue) {
         if (
           epoch === this.epoch &&
@@ -127,7 +138,10 @@ export class StudioPlayerRuntime {
         throw issue;
       }
     });
-    this.queue = result.catch(() => undefined);
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 
@@ -136,7 +150,7 @@ export class StudioPlayerRuntime {
     if (this.sources.some(({ id }) => !this.view.approved.has(id))) throw new Error(reviewMessage);
     const capture = createStudioPlayerCapture(this.content, crypto.randomUUID(), selection);
     this.stopRun();
-    const run: Run = { capture };
+    const run: Run = { capture, lifetime: new AbortController() };
     this.run = run;
     this.publish({ initializing: true });
     try {
@@ -200,7 +214,8 @@ export class StudioPlayerRuntime {
     if (this.run !== run || !run.client) throw aborted();
     if (blockedByStudioBehaviorFault(message.kind) && this.view.live?.behaviorFault)
       throw new Error(this.view.live.behaviorFault.message);
-    if (this.view.error) this.publish({ error: undefined });
+    if (this.view.error || this.view.lastReplay)
+      this.publish({ error: undefined, lastReplay: undefined });
     run.client.send(message);
   }
 
@@ -251,6 +266,32 @@ export class StudioPlayerRuntime {
     });
   }
 
+  verifyReplay() {
+    const run = this.run;
+    const signal = run?.lifetime.signal;
+    return this.enqueue(async () => {
+      if (this.run !== run) throw aborted();
+      if (this.sources.some(({ id }) => !this.view.approved.has(id)))
+        throw new Error(reviewMessage);
+      const { live } = this.view;
+      if (live?.status === 'running') throw new Error('Pause the run before verifying replay.');
+      if (!live?.score.started || live.status === 'failed' || run?.workerError)
+        throw new Error('Verify replay after the current run starts successfully.');
+      const client = run?.client;
+      if (!client?.verifyReplay) throw new Error('Replay verification is unavailable.');
+      this.publish({ replaying: true, lastReplay: undefined });
+      try {
+        const verification = await client.verifyReplay(signal);
+        signal?.throwIfAborted();
+        if (this.run !== run) throw aborted();
+        this.publish({ replaying: false, lastReplay: verification });
+        return verification;
+      } finally {
+        if (this.run === run && this.view.replaying) this.publish({ replaying: false });
+      }
+    }, signal);
+  }
+
   setControl(id: string, value: boolean | number, selection?: PlayerRunSelection) {
     return this.enqueue(async () => {
       const control = this.controls.get(id);
@@ -284,6 +325,7 @@ export class StudioPlayerRuntime {
       if (intent.kind === 'sprite-activate' && run.client?.sendActivation) {
         if (this.run !== run) throw aborted();
         if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
+        if (this.view.lastReplay) this.publish({ lastReplay: undefined });
         await run.client.sendActivation(intent);
       } else {
         this.send(run, { kind: 'studio-input', intent });

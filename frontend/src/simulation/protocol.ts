@@ -131,7 +131,8 @@ export interface StudioRunState {
 }
 
 export type StudioControlCommand =
-  | { kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-leave-preview' }
+  | { kind: 'studio-play' | 'studio-pause' | 'studio-leave-preview' }
+  | { kind: 'studio-reset' }
   | { kind: 'studio-input'; intent: StudioRuntimeIntent }
   | { kind: 'studio-explain-marker'; markerId?: string; pause: boolean }
   | { kind: 'studio-preview'; position: StudioScorePosition };
@@ -148,13 +149,32 @@ export function blockedByStudioBehaviorFault(
 export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
   | StudioControlCommand
+  | { kind: 'studio-replay'; requestId: string }
   | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
   | { kind: 'studio-activation-command'; requestId: string; intent: StudioSpriteActivationIntent };
 
-export type StudioInputResult = {
-  kind: 'studio-physics-result' | 'studio-activation-result';
-  requestId: string;
-} & ({ tick: number } | { error: { status: number; message: string } });
+export interface StudioReplayVerification {
+  version: 1;
+  tick: number;
+  commandCount: number;
+  inputCount: number;
+}
+
+export type StudioAcknowledgedResult =
+  | {
+      kind: 'studio-physics-result' | 'studio-activation-result';
+      requestId: string;
+      tick: number;
+    }
+  | { kind: 'studio-replay-result'; requestId: string; verification: StudioReplayVerification };
+
+export type StudioInputResult =
+  | StudioAcknowledgedResult
+  | {
+      kind: StudioAcknowledgedResult['kind'];
+      requestId: string;
+      error: { status: number; message: string };
+    };
 
 export type StudioWorkerViewUpdate =
   | { kind: 'studio-state'; state: StudioRunState }

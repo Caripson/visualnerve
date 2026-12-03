@@ -1,0 +1,292 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { blankGraph, type Graph } from '../../src/model/types';
+import { createEmptySimulationModel } from '../../src/simulation/starter';
+import { openWorkspace } from './fixtures';
+
+const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
+const operationHeader = 'x-visual-nerve-operation-id';
+
+test.skip(
+  !bridgeOrigin,
+  'Set VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL to a disposable Go loopback bridge.',
+);
+
+function client(request: APIRequestContext, transport: 'rest' | 'mcp') {
+  return async <T>(path: string, method = 'GET', data?: unknown, operationId?: string) => {
+    if (transport === 'rest') {
+      const response = await request.fetch(`/api/v1${path}`, {
+        method,
+        data,
+        ...(operationId ? { headers: { [operationHeader]: operationId } } : {}),
+      });
+      return { status: response.status(), body: (await response.json()) as T };
+    }
+    const response = await request.post('/mcp', {
+      data: {
+        jsonrpc: '2.0',
+        id: randomUUID(),
+        method: 'tools/call',
+        params: { name: 'visual_nerve_request', arguments: { path, method, data, operationId } },
+      },
+    });
+    expect(response.ok()).toBe(true);
+    const envelope = await response.json();
+    expect(envelope.error).toBeUndefined();
+    const { status, body } = envelope.result.structuredContent;
+    expect(envelope.result.isError).toBe(status >= 400);
+    return { status, body: body as T };
+  };
+}
+
+async function connectBridge(page: Page, request: APIRequestContext, bridge: URL) {
+  await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+  await page.getByText('Local connection details', { exact: true }).click();
+  await page.getByLabel('Local bridge address', { exact: true }).fill(`ws://${bridge.host}/bridge`);
+  await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+  await expect(
+    page.getByText(/Connection saved with MCP Off|Local connection updated/),
+  ).toBeVisible();
+  await page.getByLabel('MCP access', { exact: true }).selectOption('write');
+  await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+  await expect
+    .poll(async () => (await request.get('/api/v1/settings/mcp-access')).json())
+    .toBe('write');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+}
+
+async function reserve(request: ReturnType<typeof client>) {
+  const result = await request<{ operationId: string }>('/operations', 'POST', {});
+  expect(result.status).toBe(201);
+  return result.body.operationId;
+}
+
+// Delay the first lock request after the browser has reserved a startup and
+// captured the saved project. The real browser acquires both ownership locks.
+async function holdStudioStart(page: Page, diagramId: string) {
+  const lockName = `visualnerve-simulation-run:studio:${diagramId}`;
+  const gate = await page.evaluateHandle((name) => {
+    const locks = navigator.locks;
+    const request = locks.request.bind(locks);
+    let intercepted = false;
+    let release!: () => void;
+    const barrier = new Promise<void>((done) => {
+      release = done;
+    });
+    Object.defineProperty(locks, 'request', {
+      configurable: true,
+      value: <T>(key: string, options: LockOptions, callback: LockGrantedCallback<T>) => {
+        if (key !== name || intercepted) return request(key, options, callback);
+        intercepted = true;
+        return barrier.then(() => request(key, options, callback));
+      },
+    });
+    return {
+      intercepted: () => intercepted,
+      release: () => {
+        Reflect.deleteProperty(locks, 'request');
+        release();
+      },
+    };
+  }, lockName);
+  return {
+    wait: () => expect.poll(() => gate.evaluate((control) => control.intercepted())).toBe(true),
+    async release() {
+      await gate.evaluate((control) => control.release());
+      await gate.dispose();
+    },
+    held: () =>
+      page.evaluate(async (name) => {
+        const { held } = await navigator.locks.query();
+        return held?.filter((lock) => lock.name === name).length;
+      }, lockName),
+  };
+}
+
+type ActiveRun = {
+  id: string;
+  baseVersion: number;
+  seed: number;
+  status: string;
+  state?: { tick: number };
+};
+
+test('one distinct Studio start wins and an in-flight stale capture never starts a Worker', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await connectBridge(page, request, bridge);
+    const blank = blankGraph('Concurrent Studio starts');
+    const simulation = createEmptySimulationModel();
+    const imported = await rest<Graph>('/import', 'POST', {
+      format: 'json',
+      data: { ...blank, diagram: { ...blank.diagram, type: 'process-simulator' }, simulation },
+    });
+    expect(imported.status).toBe(201);
+    const { id, version } = imported.body.diagram;
+    const diagram = `/diagrams/${id}`;
+    const studio = `${diagram}/studio`;
+    const commands = `${studio}/commands`;
+    const runs = `${studio}/runs`;
+    const scene = { id: randomUUID(), name: 'Captured scene', frameCount: 90 };
+    const created = await rest<{ baseVersion: number }>(commands, 'POST', {
+      baseVersion: version,
+      actions: [{ type: 'scene.upsert', scene }],
+    });
+    expect(created.status).toBe(200);
+    const { baseVersion } = created.body;
+    const readStudio = () => mcp<{ baseVersion: number; activeRunId?: string }>(studio);
+    let workersStarted = 0;
+    page.on('worker', (worker) => {
+      if (new URL(worker.url()).pathname === '/src/simulation/worker.ts') workersStarted++;
+    });
+
+    await test.step('admit REST and contend from MCP during ownership acquisition', async () => {
+      const [restOperation, mcpOperation] = await Promise.all([reserve(rest), reserve(mcp)]);
+      expect(restOperation).not.toBe(mcpOperation);
+      const gate = await holdStudioStart(page, id);
+      const pending = rest<ActiveRun>(runs, 'POST', { baseVersion, seed: 33 }, restOperation);
+      try {
+        await gate.wait();
+        const conflict = await mcp(runs, 'POST', { baseVersion, seed: 44 }, mcpOperation);
+        expect(conflict).toMatchObject({
+          status: 409,
+          body: { error: 'This Studio project already has a live runtime.' },
+        });
+        const held = await readStudio();
+        expect(held).toMatchObject({ status: 200, body: { baseVersion } });
+        expect(held.body.activeRunId).toBeUndefined();
+        expect(workersStarted).toBe(0);
+      } finally {
+        await gate.release();
+      }
+      const started = await pending;
+      expect(started).toMatchObject({
+        status: 201,
+        body: { baseVersion, seed: 33, status: 'paused' },
+      });
+      const run = `${runs}/${started.body.id}`;
+      expect((await readStudio()).body.activeRunId).toBe(started.body.id);
+      await expect
+        .poll(() => mcp<ActiveRun>(run))
+        .toMatchObject({
+          status: 200,
+          body: { state: { tick: 0 } },
+        });
+      expect(workersStarted).toBe(1);
+      expect(await gate.held()).toBe(1);
+      expect((await mcp(`${run}/controls`, 'POST', { kind: 'stop' })).status).toBe(200);
+      await expect.poll(gate.held).toBe(0);
+      expect((await readStudio()).body.activeRunId).toBeUndefined();
+    });
+
+    await test.step('a saved viewport change keeps the captured runtime valid', async () => {
+      const current = await rest<Graph>(diagram);
+      expect(current.status).toBe(200);
+      const version = current.body.diagram.version;
+      const viewport = { x: 40, y: 70, zoom: 0.75 };
+      const graph = {
+        ...current.body,
+        diagram: {
+          ...current.body.diagram,
+          settings: { ...current.body.diagram.settings, viewport },
+        },
+      };
+      const gate = await holdStudioStart(page, id);
+      const pending = rest<ActiveRun>(runs, 'POST', { baseVersion: version, seed: 77 });
+      try {
+        await gate.wait();
+        const updated = await mcp<Graph>(`${diagram}/graph`, 'PUT', {
+          baseVersion: version,
+          graph,
+        });
+        expect(updated).toMatchObject({
+          status: 200,
+          body: { diagram: { version: version + 1, settings: { viewport } } },
+        });
+        expect(updated.body.diagram.settings.studio).toEqual(current.body.diagram.settings.studio);
+        expect(updated.body.simulation).toEqual(current.body.simulation);
+      } finally {
+        await gate.release();
+      }
+      const started = await pending;
+      expect(started).toMatchObject({
+        status: 201,
+        body: { baseVersion: version, seed: 77, status: 'paused' },
+      });
+      await expect.poll(() => workersStarted).toBe(2);
+      expect((await readStudio()).body.activeRunId).toBe(started.body.id);
+      expect(
+        (await mcp(`${runs}/${started.body.id}/controls`, 'POST', { kind: 'stop' })).status,
+      ).toBe(200);
+      await expect.poll(gate.held).toBe(0);
+      expect((await readStudio()).body.activeRunId).toBeUndefined();
+    });
+
+    await test.step('commit a new native model revision while MCP is starting', async () => {
+      const { baseVersion } = (await readStudio()).body;
+      const gate = await holdStudioStart(page, id);
+      const operation = await reserve(mcp);
+      const pending = mcp(runs, 'POST', { baseVersion, seed: 55 }, operation);
+      const defaults = { ...simulation.defaults, durationSeconds: 100 };
+      let nextVersion!: number;
+      try {
+        await gate.wait();
+        const edit = await rest<Graph>(`${diagram}/simulation`, 'PUT', {
+          baseVersion,
+          model: { ...simulation, defaults },
+        });
+        expect(edit).toMatchObject({
+          status: 200,
+          body: { diagram: { version: baseVersion + 1 }, simulation: { defaults } },
+        });
+        nextVersion = edit.body.diagram.version;
+        expect((await readStudio()).body.activeRunId).toBeUndefined();
+      } finally {
+        await gate.release();
+      }
+      expect(await pending).toMatchObject({
+        status: 409,
+        body: { error: 'The saved Studio project changed. Resume from its current revision.' },
+      });
+      expect(workersStarted).toBe(2);
+      await expect.poll(gate.held).toBe(0);
+      const after = await readStudio();
+      expect(after).toMatchObject({ status: 200, body: { baseVersion: nextVersion } });
+      expect(after.body.activeRunId).toBeUndefined();
+      expect(await rest(runs, 'POST', { baseVersion, seed: 56 })).toMatchObject({
+        status: 409,
+        body: { error: 'The saved Studio revision changed. Read the current project again.' },
+      });
+      const recovered = await rest<ActiveRun>(runs, 'POST', { baseVersion: nextVersion, seed: 66 });
+      expect(recovered).toMatchObject({
+        status: 201,
+        body: { baseVersion: nextVersion, seed: 66, status: 'paused' },
+      });
+      const run = `${runs}/${recovered.body.id}`;
+      await expect
+        .poll(() => mcp<ActiveRun>(run))
+        .toMatchObject({
+          status: 200,
+          body: { state: { tick: 0 } },
+        });
+      expect(workersStarted).toBe(3);
+      expect((await readStudio()).body.activeRunId).toBe(recovered.body.id);
+      expect((await rest(`${run}/controls`, 'POST', { kind: 'stop' })).status).toBe(200);
+      await expect.poll(gate.held).toBe(0);
+      expect((await readStudio()).body.activeRunId).toBeUndefined();
+    });
+  } finally {
+    await request.dispose();
+  }
+});

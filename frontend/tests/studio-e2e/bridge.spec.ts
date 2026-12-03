@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
-import type { StudioRunState } from '../../src/simulation/protocol';
+import type { StudioReplayVerification, StudioRunState } from '../../src/simulation/protocol';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import { getStudioProject } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
@@ -56,6 +56,7 @@ type Run = {
   scenarioId?: string;
   acceptedPhysicsTick?: number;
   acceptedActivationTick?: number;
+  lastReplay?: StudioReplayVerification;
   status: StudioRunState['status'];
   state?: StudioRunState;
 };
@@ -3073,6 +3074,115 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
     await expect(artwork).toHaveCSS('opacity', '0.5');
     await expect(backdrop).toHaveCSS('background-color', 'rgb(32, 48, 64)');
     await withTransitions.stop();
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('verifies a paused Studio replay through UI, REST and MCP and resumes its pending input', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = await mediaScoreFixture(true);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-replay.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture.envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: fixture.title, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${fixture.envelope.graph.diagram.id}/studio`;
+    const readStudio = () => rest<StudioDocument>(studio);
+    const saved = await readStudio();
+    const started = await rest<Run>(
+      `${studio}/runs`,
+      'POST',
+      {
+        baseVersion: saved.baseVersion,
+        seed: fixture.seed,
+        scenarioId: fixture.scenarioId,
+        durationSeconds: 2,
+      },
+      201,
+    );
+    const path = `${studio}/runs/${started.id}`;
+    const controls = `${path}/controls`;
+    const read = () => rest<Run>(path);
+    await mcp(controls, 'POST', { kind: 'replay' }, 409);
+    await rest(controls, 'POST', { kind: 'signal', signal: 'replay-begin' });
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await read()).state?.score.waits[0]?.signal).toBe('first-media');
+    const panel = page.getByRole('region', { name: 'Score controls', exact: true });
+    await panel.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect.poll(async () => (await read()).state?.status).toBe('paused');
+    await mcp(controls, 'POST', { kind: 'signal', signal: 'first-media' });
+    await expect.poll(async () => (await read()).state?.pendingInputs).toBe(1);
+    const paused = (await read()).state!;
+    expect(paused.tick).toBeGreaterThan(0);
+    expect(paused.inputs).toEqual([
+      { tick: 0, sequence: 1, intent: { kind: 'signal', signal: 'replay-begin' } },
+    ]);
+    expect(paused.score.position).toEqual({ sceneId: fixture.sceneId, frame: 12 });
+
+    await rest(controls, 'POST', {
+      kind: 'preview',
+      position: { sceneId: fixture.sceneId, frame: 24 },
+    });
+    await expect.poll(async () => (await read()).state?.preview?.position.frame).toBe(24);
+    await mcp(controls, 'POST', { kind: 'replay' }, 409);
+    await rest(controls, 'POST', { kind: 'leave-preview' });
+    await expect.poll(async () => (await read()).state).toEqual(paused);
+    const scene = saved.project!.scenes.find(({ id }) => id === fixture.sceneId)!;
+    const edited = await mcp<AuthoringResult>(`${studio}/commands`, 'POST', {
+      baseVersion: saved.baseVersion,
+      actions: [{ type: 'scene.upsert', scene: { ...scene, name: 'Edited future run' } }],
+    });
+
+    await panel.getByRole('button', { name: 'Verify replay', exact: true }).click();
+    await expect(panel.getByText(/^Replay verified at /)).toBeVisible();
+    const uiReplay = await read();
+    expect(uiReplay).toMatchObject({
+      id: started.id,
+      baseVersion: saved.baseVersion,
+      lastReplay: { version: 1, tick: paused.tick, inputCount: 1 },
+    });
+    expect(uiReplay.state).toEqual(paused);
+    for (const send of [rest, mcp]) {
+      const verified = await send<Run>(controls, 'POST', { kind: 'replay' });
+      expect(verified.lastReplay).toEqual(uiReplay.lastReplay);
+      expect(verified.state).toEqual(paused);
+    }
+
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await read()).status).toBe('completed');
+    const final = (await read()).state!;
+    expect(final.inputs).toEqual([
+      ...paused.inputs,
+      { tick: paused.tick + 1, sequence: 2, intent: { kind: 'signal', signal: 'first-media' } },
+    ]);
+    const completed = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(completed.state).toEqual(final);
+    expect(completed.lastReplay).toMatchObject({ tick: 6000, inputCount: 2 });
+    expect(await readStudio()).toMatchObject({
+      baseVersion: edited.baseVersion,
+      activeRunId: started.id,
+    });
+    await rest(controls, 'POST', { kind: 'reset' });
+    await expect.poll(async () => (await read()).state?.tick).toBe(0);
+    expect(await read()).not.toHaveProperty('lastReplay');
+    await rest(controls, 'POST', { kind: 'stop' });
   } finally {
     await request.dispose();
   }

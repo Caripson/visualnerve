@@ -43015,6 +43015,40 @@
         ],
         "type": "object"
       },
+      "StudioReplayVerification": {
+        "additionalProperties": false,
+        "description": "The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior and input history.",
+        "properties": {
+          "commandCount": {
+            "maximum": 16384,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "inputCount": {
+            "maximum": 4096,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "enum": [
+              1
+            ],
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "tick",
+          "commandCount",
+          "inputCount"
+        ],
+        "type": "object"
+      },
       "StudioRun": {
         "additionalProperties": false,
         "properties": {
@@ -43051,6 +43085,9 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "lastReplay": {
+            "$ref": "#/components/schemas/StudioReplayVerification"
           },
           "scenarioId": {
             "description": "Stable saved simulation scenario ID. Omit for the default model.",
@@ -43102,6 +43139,22 @@
                   "resume",
                   "next",
                   "leave-preview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Rebuild and verify the current paused or completed run in isolation using its original capture and recorded commands. The equivalent runtime takes over only after verification. Close any live Score preview first.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "replay"
                 ],
                 "type": "string"
               }

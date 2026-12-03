@@ -416,6 +416,8 @@ Use `span.ranges.update` with `sceneId` and `edits` to replace up to 256 existin
 
 `cast.media.import` and `cast.media.replace` verify and save local WAV, MP4 or WebM originals. `audioClip.upsert` and `audioClip.remove` manage named audio tracks. Video uses `sprite.place` and `span.upsert` with optional `mediaVolume`. The Studio read endpoint describes media without returning original bytes. [Media fields, bounds and playback](docs/STUDIO_DEV_MCP.md#import-and-place-cast-audio-and-video)
 
+Send `{"kind":"replay"}` to a paused or completed Studio run's controls to verify its current boundary. The browser rebuilds and compares the original capture before it takes over the same run. The response exposes `lastReplay` with the verified logical tick and command counts. [Studio replay controls](docs/STUDIO_DEV_MCP.md#start-a-studio-run)
+
 Where `capabilities.spanBehaviorBindings` is available, a `{spanId}` target in `behavior.binding.upsert` or `behavior.binding.remove` addresses an exact saved Score span. The browser derives the sprite from the span. [Behavior binding targets](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `POST /diagrams/{diagramId}/studio/runs` validates the enabled Studio v4 attachment scopes and parameters at the saved revision before reserving a worker. A capture supports up to 500 sprite, span and frame attachments. Invalid source, parameters or excess attachments return 422 with a structured issue. [Run start validation](docs/STUDIO_DEV_MCP.md#start-a-studio-run)

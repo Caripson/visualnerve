@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type {
   StudioControlCommand,
+  StudioReplayVerification,
   StudioRunCapture,
   StudioWorkerViewUpdate,
 } from '../src/simulation/protocol';
@@ -96,6 +97,72 @@ it('requires exact source review before opening a worker, with approval kept onl
   expect(runtime.getState().live).toBeUndefined();
   await expect(new StudioPlayerRuntime(content, open).play()).rejects.toThrow('Review and allow');
   expect(open).toHaveBeenCalledOnce();
+});
+
+it('verifies only the started and paused run, and discards a late verification from a closed run', async () => {
+  const graph = createStudioPhysicsExample('bounce');
+  const [scene] = getStudioProject(graph)!.scenes;
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [scene.id], explainStepIds: [], controlIds: [] },
+    { seed: 1, durationSeconds: 2 },
+  );
+  const { open, dispose } = workers();
+  const verify = vi.fn<(signal?: AbortSignal) => Promise<StudioReplayVerification>>();
+  const runtime = new StudioPlayerRuntime(content, (capture, update) => ({
+    ...open(capture, update),
+    verifyReplay: verify,
+  }));
+  const [source] = runtime.sources;
+  await expect(runtime.verifyReplay()).rejects.toThrow('Review and allow');
+  runtime.approve(source.id, source.version, source.source);
+  await expect(runtime.verifyReplay()).rejects.toThrow('current run starts successfully');
+  expect(open).not.toHaveBeenCalled();
+  await runtime.play();
+  await expect(runtime.verifyReplay()).rejects.toThrow('Pause the run');
+  expect(verify).not.toHaveBeenCalled();
+
+  await runtime.pause();
+  const before = runtime.getState().live!;
+  const confirmation: StudioReplayVerification = {
+    version: 1,
+    tick: before.tick,
+    commandCount: 2,
+    inputCount: 0,
+  };
+  verify.mockResolvedValueOnce(confirmation);
+  await expect(runtime.verifyReplay()).resolves.toEqual(confirmation);
+  expect(runtime.getState()).toMatchObject({
+    lastReplay: confirmation,
+    replaying: false,
+    live: before,
+  });
+  expect(open).toHaveBeenCalledOnce();
+  await runtime.play();
+  expect(runtime.getState().lastReplay).toBeUndefined();
+  await runtime.pause();
+
+  let complete!: (verification: StudioReplayVerification) => void;
+  verify.mockReturnValueOnce(
+    new Promise((resolve) => {
+      complete = resolve;
+    }),
+  );
+  const pending = expect(runtime.verifyReplay()).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.waitFor(() => expect(runtime.getState().replaying).toBe(true));
+  const signal = verify.mock.lastCall?.[0];
+  expect(signal?.aborted).toBe(false);
+  runtime.clear();
+  expect(signal?.aborted).toBe(true);
+  expect(dispose).toHaveBeenCalledOnce();
+  await runtime.play();
+  const current = runtime.getState().live;
+  complete(confirmation);
+  await pending;
+  expect(runtime.getState()).toMatchObject({ replaying: false, live: current });
+  expect(runtime.getState().lastReplay).toBeUndefined();
+  expect(runtime.getState().error).toBeUndefined();
+  runtime.clear();
 });
 
 it('admits only a published Explore control with its authored value bounds', async () => {

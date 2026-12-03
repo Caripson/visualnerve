@@ -552,9 +552,17 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"explore": ref("StudioExploreRunState"), "behaviorFault": ref("StudioBehaviorFault"),
 	})
 	duration := studioDuration()
+	schemas["StudioReplayVerification"] = strictObject([]string{"version", "tick", "commandCount", "inputCount"}, object{
+		"version":      object{"type": "integer", "enum": []int{1}},
+		"tick":         count,
+		"commandCount": object{"type": "integer", "minimum": 1, "maximum": 16384},
+		"inputCount":   object{"type": "integer", "minimum": 0, "maximum": 4096},
+	})
+	schemas["StudioReplayVerification"].(object)["description"] = "The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior and input history."
 	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
+		"lastReplay":          ref("StudioReplayVerification"),
 		"acceptedPhysicsTick": object{"type": "integer", "minimum": 50, "multipleOf": 50, "description": "On an accepted physics control response, the fixed solver boundary selected by the worker."},
 		"acceptedActivationTick": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991,
 			"description": "On an accepted sprite activation response, the scheduled Score boundary selected by the worker."},
@@ -566,8 +574,11 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"queueSignals":      studioQueueSignals(signal, id),
 		"useModelBehaviors": boolean,
 	})
+	replay := strictObject([]string{"kind"}, object{"kind": behaviorChoice("replay")})
+	replay["description"] = "Rebuild and verify the current paused or completed run in isolation using its original capture and recorded commands. The equivalent runtime takes over only after verification. Close any live Score preview first."
 	schemas["StudioRunControl"] = object{"oneOf": []any{
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview")}),
+		replay,
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("signal", []string{"signal"}, object{"signal": signal}),
 		studioShape("sprite-activate", []string{"spriteId"}, object{"spriteId": id}),

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StudioRunCapture } from '../src/simulation/protocol';
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { emptyStudioProject } from '../src/studio/document';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 
@@ -73,6 +74,45 @@ end`,
 }
 
 describe('Studio physics on the existing worker clock', () => {
+  it('reconstructs contact handlers and a held force release at a global pause', () => {
+    const original = new StudioWorkerRun(capture(), StudioPhysicsRuntime);
+    const history = new StudioReplayHistory();
+    const forceId = 'be1c37f0-81d1-40f7-81a2-52045a98632b';
+    history.apply(original, { kind: 'studio-play' });
+    history.apply(original, { kind: 'studio-input', intent: { kind: 'hold' } });
+    while (!original.advance(1950)) {}
+    expect(original.state().physics?.contacts.some(({ kind }) => kind === 'begin')).toBe(true);
+    history.apply(original, {
+      kind: 'studio-input',
+      intent: {
+        kind: 'physics-command',
+        command: { kind: 'force-start', bodyId: 'ball', forceId, x: 4, y: 1 },
+      },
+    });
+    while (!original.advance(2047)) {}
+    expect(original.state().physics?.heldForces).toHaveLength(1);
+    history.apply(original, { kind: 'studio-pause' });
+    expect(original.state().physics?.heldForces).toEqual([]);
+    expect(original.state().pendingInputs).toBe(1);
+
+    const replay = history.prepare(original);
+    let verified = false;
+    for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(original.replayProjection());
+    original.play();
+    replay.candidate.play();
+    while (!original.advance(2700)) {}
+    while (!replay.candidate.advance(2700)) {}
+    expect(replay.candidate.state()).toEqual(original.state());
+    expect(replay.candidate.state().physics?.commands.at(-1)).toMatchObject({
+      tick: 2050,
+      source: 'runtime',
+      reason: 'pause',
+      command: { kind: 'force-stop', forceId },
+    });
+  });
+
   it('steps and delivers contacts during Hold, freezes on Pause and Reset recreates the initial world', () => {
     const config = capture();
     const run = new StudioWorkerRun(config, StudioPhysicsRuntime);

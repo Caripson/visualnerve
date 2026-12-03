@@ -14,6 +14,7 @@ import {
   type ExecutionOptions,
 } from './protocol';
 import { StudioWorkerRun } from './studio-worker';
+import { StudioReplayHistory } from './studio-replay';
 import type { StudioPhysicsRuntime } from '../studio/physics-runtime';
 import type { SimulationModel } from './types';
 
@@ -31,6 +32,14 @@ let lastPublish = 0;
 let target = 0;
 let studioTarget = 0;
 let studioCatchup = false;
+let studioHistory = new StudioReplayHistory();
+let activeReplay:
+  | {
+      requestId: string;
+      replay: ReturnType<StudioReplayHistory['prepare']>;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  | undefined;
 let loadingStudio: Promise<boolean> | undefined;
 const post = (update: WorkerUpdate | StudioWorkerUpdate) => scope.postMessage(update);
 function publish(
@@ -109,10 +118,70 @@ function isStudioCommand(
   return command.kind.startsWith('studio-');
 }
 
+function rejectReplay(requestId: string, message: string, status = 409) {
+  post({ kind: 'studio-replay-result', requestId, error: { status, message } });
+}
+
+function cancelReplay(message: string) {
+  const active = activeReplay;
+  if (!active) return;
+  activeReplay = undefined;
+  clearTimeout(active.timer);
+  active.replay.candidate.dispose();
+  rejectReplay(active.requestId, message);
+}
+
+function verifyStudioReplay(requestId: string) {
+  if (!studio) return rejectReplay(requestId, 'Start a Studio run first.');
+  if (activeReplay) return rejectReplay(requestId, 'Studio is already verifying replay.');
+  const original = studio;
+  let replay: ReturnType<StudioReplayHistory['prepare']>;
+  try {
+    replay = studioHistory.prepare(original);
+  } catch (error) {
+    return rejectReplay(
+      requestId,
+      (error as Error).message,
+      error instanceof StorageError ? error.status : 500,
+    );
+  }
+  const advance = () => {
+    if (activeReplay?.replay !== replay) return;
+    try {
+      if (!replay.advance()) {
+        activeReplay.timer = setTimeout(advance, 0);
+        return;
+      }
+    } catch (error) {
+      activeReplay = undefined;
+      replay.candidate.dispose();
+      rejectReplay(
+        requestId,
+        error instanceof StorageError
+          ? error.message
+          : 'Replay could not reproduce the captured Studio state.',
+      );
+      return;
+    }
+    activeReplay = undefined;
+    original.dispose();
+    studio = replay.candidate;
+    studioTarget = studio.tick;
+    studioCatchup = false;
+    publishStudio(studio);
+    post({ kind: 'studio-replay-result', requestId, verification: replay.verification });
+  };
+  activeReplay = { requestId, replay, timer: setTimeout(advance, 0) };
+}
+
 function handleStudioCommand(
   command: StudioWorkerCommand,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
+  if (command.kind === 'studio-replay') {
+    verifyStudioReplay(command.requestId);
+    return;
+  }
   let inputResult: StudioInputResult | undefined;
   if (command.kind === 'studio-start') {
     const run = new StudioWorkerRun(command.capture, physicsRuntime);
@@ -121,6 +190,7 @@ function handleStudioCommand(
     engine?.stop();
     engine = undefined;
     studio = run;
+    studioHistory = new StudioReplayHistory();
     studioTarget = 0;
     studioCatchup = false;
     speed = execution.animated === false ? 'max' : (execution.speed ?? 1);
@@ -154,20 +224,21 @@ function handleStudioCommand(
     switch (command.kind) {
       case 'studio-play': {
         const wasRunning = studio.running;
-        studio.play();
+        studioHistory.apply(studio, command);
         if (!wasRunning && studio.running) studioTarget = studio.tick;
         break;
       }
       case 'studio-pause':
-        studio.pause();
+        studioHistory.apply(studio, command);
         break;
       case 'studio-reset':
         studio.reset();
+        studioHistory = new StudioReplayHistory();
         studioTarget = 0;
         studioCatchup = false;
         break;
       case 'studio-input':
-        studio.input(command.intent);
+        studioHistory.apply(studio, command);
         if (studio.pausedExploreTarget !== undefined) {
           studioTarget = studio.pausedExploreTarget;
           studioCatchup = true;
@@ -179,9 +250,12 @@ function handleStudioCommand(
         const physics = command.kind === 'studio-physics-command';
         const kind = physics ? 'studio-physics-result' : 'studio-activation-result';
         try {
-          const tick = studio.input(
-            physics ? { kind: 'physics-command', command: command.command } : command.intent,
-          );
+          const tick = studioHistory.apply(studio, {
+            kind: 'studio-input',
+            intent: physics
+              ? { kind: 'physics-command', command: command.command }
+              : command.intent,
+          });
           inputResult = { kind, requestId, tick };
         } catch (error) {
           if (!(error instanceof StorageError)) throw error;
@@ -196,15 +270,15 @@ function handleStudioCommand(
       }
       case 'studio-explain-marker': {
         const wasRunning = studio.running;
-        studio.enterExplainMarker(command.markerId, command.pause);
+        studioHistory.apply(studio, command);
         if (!wasRunning) studioTarget = studio.tick;
         break;
       }
       case 'studio-preview':
-        studio.seekPreview(command.position);
+        studioHistory.apply(studio, command);
         break;
       case 'studio-leave-preview':
-        studio.leavePreview();
+        studioHistory.apply(studio, command);
         break;
     }
   }
@@ -222,6 +296,8 @@ function receiveCommand(
   command: WorkerCommand | StudioWorkerCommand,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
+  if (command.kind !== 'studio-replay')
+    cancelReplay('The Studio run changed while replay was being verified.');
   try {
     if (isStudioCommand(command)) {
       handleStudioCommand(command, physicsRuntime);

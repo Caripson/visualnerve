@@ -401,6 +401,7 @@ function StudioWorkspaceView({
     [graph.simulation, live, run],
   );
   const [editorPreview, setEditorPreview] = useState<StudioScorePosition>();
+  const [replayRun, setReplayRun] = useState<string>();
   const [editingSceneId, setEditingSceneId] = useState<string>();
   const [channelViews, setChannelViews] = useState<ReadonlyMap<string, StudioChannelVisibility>>(
     () => new Map(),
@@ -1227,6 +1228,21 @@ function StudioWorkspaceView({
     void simulationService
       .controlStudio(diagramId, run.id, command)
       .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
+  }
+
+  async function verifyReplay() {
+    if (!run || replayRun === run.id) return;
+    const id = run.id;
+    setReplayRun(id);
+    setRunError('');
+    try {
+      await simulationService.controlStudio(diagramId, id, { kind: 'studio-replay' });
+    } catch (cause) {
+      if (simulationService.studioView(diagramId)?.id === id)
+        setRunError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setReplayRun((pending) => (pending === id ? undefined : pending));
+    }
   }
 
   function stopRun() {
@@ -2285,13 +2301,15 @@ function StudioWorkspaceView({
           pausedOnBehaviorFault={!!behaviorFault}
           preview={previewPosition}
           error={
-            behaviorFault
-              ? undefined
-              : (!chartPreview && !stagePreview && runError) || run?.error || live?.message
+            (!chartPreview && !stagePreview && runError) ||
+            (behaviorFault ? undefined : run?.error || live?.message)
           }
           onPlay={(markerId) => void playStudio(markerId)}
           onPause={() => runControl({ kind: 'studio-pause' })}
           onReset={() => runControl({ kind: 'studio-reset' })}
+          onReplay={run ? () => void verifyReplay() : undefined}
+          replaying={!!run && replayRun === run.id}
+          lastReplay={run?.lastReplay}
           onStop={run ? stopRun : undefined}
           onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
           onPreview={previewScore}

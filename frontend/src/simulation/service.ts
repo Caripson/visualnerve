@@ -39,6 +39,7 @@ import {
   type ExecutionOptions,
   type SimulationSpeed,
   type StudioControlCommand,
+  type StudioReplayVerification,
   type StudioRunCapture,
   type StudioRunState,
   type WorkerUpdate,
@@ -94,6 +95,7 @@ export interface StudioSimulationView {
   spriteActivationIds?: ReadonlySet<string>;
   spriteActivationIndex?: StudioSpriteActivationIndex;
   state?: StudioRunState;
+  lastReplay?: StudioReplayVerification;
   error?: string;
 }
 
@@ -309,7 +311,7 @@ export class SimulationService {
     graph: Graph,
     input: StudioSimulationStart = {},
   ): Promise<StudioSimulationView> {
-    const diagramId = graph.diagram.id;
+    const { id: diagramId, version: diagramVersion } = graph.diagram;
     if (!studioDevEnabled || collaborationPermissions.role(diagramId))
       throw new StorageError(
         403,
@@ -317,6 +319,11 @@ export class SimulationService {
       );
     if (this.studioRuns.has(diagramId) || this.studioStarts.has(diagramId))
       throw new StorageError(409, 'This Studio project already has a live runtime.');
+    if (input.baseVersion !== undefined && diagramVersion !== input.baseVersion)
+      throw new StorageError(
+        409,
+        'The saved Studio revision changed. Read the current project again.',
+      );
     const project = getStudioProject(graph);
     if (!project || (!project.scenes.length && !project.exploreControls?.length))
       throw new StorageError(
@@ -430,11 +437,7 @@ export class SimulationService {
       if (collaborationPermissions.role(diagramId))
         throw new StorageError(403, 'Studio playback requires a local project.');
       if (!current) throw new StorageError(404, 'Studio project does not exist.');
-      if (input.baseVersion !== undefined && current.diagram.version !== input.baseVersion)
-        throw new StorageError(
-          409,
-          'The saved Studio revision changed. Read the current project again.',
-        );
+      // Saves can advance the document version without changing the inputs to this capture.
       if (
         JSON.stringify(current.diagram.settings.studio) !== JSON.stringify(capture.project) ||
         JSON.stringify(current.simulation ?? createEmptySimulationModel()) !==
@@ -473,7 +476,7 @@ export class SimulationService {
         view: {
           id,
           diagramId,
-          diagramVersion: current.diagram.version,
+          diagramVersion,
           project: capture.project,
           behaviorSources: capture.behaviorSources,
           model: capture.model,
@@ -521,7 +524,7 @@ export class SimulationService {
   async controlStudio(
     diagramId: string,
     id: string,
-    command: StudioControlCommand | { kind: 'studio-stop' },
+    command: StudioControlCommand | { kind: 'studio-stop' } | { kind: 'studio-replay' },
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
     requestGrant?: AbortSignal,
   ) {
@@ -542,6 +545,21 @@ export class SimulationService {
       await live.operation.check();
     }
     checkAuthority();
+    if (command.kind === 'studio-replay') {
+      if (live.view.error)
+        throw new StorageError(409, 'Reset the Studio run before verifying replay.');
+      const signal = AbortSignal.any([
+        live.operation.signal,
+        ...(requestGrant ? [requestGrant] : []),
+        ...(live.bridgeGrant ? [live.bridgeGrant] : []),
+      ]);
+      const verification = await client.verifyReplay(signal);
+      signal.throwIfAborted();
+      checkAuthority();
+      live.view = { ...live.view, lastReplay: verification };
+      this.emit();
+      return verification;
+    }
     if (live.view.state?.behaviorFault && blockedByStudioBehaviorFault(command.kind))
       throw new StorageError(409, studioBehaviorFaultPauseMessage);
     if (command.kind === 'studio-input' && command.intent.kind === 'chart-activate') {
@@ -584,7 +602,11 @@ export class SimulationService {
       return tick;
     }
     if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
-    else client.send(command);
+    else {
+      client.send(command);
+      if (command.kind === 'studio-reset' && live.view.lastReplay)
+        live.view = { ...live.view, lastReplay: undefined };
+    }
   }
 
   stopStudio(diagramId: string, id?: string) {

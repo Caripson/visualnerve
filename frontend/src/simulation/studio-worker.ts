@@ -62,11 +62,17 @@ type QueuedInput = {
 
 interface Boundary {
   tick: number;
+  nativeSlices: number;
   native: boolean;
   physics: boolean;
   signals: StudioScoreIntent[];
   signalOverflow: boolean;
   closeReserve: boolean;
+}
+
+export interface StudioReplayCheckpoint {
+  through: number;
+  boundary?: { tick: number; nativeSlices: number };
 }
 
 function validateQueueSignals(config: StudioQueueSignals) {
@@ -168,6 +174,35 @@ export class StudioWorkerRun {
 
   get pausedExploreTarget() {
     return this.pauseAfterExplore;
+  }
+
+  replayCheckpoint(): StudioReplayCheckpoint {
+    const boundary = this.boundary;
+    return {
+      through: this.completedThrough,
+      ...(boundary
+        ? { boundary: { tick: boundary.tick, nativeSlices: boundary.nativeSlices } }
+        : {}),
+    };
+  }
+
+  recreate() {
+    return new StudioWorkerRun(this.capture, this.physicsRuntime);
+  }
+
+  replayProjection() {
+    return {
+      state: this.state(),
+      checkpoint: this.replayCheckpoint(),
+      pending: this.pending,
+      pressureHigh: this.pressureHigh,
+      physicsScene: this.physicsScene,
+      physicsSequence: this.physicsSequence,
+      exploreSequence: this.exploreSequence,
+      pauseRequested: this.pauseRequested,
+      pauseAfterTick: this.pauseAfterTick,
+      pauseAfterExplore: this.pauseAfterExplore,
+    };
   }
 
   state(): StudioRunState {
@@ -498,6 +533,7 @@ export class StudioWorkerRun {
       if (!this.boundary) {
         this.boundary = {
           tick,
+          nativeSlices: 0,
           native: tick === delegate,
           physics: tick === physics,
           signals: [],
@@ -514,6 +550,7 @@ export class StudioWorkerRun {
           tick === this.horizonTick,
         )
       ) {
+        this.boundary.nativeSlices++;
         return false;
       }
       this.finishBoundary(this.boundary);

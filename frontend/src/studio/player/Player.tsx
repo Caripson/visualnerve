@@ -101,7 +101,13 @@ function PlayerSession({
   const behaviorFault = live?.behaviorFault;
   const explain = panel === 'explain';
   const moving = !!state.initializing || (explain && player.status === 'moving');
+  const playbackBusy = moving || !!state.replaying;
   const running = live ? live.status === 'running' : explain && player.status === 'playing';
+  const canVerifyReplay =
+    !trustNeeded &&
+    !playbackBusy &&
+    live?.score.started &&
+    (live.status === 'paused' || live.status === 'completed');
   const errorText =
     behaviorFault?.message ||
     error ||
@@ -244,14 +250,14 @@ function PlayerSession({
         <div className="standalone-player-tools">
           <button
             type="button"
-            disabled={trustNeeded || moving || running || !!behaviorFault}
+            disabled={trustNeeded || playbackBusy || running || !!behaviorFault}
             onClick={() => void act(play)}
           >
             Play
           </button>
           <button
             type="button"
-            disabled={!running || moving}
+            disabled={!running || playbackBusy}
             onClick={() => void act(() => (explain ? presentation.pause() : runtime.pause()))}
           >
             Pause
@@ -259,11 +265,20 @@ function PlayerSession({
           <button
             type="button"
             disabled={
-              trustNeeded || (!behaviorFault && (moving || (explain ? !player.open : !live)))
+              trustNeeded ||
+              !!state.replaying ||
+              (!behaviorFault && (moving || (explain ? !player.open : !live)))
             }
             onClick={() => void act(reset)}
           >
             Reset
+          </button>
+          <button
+            type="button"
+            disabled={!canVerifyReplay}
+            onClick={() => void act(() => runtime.verifyReplay())}
+          >
+            {state.replaying ? 'Verifying replay…' : 'Verify replay'}
           </button>
           {behaviorFault && (
             <button
@@ -283,7 +298,7 @@ function PlayerSession({
             <>
               <button
                 type="button"
-                disabled={!!behaviorFault || player.index <= 0}
+                disabled={!!behaviorFault || !!state.replaying || player.index <= 0}
                 onClick={() => void act(() => presentation.skip(-1))}
               >
                 Previous step
@@ -292,7 +307,7 @@ function PlayerSession({
                 Explain step
                 <select
                   value={player.explainStepId ?? ''}
-                  disabled={trustNeeded || !player.open || !!behaviorFault}
+                  disabled={trustNeeded || !player.open || !!behaviorFault || !!state.replaying}
                   onChange={(event) =>
                     void act(() => presentation.seekStep(event.currentTarget.value))
                   }
@@ -306,7 +321,7 @@ function PlayerSession({
               </label>
               <button
                 type="button"
-                disabled={!!behaviorFault || player.index + 1 >= player.total}
+                disabled={!!behaviorFault || !!state.replaying || player.index + 1 >= player.total}
                 onClick={() => void act(() => presentation.skip(1))}
               >
                 Next step
@@ -368,6 +383,11 @@ function PlayerSession({
         ) : (
           !!live?.score.waits.length && <span>Score waiting</span>
         )}
+        {state.lastReplay && (
+          <span role="status">
+            Replay verified at {(state.lastReplay.tick / studioScoreTicksPerSecond).toFixed(3)} s
+          </span>
+        )}
       </div>
       {currentStep && (
         <section className="standalone-explain-step" aria-label="Current Explain step">
@@ -393,7 +413,7 @@ function PlayerSession({
                 spriteActivationIndex={runtime.spriteActivationIndex}
                 enabled={
                   !trustNeeded &&
-                  !moving &&
+                  !playbackBusy &&
                   !behaviorFault &&
                   live?.status !== 'completed' &&
                   live?.status !== 'failed'
@@ -431,7 +451,7 @@ function PlayerSession({
           }
           disabled={
             trustNeeded ||
-            moving ||
+            playbackBusy ||
             !!behaviorFault ||
             live?.status === 'completed' ||
             live?.status === 'failed'
