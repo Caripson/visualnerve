@@ -539,6 +539,104 @@ test('inspects exact captured source and trials a handler without mutating Studi
   }
 });
 
+test('rejects imported invalid Behavior bindings before REST and MCP start a Studio run', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = scriptedStageFixture();
+  const graph = fixture.envelope.graph;
+  const project = getStudioProject(graph)!;
+  const definition = {
+    ...fixture.definition,
+    source:
+      'parameter amount as number\non spriteActivated\n  set opacity of sprite to amount\nend',
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  for (const binding of project.behaviorInstances!) {
+    binding.parameters = binding.id === fixture.binding.id ? {} : { amount: 35 };
+  }
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const runs = `${studio}/runs`;
+    const saved = await rest<Graph>(graphPath);
+    const start = { baseVersion: saved.diagram.version, durationSeconds: 30, seed: 42 };
+    const error = await rest(runs, 'POST', start, 422);
+    expect(error).toMatchObject({
+      code: 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+      issues: [
+        {
+          code: 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+          path: 'diagram.settings.studio.behaviorInstances.0.parameters',
+          line: 1,
+        },
+      ],
+    });
+    expect(await mcp(runs, 'POST', start, 422)).toEqual(error);
+    expect((await rest<StudioDocument>(studio)).activeRunId).toBeUndefined();
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+
+    const corrected = await mcp<AuthoringResult>(`${studio}/commands`, 'POST', {
+      baseVersion: start.baseVersion,
+      actions: [
+        {
+          type: 'behavior.binding.upsert',
+          target: { spriteId: fixture.spriteId },
+          binding: {
+            id: fixture.binding.id,
+            definitionId: definition.id,
+            enabled: true,
+            parameters: { amount: 45 },
+          },
+        },
+      ],
+    });
+    const retry = { ...start, baseVersion: corrected.baseVersion };
+    expect(await rest(runs, 'POST', retry, 403)).toMatchObject({
+      code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+    });
+    await approveScriptedStageSource(page, { ...fixture, definition });
+    const run = await rest<Run>(runs, 'POST', retry, 201);
+    expect(run).toMatchObject({ ...retry, status: 'paused' });
+    const runPath = `${runs}/${run.id}`;
+    const controls = `${runPath}/controls`;
+    await mcp(controls, 'POST', { kind: 'play' });
+    const activation = await mcp<Run>(controls, 'POST', {
+      kind: 'sprite-activate',
+      spriteId: fixture.spriteId,
+    });
+    await expect
+      .poll(async () => (await rest<Run>(runPath)).state?.behaviors?.spriteOpacity)
+      .toContainEqual(
+        expect.objectContaining({
+          spriteId: fixture.spriteId,
+          instanceId: fixture.binding.id,
+          percent: 45,
+        }),
+      );
+    const played = await rest<Run>(runPath);
+    expect(played.state?.inputs).toContainEqual(
+      expect.objectContaining({
+        tick: activation.acceptedActivationTick,
+        intent: { kind: 'sprite-activate', spriteId: fixture.spriteId, input: 'api' },
+      }),
+    );
+    expect((await rest<Graph>(graphPath)).diagram.version).toBe(corrected.baseVersion);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('authors an exact Score span Behavior target through REST and MCP', async ({
   page,
   playwright,

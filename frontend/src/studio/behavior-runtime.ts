@@ -1,4 +1,4 @@
-import type { BehaviorDefinition, BehaviorParameters } from '../behaviors/document';
+import { behaviorDocumentLimits, type BehaviorDefinition } from '../behaviors/document';
 import {
   behaviorHandlerLocation,
   compileStudioBehavior,
@@ -6,16 +6,23 @@ import {
   createBehaviorInstanceState,
   runBehavior,
   validateBehaviorBindings,
+  type BehaviorBindings,
+  type BehaviorDiagnostic,
   type BehaviorInstanceState,
   type BehaviorLocation,
   type BehaviorProgram,
   type BehaviorStudioEvent,
-  type BehaviorStudioScope,
   type StudioSpriteActivationInput,
 } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { StorageError } from '../model/errors';
 import { BoundedRing } from '../simulation/ring';
-import type { ScoreSpan, StudioProjectV1 } from './document';
+import type {
+  ScoreSpan,
+  StudioBehaviorInstance,
+  StudioFrameBehaviorInstance,
+  StudioProjectV1,
+} from './document';
 import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
 import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
@@ -23,6 +30,144 @@ import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
 export type StudioBehaviorSource = Pick<BehaviorDefinition, 'id' | 'name' | 'version' | 'source'>;
 export type { StudioPhysicsCommand } from './physics-definition';
 export type { StudioSpriteActivationInput } from '../behaviors/language';
+
+export const studioBehaviorBindingLimit = behaviorDocumentLimits.bindings;
+
+type StudioBehaviorBinding = StudioBehaviorInstance | StudioFrameBehaviorInstance;
+
+type StudioBehaviorAdmissionTarget =
+  | ({ scope: 'sprite' } & Pick<StudioBehaviorInstance, 'spriteId' | 'spanId'>)
+  | ({ scope: 'frame' } & Pick<StudioFrameBehaviorInstance, 'sceneId' | 'frame'>);
+
+interface CompiledStudioBehavior {
+  source: StudioBehaviorSource;
+  program: BehaviorProgram;
+  parameters: BehaviorBindings;
+}
+
+export type CompiledStudioBehaviorBinding = CompiledStudioBehavior &
+  (
+    | { scope: 'sprite'; binding: StudioBehaviorInstance }
+    | { scope: 'frame'; binding: StudioFrameBehaviorInstance }
+  );
+
+const admissionCodes = {
+  'invalid-source': 'STUDIO_BEHAVIOR_INVALID_SOURCE',
+  'invalid-parameters': 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+  'binding-limit': 'STUDIO_BEHAVIOR_BINDING_LIMIT',
+} as const;
+
+export class StudioBehaviorAdmissionError extends StorageError {
+  readonly code: (typeof admissionCodes)[keyof typeof admissionCodes];
+  readonly bindingId: string;
+  readonly definitionId: string;
+  readonly issues: {
+    path: string;
+    code: string;
+    message: string;
+    line?: number;
+    column?: number;
+  }[];
+
+  constructor(
+    readonly reason: keyof typeof admissionCodes,
+    binding: StudioBehaviorBinding,
+    readonly target: StudioBehaviorAdmissionTarget,
+    source: StudioBehaviorSource,
+    path: string,
+    readonly diagnostic?: BehaviorDiagnostic,
+  ) {
+    const place =
+      target.scope === 'frame'
+        ? `scene ${target.sceneId}, frame ${target.frame}`
+        : `sprite ${target.spriteId}${target.spanId ? `, span ${target.spanId}` : ''}`;
+    const detail = diagnostic
+      ? `Source ${diagnostic.line}:${diagnostic.column}. ${diagnostic.message}`
+      : `Studio allows up to ${studioBehaviorBindingLimit} enabled Behavior bindings per run.`;
+    super(
+      422,
+      `Behavior “${source.name}” (definition ${source.id}), binding ${binding.id} on ${place}. ${detail}`,
+    );
+    this.code = admissionCodes[reason];
+    this.bindingId = binding.id;
+    this.definitionId = source.id;
+    this.issues = [
+      {
+        path,
+        code: this.code,
+        message: this.message,
+        ...(diagnostic && { line: diagnostic.line, column: diagnostic.column }),
+      },
+    ];
+  }
+}
+
+/** Validate the enabled attachments for supplied v4 sources in their saved execution order. */
+export function compileStudioBehaviorBindings(
+  project: Pick<StudioProjectV1, 'behaviorInstances' | 'frameBehaviors'>,
+  sources: readonly StudioBehaviorSource[],
+): CompiledStudioBehaviorBinding[] {
+  if (!sources.length) return [];
+  const definitions = new Map(sources.map((source) => [source.id, source]));
+  const programs = new Map<string, BehaviorProgram>();
+  const compiled: CompiledStudioBehaviorBinding[] = [];
+
+  function compileBinding(
+    binding: StudioBehaviorBinding,
+    target: StudioBehaviorAdmissionTarget,
+    index: number,
+  ): CompiledStudioBehavior | undefined {
+    if (!binding.enabled) return;
+    const source = definitions.get(binding.definitionId);
+    // Older and intentionally uncaptured sources remain inert.
+    if (source?.version !== BEHAVIOR_STUDIO_VERSION) return;
+    const collection = target.scope === 'sprite' ? 'behaviorInstances' : 'frameBehaviors';
+    const path = `diagram.settings.studio.${collection}.${index}`;
+    if (compiled.length >= studioBehaviorBindingLimit)
+      throw new StudioBehaviorAdmissionError('binding-limit', binding, target, source, path);
+
+    const key = `${target.scope}:${source.id}`;
+    let program = programs.get(key);
+    if (!program) {
+      const result = compileStudioBehavior(source.source, source.version, target.scope);
+      if (!result.ok)
+        throw new StudioBehaviorAdmissionError(
+          'invalid-source',
+          binding,
+          target,
+          source,
+          `${path}.definitionId`,
+          result.error,
+        );
+      program = result.program;
+      programs.set(key, program);
+    }
+
+    const parameters = validateBehaviorBindings(program, binding.parameters);
+    if (!parameters.ok)
+      throw new StudioBehaviorAdmissionError(
+        'invalid-parameters',
+        binding,
+        target,
+        source,
+        `${path}.parameters`,
+        parameters.error,
+      );
+    return { source, program, parameters: parameters.bindings };
+  }
+
+  for (const [index, binding] of (project.behaviorInstances ?? []).entries()) {
+    const { spriteId, spanId } = binding;
+    const result = compileBinding(binding, { scope: 'sprite', spriteId, spanId }, index);
+    if (result) compiled.push({ scope: 'sprite', binding, ...result });
+  }
+  for (const [index, binding] of (project.frameBehaviors ?? []).entries()) {
+    const { sceneId, frame } = binding;
+    const result = compileBinding(binding, { scope: 'frame', sceneId, frame }, index);
+    if (result) compiled.push({ scope: 'frame', binding, ...result });
+  }
+  return compiled;
+}
 
 export type StudioSpriteActivationScoreIntent =
   | { kind: 'signal'; signal: string }
@@ -65,18 +210,8 @@ export interface StudioBehaviorSnapshot {
   trace: StudioBehaviorTrace[];
 }
 
-interface Binding {
-  id: string;
-  definitionId: string;
-  enabled: boolean;
-  parameters: BehaviorParameters;
-  spanId?: string;
-}
-
-interface ActiveBinding {
-  binding: Binding;
-  source: StudioBehaviorSource;
-  program: BehaviorProgram;
+interface ActiveBinding extends CompiledStudioBehavior {
+  binding: Pick<StudioBehaviorInstance, 'id' | 'spanId'>;
   state: BehaviorInstanceState;
   spriteId?: string;
 }
@@ -145,48 +280,26 @@ export class StudioBehaviorRuntime {
         ),
       ]),
     );
-    const definitions = new Map(sources.map((source) => [source.id, source]));
-    const programs = new Map<string, BehaviorProgram>();
-
-    function activate(binding: Binding, scope: BehaviorStudioScope): ActiveBinding | undefined {
-      if (!binding.enabled) return;
-      const source = definitions.get(binding.definitionId);
-      if (!source || source.version !== BEHAVIOR_STUDIO_VERSION) return;
-      const key = `${scope}:${source.id}`;
-      let program = programs.get(key);
-      if (!program) {
-        const result = compileStudioBehavior(source.source, source.version, scope);
-        if (!result.ok)
-          throw new Error(
-            `${source.name} (${result.error.line}:${result.error.column}): ${result.error.message}`,
-          );
-        program = result.program;
-        programs.set(key, program);
+    for (const entry of compileStudioBehaviorBindings(project, sources)) {
+      const { binding, source, program, parameters } = entry;
+      const active: ActiveBinding = {
+        binding,
+        source,
+        program,
+        parameters,
+        state: createBehaviorInstanceState(program),
+      };
+      if (entry.scope === 'sprite') {
+        const { spriteId } = entry.binding;
+        active.spriteId = spriteId;
+        register(this.sprites, spriteId, active);
+        if (program.handlers.some(({ kind }) => kind === 'spriteActivated'))
+          register(this.activations, spriteId, active);
+      } else {
+        const { sceneId, frame } = entry.binding;
+        register(this.frames, frameKey(sceneId, frame), active);
       }
-      const parameters = validateBehaviorBindings(program, binding.parameters);
-      if (!parameters.ok)
-        throw new Error(
-          `${source.name} (${parameters.error.line}:${parameters.error.column}): ${parameters.error.message}`,
-        );
-      return { binding, source, program, state: createBehaviorInstanceState(program) };
-    }
-
-    for (const binding of project.behaviorInstances ?? []) {
-      const active = activate(binding, 'sprite');
-      if (active) {
-        active.spriteId = binding.spriteId;
-        register(this.sprites, binding.spriteId, active);
-        if (active.program.handlers.some(({ kind }) => kind === 'spriteActivated'))
-          register(this.activations, binding.spriteId, active);
-        if (active.program.properties?.length) this.propertyBindings.push(active);
-      }
-    }
-    for (const binding of project.frameBehaviors ?? []) {
-      const active = activate(binding, 'frame');
-      if (active) {
-        register(this.frames, frameKey(binding.sceneId, binding.frame), active);
-        if (active.program.properties?.length) this.propertyBindings.push(active);
-      }
+      if (program.properties?.length) this.propertyBindings.push(active);
     }
   }
 
@@ -407,7 +520,7 @@ export class StudioBehaviorRuntime {
         record('error', handler, fault);
         return fault;
       }
-      const evaluation = runBehavior(entry.program, entry.binding.parameters, event, {
+      const evaluation = runBehavior(entry.program, entry.parameters, event, {
         state: entry.state,
         budget: this.budget,
         depth,

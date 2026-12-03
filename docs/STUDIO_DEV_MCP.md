@@ -28,6 +28,12 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 
 GET requires Read only or Read + write. Every POST requires Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
 
+## Start a Studio run
+
+Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source and full parameter set for each enabled Studio v4 attachment. The total is limited to 500 across sprites, spans and frames. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.
+
+Preflight errors return HTTP 422 with an indexed issue path under `diagram.settings.studio.behaviorInstances` or `diagram.settings.studio.frameBehaviors`. `STUDIO_BEHAVIOR_INVALID_SOURCE` identifies an invalid source or handler scope. `STUDIO_BEHAVIOR_INVALID_PARAMETERS` identifies a missing required value or invalid parameter. Both include the line and column in the saved source. `STUDIO_BEHAVIOR_BINDING_LIMIT` identifies the first attachment beyond the run limit. Read the current saved project to find that attachment by the issue path. A rejected request creates no live run. Valid sources still require exact local approval.
+
 ## Prepare a Player package
 
 Read `baseVersion` and `capabilities.preparePlayerPackage` through `GET /studio`. Reserve an operation ID and send this body to `POST /studio/player-packages/prepare`, with a scene ID from the saved project. The three selection arrays respectively choose Score scenes, Explain steps and audience Explore controls. Use the same `options` validation as the export dialog, including the optional scenario, start marker or frame, queue signals and model Behaviors. [Package review](STUDIO_PLAYER_PACKAGE.md)

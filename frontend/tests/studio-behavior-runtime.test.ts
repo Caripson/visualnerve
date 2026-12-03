@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createBasicModel } from '../src/simulation/examples';
 import type { StudioRunCapture } from '../src/simulation/protocol';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import {
+  compileStudioBehaviorBindings,
+  studioBehaviorBindingLimit,
+  StudioBehaviorRuntime,
+} from '../src/studio/behavior-runtime';
 import { emptyStudioProject } from '../src/studio/document';
 
 const spriteSource = {
@@ -95,6 +100,140 @@ function fixture(): StudioRunCapture {
     behaviorSources: [spriteSource, frameSource],
   };
 }
+
+describe('Studio Behavior run admission', () => {
+  it('uses the exact scope and reports the first saved binding error with source coordinates', () => {
+    const { project } = fixture();
+    const [sprite] = project.behaviorInstances!;
+    const [frame] = project.frameBehaviors!;
+    project.behaviorInstances = [
+      { ...sprite, id: 'disabled', enabled: false, definitionId: frameSource.id },
+      { ...sprite, definitionId: frameSource.id, spanId: 'a-span' },
+    ];
+    project.frameBehaviors = [{ ...frame, parameters: {} }];
+
+    const check = () => compileStudioBehaviorBindings(project, [frameSource]);
+    expect(check).toThrow(
+      expect.objectContaining({
+        status: 422,
+        code: 'STUDIO_BEHAVIOR_INVALID_SOURCE',
+        definitionId: frameSource.id,
+        bindingId: sprite.id,
+        target: { scope: 'sprite', spriteId: 'a', spanId: 'a-span' },
+        issues: [
+          expect.objectContaining({
+            path: 'diagram.settings.studio.behaviorInstances.1.definitionId',
+            line: 2,
+            column: expect.any(Number),
+          }),
+        ],
+      }),
+    );
+    expect(check).toThrow(/Announce frame.*binding-0.*sprite a, span a-span/);
+    expect(() => new StudioBehaviorRuntime(project, [frameSource])).toThrow(
+      /Announce frame.*binding-0.*sprite a, span a-span/,
+    );
+
+    project.behaviorInstances[1].enabled = false;
+    expect(check).toThrow(
+      expect.objectContaining({
+        status: 422,
+        code: 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+        bindingId: frame.id,
+        target: { scope: 'frame', sceneId: 'checkout', frame: 3 },
+        issues: [
+          expect.objectContaining({
+            path: 'diagram.settings.studio.frameBehaviors.0.parameters',
+            line: 1,
+            column: expect.any(Number),
+          }),
+        ],
+      }),
+    );
+    expect(check).toThrow(/scene checkout, frame 3.*Set a value for parameter "name"/);
+  });
+
+  it('shares each scoped program, resolves its defaults and leaves uncaptured records inert', () => {
+    const { project } = fixture();
+    const [first, second] = project.behaviorInstances!;
+    const withDefault = {
+      ...spriteSource,
+      source: spriteSource.source.replace('amount as number', 'amount as number = 30'),
+    };
+    const legacy = { ...withDefault, id: 'legacy', version: 1, source: 'legacy source' };
+    const defaulted = { ...first, parameters: {} };
+    project.behaviorInstances = [
+      defaulted,
+      second,
+      { ...first, id: 'uncaptured', definitionId: 'missing' },
+      { ...first, id: 'legacy', definitionId: legacy.id },
+    ];
+
+    const entries = compileStudioBehaviorBindings(project, [withDefault, frameSource, legacy]);
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toMatchObject({ scope: 'sprite', parameters: { amount: 30 } });
+    expect(entries[0].binding).toBe(defaulted);
+    expect(entries[0].program).toBe(entries[1].program);
+    expect(entries[1].parameters).toEqual({ amount: 79 });
+    expect(entries[2]).toMatchObject({ scope: 'frame', parameters: { name: 'rush-appeared' } });
+    expect(defaulted.parameters).toEqual({});
+    expect(compileStudioBehaviorBindings(project, [])).toEqual([]);
+  });
+
+  it('checks a shared definition separately when the next binding targets a frame', () => {
+    const { project } = fixture();
+    const [frame] = project.frameBehaviors!;
+    project.frameBehaviors = [
+      { ...frame, definitionId: spriteSource.id, parameters: { amount: 25 } },
+    ];
+
+    expect(() => compileStudioBehaviorBindings(project, [spriteSource])).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_BEHAVIOR_INVALID_SOURCE',
+        bindingId: frame.id,
+        issues: [
+          expect.objectContaining({
+            path: 'diagram.settings.studio.frameBehaviors.0.definitionId',
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('caps combined executable sprite and frame bindings at the shared limit', () => {
+    const { project } = fixture();
+    const [sprite] = project.behaviorInstances!;
+    const [frame] = project.frameBehaviors!;
+    project.behaviorInstances = Array.from({ length: studioBehaviorBindingLimit - 1 }, (_, i) => ({
+      ...sprite,
+      id: `sprite-${i}`,
+    }));
+    project.frameBehaviors = [
+      frame,
+      { ...frame, id: 'disabled', enabled: false },
+      { ...frame, id: 'uncaptured', definitionId: 'missing' },
+    ];
+    const sources = [spriteSource, frameSource];
+    expect(compileStudioBehaviorBindings(project, sources)).toHaveLength(
+      studioBehaviorBindingLimit,
+    );
+
+    project.frameBehaviors.push({ ...frame, id: 'over-limit' });
+    const failure = expect.objectContaining({
+      status: 422,
+      code: 'STUDIO_BEHAVIOR_BINDING_LIMIT',
+      bindingId: 'over-limit',
+      issues: [
+        expect.objectContaining({
+          path: 'diagram.settings.studio.frameBehaviors.3',
+          message: expect.stringContaining('500 enabled Behavior bindings'),
+        }),
+      ],
+    });
+    expect(() => compileStudioBehaviorBindings(project, sources)).toThrow(failure);
+    expect(() => new StudioBehaviorRuntime(project, sources)).toThrow(failure);
+  });
+});
 
 describe('Studio Behavior worker integration', () => {
   it('uses the existing native reserve handler and drains at the return threshold with the same model trace', () => {

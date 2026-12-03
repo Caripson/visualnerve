@@ -3,14 +3,8 @@ import {
   validateBehaviorLibrary,
   type BehaviorDefinition,
 } from '../../behaviors/document';
-import {
-  BEHAVIOR_LIMITS,
-  compileBehavior,
-  compileStudioBehavior,
-  validateBehaviorBindings,
-  type BehaviorBindings,
-  type BehaviorStudioScope,
-} from '../../behaviors/language';
+import { BEHAVIOR_LIMITS, compileBehavior, type BehaviorBindings } from '../../behaviors/language';
+import { BEHAVIOR_STUDIO_VERSION } from '../../behaviors/language-contract';
 import { StorageError } from '../../model/errors';
 import type { Graph } from '../../model/types';
 import { validateGraph } from '../../model/validation';
@@ -29,6 +23,7 @@ import {
   studioMarkerParameters,
   studioSpritePrograms,
 } from '../behavior-references';
+import { compileStudioBehaviorBindings } from '../behavior-runtime';
 import {
   getStudioProject,
   validateStudioGraph,
@@ -310,94 +305,78 @@ function checkStudioSources(
   const used = new Set<string>();
   const declaredParameters = new Map<string, ReadonlySet<string>>();
   let needsPhysics = false;
-  for (const [scope, bindings] of [
-    ['sprite', project.behaviorInstances ?? []],
-    ['frame', project.frameBehaviors ?? []],
-  ] as const satisfies readonly [
-    BehaviorStudioScope,
-    readonly { id: string; definitionId: string; enabled: boolean; parameters: BehaviorBindings }[],
-  ][]) {
-    for (const binding of bindings) {
-      requireValue(binding.enabled, 'Published Studio Behavior attachments must be enabled.');
-      const source = definitions.get(binding.definitionId);
-      requireValue(source, `Missing Player Behavior definition “${binding.definitionId}”.`);
-      const result = compileStudioBehavior(source.source, source.version, scope);
+  const bindings = [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])];
+  for (const binding of bindings) {
+    requireValue(binding.enabled, 'Published Studio Behavior attachments must be enabled.');
+    const source = definitions.get(binding.definitionId);
+    requireValue(source, `Missing Player Behavior definition “${binding.definitionId}”.`);
+    requireValue(
+      source.version === BEHAVIOR_STUDIO_VERSION,
+      `${source.name} needs Visual Nerve Script version ${BEHAVIOR_STUDIO_VERSION} for Studio playback.`,
+    );
+  }
+  for (const { source, program, parameters } of compileStudioBehaviorBindings(project, [
+    ...definitions.values(),
+  ])) {
+    declaredParameters.set(source.id, new Set(program.parameters.map(({ name }) => name)));
+    const staticValue = (expression: { kind: string; value?: unknown; name?: string }) =>
+      expression.kind === 'literal'
+        ? expression.value
+        : expression.kind === 'parameter'
+          ? parameters[expression.name!]
+          : undefined;
+    for (const name of studioMarkerParameters(program)) {
+      const markerId = parameters[name];
       requireValue(
-        result.ok,
-        (!result.ok &&
-          `${source.name} at ${result.error.line}:${result.error.column}. ${result.error.message}`) ||
-          'Invalid Player Behavior.',
+        typeof markerId === 'string' && markers.has(markerId),
+        `${source.name} references a missing Score marker “${String(markerId)}”.`,
       );
-      const input = validateBehaviorBindings(result.program, binding.parameters);
-      requireValue(
-        input.ok,
-        (!input.ok && `${source.name}. ${input.error.message}`) ||
-          'Invalid Player Behavior parameters.',
-      );
-      declaredParameters.set(source.id, new Set(result.program.parameters.map(({ name }) => name)));
-      const staticValue = (expression: { kind: string; value?: unknown; name?: string }) =>
-        expression.kind === 'literal'
-          ? expression.value
-          : expression.kind === 'parameter'
-            ? input.bindings[expression.name!]
-            : undefined;
-      for (const name of studioMarkerParameters(result.program)) {
-        const markerId = input.bindings[name];
-        requireValue(
-          typeof markerId === 'string' && markers.has(markerId),
-          `${source.name} references a missing Score marker “${String(markerId)}”.`,
-        );
-      }
-      for (const { body } of result.program.handlers) {
-        for (const statement of studioBehaviorStatements(body)) {
-          if (statement.kind === 'physics' || statement.kind === 'physicsMembership') {
-            needsPhysics = true;
-            requireValue(
-              project.physics && bodies.size,
-              `${source.name} needs a published physics world.`,
-            );
-            const bodyId = staticValue(statement.bodyId);
-            if (typeof bodyId === 'string') {
-              const target = bodies.get(bodyId);
-              requireValue(target, `${source.name} references a missing physics body “${bodyId}”.`);
-              if (statement.kind === 'physics') {
-                const x = staticValue(statement.x);
-                const y = staticValue(statement.y);
-                const angular = statement.angular && staticValue(statement.angular);
-                validateStudioPhysicsCommand(
-                  {
-                    kind: statement.command,
-                    bodyId,
-                    x: x ?? 0,
-                    y: y ?? 0,
-                    ...(angular === undefined ? {} : { angularRadps: angular }),
-                  },
-                  [target],
-                );
-              }
-            }
-          } else if (statement.kind === 'setExploreControl') {
-            requireValue(controls.size, `${source.name} needs a published Explore control.`);
-            const controlId = staticValue(statement.control);
-            if (typeof controlId === 'string') {
-              const control = controls.get(controlId);
-              requireValue(
-                control,
-                `${source.name} references a missing Explore control “${controlId}”.`,
+    }
+    for (const { body } of program.handlers) {
+      for (const statement of studioBehaviorStatements(body)) {
+        if (statement.kind === 'physics' || statement.kind === 'physicsMembership') {
+          needsPhysics = true;
+          requireValue(
+            project.physics && bodies.size,
+            `${source.name} needs a published physics world.`,
+          );
+          const bodyId = staticValue(statement.bodyId);
+          if (typeof bodyId === 'string') {
+            const target = bodies.get(bodyId);
+            requireValue(target, `${source.name} references a missing physics body “${bodyId}”.`);
+            if (statement.kind === 'physics') {
+              const x = staticValue(statement.x);
+              const y = staticValue(statement.y);
+              const angular = statement.angular && staticValue(statement.angular);
+              validateStudioPhysicsCommand(
+                {
+                  kind: statement.command,
+                  bodyId,
+                  x: x ?? 0,
+                  y: y ?? 0,
+                  ...(angular === undefined ? {} : { angularRadps: angular }),
+                },
+                [target],
               );
-              const value = staticValue(statement.value);
-              if (value !== undefined)
-                validateStudioExploreValue(
-                  control,
-                  value,
-                  `Behavior “${source.name}” Explore value`,
-                );
             }
+          }
+        } else if (statement.kind === 'setExploreControl') {
+          requireValue(controls.size, `${source.name} needs a published Explore control.`);
+          const controlId = staticValue(statement.control);
+          if (typeof controlId === 'string') {
+            const control = controls.get(controlId);
+            requireValue(
+              control,
+              `${source.name} references a missing Explore control “${controlId}”.`,
+            );
+            const value = staticValue(statement.value);
+            if (value !== undefined)
+              validateStudioExploreValue(control, value, `Behavior “${source.name}” Explore value`);
           }
         }
       }
-      used.add(source.id);
     }
+    used.add(source.id);
   }
   return { used, needsPhysics, declaredParameters };
 }

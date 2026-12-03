@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Graph } from '../src/model/types';
 import type { StudioRunCapture, StudioWorkerCommand } from '../src/simulation/protocol';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
@@ -28,7 +29,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function savedEditorCapture(graph: Graph, options: StudioPlayerRunOptions) {
+async function editorService() {
   vi.resetModules();
   vi.stubEnv('DEV', true);
   vi.stubEnv('VITE_VISUAL_NERVE_STUDIO_DEV', '1');
@@ -36,40 +37,73 @@ async function savedEditorCapture(graph: Graph, options: StudioPlayerRunOptions)
   vi.stubGlobal('crypto', webcrypto);
   const { getBehaviorLibrary } = await import('../src/behaviors/document');
   const { approveBehaviorSource, resetBehaviorTrust } = await import('../src/behaviors/trust');
+  const ownership = vi.spyOn(await import('../src/simulation/run-ownership'), 'ownRun');
   const { SimulationService } = await import('../src/simulation/service');
   const { WorkspaceDatabase } = await import('../src/storage/database');
   const { Repository } = await import('../src/storage/repository');
-  let capture: StudioRunCapture | undefined;
+  const captures: StudioRunCapture[] = [];
+  const constructWorker = vi.fn();
   vi.stubGlobal(
     'Worker',
     class {
+      constructor() {
+        constructWorker();
+      }
       postMessage(command: StudioWorkerCommand) {
-        if (command.kind === 'studio-start') capture = structuredClone(command.capture);
+        if (command.kind === 'studio-start') captures.push(structuredClone(command.capture));
       }
       terminate() {}
     },
   );
   const database = new WorkspaceDatabase(`studio-player-parity-${crypto.randomUUID()}`);
   const service = new SimulationService(database);
+  return {
+    database,
+    repository: new Repository(database),
+    service,
+    captures,
+    constructWorker,
+    ownership,
+    approve(graph: Graph) {
+      resetBehaviorTrust(graph.diagram.id);
+      for (const definition of getBehaviorLibrary(graph).definitions)
+        approveBehaviorSource(graph.diagram.id, definition);
+    },
+    async dispose() {
+      service.dispose();
+      resetBehaviorTrust();
+      ownership.mockRestore();
+      await database.delete();
+    },
+  };
+}
+
+async function withStudioService<T>(
+  exercise: (editor: Awaited<ReturnType<typeof editorService>>) => Promise<T>,
+) {
+  const editor = await editorService();
   try {
-    await database.initialize();
-    await database.settings.put({ key: 'storage-consent', value: true });
-    const saved = await new Repository(database).importGraph(graph);
+    await editor.database.initialize();
+    await editor.database.settings.put({ key: 'storage-consent', value: true });
+    return await exercise(editor);
+  } finally {
+    await editor.dispose();
+  }
+}
+
+async function savedEditorCapture(graph: Graph, options: StudioPlayerRunOptions) {
+  return withStudioService(async ({ database, repository, service, captures, approve }) => {
+    const saved = await repository.importGraph(graph);
     const { id, version } = saved.diagram;
-    resetBehaviorTrust(id);
-    for (const definition of getBehaviorLibrary(saved).definitions)
-      approveBehaviorSource(id, definition);
+    approve(saved);
     const view = await service.startStudio(saved, { ...options, baseVersion: version });
     expect(view.diagramVersion).toBe(version);
     expect(await database.graph(id)).toEqual(saved);
+    const [capture] = captures;
     if (!capture) throw new Error('Editor did not start a Studio worker.');
     expect(view.behaviorSources).toEqual(capture.behaviorSources);
     return { saved, capture };
-  } finally {
-    service.dispose();
-    resetBehaviorTrust();
-    await database.delete();
-  }
+  });
 }
 
 async function reopenPlayer(content: StudioPlayerContent) {
@@ -138,6 +172,209 @@ function through(run: StudioWorkerRun, tick: number) {
   }
   throw new Error(`Studio did not complete tick ${tick} within the expected slices.`);
 }
+
+function studioAdmissionFixture() {
+  const { graph } = JSON.parse(checkoutFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const library = graph.diagram.settings.behaviors!;
+  const { id: sceneId } = project.scenes[0];
+  const { id: workId } = graph.simulation!.nodes.find(({ type }) => type === 'work')!;
+  const legacySource = library.definitions.find(({ version }) => version === 1)!;
+  const legacy = {
+    id: crypto.randomUUID(),
+    spriteId: project.sprites[0].id,
+    definitionId: legacySource.id,
+    enabled: false,
+    parameters: {},
+  };
+  const scenarioId = 'studio-admission-proof';
+  graph.simulation!.scenarios = [
+    {
+      id: scenarioId,
+      name: 'Two staffed slots',
+      overrides: { nodes: { [workId]: { work: { capacity: 2 } } } },
+    },
+  ];
+  return {
+    graph,
+    project,
+    legacy,
+    library,
+    workId,
+    options: { scenarioId, start: { sceneId, frame: 30 }, durationSeconds: 2, seed: 138 },
+  };
+}
+
+it.each([
+  {
+    kind: 'required parameter',
+    code: 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+    path: 'parameters',
+    diagnostic: 'binding',
+    line: 1,
+  },
+  {
+    kind: 'target scope',
+    code: 'STUDIO_BEHAVIOR_INVALID_SOURCE',
+    path: 'definitionId',
+    diagnostic: 'context',
+    line: 2,
+  },
+])(
+  'rejects an imported enabled binding with an invalid $kind before claiming a worker',
+  async (failure) => {
+    const { graph, project, legacy, workId, options } = studioAdmissionFixture();
+    const [binding] = project.behaviorInstances!;
+    const correctedBinding = { ...binding };
+    binding.parameters = {};
+    if (failure.kind === 'target scope')
+      binding.definitionId = project.frameBehaviors![0].definitionId;
+    project.behaviorInstances!.push(legacy);
+
+    await withStudioService(
+      async ({ database, repository, service, captures, approve, ownership, constructWorker }) => {
+        const saved = await repository.importGraph(graph);
+        const { id, version } = saved.diagram;
+        expect(getStudioProject(saved)?.behaviorInstances).toEqual(project.behaviorInstances);
+        approve(saved);
+        const beforeWrite = vi.fn(async () => {});
+
+        await expect(
+          service.startStudio(saved, { ...options, baseVersion: version, beforeWrite }),
+        ).rejects.toMatchObject({
+          status: 422,
+          code: failure.code,
+          bindingId: binding.id,
+          definitionId: binding.definitionId,
+          target: { scope: 'sprite', spriteId: binding.spriteId },
+          diagnostic: { code: failure.diagnostic, line: failure.line },
+          issues: [
+            {
+              code: failure.code,
+              path: `diagram.settings.studio.behaviorInstances.0.${failure.path}`,
+              line: failure.line,
+            },
+          ],
+        });
+        expect(ownership).not.toHaveBeenCalled();
+        expect(beforeWrite).not.toHaveBeenCalled();
+        expect(constructWorker).not.toHaveBeenCalled();
+        expect(captures).toEqual([]);
+        expect(service.studioView(id)).toBeUndefined();
+        expect(await database.graph(id)).toEqual(saved);
+
+        const repair = structuredClone(saved);
+        getStudioProject(repair)!.behaviorInstances![0] = correctedBinding;
+        const corrected = await repository.saveGraph(repair, version);
+        const run = await service.startStudio(corrected, {
+          ...options,
+          baseVersion: corrected.diagram.version,
+          beforeWrite,
+        });
+        expect(run.diagramVersion).toBe(corrected.diagram.version);
+        expect(ownership).toHaveBeenCalledExactlyOnceWith(`studio:${id}`, true);
+        expect(beforeWrite).toHaveBeenCalledOnce();
+        expect(constructWorker).toHaveBeenCalledOnce();
+        expect(captures).toHaveLength(1);
+        const [capture] = captures;
+        expect(capture.options.scenarioId).toBe(options.scenarioId);
+        expect(capture.project.behaviorInstances).toContainEqual(legacy);
+        expect(capture.behaviorSources?.some(({ id }) => id === legacy.definitionId)).toBe(false);
+        const worker = new StudioWorkerRun(capture, StudioPhysicsRuntime);
+        worker.play();
+        const initial = through(worker, 0);
+        expect(initial.model.nodes[workId].capacity).toBe(2);
+        expect(initial.behaviors?.spriteOpacity).toContainEqual(
+          expect.objectContaining({ instanceId: binding.id, percent: 25 }),
+        );
+        expect(await database.graph(id)).toEqual(corrected);
+      },
+    );
+  },
+);
+
+it('applies the combined startup cap to enabled sprite and frame bindings without changing saved data', async () => {
+  const { graph, project, legacy, library, workId, options } = studioAdmissionFixture();
+  const spriteSource = {
+    id: crypto.randomUUID(),
+    version: 4,
+    name: 'Sprite activation',
+    source: 'on spriteActivated\nend',
+  };
+  const frameSource = {
+    id: crypto.randomUUID(),
+    version: 4,
+    name: 'Frame entry',
+    source: 'on frameEntered\nend',
+  };
+  library.definitions.push(spriteSource, frameSource);
+  const spriteCount = Math.floor(studioBehaviorBindingLimit / 2);
+  project.behaviorInstances = Array.from({ length: spriteCount }, () => ({
+    id: crypto.randomUUID(),
+    spriteId: project.sprites[0].id,
+    definitionId: spriteSource.id,
+    enabled: true,
+    parameters: {},
+  }));
+  project.behaviorInstances.push(legacy, {
+    ...legacy,
+    id: crypto.randomUUID(),
+    definitionId: frameSource.id,
+  });
+  project.frameBehaviors = Array.from(
+    { length: studioBehaviorBindingLimit - spriteCount + 1 },
+    (_, index) => ({
+      id: crypto.randomUUID(),
+      sceneId: options.start.sceneId,
+      frame: 60 + (index % 60),
+      definitionId: frameSource.id,
+      enabled: true,
+      parameters: {},
+    }),
+  );
+  const overLimit = project.frameBehaviors.at(-1)!;
+
+  await withStudioService(
+    async ({ database, repository, service, captures, approve, ownership, constructWorker }) => {
+      const saved = await repository.importGraph(graph);
+      const { id, version } = saved.diagram;
+      expect(getStudioProject(saved)).toEqual(project);
+      approve(saved);
+      await expect(
+        service.startStudio(saved, { ...options, baseVersion: version }),
+      ).rejects.toMatchObject({
+        status: 422,
+        code: 'STUDIO_BEHAVIOR_BINDING_LIMIT',
+        bindingId: overLimit.id,
+        target: { scope: 'frame', sceneId: overLimit.sceneId, frame: overLimit.frame },
+        issues: [
+          { path: `diagram.settings.studio.frameBehaviors.${project.frameBehaviors!.length - 1}` },
+        ],
+      });
+      expect(ownership).not.toHaveBeenCalled();
+      expect(constructWorker).not.toHaveBeenCalled();
+      expect(captures).toEqual([]);
+      expect(service.studioView(id)).toBeUndefined();
+      expect(await database.graph(id)).toEqual(saved);
+
+      const repair = structuredClone(saved);
+      getStudioProject(repair)!.frameBehaviors!.at(-1)!.enabled = false;
+      const corrected = await repository.saveGraph(repair, version);
+      await service.startStudio(corrected, { ...options, baseVersion: corrected.diagram.version });
+      expect(ownership).toHaveBeenCalledExactlyOnceWith(`studio:${id}`, true);
+      expect(constructWorker).toHaveBeenCalledOnce();
+      expect(captures).toHaveLength(1);
+      const [capture] = captures;
+      expect(capture.project).toEqual(getStudioProject(corrected));
+      expect(capture.project.behaviorInstances).toContainEqual(legacy);
+      expect(capture.project.frameBehaviors).toContainEqual({ ...overLimit, enabled: false });
+      const worker = new StudioWorkerRun(capture, StudioPhysicsRuntime);
+      worker.play();
+      expect(through(worker, 0).model.nodes[workId].capacity).toBe(2);
+      expect(await database.graph(id)).toEqual(corrected);
+    },
+  );
+});
 
 it('matches saved editor queue, reserve, and Score Behavior traces after the Player ZIP round trip', async () => {
   const { graph } = JSON.parse(checkoutFixture) as StudioEnvelope;

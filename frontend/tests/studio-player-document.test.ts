@@ -10,6 +10,7 @@ import {
   type StudioEnvelope,
 } from '../src/studio/document';
 import { getBehaviorLibrary } from '../src/behaviors/document';
+import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import {
   saveStudioBehaviorDefinition,
   setStudioBehaviorBinding,
@@ -187,6 +188,52 @@ function projectedFixture() {
     sharedAsset,
   };
 }
+
+it('rejects Player selections and opened packages beyond the shared Studio attachment budget', () => {
+  const { graph, studio, opening, global } = projectedFixture();
+  const frameSource = {
+    id: id(),
+    name: 'Frame signal',
+    version: 4,
+    source: 'on frameEntered\n  signal score "ready"\nend',
+  };
+  const library = getBehaviorLibrary(graph);
+  graph.diagram.settings.behaviors = {
+    ...library,
+    definitions: [...library.definitions, frameSource],
+  };
+  const spriteBinding = { ...studio.behaviorInstances![0], spriteId: global };
+  studio.behaviorInstances = Array.from({ length: studioBehaviorBindingLimit - 1 }, () => ({
+    ...spriteBinding,
+    id: id(),
+  }));
+  const frameBinding = {
+    id: id(),
+    sceneId: opening.id,
+    frame: 2,
+    enabled: true,
+    definitionId: frameSource.id,
+    parameters: {},
+  };
+  studio.frameBehaviors = [frameBinding];
+  const selection = { sceneIds: [opening.id], explainStepIds: [], controlIds: [] };
+  const { content } = projectStudioPlayer(graph, selection, defaultRun);
+  expect(validateStudioPlayerContent(content)).toEqual(content);
+
+  const extra = { ...frameBinding, id: id(), frame: 3 };
+  studio.frameBehaviors = [...studio.frameBehaviors, extra];
+  expect(() => projectStudioPlayer(graph, selection, defaultRun)).toThrow(
+    expect.objectContaining({ code: 'STUDIO_BEHAVIOR_BINDING_LIMIT' }),
+  );
+  const published = getStudioProject(content.graph)!;
+  content.graph.diagram.settings.studio = {
+    ...published,
+    frameBehaviors: [...published.frameBehaviors!, extra],
+  };
+  expect(() => validateStudioPlayerContent(content)).toThrow(
+    expect.objectContaining({ code: 'STUDIO_BEHAVIOR_BINDING_LIMIT' }),
+  );
+});
 
 it('retains scripted marker destinations in Player and remaps only the bound marker on copy', () => {
   const { graph, studio, opening, global } = projectedFixture();

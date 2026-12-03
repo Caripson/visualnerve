@@ -56,6 +56,8 @@ An active sprite with a saved activation can receive a click, tap, Enter or Spac
 
 A span-scoped attachment travels with that exact retained span. A sprite reused in more than one scene can carry different Behavior parameters in each. The export includes marker dependencies for the scoped bindings that participate in the publication.
 
+The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Package preparation checks each attachment's source, scope and required parameters before the ZIP is ready for review.
+
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.
 
 ## Version and integrity

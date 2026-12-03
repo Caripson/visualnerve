@@ -41,7 +41,7 @@ Cast, transforms, Score and physics share validation across these paths. A fitte
 
 ## Run and read a capture
 
-`POST /diagrams/{diagramId}/studio/runs` starts a browser-owned worker paused at the saved `baseVersion`. Configuration can include `seed`, `durationSeconds`, `scenarioId`, a starting marker or scene/frame, `queueSignals`, and `useModelBehaviors`. A valid Explore project can run without an authored Score scene. `GET /diagrams/{diagramId}/studio/runs/{runId}` reads the latest projection. Runtime controls use `POST` to that run's `/controls` endpoint with a typed `kind`. A saved authoring change takes effect in a new capture. [Run inputs and examples](STUDIO_DEV_MCP.md) · [Request parsing and dispatch](../frontend/src/storage/studio-commands.ts)
+`POST /diagrams/{diagramId}/studio/runs` starts a browser-owned worker paused at the saved `baseVersion`. Both UI and API validate enabled v4 binding scopes and parameter values before reserving a worker. A capture supports up to 500 active Studio Behavior attachments across sprites, spans and frames. Configuration can include `seed`, `durationSeconds`, `scenarioId`, a starting marker or scene/frame, `queueSignals`, and `useModelBehaviors`. A valid Explore project can run without an authored Score scene. `GET /diagrams/{diagramId}/studio/runs/{runId}` reads the latest projection. Runtime controls use `POST` to that run's `/controls` endpoint with a typed `kind`. A saved authoring change takes effect in a new capture. [Run inputs and preflight errors](STUDIO_DEV_MCP.md#start-a-studio-run) · [Request parsing and dispatch](../frontend/src/storage/studio-commands.ts)
 
 | Workflow | Studio UI | Script v4 | REST and MCP |
 | --- | --- | --- | --- |

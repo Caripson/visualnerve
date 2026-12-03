@@ -42,7 +42,10 @@ import type {
   WorkerUpdate,
 } from './protocol';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
-import type { StudioBehaviorSource } from '../studio/behavior-runtime';
+import {
+  compileStudioBehaviorBindings,
+  type StudioBehaviorSource,
+} from '../studio/behavior-runtime';
 import {
   indexStudioSpriteActivations,
   type StudioSpriteActivationIndex,
@@ -352,6 +355,7 @@ export class SimulationService {
         ({ id, version }) => activeDefinitions.has(id) && version === BEHAVIOR_STUDIO_VERSION,
       )
       .map(({ id, version, name, source }) => ({ id, version, name, source }));
+    compileStudioBehaviorBindings(project, behaviorSources);
     const savedModelBehaviors = input.useModelBehaviors
       ? captureSimulationBehaviors(graph, undefined, input.scenarioId)
       : undefined;
