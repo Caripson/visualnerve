@@ -147,7 +147,11 @@ function mutatesDocument(path: string, method: string) {
   if (['nodes', 'edges', 'owners'].includes(collection)) return true;
   if (collection !== 'diagrams' || !id) return false;
   if (action === 'simulation' && ['runs', 'compare'].includes(entity)) return false;
-  if (action === 'studio' && entity === 'runs') return false;
+  if (
+    action === 'studio' &&
+    (entity === 'runs' || (entity === 'commands' && operation === 'validate'))
+  )
+    return false;
   if (
     action === 'analytics' &&
     ([

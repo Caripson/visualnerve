@@ -18,13 +18,20 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 
 | Method and suffix under `/diagrams/{diagramId}` | Result |
 | --- | --- |
-| `GET /studio` | Current `baseVersion`, v1 project and v4 definitions. Assets expose their saved metadata and IDs. A diagram without Studio content returns `project: null`. `activeRunId` identifies the live Studio run if present. |
+| `GET /studio` | Current `baseVersion`, v1 project and v4 definitions. `capabilities` lists the browser's `authoringActions`, `maxBatchActions` and `validateBatch` support. Assets expose their saved metadata and IDs. A diagram without Studio content returns `project: null`. `activeRunId` identifies the live Studio run if present. |
+| `POST /studio/commands/validate` | Validate the same batch at the saved `baseVersion` and return `diagramId`, `baseVersion` and `actionCount`. The command runs without changing the saved project or undo history. Use the same `baseVersion` when submitting the batch. |
 | `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and one ID per action. |
 | `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
 | `GET /studio/runs/{runId}` | Read the worker's latest model, Score, traces, and any Behavior, physics or Explore projection. |
 | `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Poll the matching GET for the next projection. Stop releases the worker and subsequent reads of that run return 404. |
 
 GET requires Read only or Read + write. Every POST requires Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
+
+Validate an ordered batch with `POST /studio/commands/validate` before committing it if you want to check its fields, references and saved revision. Validation uses the same rules as commit and returns the same indexed issues. It takes no operation ID and reserves no revision. The commit checks the revision again and returns `VERSION_CONFLICT` if the project changed in between.
+
+Edit a placed sprite with `sprite.update`, its `spriteId`, and a `changes` object. `name`, `locked`, `opacity` and a partial `transform` are supported. `transform` accepts `xPx`, `yPx`, `widthPx`, `heightPx` and `rotationRad`. Set `locked` to `false` in the same action to change locked geometry. The edit applies the same physics pose and fitted collider rules as Inspector. Use `cast.remove` with `castId` to delete an unused Cast member. A member referenced by a sprite must stay in Cast.
+
+Use `keyframe.remove` with `trackId` and `keyframeId` to delete a key. Removing the last key deletes its track. Use `behavior.binding.remove` with `bindingId` and the saved `target` to detach a sprite or frame Behavior. Detaching preserves the definition and its other uses. [Studio parity matrix](STUDIO_PARITY.md)
 
 Use the existing UUID in `marker.upsert` or `cue.upsert` to edit a saved marker or cue in place. To remove an item, send `{"type":"marker.remove","markerId":"<marker UUID>"}` or `{"type":"cue.remove","cueId":"<cue UUID>"}`. In a single batch, remove or retarget references before removing their marker. `STUDIO_MARKER_IN_USE` identifies any Chart activations, Score cues, Cast buttons or Explain steps that still use it and the whole batch rolls back. A batch that only removes already absent UUIDs leaves the authored revision unchanged.
 
@@ -86,7 +93,7 @@ process.stdout.write(JSON.stringify({ baseVersion: Number(process.argv[2]), acti
 JS
 ```
 
-Call `visual_nerve_request` with `{"path":"/operations","method":"POST","data":{}}` and use the returned `operationId` for `POST /diagrams/{diagramId}/studio/commands`. For REST, pass `X-Visual-Nerve-Operation-Id`. On `OPERATION_OUTCOME_UNKNOWN`, inspect `GET /operations/{operationId}` or retry the exact original path, method and JSON with the same ID. Reusing the ID for a different batch returns `OPERATION_CONFLICT`. A reload or revoked grant may remove receipt recovery. Read saved state before issuing fresh work. [Operation receipts](MCP.md)
+Call `visual_nerve_request` with `{"path":"/operations","method":"POST","data":{}}` and use the returned `operationId` for a commit, run start, or live run control. For REST, pass `X-Visual-Nerve-Operation-Id`. On `OPERATION_OUTCOME_UNKNOWN`, inspect `GET /operations/{operationId}` or retry the exact original path, method and JSON with the same ID. Reusing the ID for a different request returns `OPERATION_CONFLICT`. A reload or revoked grant may remove receipt recovery. Read saved state before issuing fresh work. [Operation receipts](MCP.md)
 
 Open the diagram in the browser. Select **Checkout staff A** and choose **Checkout staff opacity** in **Saved Behavior** in Inspector. Open **Code** from **Window**, set **Frame for code** to 60 and choose **Present the rush** in **Saved Behavior**. Use **Review saved source** and **Allow saved source** for both definitions. The second staff sprite uses the reviewed source with its own parameter value. The source save, attachment and write grant confer no execution approval.
 
@@ -133,4 +140,4 @@ Start a worker at the saved revision. Send `{"kind":"physics-command","command":
 
 Use `{"kind":"remove","bodyId":"<body UUID>"}` or `{"kind":"add","bodyId":"<body UUID>"}` as the nested physics command to change the membership of a body captured by the run. Add restores its saved initial state. For a held force, play the run and send `{"kind":"force-start","bodyId":"<body UUID>","forceId":"<gesture UUID>","x":60,"y":0}`. Send `force-stop` with the same body and gesture UUID to release it. Each gesture uses a fresh UUID. A release accepted before its start retires that token. Read current tokens under `state.physics.heldForces`.
 
-A successful physics control includes `acceptedPhysicsTick` from the worker. A malformed command returns 422. A state conflict returns 409 and the run can accept subsequent commands. Check run state after an interrupted request, since the connection can end after the worker accepted it. [OpenAPI](openapi.yaml)
+A successful physics control includes `acceptedPhysicsTick` from the worker. Concurrent REST and MCP retries with the same reserved operation ID submit one command and return the same acceptance tick. A malformed command returns 422. A state conflict returns 409 and the run can accept subsequent commands. After an interrupted reply, recover the original receipt before issuing a new operation. [OpenAPI](openapi.yaml)

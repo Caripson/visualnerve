@@ -10,12 +10,17 @@ import type { Graph } from '../model/types';
 import {
   addStudioKeyframe,
   placeStudioMember,
+  removeStudioKeyframe,
   updateStudioKeyframe,
   updateStudioSpan,
   withStudioProject,
 } from './authoring';
-import { saveStudioBehaviorDefinition, setStudioBehaviorBinding } from './behavior-authoring';
-import { upsertStudioCastMember } from './cast-authoring';
+import {
+  removeStudioBehaviorBinding,
+  saveStudioBehaviorDefinition,
+  setStudioBehaviorBinding,
+} from './behavior-authoring';
+import { deleteStudioCastMember, upsertStudioCastMember } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import {
   emptyStudioProject,
@@ -30,6 +35,7 @@ import {
   type Scene,
   type ScoreChannel,
   type ScoreSpan,
+  type SpriteInstance,
   type StudioBehaviorInstance,
   type StudioKeyframe,
   type StudioMarker,
@@ -50,6 +56,7 @@ import {
   updateStudioPhysicsGravity,
   updateStudioPhysicsMaterial,
   updateStudioPhysicsSettings,
+  updateStudioSpriteWithBody,
   type StudioPhysicsBodyChange,
 } from './physics-authoring';
 import {
@@ -65,7 +72,9 @@ import { setStudioStageFrame } from './stage-frame-authoring';
 
 const actionFields = {
   'cast.upsert': ['member'],
+  'cast.remove': ['castId'],
   'sprite.place': ['spriteId', 'castId', 'position'],
+  'sprite.update': ['spriteId', 'changes'],
   'scene.upsert': ['scene'],
   'scene.move': ['sceneId', 'index'],
   'scene.remove': ['sceneId'],
@@ -84,8 +93,10 @@ const actionFields = {
   'cue.upsert': ['cue'],
   'cue.remove': ['cueId'],
   'keyframe.upsert': ['spanId', 'property', 'keyframe'],
+  'keyframe.remove': ['trackId', 'keyframeId'],
   'behavior.definition.upsert': ['scope', 'definition'],
   'behavior.binding.upsert': ['target', 'binding'],
+  'behavior.binding.remove': ['target', 'bindingId'],
   'physics.enable': ['spriteId'],
   'physics.body.update': ['bodyId', 'changes'],
   'physics.world.update': ['changes'],
@@ -105,6 +116,11 @@ export interface StudioBridgeActionResult {
 export interface StudioBridgeProjection {
   diagramId: string;
   baseVersion: number;
+  capabilities: {
+    authoringActions: string[];
+    maxBatchActions: number;
+    validateBatch: boolean;
+  };
   project:
     | (Omit<StudioProjectV1, 'assets'> & {
         assets: Omit<StudioProjectV1['assets'][number], 'data'>[];
@@ -200,6 +216,17 @@ function number(value: unknown, path: string): number {
   return value;
 }
 
+function behaviorTarget(value: unknown, path: string) {
+  const raw = object(value, path);
+  if (Object.hasOwn(raw, 'spriteId'))
+    return { spriteId: stableId(fields(raw, path, ['spriteId']).spriteId, `${path}.spriteId`) };
+  const target = fields(raw, path, ['sceneId', 'frame']);
+  const frame = number(target.frame, `${path}.frame`);
+  if (!Number.isSafeInteger(frame) || frame < 0)
+    invalid(`${path}.frame`, 'Use a nonnegative whole frame number.');
+  return { sceneId: stableId(target.sceneId, `${path}.sceneId`), frame };
+}
+
 function entity<T extends { id: string }>(
   value: unknown,
   path: string,
@@ -234,6 +261,11 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
   return structuredClone({
     diagramId: graph.diagram.id,
     baseVersion: graph.diagram.version,
+    capabilities: {
+      authoringActions: Object.keys(actionFields),
+      maxBatchActions: actionLimit,
+      validateBatch: true,
+    },
     project: project
       ? { ...project, assets: project.assets.map(({ data: _data, ...asset }) => asset) }
       : null,
@@ -287,6 +319,10 @@ function applyAction(graph: Graph, value: unknown, path: string) {
         invalid(`${contentPath}.action.markerId`, 'Choose a saved Score marker in this project.');
       return done(upsertStudioCastMember(graph, member), member.id);
     }
+    case 'cast.remove': {
+      const id = stableId(input.castId, `${path}.castId`);
+      return done(deleteStudioCastMember(graph, id), id);
+    }
     case 'sprite.place': {
       const id = stableId(input.spriteId, `${path}.spriteId`);
       if (project.sprites.some((sprite) => sprite.id === id))
@@ -324,6 +360,40 @@ function applyAction(graph: Graph, value: unknown, path: string) {
         },
       );
       return done(next.graph, next.spriteId);
+    }
+    case 'sprite.update': {
+      const id = stableId(input.spriteId, `${path}.spriteId`);
+      const sprite = project.sprites.find((item) => item.id === id);
+      if (!sprite) invalid(`${path}.spriteId`, 'Choose a saved Studio sprite.');
+      const changesPath = `${path}.changes`;
+      const raw = fields(
+        input.changes,
+        changesPath,
+        [],
+        ['name', 'locked', 'opacity', 'transform'],
+      );
+      if (!Object.keys(raw).length) invalid(changesPath, 'Provide at least one sprite change.');
+      const changes: Partial<Pick<SpriteInstance, 'name' | 'locked' | 'opacity' | 'transform'>> =
+        {};
+      if (Object.hasOwn(raw, 'name')) changes.name = text(raw.name, `${changesPath}.name`);
+      if (Object.hasOwn(raw, 'opacity'))
+        changes.opacity = number(raw.opacity, `${changesPath}.opacity`);
+      if (Object.hasOwn(raw, 'locked')) {
+        if (typeof raw.locked !== 'boolean') invalid(`${changesPath}.locked`, 'Choose on or off.');
+        changes.locked = raw.locked;
+      }
+      if (Object.hasOwn(raw, 'transform')) {
+        const transformPath = `${changesPath}.transform`;
+        const keys = ['xPx', 'yPx', 'widthPx', 'heightPx', 'rotationRad'] as const;
+        const transform = fields(raw.transform, transformPath, [], keys);
+        if (!Object.keys(transform).length)
+          invalid(transformPath, 'Provide at least one geometry change.');
+        changes.transform = { ...sprite.transform };
+        for (const key of keys)
+          if (Object.hasOwn(transform, key))
+            changes.transform[key] = number(transform[key], `${transformPath}.${key}`);
+      }
+      return done(updateStudioSpriteWithBody(graph, id, changes), id);
     }
     case 'scene.upsert': {
       const scene = entity<Scene>(input.scene, `${path}.scene`, ['name', 'frameCount']);
@@ -464,6 +534,11 @@ function applyAction(graph: Graph, value: unknown, path: string) {
         )?.id;
       return done(next, keyframe.id, trackId);
     }
+    case 'keyframe.remove': {
+      const trackId = stableId(input.trackId, `${path}.trackId`);
+      const id = stableId(input.keyframeId, `${path}.keyframeId`);
+      return done(removeStudioKeyframe(graph, trackId, id), id, trackId);
+    }
     case 'behavior.definition.upsert': {
       const scope = input.scope;
       if (scope !== 'sprite' && scope !== 'frame')
@@ -488,22 +563,7 @@ function applyAction(graph: Graph, value: unknown, path: string) {
       return done(next, id);
     }
     case 'behavior.binding.upsert': {
-      const targetPath = `${path}.target`;
-      const rawTarget = object(input.target, targetPath);
-      const target = Object.hasOwn(rawTarget, 'spriteId')
-        ? {
-            spriteId: stableId(
-              fields(rawTarget, targetPath, ['spriteId']).spriteId,
-              `${targetPath}.spriteId`,
-            ),
-          }
-        : {
-            sceneId: stableId(
-              fields(rawTarget, targetPath, ['sceneId', 'frame']).sceneId,
-              `${targetPath}.sceneId`,
-            ),
-            frame: number(rawTarget.frame, `${targetPath}.frame`),
-          };
+      const target = behaviorTarget(input.target, `${path}.target`);
       const binding = entity<Omit<StudioBehaviorInstance, 'spriteId'>>(
         input.binding,
         `${path}.binding`,
@@ -515,6 +575,11 @@ function applyAction(graph: Graph, value: unknown, path: string) {
       if (!isBehaviorParameters(binding.parameters))
         invalid(`${path}.binding.parameters`, 'Provide valid Behavior parameters.');
       return done(setStudioBehaviorBinding(graph, target, binding), binding.id);
+    }
+    case 'behavior.binding.remove': {
+      const target = behaviorTarget(input.target, `${path}.target`);
+      const id = stableId(input.bindingId, `${path}.bindingId`);
+      return done(removeStudioBehaviorBinding(graph, target, id), id);
     }
     case 'physics.enable': {
       const spriteId = stableId(input.spriteId, `${path}.spriteId`);

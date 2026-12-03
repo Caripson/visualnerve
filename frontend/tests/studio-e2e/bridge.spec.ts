@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import type { Diagram, Graph } from '../../src/model/types';
+import { blankGraph, type Diagram, type Graph } from '../../src/model/types';
 import type { StudioRunState } from '../../src/simulation/protocol';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import { getStudioProject } from '../../src/studio/document';
@@ -278,6 +278,177 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
         state: { physics: { heldForces: [] } },
       });
     expect(await rest<Graph>(graphPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP validate Studio edits and replay reserved Studio starts, an impulse, and stops', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const imported = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph('Studio runtime receipts') },
+      201,
+    );
+    const graphPath = `/diagrams/${imported.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const runs = `${studio}/runs`;
+    const edits = `${studio}/commands`;
+    const validate = `${edits}/validate`;
+    const [sceneId, castId, spriteId] = [randomUUID(), randomUUID(), randomUUID()];
+    const authored = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: imported.diagram.version,
+      actions: [
+        { type: 'scene.upsert', scene: { id: sceneId, name: 'Receipt test', frameCount: 90 } },
+        {
+          type: 'cast.upsert',
+          member: { id: castId, name: 'Ball', content: { kind: 'shape', shape: 'ellipse' } },
+        },
+        { type: 'sprite.place', spriteId, castId, position: { xPx: 20, yPx: 20 } },
+        { type: 'physics.enable', spriteId },
+        { type: 'physics.world.update', changes: { gravityMps2: 0 } },
+      ],
+    });
+    const bodyId = authored.results.find(({ type }) => type === 'physics.enable')!.id;
+    const reserve = async () =>
+      (await rest<{ operationId: string }>('/operations', 'POST', {}, 201)).operationId;
+    const move = {
+      type: 'sprite.update',
+      spriteId,
+      changes: { name: 'Moved ball', transform: { xPx: 120 } },
+    };
+    const update = { baseVersion: authored.baseVersion, actions: [move] };
+    const saved =
+      await test.step('validate a batch before committing linked sprite physics', async () => {
+        const before = await rest<Graph>(graphPath);
+        const forecast = {
+          diagramId: imported.diagram.id,
+          baseVersion: authored.baseVersion,
+          actionCount: 1,
+        };
+        expect(await rest(validate, 'POST', update)).toEqual(forecast);
+        expect(await mcp(validate, 'POST', update)).toEqual(forecast);
+        const invalid = {
+          ...update,
+          actions: [move, { type: 'physics.material.update', spriteId, changes: { massKg: -1 } }],
+        };
+        const dryError = await rest(validate, 'POST', invalid, 422);
+        expect(dryError).toMatchObject({
+          issues: [{ path: 'diagram.settings.studio.bodies.0.massKg' }],
+        });
+        expect(await mcp(edits, 'POST', invalid, 422)).toEqual(dryError);
+        expect(await rest<Graph>(graphPath)).toEqual(before);
+
+        const commitId = await reserve();
+        expect(await rest(validate, 'POST', update, 422, commitId)).toMatchObject({
+          code: 'INVALID_OPERATION_READ',
+        });
+        const committed = await mcp<AuthoringResult>(edits, 'POST', update, 200, commitId);
+        expect(committed).toMatchObject({
+          baseVersion: authored.baseVersion + 1,
+          results: [{ type: 'sprite.update', id: spriteId }],
+        });
+        const graph = await rest<Graph>(graphPath);
+        const originalProject = getStudioProject(before)!;
+        const movedProject = getStudioProject(graph)!;
+        const originalBody = originalProject.bodies!.find(({ id }) => id === bodyId)!;
+        const movedBody = movedProject.bodies!.find(({ id }) => id === bodyId)!;
+        expect(movedProject.sprites[0]).toMatchObject({
+          id: spriteId,
+          bodyId,
+          name: 'Moved ball',
+          transform: { xPx: 120 },
+        });
+        expect(movedBody.pose.xM - originalBody.pose.xM).toBeCloseTo(
+          100 / movedProject.physics!.pixelsPerMetre,
+          9,
+        );
+        expect(await mcp(validate, 'POST', update, 409)).toMatchObject({
+          code: 'VERSION_CONFLICT',
+        });
+        return graph;
+      });
+    const stale = await reserve();
+    await mcp(runs, 'POST', { baseVersion: imported.diagram.version }, 409, stale);
+    expect((await rest<StudioDocument>(studio)).activeRunId).toBeUndefined();
+
+    const startId = await reserve();
+    const start = { baseVersion: saved.diagram.version, durationSeconds: 2, seed: 981 };
+    const [started, retriedStart] = await Promise.all([
+      rest<Run>(runs, 'POST', start, 201, startId),
+      mcp<Run>(runs, 'POST', start, 201, startId),
+    ]);
+    expect(retriedStart).toEqual(started);
+    expect(started).toMatchObject({ ...start, status: 'paused' });
+    expect((await rest<StudioDocument>(studio)).activeRunId).toBe(started.id);
+    const run = `${runs}/${started.id}`;
+    const controls = `${run}/controls`;
+    await expect
+      .poll(() => mcp<Run>(run))
+      .toMatchObject({
+        state: { physics: { tick: 0, commands: [] } },
+      });
+
+    const impulseId = await reserve();
+    const impulse = { kind: 'impulse', bodyId, x: 4, y: 0 };
+    const input = { kind: 'physics-command', command: impulse };
+    const [accepted, retriedImpulse] = await Promise.all([
+      mcp<Run>(controls, 'POST', input, 200, impulseId),
+      rest<Run>(controls, 'POST', input, 200, impulseId),
+    ]);
+    expect(retriedImpulse).toEqual(accepted);
+    expect(accepted.acceptedPhysicsTick).toBe(50);
+    expect(await rest(`/operations/${impulseId}`)).toMatchObject({
+      state: 'succeeded',
+      resultAvailable: true,
+      status: 200,
+      result: accepted,
+    });
+    expect(
+      await mcp(controls, 'POST', { ...input, command: { ...impulse, x: 8 } }, 409, impulseId),
+    ).toMatchObject({ code: 'OPERATION_CONFLICT' });
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(() => rest<Run>(run))
+      .toMatchObject({
+        state: {
+          physics: {
+            commands: [{ tick: 50, sequence: 1, source: 'user', command: impulse }],
+            bodies: [{ id: bodyId, velocity: { xMps: expect.closeTo(4, 8) } }],
+          },
+        },
+      });
+    expect(await mcp(controls, 'POST', input, 200, impulseId)).toEqual(accepted);
+    expect((await rest<Run>(run)).state?.physics?.commands).toHaveLength(1);
+
+    const stopId = await reserve();
+    const stopped = await rest(controls, 'POST', { kind: 'stop' }, 200, stopId);
+    expect(stopped).toMatchObject({ id: started.id, status: 'stopped' });
+    await rest(run, 'GET', undefined, 404);
+    expect((await mcp<StudioDocument>(studio)).activeRunId).toBeUndefined();
+    expect(await mcp(controls, 'POST', { kind: 'stop' }, 200, stopId)).toEqual(stopped);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+
+    await bridgeAccess(page, request, 'read');
+    expect(await rest(`/operations/${stopId}`, 'GET', undefined, 409)).toMatchObject({
+      code: 'OPERATION_OUTCOME_UNKNOWN',
+    });
+    await mcp(validate, 'POST', { ...update, baseVersion: saved.diagram.version }, 403);
+    await mcp(runs, 'POST', start, 403);
   } finally {
     await request.dispose();
   }

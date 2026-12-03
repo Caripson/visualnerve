@@ -63,7 +63,7 @@ func addOperationPaths(add func(string, string, string, string, string, string),
 	for path, raw := range paths {
 		for method, raw := range raw.(object) {
 			op := raw.(object)
-			if method == "post" && (path == "/diagrams/{diagramId}/notation/validate" || path == "/behaviors/validate") {
+			if method == "post" && (path == "/diagrams/{diagramId}/notation/validate" || path == "/behaviors/validate" || path == studioPath+"/commands/validate") {
 				continue // Pure validation is a read and allocates no write receipt.
 			}
 			if method == "get" && path != "/operations/{operationId}" {

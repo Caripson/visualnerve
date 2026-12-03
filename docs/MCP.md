@@ -498,7 +498,7 @@ With current Read + write access, `{ "path": "/workspace/lock", "method": "POST"
 
 Explicit authorized AI/API requests and ordinary exports expose readable content. Browser encrypted backups are separate from semantic `GET /workspace/export`, retain their original credentials, and cannot be recalled by changing the live password or rotating its key. Keep passwords/recovery keys out of prompts, tool arguments and logs. Existing www/staging workspaces remain separate until the user performs and verifies full transfer in the browser. Studio development projects use the Studio editor for native JSON and workspace transfers. Generic graph and diagram updates preserve the saved Studio extension. An omitted Behavior library on a Studio project update retains that project's saved library. [Studio development contract](STUDIO_DEV_CONTRACT.md)
 
-The loopback Studio development workspace supports atomic authoring batches and live Studio run controls via the same two MCP tools. Each operation is marked dev-only in OpenAPI, and execution requires a connected Studio dev tab. [Studio MCP examples](STUDIO_DEV_MCP.md)
+The loopback Studio workspace reports available authoring actions through `GET /diagrams/{diagramId}/studio`. Use a connected Studio dev tab and **Read + write** to validate a proposed batch through `POST /diagrams/{diagramId}/studio/commands/validate`. Use a reserved operation ID for the subsequent commit, start, or live control. A retry of the same physics impulse with the same reserved ID recovers its original acceptance tick. The Studio operations are marked dev-only in OpenAPI. [Studio MCP examples](STUDIO_DEV_MCP.md) · [Studio parity matrix](STUDIO_PARITY.md)
 
 ## Parallel cases and background exports
 

@@ -9,12 +9,16 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	doc := generatedCollaborationDocument(t)
 	paths := doc["paths"].(map[string]any)
 	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
-	for _, entry := range []struct{ path, method, success, result string }{
-		{studioPath, "get", "200", "StudioDocument"},
-		{studioPath + "/commands", "post", "200", "StudioCommandResult"},
-		{studioPath + "/runs", "post", "201", "StudioRun"},
-		{studioPath + "/runs/{runId}", "get", "200", "StudioRun"},
-		{studioPath + "/runs/{runId}/controls", "post", "200", "StudioRun"},
+	for _, entry := range []struct {
+		path, method, success, result string
+		receipt                       bool
+	}{
+		{studioPath, "get", "200", "StudioDocument", false},
+		{studioPath + "/commands", "post", "200", "StudioCommandResult", true},
+		{studioPath + "/commands/validate", "post", "200", "StudioCommandValidation", false},
+		{studioPath + "/runs", "post", "201", "StudioRun", true},
+		{studioPath + "/runs/{runId}", "get", "200", "StudioRun", false},
+		{studioPath + "/runs/{runId}/controls", "post", "200", "StudioRun", true},
 	} {
 		op := paths[entry.path].(map[string]any)[entry.method].(map[string]any)
 		responses := op["responses"].(map[string]any)
@@ -23,8 +27,18 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		if op["x-visual-nerve-dev-only"] != true || result["$ref"] != "#/components/schemas/"+entry.result {
 			t.Fatal("Studio endpoint should declare its development gate and result", entry.path, op)
 		}
-		if (success["headers"] != nil) != (entry.method == "post") {
+		if (success["headers"] != nil) != entry.receipt {
 			t.Fatal("only Studio writes should advertise operation receipts", entry.path)
+		}
+		var foundHeader bool
+		for _, raw := range op["parameters"].([]any) {
+			parameter := raw.(map[string]any)
+			if parameter["name"] == "X-Visual-Nerve-Operation-Id" {
+				foundHeader = true
+			}
+		}
+		if foundHeader != entry.receipt {
+			t.Fatal("only Studio writes should take an operation ID", entry.path)
 		}
 		if responses["403"] == nil || responses["409"] == nil || responses["423"] == nil {
 			t.Fatal("Studio endpoint should retain permission/session and revision errors", entry.path)
@@ -37,7 +51,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 27 {
+	if len(actions) != 31 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -47,6 +61,13 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"explainStep.move":   {"type", "stepId", "index"},
 		"explainStep.remove": {"type", "stepId"},
 	}
+	addedActions := map[string][]any{
+		"cast.remove":             {"type", "castId"},
+		"sprite.update":           {"type", "spriteId", "changes"},
+		"keyframe.remove":         {"type", "trackId", "keyframeId"},
+		"behavior.binding.remove": {"type", "target", "bindingId"},
+	}
+	var actionNames []any
 	var foundSceneMove, foundStageFrame bool
 	for _, raw := range actions {
 		action := raw.(map[string]any)
@@ -55,6 +76,19 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			t.Fatal("Studio actions must exclude execution authority", action)
 		}
 		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
+		actionNames = append(actionNames, name)
+		if required, ok := addedActions[name]; ok {
+			if !reflect.DeepEqual(action["required"], required) || len(props) != len(required) {
+				t.Fatal("Studio authoring action has unexpected fields", action)
+			}
+			if name == "sprite.update" && props["changes"].(map[string]any)["$ref"] != "#/components/schemas/StudioSpriteChanges" {
+				t.Fatal("Sprite update must use the strict sprite changes schema", action)
+			}
+			if name == "behavior.binding.remove" && props["target"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorTarget" {
+				t.Fatal("Behavior removal must use the same target as binding", action)
+			}
+			delete(addedActions, name)
+		}
 		if required, ok := explainActions[name]; ok {
 			if !reflect.DeepEqual(action["required"], required) || len(props) != len(required) {
 				t.Fatal("Explain commands must target one authored step", action)
@@ -96,6 +130,26 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	}
 	if len(explainActions) != 0 {
 		t.Fatal("missing documented Explain authoring commands", explainActions)
+	}
+	if len(addedActions) != 0 {
+		t.Fatal("missing documented Studio editing commands", addedActions)
+	}
+	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
+	spriteFields := spriteChanges["properties"].(map[string]any)
+	transformChanges := spriteFields["transform"].(map[string]any)
+	if len(spriteFields) != 4 || len(transformChanges["properties"].(map[string]any)) != 5 ||
+		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
+		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
+		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
+	}
+	validate := paths[studioPath+"/commands/validate"].(map[string]any)["post"].(map[string]any)
+	validateInput := validate["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	validation := schemas["StudioCommandValidation"].(map[string]any)
+	actionCount := validation["properties"].(map[string]any)["actionCount"].(map[string]any)
+	if validateInput["$ref"] != "#/components/schemas/StudioCommandBatch" ||
+		!reflect.DeepEqual(validation["required"], []any{"diagramId", "baseVersion", "actionCount"}) ||
+		validation["additionalProperties"] != false || actionCount["minimum"] != float64(1) || actionCount["maximum"] != batchActions["maxItems"] {
+		t.Fatal("Dry-run must share the commit request and return the checked revision and action count", validation)
 	}
 	if !foundSceneMove {
 		t.Fatal("missing documented scene move command")
@@ -157,6 +211,16 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio inspection must expose asset metadata without original bytes", assets)
 	}
 	project := schemas["StudioDocument"].(map[string]any)["properties"].(map[string]any)
+	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)
+	capabilityFields := capabilities["properties"].(map[string]any)
+	authoringActions := capabilityFields["authoringActions"].(map[string]any)
+	if project["capabilities"].(map[string]any)["$ref"] != "#/components/schemas/StudioAuthoringCapabilities" ||
+		!reflect.DeepEqual(capabilities["required"], []any{"authoringActions", "maxBatchActions", "validateBatch"}) ||
+		!reflect.DeepEqual(authoringActions["items"].(map[string]any)["enum"], actionNames) ||
+		!reflect.DeepEqual(capabilityFields["maxBatchActions"].(map[string]any)["enum"], []any{batchActions["maxItems"]}) ||
+		capabilityFields["validateBatch"].(map[string]any)["type"] != "boolean" {
+		t.Fatal("Studio discovery must mirror the action and batch contract", capabilities)
+	}
 	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
 	if project["activeRunId"] == nil || state["inputs"].(map[string]any)["maxItems"] != float64(4096) || state["pendingInputs"] == nil {
 		t.Fatal("Studio inspection must expose its live run and a bounded executed input journal", project, state)

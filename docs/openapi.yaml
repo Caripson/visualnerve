@@ -38439,6 +38439,26 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "type": {
+                "enum": [
+                  "cast.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "castId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
               "name": {
                 "minLength": 1,
                 "type": "string"
@@ -38468,6 +38488,30 @@
               "spriteId",
               "castId",
               "position"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "changes": {
+                "$ref": "#/components/schemas/StudioSpriteChanges"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "sprite.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId",
+              "changes"
             ],
             "type": "object"
           },
@@ -38884,6 +38928,31 @@
           {
             "additionalProperties": false,
             "properties": {
+              "keyframeId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "trackId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "keyframe.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "trackId",
+              "keyframeId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "definition": {
                 "$ref": "#/components/schemas/StudioDefinitionInput"
               },
@@ -38915,40 +38984,7 @@
                 "$ref": "#/components/schemas/StudioBindingInput"
               },
               "target": {
-                "oneOf": [
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "spriteId": {
-                        "format": "uuid",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "spriteId"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "frame": {
-                        "maximum": 9007199254740991,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
-                      "sceneId": {
-                        "format": "uuid",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "sceneId",
-                      "frame"
-                    ],
-                    "type": "object"
-                  }
-                ]
+                "$ref": "#/components/schemas/StudioBehaviorTarget"
               },
               "type": {
                 "enum": [
@@ -38961,6 +38997,30 @@
               "type",
               "target",
               "binding"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bindingId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "target": {
+                "$ref": "#/components/schemas/StudioBehaviorTarget"
+              },
+              "type": {
+                "enum": [
+                  "behavior.binding.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "target",
+              "bindingId"
             ],
             "type": "object"
           },
@@ -39155,6 +39215,66 @@
           "widthPx",
           "heightPx",
           "sha256"
+        ],
+        "type": "object"
+      },
+      "StudioAuthoringCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "authoringActions": {
+            "items": {
+              "enum": [
+                "cast.upsert",
+                "cast.remove",
+                "sprite.place",
+                "sprite.update",
+                "scene.upsert",
+                "scene.move",
+                "scene.remove",
+                "channel.upsert",
+                "span.upsert",
+                "stageFrame.set",
+                "marker.upsert",
+                "marker.remove",
+                "chartBinding.set",
+                "chartBinding.remove",
+                "explainStep.upsert",
+                "explainStep.move",
+                "explainStep.remove",
+                "exploreControl.upsert",
+                "exploreControl.remove",
+                "cue.upsert",
+                "cue.remove",
+                "keyframe.upsert",
+                "keyframe.remove",
+                "behavior.definition.upsert",
+                "behavior.binding.upsert",
+                "behavior.binding.remove",
+                "physics.enable",
+                "physics.body.update",
+                "physics.world.update",
+                "physics.material.update",
+                "physics.gravity.update"
+              ],
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "maxBatchActions": {
+            "enum": [
+              32
+            ],
+            "type": "integer"
+          },
+          "validateBatch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "authoringActions",
+          "maxBatchActions",
+          "validateBatch"
         ],
         "type": "object"
       },
@@ -39437,6 +39557,26 @@
           "trace"
         ],
         "type": "object"
+      },
+      "StudioBehaviorTarget": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "$ref": "#/components/schemas/StudioPosition"
+          }
+        ]
       },
       "StudioBindingInput": {
         "additionalProperties": false,
@@ -39821,6 +39961,31 @@
         ],
         "type": "object"
       },
+      "StudioCommandValidation": {
+        "additionalProperties": false,
+        "properties": {
+          "actionCount": {
+            "maximum": 32,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "diagramId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "diagramId",
+          "baseVersion",
+          "actionCount"
+        ],
+        "type": "object"
+      },
       "StudioCue": {
         "additionalProperties": false,
         "properties": {
@@ -39980,6 +40145,9 @@
             "minimum": 1,
             "type": "integer"
           },
+          "capabilities": {
+            "$ref": "#/components/schemas/StudioAuthoringCapabilities"
+          },
           "definitions": {
             "items": {
               "$ref": "#/components/schemas/StudioDefinitionRecord"
@@ -39998,7 +40166,8 @@
           "diagramId",
           "baseVersion",
           "project",
-          "definitions"
+          "definitions",
+          "capabilities"
         ],
         "type": "object"
       },
@@ -42795,6 +42964,51 @@
           "parameters",
           "spriteId"
         ],
+        "type": "object"
+      },
+      "StudioSpriteChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "opacity": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "transform": {
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "heightPx": {
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "type": "number"
+              },
+              "rotationRad": {
+                "type": "number"
+              },
+              "widthPx": {
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "type": "number"
+              },
+              "xPx": {
+                "type": "number"
+              },
+              "yPx": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        },
         "type": "object"
       },
       "StudioStageFrame": {
@@ -71190,7 +71404,7 @@
     },
     "/diagrams/{diagramId}/studio": {
       "get": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions and the active run ID if present. Original image bytes are omitted from this projection.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, authoring capabilities and the active run ID if present. Discover supported action types, the maximum batch size and validation support in capabilities. Original image bytes are omitted from this projection.",
         "operationId": "get_diagrams_diagramId_studio",
         "parameters": [
           {
@@ -71543,9 +71757,189 @@
         "x-visual-nerve-dev-only": true
       }
     },
+    "/diagrams/{diagramId}/studio/commands/validate": {
+      "post": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Validate the ordered batch against the current saved baseVersion using the commit rules. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+        "operationId": "post_diagrams_diagramId_studio_commands_validate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioCommandBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioCommandValidation"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local source review, workspace permission or private-project requirement not met"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Method unsupported for this Studio endpoint"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version or identity conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio project or command limit exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Input or graph validation failed; no partial writes"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Validate an ordered Studio authoring batch without saving",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
     "/diagrams/{diagramId}/studio/runs": {
       "post": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
         "operationId": "post_diagrams_diagramId_studio_runs",
         "parameters": [
           {
@@ -71909,7 +72303,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
       "post": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. An identical retry with the same retained operation ID returns the original response, including the accepted physics tick when present, without dispatching the control again.",
         "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
         "parameters": [
           {

@@ -1495,30 +1495,35 @@ export class Repository {
         if (!import.meta.env.DEV) throw new StorageError(404, 'Unknown diagram endpoint.');
         const { studioCommand } = await import('./studio-commands');
         await this.commandReady(options);
+        const transact = <Result>(
+          mode: 'r' | 'rw',
+          run: (repo: Repository, current: Graph, scope: WorkspaceStorage) => Promise<Result>,
+        ) =>
+          this.db.atomic(
+            mode,
+            ['diagrams', 'nodes', 'edges', 'owners', 'datasets', 'simulationModels', 'settings'],
+            async (scope) => {
+              const repo = new Repository(scope);
+              return run(repo, await repo.getGraph(id), scope);
+            },
+          );
         return (await studioCommand(
           {
             getGraph: (key) => this.getGraph(key),
+            inspect: (validate, authorize) =>
+              transact('r', async (_repo, current, scope) => {
+                await authorize(scope);
+                const result = validate(current);
+                await authorize(scope);
+                return result;
+              }),
             mutate: (change, beforeWrite) =>
-              this.db.atomic(
-                'rw',
-                [
-                  'diagrams',
-                  'nodes',
-                  'edges',
-                  'owners',
-                  'datasets',
-                  'simulationModels',
-                  'settings',
-                ],
-                async (scope) => {
-                  const repo = new Repository(scope);
-                  const current = await repo.getGraph(id);
-                  await beforeWrite(scope);
-                  const next = change(current);
-                  if (next === current) return current;
-                  return repo.saveGraph(next, current.diagram.version, beforeWrite);
-                },
-              ),
+              transact('rw', async (repo, current, scope) => {
+                await beforeWrite(scope);
+                const next = change(current);
+                if (next === current) return current;
+                return repo.saveGraph(next, current.diagram.version, beforeWrite);
+              }),
           },
           id,
           url,

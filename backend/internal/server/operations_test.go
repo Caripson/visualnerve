@@ -452,7 +452,7 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		"analytics/compare", "analytics/evaluate", "analytics/export", "analytics/export?limit=20",
 		"analytics/import/inspect", "analytics/import/preview", "analytics/indicator", "analytics/measure",
 		"analytics/project", "analytics/query", "analytics/query?offset=2&limit=5", "analytics/validate",
-		"analytics/waterfall", "simulation/compare",
+		"analytics/waterfall", "simulation/compare", "studio/commands/validate",
 	} {
 		if !pureReadCommand(diagram+"/"+path, http.MethodPost) {
 			t.Errorf("documented synchronous read uses an operation receipt: %s", path)
@@ -468,6 +468,9 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		{http.MethodPatch, diagram + "/analytics/measure"},
 		{http.MethodPost, diagram + "/simulation/runs"},
 		{http.MethodPost, diagram + "/simulation/compare/extra"},
+		{http.MethodPost, diagram + "/studio/commands"},
+		{http.MethodPost, diagram + "/studio/commands/validate?unexpected=true"},
+		{http.MethodPost, diagram + "/studio/commands/validate/extra"},
 		{http.MethodPost, "/diagrams/not-a-uuid/analytics/query"},
 		{http.MethodPost, "/exports/svg"},
 		{http.MethodPost, "/behaviors/validate?unexpected=true"},
@@ -504,11 +507,16 @@ func TestSynchronousReadCommandsBypassFullWriteReceiptPool(t *testing.T) {
 	if err != nil || write.Status != http.StatusTooManyRequests || operationErrorCode(t, write) != "OPERATION_LIMIT" {
 		t.Fatalf("expected a full write receipt pool, got %+v, %v", write, err)
 	}
+	dryRun, err := handler.forwardOperation(ctx, operationWorkspace, studioFixturePath+"/commands/validate", http.MethodPost, json.RawMessage(studioSceneBatch), "receipt")
+	if err != nil || dryRun.Status != http.StatusUnprocessableEntity || operationErrorCode(t, dryRun) != "INVALID_OPERATION_READ" {
+		t.Fatalf("Studio validation accepted a write operation ID: %+v, %v", dryRun, err)
+	}
 
 	for _, test := range []struct{ path, data string }{
 		{"/diagrams/" + operationWorkspace + "/analytics/query?offset=0&limit=10", `{"seriesId":"daily"}`},
 		{"/diagrams/" + operationWorkspace + "/simulation/compare", `{"runIds":["baseline","scenario"]}`},
 		{"/behaviors/validate", `{"source":"on connectionAdded\nend","version":1}`},
+		{studioFixturePath + "/commands/validate", studioSceneBatch},
 	} {
 		path := test.path
 		result := startOperationForward(handler, ctx, path, http.MethodPost, test.data, "")

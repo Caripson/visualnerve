@@ -23,6 +23,17 @@ type StudioWrite = (
   guard: (scope: WorkspaceStorage) => Promise<void>,
 ) => Promise<Graph>;
 
+interface StudioValidationResult {
+  diagramId: string;
+  baseVersion: number;
+  actionCount: number;
+}
+
+type StudioInspect = (
+  validate: (graph: Graph) => StudioValidationResult,
+  guard: (scope: WorkspaceStorage) => Promise<void>,
+) => Promise<StudioValidationResult>;
+
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 function fields(payload: unknown, keys: readonly string[], label: string) {
@@ -240,7 +251,7 @@ function runProjection(live: StudioSimulationView, stopped = false) {
 }
 
 export async function studioCommand(
-  repo: { getGraph(id: string): Promise<Graph>; mutate: StudioWrite },
+  repo: { getGraph(id: string): Promise<Graph>; inspect: StudioInspect; mutate: StudioWrite },
   diagramId: string,
   url: URL,
   method: string,
@@ -255,7 +266,8 @@ export async function studioCommand(
     !uuid.test(diagramId) ||
     url.search ||
     url.hash ||
-    (!['', '/commands', '/runs'].includes(tail ?? '?') && (!runPath || !uuid.test(runPath[1])))
+    (!['', '/commands', '/commands/validate', '/runs'].includes(tail ?? '?') &&
+      (!runPath || !uuid.test(runPath[1])))
   )
     throw new StorageError(404, 'Unknown Studio endpoint.');
   const read = tail === '' || !!(runPath && !runPath[2]);
@@ -276,6 +288,13 @@ export async function studioCommand(
       throw new StorageError(403, 'Studio writes through MCP require Read + write access.');
     check();
   };
+  if (tail === '/commands/validate') {
+    return repo.inspect((graph) => {
+      check();
+      const { results } = applyStudioBridgeCommands(graph, payload);
+      return { diagramId, baseVersion: graph.diagram.version, actionCount: results.length };
+    }, beforeWrite);
+  }
   if (tail === '/commands') {
     let results: ReturnType<typeof applyStudioBridgeCommands>['results'] = [];
     const graph = await repo.mutate((current) => {

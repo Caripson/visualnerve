@@ -40,7 +40,7 @@ func pureReadCommand(path, method string) bool {
 	switch action {
 	case "analytics/compare", "analytics/evaluate", "analytics/import/inspect", "analytics/import/preview",
 		"analytics/indicator", "analytics/measure", "analytics/project", "analytics/validate", "analytics/waterfall",
-		"simulation/compare":
+		"simulation/compare", "studio/commands/validate":
 		return true
 	}
 	// Query and export also support paging parameters, checked by the browser.

@@ -9,6 +9,7 @@ import {
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
 import { emptyStudioProject, getStudioProject } from '../src/studio/document';
+import { updateStudioSpriteWithBody } from '../src/studio/physics-authoring';
 
 const feature = vi.hoisted(() => ({ enabled: true }));
 vi.mock(import('../src/studio/feature'), () => ({
@@ -109,6 +110,101 @@ function fixture() {
 }
 
 describe('Studio bridge edits', () => {
+  it('updates addressed sprite fields through the same locked and physics-aware editor command', () => {
+    const { graph, actions, ball } = fixture();
+    const source = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const original = getStudioProject(source)!.sprites.find(({ id }) => id === ball)!;
+    const command = (current: Graph, changes: unknown) =>
+      applyStudioBridgeCommands(current, {
+        baseVersion: 9,
+        actions: [{ type: 'sprite.update', spriteId: ball, changes }],
+      });
+    const locked = command(source, { locked: true }).graph;
+    expect(() => command(locked, { transform: { xPx: 24 } })).toThrow(/Unlock the sprite/);
+    const changes = {
+      name: 'Moved register',
+      opacity: 0.6,
+      locked: false,
+      transform: { widthPx: 80, xPx: 100 },
+    };
+    const updated = command(locked, changes);
+    expect(updated).toEqual({
+      graph: updateStudioSpriteWithBody(locked, ball, {
+        ...changes,
+        transform: { ...original.transform, ...changes.transform },
+      }),
+      results: [{ type: 'sprite.update', id: ball }],
+    });
+    const project = getStudioProject(updated.graph)!;
+    expect(project.sprites.find(({ id }) => id === ball)?.transform).toMatchObject({
+      xPx: 100,
+      widthPx: 80,
+      heightPx: 80,
+    });
+    expect(project.bodies?.find(({ id }) => id === original.bodyId)?.collider).toMatchObject({
+      kind: 'circle',
+      radiusM: 0.4,
+    });
+    expect(command(updated.graph, { name: changes.name }).graph).toBe(updated.graph);
+    for (const [invalid, path] of [
+      [{}, 'actions.0.changes'],
+      [{ transform: {} }, 'actions.0.changes.transform'],
+      [{ hidden: false }, 'actions.0.changes.hidden'],
+      [{ transform: { xPx: '10' } }, 'actions.0.changes.transform.xPx'],
+    ] as const)
+      expect(() => command(source, invalid)).toThrow(
+        expect.objectContaining({ status: 422, issues: [expect.objectContaining({ path })] }),
+      );
+  });
+
+  it('removes unused Cast, keyframes and frame bindings without changing their shared sources', () => {
+    const { graph, actions, member, binding, marker, keyframe } = fixture();
+    const unused = { ...member, id: id(), name: 'Unused Cast member' };
+    const source = applyStudioBridgeCommands(graph, {
+      baseVersion: 9,
+      actions: [...actions, { type: 'cast.upsert', member: unused }],
+    }).graph;
+    const [track] = getStudioProject(source)!.tracks!;
+    const edits = [
+      { type: 'cast.remove', castId: unused.id },
+      { type: 'keyframe.remove', trackId: track.id, keyframeId: keyframe.id },
+      {
+        type: 'behavior.binding.remove',
+        target: { sceneId: marker.sceneId, frame: 8 },
+        bindingId: binding.id,
+      },
+    ];
+    expect(() =>
+      applyStudioBridgeCommands(source, {
+        baseVersion: 9,
+        actions: [...edits, { type: 'cast.remove', castId: member.id }],
+      }),
+    ).toThrow(/Remove the sprites/);
+    expect(getStudioProject(source)!.cast).toContainEqual(unused);
+    expect(getStudioProject(source)!.tracks).toEqual([track]);
+    expect(getStudioProject(source)!.frameBehaviors).toHaveLength(1);
+
+    const { graph: updated, results } = applyStudioBridgeCommands(source, {
+      baseVersion: 9,
+      actions: edits,
+    });
+    const projection = readStudioBridgeProjection(updated);
+    expect(results).toEqual([
+      { type: 'cast.remove', id: unused.id },
+      { type: 'keyframe.remove', id: keyframe.id, trackId: track.id },
+      { type: 'behavior.binding.remove', id: binding.id },
+    ]);
+    expect(projection.project?.cast).not.toContainEqual(unused);
+    expect(projection.project?.tracks).toEqual([]);
+    expect(projection.project?.frameBehaviors).toEqual([]);
+    expect(projection.definitions).toEqual(readStudioBridgeProjection(source).definitions);
+    expect(projection.capabilities).toEqual({
+      maxBatchActions: 32,
+      validateBatch: true,
+      authoringActions: expect.arrayContaining(['sprite.update', ...edits.map(({ type }) => type)]),
+    });
+  });
+
   it('updates typed Cast styles and button references through the same authoring batch', () => {
     const { graph, actions, member, marker } = fixture();
     const source = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
@@ -259,6 +355,11 @@ describe('Studio bridge edits', () => {
     expect(readStudioBridgeProjection(graph)).toEqual({
       diagramId: graph.diagram.id,
       baseVersion: 9,
+      capabilities: {
+        authoringActions: expect.arrayContaining(['cast.upsert', 'sprite.place', 'scene.upsert']),
+        maxBatchActions: 32,
+        validateBatch: true,
+      },
       project: null,
       definitions: [],
     });

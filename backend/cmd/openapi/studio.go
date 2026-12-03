@@ -1,6 +1,7 @@
 package main
 
 const studioPath = "/diagrams/{diagramId}/studio"
+const studioActionLimit = 32
 const studioDevPolicy = "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands."
 
 func studioUUID() object { return object{"type": "string", "format": "uuid"} }
@@ -101,6 +102,13 @@ func addStudioSchemas(schemas object) {
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean,
 		"transform": strictObject([]string{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}, transform), "opacity": studioNumber(0, 1),
 	})
+	transformChanges := strictObject(nil, clone(transform))
+	transformChanges["minProperties"] = 1
+	spriteChanges := strictObject(nil, object{
+		"name": name, "locked": boolean, "opacity": studioNumber(0, 1), "transform": transformChanges,
+	})
+	spriteChanges["minProperties"] = 1
+	schemas["StudioSpriteChanges"] = spriteChanges
 	schemas["StudioScene"] = strictObject([]string{"id", "name", "frameCount"}, object{"id": id, "name": name, "frameCount": behaviorInteger(1)})
 	schemas["StudioChannel"] = strictObject([]string{"id", "sceneId", "name"}, object{"id": id, "sceneId": id, "name": name})
 	schemas["StudioSpan"] = strictObject([]string{"id", "channelId", "spriteId", "firstFrame", "endFrame"}, object{
@@ -179,17 +187,23 @@ func addStudioSchemas(schemas object) {
 	project["nullable"] = true
 	project["description"] = "Saved Studio v1 project without original image bytes, or null until Studio is enabled on this diagram."
 	schemas["StudioProjectRecord"] = project
-	schemas["StudioDocument"] = strictObject([]string{"diagramId", "baseVersion", "project", "definitions"}, object{
+	schemas["StudioDocument"] = strictObject([]string{"diagramId", "baseVersion", "project", "definitions", "capabilities"}, object{
 		"diagramId": id, "baseVersion": revision, "project": ref("StudioProjectRecord"), "definitions": behaviorArray(ref("StudioDefinitionRecord")), "activeRunId": id,
+		"capabilities": ref("StudioAuthoringCapabilities"),
 	})
 	material := strictObject(nil, object{
 		"massKg": studioNumber(0.001, 10000), "restitution": studioNumber(0, 1), "friction": studioNumber(0, 10), "linearDamping": studioNumber(0, 100),
 	})
 	material["minProperties"] = 1
 	material["description"] = "Mass and linear damping apply only to dynamic circle bodies."
+	schemas["StudioBehaviorTarget"] = object{"oneOf": []any{
+		strictObject([]string{"spriteId"}, object{"spriteId": id}), ref("StudioPosition"),
+	}}
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
+		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
+		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
 		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
 		behaviorAction("scene.move", []string{"sceneId", "index"}, object{"sceneId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored scene order."}}),
 		behaviorAction("scene.remove", []string{"sceneId"}, object{"sceneId": id}),
@@ -208,8 +222,10 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
 		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
+		behaviorAction("keyframe.remove", []string{"trackId", "keyframeId"}, object{"trackId": id, "keyframeId": id}),
 		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame"), "definition": ref("StudioDefinitionInput")}),
-		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": object{"oneOf": []any{strictObject([]string{"spriteId"}, object{"spriteId": id}), position}}, "binding": ref("StudioBindingInput")}),
+		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": ref("StudioBehaviorTarget"), "binding": ref("StudioBindingInput")}),
+		behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id}),
 		behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id}),
 		behaviorAction("physics.body.update", []string{"bodyId", "changes"}, object{"bodyId": id, "changes": ref("StudioPhysicsBodyChanges")}),
 		behaviorAction("physics.world.update", []string{"changes"}, object{"changes": ref("StudioPhysicsWorldChanges")}),
@@ -217,12 +233,25 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
 	}
 	schemas["StudioAction"] = object{"oneOf": actions}
+	actionNames := make([]string, 0, len(actions))
+	for _, action := range actions {
+		properties := action.(object)["properties"].(object)
+		actionNames = append(actionNames, properties["type"].(object)["enum"].([]string)[0])
+	}
+	schemas["StudioAuthoringCapabilities"] = strictObject([]string{"authoringActions", "maxBatchActions", "validateBatch"}, object{
+		"authoringActions": object{"type": "array", "uniqueItems": true, "items": behaviorChoice(actionNames...)},
+		"maxBatchActions":  object{"type": "integer", "enum": []int{studioActionLimit}},
+		"validateBatch":    object{"type": "boolean"},
+	})
 	schemas["StudioCommandBatch"] = strictObject([]string{"baseVersion", "actions"}, object{
-		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": 32, "items": ref("StudioAction")},
+		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": studioActionLimit, "items": ref("StudioAction")},
 	})
 	schemas["StudioCommandResult"] = strictObject([]string{"diagramId", "baseVersion", "results"}, object{
 		"diagramId": id, "baseVersion": revision,
 		"results": behaviorArray(strictObject([]string{"type", "id"}, object{"type": text, "id": behaviorID(), "trackId": id})),
+	})
+	schemas["StudioCommandValidation"] = strictObject([]string{"diagramId", "baseVersion", "actionCount"}, object{
+		"diagramId": id, "baseVersion": revision, "actionCount": object{"type": "integer", "minimum": 1, "maximum": studioActionLimit},
 	})
 	addStudioRunSchemas(schemas, signal)
 }
@@ -408,17 +437,20 @@ func addStudioRunSchemas(schemas object, signal object) {
 
 func addStudioPaths(add func(string, string, string, string, string, string), paths object) {
 	runs, run := studioPath+"/runs", studioPath+"/runs/{runId}"
+	validation := studioPath + "/commands/validate"
 	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
 	add("POST", studioPath+"/commands", "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
+	add("POST", validation, "Validate an ordered Studio authoring batch without saving", "StudioCommandBatch", "StudioCommandValidation", "200")
 	add("POST", runs, "Start a paused Studio development worker at a saved revision", "StudioRunInput", "StudioRun", "201")
 	add("GET", run, "Inspect the current Studio development run projection", "", "StudioRun", "200")
 	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
 	for path, policy := range map[string]string{
-		studioPath:               "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions and the active run ID if present. Original image bytes are omitted from this projection.",
+		studioPath:               "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, authoring capabilities and the active run ID if present. Discover supported action types, the maximum batch size and validation support in capabilities. Original image bytes are omitted from this projection.",
 		studioPath + "/commands": "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
-		runs:                     "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused.",
+		validation:               "Read + write. Validate the ordered batch against the current saved baseVersion using the commit rules. Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+		runs:                     "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
 		run:                      "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections.",
-		run + "/controls":        "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection.",
+		run + "/controls":        "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. An identical retry with the same retained operation ID returns the original response, including the accepted physics tick when present, without dispatching the control again.",
 	} {
 		for _, raw := range paths[path].(object) {
 			op := raw.(object)
