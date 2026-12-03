@@ -36,7 +36,7 @@ async function expectBefore(first: Locator, second: Locator, axis: 'x' | 'y') {
     .toBeLessThanOrEqual(1);
 }
 
-test('docks both Stage and Charts with a grip or keyboard and restores their placement', async ({
+test('docks Stage and Charts by their titles and resizes and restores the split', async ({
   page,
 }) => {
   const password = await openWorkspace(page);
@@ -46,8 +46,10 @@ test('docks both Stage and Charts with a grip or keyboard and restores their pla
 
   const charts = page.locator('.studio-dock-charts');
   const stage = page.locator('.studio-dock-stage');
-  const stageGrip = stage.getByRole('button', { name: 'Move Stage panel', exact: true });
   const chartsGrip = charts.getByRole('button', { name: 'Move Charts panel', exact: true });
+  const stageTitle = stage.getByRole('heading', { name: 'Stage', exact: true });
+  const chartsTitle = charts.getByRole('heading', { name: 'Charts', exact: true });
+  const divider = stage.getByRole('separator', { name: 'Resize Stage and Charts' });
   const stageCanvas = stage.locator('.studio-stage-viewport');
   const chartsCanvas = charts.locator('.react-flow');
   await expectBefore(charts, stage, 'x');
@@ -57,10 +59,37 @@ test('docks both Stage and Charts with a grip or keyboard and restores their pla
     });
   }
 
-  await dragToEdge(page, stageGrip, 'top');
+  const preview = stage.getByRole('button', { name: 'Preview Stage', exact: true });
+  await preview.click();
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await preview.click();
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+
+  await dragToEdge(page, stageTitle, 'top');
   await expectBefore(stage, charts, 'y');
-  await dragToEdge(page, chartsGrip, 'left');
+  await expect(divider).toHaveAttribute('aria-orientation', 'horizontal');
+  const initialHeight = (await stage.boundingBox())!.height;
+  const grip = (await divider.boundingBox())!;
+  const x = grip.x + grip.width / 2;
+  const y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x, y + 60, { steps: 6 });
+    await expect
+      .poll(async () => (await stage.boundingBox())!.height)
+      .toBeGreaterThan(initialHeight);
+  } finally {
+    await page.mouse.up();
+  }
+  await expect.poll(async () => (await stage.boundingBox())!.height).toBeGreaterThan(initialHeight);
+
+  await dragToEdge(page, chartsTitle, 'left');
   await expectBefore(charts, stage, 'x');
+  await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
+  const initialWidth = (await stage.boundingBox())!.width;
+  await divider.press('ArrowLeft');
+  await expect.poll(async () => (await stage.boundingBox())!.width).toBeGreaterThan(initialWidth);
   await chartsGrip.press('Alt+ArrowDown');
   await expectBefore(stage, charts, 'y');
   await expect(chartsGrip).toBeFocused();
@@ -92,4 +121,34 @@ test('docks both Stage and Charts with a grip or keyboard and restores their pla
   await window.press('Enter');
   await page.getByText('Arrange surfaces', { exact: true }).press('Enter');
   await expect(size).toHaveValue('75');
+});
+
+test.describe('Studio surface touch', () => {
+  test.use({ hasTouch: true });
+
+  test('moves Stage by its title with a touch drag', async ({ context, page }) => {
+    await openWorkspace(page);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+    await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+    const stage = page.locator('.studio-dock-stage');
+    const charts = page.locator('.studio-dock-charts');
+    const heading = stage.getByRole('heading', { name: 'Stage', exact: true });
+    const body = page.locator('.studio-dock-body');
+    const [bar, area] = await Promise.all([heading.boundingBox(), body.boundingBox()]);
+    expect(bar).not.toBeNull();
+    expect(area).not.toBeNull();
+
+    const client = await context.newCDPSession(page);
+    const from = { x: bar!.x + bar!.width / 2, y: bar!.y + bar!.height / 2 };
+    const to = { x: area!.x + area!.width / 2, y: area!.y + 8 };
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    try {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
+      await expect(body.locator('[data-dock-zone="top"]')).toHaveAttribute('data-active', 'true');
+    } finally {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    await expectBefore(stage, charts, 'y');
+  });
 });

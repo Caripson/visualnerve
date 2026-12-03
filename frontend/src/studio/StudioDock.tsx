@@ -249,13 +249,19 @@ interface Gesture {
 }
 
 interface SurfaceGesture {
-  id: SurfaceId;
   pointerId: number;
-  kind: 'surface-move';
   source?: SurfaceLayout;
   startX: number;
   startY: number;
 }
+
+type SurfaceMove = SurfaceGesture & { kind: 'surface-move'; id: SurfaceId };
+type SurfaceResize = SurfaceGesture & {
+  kind: 'surface-size';
+  placement: SurfacePlacement;
+  startSize: number;
+  extent: number;
+};
 
 function removeFromTabGroup(groups: readonly StudioPanelTabGroup[], id: StudioPanelId) {
   return groups.flatMap((group) => {
@@ -363,6 +369,8 @@ export function StudioDock({
 }: StudioDockProps) {
   const idPrefix = useId();
   const body = useRef<HTMLDivElement>(null);
+  const chartsPane = useRef<HTMLDivElement>(null);
+  const stagePane = useRef<HTMLDivElement>(null);
   const switchers = useRef(new Map<StudioPanelId, HTMLButtonElement>());
   const headers = useRef(new Map<Element, StudioPanelId>());
   const tabToFocus = useRef<StudioPanelId>(undefined);
@@ -383,9 +391,10 @@ export function StudioDock({
     mount.className = 'studio-dock-cast-slot';
     return mount;
   });
-  const drag = useRef<Gesture | SurfaceGesture>(undefined);
+  const drag = useRef<Gesture | SurfaceMove | SurfaceResize>(undefined);
   const [dimensions, setDimensions] = useState<Bounds>({ width: 1024, height: 640 });
   const [draft, setDraft] = useState<{ id: StudioPanelId; panel: StudioPanelStateV1 }>();
+  const [surfaceSizeDraft, setSurfaceSizeDraft] = useState<number>();
   const [drop, setDrop] = useState<{
     placement?: StudioPanelPlacement;
     floating?: FloatingRect;
@@ -587,8 +596,9 @@ export function StudioDock({
   const stageFirst = stagePlacement === 'left' || stagePlacement === 'top';
   const primaryTrack = 'minmax(0, 1fr)';
   const splitMinimum = verticalSplit ? minSplitSurface.height : minSplitSurface.width;
-  const stageTrack = `minmax(${splitMinimum}px, ${stageSize}fr)`;
-  const chartsTrack = `minmax(${splitMinimum}px, ${100 - stageSize}fr)`;
+  const visibleStageSize = surfaceSizeDraft ?? stageSize;
+  const stageTrack = `minmax(${splitMinimum}px, ${visibleStageSize}fr)`;
+  const chartsTrack = `minmax(${splitMinimum}px, ${100 - visibleStageSize}fr)`;
   const splitTracks = stageFirst ? [stageTrack, chartsTrack] : [chartsTrack, stageTrack];
   const preview = deskColumns && chartsOpen && stageOpen && !split;
   const inspectorSlot = activeAt('inspector') ? slotOf('inspector') : undefined;
@@ -657,6 +667,11 @@ export function StudioDock({
     const stagePlacement = id === 'stage' ? placement : oppositePlacement[placement];
     if (layout.surfaceLayout?.stagePlacement === stagePlacement) return;
     onChange({ ...layout, surfaceLayout: { stagePlacement, stageSize } });
+  };
+
+  const resizeSurfaces = (size: number) => {
+    if (size !== stageSize || !layout.surfaceLayout)
+      onChange({ ...layout, surfaceLayout: { stagePlacement, stageSize: size } });
   };
 
   const update = (id: StudioPanelId, panel: StudioPanelStateV1) => {
@@ -870,9 +885,9 @@ export function StudioDock({
     };
   };
 
-  const capturePointer = (event: PointerEvent<HTMLElement>) => {
+  const capturePointer = (event: PointerEvent<HTMLElement>, focus = event.currentTarget) => {
     event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
+    focus.focus({ preventScroll: true });
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
       return true;
@@ -906,13 +921,18 @@ export function StudioDock({
   };
 
   const startSurface = (event: PointerEvent<HTMLElement>, id: SurfaceId) => {
+    const target = event.target instanceof Element ? event.target : undefined;
+    const control = target?.closest('button, select, input, textarea, a, [contenteditable]');
+    const grip = event.currentTarget.querySelector<HTMLButtonElement>('.studio-dock-drag');
     if (
       event.button !== 0 ||
       event.isPrimary === false ||
       drag.current ||
       surfaceOnly ||
       overlay ||
-      !capturePointer(event)
+      (control && control !== grip) ||
+      !grip ||
+      !capturePointer(event, grip)
     )
       return;
     drag.current = {
@@ -920,6 +940,26 @@ export function StudioDock({
       kind: 'surface-move',
       pointerId: event.pointerId,
       source: layout.surfaceLayout,
+      startX: event.clientX,
+      startY: event.clientY,
+    };
+  };
+
+  const startSurfaceResize = (event: PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || event.isPrimary === false || drag.current || !split) return;
+    const stage = stagePane.current?.getBoundingClientRect();
+    const charts = chartsPane.current?.getBoundingClientRect();
+    if (!stage || !charts) return;
+    const axis = verticalSplit ? 'height' : 'width';
+    const extent = stage[axis] + charts[axis];
+    if (extent <= 0 || !capturePointer(event)) return;
+    drag.current = {
+      kind: 'surface-size',
+      pointerId: event.pointerId,
+      source: layout.surfaceLayout,
+      placement: stagePlacement,
+      startSize: (100 * stage[axis]) / extent,
+      extent,
       startX: event.clientX,
       startY: event.clientY,
     };
@@ -965,6 +1005,22 @@ export function StudioDock({
     if (!apply) return;
     const deltaX = event.clientX - active.startX;
     const deltaY = event.clientY - active.startY;
+    if (active.kind === 'surface-size') {
+      if (!split || active.source !== layout.surfaceLayout) return;
+      const vertical = stackDock(active.placement);
+      const delta = vertical ? deltaY : deltaX;
+      if (delta === 0) {
+        setSurfaceSizeDraft(undefined);
+        return;
+      }
+      const direction = active.placement === 'right' || active.placement === 'bottom' ? -1 : 1;
+      const { min, max, step } = stageSizeRange;
+      const percent = active.startSize + (100 * direction * delta) / active.extent;
+      const visibleSize = clamp(percent, min, max);
+      if (done) resizeSurfaces(Math.round(visibleSize / step) * step);
+      else setSurfaceSizeDraft(visibleSize);
+      return;
+    }
     if (active.kind === 'surface-move') {
       if (surfaceOnly || overlay || active.source !== layout.surfaceLayout) return;
       const bounds = body.current?.getBoundingClientRect();
@@ -1042,6 +1098,7 @@ export function StudioDock({
   const cancelDrag = () => {
     drag.current = undefined;
     setDraft(undefined);
+    setSurfaceSizeDraft(undefined);
     setDrop(undefined);
   };
 
@@ -1051,8 +1108,7 @@ export function StudioDock({
       className="studio-dock-drag"
       aria-label={`Move ${surfaceNames[id]} panel`}
       aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
-      title="Drag or press Alt+arrow to move this panel."
-      onPointerDown={(event) => startSurface(event, id)}
+      title="Drag the title bar to an edge or press Alt+arrow to dock this panel."
       onKeyDown={(event) => {
         const placement = moveShortcuts[event.key];
         if (
@@ -1071,6 +1127,27 @@ export function StudioDock({
       <GripHorizontal size={16} aria-hidden="true" />
     </button>
   );
+
+  const resizeSurfacesWithKey = (event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const { min, max, step } = stageSizeRange;
+    const direction = stageFirst ? 1 : -1;
+    const delta = verticalSplit
+      ? { ArrowUp: -1, ArrowDown: 1 }[event.key]
+      : { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    const size =
+      event.key === 'Home'
+        ? min
+        : event.key === 'End'
+          ? max
+          : delta
+            ? stageSize + direction * step * delta
+            : undefined;
+    if (size === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    resizeSurfaces(clamp(size, min, max));
+  };
 
   const changeWithArrow = (event: KeyboardEvent, id: StudioPanelId, kind: GestureKind) => {
     if (event.ctrlKey || event.metaKey) return;
@@ -1566,6 +1643,7 @@ export function StudioDock({
         )}
         {desk && (
           <div
+            ref={chartsPane}
             id={`${idPrefix}-charts`}
             className="studio-dock-charts"
             data-covered={chartsCovered}
@@ -1576,6 +1654,7 @@ export function StudioDock({
             <header
               className="studio-dock-panel-header studio-dock-surface-header"
               hidden={surfaceOnly}
+              onPointerDown={(event) => startSurface(event, 'charts')}
             >
               {surfaceGrip('charts')}
               <h2>Charts</h2>
@@ -1584,6 +1663,7 @@ export function StudioDock({
           </div>
         )}
         <div
+          ref={stagePane}
           id={`${idPrefix}-stage`}
           className="studio-dock-stage"
           data-covered={stageCovered}
@@ -1597,6 +1677,7 @@ export function StudioDock({
             <header
               className="studio-dock-panel-header studio-dock-surface-header"
               hidden={surfaceOnly}
+              onPointerDown={(event) => startSurface(event, 'stage')}
             >
               {surfaceGrip('stage')}
               <h2>Stage</h2>
@@ -1614,6 +1695,23 @@ export function StudioDock({
             </header>
           )}
           {stage}
+          {split && (
+            <div
+              className="studio-dock-surface-resize"
+              role="separator"
+              tabIndex={0}
+              aria-label="Resize Stage and Charts"
+              aria-controls={`${idPrefix}-stage`}
+              aria-orientation={verticalSplit ? 'horizontal' : 'vertical'}
+              aria-valuemin={stageSizeRange.min}
+              aria-valuemax={stageSizeRange.max}
+              aria-valuenow={Math.round(visibleStageSize)}
+              aria-valuetext={`Stage ${Math.round(visibleStageSize)}%`}
+              title="Drag or use arrow keys to resize Stage and Charts"
+              onPointerDown={startSurfaceResize}
+              onKeyDown={resizeSurfacesWithKey}
+            />
+          )}
         </div>
         {castMount && <div ref={castSlot} className="studio-dock-cast-slot" />}
         {availablePanels.map((id) => {

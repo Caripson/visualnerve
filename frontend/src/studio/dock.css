@@ -360,10 +360,17 @@
 .studio-dock-surface-header {
   min-height: 1.875rem;
   padding-block: 0.125rem;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
 
 .studio-dock-surface-header[hidden] {
   display: none;
+}
+
+.studio-dock-surface-header:active {
+  cursor: grabbing;
 }
 
 .studio-dock-surface-header button {
@@ -410,11 +417,66 @@ button.studio-dock-drag:active {
 }
 
 .studio-dock-resize,
+.studio-dock-surface-resize,
 button.studio-dock-float-resize {
   position: absolute;
   z-index: 1;
   background: transparent;
   touch-action: none;
+}
+
+.studio-dock-surface-resize {
+  z-index: 4;
+  display: grid;
+  place-items: center;
+}
+
+.studio-dock-surface-resize::before {
+  border-radius: 2px;
+  background: var(--muted);
+  content: '';
+}
+
+.studio-dock-surface-resize:is(:hover, :focus-visible, :active)::before {
+  background: var(--accent);
+}
+
+.studio-dock-surface-resize[aria-orientation='vertical'] {
+  inset-block: 0;
+  width: 10px;
+  cursor: ew-resize;
+}
+
+.studio-dock-surface-resize[aria-orientation='vertical']::before {
+  width: 3px;
+  height: 28px;
+}
+
+.studio-dock-surface-resize[aria-orientation='horizontal'] {
+  inset-inline: 0;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.studio-dock-surface-resize[aria-orientation='horizontal']::before {
+  width: 28px;
+  height: 3px;
+}
+
+[data-surface-placement='left'] > .studio-dock-surface-resize {
+  right: 0;
+}
+
+[data-surface-placement='right'] > .studio-dock-surface-resize {
+  left: 0;
+}
+
+[data-surface-placement='top'] > .studio-dock-surface-resize {
+  bottom: 0;
+}
+
+[data-surface-placement='bottom'] > .studio-dock-surface-resize {
+  top: 0;
 }
 
 [data-dock='left'] > .studio-dock-resize,
