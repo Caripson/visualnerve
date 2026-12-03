@@ -39388,6 +39388,9 @@
             ],
             "type": "integer"
           },
+          "preparePlayerPackage": {
+            "type": "boolean"
+          },
           "validateBatch": {
             "type": "boolean"
           }
@@ -39395,7 +39398,8 @@
         "required": [
           "authoringActions",
           "maxBatchActions",
-          "validateBatch"
+          "validateBatch",
+          "preparePlayerPackage"
         ],
         "type": "object"
       },
@@ -40283,6 +40287,9 @@
           "diagramId": {
             "format": "uuid",
             "type": "string"
+          },
+          "preparedPlayerPackage": {
+            "$ref": "#/components/schemas/StudioPreparedPlayerPackage"
           },
           "project": {
             "$ref": "#/components/schemas/StudioProjectRecord"
@@ -41977,6 +41984,180 @@
         ],
         "type": "object"
       },
+      "StudioPlayerPackageInput": {
+        "additionalProperties": false,
+        "properties": {
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "options": {
+            "$ref": "#/components/schemas/StudioPlayerRunOptions"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/StudioPlayerSelection"
+          }
+        },
+        "required": [
+          "baseVersion",
+          "selection",
+          "options"
+        ],
+        "type": "object"
+      },
+      "StudioPlayerRunOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "durationSeconds": {
+            "exclusiveMinimum": true,
+            "maximum": 315360000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "queueSignals": {
+            "additionalProperties": false,
+            "description": "Uses distinct signal names and an upper threshold greater than the lower threshold.",
+            "properties": {
+              "closeReserveNodeId": {
+                "description": "Stable saved Work node ID. Reserve closure requires useModelBehaviors.",
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              "downSignal": {
+                "description": "Nonblank printable name, matched exactly.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "lower": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "upSignal": {
+                "description": "Nonblank printable name, matched exactly.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "upper": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "upper",
+              "lower",
+              "upSignal",
+              "downSignal"
+            ],
+            "type": "object"
+          },
+          "scenarioId": {
+            "description": "Stable saved simulation scenario ID. Omit for the default model.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "seed": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "start": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "markerId": {
+                    "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "markerId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "frame": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sceneId": {
+                    "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sceneId",
+                  "frame"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "useModelBehaviors": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seed",
+          "durationSeconds"
+        ],
+        "type": "object"
+      },
+      "StudioPlayerSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "controlIds": {
+            "items": {
+              "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "explainStepIds": {
+            "items": {
+              "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "sceneIds": {
+            "items": {
+              "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "sceneIds",
+          "explainStepIds",
+          "controlIds"
+        ],
+        "type": "object"
+      },
       "StudioPosition": {
         "additionalProperties": false,
         "properties": {
@@ -41993,6 +42174,43 @@
         "required": [
           "sceneId",
           "frame"
+        ],
+        "type": "object"
+      },
+      "StudioPreparedPlayerPackage": {
+        "additionalProperties": false,
+        "description": "Metadata for a transient Player package prepared in the connected Studio tab. The archive and source bytes stay in that tab.",
+        "properties": {
+          "archiveBytes": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "diagramId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "runtimeId": {
+            "description": "Lowercase SHA-256 identity of the packaged Player runtime.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "diagramId",
+          "baseVersion",
+          "archiveBytes",
+          "runtimeId"
         ],
         "type": "object"
       },
@@ -71541,7 +71759,7 @@
     },
     "/diagrams/{diagramId}/studio": {
       "get": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, authoring capabilities and the active run ID if present. Discover supported action types, the maximum batch size and validation support in capabilities. Original image bytes are omitted from this projection.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, the maximum batch size, validation support and Player package preparation support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
         "operationId": "get_diagrams_diagramId_studio",
         "parameters": [
           {
@@ -72068,6 +72286,191 @@
           {}
         ],
         "summary": "Validate an ordered Studio authoring batch without saving",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
+    "/diagrams/{diagramId}/studio/player-packages/prepare": {
+      "post": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
+        "operationId": "post_diagrams_diagramId_studio_player-packages_prepare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional reserved operation identity for this non-GET command. Reuse only for the same method, path and exact JSON data. Omit on initial POST /operations reservation.",
+            "in": "header",
+            "name": "X-Visual-Nerve-Operation-Id",
+            "required": false,
+            "schema": {
+              "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioPlayerPackageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioPreparedPlayerPackage"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "X-Visual-Nerve-Operation-Id": {
+                "description": "Server-issued identity for this operation when the current browser supports recoverable operations. Successful response bodies are unchanged.",
+                "schema": {
+                  "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local source review, workspace permission or private-project requirement not met"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Method unsupported for this Studio endpoint"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/OperationExpired"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio project or command limit exceeded"
+          },
+          "422": {
+            "$ref": "#/components/responses/OperationValidation"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "426": {
+            "$ref": "#/components/responses/OperationProtocolRequired"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "429": {
+            "$ref": "#/components/responses/OperationLimit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "502": {
+            "$ref": "#/components/responses/OperationInvalidAcknowledgment"
+          },
+          "503": {
+            "$ref": "#/components/responses/OperationUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimeout"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Prepare a Player package for local Studio review",
         "tags": [
           "Studio development"
         ],

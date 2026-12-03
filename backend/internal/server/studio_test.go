@@ -18,16 +18,20 @@ import (
 const studioFixturePath = "/diagrams/00000000-0000-4000-8000-000000000022/studio"
 const studioSceneBatch = `{"baseVersion":3,"actions":[{"type":"scene.upsert","scene":{"id":"00000000-0000-4000-8000-000000000033","name":"Checkout","frameCount":120}}]}`
 const studioFixturePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQCFj1HwADqAISPsQJ+QAAAABJRU5ErkJggg=="
+const studioFixturePreparePath = studioFixturePath + "/player-packages/prepare"
+const studioFixturePrepareInput = `{"baseVersion":3,"selection":{"sceneIds":["checkout"],"explainStepIds":[],"controlIds":[]},"options":{"seed":42,"durationSeconds":8,"start":{"sceneId":"checkout","frame":0}}}`
+const studioFixturePrepareSummary = `{"id":"00000000-0000-4000-8000-000000000066","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"archiveBytes":8192,"runtimeId":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`
 
 func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 	run := studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
 	remove := `{"baseVersion":3,"actions":[{"type":"sprite.remove","spriteId":"00000000-0000-4000-8000-000000000031"},{"type":"span.remove","spanId":"00000000-0000-4000-8000-000000000032"},{"type":"channel.remove","channelId":"00000000-0000-4000-8000-000000000033"}]}`
 	assertSemanticTransportParity(t, []semanticTransportCase{
-		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true}}`, 200},
+		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true},"preparedPlayerPackage":` + studioFixturePrepareSummary + `}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
 		{studioFixturePath + "/commands", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"scene.upsert","id":"00000000-0000-4000-8000-000000000033"}]}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":3}`, 200},
 		{studioFixturePath + "/commands", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"results":[{"type":"sprite.remove","id":"00000000-0000-4000-8000-000000000031"},{"type":"span.remove","id":"00000000-0000-4000-8000-000000000032"},{"type":"channel.remove","id":"00000000-0000-4000-8000-000000000033"}]}`, 200},
+		{studioFixturePreparePath, "POST", studioFixturePrepareInput, studioFixturePrepareSummary, 200},
 		{studioFixturePath + "/runs", "POST", `{"baseVersion":4,"seed":42,"durationSeconds":8,"useModelBehaviors":true}`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 201},
 		{run, "GET", `null`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"running","state":{"tick":1000,"score":{"position":{"sceneId":"00000000-0000-4000-8000-000000000033","frame":10}},"inputs":[{"tick":450,"sequence":1,"intent":{"kind":"hold"}}]}}`, 200},
 		{run + "/controls", "POST", `{"kind":"reset"}`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 200},
@@ -35,6 +39,9 @@ func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 		{studioFixturePath, "GET", `null`, `{"error":"Studio commands are available only in local diagrams outside an active collaboration room.","code":"STUDIO_SHARED_UNSUPPORTED"}`, 403},
 		{studioFixturePath + "/commands", "POST", studioSceneBatch, `{"error":"The diagram version changed.","code":"VERSION_CONFLICT"}`, 409},
 		{studioFixturePath + "/commands/validate", "POST", studioSceneBatch, `{"error":"The diagram version changed.","code":"VERSION_CONFLICT"}`, 409},
+		{studioFixturePreparePath, "POST", studioFixturePrepareInput, `{"error":"The diagram version changed.","code":"VERSION_CONFLICT"}`, 409},
+		{studioFixturePreparePath, "POST", studioFixturePrepareInput, `{"error":"Wait for the current Player package preparation to finish.","code":"STUDIO_PLAYER_PREPARATION_BUSY"}`, 409},
+		{studioFixturePreparePath, "POST", `{}`, `{"error":"Read the saved Studio revision before preparing a Player package.","code":"VERSION_REQUIRED","issues":[{"path":"baseVersion","code":"VERSION_REQUIRED"}]}`, 428},
 		{studioFixturePath + "/commands", "POST", `{"baseVersion":4,"actions":[{"type":"physics.enable","spriteId":"00000000-0000-4000-8000-000000000055"}]}`, `{"error":"Choose a sprite in this project."}`, 422},
 	})
 }
@@ -75,9 +82,10 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, required := range map[string][]string{
-		"/diagrams/{diagramId}/studio/commands":              {"StudioCommandBatch", "StudioCommandResult", "StudioImageData"},
-		"/diagrams/{diagramId}/studio/commands/validate":     {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData"},
-		"/diagrams/{diagramId}/studio/runs/{runId}/controls": {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState"},
+		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioImageData"},
+		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData"},
+		"/diagrams/{diagramId}/studio/player-packages/prepare": {"StudioPlayerPackageInput", "StudioPlayerSelection", "StudioPlayerRunOptions", "StudioPreparedPlayerPackage"},
+		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState"},
 	} {
 		output, err := endpointOpenAPI(data, path, "POST")
 		if err != nil {
@@ -111,6 +119,7 @@ func TestStudioWritesKeepOriginalBrowserReceiptIdentity(t *testing.T) {
 		status                          int
 	}{
 		{studioFixturePath + "/commands", studioSceneBatch, `{"baseVersion":4,"actions":[]}`, `{"baseVersion":4,"results":[]}`, 200},
+		{studioFixturePreparePath, studioFixturePrepareInput, `{"baseVersion":3,"selection":{"sceneIds":["checkout"],"explainStepIds":[],"controlIds":[]},"options":{"seed":43,"durationSeconds":8,"start":{"sceneId":"checkout","frame":0}}}`, studioFixturePrepareSummary, 200},
 		{studioFixturePath + "/runs", `{"baseVersion":4,"seed":42}`, `{"baseVersion":4,"seed":43}`, `{"id":"00000000-0000-4000-8000-000000000044","status":"paused"}`, 201},
 		{studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044/controls", `{"kind":"physics-command","command":{"kind":"impulse","bodyId":"00000000-0000-4000-8000-000000000055","x":4,"y":0}}`, `{"kind":"reset"}`, `{"id":"00000000-0000-4000-8000-000000000044","acceptedPhysicsTick":50}`, 200},
 	} {

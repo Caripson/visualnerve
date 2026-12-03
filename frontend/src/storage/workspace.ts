@@ -149,7 +149,9 @@ function mutatesDocument(path: string, method: string) {
   if (action === 'simulation' && ['runs', 'compare'].includes(entity)) return false;
   if (
     action === 'studio' &&
-    (entity === 'runs' || (entity === 'commands' && operation === 'validate'))
+    (entity === 'runs' ||
+      (entity === 'commands' && operation === 'validate') ||
+      (entity === 'player-packages' && operation === 'prepare'))
   )
     return false;
   if (
@@ -1566,7 +1568,7 @@ export class Workspace {
           beforeRequest: authorize,
           beforeWrite: authorize,
           beforeHistoryWrite: authorize,
-          analyticsJobAuthority: () => this.svgAuthority(accessChoice, job.lifecycle, endpoint),
+          externalJobAuthority: () => this.svgAuthority(accessChoice, job.lifecycle, endpoint),
           beforeAnalysisSave: analysis
             ? async () => {
                 await operation.check();

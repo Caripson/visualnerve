@@ -10,17 +10,16 @@ import type { WorkspaceOperation } from '../storage/contracts';
 import { workspace } from '../storage/workspace';
 import { useEditor } from '../state/editor';
 import { getStudioProject } from './document';
+import type { StudioPlayerRunOptions, StudioPlayerSelection } from './player/document';
 import {
-  projectStudioPlayer,
-  type StudioPlayerRunOptions,
-  type StudioPlayerSelection,
-} from './player/document';
-import { buildStudioPlayerPackage } from './player/package';
+  discardPreparedStudioPlayerPackage,
+  getPreparedStudioPlayerPackage,
+  type PreparedStudioPlayerPackage,
+} from './player/preparations';
 import { openStudioPlayerPreview } from './player/preview';
+import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
 import './player-export-dialog.css';
 
-type Reviewed = ReturnType<typeof projectStudioPlayer> &
-  Awaited<ReturnType<typeof buildStudioPlayerPackage>>;
 type Request = { cancel: AbortController; operation?: WorkspaceOperation };
 
 function PickList({
@@ -58,7 +57,7 @@ function PickList({
   );
 }
 
-function PackageData({ reviewed }: { reviewed: Reviewed }) {
+function PackageData({ reviewed }: { reviewed: ReviewedStudioPlayerPackage }) {
   const [open, setOpen] = useState(false);
   const data = useMemo(() => {
     if (!open) return;
@@ -100,14 +99,16 @@ function PackageData({ reviewed }: { reviewed: Reviewed }) {
 
 export function StudioPlayerExportDialog({
   graph,
-  initial,
+  initial = {},
+  preparation,
   close,
 }: {
   graph: Graph;
-  initial: StudioSimulationStart;
+  initial?: StudioSimulationStart;
+  preparation?: PreparedStudioPlayerPackage;
   close: () => void;
 }) {
-  const project = getStudioProject(graph)!;
+  const project = getStudioProject(preparation?.reviewed.content.graph ?? graph)!;
   const [selection, setSelection] = useState<StudioPlayerSelection>(() => ({
     sceneIds: project.scenes[0] ? [project.scenes[0].id] : [],
     explainStepIds: [],
@@ -124,7 +125,7 @@ export function StudioPlayerExportDialog({
         Math.max(1, project.scenes.reduce((frames, scene) => frames + scene.frameCount, 0) / 30),
     ),
   );
-  const [reviewed, setReviewed] = useState<Reviewed>();
+  const [reviewed, setReviewed] = useState<ReviewedStudioPlayerPackage>();
   const [activity, setActivity] = useState<'review' | 'preview' | 'download'>();
   const busy = activity !== undefined;
   const [error, setError] = useState('');
@@ -137,19 +138,42 @@ export function StudioPlayerExportDialog({
     active?.cancel.abort();
     active?.operation?.dispose();
   }
+  function closeDialog() {
+    cancel();
+    close();
+  }
+  function finishReview() {
+    if (!preparation || !discardPreparedStudioPlayerPackage(preparation.summary.id)) closeDialog();
+  }
   useLayoutEffect(() => cancel, []);
+  useLayoutEffect(() => {
+    if (!preparation) return;
+    if (preparation.signal.aborted) {
+      closeDialog();
+      return;
+    }
+    preparation.signal.addEventListener('abort', closeDialog, { once: true });
+    void review();
+    return () => preparation.signal.removeEventListener('abort', closeDialog);
+  }, [preparation]);
   useLayoutEffect(() => {
     if (reviewed) reviewRegion.current?.focus();
   }, [reviewed]);
 
   function guardFor(active: Request, operation: WorkspaceOperation): ExportGuard {
+    const signals = [operation.signal, active.cancel.signal];
+    if (preparation) signals.push(preparation.signal);
     return {
-      signal: AbortSignal.any([operation.signal, active.cancel.signal]),
-      check: () => operation.check(),
+      signal: AbortSignal.any(signals),
+      check: async () => {
+        await operation.check();
+        await preparation?.check();
+      },
       assertCurrent: () => {
         if (
           request.current !== active ||
-          useEditor.getState().graph?.diagram.id !== graph.diagram.id
+          useEditor.getState().graph?.diagram.id !== graph.diagram.id ||
+          (preparation && getPreparedStudioPlayerPackage() !== preparation)
         )
           throw new DOMException('Player export cancelled.', 'AbortError');
       },
@@ -170,6 +194,11 @@ export function StudioPlayerExportDialog({
       }
       active.operation = operation;
       const guard = guardFor(active, operation);
+      if (preparation) {
+        await checkExportActive(guard);
+        setReviewed(preparation.reviewed);
+        return;
+      }
       await workspace.settled();
       await checkExportActive(guard);
       const saved = await operation.storage.graph(graph.diagram.id);
@@ -195,15 +224,9 @@ export function StudioPlayerExportDialog({
             }
           : {}),
       };
-      const result = projectStudioPlayer(saved, selection, options);
+      const result = await reviewStudioPlayerPackage(saved, selection, options, guard);
       await checkExportActive(guard);
-      const built = await buildStudioPlayerPackage(
-        result.content,
-        new URL('/player-runtime/', location.origin),
-        guard.signal,
-      );
-      await checkExportActive(guard);
-      setReviewed({ ...result, ...built });
+      setReviewed(result);
     } catch (cause) {
       if (request.current === active) {
         setError(
@@ -244,8 +267,7 @@ export function StudioPlayerExportDialog({
     try {
       await checkExportActive(guard);
       download(`${safeName(reviewed.content.graph.diagram.name)}-player.zip`, reviewed.archive);
-      cancel();
-      close();
+      finishReview();
     } catch (cause) {
       if (request.current === active)
         setError(
@@ -267,25 +289,25 @@ export function StudioPlayerExportDialog({
 
   return (
     <Modal
-      title="Export Player package"
+      title={preparation ? 'Review prepared Player package' : 'Export Player package'}
       wide={!!reviewed}
-      close={() => {
-        cancel();
-        close();
-      }}
+      close={closeDialog}
     >
       <form
         className="studio-player-export"
         onSubmit={(event) => {
           event.preventDefault();
           if (reviewed) void exportPackage();
-          else if (!busy) void review();
+          else if (!busy && !preparation) void review();
         }}
       >
         {reviewed && prepared ? (
           <section ref={reviewRegion} aria-label="Package content" tabIndex={-1}>
             <h3>{reviewed.content.graph.diagram.name}</h3>
             <p>Saved revision {reviewed.manifest.revision.version}</p>
+            {preparation && graph.diagram.version !== preparation.summary.baseVersion && (
+              <p>Current project revision {graph.diagram.version}</p>
+            )}
             {!!prepared.scenes.length && (
               <p>Scenes included · {prepared.scenes.map(({ name }) => name).join(', ')}</p>
             )}
@@ -347,7 +369,7 @@ export function StudioPlayerExportDialog({
             )}
             <PackageData reviewed={reviewed} />
           </section>
-        ) : (
+        ) : !preparation ? (
           <fieldset
             disabled={busy}
             className="studio-player-export-selection"
@@ -432,7 +454,7 @@ export function StudioPlayerExportDialog({
               </label>
             )}
           </fieldset>
-        )}
+        ) : null}
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -441,14 +463,16 @@ export function StudioPlayerExportDialog({
         {activity && (
           <p role="status">
             {activity === 'review'
-              ? 'Preparing package for review…'
+              ? preparation
+                ? 'Opening prepared package…'
+                : 'Preparing package for review…'
               : activity === 'preview'
                 ? 'Connecting to the Player tab…'
                 : 'Preparing download…'}
           </p>
         )}
         <div className="modal-actions">
-          {reviewed && (
+          {reviewed && !preparation && (
             <button
               type="button"
               disabled={busy}
@@ -461,13 +485,12 @@ export function StudioPlayerExportDialog({
               Change selection
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              cancel();
-              close();
-            }}
-          >
+          {preparation && (
+            <button type="button" onClick={finishReview}>
+              Discard prepared package
+            </button>
+          )}
+          <button type="button" onClick={closeDialog}>
             Cancel
           </button>
           {reviewed && (
@@ -475,9 +498,11 @@ export function StudioPlayerExportDialog({
               Open audience preview
             </button>
           )}
-          <button type="submit" className="primary" disabled={busy}>
-            {reviewed ? 'Download Player package' : 'Review package'}
-          </button>
+          {(reviewed || !preparation) && (
+            <button type="submit" className="primary" disabled={busy}>
+              {reviewed ? 'Download Player package' : 'Review package'}
+            </button>
+          )}
         </div>
       </form>
     </Modal>

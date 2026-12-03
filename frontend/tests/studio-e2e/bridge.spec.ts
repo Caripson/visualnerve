@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
 import type { StudioRunState } from '../../src/simulation/protocol';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
@@ -883,6 +884,306 @@ test('REST and MCP remove Studio spans, channels and sprites as undoable edits',
     await expect(page.getByRole('region', { name: 'Score editing', exact: true })).toBeFocused();
     await expect.poll(async () => (await readStudio()).project).toEqual(spanRemoved);
     await undo();
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP prepare one Player package for local review of the exact saved revision', async ({
+  context,
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  type Prepared = {
+    id: string;
+    diagramId: string;
+    baseVersion: number;
+    archiveBytes: number;
+    runtimeId: string;
+  };
+  type PlayerDiagram = StudioDocument & {
+    preparedPlayerPackage?: Prepared;
+    capabilities?: { preparePlayerPackage?: boolean };
+  };
+  type PreviewWindow = Window & { preparedPreviewArchive?: Blob };
+  const browserWrites: string[] = [];
+  const downloads: string[] = [];
+  context.on('request', (request) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) browserWrites.push(request.url());
+  });
+  page.on('download', (file) => downloads.push(file.suggestedFilename()));
+  await context.addInitScript(() => {
+    const send = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (message: unknown) {
+      if (
+        this.name.startsWith('visual-nerve-player-preview:') &&
+        message instanceof Blob &&
+        message.type === 'application/zip'
+      ) {
+        (window as PreviewWindow).preparedPreviewArchive = message;
+      }
+      return send.call(this, message);
+    };
+  });
+  const password = await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const title = 'Studio prepared publication';
+    const initial = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph(title) },
+      201,
+    );
+    const graphPath = `/diagrams/${initial.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const prepare = `${studio}/player-packages/prepare`;
+    const [sceneId, hiddenSceneId, channelId, castId, spriteId, spanId] = Array.from(
+      { length: 6 },
+      () => randomUUID(),
+    );
+    const scene = { id: sceneId, name: 'Selected before editing', frameCount: 90 };
+    const span = { id: spanId, channelId, spriteId, firstFrame: 0, endFrame: 21 };
+    const seeded = await mcp<AuthoringResult>(`${studio}/commands`, 'POST', {
+      baseVersion: initial.diagram.version,
+      actions: [
+        { type: 'scene.upsert', scene },
+        {
+          type: 'scene.upsert',
+          scene: { id: hiddenSceneId, name: 'Unpublished scene', frameCount: 15 },
+        },
+        { type: 'channel.upsert', channel: { id: channelId, sceneId, name: 'Publication lane' } },
+        {
+          type: 'cast.upsert',
+          member: {
+            id: castId,
+            name: 'Published sketch',
+            content: { kind: 'shape', shape: 'rectangle' },
+          },
+        },
+        {
+          type: 'sprite.place',
+          spriteId,
+          castId,
+          position: { xPx: 20, yPx: 20, widthPx: 80, heightPx: 40 },
+        },
+        { type: 'span.upsert', span },
+      ],
+    });
+    const captured = await rest<Graph>(graphPath);
+    const before = await rest<PlayerDiagram>(studio);
+    expect(before.capabilities?.preparePlayerPackage).toBe(true);
+    expect(before.preparedPlayerPackage).toBeUndefined();
+    const proposal = {
+      baseVersion: seeded.baseVersion,
+      selection: { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+      options: { seed: 981, durationSeconds: 2 },
+    };
+    const reserve = async () =>
+      (await rest<{ operationId: string }>('/operations', 'POST', {}, 201)).operationId;
+    const operationId = await reserve();
+    const prepared =
+      await test.step('join the reserved retry while a new operation conflicts', async () => {
+        let markRequested!: () => void;
+        let release!: () => void;
+        const requested = new Promise<void>((resolve) => (markRequested = resolve));
+        const blocked = new Promise<void>((resolve) => (release = resolve));
+        await page.route(
+          '**/player-runtime/runtime.json',
+          async (route) => {
+            markRequested();
+            await blocked;
+            await route.continue();
+          },
+          { times: 1 },
+        );
+        const pending = Promise.all([
+          rest<Prepared>(prepare, 'POST', proposal, 200, operationId),
+          mcp<Prepared>(prepare, 'POST', proposal, 200, operationId),
+        ]);
+        try {
+          await Promise.race([
+            requested,
+            pending.then(() => {
+              throw new Error('Preparation did not load the Player runtime.');
+            }),
+          ]);
+          expect(
+            await mcp(
+              prepare,
+              'POST',
+              { ...proposal, options: { ...proposal.options, seed: 42 } },
+              409,
+            ),
+          ).toMatchObject({ code: 'STUDIO_PLAYER_PREPARATION_BUSY' });
+        } finally {
+          release();
+        }
+        const [first, retried] = await pending;
+        expect(retried).toEqual(first);
+        expect(first).toEqual({
+          id: expect.any(String),
+          diagramId: initial.diagram.id,
+          baseVersion: proposal.baseVersion,
+          archiveBytes: expect.any(Number),
+          runtimeId: expect.stringMatching(/^[\da-f]{64}$/),
+        });
+        expect(first.archiveBytes).toBeGreaterThan(0);
+        return first;
+      });
+    const pendingPackage = async () => (await rest<PlayerDiagram>(studio)).preparedPlayerPackage;
+    expect(await pendingPackage()).toEqual(prepared);
+    expect(await mcp(`/operations/${operationId}`)).toMatchObject({
+      state: 'succeeded',
+      result: prepared,
+    });
+    await rest(`${studio}/player-packages/${prepared.id}`, 'GET', undefined, 404);
+    expect(await rest<Graph>(graphPath)).toEqual(captured);
+    expect(downloads).toEqual([]);
+    expect(context.pages()).toEqual([page]);
+
+    const editedScene = { ...scene, name: 'Edited afterward' };
+    const edited = await rest<AuthoringResult>(`${studio}/commands`, 'POST', {
+      baseVersion: proposal.baseVersion,
+      actions: [
+        { type: 'scene.upsert', scene: editedScene },
+        { type: 'span.upsert', span: { ...span, firstFrame: 4, endFrame: 40 } },
+      ],
+    });
+    expect(await mcp(prepare, 'POST', proposal, 409)).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(await pendingPackage()).toEqual(prepared);
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'Score', exact: true })
+        .getByText(editedScene.name, { exact: true }),
+    ).toBeVisible();
+    const windowMenu = page.getByRole('button', { name: 'Window', exact: true });
+    const reviewPackage = page.getByRole('button', {
+      name: 'Review prepared Player package',
+      exact: true,
+    });
+    await windowMenu.click();
+    await reviewPackage.click();
+    const dialog = page.getByRole('dialog', {
+      name: 'Review prepared Player package',
+      exact: true,
+    });
+    const review = dialog.getByRole('region', { name: 'Package content', exact: true });
+    await expect(
+      review.getByText(`Saved revision ${prepared.baseVersion}`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      review.getByText(`Scenes included · ${scene.name}`, { exact: true }),
+    ).toBeVisible();
+    await review.getByText('Inspect package data and manifest', { exact: true }).click();
+    const inspection = JSON.parse((await review.locator('pre').textContent())!);
+    expect(inspection).toMatchObject({
+      archiveBytes: prepared.archiveBytes,
+      manifest: {
+        revision: { diagramId: initial.diagram.id, version: prepared.baseVersion },
+        runtime: { id: prepared.runtimeId },
+      },
+      content: { options: proposal.options },
+    });
+    expect(getStudioProject(inspection.content.graph)).toMatchObject({
+      scenes: [scene],
+      spans: [span],
+    });
+    expect(context.pages()).toEqual([page]);
+    expect(downloads).toEqual([]);
+
+    const audiencePromise = context.waitForEvent('page');
+    await dialog.getByRole('button', { name: 'Open audience preview', exact: true }).click();
+    const audience = await audiencePromise;
+    await expect(
+      audience
+        .getByRole('region', { name: 'Studio Player', exact: true })
+        .getByRole('heading', { name: title, exact: true }),
+    ).toBeVisible();
+    expect(await audience.evaluate(() => window.opener)).toBeNull();
+    expect(downloads).toEqual([]);
+    const previewHash = await page.evaluate(async () => {
+      const archive = (window as PreviewWindow).preparedPreviewArchive!;
+      const digest = new Uint8Array(
+        await crypto.subtle.digest('SHA-256', await archive.arrayBuffer()),
+      );
+      return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    });
+    const downloading = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
+    const file = await downloading;
+    const bytes = await readFile((await file.path())!);
+    const entries = unzipSync(bytes);
+    const manifest = JSON.parse(Buffer.from(entries['manifest.json']).toString('utf8'));
+    const content = JSON.parse(Buffer.from(entries['content.json']).toString('utf8'));
+    expect(bytes.byteLength).toBe(prepared.archiveBytes);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(previewHash);
+    expect(manifest).toEqual(inspection.manifest);
+    expect(createHash('sha256').update(entries['content.json']).digest('hex')).toBe(
+      manifest.content.sha256,
+    );
+    expect(getStudioProject(content.graph)).toMatchObject({ scenes: [scene], spans: [span] });
+    expect(downloads).toEqual([file.suggestedFilename()]);
+    expect(browserWrites).toEqual([]);
+    await expect(dialog).toBeHidden();
+    expect(await pendingPackage()).toBeUndefined();
+    await audience.close();
+
+    await test.step('replace and revoke pending preparation through browser authority', async () => {
+      const latest = { ...proposal, baseVersion: (await rest<PlayerDiagram>(studio)).baseVersion };
+      expect(latest.baseVersion).toBeGreaterThanOrEqual(edited.baseVersion);
+      const first = await rest<Prepared>(prepare, 'POST', latest);
+      const newerId = await reserve();
+      const second = await mcp<Prepared>(
+        prepare,
+        'POST',
+        {
+          ...latest,
+          options: { ...latest.options, seed: 982 },
+        },
+        200,
+        newerId,
+      );
+      expect(second.id).not.toBe(first.id);
+      expect(await pendingPackage()).toEqual(second);
+      await bridgeAccess(page, request, 'read');
+      expect(await pendingPackage()).toBeUndefined();
+      await mcp(prepare, 'POST', latest, 403);
+      expect(await rest(`/operations/${newerId}`, 'GET', undefined, 409)).toMatchObject({
+        code: 'OPERATION_OUTCOME_UNKNOWN',
+      });
+      await windowMenu.click();
+      await expect(reviewPackage).toHaveCount(0);
+      await windowMenu.press('Escape');
+
+      await bridgeAccess(page, request, 'write');
+      const beforeLock = await rest<Prepared>(prepare, 'POST', latest);
+      expect(await pendingPackage()).toEqual(beforeLock);
+      await page
+        .getByRole('button', { name: 'Local only: storage and privacy', exact: true })
+        .click();
+      await page.getByRole('button', { name: 'Lock now', exact: true }).click();
+      await expect(
+        page.getByRole('dialog', { name: 'Unlock your workspace', exact: true }),
+      ).toBeVisible();
+      await rest(studio, 'GET', undefined, 423);
+      await page.getByLabel('Workspace password', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await bridgeAccess(page, request, 'read');
+      expect(await pendingPackage()).toBeUndefined();
+      expect(downloads).toEqual([file.suggestedFilename()]);
+    });
   } finally {
     await request.dispose();
   }

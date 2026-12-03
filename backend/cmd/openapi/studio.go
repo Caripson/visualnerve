@@ -1,6 +1,7 @@
 package main
 
 const studioPath = "/diagrams/{diagramId}/studio"
+const studioPlayerPreparePath = studioPath + "/player-packages/prepare"
 const studioActionLimit = 32
 const studioImageByteLimit = 2 << 20
 const studioImageEncodedLimit = 4 * ((studioImageByteLimit + 2) / 3)
@@ -197,7 +198,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioProjectRecord"] = project
 	schemas["StudioDocument"] = strictObject([]string{"diagramId", "baseVersion", "project", "definitions", "capabilities"}, object{
 		"diagramId": id, "baseVersion": revision, "project": ref("StudioProjectRecord"), "definitions": behaviorArray(ref("StudioDefinitionRecord")), "activeRunId": id,
-		"capabilities": ref("StudioAuthoringCapabilities"),
+		"capabilities": ref("StudioAuthoringCapabilities"), "preparedPlayerPackage": ref("StudioPreparedPlayerPackage"),
 	})
 	material := strictObject(nil, object{
 		"massKg": studioNumber(0.001, 10000), "restitution": studioNumber(0, 1), "friction": studioNumber(0, 10), "linearDamping": studioNumber(0, 100),
@@ -256,10 +257,11 @@ func addStudioSchemas(schemas object) {
 		properties := action.(object)["properties"].(object)
 		actionNames = append(actionNames, properties["type"].(object)["enum"].([]string)[0])
 	}
-	schemas["StudioAuthoringCapabilities"] = strictObject([]string{"authoringActions", "maxBatchActions", "validateBatch"}, object{
-		"authoringActions": object{"type": "array", "uniqueItems": true, "items": behaviorChoice(actionNames...)},
-		"maxBatchActions":  object{"type": "integer", "enum": []int{studioActionLimit}},
-		"validateBatch":    object{"type": "boolean"},
+	schemas["StudioAuthoringCapabilities"] = strictObject([]string{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage"}, object{
+		"authoringActions":     object{"type": "array", "uniqueItems": true, "items": behaviorChoice(actionNames...)},
+		"maxBatchActions":      object{"type": "integer", "enum": []int{studioActionLimit}},
+		"validateBatch":        object{"type": "boolean"},
+		"preparePlayerPackage": object{"type": "boolean"},
 	})
 	schemas["StudioCommandBatch"] = strictObject([]string{"baseVersion", "actions"}, object{
 		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": studioActionLimit, "items": ref("StudioAction")},
@@ -275,6 +277,7 @@ func addStudioSchemas(schemas object) {
 		"diagramId": id, "baseVersion": revision, "actionCount": object{"type": "integer", "minimum": 1, "maximum": studioActionLimit},
 	})
 	addStudioRunSchemas(schemas, signal)
+	addStudioPlayerSchemas(schemas, signal)
 }
 
 func addStudioPhysicsSchemas(schemas object) {
@@ -333,6 +336,16 @@ func addStudioPhysicsSchemas(schemas object) {
 		studioShape("force-start", []string{"bodyId", "forceId", "x", "y"}, object{"bodyId": id, "forceId": id, "x": studioNumber(-100000, 100000), "y": studioNumber(-100000, 100000)}),
 		studioShape("force-stop", []string{"bodyId", "forceId"}, object{"bodyId": id, "forceId": id}),
 	}}
+}
+
+func studioDuration() object {
+	return object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 315360000}
+}
+
+func studioQueueSignals(signal, closeReserveNodeID object) object {
+	return strictObject([]string{"upper", "lower", "upSignal", "downSignal"}, object{
+		"upper": behaviorInteger(1), "lower": behaviorInteger(0), "upSignal": signal, "downSignal": signal, "closeReserveNodeId": closeReserveNodeID,
+	})
 }
 
 func addStudioRunSchemas(schemas object, signal object) {
@@ -431,7 +444,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"behaviors": ref("StudioBehaviorRunProjection"), "physics": ref("StudioPhysicsRunProjection"),
 		"explore": ref("StudioExploreRunState"),
 	})
-	duration := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 315360000}
+	duration := studioDuration()
 	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
@@ -440,10 +453,8 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioRunInput"] = strictObject([]string{"baseVersion"}, object{
 		"baseVersion": ordinal, "seed": count,
 		"durationSeconds": duration, "scenarioId": studioScenarioID(),
-		"start": object{"oneOf": []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")}},
-		"queueSignals": strictObject([]string{"upper", "lower", "upSignal", "downSignal"}, object{
-			"upper": ordinal, "lower": count, "upSignal": signal, "downSignal": signal, "closeReserveNodeId": id,
-		}),
+		"start":             object{"oneOf": []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")}},
+		"queueSignals":      studioQueueSignals(signal, id),
 		"useModelBehaviors": boolean,
 	})
 	schemas["StudioRunControl"] = object{"oneOf": []any{
@@ -456,6 +467,37 @@ func addStudioRunSchemas(schemas object, signal object) {
 	}}
 }
 
+func addStudioPlayerSchemas(schemas object, signal object) {
+	id, stableID := studioUUID(), behaviorID()
+	selectionIDs := object{"type": "array", "uniqueItems": true, "items": stableID}
+	queueSignals := studioQueueSignals(signal, object{
+		"type": "string", "minLength": 1, "maxLength": 300,
+		"description": "Stable saved Work node ID. Reserve closure requires useModelBehaviors.",
+	})
+	queueSignals["description"] = "Uses distinct signal names and an upper threshold greater than the lower threshold."
+	schemas["StudioPlayerSelection"] = strictObject([]string{"sceneIds", "explainStepIds", "controlIds"}, object{
+		"sceneIds": selectionIDs, "explainStepIds": selectionIDs, "controlIds": selectionIDs,
+	})
+	schemas["StudioPlayerRunOptions"] = strictObject([]string{"seed", "durationSeconds"}, object{
+		"seed": behaviorInteger(0), "durationSeconds": studioDuration(), "scenarioId": studioScenarioID(),
+		"start": object{"oneOf": []any{
+			strictObject([]string{"markerId"}, object{"markerId": stableID}),
+			strictObject([]string{"sceneId", "frame"}, object{"sceneId": stableID, "frame": behaviorInteger(0)}),
+		}},
+		"queueSignals":      queueSignals,
+		"useModelBehaviors": object{"type": "boolean"},
+	})
+	schemas["StudioPlayerPackageInput"] = strictObject([]string{"baseVersion", "selection", "options"}, object{
+		"baseVersion": behaviorInteger(1), "selection": ref("StudioPlayerSelection"), "options": ref("StudioPlayerRunOptions"),
+	})
+	summary := strictObject([]string{"id", "diagramId", "baseVersion", "archiveBytes", "runtimeId"}, object{
+		"id": id, "diagramId": id, "baseVersion": behaviorInteger(1), "archiveBytes": behaviorInteger(1),
+		"runtimeId": object{"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Lowercase SHA-256 identity of the packaged Player runtime."},
+	})
+	summary["description"] = "Metadata for a transient Player package prepared in the connected Studio tab. The archive and source bytes stay in that tab."
+	schemas["StudioPreparedPlayerPackage"] = summary
+}
+
 func addStudioPaths(add func(string, string, string, string, string, string), paths object) {
 	runs, run := studioPath+"/runs", studioPath+"/runs/{runId}"
 	commands := studioPath + "/commands"
@@ -464,16 +506,18 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
 	add("POST", commands, "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
 	add("POST", validation, "Validate an ordered Studio authoring batch without saving", "StudioCommandBatch", "StudioCommandValidation", "200")
+	add("POST", studioPlayerPreparePath, "Prepare a Player package for local Studio review", "StudioPlayerPackageInput", "StudioPreparedPlayerPackage", "200")
 	add("POST", runs, "Start a paused Studio development worker at a saved revision", "StudioRunInput", "StudioRun", "201")
 	add("GET", run, "Inspect the current Studio development run projection", "", "StudioRun", "200")
 	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
 	for path, policy := range map[string]string{
-		studioPath:        "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, authoring capabilities and the active run ID if present. Discover supported action types, the maximum batch size and validation support in capabilities. Original image bytes are omitted from this projection.",
-		commands:          "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.image.replace to store verified image bytes. An image result identifies the Cast member and its stored, possibly deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
-		validation:        "Read + write. Validate the ordered batch, including any original image bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
-		runs:              "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
-		run:               "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections.",
-		run + "/controls": "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. An identical retry with the same retained operation ID returns the original response, including the accepted physics tick when present, without dispatching the control again.",
+		studioPath:              "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, the maximum batch size, validation support and Player package preparation support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+		commands:                "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.image.replace to store verified image bytes. An image result identifies the Cast member and its stored, possibly deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+		validation:              "Read + write. Validate the ordered batch, including any original image bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
+		studioPlayerPreparePath: "Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
+		runs:                    "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
+		run:                     "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections.",
+		run + "/controls":       "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. An identical retry with the same retained operation ID returns the original response, including the accepted physics tick when present, without dispatching the control again.",
 	} {
 		for _, raw := range paths[path].(object) {
 			op := raw.(object)

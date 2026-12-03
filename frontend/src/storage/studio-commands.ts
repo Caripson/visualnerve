@@ -14,11 +14,18 @@ import {
   prepareStudioBridgeImages,
   readStudioBridgeBatch,
   readStudioBridgeProjection,
+  StudioBridgeCommandError,
   studioBridgeImageRequests,
 } from '../studio/bridge-commands';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
 import { studioBridgeGrant } from '../studio/bridge-authority';
+import type { StudioPlayerRunOptions, StudioPlayerSelection } from '../studio/player/document';
+import {
+  getPreparedStudioPlayerPackage,
+  stageStudioPlayerPackage,
+} from '../studio/player/preparations';
+import { reviewStudioPlayerPackage } from '../studio/player/review';
 import type { WorkspaceStorage } from './contracts';
 import type { CommandOptions } from './repository';
 
@@ -39,6 +46,7 @@ type StudioInspect = <Result>(
 ) => Promise<Result>;
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const preparePath = '/player-packages/prepare';
 
 function fields(payload: unknown, keys: readonly string[], label: string) {
   if (
@@ -270,7 +278,7 @@ export async function studioCommand(
     !uuid.test(diagramId) ||
     url.search ||
     url.hash ||
-    (!['', '/commands', '/commands/validate', '/runs'].includes(tail ?? '?') &&
+    (!['', '/commands', '/commands/validate', '/runs', preparePath].includes(tail ?? '?') &&
       (!runPath || !uuid.test(runPath[1])))
   )
     throw new StorageError(404, 'Unknown Studio endpoint.');
@@ -292,6 +300,62 @@ export async function studioCommand(
       throw new StorageError(403, 'Studio writes through MCP require Read + write access.');
     check();
   };
+  if (tail === preparePath) {
+    const request = fields(
+      payload,
+      ['baseVersion', 'selection', 'options'],
+      'a Player preparation',
+    );
+    if (!Object.hasOwn(request, 'baseVersion'))
+      throw new StudioBridgeCommandError(
+        428,
+        'VERSION_REQUIRED',
+        'baseVersion',
+        'Read the saved Studio revision before preparing a Player package.',
+      );
+    const baseVersion = nonnegative(request.baseVersion, 'Base version');
+    if (baseVersion < 1) throw new StorageError(422, 'Base version must be positive.');
+    const selection = fields(
+      request.selection,
+      ['sceneIds', 'explainStepIds', 'controlIds'],
+      'a Player selection',
+    ) as unknown as StudioPlayerSelection;
+    const createAuthority = options.externalJobAuthority;
+    if (!createAuthority)
+      throw new StorageError(403, 'Prepare a Player package through a connected Studio bridge.');
+    const readRevision = (graph: Graph) => {
+      assertStudioBridgeVersion(graph, baseVersion);
+      return graph;
+    };
+    return stageStudioPlayerPackage(
+      async () => {
+        const authority = await createAuthority();
+        return {
+          dispose: () => authority.dispose(),
+          guard: {
+            ...authority.guard,
+            assertCurrent: () => {
+              authority.guard.assertCurrent();
+              assertStudioBridgeAccess(diagramId);
+            },
+          },
+        };
+      },
+      grant,
+      options.signal,
+      async (guard) => {
+        const saved = await repo.inspect(readRevision, beforeWrite);
+        const reviewed = await reviewStudioPlayerPackage(
+          saved,
+          selection,
+          request.options as StudioPlayerRunOptions,
+          guard,
+        );
+        await repo.inspect(readRevision, beforeWrite);
+        return reviewed;
+      },
+    );
+  }
   if (tail === '/commands' || tail === '/commands/validate') {
     const batch = readStudioBridgeBatch(payload);
     const requests = studioBridgeImageRequests(batch.actions);
@@ -328,7 +392,12 @@ export async function studioCommand(
   check();
   if (tail === '') {
     const activeRunId = simulationService.studioView(diagramId)?.id;
-    return { ...readStudioBridgeProjection(graph), ...(activeRunId ? { activeRunId } : {}) };
+    const prepared = getPreparedStudioPlayerPackage()?.summary;
+    return {
+      ...readStudioBridgeProjection(graph),
+      ...(activeRunId ? { activeRunId } : {}),
+      ...(prepared?.diagramId === diagramId ? { preparedPlayerPackage: prepared } : {}),
+    };
   }
   if (tail === '/runs') {
     const live = await simulationService.startStudio(graph, {

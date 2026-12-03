@@ -91,8 +91,8 @@ import { getStudioProject, remapStudioGraph } from '../studio/document';
 import { decodeWorkspaceTransfer, workspaceBackupContainsStudio } from '../studio/transfer';
 
 export type CommandOptions = AnalysisCommandOptions & {
-  /** Retained original grant/vault lease for transient analysis jobs. */
-  analyticsJobAuthority?: () => Promise<AnalyticsJobAuthority>;
+  /** Retained original grant and vault lease for browser outputs that outlive the request. */
+  externalJobAuthority?: () => Promise<AnalyticsJobAuthority>;
   /** Internal adapter context; never accepted from external request JSON. */
   collaborationContext?: CollaborationActionContext;
   /** Recheck external grants after queue waits and immediately before dispatch. */
@@ -1433,7 +1433,7 @@ export class Repository {
             byteLimit: importLimitMb(limit?.value) * 1024 * 1024,
             authorize: options.beforeRequest,
             beforeWrite: options.beforeWrite,
-            createAuthority: options.analyticsJobAuthority,
+            createAuthority: options.externalJobAuthority,
           },
         )) as T;
       }

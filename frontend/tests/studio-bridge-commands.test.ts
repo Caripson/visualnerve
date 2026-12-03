@@ -201,6 +201,7 @@ describe('Studio bridge edits', () => {
     expect(projection.capabilities).toEqual({
       maxBatchActions: 32,
       validateBatch: true,
+      preparePlayerPackage: true,
       authoringActions: expect.arrayContaining(['sprite.update', ...edits.map(({ type }) => type)]),
     });
   });
@@ -359,6 +360,7 @@ describe('Studio bridge edits', () => {
         authoringActions: expect.arrayContaining(['cast.upsert', 'sprite.place', 'scene.upsert']),
         maxBatchActions: 32,
         validateBatch: true,
+        preparePlayerPackage: true,
       },
       project: null,
       definitions: [],

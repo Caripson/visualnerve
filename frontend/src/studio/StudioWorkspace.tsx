@@ -88,6 +88,10 @@ import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
 import { StudioPhysicsInspector } from './StudioPhysicsInspector';
 import { StudioPlayerExportDialog } from './StudioPlayerExportDialog';
+import {
+  getPreparedStudioPlayerPackage,
+  subscribePreparedStudioPlayerPackage,
+} from './player/preparations';
 import { StudioPhysicsReadouts } from './StudioPhysicsReadouts';
 import { createStudioPhysicsExample } from './physics-examples';
 import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeDrawing';
@@ -263,6 +267,11 @@ export default function StudioWorkspace({
     simulationService.version,
     simulationService.version,
   );
+  const playerPreparation = useSyncExternalStore(
+    subscribePreparedStudioPlayerPackage,
+    getPreparedStudioPlayerPackage,
+    getPreparedStudioPlayerPackage,
+  );
   const run = simulationService.studioView(diagramId);
   const live = run?.state;
   const player = usePresentation();
@@ -291,7 +300,9 @@ export default function StudioWorkspace({
   const [exploreReset, setExploreReset] = useState(0);
   const [creatingExploreExample, setCreatingExploreExample] = useState(false);
   const [stageExport, setStageExport] = useState<StudioStageFrameExportSource>();
-  const [playerExport, setPlayerExport] = useState(false);
+  const [playerExport, setPlayerExport] = useState<
+    { kind: 'manual' } | { kind: 'prepared'; id: string }
+  >();
   const [frameError, setFrameError] = useState('');
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
@@ -479,6 +490,20 @@ export default function StudioWorkspace({
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
+  const availablePlayerPreparation =
+    editable &&
+    playerPreparation?.summary.diagramId === diagramId &&
+    !playerPreparation.signal.aborted
+      ? playerPreparation
+      : undefined;
+  const reviewedPlayerPreparation =
+    playerExport?.kind === 'prepared' && availablePlayerPreparation?.summary.id === playerExport.id
+      ? availablePlayerPreparation
+      : undefined;
+  useEffect(() => {
+    if (playerExport?.kind === 'prepared' && !reviewedPlayerPreparation)
+      setPlayerExport((current) => (current === playerExport ? undefined : current));
+  }, [playerExport, reviewedPlayerPreparation]);
   const removalLabel =
     editable && project && removalTarget ? removalName(project, removalTarget) : undefined;
   const removalDependents =
@@ -2248,11 +2273,15 @@ export default function StudioWorkspace({
       {stageExport && (
         <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />
       )}
-      {playerExport && project && editable && (
+      {editable && (reviewedPlayerPreparation || (playerExport?.kind === 'manual' && project)) && (
         <StudioPlayerExportDialog
+          key={reviewedPlayerPreparation?.summary.id ?? 'manual'}
           graph={graph}
-          initial={studioStartOptions(graph)}
-          close={() => setPlayerExport(false)}
+          initial={reviewedPlayerPreparation ? undefined : studioStartOptions(graph)}
+          preparation={reviewedPlayerPreparation}
+          close={() =>
+            setPlayerExport((current) => (current === playerExport ? undefined : current))
+          }
         />
       )}
       {stageMemberDraft && (
@@ -2283,10 +2312,21 @@ export default function StudioWorkspace({
                 type="button"
                 onClick={() => {
                   dismissWindow();
-                  setPlayerExport(true);
+                  setPlayerExport({ kind: 'manual' });
                 }}
               >
                 Export Player package
+              </button>
+            )}
+            {availablePlayerPreparation && (
+              <button
+                type="button"
+                onClick={() => {
+                  dismissWindow();
+                  setPlayerExport({ kind: 'prepared', id: availablePlayerPreparation.summary.id });
+                }}
+              >
+                Review prepared Player package
               </button>
             )}
             <details className="studio-dock-arrange">

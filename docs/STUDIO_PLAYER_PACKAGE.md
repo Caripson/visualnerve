@@ -16,6 +16,8 @@ The export follows saved links from cues, buttons, Charts actions, and Explain s
 
 The archive contains readable project data and any included script source. Workspace keys, permissions, sessions, revision history, and other projects are excluded. Saving the project, reviewing it, opening the audience preview, and downloading the ZIP all keep package content on the author’s device. A hosted URL exists once you publish the extracted files yourself.
 
+An authorized local REST or MCP client can prepare a ZIP from the saved revision. Open **Window → Review prepared Player package** in the connected Studio tab to inspect that archive and use the same preview and download actions. Closing the review keeps it available for reopening. Download or **Discard prepared package** consumes it. [REST and MCP preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)
+
 ## Open or publish
 
 **Local ZIP import.** Open `/player-runtime/` on a host that provides the standalone Player. Use **Open Player package** to select the ZIP from your device. This route uses the Player already loaded in the browser and checks that its runtime identity matches the archive. If it reports a mismatch, host the extracted package with its bundled runtime. In the local Studio development preview, the installed Player is served on the same origin. [Local Player](http://127.0.0.1:5183/player-runtime/)

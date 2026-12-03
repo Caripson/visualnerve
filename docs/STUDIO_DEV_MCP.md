@@ -24,8 +24,31 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 | `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
 | `GET /studio/runs/{runId}` | Read the worker's latest model, Score, traces, and any Behavior, physics or Explore projection. |
 | `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Poll the matching GET for the next projection. Stop releases the worker and subsequent reads of that run return 404. |
+| `POST /studio/player-packages/prepare` | Prepare a Player ZIP from the selected saved revision. Returns a package summary for review in the connected tab. |
 
 GET requires Read only or Read + write. Every POST requires Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
+
+## Prepare a Player package
+
+Read `baseVersion` and `capabilities.preparePlayerPackage` through `GET /studio`. Reserve an operation ID and send this body to `POST /studio/player-packages/prepare`, with a scene ID from the saved project. The three selection arrays respectively choose Score scenes, Explain steps and audience Explore controls. Use the same `options` validation as the export dialog, including the optional scenario, start marker or frame, queue signals and model Behaviors. [Package review](STUDIO_PLAYER_PACKAGE.md)
+
+```json
+{
+  "baseVersion": 4,
+  "selection": {
+    "sceneIds": ["00000000-0000-4000-8000-000000000033"],
+    "explainStepIds": [],
+    "controlIds": []
+  },
+  "options": { "seed": 42, "durationSeconds": 8 }
+}
+```
+
+The result contains `id`, `diagramId`, `baseVersion`, `archiveBytes` and `runtimeId`. The ZIP is held in the browser tab. `GET /studio` shows its summary as `preparedPlayerPackage` while it is available for that diagram. The workspace owner can open **Window → Review prepared Player package**, inspect the projected content, preview the audience view and download the same ZIP. The saved revision stays pinned if the project is edited after preparation. Preview and download are separate user actions.
+
+The tab holds one prepared package. A successful later preparation replaces it, and an operation started while preparation is active returns `409 STUDIO_PLAYER_PREPARATION_BUSY`. A saved revision conflict returns `409 VERSION_CONFLICT`. Retry the identical request with the same operation ID to recover its original summary. Download or **Discard prepared package** consumes the pending review. Closing the dialog allows reopening it. Grant revocation or vault lock releases the ZIP. A retained receipt is historical, so use `GET /studio` to check the current pending review. [Receipts and limits](MCP.md)
+
+## Edit saved Studio objects
 
 Validate an ordered batch with `POST /studio/commands/validate` before committing it if you want to check its fields, references and saved revision. Validation uses the same rules as commit and returns the same indexed issues. It takes no operation ID and reserves no revision. The commit checks the revision again and returns `VERSION_CONFLICT` if the project changed in between.
 

@@ -18,6 +18,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		{studioPath, "get", "200", "StudioDocument", false},
 		{studioPath + "/commands", "post", "200", "StudioCommandResult", true},
 		{studioPath + "/commands/validate", "post", "200", "StudioCommandValidation", false},
+		{studioPlayerPreparePath, "post", "200", "StudioPreparedPlayerPackage", true},
 		{studioPath + "/runs", "post", "201", "StudioRun", true},
 		{studioPath + "/runs/{runId}", "get", "200", "StudioRun", false},
 		{studioPath + "/runs/{runId}/controls", "post", "200", "StudioRun", true},
@@ -237,10 +238,11 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	capabilityFields := capabilities["properties"].(map[string]any)
 	authoringActions := capabilityFields["authoringActions"].(map[string]any)
 	if project["capabilities"].(map[string]any)["$ref"] != "#/components/schemas/StudioAuthoringCapabilities" ||
-		!reflect.DeepEqual(capabilities["required"], []any{"authoringActions", "maxBatchActions", "validateBatch"}) ||
+		!reflect.DeepEqual(capabilities["required"], []any{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage"}) ||
 		!reflect.DeepEqual(authoringActions["items"].(map[string]any)["enum"], actionNames) ||
 		!reflect.DeepEqual(capabilityFields["maxBatchActions"].(map[string]any)["enum"], []any{batchActions["maxItems"]}) ||
-		capabilityFields["validateBatch"].(map[string]any)["type"] != "boolean" {
+		capabilityFields["validateBatch"].(map[string]any)["type"] != "boolean" ||
+		capabilityFields["preparePlayerPackage"].(map[string]any)["type"] != "boolean" {
 		t.Fatal("Studio discovery must mirror the action and batch contract", capabilities)
 	}
 	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
@@ -253,6 +255,60 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		if props["baseVersion"] != nil || props["source"] != nil || props["kind"] == nil {
 			t.Fatal("Studio runtime controls are scoped to a run ID and take no source or authored revision", props)
 		}
+	}
+}
+
+func TestStudioPlayerPackagePreparationContract(t *testing.T) {
+	doc := generatedCollaborationDocument(t)
+	paths := doc["paths"].(map[string]any)
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	prepare := paths[studioPlayerPreparePath].(map[string]any)["post"].(map[string]any)
+	request := prepare["requestBody"].(map[string]any)
+	input := request["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	if request["required"] != true || input["$ref"] != "#/components/schemas/StudioPlayerPackageInput" || prepare["responses"].(map[string]any)["428"] == nil {
+		t.Fatal("Player preparation must require the revisioned input and document the missing version response", prepare)
+	}
+	for name, required := range map[string][]any{
+		"StudioPlayerPackageInput":    {"baseVersion", "selection", "options"},
+		"StudioPlayerSelection":       {"sceneIds", "explainStepIds", "controlIds"},
+		"StudioPlayerRunOptions":      {"seed", "durationSeconds"},
+		"StudioPreparedPlayerPackage": {"id", "diagramId", "baseVersion", "archiveBytes", "runtimeId"},
+	} {
+		schema := schemas[name].(map[string]any)
+		if schema["additionalProperties"] != false || !reflect.DeepEqual(schema["required"], required) {
+			t.Fatal("unexpected Player preparation schema", name, schema)
+		}
+	}
+	selection := schemas["StudioPlayerSelection"].(map[string]any)["properties"].(map[string]any)
+	for _, value := range selection {
+		array := value.(map[string]any)
+		id := array["items"].(map[string]any)
+		if array["uniqueItems"] != true || id["type"] != "string" || id["minLength"] != float64(1) || id["maxLength"] != float64(200) || id["format"] != nil {
+			t.Fatal("Player selection must use unique saved IDs, including imported aliases", array)
+		}
+	}
+	options := schemas["StudioPlayerRunOptions"].(map[string]any)["properties"].(map[string]any)
+	duration := options["durationSeconds"].(map[string]any)
+	if duration["minimum"] != float64(0) || duration["exclusiveMinimum"] != true || duration["maximum"] != float64(315360000) {
+		t.Fatal("Player duration must be positive and bounded", duration)
+	}
+	starts := options["start"].(map[string]any)["oneOf"].([]any)
+	for i, key := range []string{"markerId", "sceneId"} {
+		start := starts[i].(map[string]any)
+		id := start["properties"].(map[string]any)[key].(map[string]any)
+		if start["additionalProperties"] != false || id["maxLength"] != float64(200) || id["format"] != nil {
+			t.Fatal("Player starts must take exactly one position or marker and permit saved aliases", start)
+		}
+	}
+	summary := schemas["StudioPreparedPlayerPackage"].(map[string]any)["properties"].(map[string]any)
+	if len(summary) != 5 || summary["id"].(map[string]any)["format"] != "uuid" || summary["diagramId"].(map[string]any)["format"] != "uuid" ||
+		summary["archiveBytes"].(map[string]any)["minimum"] != float64(1) || summary["runtimeId"].(map[string]any)["pattern"] != "^[0-9a-f]{64}$" {
+		t.Fatal("Player preparation returns the same five metadata fields for REST and MCP", summary)
+	}
+	studio := schemas["StudioDocument"].(map[string]any)
+	if studio["properties"].(map[string]any)["preparedPlayerPackage"].(map[string]any)["$ref"] != "#/components/schemas/StudioPreparedPlayerPackage" ||
+		!reflect.DeepEqual(studio["required"], []any{"diagramId", "baseVersion", "project", "definitions", "capabilities"}) {
+		t.Fatal("Studio inspection must expose the prepared package summary only when present", studio)
 	}
 }
 
