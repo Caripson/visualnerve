@@ -198,6 +198,45 @@ test('docks Stage and Charts by their titles and resizes and restores the split'
   await expect(size).toHaveValue('75');
 });
 
+test('opens the other surface when docking a solo view and keeps that split across viewport sizes', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const charts = page.locator('.studio-dock-charts');
+  const stage = page.locator('.studio-dock-stage');
+  const chartsTitle = charts.getByRole('heading', { name: 'Charts', exact: true });
+  const stageTitle = stage.getByRole('heading', { name: 'Stage', exact: true });
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  await window.click();
+  await page.getByRole('button', { name: 'Close Stage', exact: true }).click();
+  await expect(stage).toBeHidden();
+  await dragSurface(page, chartsTitle, { edge: 'left' });
+  await expectBefore(charts, stage, 'x');
+
+  await window.click();
+  await page.getByRole('button', { name: 'Close Charts', exact: true }).click();
+  await expect(charts).toBeHidden();
+  await dragSurface(page, stageTitle, { edge: 'top' });
+  await expectBefore(stage, charts, 'y');
+
+  await page.setViewportSize({ width: 650, height: 850 });
+  const switcher = page.getByRole('navigation', { name: 'Studio panels', exact: true });
+  await switcher.getByRole('button', { name: 'Charts', exact: true }).click();
+  await expect(chartsTitle).toBeVisible();
+  await expect(stage).toBeHidden();
+  await expect(charts.getByRole('button', { name: 'Move Charts panel' })).toHaveCount(0);
+  await switcher.getByRole('button', { name: 'Stage', exact: true }).click();
+  await expect(stageTitle).toBeVisible();
+  await expect(charts).toBeHidden();
+  await expect(stage.getByRole('button', { name: 'Move Stage panel' })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectBefore(stage, charts, 'y');
+});
+
 test.describe('Studio surface touch', () => {
   test.use({ hasTouch: true });
 

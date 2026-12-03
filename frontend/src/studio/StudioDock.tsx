@@ -688,13 +688,23 @@ export function StudioDock({
 
   const arrangeSurface = (id: SurfaceId, placement: SurfacePlacement) => {
     const stagePlacement = id === 'stage' ? placement : oppositePlacement[placement];
-    if (layout.surfaceLayout?.stagePlacement === stagePlacement) return;
-    onChange({ ...layout, surfaceLayout: { stagePlacement, stageSize } });
+    if (split && layout.surfaceLayout?.stagePlacement === stagePlacement) return;
+    onChange({
+      ...layout,
+      chartsOpen: true,
+      stageOpen: true,
+      surfaceLayout: { stagePlacement, stageSize },
+    });
   };
 
   const resizeSurfaces = (size: number) => {
-    if (size !== stageSize || !layout.surfaceLayout)
-      onChange({ ...layout, surfaceLayout: { stagePlacement, stageSize: size } });
+    if (size === stageSize && split) return;
+    onChange({
+      ...layout,
+      chartsOpen: true,
+      stageOpen: true,
+      surfaceLayout: { stagePlacement, stageSize: size },
+    });
   };
 
   const update = (id: StudioPanelId, panel: StudioPanelStateV1) => {
@@ -951,8 +961,7 @@ export function StudioDock({
       event.button !== 0 ||
       event.isPrimary === false ||
       drag.current ||
-      surfaceOnly ||
-      overlay ||
+      !deskColumns ||
       (control && control !== grip) ||
       !grip ||
       !capturePointer(event, grip)
@@ -1045,7 +1054,7 @@ export function StudioDock({
       return;
     }
     if (active.kind === 'surface-move') {
-      if (surfaceOnly || overlay || active.source !== layout.surfaceLayout) return;
+      if (!deskColumns || active.source !== layout.surfaceLayout) return;
       const bounds = body.current?.getBoundingClientRect();
       if (!bounds?.width || !bounds.height || Math.hypot(deltaX, deltaY) < 6) {
         setDrop(undefined);
@@ -1145,7 +1154,11 @@ export function StudioDock({
       className="studio-dock-drag"
       aria-label={`Move ${surfaceNames[id]} panel`}
       aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
-      title="Drag to an edge to dock, onto the other panel’s title bar to swap, or use Alt+arrow."
+      title={
+        chartsOpen && stageOpen
+          ? 'Drag to an edge to dock, onto the other panel’s title bar to swap, or use Alt+arrow.'
+          : 'Drag to an edge or use Alt+arrow to show both views.'
+      }
       onKeyDown={(event) => {
         const placement = moveShortcuts[event.key];
         if (
@@ -1599,7 +1612,7 @@ export function StudioDock({
                     )}
                 </div>
               </details>
-              <details className="studio-dock-arrange">
+              <details className="studio-dock-arrange" hidden={compact}>
                 <summary>Arrange surfaces</summary>
                 <div>
                   {(Object.keys(surfaceNames) as SurfaceId[]).map((id) => (
@@ -1628,15 +1641,7 @@ export function StudioDock({
                       step={stageSizeRange.step}
                       value={stageSize}
                       aria-valuetext={`${stageSize}%`}
-                      onChange={(event) =>
-                        onChange({
-                          ...layout,
-                          surfaceLayout: {
-                            stagePlacement,
-                            stageSize: event.currentTarget.valueAsNumber,
-                          },
-                        })
-                      }
+                      onChange={(event) => resizeSurfaces(event.currentTarget.valueAsNumber)}
                     />
                     <span aria-hidden="true">{stageSize}%</span>
                   </label>
@@ -1701,10 +1706,11 @@ export function StudioDock({
           >
             <header
               className="studio-dock-panel-header studio-dock-surface-header"
+              data-movable={deskColumns}
               hidden={surfaceOnly}
               onPointerDown={(event) => startSurface(event, 'charts')}
             >
-              {surfaceGrip('charts')}
+              {deskColumns && surfaceGrip('charts')}
               <h2>
                 <span className="studio-dock-surface-title">Charts</span>
               </h2>
@@ -1727,10 +1733,11 @@ export function StudioDock({
           {desk && (
             <header
               className="studio-dock-panel-header studio-dock-surface-header"
+              data-movable={deskColumns}
               hidden={surfaceOnly}
               onPointerDown={(event) => startSurface(event, 'stage')}
             >
-              {surfaceGrip('stage')}
+              {deskColumns && surfaceGrip('stage')}
               <h2>
                 <span className="studio-dock-surface-title">Stage</span>
               </h2>
