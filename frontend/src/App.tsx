@@ -43,6 +43,7 @@ import { useCompactLayout } from './hooks/useCompactLayout';
 import { MobileWorkspacePanel } from './components/mobile/MobileWorkspacePanel';
 import { applyAppearance } from './ui/appearance';
 import { useStarterDemo } from './templates/useStarterDemo';
+import { studioDevEnabled } from './studio/feature';
 import './components/mobile/mobile-workspace.css';
 const canvasToolShortcuts: Partial<Record<string, CanvasTool>> = {
   b: 'pen',
@@ -109,6 +110,9 @@ const CollaborationFeature = lazy(() =>
     default: module.CollaborationFeature,
   })),
 );
+const StudioWorkspace = studioDevEnabled
+  ? lazy(() => import('./studio/StudioWorkspace'))
+  : undefined;
 export type DialogName =
   | 'collaboration'
   | 'new'
@@ -820,7 +824,13 @@ export function App() {
               ) : (
                 <>
                   <SimulationFeature />
-                  <Canvas />
+                  {StudioWorkspace && getSpatialView(graph).mode === '2d' ? (
+                    <Suspense fallback={<Canvas />}>
+                      <StudioWorkspace key={graph.diagram.id} graph={graph} />
+                    </Suspense>
+                  ) : (
+                    <Canvas />
+                  )}
                 </>
               )}
               <PresentationFeature />

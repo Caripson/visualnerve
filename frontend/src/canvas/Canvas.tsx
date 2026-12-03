@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
   type DragEvent,
+  type ReactNode,
 } from 'react';
 import {
   applyNodeChanges,
@@ -137,7 +138,7 @@ function toggleRulers() {
     );
 }
 
-export function Canvas() {
+export function Canvas({ studioLayer }: { studioLayer?: ReactNode } = {}) {
   const { t, plural } = useI18n();
   const ariaLabels = useMemo(() => canvasAriaLabels(t), [t]);
   const nodeAriaLabel = useCallback((node: GraphNode) => canvasNodeAriaLabel(t, node), [t]);
@@ -1196,6 +1197,7 @@ export function Canvas() {
           !filling && graph.diagram.type !== 'mindmap' && !processProjection?.active
         }
       >
+        {studioLayer}
         {!overview?.active && (
           <ParticleOverlay renderGraph={renderGraph ?? undefined} visibility={particleVisibility} />
         )}
