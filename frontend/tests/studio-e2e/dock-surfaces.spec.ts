@@ -5,23 +5,38 @@ import { openWorkspace } from './fixtures';
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
 
-async function dragToEdge(page: Page, handle: Locator, edge: 'top' | 'left') {
+async function dragSurface(
+  page: Page,
+  handle: Locator,
+  target: { edge: 'top' | 'left' } | { surface: 'stage' | 'charts'; pane: Locator },
+) {
   const body = page.locator('.studio-dock-body');
-  const [grip, area] = await Promise.all([handle.boundingBox(), body.boundingBox()]);
+  const [grip, area] = await Promise.all([
+    handle.boundingBox(),
+    ('edge' in target ? body : target.pane).boundingBox(),
+  ]);
   expect(grip).not.toBeNull();
   expect(area).not.toBeNull();
   await page.mouse.move(grip!.x + grip!.width / 2, grip!.y + grip!.height / 2);
   await page.mouse.down();
   try {
     await page.mouse.move(
-      area!.x + (edge === 'left' ? 8 : area!.width / 2),
-      area!.y + (edge === 'top' ? 8 : area!.height / 2),
+      area!.x + ('edge' in target && target.edge === 'left' ? 8 : area!.width / 2),
+      area!.y + ('edge' in target && target.edge === 'top' ? 8 : area!.height / 2),
       { steps: 12 },
     );
-    await expect(body.locator(`[data-dock-zone="${edge}"]`)).toHaveAttribute('data-active', 'true');
+    if ('edge' in target)
+      await expect(body.locator(`[data-dock-zone="${target.edge}"]`)).toHaveAttribute(
+        'data-active',
+        'true',
+      );
+    else {
+      await expect(target.pane.locator(`[data-surface-drop="${target.surface}"]`)).toBeVisible();
+    }
   } finally {
     await page.mouse.up();
   }
+  await expect(body.locator('.studio-dock-drop-zones, .studio-dock-surface-drop')).toHaveCount(0);
 }
 
 async function expectBefore(first: Locator, second: Locator, axis: 'x' | 'y') {
@@ -65,7 +80,12 @@ test('docks Stage and Charts by their titles and resizes and restores the split'
   await preview.click();
   await expect(preview).toHaveAttribute('aria-pressed', 'false');
 
-  await dragToEdge(page, stageTitle, 'top');
+  await dragSurface(page, stageTitle, { surface: 'charts', pane: charts });
+  await expectBefore(stage, charts, 'x');
+  await dragSurface(page, chartsTitle, { surface: 'stage', pane: stage });
+  await expectBefore(charts, stage, 'x');
+
+  await dragSurface(page, stageTitle, { edge: 'top' });
   await expectBefore(stage, charts, 'y');
   await expect(divider).toHaveAttribute('aria-orientation', 'horizontal');
   const initialHeight = (await stage.boundingBox())!.height;
@@ -84,7 +104,7 @@ test('docks Stage and Charts by their titles and resizes and restores the split'
   }
   await expect.poll(async () => (await stage.boundingBox())!.height).toBeGreaterThan(initialHeight);
 
-  await dragToEdge(page, chartsTitle, 'left');
+  await dragSurface(page, chartsTitle, { edge: 'left' });
   await expectBefore(charts, stage, 'x');
   await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
   const initialWidth = (await stage.boundingBox())!.width;

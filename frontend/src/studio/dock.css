@@ -195,6 +195,25 @@
   background: color-mix(in srgb, var(--surface) 30%, transparent);
 }
 
+.studio-dock-surface-drop {
+  position: absolute;
+  z-index: 15;
+  inset: 3px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  outline: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.studio-dock-surface-drop span {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
 :is(.studio-dock-charts, .studio-dock-stage) {
   position: relative;
   isolation: isolate;
