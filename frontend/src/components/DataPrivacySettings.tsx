@@ -12,7 +12,7 @@ import { StorageNotice } from './DataPrivacy';
 import { assertImportBytes } from '../imports/limits';
 import { currentImportLimitBytes } from '../imports/preference';
 import { BackupSecurityNotice } from '../security/BackupSecurityNotice';
-import { isEncryptedWorkspaceSurface } from '../security/surface';
+import { usesEncryptedWorkspace } from '../security/surface';
 import { clearAppCache } from '../security/app-cache';
 import { speechService } from '../presentation/speech/service';
 import { presentation } from '../presentation/service';
@@ -50,6 +50,7 @@ export function DataPrivacy({
   const permission = useEditor((state) => state.mcpAccess);
   const workspaceId = useEditor((state) => state.workspaceId);
   const lastExport = useEditor((state) => state.lastExport);
+  const encrypted = usesEncryptedWorkspace();
   useLayoutEffect(() => () => backupExport.current?.abort(), []);
   useEffect(() => {
     let active = true;
@@ -105,7 +106,7 @@ export function DataPrivacy({
         </dd>
       </dl>
       <p className="muted">{t('privacy.data.separateProfiles')}</p>
-      <BackupSecurityNotice encrypted={isEncryptedWorkspaceSurface()} />
+      <BackupSecurityNotice encrypted={encrypted} />
       <div className="storage-actions">
         <button
           disabled={busy}
@@ -117,7 +118,7 @@ export function DataPrivacy({
               await exportAllData(controller.signal);
               if (!controller.signal.aborted)
                 setMessage(
-                  isEncryptedWorkspaceSurface()
+                  encrypted
                     ? 'Encrypted backup downloaded. Use the password or recovery key from this export to restore it.'
                     : 'Backup downloaded. Use Restore backup to import it.',
                 );
@@ -150,7 +151,7 @@ export function DataPrivacy({
             <Upload size={15} />
             {t('privacy.transfer.import')}
           </button>
-        ) : !isEncryptedWorkspaceSurface() ? (
+        ) : !encrypted ? (
           <button disabled={busy} onClick={() => setEncryptedTransfer(true)}>
             <Download size={15} />
             {t('privacy.transfer.export')}
@@ -179,7 +180,7 @@ export function DataPrivacy({
       </div>
       {transfer ? (
         <p className="muted">{t('privacy.transfer.destinationInstructions')}</p>
-      ) : !isEncryptedWorkspaceSurface() ? (
+      ) : !encrypted ? (
         <p className="muted">{t('privacy.transfer.sourceInstructions')}</p>
       ) : null}
       <p className="muted">{t('privacy.cache.removalBoundary')}</p>
@@ -246,7 +247,7 @@ export function DataPrivacy({
       <details className="storage-danger">
         <summary>{t('privacy.delete.title')}</summary>
         <p>{t('privacy.delete.irreversibleWarning')}</p>
-        {isEncryptedWorkspaceSurface() && <p>{t('privacy.delete.vaultAndCopiesPreserved')}</p>}
+        {encrypted && <p>{t('privacy.delete.vaultAndCopiesPreserved')}</p>}
         <label className="check-field">
           <input
             type="checkbox"

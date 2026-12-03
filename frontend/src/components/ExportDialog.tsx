@@ -23,7 +23,8 @@ import {
 import type { WorkspaceOperation } from '../storage/contracts';
 import { getSpatialView } from '../spatial/types';
 import { BackupSecurityNotice } from '../security/BackupSecurityNotice';
-import { isEncryptedWorkspaceSurface } from '../security/surface';
+import { usesEncryptedWorkspace } from '../security/surface';
+import { encodeProjectTransfer } from '../studio/transfer';
 export function ExportDialog({ close }: { close: () => void }) {
   const { t } = useI18n();
   const analytics = useEditor((state) => !!state.graph?.diagram.analytics);
@@ -94,7 +95,7 @@ export function ExportDialog({ close }: { close: () => void }) {
         {targetField}
         <p>{t('dialogs.exportPortableBackupHint')}</p>
         <StorageNotice />
-        <BackupSecurityNotice encrypted={isEncryptedWorkspaceSurface()} />
+        <BackupSecurityNotice encrypted={usesEncryptedWorkspace()} />
         {error && <p className="form-error">{presentationMessage(error, t)}</p>}
         <div className="modal-actions">
           <button onClick={cancel}>{t('dialogs.cancel')}</button>
@@ -152,7 +153,7 @@ export function ExportDialog({ close }: { close: () => void }) {
         </p>
       )}
       {(format === 'json' || format === 'markdown') && (
-        <BackupSecurityNotice encrypted={isEncryptedWorkspaceSurface()} />
+        <BackupSecurityNotice encrypted={usesEncryptedWorkspace()} />
       )}
       {(format === 'svg' || format === 'png' || format === 'pdf' || editable) && (
         <>
@@ -322,7 +323,8 @@ export function ExportDialog({ close }: { close: () => void }) {
               await checkExportActive(guard);
               assertExportActive(guard);
               const name = safeName(g.diagram.name);
-              if (format === 'json') download(`${name}.json`, JSON.stringify(g, null, 2));
+              if (format === 'json')
+                download(`${name}.json`, JSON.stringify(encodeProjectTransfer(g), null, 2));
               else if (format === 'markdown') download(`${name}.md`, markdown(g), 'text/markdown');
               else if (format === 'drawio') {
                 const { exportExchangeSnapshot } = await waitForExport(

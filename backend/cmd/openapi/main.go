@@ -339,9 +339,10 @@ func main() {
 	add("PUT", "/settings/project-source-file-limit", "Set this browser's ZIP source-file limit from 500 to 10000; write access required", "ProjectFileLimitSettingInput", "", "200")
 	add("GET", "/diagrams/{diagramId}", "Get complete canonical graph", "", "Graph", "200")
 	add("PATCH", "/diagrams/{diagramId}", "Update diagram using its version", "DiagramPatch", "Diagram", "200")
-	paths["/diagrams/{diagramId}"].(object)["patch"].(object)["description"] = "Update a diagram at its current version with Read + write access. A supplied settings object replaces the stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin."
+	paths["/diagrams/{diagramId}"].(object)["patch"].(object)["description"] = "Update a diagram at its current version with Read + write access. A supplied settings object replaces the ordinary stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin. The saved Studio extension is preserved and cannot be changed through this endpoint."
 	add("DELETE", "/diagrams/{diagramId}", "Delete diagram and graph; retain owners", "", "", "204")
 	add("PUT", "/diagrams/{diagramId}/graph", "Replace graph transactionally at baseVersion", "Replacement", "Graph", "200")
+	paths["/diagrams/{diagramId}/graph"].(object)["put"].(object)["description"] = "Replace the graph at its current version. The saved Studio extension is preserved and cannot be changed through this endpoint. Node references in that extension must remain valid."
 	add("POST", "/diagrams/{diagramId}/bulk", "Populate or upsert nodes, edges and owners atomically", "Bulk", "Graph", "200")
 	add("GET", "/diagrams/{diagramId}/nodes", "List nodes", "", "Node[]", "200")
 	add("POST", "/diagrams/{diagramId}/nodes", "Create a node with sensible default position", "NodeInput", "Node", "201")
@@ -361,6 +362,9 @@ func main() {
 	paths["/export"].(object)["post"].(object)["responses"].(object)["200"].(object)["content"].(object)["application/json"] = object{"schema": object{"oneOf": []any{ref("Graph"), object{"type": "string"}}}}
 	add("GET", "/workspace/export", "Download a complete browser workspace snapshot", "", "WorkspaceBackup", "200")
 	add("POST", "/workspace/import", "Restore a workspace atomically without overwriting projects", "WorkspaceBackup", "Graph[]", "200")
+	paths["/import"].(object)["post"].(object)["description"] = "Use the Studio editor to import Studio project JSON."
+	paths["/workspace/export"].(object)["get"].(object)["description"] = "Workspaces containing Studio projects use the Studio editor to export a backup."
+	paths["/workspace/import"].(object)["post"].(object)["description"] = "Backups containing Studio projects are restored through the Studio editor."
 	add("DELETE", "/owners/{ownerId}", "Remove owner and assignments atomically", "", "", "204")
 	add("GET", "/search", "Search diagrams, nodes, descriptions, tags, owners and metadata", "", "SearchResult[]", "200")
 	paths["/search"].(object)["get"].(object)["parameters"] = []any{object{"name": "q", "in": "query", "required": true, "schema": object{"type": "string"}}}

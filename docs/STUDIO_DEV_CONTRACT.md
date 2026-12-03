@@ -68,6 +68,7 @@ interface SpriteInstance {
   name: string;
   nodeId?: string;
   bodyId?: UUID;
+  locked?: boolean;
   transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
   opacity: number;
 }
@@ -103,7 +104,7 @@ interface StudioProjectV1 {
 }
 ```
 
-- The Cast owns reusable content. Each Sprite owns authored position, dimensions, rotation and opacity. Validate finite transforms, positive dimensions and opacity in `[0, 1]`. Replacing a Cast image changes only that Cast member's `assetId`. Instances keep their IDs, geometry, Score placement and Behavior parameters. An image's intrinsic dimensions are asset metadata.
+- The Cast owns reusable content. Each Sprite owns authored position, dimensions, rotation, opacity and an optional editor lock. Validate finite transforms, positive dimensions and opacity in `[0, 1]`. The lock defaults to editable so a creator can lock a background sketch while editing Chart nodes above it. Replacing a Cast image changes only that Cast member's `assetId`. Instances keep their IDs, geometry, Score placement and Behavior parameters. An image's intrinsic dimensions are asset metadata.
 - A Sprite may project a Chart node, a physics body, both or neither. A `chartNode` Cast representation requires `nodeId`. Decorative sprites require only visual content. Create a model entity through its own typed operation. Creating another sprite for a model entity adds a reference to the same state. Deleting a sprite removes its presentation relationships and leaves the referenced model entity available.
 - Score uses scene-local, zero-based integer frames at 30 logical frames per second in runtime version 1. Scene length is positive and scene-local frame and tick values must fit safe integers. Authoring sorts channel rows in stored channel order. A span is visible on the half-open interval `[firstFrame, endFrame)`, with `0 <= firstFrame < endFrame <= scene.frameCount`. Consecutive spans can meet at the same frame. Reject overlap in the same channel and simultaneous spans for the same sprite in a scene. A sprite can return later in a scene or appear in another scene. Stage transforms and Score ranges are independent authored properties.
 - CAR-313 adds local PNG, JPEG and WebP ingestion. Validate actual format and decoded dimensions, up to 2 MiB per asset, 8 MiB total original bytes per project, 4096 pixels per side and 16 million decoded pixels per image, within existing project and transport limits. One immutable asset holds the original once per project and repeated equal bytes reuse it. Validate SHA-256, byte length and MIME together. Cast drop inserts the original and Cast member together. Stage drop also adds its first instance in the same operation. Keep small dev payloads inline under the Graph transaction and normal encryption. Carry the original through save, undo and Studio transfer. The production storage work in CAR-343 owns any move to independently allocated encrypted asset records, including migration, atomic replacement and retention by history, exports and captured runs. [History](../frontend/src/history/store.ts) · [Vault payload boundaries](../frontend/src/security/vault-workspace-fields.ts)

@@ -1,0 +1,333 @@
+import { describe, expect, it } from 'vitest';
+import { blankGraph, newNode, type Graph } from '../src/model/types';
+import {
+  createStudioIdMap,
+  emptyStudioProject,
+  getStudioProject,
+  remapStudioGraph,
+  studioAssetLimits,
+  validateStudioGraph,
+  type StudioAssetV1,
+  type StudioEnvelope,
+  type StudioProjectV1,
+} from '../src/studio/document';
+
+const id = () => crypto.randomUUID();
+const path = 'diagram.settings.studio';
+
+function withStudio(graph: Graph, studio: unknown): Graph {
+  return {
+    ...graph,
+    diagram: {
+      ...graph.diagram,
+      settings: {
+        ...graph.diagram.settings,
+        studio: studio as Graph['diagram']['settings']['studio'],
+      },
+    },
+  };
+}
+
+function fixture() {
+  const graph = blankGraph('Studio charts');
+  const modelNode = newNode(graph.diagram.id, { title: 'The one graph node' });
+  graph.nodes.push(modelNode);
+  const member = { id: id(), name: 'Shared chart card', content: { kind: 'chartNode' as const } };
+  const transform = { xPx: 20, yPx: 30, widthPx: 120, heightPx: 80, rotationRad: 0 };
+  const projectScene = { id: id(), name: 'Scene', frameCount: 60 };
+  const project: StudioProjectV1 = {
+    ...emptyStudioProject(),
+    cast: [member],
+    sprites: [
+      { id: id(), castId: member.id, name: 'Left', nodeId: modelNode.id, opacity: 1, transform },
+      {
+        id: id(),
+        castId: member.id,
+        name: 'Right',
+        nodeId: modelNode.id,
+        opacity: 0.6,
+        transform: { ...transform, xPx: 55, widthPx: 160, rotationRad: 0.5 },
+      },
+    ],
+    scenes: [projectScene],
+    channels: ['First', 'Second'].map((name) => ({ id: id(), name, sceneId: projectScene.id })),
+  };
+  // Both projections can be visible at once even when their rectangles also overlap.
+  project.spans = project.sprites.map((sprite, index) => ({
+    id: id(),
+    channelId: project.channels[index].id,
+    spriteId: sprite.id,
+    firstFrame: 0,
+    endFrame: 30,
+  }));
+  return { graph: withStudio(graph, project), project, modelNode };
+}
+
+function image(overrides: Partial<StudioAssetV1> = {}): StudioAssetV1 {
+  // Metadata/encoding-shaped bytes only. Media decode and digest verification come from CAR-313.
+  return {
+    id: id(),
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    data: 'AA==',
+    byteLength: 1,
+    widthPx: 8,
+    heightPx: 10,
+    sha256: '0'.repeat(64),
+    ...overrides,
+  };
+}
+
+describe('Studio document', () => {
+  it('keeps legacy diagrams ordinary and preserves authored identities across a native Graph roundtrip', () => {
+    const legacy = blankGraph('Legacy graph');
+    expect(() => validateStudioGraph(legacy)).not.toThrow();
+    expect(getStudioProject(legacy)).toBeUndefined();
+    expect(remapStudioGraph(legacy, new Map(), { clone: true })).toBe(legacy);
+    expect(Object.hasOwn(legacy.diagram.settings, 'studio')).toBe(false);
+    expect(emptyStudioProject().sprites).not.toBe(emptyStudioProject().sprites);
+
+    const { graph, project } = fixture();
+    const file: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+    const reopened: StudioEnvelope = JSON.parse(JSON.stringify(file));
+    validateStudioGraph(reopened.graph);
+    expect(getStudioProject(reopened.graph)).toEqual(project);
+    expect(remapStudioGraph(reopened.graph, new Map())).toBe(reopened.graph);
+    expect(reopened.graph.nodes).toHaveLength(1);
+    expect(project.sprites.map(({ castId, nodeId }) => ({ castId, nodeId }))).toEqual([
+      { castId: project.cast[0].id, nodeId: graph.nodes[0].id },
+      { castId: project.cast[0].id, nodeId: graph.nodes[0].id },
+    ]);
+  });
+
+  it('keeps independent transforms and Score ranges when two sprites share a Cast and asset', () => {
+    const { graph, project } = fixture();
+    const original = image();
+    const replacement = image({ mime: 'image/webp', widthPx: 4, heightPx: 5 });
+    const artwork = {
+      ...project.cast[0],
+      content: { kind: 'asset' as const, assetId: original.id },
+    };
+    const withImage = { ...project, assets: [original, replacement], cast: [artwork] };
+    validateStudioGraph(withStudio(graph, withImage));
+    const swapped = {
+      ...withImage,
+      cast: [{ ...artwork, content: { ...artwork.content, assetId: replacement.id } }],
+    };
+    validateStudioGraph(withStudio(graph, swapped));
+    expect(swapped.sprites).toEqual(project.sprites);
+    expect(swapped.spans).toEqual(project.spans);
+    const [left, right] = swapped.sprites;
+    const [leftSpan, rightSpan] = swapped.spans;
+    const edited = {
+      ...swapped,
+      sprites: [{ ...left, transform: { ...left.transform, xPx: 100 } }, right],
+      spans: [leftSpan, { ...rightSpan, endFrame: 40 }],
+    };
+    validateStudioGraph(withStudio(graph, edited));
+    expect(edited.sprites[1]).toEqual(right);
+    expect(edited.spans[0]).toEqual(leftSpan);
+    expect(edited.sprites[0].id).toBe(left.id);
+    expect(edited.spans[1].id).toBe(rightSpan.id);
+    expect(edited.sprites[0].castId).toBe(edited.sprites[1].castId);
+    expect(left.transform.xPx).toBe(20);
+  });
+
+  it('remaps cloned namespaces once, preserving shared targets and extending the map for history', () => {
+    const { graph, project, modelNode } = fixture();
+    const photograph = image();
+    project.assets.push(photograph);
+    project.cast[0].content = { kind: 'asset', assetId: photograph.id };
+    const destination = {
+      ...graph,
+      nodes: [{ ...modelNode, id: id() }],
+    };
+    const nativeIds = new Map([[modelNode.id, destination.nodes[0].id]]);
+    const idMap = createStudioIdMap();
+    const cloned = remapStudioGraph(destination, nativeIds, { clone: true, idMap });
+    const saved = getStudioProject(cloned)!;
+    validateStudioGraph(cloned);
+    expect(saved).not.toEqual(project);
+    expect(saved.sprites.map(({ id }) => id)).toEqual(
+      project.sprites.map(({ id }) => idMap.sprites.get(id)),
+    );
+    expect(saved.sprites.map(({ id }) => id)).not.toEqual(project.sprites.map(({ id }) => id));
+    expect(saved.cast[0].id).not.toBe(project.cast[0].id);
+    expect(saved.cast[0].content).toEqual({ kind: 'asset', assetId: saved.assets[0].id });
+    expect(saved.assets[0]).toEqual({ ...photograph, id: idMap.assets.get(photograph.id) });
+    expect(saved.sprites.map(({ nodeId }) => nodeId)).toEqual([
+      destination.nodes[0].id,
+      destination.nodes[0].id,
+    ]);
+    expect(saved.sprites.map(({ castId }) => castId)).toEqual([saved.cast[0].id, saved.cast[0].id]);
+    expect(saved.sprites.map(({ transform }) => transform)).toEqual(
+      project.sprites.map(({ transform }) => transform),
+    );
+    expect(saved.spans.map(({ spriteId, channelId }) => ({ spriteId, channelId }))).toEqual(
+      saved.sprites.map(({ id }, index) => ({ spriteId: id, channelId: saved.channels[index].id })),
+    );
+    expect(saved.channels.map(({ sceneId }) => sceneId)).toEqual([
+      saved.scenes[0].id,
+      saved.scenes[0].id,
+    ]);
+    expect(project.sprites[0].nodeId).toBe(modelNode.id);
+
+    const priorOnly = {
+      id: id(),
+      name: 'An old text',
+      content: { kind: 'text' as const, text: 'Archived' },
+    };
+    const earlier = withStudio(destination, { ...project, cast: [...project.cast, priorOnly] });
+    const remappedArchive = getStudioProject(
+      remapStudioGraph(earlier, nativeIds, { clone: true, idMap }),
+    )!;
+    expect(remappedArchive.sprites).toEqual(saved.sprites);
+    expect(remappedArchive.cast[0]).toEqual(saved.cast[0]);
+    expect(remappedArchive.cast[1]).toEqual({ ...priorOnly, id: idMap.cast.get(priorOnly.id) });
+    expect(remappedArchive.cast[1].id).not.toBe(priorOnly.id);
+  });
+
+  it('rejects a clone missing its Chart reference before publishing the maps', () => {
+    const { graph } = fixture();
+    const idMap = createStudioIdMap();
+    expect(() =>
+      remapStudioGraph({ ...graph, nodes: [] }, new Map(), { clone: true, idMap }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_INVALID',
+        issues: [expect.objectContaining({ path: `${path}.sprites.0.nodeId` })],
+      }),
+    );
+    expect(idMap).toEqual(createStudioIdMap());
+  });
+
+  it('allows end-to-start adjacency and reuse across scenes, and rejects both forms of overlap', () => {
+    const { graph, project } = fixture();
+    const [left, right] = project.spans;
+    const adjacent = { ...left, id: id(), firstFrame: 30, endFrame: 60 };
+    const otherScene = { id: id(), name: 'Another scene', frameCount: 30 };
+    const otherChannel = { id: id(), name: 'Another channel', sceneId: otherScene.id };
+    const valid = {
+      ...project,
+      scenes: [...project.scenes, otherScene],
+      channels: [...project.channels, otherChannel],
+      spans: [adjacent, ...project.spans, { ...left, id: id(), channelId: otherChannel.id }],
+    };
+    validateStudioGraph(withStudio(graph, valid));
+    expect(valid.spans[0]).toEqual(adjacent);
+    const invalid = (spans: StudioProjectV1['spans']) => () =>
+      validateStudioGraph(withStudio(graph, { ...project, spans }));
+    expect(invalid([left, { ...right, channelId: left.channelId }])).toThrow('one Score channel');
+    expect(invalid([left, { ...right, spriteId: left.spriteId }])).toThrow(
+      'overlapping spans in one scene',
+    );
+    expect(invalid([{ ...left, endFrame: 61 }])).toThrow('must fit within its scene');
+    expect(invalid([{ ...left, endFrame: 0 }])).toThrow('safe integer');
+    expect(invalid([{ ...left, firstFrame: 0.5 }])).toThrow('safe integer');
+  });
+
+  it('checks asset encoding, identity and declared size limits before media decoding', () => {
+    const graph = blankGraph('Assets');
+    const check = (assets: StudioAssetV1[]) =>
+      validateStudioGraph(withStudio(graph, { ...emptyStudioProject(), assets }));
+    const original = image();
+    expect(() => check([original])).not.toThrow();
+    expect(() => check([original, original])).toThrow('unique');
+    expect(() => check([image({ byteLength: studioAssetLimits.assetBytes + 1 })])).toThrow(
+      expect.objectContaining({ status: 413 }),
+    );
+    expect(() => check([image({ widthPx: 4096, heightPx: 4096 })])).toThrow(
+      expect.objectContaining({ status: 413 }),
+    );
+    expect(() => check([image({ data: 'AB==' })])).toThrow('canonical base64');
+    expect(() => check([image({ sha256: 'not-a-digest' })])).toThrow('SHA-256');
+    const unit = studioAssetLimits.assetBytes;
+    const large = image({ byteLength: unit, data: 'A'.repeat(4 * Math.ceil(unit / 3) - 1) + '=' });
+    expect(() => check(Array.from({ length: 5 }, () => ({ ...large, id: id() })))).toThrow('8 MiB');
+  });
+
+  it('protects unsupported versions and unfamiliar semantic fields without overlooking malformed known fields', () => {
+    const { graph, project } = fixture();
+    const nextVersion = withStudio(graph, {
+      schemaVersion: 12,
+      future: { label: 'Keep', node: graph.nodes[0].id },
+    });
+    const newTransform = { ...project.sprites[0].transform, futureZ: 5 };
+    const extraFields = withStudio(graph, {
+      ...project,
+      sprites: [{ ...project.sprites[0], transform: newTransform }, project.sprites[1]],
+    });
+    for (const opaque of [nextVersion, extraFields]) {
+      validateStudioGraph(opaque);
+      expect(getStudioProject(opaque)).toBeUndefined();
+      expect(remapStudioGraph(opaque, new Map())).toBe(opaque);
+      expect(() => remapStudioGraph(opaque, new Map(), { clone: true })).toThrow(
+        expect.objectContaining({ status: 409, code: 'STUDIO_UNSUPPORTED_VERSION' }),
+      );
+      expect(() => remapStudioGraph(opaque, new Map([[graph.nodes[0].id, id()]]))).toThrow(
+        expect.objectContaining({ code: 'STUDIO_UNSUPPORTED_VERSION' }),
+      );
+    }
+    const malformed = withStudio(graph, {
+      ...project,
+      future: true,
+      sprites: [{ ...project.sprites[0], opacity: 1.2 }, project.sprites[1]],
+    });
+    expect(() => validateStudioGraph(malformed)).toThrow('Opacity must be between');
+    const cycle = { schemaVersion: 12, self: {} };
+    cycle.self = cycle;
+    for (const invalid of [
+      null,
+      [],
+      undefined,
+      { schemaVersion: 0 },
+      { schemaVersion: 1.1 },
+      { schemaVersion: 9, value: undefined },
+      cycle,
+    ]) {
+      expect(() => validateStudioGraph(withStudio(graph, invalid))).toThrow(
+        expect.objectContaining({ status: 422, code: 'STUDIO_INVALID' }),
+      );
+    }
+  });
+
+  it('requires local Chart references and keeps a future physics catalog inert', () => {
+    const { graph, project } = fixture();
+    expect(() => validateStudioGraph({ ...graph, nodes: [] })).toThrow('Chart node');
+    const [first, second] = project.sprites;
+    const bodyId = id();
+    const sprites = [{ ...first, bodyId }, second];
+    expect(() => validateStudioGraph(withStudio(graph, { ...project, sprites }))).toThrow(
+      'requires a Studio physics catalog',
+    );
+    const future = withStudio(graph, { ...project, bodies: [{ id: bodyId }], sprites });
+    validateStudioGraph(future);
+    expect(getStudioProject(future)).toBeUndefined();
+    expect(() => remapStudioGraph(future, new Map(), { clone: true })).toThrow(
+      expect.objectContaining({ code: 'STUDIO_UNSUPPORTED_VERSION' }),
+    );
+  });
+
+  it('allows decorative shapes and text independently of model nodes', () => {
+    const graph = blankGraph('Decorations');
+    const { project: example } = fixture();
+    const cast: StudioProjectV1['cast'] = [
+      { id: id(), name: 'Ball', content: { kind: 'shape', shape: 'ellipse' } },
+      { id: id(), name: 'Caption', content: { kind: 'text', text: 'Ready to start' } },
+    ];
+    const sprites = example.sprites.map(({ nodeId: _, ...sprite }, index) => ({
+      ...sprite,
+      castId: cast[index].id,
+    }));
+    const decorated = withStudio(graph, { ...emptyStudioProject(), cast, sprites });
+    validateStudioGraph(decorated);
+    expect(getStudioProject(decorated)?.sprites).toEqual(sprites);
+    const invalid = withStudio(graph, {
+      ...emptyStudioProject(),
+      cast,
+      sprites: [{ ...sprites[0], transform: { ...sprites[0].transform, widthPx: 0 } }],
+    });
+    expect(() => validateStudioGraph(invalid)).toThrow('Sprite dimensions must be positive');
+  });
+});

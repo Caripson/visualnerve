@@ -13,6 +13,7 @@ import type { IBMSymbolId } from '../flowchart/ibm-symbols';
 import type { NodeNotation, EdgeNotation, NotationProfile } from '../notation/types';
 import type { CanvasGuide, RulerOrigin } from './canvas-guides';
 import type { BehaviorLibrary } from '../behaviors/document';
+import type { StudioProjectExtension } from '../studio/document';
 export type { DrawingLayer, DrawingStroke } from '../drawing/types';
 
 export const diagramTypes = [
@@ -90,6 +91,7 @@ export interface Diagram extends Base {
     overview?: OverviewConfig;
     buildSpecification?: BuildSpecificationDraft;
     behaviors?: BehaviorLibrary;
+    studio?: StudioProjectExtension;
     [key: string]: unknown;
   };
 }

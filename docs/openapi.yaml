@@ -41633,7 +41633,7 @@
         "summary": "Get complete canonical graph"
       },
       "patch": {
-        "description": "Update a diagram at its current version with Read + write access. A supplied settings object replaces the stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin.",
+        "description": "Update a diagram at its current version with Read + write access. A supplied settings object replaces the ordinary stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin. The saved Studio extension is preserved and cannot be changed through this endpoint.",
         "operationId": "patch_diagrams_diagramId",
         "parameters": [
           {
@@ -56970,6 +56970,7 @@
     },
     "/diagrams/{diagramId}/graph": {
       "put": {
+        "description": "Replace the graph at its current version. The saved Studio extension is preserved and cannot be changed through this endpoint. Node references in that extension must remain valid.",
         "operationId": "put_diagrams_diagramId_graph",
         "parameters": [
           {
@@ -66997,7 +66998,7 @@
     },
     "/export": {
       "post": {
-        "description": "Synchronous SVG is limited to 100 graph nodes and 20,000 cumulative title, description and serialized metadata characters. Larger diagrams immediately return 409 SVG_BACKGROUND_REQUIRED; use POST /exports/svg, poll the job and concatenate GET /exports/svg/{jobId}/result chunks. Synchronous SVG also has a 16 MiB UTF-8 result ceiling and returns the same guidance if exceeded. JSON and Markdown export behavior is unchanged. Set transparentBackground to true to omit the SVG canvas background while preserving node fills and export area. Omission or false uses the opaque canvas background. The option is allowed only for SVG.",
+        "description": "Synchronous SVG is limited to 100 graph nodes and 20,000 cumulative title, description and serialized metadata characters. Larger diagrams immediately return 409 SVG_BACKGROUND_REQUIRED; use POST /exports/svg, poll the job and concatenate GET /exports/svg/{jobId}/result chunks. Synchronous SVG also has a 16 MiB UTF-8 result ceiling and returns the same guidance if exceeded. JSON and Markdown export behavior is unchanged. Set transparentBackground to true to omit the SVG canvas background while preserving node fills and export area. Omission or false uses the opaque canvas background. The option is allowed only for SVG. Use the Studio editor to export complete Studio project JSON.",
         "operationId": "post_export",
         "parameters": [
           {
@@ -68947,6 +68948,7 @@
     },
     "/import": {
       "post": {
+        "description": "Use the Studio editor to import Studio project JSON.",
         "operationId": "post_import",
         "parameters": [
           {
@@ -74992,6 +74994,7 @@
     },
     "/workspace/export": {
       "get": {
+        "description": "Workspaces containing Studio projects use the Studio editor to export a backup.",
         "operationId": "get_workspace_export",
         "responses": {
           "200": {
@@ -75126,6 +75129,7 @@
     },
     "/workspace/import": {
       "post": {
+        "description": "Backups containing Studio projects are restored through the Studio editor.",
         "operationId": "post_workspace_import",
         "parameters": [
           {

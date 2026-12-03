@@ -6,7 +6,7 @@ import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
 import { Modal } from './Modal';
 import { BackupSecurityNotice } from '../security/BackupSecurityNotice';
-import { isEncryptedWorkspaceSurface } from '../security/surface';
+import { usesEncryptedWorkspace } from '../security/surface';
 
 const LazyDataPrivacy = lazy(() =>
   import('./DataPrivacySettings').then((module) => ({ default: module.DataPrivacy })),
@@ -35,7 +35,7 @@ export function LocalBadge({ onClick }: { onClick: () => void }) {
 }
 export function PrivacyIntro() {
   const { t } = useI18n();
-  const encrypted = isEncryptedWorkspaceSurface();
+  const encrypted = usesEncryptedWorkspace();
   const [error, setError] = useState('');
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);

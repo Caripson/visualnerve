@@ -1,0 +1,568 @@
+import { StorageError } from '../model/errors';
+import type { Graph } from '../model/types';
+import { jsonBytes } from '../security/vault-codec';
+import { VaultCryptoError } from '../security/vault-errors';
+
+type UUID = string;
+
+export interface StudioAssetV1 {
+  id: UUID;
+  formatVersion: 1;
+  mime: 'image/png' | 'image/jpeg' | 'image/webp';
+  encoding: 'base64';
+  data: string;
+  byteLength: number;
+  widthPx: number;
+  heightPx: number;
+  sha256: string;
+}
+
+export type CastContent =
+  | { kind: 'asset'; assetId: UUID }
+  | { kind: 'shape'; shape: 'rectangle' | 'ellipse' }
+  | { kind: 'text'; text: string }
+  | { kind: 'chartNode' };
+
+export interface CastMember {
+  id: UUID;
+  name: string;
+  content: CastContent;
+}
+
+export interface SpriteInstance {
+  id: UUID;
+  castId: UUID;
+  name: string;
+  nodeId?: string;
+  bodyId?: UUID;
+  locked?: boolean;
+  transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
+  opacity: number;
+}
+
+export interface Scene {
+  id: UUID;
+  name: string;
+  frameCount: number;
+}
+
+export interface ScoreChannel {
+  id: UUID;
+  sceneId: UUID;
+  name: string;
+}
+
+export interface ScoreSpan {
+  id: UUID;
+  channelId: UUID;
+  spriteId: UUID;
+  firstFrame: number;
+  endFrame: number;
+}
+
+export interface StudioProjectV1 {
+  schemaVersion: 1;
+  assets: StudioAssetV1[];
+  cast: CastMember[];
+  sprites: SpriteInstance[];
+  scenes: Scene[];
+  channels: ScoreChannel[];
+  spans: ScoreSpan[];
+}
+
+export type StudioProjectExtension =
+  | StudioProjectV1
+  | { schemaVersion: number; [key: string]: unknown };
+
+export interface StudioEnvelope {
+  format: 'visual-nerve-studio';
+  formatVersion: 1;
+  graph: Graph;
+}
+
+export type StudioProjectFileV1 = StudioEnvelope;
+
+export const studioAssetLimits = {
+  assetBytes: 2 * 1024 * 1024,
+  projectBytes: 8 * 1024 * 1024,
+  sidePixels: 4096,
+  decodedPixels: 16_000_000,
+} as const;
+
+const projectPath = 'diagram.settings.studio';
+const collections = ['assets', 'cast', 'sprites', 'scenes', 'channels', 'spans'] as const;
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+export class StudioDocumentError extends StorageError {
+  readonly issues: { path: string; code: string; message: string }[];
+
+  constructor(
+    status: number,
+    readonly code: string,
+    path: string,
+    message: string,
+  ) {
+    super(status, message);
+    this.issues = [{ path, code, message }];
+  }
+}
+
+function requireValue(condition: unknown, path: string, message: string): asserts condition {
+  if (!condition) throw new StudioDocumentError(422, 'STUDIO_INVALID', path, message);
+}
+
+function limit(path: string, message: string): never {
+  throw new StudioDocumentError(413, 'STUDIO_LIMIT', path, message);
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value))
+  );
+}
+
+type FieldCheck = (
+  value: unknown,
+  path: string,
+  required: readonly string[],
+  optional?: readonly string[],
+) => Record<string, unknown>;
+
+function identity(value: unknown, path: string): asserts value is UUID {
+  requireValue(typeof value === 'string' && uuid.test(value), path, 'Expected a stable UUID.');
+}
+
+function name(value: unknown, path: string) {
+  requireValue(typeof value === 'string' && value.trim().length > 0, path, 'Enter a name.');
+}
+
+function integer(value: unknown, minimum: number, path: string): asserts value is number {
+  requireValue(
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum,
+    path,
+    `Expected a safe integer of at least ${minimum}.`,
+  );
+}
+
+function finite(value: unknown, path: string): asserts value is number {
+  requireValue(
+    typeof value === 'number' && Number.isFinite(value),
+    path,
+    'Expected a finite number.',
+  );
+}
+
+type Validate<T> = (value: unknown, path: string, fields: FieldCheck) => asserts value is T;
+
+function readCollection<T extends { id: UUID }>(
+  value: unknown,
+  key: string,
+  validate: Validate<T>,
+  fields: FieldCheck,
+) {
+  const path = `${projectPath}.${key}`;
+  requireValue(Array.isArray(value), path, 'Expected a Studio collection.');
+  const items = new Map<UUID, T>();
+  for (const [index, item] of value.entries()) {
+    const itemPath = `${path}.${index}`;
+    validate(item, itemPath, fields);
+    requireValue(
+      !items.has(item.id),
+      `${itemPath}.id`,
+      'Studio IDs must be unique in a collection.',
+    );
+    items.set(item.id, item);
+  }
+  return items;
+}
+
+function asset(value: unknown, path: string, fields: FieldCheck): asserts value is StudioAssetV1 {
+  const item = fields(value, path, [
+    'id',
+    'formatVersion',
+    'mime',
+    'encoding',
+    'data',
+    'byteLength',
+    'widthPx',
+    'heightPx',
+    'sha256',
+  ]);
+  identity(item.id, `${path}.id`);
+  requireValue(
+    item.formatVersion === 1,
+    `${path}.formatVersion`,
+    'Expected asset format version 1.',
+  );
+  requireValue(
+    item.mime === 'image/png' || item.mime === 'image/jpeg' || item.mime === 'image/webp',
+    `${path}.mime`,
+    'Choose a PNG, JPEG or WebP asset.',
+  );
+  requireValue(item.encoding === 'base64', `${path}.encoding`, 'Expected base64 image data.');
+  integer(item.byteLength, 1, `${path}.byteLength`);
+  if (item.byteLength > studioAssetLimits.assetBytes)
+    limit(path, 'Studio assets support at most 2 MiB per image.');
+  integer(item.widthPx, 1, `${path}.widthPx`);
+  integer(item.heightPx, 1, `${path}.heightPx`);
+  if (
+    item.widthPx > studioAssetLimits.sidePixels ||
+    item.heightPx > studioAssetLimits.sidePixels ||
+    item.widthPx * item.heightPx > studioAssetLimits.decodedPixels
+  )
+    limit(path, 'Studio images support at most 4096 pixels per side and 16 million pixels.');
+  requireValue(
+    typeof item.sha256 === 'string' && /^[\da-f]{64}$/i.test(item.sha256),
+    `${path}.sha256`,
+    'Expected a hexadecimal SHA-256 digest.',
+  );
+  requireValue(
+    typeof item.data === 'string' &&
+      item.data.length === 4 * Math.ceil(item.byteLength / 3) &&
+      /^[A-Za-z0-9+/]+={0,2}$/.test(item.data),
+    `${path}.data`,
+    'Expected base64 data with the declared byte length.',
+  );
+  const padding = (3 - (item.byteLength % 3)) % 3;
+  requireValue(
+    padding === 0
+      ? !item.data.endsWith('=')
+      : padding === 1
+        ? /[AEIMQUYcgkosw048]=$/.test(item.data)
+        : /[AQgw]==$/.test(item.data),
+    `${path}.data`,
+    'Image data must use canonical base64 padding for the declared byte length.',
+  );
+}
+
+function castMember(value: unknown, path: string, fields: FieldCheck): asserts value is CastMember {
+  const item = fields(value, path, ['id', 'name', 'content']);
+  identity(item.id, `${path}.id`);
+  name(item.name, `${path}.name`);
+  const content = item.content;
+  const contentPath = `${path}.content`;
+  requireValue(record(content), contentPath, 'Choose a Cast content type.');
+  switch (content.kind) {
+    case 'asset':
+      fields(content, contentPath, ['kind', 'assetId']);
+      identity(content.assetId, `${contentPath}.assetId`);
+      return;
+    case 'shape':
+      fields(content, contentPath, ['kind', 'shape']);
+      requireValue(
+        content.shape === 'rectangle' || content.shape === 'ellipse',
+        `${contentPath}.shape`,
+        'Choose a rectangle or ellipse.',
+      );
+      return;
+    case 'text':
+      fields(content, contentPath, ['kind', 'text']);
+      requireValue(typeof content.text === 'string', `${contentPath}.text`, 'Expected text.');
+      return;
+    case 'chartNode':
+      fields(content, contentPath, ['kind']);
+      return;
+    default:
+      requireValue(false, `${contentPath}.kind`, 'Unknown Cast content type.');
+  }
+}
+
+function sprite(value: unknown, path: string, fields: FieldCheck): asserts value is SpriteInstance {
+  const item = fields(
+    value,
+    path,
+    ['id', 'castId', 'name', 'transform', 'opacity'],
+    ['nodeId', 'bodyId', 'locked'],
+  );
+  identity(item.id, `${path}.id`);
+  identity(item.castId, `${path}.castId`);
+  name(item.name, `${path}.name`);
+  if (item.nodeId !== undefined)
+    requireValue(
+      typeof item.nodeId === 'string' && item.nodeId.length > 0,
+      `${path}.nodeId`,
+      'Expected a Chart node ID.',
+    );
+  // The first slice reserves the identity. The physics catalog will own existence checks.
+  if (item.bodyId !== undefined) identity(item.bodyId, `${path}.bodyId`);
+  if (Object.hasOwn(item, 'locked'))
+    requireValue(typeof item.locked === 'boolean', `${path}.locked`, 'Sprite lock must be a boolean.');
+  finite(item.opacity, `${path}.opacity`);
+  requireValue(
+    item.opacity >= 0 && item.opacity <= 1,
+    `${path}.opacity`,
+    'Opacity must be between 0 and 1.',
+  );
+
+  const transformPath = `${path}.transform`;
+  const keys = ['xPx', 'yPx', 'widthPx', 'heightPx', 'rotationRad'] as const;
+  const transform = fields(item.transform, transformPath, keys);
+  for (const key of keys) finite(transform[key], `${transformPath}.${key}`);
+  for (const key of ['widthPx', 'heightPx'] as const)
+    requireValue(
+      (transform[key] as number) > 0,
+      `${transformPath}.${key}`,
+      'Sprite dimensions must be positive.',
+    );
+}
+
+function scene(value: unknown, path: string, fields: FieldCheck): asserts value is Scene {
+  const item = fields(value, path, ['id', 'name', 'frameCount']);
+  identity(item.id, `${path}.id`);
+  name(item.name, `${path}.name`);
+  integer(item.frameCount, 1, `${path}.frameCount`);
+}
+
+function channel(value: unknown, path: string, fields: FieldCheck): asserts value is ScoreChannel {
+  const item = fields(value, path, ['id', 'sceneId', 'name']);
+  identity(item.id, `${path}.id`);
+  identity(item.sceneId, `${path}.sceneId`);
+  name(item.name, `${path}.name`);
+}
+
+function span(value: unknown, path: string, fields: FieldCheck): asserts value is ScoreSpan {
+  const item = fields(value, path, ['id', 'channelId', 'spriteId', 'firstFrame', 'endFrame']);
+  identity(item.id, `${path}.id`);
+  identity(item.channelId, `${path}.channelId`);
+  identity(item.spriteId, `${path}.spriteId`);
+  integer(item.firstFrame, 0, `${path}.firstFrame`);
+  integer(item.endFrame, 1, `${path}.endFrame`);
+  requireValue(
+    item.firstFrame < item.endFrame,
+    `${path}.endFrame`,
+    'A span must end after it starts.',
+  );
+}
+
+type Interval = { span: ScoreSpan; path: string };
+
+function addInterval(groups: Map<string, Interval[]>, key: string, interval: Interval) {
+  const previous = groups.get(key);
+  if (previous) previous.push(interval);
+  else groups.set(key, [interval]);
+}
+
+function requireDisjoint(groups: Map<string, Interval[]>, message: string) {
+  for (const intervals of groups.values()) {
+    intervals.sort((a, b) => a.span.firstFrame - b.span.firstFrame);
+    let previousEnd = 0;
+    for (const { span, path } of intervals) {
+      requireValue(span.firstFrame >= previousEnd, `${path}.firstFrame`, message);
+      previousEnd = span.endFrame;
+    }
+  }
+}
+
+function validateProject(
+  value: unknown,
+  nodeIds?: ReadonlySet<string>,
+): StudioProjectV1 | undefined {
+  let recognized = true;
+  const fields: FieldCheck = (input, path, required, optional = []) => {
+    requireValue(record(input), path, 'Expected a Studio object.');
+    requireValue(
+      required.every((key) => Object.hasOwn(input, key)),
+      path,
+      `Expected ${required.join(', ')}.`,
+    );
+    if (Object.keys(input).some((key) => !required.includes(key) && !optional.includes(key)))
+      recognized = false;
+    return input;
+  };
+  const project = fields(value, projectPath, ['schemaVersion', ...collections]);
+  const assets = readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
+  const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
+  const sprites = readCollection<SpriteInstance>(project.sprites, 'sprites', sprite, fields);
+  const scenes = readCollection<Scene>(project.scenes, 'scenes', scene, fields);
+  const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
+  const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
+
+  let total = 0;
+  for (const { byteLength } of assets.values()) total += byteLength;
+  if (total > studioAssetLimits.projectBytes)
+    limit(`${projectPath}.assets`, 'Studio projects support at most 8 MiB of original images.');
+
+  for (const [index, member] of [...cast.values()].entries())
+    if (member.content.kind === 'asset')
+      requireValue(
+        assets.has(member.content.assetId),
+        `${projectPath}.cast.${index}.content.assetId`,
+        'Choose an asset in this project.',
+      );
+  for (const [index, item] of [...sprites.values()].entries()) {
+    const path = `${projectPath}.sprites.${index}`;
+    const member = cast.get(item.castId);
+    requireValue(
+      item.bodyId === undefined || Object.hasOwn(project, 'bodies'),
+      `${path}.bodyId`,
+      'A sprite body reference requires a Studio physics catalog.',
+    );
+    requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
+    requireValue(
+      (member.content.kind !== 'chartNode' || item.nodeId !== undefined) &&
+        (item.nodeId === undefined || !nodeIds || nodeIds.has(item.nodeId)),
+      `${path}.nodeId`,
+      'Choose a Chart node in this diagram.',
+    );
+  }
+  for (const [index, item] of [...channels.values()].entries())
+    requireValue(
+      scenes.has(item.sceneId),
+      `${projectPath}.channels.${index}.sceneId`,
+      'Choose a scene in this project.',
+    );
+
+  const byChannel = new Map<string, Interval[]>();
+  const bySpriteAndScene = new Map<string, Interval[]>();
+  for (const [index, item] of [...spans.values()].entries()) {
+    const path = `${projectPath}.spans.${index}`;
+    const row = channels.get(item.channelId);
+    requireValue(row, `${path}.channelId`, 'Choose a Score channel in this project.');
+    requireValue(
+      sprites.has(item.spriteId),
+      `${path}.spriteId`,
+      'Choose a sprite in this project.',
+    );
+    const scene = scenes.get(row.sceneId)!;
+    requireValue(
+      item.endFrame <= scene.frameCount,
+      `${path}.endFrame`,
+      'A span must fit within its scene.',
+    );
+    addInterval(byChannel, row.id, { span: item, path });
+    addInterval(bySpriteAndScene, `${scene.id}:${item.spriteId}`, { span: item, path });
+  }
+  requireDisjoint(byChannel, 'Spans in one Score channel cannot overlap.');
+  requireDisjoint(bySpriteAndScene, 'A sprite cannot occupy overlapping spans in one scene.');
+  return recognized ? (project as unknown as StudioProjectV1) : undefined;
+}
+
+function readExtension(graph: Graph): StudioProjectExtension | undefined {
+  const property = Object.getOwnPropertyDescriptor(graph.diagram.settings, 'studio');
+  if (!property) return;
+  requireValue(
+    property.enumerable && 'value' in property && record(property.value),
+    projectPath,
+    'Expected a Studio project object.',
+  );
+  const value = property.value as Record<string, unknown>;
+  try {
+    jsonBytes(value);
+  } catch (error) {
+    if (error instanceof VaultCryptoError && error.code === 'LIMIT_EXCEEDED')
+      limit(projectPath, 'Studio project exceeds the workspace JSON limits.');
+    requireValue(false, projectPath, 'Studio projects must contain portable JSON data.');
+  }
+  requireValue(
+    Object.hasOwn(value, 'schemaVersion'),
+    `${projectPath}.schemaVersion`,
+    'Provide a Studio schema version.',
+  );
+  integer(value.schemaVersion, 1, `${projectPath}.schemaVersion`);
+  return value as StudioProjectExtension;
+}
+
+export function emptyStudioProject(): StudioProjectV1 {
+  return {
+    schemaVersion: 1,
+    assets: [],
+    cast: [],
+    sprites: [],
+    scenes: [],
+    channels: [],
+    spans: [],
+  };
+}
+
+/** Read the supported projection of a previously validated graph. */
+export function getStudioProject(graph: Graph): StudioProjectV1 | undefined {
+  const value = graph.diagram.settings.studio;
+  if (!record(value) || value.schemaVersion !== 1) return;
+  try {
+    return validateProject(value, new Set(graph.nodes.map(({ id }) => id)));
+  } catch (error) {
+    if (!(error instanceof StudioDocumentError)) throw error;
+  }
+}
+
+export function validateStudioGraph(graph: Graph): void {
+  const value = readExtension(graph);
+  if (value?.schemaVersion === 1) validateProject(value, new Set(graph.nodes.map(({ id }) => id)));
+}
+
+export type StudioIdMap = Record<(typeof collections)[number], Map<UUID, UUID>>;
+
+export function createStudioIdMap(): StudioIdMap {
+  return {
+    assets: new Map(),
+    cast: new Map(),
+    sprites: new Map(),
+    scenes: new Map(),
+    channels: new Map(),
+    spans: new Map(),
+  };
+}
+
+/** Native node IDs on graph are already rewritten. Populate reusable Studio maps only after validation. */
+export function remapStudioGraph(
+  graph: Graph,
+  nodeIds: ReadonlyMap<string, string>,
+  { clone = false, idMap }: { clone?: boolean; idMap?: StudioIdMap } = {},
+): Graph {
+  const value = readExtension(graph);
+  if (value === undefined) return graph;
+  const changes = (ids: ReadonlyMap<string, string>) => [...ids].some(([from, to]) => from !== to);
+  const remapping =
+    clone || changes(nodeIds) || (!!idMap && collections.some((key) => changes(idMap[key])));
+  const chartNodes = new Set(graph.nodes.map(({ id }) => id));
+  const project =
+    value.schemaVersion === 1
+      ? validateProject(value, remapping ? undefined : chartNodes)
+      : undefined;
+  if (!project) {
+    if (remapping)
+      throw new StudioDocumentError(
+        409,
+        'STUDIO_UNSUPPORTED_VERSION',
+        `${projectPath}.schemaVersion`,
+        'This Studio version must be preserved without remapping.',
+      );
+    return graph;
+  }
+  if (!remapping) return graph;
+  const maps = createStudioIdMap();
+  const remap = (key: keyof StudioIdMap, id: UUID) => {
+    const previous = maps[key].get(id) ?? idMap?.[key].get(id);
+    if (previous !== undefined) return previous;
+    if (!clone) return id;
+    const next = crypto.randomUUID();
+    maps[key].set(id, next);
+    return next;
+  };
+
+  const studio = structuredClone(project);
+  for (const key of collections) for (const item of studio[key]) item.id = remap(key, item.id);
+  for (const member of studio.cast)
+    if (member.content.kind === 'asset')
+      member.content.assetId = remap('assets', member.content.assetId);
+  for (const instance of studio.sprites) {
+    instance.castId = remap('cast', instance.castId);
+    if (instance.nodeId !== undefined)
+      instance.nodeId = nodeIds.get(instance.nodeId) ?? instance.nodeId;
+  }
+  for (const row of studio.channels) row.sceneId = remap('scenes', row.sceneId);
+  for (const item of studio.spans) {
+    item.channelId = remap('channels', item.channelId);
+    item.spriteId = remap('sprites', item.spriteId);
+  }
+  validateProject(studio, chartNodes);
+  if (idMap)
+    for (const key of collections) for (const [from, to] of maps[key]) idMap[key].set(from, to);
+
+  return {
+    ...graph,
+    diagram: { ...graph.diagram, settings: { ...graph.diagram.settings, studio } },
+  };
+}

@@ -14,6 +14,12 @@ import { parseLogicalJson } from './vault-logical-json';
 import { parseEncryptedVaultBackup, type EncryptedVaultBackup } from './vault-schema';
 import { VaultStorageError } from './vault-storage';
 import { StorageError } from '../model/errors';
+import {
+  decodeWorkspaceTransfer,
+  isWorkspaceTransfer,
+  StudioTransferError,
+} from '../studio/transfer';
+import { StudioDocumentError } from '../studio/document';
 
 type CredentialKind = 'password' | 'recovery';
 interface PendingRead {
@@ -40,20 +46,6 @@ const invalid = () =>
     'Choose a valid Visual Nerve workspace backup.',
   );
 
-function workspaceBackup(value: unknown): WorkspaceBackup {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
-  const backup = value as WorkspaceBackup;
-  if (
-    backup.format !== 'visual-nerve-workspace' ||
-    backup.formatVersion !== 1 ||
-    !['diagrams', 'nodes', 'edges', 'owners', 'settings', 'templates'].every((field) =>
-      Array.isArray(Reflect.get(backup, field)),
-    )
-  )
-    throw invalid();
-  // The existing restore preview/controller validates every entity before any write.
-  return backup;
-}
 function safeReadError(error: unknown) {
   if (
     error instanceof StorageError ||
@@ -223,12 +215,8 @@ export function useWorkspaceBackupReader(): {
           const text = await file.text();
           await check(request);
           const data = parseLogicalJson(text, { bytes: 0, values: 0 });
-          if (
-            data &&
-            typeof data === 'object' &&
-            Reflect.get(data, 'format') === 'visual-nerve-workspace'
-          ) {
-            const backup = workspaceBackup(data);
+          if (isWorkspaceTransfer(data)) {
+            const backup = decodeWorkspaceTransfer(data);
             await check(request);
             finish(request, backup);
             return;
@@ -266,7 +254,7 @@ export function useWorkspaceBackupReader(): {
         await check(request);
         bytes = await cipher.decryptBackup(keys, container);
         await check(request);
-        const backup = workspaceBackup(
+        const backup = decodeWorkspaceTransfer(
           parseLogicalJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes), {
             bytes: 0,
             values: 0,
@@ -278,6 +266,10 @@ export function useWorkspaceBackupReader(): {
         if (request.done) return;
         if (request.operation?.signal.aborted) {
           finish(request, undefined, locked());
+          return;
+        }
+        if (error instanceof StudioTransferError || error instanceof StudioDocumentError) {
+          finish(request, undefined, error);
           return;
         }
         if (

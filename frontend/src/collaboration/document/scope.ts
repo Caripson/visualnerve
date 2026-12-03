@@ -303,6 +303,8 @@ export function assertCollaborationFieldScope(
 
 /** The CRDT contains this projection only, never the local workspace/setting tables. */
 export function sharedGraph(graph: Graph, scope: CollaborationShareScope): SharedGraph {
+  if (graph.diagram.settings.studio !== undefined)
+    throw new StorageError(422, 'Studio projects require a local workspace.');
   if (graph.simulation?.infrastructure)
     throw new StorageError(
       422,

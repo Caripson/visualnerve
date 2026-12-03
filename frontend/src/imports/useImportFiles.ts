@@ -9,6 +9,7 @@ import { useEditor } from '../state/editor';
 import type { WorkspaceBackup } from '../storage/database';
 import type { CsvDataset } from '../data/types';
 import type { WorkspaceOperation } from '../storage/contracts';
+import { decodeWorkspaceTransfer, isWorkspaceTransfer } from '../studio/transfer';
 
 interface ImportFilesOptions {
   busy: MutableRefObject<boolean>;
@@ -89,8 +90,7 @@ export function useImportFiles(options: ImportFilesOptions) {
             const backup = await handlers.readBackup(picked);
             await check();
             handlers.backup(backup);
-          } else if (json?.format === 'visual-nerve-workspace')
-            handlers.backup(json as WorkspaceBackup);
+          } else if (isWorkspaceTransfer(json)) handlers.backup(decodeWorkspaceTransfer(json));
           else await workspace.create(parseImport(format, text, byteLimit), operation);
         }
       }

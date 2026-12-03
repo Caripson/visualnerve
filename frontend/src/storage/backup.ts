@@ -2,6 +2,7 @@ import { workspace } from './workspace';
 import { download } from '../export/semantic';
 import { vaultCrypto, vaultSession } from './runtime';
 import { logicalJsonChunks, logicalJsonLimits } from '../security/vault-logical-json';
+import { encodeWorkspaceTransfer } from '../studio/transfer';
 export async function exportAllData(cancellation?: AbortSignal) {
   cancellation?.throwIfAborted();
   const operation = await workspace.repo.db.captureOperation();
@@ -12,12 +13,13 @@ export async function exportAllData(cancellation?: AbortSignal) {
     signal.throwIfAborted();
     const backup = await workspace.backup(operation);
     signal.throwIfAborted();
-    let output: unknown = backup;
+    const portable = encodeWorkspaceTransfer(backup);
+    let output: unknown = portable;
     if (vaultSession && vaultCrypto) {
       const session = vaultSession,
         cipher = vaultCrypto;
       const pieces = [
-        ...logicalJsonChunks(backup, {
+        ...logicalJsonChunks(portable, {
           chunkBytes: logicalJsonLimits.chunkBytes,
           budget: { bytes: 0, values: 0 },
         }),

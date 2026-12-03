@@ -1,8 +1,10 @@
 import type { Graph } from '../model/types';
+import { createStudioIdMap, getStudioProject, type StudioIdMap } from '../studio/document';
 
 interface BackupGraphIdentity {
   nodes: Map<string, string>;
   edges: Map<string, string>;
+  studio?: StudioIdMap;
 }
 
 export interface BackupGraphMapping {
@@ -17,5 +19,17 @@ export function backupGraphIdentity(source: Graph, imported: Graph): BackupGraph
     new Map(
       before.flatMap(({ id }, index) => (after[index] ? [[id, after[index].id] as const] : [])),
     );
-  return { nodes: pair(source.nodes, imported.nodes), edges: pair(source.edges, imported.edges) };
+  const identity: BackupGraphIdentity = {
+    nodes: pair(source.nodes, imported.nodes),
+    edges: pair(source.edges, imported.edges),
+  };
+  const before = getStudioProject(source);
+  const after = getStudioProject(imported);
+  if (before && after) {
+    const studio = createStudioIdMap();
+    for (const key of ['assets', 'cast', 'sprites', 'scenes', 'channels', 'spans'] as const)
+      for (const [from, to] of pair(before[key], after[key])) studio[key].set(from, to);
+    identity.studio = studio;
+  }
+  return identity;
 }

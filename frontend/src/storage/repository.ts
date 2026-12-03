@@ -87,6 +87,8 @@ import { remapNotationGraph } from '../notation/remap';
 import { NotationLifecycle } from '../notation/lifecycle';
 import { notationAttachmentMoves } from '../notation/attachments';
 import { documentProfilePreference } from '../collaboration/profile-preference';
+import { getStudioProject, remapStudioGraph } from '../studio/document';
+import { decodeWorkspaceTransfer, workspaceBackupContainsStudio } from '../studio/transfer';
 
 export type CommandOptions = AnalysisCommandOptions & {
   /** Retained original grant/vault lease for transient analysis jobs. */
@@ -157,6 +159,16 @@ function patch<T extends Base>(value: T, data: Patch): T {
     (result as T & { metadata: Patch }).metadata = { ...current, ...(data.metadata as Patch) };
   }
   return result;
+}
+function preserveExternalStudio(current: Diagram, next: Diagram): Diagram {
+  if (!next.settings || typeof next.settings !== 'object' || Array.isArray(next.settings))
+    throw new StorageError(422, 'Invalid diagram settings.');
+  const saved = current.settings.studio;
+  const incoming = next.settings.studio;
+  if (incoming !== undefined && JSON.stringify(incoming) !== JSON.stringify(saved))
+    throw new StorageError(422, 'Use Studio commands to change the Studio project.');
+  if (saved === undefined || incoming === saved) return next;
+  return { ...next, settings: { ...next.settings, studio: saved } };
 }
 function requireVersion(actual: number, expected: unknown) {
   if (expected === undefined) throw new StorageError(428, 'The current version is required.');
@@ -406,6 +418,13 @@ export class Repository {
         if (old) requireVersion(old.diagram.version, expectedVersion);
         else if (expectedVersion !== undefined && expectedVersion !== 0)
           throw new StorageError(409, 'This project was deleted by another tab.');
+        if (old?.diagram.settings.studio !== undefined && !getStudioProject(old))
+          throw new StorageError(422, 'Update Visual Nerve to edit this Studio project version.');
+        if (
+          input.diagram.settings.studio !== undefined &&
+          (projection || collaborationPermissions.role(input.diagram.id))
+        )
+          throw new StorageError(403, 'Studio projects require a local editable workspace.');
         input = reconcileSimulationGraph(old, input);
         if (old) input = pruneBehaviorBindings(input, old);
         // Apply API/graph-replacement 2D moves in the same transaction as their 3D placement.
@@ -626,6 +645,7 @@ export class Repository {
             : {}),
         }));
         Object.assign(graph, remapNotationGraph(graph, nodeIds));
+        Object.assign(graph, remapStudioGraph(graph, nodeIds, { clone: collision }));
         Object.assign(graph, remapAnalysisReferences(graph, nodeIds));
         Object.assign(graph, remapPresentation(graph, nodeIds));
         Object.assign(graph, remapBehaviorLibrary(graph, nodeIds));
@@ -1280,10 +1300,18 @@ export class Repository {
     }
     if (collection === 'templates' && read)
       return (id ? await this.db.templates.get(id) : await this.db.templates.toArray()) as T;
-    if (collection === 'workspace' && action === undefined && id === 'export' && read)
-      return (await this.db.backup()) as T;
-    if (collection === 'workspace' && id === 'import' && method === 'POST')
-      return (await this.restore(payload as WorkspaceBackup, 'merge', options.beforeWrite)) as T;
+    if (collection === 'workspace' && action === undefined && id === 'export' && read) {
+      const backup = await this.db.backup();
+      if (workspaceBackupContainsStudio(backup))
+        throw new StorageError(422, 'Use Studio in the browser to export this workspace backup.');
+      return backup as T;
+    }
+    if (collection === 'workspace' && id === 'import' && method === 'POST') {
+      const backup = decodeWorkspaceTransfer(payload);
+      if (workspaceBackupContainsStudio(backup))
+        throw new StorageError(422, 'Use Studio in the browser to restore this workspace backup.');
+      return (await this.restore(backup, 'merge', options.beforeWrite)) as T;
+    }
     if (collection === 'owners') {
       if (read) return (id ? await this.db.owners.get(id) : await this.db.owners.toArray()) as T;
       if (!remove) return (await this.owner(object(payload), id, options.beforeWrite)) as T;
@@ -1321,12 +1349,13 @@ export class Repository {
           this.importGraph(graph, options.beforeWrite),
         )) as T;
       }
-      return (await this.importGraph(
+      const graph =
         typeof data.data === 'string'
           ? parseImport(data.format as 'json' | 'markdown' | 'csv', data.data, options.byteLimit)
-          : (data.data as Graph),
-        options.beforeWrite,
-      )) as T;
+          : (data.data as Graph);
+      if (graph?.diagram?.settings?.studio !== undefined)
+        throw new StorageError(422, 'Use Studio in the browser to import a Studio project file.');
+      return (await this.importGraph(graph, options.beforeWrite)) as T;
     }
     if (collection === 'export' && method === 'POST') {
       const data = object(payload),
@@ -1660,7 +1689,7 @@ export class Repository {
         const preserved = {
           ...graph,
           diagram: {
-            ...graph.diagram,
+            ...preserveExternalStudio(current.diagram, graph.diagram),
             collaboration: current.diagram.collaboration,
             analytics: current.diagram.analytics,
           },
@@ -1726,7 +1755,7 @@ export class Repository {
               422,
               'Use versioned collaboration actions to change document work.',
             );
-          graph.diagram = patch(graph.diagram, data);
+          graph.diagram = preserveExternalStudio(graph.diagram, patch(graph.diagram, data));
           return (await scoped.saveGraph(graph, version, options.beforeWrite)).diagram as T;
         },
       );

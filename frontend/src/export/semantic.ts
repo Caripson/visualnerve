@@ -12,6 +12,7 @@ import {
 } from './code';
 import Papa from 'papaparse';
 import { assertImportBytes, DEFAULT_IMPORT_LIMIT_BYTES, utf8Bytes } from '../imports/limits';
+import { decodeProjectTransfer } from '../studio/transfer';
 import { getSqlQuerySource, getSqlQueryResult, getSqlQueryRelationship } from '../sql/query-schema';
 import {
   sqlQuerySourceSummary,
@@ -34,20 +35,7 @@ export function parseImport(
   byteLimit = DEFAULT_IMPORT_LIMIT_BYTES,
 ): Graph {
   assertImportBytes(utf8Bytes(text), byteLimit, 'Import file');
-  if (format === 'json') {
-    const graph = JSON.parse(text) as Graph;
-    if (
-      !graph ||
-      typeof graph !== 'object' ||
-      graph.format !== 'visual-nerve' ||
-      graph.formatVersion !== 1 ||
-      !Array.isArray(graph.nodes) ||
-      !Array.isArray(graph.edges) ||
-      !Array.isArray(graph.owners)
-    )
-      throw new Error('Choose a Visual Nerve JSON export (formatVersion 1).');
-    return graph;
-  }
+  if (format === 'json') return decodeProjectTransfer(JSON.parse(text));
   const graph = blankGraph('Imported diagram', format === 'markdown' ? 'mindmap' : 'process');
   const add = (title: string, parentId?: string, level = 0): GraphNode => {
     const n = newNode(graph.diagram.id, {

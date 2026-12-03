@@ -1,0 +1,149 @@
+{
+  "format": "visual-nerve-studio",
+  "formatVersion": 1,
+  "graph": {
+    "format": "visual-nerve",
+    "formatVersion": 1,
+    "diagram": {
+      "id": "dad00000-0000-4000-8000-000000000001",
+      "version": 1,
+      "createdAt": "2026-12-03T00:00:00.000Z",
+      "updatedAt": "2026-12-03T00:00:00.000Z",
+      "name": "Studio · Shared Cast and two sprites",
+      "type": "flowchart",
+      "favorite": false,
+      "tags": [],
+      "metadata": {},
+      "settings": {
+        "grid": true,
+        "snap": false,
+        "studio": {
+          "schemaVersion": 1,
+          "assets": [],
+          "cast": [
+            {
+              "id": "dad10000-0000-4000-8000-000000000001",
+              "name": "Intake card",
+              "content": {
+                "kind": "chartNode"
+              }
+            }
+          ],
+          "sprites": [
+            {
+              "id": "dad10000-0000-4000-8000-000000000002",
+              "castId": "dad10000-0000-4000-8000-000000000001",
+              "name": "Intake front",
+              "nodeId": "dad00001-0000-4000-8000-000000000001",
+              "transform": {
+                "xPx": 80,
+                "yPx": 120,
+                "widthPx": 200,
+                "heightPx": 80,
+                "rotationRad": 0
+              },
+              "opacity": 1
+            },
+            {
+              "id": "dad10000-0000-4000-8000-000000000003",
+              "castId": "dad10000-0000-4000-8000-000000000001",
+              "name": "Intake detail",
+              "nodeId": "dad00001-0000-4000-8000-000000000001",
+              "transform": {
+                "xPx": 340,
+                "yPx": 120,
+                "widthPx": 200,
+                "heightPx": 80,
+                "rotationRad": 0
+              },
+              "opacity": 0.75
+            }
+          ],
+          "scenes": [
+            {
+              "id": "dad10000-0000-4000-8000-000000000004",
+              "name": "Intake walkthrough",
+              "frameCount": 60
+            }
+          ],
+          "channels": [
+            {
+              "id": "dad10000-0000-4000-8000-000000000005",
+              "sceneId": "dad10000-0000-4000-8000-000000000004",
+              "name": "Intake"
+            }
+          ],
+          "spans": [
+            {
+              "id": "dad10000-0000-4000-8000-000000000006",
+              "channelId": "dad10000-0000-4000-8000-000000000005",
+              "spriteId": "dad10000-0000-4000-8000-000000000002",
+              "firstFrame": 0,
+              "endFrame": 30
+            },
+            {
+              "id": "dad10000-0000-4000-8000-000000000007",
+              "channelId": "dad10000-0000-4000-8000-000000000005",
+              "spriteId": "dad10000-0000-4000-8000-000000000003",
+              "firstFrame": 30,
+              "endFrame": 60
+            }
+          ]
+        }
+      }
+    },
+    "nodes": [
+      {
+        "id": "dad00001-0000-4000-8000-000000000001",
+        "version": 1,
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "diagramId": "dad00000-0000-4000-8000-000000000001",
+        "title": "Intake",
+        "nodeType": "process",
+        "x": 80,
+        "y": 120,
+        "width": 200,
+        "height": 86,
+        "tags": [],
+        "ownerIds": [],
+        "collapsed": false,
+        "metadata": {}
+      },
+      {
+        "id": "dad00001-0000-4000-8000-000000000002",
+        "version": 1,
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "diagramId": "dad00000-0000-4000-8000-000000000001",
+        "title": "Review",
+        "nodeType": "process",
+        "x": 400,
+        "y": 120,
+        "width": 200,
+        "height": 86,
+        "tags": [],
+        "ownerIds": [],
+        "collapsed": false,
+        "metadata": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "dad00002-0000-4000-8000-000000000001",
+        "version": 1,
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "diagramId": "dad00000-0000-4000-8000-000000000001",
+        "sourceNodeId": "dad00001-0000-4000-8000-000000000001",
+        "targetNodeId": "dad00001-0000-4000-8000-000000000002",
+        "edgeType": "relationship",
+        "direction": "forward",
+        "style": "solid",
+        "metadata": {},
+        "label": "Next"
+      }
+    ],
+    "owners": []
+  }
+}

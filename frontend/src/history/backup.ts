@@ -15,6 +15,7 @@ import type { WorkspaceDatabase } from '../storage/database';
 import { asWorkspaceStorage } from '../storage/adapter';
 import type { WorkspaceStorage } from '../storage/contracts';
 import { backupGraphIdentity, type BackupGraphMapping } from '../storage/backup-identity';
+import { createStudioIdMap, remapStudioGraph } from '../studio/document';
 import { historyStoreNames } from './store';
 import { historyDigest, historyJsonBytes, historyGraph, historyStorageFailure } from './codec';
 import { historyLimits, type HistoryBackup, type HistoryRows, type HistorySource } from './types';
@@ -348,8 +349,11 @@ async function importHistoryBackupData(
         413,
         'Imported history exceeds the diagram snapshot limit. Nothing was restored.',
       );
-    const { nodes, edges } =
-      mapping.identity ?? backupGraphIdentity(mapping.sourceGraph, mapping.importedGraph);
+    const {
+      nodes,
+      edges,
+      studio = createStudioIdMap(),
+    } = mapping.identity ?? backupGraphIdentity(mapping.sourceGraph, mapping.importedGraph);
     const sourceIds = new Map(
       graphDatasets(mapping.sourceGraph).map((source, index) => [
         source.id,
@@ -439,6 +443,7 @@ async function importHistoryBackupData(
         const datasetMap = new Map([...sourceIds].map(([id, value]) => [id, value!]));
         graph = remapPresentation(graph, nodes);
         graph = remapBehaviorLibrary(graph, nodes);
+        graph = remapStudioGraph(graph, nodes, { clone: !sameDiagram, idMap: studio });
         if (original.diagram.settings.storyboard)
           graph = setStoryboard(graph, {
             ...getStoryboard(original),

@@ -1,3 +1,5 @@
+import { studioDevEnabled } from '../studio/feature';
+
 /** The isolated origin always requires a vault, even if its HTML marker is missing. */
 export function isEncryptedWorkspaceSurface(): boolean {
   return (
@@ -6,4 +8,8 @@ export function isEncryptedWorkspaceSurface(): boolean {
       document.querySelector('meta[name="visualnerve-vault-required"]')?.getAttribute('content') ===
         'true')
   );
+}
+
+export function usesEncryptedWorkspace(): boolean {
+  return studioDevEnabled || isEncryptedWorkspaceSurface();
 }

@@ -22,6 +22,7 @@ import { validateStoryboard } from '../presentation/storyboard';
 import { validateOverviewConfig } from '../overview/types';
 import { validateBuildSpecification } from '../export/build-specification';
 import { validateBehaviorLibrary } from '../behaviors/document';
+import { validateStudioGraph } from '../studio/document';
 import { validateSimulationGraph } from '../simulation/document';
 import { getIbmSymbol } from '../flowchart/ibm-symbols';
 import { canvasGuideLimit, isCanvasGuide, isRulerOrigin } from './canvas-guides';
@@ -250,6 +251,7 @@ export function validateGraph(graph: Graph, trustedDataset?: CsvDataset | CsvDat
     validateBuildSpecification(graph.diagram.settings.buildSpecification);
   if (graph.diagram.settings.behaviors !== undefined)
     validateBehaviorLibrary(graph.diagram.settings.behaviors);
+  validateStudioGraph(graph);
   const trusted = new Set(
     Array.isArray(trustedDataset) ? trustedDataset : trustedDataset ? [trustedDataset] : [],
   );

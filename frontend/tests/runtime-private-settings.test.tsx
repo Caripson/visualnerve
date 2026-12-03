@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrivacyIntro } from '../src/components/DataPrivacy';
 import { DataPrivacy } from '../src/components/DataPrivacySettings';
 import type { WorkspaceBackup } from '../src/storage/database';
-import { isEncryptedWorkspaceSurface } from '../src/security/surface';
+import { usesEncryptedWorkspace } from '../src/security/surface';
 import { exportAllData } from '../src/storage/backup';
 import { clearAppCache } from '../src/security/app-cache';
 import { speechService } from '../src/presentation/speech/service';
@@ -27,7 +27,7 @@ vi.mock('../src/storage/workspace', () => ({
   workspace: { setPreference: vi.fn(), acceptStorage: vi.fn(), deleteAll: vi.fn() },
 }));
 vi.mock('../src/storage/backup', () => ({ exportAllData: vi.fn() }));
-vi.mock('../src/security/surface', () => ({ isEncryptedWorkspaceSurface: vi.fn() }));
+vi.mock('../src/security/surface', () => ({ usesEncryptedWorkspace: vi.fn() }));
 vi.mock('../src/security/app-cache', () => ({ clearAppCache: vi.fn() }));
 vi.mock('../src/imports/preference', () => ({ currentImportLimitBytes: () => 50 * 1024 * 1024 }));
 vi.mock('../src/presentation/speech/service', () => ({ speechService: { dispose: vi.fn() } }));
@@ -54,7 +54,7 @@ function backup(): WorkspaceBackup {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(isEncryptedWorkspaceSurface).mockReturnValue(false);
+  vi.mocked(usesEncryptedWorkspace).mockReturnValue(false);
   vi.mocked(exportAllData).mockResolvedValue(undefined);
   vi.mocked(clearAppCache).mockResolvedValue({ available: true, deletedCaches: [] });
   vi.mocked(disposeVideoExport).mockResolvedValue(undefined);
@@ -82,7 +82,7 @@ describe('privacy settings on the selected workspace surface', () => {
   });
 
   it('shows old-credential guidance at encrypted first use and in data settings', () => {
-    vi.mocked(isEncryptedWorkspaceSurface).mockReturnValue(true);
+    vi.mocked(usesEncryptedWorkspace).mockReturnValue(true);
     const intro = render(<PrivacyIntro />);
     expect(
       screen.getByText(
@@ -103,7 +103,7 @@ describe('privacy settings on the selected workspace surface', () => {
   });
 
   it('downloads through the authoritative exporter and identifies the encrypted copy accurately', async () => {
-    vi.mocked(isEncryptedWorkspaceSurface).mockReturnValue(true);
+    vi.mocked(usesEncryptedWorkspace).mockReturnValue(true);
     render(<DataPrivacy restore={vi.fn()} deleted={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Export all data' }));
     expect(exportAllData).toHaveBeenCalledOnce();
@@ -113,7 +113,7 @@ describe('privacy settings on the selected workspace surface', () => {
   });
 
   it('delegates the original encrypted file to the credential reader before opening restore', async () => {
-    vi.mocked(isEncryptedWorkspaceSurface).mockReturnValue(true);
+    vi.mocked(usesEncryptedWorkspace).mockReturnValue(true);
     const restored = backup();
     const restore = vi.fn();
     const onReadBackup = vi.fn(async () => restored);

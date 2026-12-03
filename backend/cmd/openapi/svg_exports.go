@@ -117,5 +117,5 @@ func addSVGExportPaths(add func(string, string, string, string, string, string),
 	)
 	legacy := schemas["Export"].(object)
 	legacy["description"] = legacy["description"].(string) + " " + svgExportLegacyPolicy
-	paths["/export"].(object)["post"].(object)["description"] = svgExportLegacyPolicy + " " + svgTransparentPolicy + " The option is allowed only for SVG."
+	paths["/export"].(object)["post"].(object)["description"] = svgExportLegacyPolicy + " " + svgTransparentPolicy + " The option is allowed only for SVG. Use the Studio editor to export complete Studio project JSON."
 }

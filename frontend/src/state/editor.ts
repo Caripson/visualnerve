@@ -16,6 +16,7 @@ import {
   revokeBehaviorSource,
 } from '../behaviors/trust';
 import { reconcileSimulationGraph } from '../simulation/document';
+import { getStudioProject, StudioDocumentError, validateStudioGraph } from '../studio/document';
 import { addConnectedNode, type ConnectedNodeType } from '../nodes/connected-node';
 import { createEditorConnection, createEditorNode } from '../nodes/graph-edits';
 import { create } from 'zustand';
@@ -213,11 +214,19 @@ export const useEditor = create<Editor>((set, get) => ({
   command: (label, change, coalesce = false) => {
     const s = get();
     if (!s.graph) return;
-    const changed = change(s.graph);
     let reconciled: Graph;
     try {
+      if (s.graph.diagram.settings.studio !== undefined && !getStudioProject(s.graph))
+        throw new StudioDocumentError(
+          422,
+          'STUDIO_UNSUPPORTED_VERSION',
+          'diagram.settings.studio',
+          'Update Visual Nerve to edit this Studio project version.',
+        );
+      const changed = change(s.graph);
       collaborationPermissions.assertWrite(s.graph.diagram.id, s.graph, changed);
       reconciled = reconcileSimulationGraph(s.graph, changed);
+      validateStudioGraph(reconciled);
       if (
         reconciled.diagram.notation ||
         reconciled.nodes.some((node) => node.notation) ||
@@ -274,7 +283,8 @@ export const useEditor = create<Editor>((set, get) => ({
       delta.edges.length ||
       delta.nodeOrder ||
       delta.edgeOrder ||
-      delta.simulation
+      delta.simulation ||
+      delta.diagram?.before.settings.studio !== delta.diagram?.after.settings.studio
         ? { commandError: '' }
         : {}),
       ...(changedFilters ? { filters: analysisFilters(next) } : {}),

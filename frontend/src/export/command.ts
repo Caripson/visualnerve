@@ -16,6 +16,8 @@ export async function exportCommand(
   if (data.format !== 'svg') {
     if (Object.keys(data).some((key) => !['diagramId', 'format'].includes(key)))
       throw new StorageError(422, 'Export options are available only for SVG.');
+    if (data.format === 'json' && graph.diagram.settings.studio !== undefined)
+      throw new StorageError(422, 'Use Studio in the browser to export the complete project JSON.');
     return data.format === 'markdown' ? markdown(graph) : graph;
   }
   if (

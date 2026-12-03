@@ -13,6 +13,7 @@ import { createNotationGraph } from '../notation/templates';
 import { remapNotationGraph } from '../notation/remap';
 import { createIbmFlowchartGraph } from '../flowchart/template';
 import { remapGraphCollaboration } from '../collaboration/model/remap';
+import { remapStudioGraph } from '../studio/document';
 const files = import.meta.glob<Graph>('./*.json', { eager: true, import: 'default' });
 export function instantiate(key: string, name: string, source?: Graph): Graph {
   if (!source && key === 'datacenter-capacity') return new DatacenterCapacityExample().graph(name);
@@ -61,6 +62,7 @@ export function instantiate(key: string, name: string, source?: Graph): Graph {
   }));
   Object.assign(graph, remapNotationGraph(graph, ids));
   Object.assign(graph, remapBehaviorLibrary(graph, ids));
+  Object.assign(graph, remapStudioGraph(graph, ids, { clone: true }));
   if (graph.simulation) graph.simulation = remapSimulationModel(graph.simulation, ids, ids);
   if (graph.diagram.analytics)
     graph.diagram.analytics = remapAnalytics(graph.diagram.analytics, ids);

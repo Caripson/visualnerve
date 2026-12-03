@@ -16,13 +16,15 @@ export function mcpSetupNote(
   websiteOrigin: string,
   bridgeAddress: string,
   encryptedSurface = false,
+  workspaceQuery?: '?studio=1',
 ): string {
   const requested = new URL(websiteOrigin);
   const production = ['app.visualnerve.com', 'www.visualnerve.com', 'visualnerve.com'].includes(
     requested.hostname,
   );
   const website = production ? 'https://app.visualnerve.com' : requested.origin;
-  const workspace = new URL(production || encryptedSurface ? '/' : '/app/', website).href;
+  const workspace = new URL(production || encryptedSurface ? '/' : '/app/', website);
+  if (!production && encryptedSurface && workspaceQuery) workspace.search = workspaceQuery;
   const reference = new URL('/api/docs/', website).href;
   const bridge = localBridgeUrl(bridgeAddress);
   const mcp = mcpServerUrl(bridgeAddress);
@@ -45,7 +47,7 @@ export function mcpSetupNote(
   return [
     'Connect this workspace through standard MCP.',
     `Visual Nerve website: ${website}`,
-    `Browser workspace: ${workspace}`,
+    `Browser workspace: ${workspace.href}`,
     `API reference: ${reference}`,
     `MCP server on this computer: ${mcp}`,
     `Bridge health on this computer: ${health.href}`,
