@@ -4,9 +4,9 @@ summary: "Look up Behavior versions, syntax, types, events, actions, execution l
 weight: 28
 ---
 
-Visual Nerve Script is the language for **Behaviors**. A definition contains the source and its language version. A binding attaches an event-driven definition to a node and supplies that instance's parameters. A manual workflow takes parameters when you run it. Lingo inspired the handler blocks and reusable Behaviors. Visual Nerve Script defines its own syntax, node types and kinds of work a script can request.
+Visual Nerve Script is the language for **Behaviors**. A definition contains the source and its language version. A binding attaches an event-driven definition to an object and supplies that instance's parameters. A manual workflow takes parameters when you run it. Lingo inspired the handler blocks and reusable Behaviors. Visual Nerve Script defines its own syntax, object types and kinds of work a script can request.
 
-For setup, troubleshooting and editable templates, see the [Behaviors guide](/help/behaviors/).
+For Charts and Process Simulator, start with the [Behaviors guide](/help/behaviors/). For animation, Stage and interactive playback in the Studio development preview, try the [Studio recipes](/help/studio-recipes/).
 
 ## Language versions and host support
 
@@ -17,25 +17,24 @@ For setup, troubleshooting and editable templates, see the [Behaviors guide](/he
 | 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
 | 4 | Sprite and frame events, Stage activation, Score signals and marker jumps, sprite paint, physics commands and live Explore inputs | The Studio development workspace and compatible Player packages. |
 
-The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1`. Every saved source requires approval in the current open diagram before execution.
+The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1` for the regular library. For Studio authoring, run the [Studio development preview](/help/studio-templates/#open-studio). Every saved source requires approval in the current open diagram. A Player tab asks for its own approval for the sources included in its package.
 
-Every definition keeps its stored version. A version 1 definition continues to use version 1 syntax and behavior. You can inspect source saved under a version the current app cannot execute. Such a definition reports an unsupported-version diagnostic at line 1, column 1. The language version is independent of the native diagram or workspace backup format version.
+| Version field | What it governs |
+| --- | --- |
+| Behavior `version` | Selects the parser and language contract for a saved definition. A version 1 definition continues to use version 1 syntax and behavior. |
+| Project and transfer formats | Graph `formatVersion: 1` describes the diagram. `diagram.settings.studio.schemaVersion: 1` describes its Studio project. The Studio project and workspace transfer envelopes have their own `formatVersion: 1`. |
+| Host capability | Chooses which handlers and actions the open surface accepts. The Charts editor can run a version 3 manual workflow. The Studio sprite and frame hosts run version 4 handlers. The Process Simulator runs the captured native model Behaviors. |
+| Player package and runtime | The Player manifest records `formatVersion: 1`, `hostVersion: 1`, `studioSchemaVersion: 1`, included language versions, and the exact runtime identity and file digests. A physics package also pins the solver and fixed step size. |
 
-In Studio development, use `set control ID to VALUE` in a reviewed frame or sprite Behavior to update a control in the running model. The first expression supplies the saved Explore control UUID as text. The second supplies an allowed boolean or numeric value. The runtime applies the change at a model boundary and records it in Explore. Reset restores the captured initial values.
+An unsupported-language diagnostic points to line 1, column 1. Inspect the saved source and open it with a host that supports that language version. For a Player runtime mismatch, open the presentation with the runtime bundled in the original ZIP. [Player and publication](/help/presentations/#share-a-studio-presentation-with-player)
 
-Use `on spriteActivated` to handle a click, tap or keyboard activation of a sprite in Preview or Player. `event.input` gives the input type. For example, declare `parameter destination as text` and use `go to marker destination` inside the handler. Bind that parameter to a saved Score marker in **Sprite Behaviors**. **Activation preset** can set up a reusable marker jump or opacity change. Review and allow the saved source before playing.
+### Studio objects and attachments
 
-Attach a saved Behavior from Cast to the whole Stage sprite, an exact Score span, or an absolute Score frame. Use a sprite handler for a sprite or span and a frame handler for frame code. Every attachment keeps its own parameters. A span binding runs during its authored span and follows that span when it moves. Choose **Attach Behavior** in Cast to select a target without dragging.
+Charts holds the diagram and its process model. Cast holds reusable artwork, text, buttons and Behavior definitions. A Stage sprite is a placed instance of a Cast member with its own geometry and optional Chart or physics links. Score organizes presentation scenes, tracks and spans. A span places a sprite over a frame interval. A marker names a saved destination frame, while a cue requests a transition or transport action on arrival.
 
-Studio checks the source, scope and required parameter values for enabled version 4 attachments before playback. The run can include up to 500 active attachments across sprites, spans and frames. If a check fails, the message identifies the attachment and the relevant code location when available.
+Attach a saved Behavior to a whole Stage sprite, an exact Score span, or an absolute Score frame. In **Cast**, choose **Attach Behavior** to select a target with the keyboard. Every attachment keeps its own parameters and runtime properties. A span attachment follows that span when it moves. Use the same definition with different values on multiple sprites or spans. Studio validates the source, scope and required parameters before playback. A run can include up to 500 enabled v4 attachments.
 
-In Studio, **Window → Behavior diagnostics** opens the execution trace independently of Score. Filter the rows, then open a captured source location or try a handler with a captured or explicit test event. Each trial starts from the source's initial properties and reports proposed actions in the panel. The test leaves the live run, project and saved source approvals intact.
-
-If a version 4 Behavior fails during playback, Studio pauses at the fault and shows the binding and code location. Inspect the error in **Behavior diagnostics**. Use **Reset** to start again from the reviewed inputs, or **Stop** to end the run.
-
-Use `on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` for typed contacts. A contact exposes `event.bodyId`, `event.otherBodyId`, their collider IDs, `event.contactId`, `event.contactKind` and `event.normalImpulseMilliNs`. In a sprite entry handler, `apply impulse 4 0 to body event.bodyId` gives the sprite's linked dynamic body one horizontal impulse of 4 N·s. `apply force X Y to body ID` applies force for one step. `set velocity X Y of body ID` drives a kinematic body. Commands run at a fixed solver step, and can be compared using the **Mass and impulse** example under **Window → Physics examples**.
-
-`remove body ID` removes an active body at the next fixed solver step. `add body ID` restores an absent body to its saved position and velocity. Both take the body UUID from the run's captured definitions.
+Version 4 has `text`, `number` and `boolean` parameters. A Stage, body, marker or Explore reference used by a v4 action is its saved UUID as text. Use the host's object picker where available. The [type rules](#types-literals-and-parameters) for `node` and `resource` references apply to versions 1–3. Version 4 also supports typed locals, counted repeats and up to 16 properties per definition in sprite, span and frame contexts. Properties start at their declared values for each attachment on a fresh run. The same instance keeps its properties across frame visits and span re-entry within that run.
 
 ## Source and identifiers
 
@@ -171,6 +170,72 @@ Save unfinished source with **Save draft**. Use **Activate source** to save and 
 The Behavior library shows the language version and keeps the working draft separate from the active source. For supported versions, the source editor highlights syntax and suggests terms for the current handler. Use **Suggestions** or press **Ctrl+Space** in the source field. Use the arrow keys to move through suggestions, **Enter** or **Tab** to insert, and **Escape** to dismiss.
 
 Select a diagnostic's line and column to jump to the problem. A trace link opens the recorded source at that line. Saved simulation runs use the source and language version captured when the run started, even after you edit the definition. Opening captured source leaves replay approval unchanged.
+
+## Studio events
+
+These version 4 handlers require the Studio development preview or a compatible Player. An exact span uses the same language scope as a sprite.
+
+<!-- vn-registry: studio-events -->
+| Handler | Context | Target | Readable fields |
+| --- | --- | --- | --- |
+| `on spriteEntered` | Sprite or Score span | Active span enters | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
+| `on spriteExited` | Sprite or Score span | Active span exits | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
+| `on spriteActivated` | Sprite or Score span | Sprite activated in Stage preview or Player | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.input` (text) |
+| `on spriteContact` | Sprite or Score span | Legacy name for a contact begin | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
+| `on spriteContactBegin` | Sprite or Score span | Shapes start touching | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
+| `on spriteContactImpact` | Sprite or Score span | Impact meets the solver threshold | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
+| `on spriteContactEnd` | Sprite or Score span | Shapes stop touching | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
+| `on frameEntered` | Score frame | Exact authored scene and frame | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number) |
+
+`event.tick` counts Studio ticks at 3,000 per second. `event.frame` is the current zero-based Score frame. A return to a frame gets a new `event.arrivalOrdinal`. Unscheduled sprites use an empty span ID, and a sprite without a physics link has an empty body ID. `event.input` is `pointer`, `touch`, `keyboard` or `api` according to how activation was accepted. Contact kind is `begin`, `impact` or `end`. The impulse field is measured in milli-newton-seconds for an impact and is zero for begin and end. Use one of `spriteContact` and `spriteContactBegin` in a definition.
+
+## Studio actions
+
+<!-- vn-registry: studio-actions -->
+| Syntax | Handlers | Effect |
+| --- | --- | --- |
+| `set opacity of sprite to percent` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
+| `set color of sprite to color` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
+| `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
+| `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
+| `set velocity x y of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
+| `add body bodyId` | All Studio handlers | Restore an absent captured body to its saved pose and velocity at a solver step. |
+| `remove body bodyId` | All Studio handlers | Remove an active body at a solver step. |
+| `set control id to value` | All Studio handlers | Change an Explore control at a model boundary. Use its saved UUID and an allowed number or boolean. |
+| `signal score name` | All Studio handlers | Send a named signal to Score. A matching wait can continue or go to its chosen marker. |
+| `go to marker target` | `spriteActivated` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
+
+Body actions resolve IDs in the captured world. For example, `apply impulse 4 0 to body event.bodyId` gives the event sprite's linked dynamic body a horizontal impulse of 4 N·s. The **Mass and impulse** example under **Window → Physics examples** lets you compare the effect at two masses.
+
+## Studio property ownership
+
+**Inspector → Rendered properties** shows the projected values and their sources. Static values are the authored starting point. Physics owns linked geometry during a run. A saved animation track reserves its property in the active span. A presentation binding reserves its property across the sprite's spans. Painting an exited sprite from `spriteExited` records a conflict in the trace. The project allows one binding per sprite property and rejects a binding on a property already animated or owned by its linked body. Retarget the binding, remove the competing track or change the value at its controlling source. A valid binding maps the live model or body value into a visual range. If the bound value is temporarily unavailable, Studio shows the sprite's authored value. [Bind a sprite to a model value](/help/studio-recipes/#bind-a-sprite-to-a-model-value)
+
+## Studio clocks and replay
+
+| Control | What happens |
+| --- | --- |
+| **Pause** | Stops the model clock, physics and live Score together at an ordered boundary. |
+| **Hold Score** | Holds automatic frame advances. Queues and bodies keep moving, and matching signals can still arrive. |
+| **Goto** and **Loop** | Move the Score cursor. Skipped frames run no cues. Entering the destination runs its cues and leaves the current model, body state and instance counters in place. |
+| **Preview frame** | Samples the chosen authored frame with a frozen live snapshot, when one exists. Scrubbing skips handler dispatch. **Return to live Score** restores the paused live cursor. |
+| **Verify replay** | Rebuilds the paused or completed boundary from the exact capture and recorded inputs. A successful verification preserves that boundary for a later Play. |
+| **Reset** | Returns to the captured inputs, initial model and body state, and initial Score position. Use **Stop run** followed by **Play** to capture a newer saved revision. |
+
+Hold Score in the checkout recipe and watch the waiting queue drain. Pause stops the queue and the frame together. A colored sprite or an illustrative animation is part of the presentation. Check the published Work metric or physics values for the calculated result. [Try the queue hold](/help/studio-recipes/#hold-score-until-a-queue-condition)
+
+## Studio diagnostics and recovery
+
+Open **Window → Behavior diagnostics** to filter the trace by source, target or event. **Inspect source** opens the captured revision at the recorded line and column. **Open target** selects the related sprite, span or frame when it still exists. **Handler trial** starts from the source's declared properties and proposes effects in isolation. Use a trace event or enter a test event to try the same parameters.
+
+| Symptom | Recovery |
+| --- | --- |
+| Unsupported language, project or Player version | Preserve the original file and use a build with the required host support. For a Player runtime mismatch, use the bundled runtime and original package files together. |
+| Missing asset or property source | Restore the referenced original, or replace the Cast member's asset with a valid local file. For a missing binding source, choose an existing Work node or body and save. Review a new Player package after the repair. |
+| Source or property conflict | Inspect the exact source position and target. Correct or disable a failing attachment. For a visual conflict, inspect **Rendered properties** and edit the controlling source. Stop and start a fresh run after saving. |
+| Budget stop | Inspect the first offending action or cue. Reduce repeated work, or move a repeating jump to a later frame so each arrival has time to advance. **Reset** restores the reviewed capture. **Stop run** releases it so a corrected revision can start. |
+
+A failed enabled-source check identifies its attachment before a run starts. During playback a v4 evaluation or host fault pauses at the failing boundary and leaves the trace available. Core per-handler limits are the same [running limits](#running-limits-and-diagnostics) described above. Studio also caps Behavior dispatch at 256 handlers per tick and Score at 64 cue or marker jumps per tick. Behavior Score signals share the language's causal depth, per-tick and per-run proposal limits. Replay retains up to 16,384 external commands per reset in the live session.
 
 ## Examples
 

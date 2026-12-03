@@ -28,6 +28,19 @@ Visual Nerve turns ideas, data and code into diagrams you can explore, annotate,
 | Work on one diagram with approved people | [Realtime collaboration](/help/collaboration/) |
 | Connect Codex or another MCP client | [API and MCP setup](/help/api-mcp/) |
 
+## Studio development preview
+
+| I want to… | Start here |
+| --- | --- |
+| Start Studio and open a project | [Studio templates](/help/studio-templates/) |
+| Work on a diagram and its process model | [Edit objects and relationships](/help/editing/) and [run the checkout model](/help/studio-recipes/#hold-score-until-a-queue-condition) |
+| Use Stage, Cast and sprites | [Reuse Cast members](/help/presentations/#reuse-cast-in-another-studio-project) and [give a drawn object physics](/help/studio-recipes/#physics-for-drawn-objects) |
+| Animate a scene | [Score and keyframes](/help/presentations/#animate-a-sprite-in-studio) |
+| Attach Behaviors and write scripts | [Studio handlers and actions](/help/visual-nerve-script/#studio-events) |
+| Explain a diagram or explore a scenario | [Build a guided explanation](/help/studio-templates/#from-a-sketch-to-an-interactive-explanation) and [test network redundancy](/help/studio-templates/#network-redundancy) |
+| Review and share a Player package | [Studio Player](/help/presentations/#share-a-studio-presentation-with-player) |
+| Recover from a playback or asset error | [Studio diagnostics](/help/visual-nerve-script/#studio-diagnostics-and-recovery) |
+
 ## How to use these guides
 
 Each guide explains what the feature does, where to find it, the steps to try, how to read the result and what to check if it goes wrong. Use **Search help** for a label, a task or a format; it searches this documentation locally. **On this page** jumps to a specific procedure. Select a screenshot to inspect it at its full size.

@@ -5,9 +5,11 @@ import { BehaviorSourceLocationButton } from './BehaviorSource';
 export function BehaviorDiagnosticMessage({
   diagnostic,
   sourceLink,
+  studio = false,
 }: {
   diagnostic: BehaviorDiagnostic;
   sourceLink?: { name: string; open(event: MouseEvent<HTMLButtonElement>): void };
+  studio?: boolean;
 }) {
   return (
     <p className="behavior-diagnostic">
@@ -22,7 +24,15 @@ export function BehaviorDiagnosticMessage({
       )}
       {' · '}
       {diagnostic.message}{' '}
-      <a href="/help/behaviors/#troubleshoot-a-behavior" target="_blank" rel="noreferrer">
+      <a
+        href={
+          studio
+            ? '/help/visual-nerve-script/#studio-diagnostics-and-recovery'
+            : '/help/behaviors/#troubleshoot-a-behavior'
+        }
+        target="_blank"
+        rel="noreferrer"
+      >
         Diagnostic help
       </a>
     </p>

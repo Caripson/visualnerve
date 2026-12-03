@@ -6,6 +6,8 @@ weight: 2
 
 In the local Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose **Template guide** in the project toolbar to reopen its instructions.
 
+## Open Studio
+
 ```sh
 cd frontend
 npm ci
@@ -13,6 +15,8 @@ VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
 ```
 
 Open Studio, complete its encrypted workspace setup, and accept local storage. All five templates use synthetic examples. [Open local Studio](http://127.0.0.1:5183/?studio=1)
+
+With Hugo 0.140 or later on your PATH, **Guide** in the local editor opens Help built from the same checkout.
 
 ## Pick an example
 
@@ -49,3 +53,5 @@ To draw another ball, stop the run, select **Draw circle** in Stage and draw abo
 7. Open **Window → Export Player package**, select the scene and your saved Explain step, and choose **Review package**. Choose **Open audience preview** to open the reviewed package in a separate Player tab. Open **Behavior sources** in Player and review and allow the included source for that session. Try the picture in **Free play** and choose **Explain** to see the saved step. Back in the editor, choose **Download Player package** to save the reviewed ZIP. [Player and publication guide](/help/presentations/)
 
 To compare a fresh playthrough with the current one, pause it and choose **Verify replay**. Use **Reset** to return to the captured starting state. After editing a saved project, use **Stop run** and **Play** to start with the new revision. Scrubbing **Preview frame** lets you inspect the picture and animation while retaining the live run position.
+
+Continue with [Studio recipes](/help/studio-recipes/) or the [Language Reference](/help/visual-nerve-script/#studio-events).

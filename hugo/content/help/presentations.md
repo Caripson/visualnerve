@@ -146,4 +146,12 @@ Drag a keyframe or focus it and press Left or Right Arrow to move it by one fram
 
 To edit at the current playhead from Stage, select **Edit Stage keyframes** in the Stage title bar. Before playing or with playback paused, choose **Record position on Stage** and drag the sprite. Before the first preview, recording opens at the start of the selected span. Releasing the sprite saves a position keyframe at the editing playhead. Dragging again at the same frame updates that key. Choose **Done** to exit recording. A regular drag in **Build** edits the sprite's base position. Keyframe edits are undoable and apply to the next run you start.
 
+## Share a Studio presentation with Player
+
+1. In the local Studio preview, save the project. Open **Window → Export Player package**, choose which Score scenes, Explain steps and Explore controls to publish, and select **Review package**.
+2. Check the revision, settings, included originals and exact script versions in the review. Choose **Open audience preview** and try the presentation in the separate Player tab. Use **Behavior sources** to approve each included script for that tab.
+3. Back in the review, choose **Download Player package**. To publish it on a static HTTPS site you control, extract and upload the whole ZIP into one directory. Test that address in a fresh browser session before sharing it.
+
+The ZIP contains a copy of the saved presentation, its included assets and its matching Player runtime. Changes in Studio apply to a new export. If an installed Player reports an unsupported runtime, open the extract with the runtime bundled in the ZIP and keep the manifest, content and files from that export together.
+
 Continue with [3D diagrams](/help/3d/), [sharing and exports](/help/sharing/) or [API/MCP presentation control](/help/api-mcp/).

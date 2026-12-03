@@ -49,6 +49,7 @@ const guideNames = [
   "behaviors",
   "visual-nerve-script",
   "studio-templates",
+  "studio-recipes",
 ];
 export const policyNames = ["privacy", "security", "license"];
 const generatedFiles = [

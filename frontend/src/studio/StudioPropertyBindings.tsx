@@ -361,6 +361,13 @@ export function StudioPropertyBindings({
           Add binding
         </button>
       </header>
+      <a
+        href="/help/studio-recipes/#bind-a-sprite-to-a-model-value"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Binding help
+      </a>
       {!sources.length && !bindings.length && !disabled && (
         <p>No Chart work metrics or physics body values are available.</p>
       )}

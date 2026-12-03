@@ -16,6 +16,8 @@ import {
   type StudioBehaviorTrialResult,
 } from './behavior-diagnostics';
 import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
+import type { StudioCastBehaviorTarget } from './cast-behaviors';
+import type { StudioProjectV1 } from './document';
 import './behavior-diagnostics.css';
 
 type TrialSeed = {
@@ -123,7 +125,7 @@ function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
       <section aria-label="Trial result">
         <p role="status">Trial stopped during {result.stage}.</p>
         {result.path && <p>{result.path}</p>}
-        <BehaviorDiagnosticMessage diagnostic={result.diagnostic} />
+        <BehaviorDiagnosticMessage diagnostic={result.diagnostic} studio />
       </section>
     );
   return (
@@ -299,7 +301,7 @@ function HandlerTrial({
           </select>
         </label>
       </div>
-      {compiled && !compiled.ok && <BehaviorDiagnosticMessage diagnostic={compiled.error} />}
+      {compiled && !compiled.ok && <BehaviorDiagnosticMessage diagnostic={compiled.error} studio />}
       {eventFields.length > 0 && (
         <fieldset>
           <legend>Event values</legend>
@@ -359,10 +361,14 @@ export function StudioBehaviorDiagnostics({
   open,
   run,
   definitions,
+  project,
+  onOpenTarget,
 }: {
   open: boolean;
   run?: StudioSimulationView;
   definitions: readonly BehaviorDefinition[];
+  project?: StudioProjectV1;
+  onOpenTarget: (definitionId: string, target: StudioCastBehaviorTarget) => void;
 }) {
   const lastRun = useRef<StudioSimulationView>(undefined);
   useLayoutEffect(() => {
@@ -385,6 +391,22 @@ export function StudioBehaviorDiagnostics({
     () => definitions.filter(({ version }) => version === BEHAVIOR_STUDIO_VERSION),
     [definitions],
   );
+  const savedTargets = useMemo(() => {
+    const targets = new Map<string, { definitionId: string; target: StudioCastBehaviorTarget }>();
+    if (!open) return targets;
+    for (const { id, definitionId, spriteId, spanId } of project?.behaviorInstances ?? []) {
+      targets.set(id, {
+        definitionId,
+        target: spanId
+          ? { kind: 'span', spriteId, spanId, bindingId: id }
+          : { kind: 'sprite', spriteId, bindingId: id },
+      });
+    }
+    for (const { id, definitionId, sceneId, frame } of project?.frameBehaviors ?? []) {
+      targets.set(id, { definitionId, target: { kind: 'frame', sceneId, frame, bindingId: id } });
+    }
+    return targets;
+  }, [open, project]);
   const rows = useMemo(() => {
     if (!open || !runProject) return [];
     const sprites = new Map(runProject.sprites.map(({ id, name }) => [id, name]));
@@ -469,6 +491,13 @@ export function StudioBehaviorDiagnostics({
         >
           Handler trial
         </button>
+        <a
+          href="/help/visual-nerve-script/#studio-diagnostics-and-recovery"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Diagnostics help
+        </a>
       </div>
       <div className="studio-diagnostics-trace" hidden={view !== 'trace'}>
         {capture && (
@@ -540,6 +569,8 @@ export function StudioBehaviorDiagnostics({
               <ol className="studio-diagnostics-rows" aria-label="Behavior trace rows">
                 {matching.slice(0, limit).map(({ key, row, target, scene, source, parameters }) => {
                   const { event } = row;
+                  const saved = savedTargets.get(row.instanceId);
+                  const canOpenTarget = saved?.definitionId === row.definitionId;
                   const seed: TrialSeed | undefined =
                     source && capture
                       ? {
@@ -580,19 +611,31 @@ export function StudioBehaviorDiagnostics({
                             : ''}
                         </small>
                       )}
-                      {seed && (
+                      {(seed || canOpenTarget) && (
                         <div className="studio-diagnostics-tabs">
-                          <button
-                            type="button"
-                            onClick={(event) =>
-                              setInspection({ seed, row, trigger: event.currentTarget })
-                            }
-                          >
-                            Inspect source
-                          </button>
-                          <button type="button" onClick={() => useTrial(seed)}>
-                            Use event in trial
-                          </button>
+                          {canOpenTarget && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenTarget(saved.definitionId, saved.target)}
+                            >
+                              Open target
+                            </button>
+                          )}
+                          {seed && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={(event) =>
+                                  setInspection({ seed, row, trigger: event.currentTarget })
+                                }
+                              >
+                                Inspect source
+                              </button>
+                              <button type="button" onClick={() => useTrial(seed)}>
+                                Use event in trial
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
                     </li>

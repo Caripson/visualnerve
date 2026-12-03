@@ -295,7 +295,7 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
-test('inspects exact captured source and trials a handler without mutating Studio', async ({
+test('opens live targets, inspects exact captured source and trials a handler without mutating Studio', async ({
   page,
   playwright,
 }) => {
@@ -313,6 +313,9 @@ test('inspects exact captured source and trials a handler without mutating Studi
       '  set visits to visits + 1',
       '  set opacity of sprite to amount + visits',
       'end',
+      'on spriteEntered',
+      '  signal score "diagnostic-span"',
+      'end',
     ].join('\n'),
   };
   const frameSource = {
@@ -329,14 +332,32 @@ test('inspects exact captured source and trials a handler without mutating Studi
     enabled: true,
     parameters: {},
   };
+  const channelId = randomUUID();
+  project.channels.push({ id: channelId, sceneId: fixture.sceneId, name: 'Diagnostic span' });
+  const span = {
+    id: randomUUID(),
+    spriteId: fixture.decorativeId,
+    channelId,
+    firstFrame: 0,
+    endFrame: 90,
+  };
+  const spanBinding = {
+    id: randomUUID(),
+    definitionId: activationSource.id,
+    spriteId: span.spriteId,
+    spanId: span.id,
+    enabled: true,
+    parameters: { amount: 39 },
+  };
+  project.spans.push(span);
   graph.diagram.settings.behaviors = {
     definitions: [activationSource, frameSource],
     bindings: [],
   };
-  project.behaviorInstances = project.behaviorInstances!.map((binding) => ({
-    ...binding,
-    parameters: { amount: 39 },
-  }));
+  project.behaviorInstances = [
+    ...project.behaviorInstances!.map((binding) => ({ ...binding, parameters: { amount: 39 } })),
+    spanBinding,
+  ];
   project.frameBehaviors = [frameBinding];
 
   const password = await openScriptedStage(page, fixture);
@@ -436,6 +457,10 @@ test('inspects exact captured source and trials a handler without mutating Studi
     await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
     await expect(diagnostics).toBeVisible();
     await expect(score).toBeHidden();
+    await expect(diagnostics.getByRole('link', { name: 'Diagnostics help' })).toHaveAttribute(
+      'href',
+      '/help/visual-nerve-script/#studio-diagnostics-and-recovery',
+    );
     const rows = diagnostics.getByRole('list', { name: 'Behavior trace rows', exact: true });
     const activationRow = rows.locator(
       `[data-binding-id="${fixture.binding.id}"][data-event="spriteActivated"][data-outcome="applied"]`,
@@ -443,9 +468,28 @@ test('inspects exact captured source and trials a handler without mutating Studi
     const frameRow = rows.locator(
       `[data-binding-id="${frameBinding.id}"][data-event="frameEntered"][data-outcome="applied"]`,
     );
+    const spanRow = rows.locator(
+      `[data-binding-id="${spanBinding.id}"][data-event="spriteEntered"][data-outcome="applied"]`,
+    );
     await expect(activationRow).toBeVisible();
     await expect(activationRow).toHaveAttribute('data-tick', String(capturedInput.tick));
     await expect(frameRow).toBeVisible();
+
+    await frameRow.getByRole('button', { name: 'Open target', exact: true }).click();
+    await expect(frame.locator(`[data-behavior-binding-id="${frameBinding.id}"]`)).toBeFocused();
+    await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+    await spanRow.getByRole('button', { name: 'Open target', exact: true }).click();
+    const spanEditor = page.getByRole('region', {
+      name: `Span Behaviors for ${decorative} · frames 0 through 89`,
+      exact: true,
+    });
+    await expect(
+      spanEditor.locator(`[data-behavior-binding-id="${spanBinding.id}"]`),
+    ).toBeFocused();
+    await activationRow.getByRole('button', { name: 'Open target', exact: true }).click();
+    await expect(
+      spriteEditor.locator(`[data-behavior-binding-id="${fixture.binding.id}"]`),
+    ).toBeFocused();
 
     const sourceFilter = diagnostics.getByRole('combobox', { name: 'Trace source', exact: true });
     const targetFilter = diagnostics.getByRole('combobox', { name: 'Trace target', exact: true });
@@ -534,6 +578,17 @@ test('inspects exact captured source and trials a handler without mutating Studi
       }),
     ).toBeVisible();
     await expect(activationRow).toBeVisible();
+    await eventFilter.selectOption('');
+    await rest(`${studio}/commands`, 'POST', {
+      baseVersion: saved.diagram.version,
+      actions: [
+        { type: 'behavior.binding.remove', target: { spanId: span.id }, bindingId: spanBinding.id },
+      ],
+    });
+    await expect(spanRow.getByRole('button', { name: 'Open target', exact: true })).toHaveCount(0);
+    await expect(
+      spanRow.getByRole('button', { name: 'Inspect source', exact: true }),
+    ).toBeVisible();
     await diagnostics.getByRole('button', { name: 'Close Behavior diagnostics panel' }).click();
     await expect(reviewChanged).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();

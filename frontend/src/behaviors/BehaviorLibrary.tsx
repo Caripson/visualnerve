@@ -147,6 +147,9 @@ export function BehaviorLibrary({
           <a href="/help/behaviors/" target="_blank" rel="noreferrer">
             Behavior guide
           </a>
+          <a href="/help/visual-nerve-script/" target="_blank" rel="noreferrer">
+            Language reference
+          </a>
           {!editing && (
             <button
               type="button"

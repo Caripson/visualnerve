@@ -11,6 +11,7 @@ import {
 const helpGuides = [
   "getting-started",
   "studio-templates",
+  "studio-recipes",
   "editing",
   "layouts",
   "3d",

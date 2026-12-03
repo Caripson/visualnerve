@@ -381,6 +381,9 @@ export function StudioBehaviorEditor({
   return (
     <section className="studio-behavior-editor" aria-label={`${editorLabel} for ${targetLabel}`}>
       <h3>{editorLabel}</h3>
+      <a href="/help/visual-nerve-script/#studio-events" target="_blank" rel="noreferrer">
+        Studio events and actions
+      </a>
       <label>
         Saved Behavior
         <select
@@ -533,7 +536,7 @@ export function StudioBehaviorEditor({
             />
           </label>
           {draftCheck && !draftCheck.ok && (
-            <BehaviorDiagnosticMessage diagnostic={draftCheck.error} />
+            <BehaviorDiagnosticMessage diagnostic={draftCheck.error} studio />
           )}
           <div className="studio-behavior-actions">
             <button type="submit" disabled={busy || !draft.name.trim() || !draftCheck?.ok}>
@@ -683,10 +686,10 @@ export function StudioBehaviorEditor({
                 );
               })}
             {configured && !configured.ok && (
-              <BehaviorDiagnosticMessage diagnostic={configured.error} />
+              <BehaviorDiagnosticMessage diagnostic={configured.error} studio />
             )}
             {definition && !definition.compiled.ok && (
-              <BehaviorDiagnosticMessage diagnostic={definition.compiled.error} />
+              <BehaviorDiagnosticMessage diagnostic={definition.compiled.error} studio />
             )}
             <button type="button" onClick={() => perform(() => onRemoveBinding(binding.id))}>
               Remove Behavior

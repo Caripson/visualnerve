@@ -1,0 +1,110 @@
+---
+title: "Studio recipes for Score, Behaviors and physics"
+summary: "Run a countdown, handle clicks, hold and loop Score, bind a queue readout and bounce a drawn ball."
+weight: 3
+---
+
+These recipes use the local Studio development preview and Studio project format 1. Start with a separate copy of the named example under **New diagram → Template collection → Studio examples**. Find the preview setup in the [Studio template guide](/help/studio-templates/). The Score and Inspector recipes use saved project settings. The code blocks require a Studio host that supports Visual Nerve Script version 4. A compatible [standalone Player](/help/presentations/) can play a reviewed package containing the relevant scene and attachments. Use Studio for the authoring steps. [Language versions and host support](/help/visual-nerve-script/#language-versions-and-host-support)
+
+## Count down on Stage
+
+1. Open a copy of **Countdown** and show **Stage** and **Score** from the **Window** menu.
+2. Choose **Play**. The scene uses 30 frames per second at normal tempo. Frames **30**, **60**, **90** and **120** show **3**, **2**, **1** and **Go!**, respectively. The **Countdown card** remains present throughout.
+3. Choose **Pause**, enter `60` in **Preview frame** and choose **Preview**. Stage shows **2** at the inspected frame. Choose **Return to live Score** to return to the paused playhead. **Reset** starts the current capture from the first frame. To play a saved edit, choose **Stop run** and start a fresh run.
+
+The numbers and card motion are authored illustrations. They describe the sequence you saved. For comparison, the [queue binding](#bind-a-sprite-to-a-model-value) below updates from values produced by a simulation. [Animate a sprite in Studio](/help/presentations/#animate-a-sprite-in-studio)
+
+## Change state on click
+
+Open a **Whiteboard walkthrough** copy. Open **Window → Score**, choose **Create Score**, then save a **Scene length in frames** of `600` under **Scene settings** to give yourself time for both activations. Select **Checkout sketch** from **Stage sprite** in Inspector. In **Sprite Behaviors**, choose **New Behavior**, name it `Toggle dimming`, paste the source and choose **Save source**. Select the saved Behavior, choose **Review saved source** and **Allow saved source**, then choose **Attach Behavior**. Check **Enabled** if needed.
+
+<!-- vn-studio-script: toggle-dimming v4 -->
+```text
+property dimmed as boolean = false
+on spriteActivated
+  if dimmed then
+    set dimmed to false
+    set opacity of sprite to 100
+  else
+    set dimmed to true
+    set opacity of sprite to 40
+  end if
+end
+```
+
+Choose **Preview Stage**. Click the sketch, tap it or focus **Activate Checkout sketch** and press Enter. It changes to 40% opacity on the first activation and returns to 100% on the next. **Reset** clears the run's `dimmed` state. If editing the source or attachment, use **Stop run** before starting again. [Stage events](/help/visual-nerve-script/#studio-events)
+
+## Reuse a parameterized sprite Behavior
+
+Create a fresh **Whiteboard walkthrough** copy and use **Draw rectangle** in Stage to add a second sprite. On **Checkout sketch**, use **New Behavior** to save this source as `Set opacity on click`. Review and attach it as above. Attach the same **Saved Behavior** to the new rectangle in its **Sprite Behaviors** panel.
+
+<!-- vn-studio-script: instance-opacity v4 -->
+```text
+parameter amount as number = 40
+on spriteActivated
+  set opacity of sprite to amount
+end
+```
+
+Set **Parameter amount** to `25` for the sketch and `70` for the rectangle. Enable both attachments and use **Preview Stage** to activate each sprite. They take on 25% and 70% opacity independently. **Reset** clears the run's opacity changes and keeps the saved parameters. The script uses whole percentages. Inspector's authored opacity and binding outputs use a 0–1 scale. [Studio properties and sources](/help/visual-nerve-script/#studio-property-ownership)
+
+## Hold Score until a queue condition
+
+1. Open a copy of **Checkout queue**. In Score choose **Score scenario → Rush hour** and choose **Play**. The saved frame 0 cue waits for `rush`. When the Work queue crosses above 20 waiting items, the model supplies `rush` and Score jumps to frame **30**. Stage shows **Rush hour**.
+2. The frame 30 cue waits for `normal`. Follow **Queue length** on Work as the worker serves items. Score holds at frame 30 while the queue drains. Once the queue drops below 10, Score jumps back to frame **0** and Stage shows **Normal day**.
+3. Try **Hold Score** while a run is playing. It holds automatic frame advancement while the model continues. Explicit jumps and matching signals can still move the playhead. Choose **Resume Score** to lift the manual hold. **Pause** freezes the whole run at a boundary, including the model and physics. Use **Reset** to repeat the captured scenario or **Stop run** to choose a different one.
+
+The queue and thresholds use waiting items, with one additional item already being served when the rush begins. The example uses a deterministic burst of 24 arrivals and one worker. **Preview frame** inspects authored content at a chosen frame. **Verify replay** runs the captured inputs through the same scheduler and compares the run at its current boundary. [Score, model time and replay](/help/visual-nerve-script/#studio-clocks-and-replay)
+
+## Jump to a marker and loop
+
+1. Open a copy of **Countdown**. In **Score controls → Markers and cues**, set **Marker name** to `Start countdown`, set **Marker frame** to `30` and choose **Add marker**.
+2. On the **Countdown card** in Inspector, open **Sprite Behaviors → Activation preset**. Select **Start countdown** under **Activation marker** and choose **Add marker activation Behavior**. Review and allow the saved source and check **Enabled**. The preset supplies the selected marker to this source as a parameter.
+
+<!-- vn-studio-script: marker-activation v4 -->
+```text
+parameter target as text
+
+on spriteActivated
+  go to marker target
+end
+```
+
+3. Choose **Preview Stage** and activate **Countdown card**. The playhead goes to frame **30**. From Score you can also select **Start countdown** in **Score marker** and choose **Go to marker**.
+4. Choose **Stop run**. Under **Scene settings** set **Scene length in frames** to `300`, then choose **Save scene** so a run has time for several jumps. Add a cue in **Markers and cues** at frame `120`, choose **Loop to marker** as **Cue action**, choose **Start countdown** as **Cue destination**, and select **Add cue**. Start a new run. Score revisits frame 30 whenever it reaches frame 120, so **3**, **2** and **1** repeat during the run. To restore the original countdown, stop the run, remove the loop cue, save a scene length of `150` and play again.
+
+Choose an earlier, different frame to make a repeat take time. A cue chain that keeps jumping within one boundary hits the Score hop limit. [Read and recover from diagnostics](/help/visual-nerve-script/#studio-diagnostics-and-recovery)
+
+## Bind a sprite to a model value
+
+1. Open a copy of **Checkout queue**. Add a rectangle on Stage, select it and choose **Property bindings → Add binding** in Inspector.
+2. Set **Source value** to **Work · Queue length** and **Target property** to **Opacity**. Set **Source minimum** to `0`, **Source maximum** to `24`, **Output from** to `0.25` and **Output to** to `1`. Choose **Save binding**.
+3. Choose **Rush hour** and **Play**. Watch **Current source value**, **Current output** and the **Binding** source under **Rendered properties**. At 12 waiting items the opacity is **62.5%**. When the queue is empty it is **25%**.
+
+Pause and preview a different Score frame. The binding still reads the paused model's published value. Choose **Return to live Score** to resume inspection. Choose **Stop run** before changing a range for the next run. In **Property bindings**, choose **Remove** on the saved opacity binding to restore the ordinary property sources. Use a sprite with no opacity track for this recipe. [Studio properties and sources](/help/visual-nerve-script/#studio-property-ownership)
+
+## Physics for drawn objects
+
+1. Start with a blank diagram. Open **Stage** and **Inspector** from **Window**. Use **Draw circle** to draw a ball. Choose **Enable physics** in Inspector. Use **Dynamic** under **Body type** and **Circle** under **Collider shape**. Set **Mass (kg)** to `2.5` and **Restitution (bounce)** to `0.8`.
+2. Use **Draw rectangle** to draw a floor under the ball. Enable physics and use a **Static** body and **Rectangle** collider. Leave space between the ball and floor. Choose **Show collider** to inspect the shapes used for contact.
+3. In **Window → Score**, choose **Create Score** if needed and choose **Play**. The ball falls, makes contact and bounces. With **Hold Score**, the ball keeps moving. **Pause** freezes it and **Reset** returns it to its starting pose. Choose **Stop run** before editing. Set the ball's restitution to `0` and play again to compare.
+
+**Dynamic** bodies respond to gravity, forces and collisions. A **Static** body gives the world a fixed surface. A **Kinematic** body follows its set velocity, useful for a moving platform. The collider is the circle or rectangle that participates in contact. World **gravity** is an acceleration in m/s². **Mass** changes how a dynamic body responds to a force or impulse. **Restitution** controls how bouncy a collision is. **Friction** resists sliding along contacts, and **damping** slows motion or spin over time. **Apply force** applies newtons for one simulation step. **Apply impulse** applies a change in momentum in newton-seconds at a step boundary. Try **Window → Physics examples → Open mass and impulse example** for the same 4 N·s impulse on bodies of 1 kg and 4 kg. Approve **Same impulse** and play to see 4 m/s and 1 m/s, respectively.
+
+### Count and color the first floor contact
+
+Open a separate **Bouncing ball** example. Its **Ball** has the **Floor contact** Behavior attached. Review and allow it. The example's collision filters pair the ball with the floor. The frame 0 Score cue waits for `floor-hit` and has **After the bounce** at frame 24 as its destination.
+
+<!-- vn-studio-script: floor-contact v4 -->
+```text
+property hits as number = 0
+on spriteContactBegin
+  set hits to hits + 1
+  set color of sprite to "#e05d32"
+  if hits == 1 then
+    signal score "floor-hit"
+  end if
+end
+```
+
+Choose **Play**. **Physics values** shows **Hits 1** at the first floor contact. The ball becomes orange and Score advances to **After the bounce** while the physics run continues. Later contacts still count. **Reset** restores the pose, the hit counter, and the wait at the start of the next playthrough. [Studio contact events and actions](/help/visual-nerve-script/#studio-events)

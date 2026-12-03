@@ -10,7 +10,10 @@ import {
   type BehaviorEvent,
   type BehaviorRunOptions,
 } from '../src/behaviors/language';
-import { behaviorLanguageContract } from '../src/behaviors/language-contract';
+import {
+  behaviorLanguageContract,
+  studioBehaviorLanguageContract,
+} from '../src/behaviors/language-contract';
 import { isWorkflowAction, planWorkflow } from '../src/behaviors/workflow-host';
 import { getDrawingLayer } from '../src/drawing/types';
 import { blankGraph, newNode } from '../src/model/types';
@@ -163,6 +166,34 @@ describe('published Visual Nerve Script reference', () => {
     expect(Object.keys(workflows.diagramSettings!)).toEqual(['grid', 'snap', 'rulers']);
   });
 
+  it('documents every version 4 Studio handler, field and action from the Studio registry', () => {
+    const studio = studioBehaviorLanguageContract();
+    const events = Object.values(studio.events);
+    expect(
+      referenceRows('studio-events').map(([handler, context, , fields]) => [
+        handler,
+        context,
+        fields,
+      ]),
+    ).toEqual(
+      events.map(({ syntax, context, fields }) => [
+        inlineCode(syntax),
+        context === 'studio-sprite' ? 'Sprite or Score span' : 'Score frame',
+        Object.entries(fields)
+          .map(([field, type]) => `${inlineCode(field)} (${type})`)
+          .join(', '),
+      ]),
+    );
+    expect(referenceRows('studio-actions').map(([syntax, handlers]) => [syntax, handlers])).toEqual(
+      Object.values(studio.actions).map(({ syntax, events: allowed }) => [
+        inlineCode(syntax),
+        allowed.length === events.length
+          ? 'All Studio handlers'
+          : allowed.map(inlineCode).join(', '),
+      ]),
+    );
+  });
+
   it('publishes the interpreter bounds for all supported language versions', () => {
     const preview = behaviorLanguageContract(1)!;
     const development = behaviorLanguageContract(2)!;
@@ -170,6 +201,7 @@ describe('published Visual Nerve Script reference', () => {
     const { limits } = preview;
     expect(development.limits).toEqual(limits);
     expect(workflows.limits).toEqual(limits);
+    expect(studioBehaviorLanguageContract().limits).toEqual(limits);
     expect(Object.fromEntries(referenceRows('limits'))).toEqual({
       'Source length': `${integer(limits.sourceLength)} UTF-16 code units`,
       'Source lines': integer(limits.lines),

@@ -2,11 +2,12 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { loadEnv } from 'vite';
 import { piperBrowserRuntime, vendorChunk } from './build/browser-runtime';
+import { studioHelpDev } from './build/help-runtime';
 import { studioPlayerRuntimeDev } from './build/player-runtime';
 
 export default defineConfig(({ command, mode }) => ({
   base: command === 'build' ? '/editor/' : '/',
-  plugins: [piperBrowserRuntime(), react(), studioPlayerRuntimeDev()],
+  plugins: [piperBrowserRuntime(), react(), studioPlayerRuntimeDev(), studioHelpDev()],
   define: { __VISUAL_NERVE_PLAYER_RUNTIME__: 'false' },
   optimizeDeps: {
     exclude: ['@diffusionstudio/piper-wasm/build/piper_phonemize.js'],

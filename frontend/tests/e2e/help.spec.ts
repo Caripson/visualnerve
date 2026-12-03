@@ -50,7 +50,7 @@ test('the help hub and guides render their content, local links and anchors', as
   try {
     await page.goto(`${publicURL}/help/`);
     const guides = await index(page);
-    expect(guides).toHaveLength(28);
+    expect(guides).toHaveLength(30);
     expect(new Set(guides.map((guide) => guide.url)).size).toBe(guides.length);
     expect(guides.map((guide) => guide.url)).toContain('/help/collaboration/');
     expect(guides.map((guide) => guide.url)).toContain('/help/infrastructure-capacity/');
@@ -58,14 +58,14 @@ test('the help hub and guides render their content, local links and anchors', as
     expect(guides.map((guide) => guide.url)).toContain('/help/flowchart-symbols/');
     expect(guides.map((guide) => guide.url)).toContain('/help/visual-nerve-script/');
     expect(guides.map((guide) => guide.url)).toContain('/help/behaviors/');
+    expect(guides.map((guide) => guide.url)).toContain('/help/studio-templates/');
+    expect(guides.map((guide) => guide.url)).toContain('/help/studio-recipes/');
     for (const slug of ['notation-collections', 'hipo', 'dfd', 'uml', 'bpmn'])
       expect(guides.map((guide) => guide.url)).toContain(`/help/${slug}/`);
-    await expect(
-      page.getByRole('region', { name: 'All guides', exact: true }).locator('a'),
-    ).toHaveCount(guides.length);
-    await expect(page.locator('.help-guide-number')).toHaveText(
-      Array.from({ length: guides.length }, (_, position) => String(position + 1).padStart(2, '0')),
-    );
+    const guideLinks = page.getByRole('region', { name: 'All guides', exact: true }).locator('a');
+    expect(
+      await guideLinks.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
+    ).toEqual(guides.map((guide) => guide.url));
     const links = new Set<string>();
     const anchors = new Map<string, Set<string>>();
     const record = (destination: string) => {
@@ -104,7 +104,18 @@ test('the help hub and guides render their content, local links and anchors', as
         await expect(code).toHaveCount(7);
         await expect(code.filter({ hasText: /export video from "nodes"/ })).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Run a manual workflow' })).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: 'Studio events', exact: true }),
+        ).toBeVisible();
         expect(guide.text).toContain('Run workflow');
+      } else if (guide.url === '/help/studio-recipes/') {
+        await expect(page.locator('.help-article pre code')).toHaveCount(4);
+        await expect(
+          page.getByRole('heading', { name: 'Physics for drawn objects' }),
+        ).toBeVisible();
+      } else if (guide.url === '/help/studio-templates/') {
+        await expect(page.getByRole('heading', { name: 'Open Studio' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Pick an example' })).toBeVisible();
       } else {
         if (guide.url === '/help/behaviors/') {
           await expect(page.locator('.help-article pre code')).toHaveCount(5);
@@ -232,6 +243,35 @@ test('the Behaviors guide is searchable and links to the versioned language refe
       .locator('.help-article')
       .getByRole('link', { name: 'Visual Nerve Script Language Reference', exact: true }),
   ).toHaveAttribute('href', '/help/visual-nerve-script/');
+});
+
+test('finds Studio recipes from workspace Help on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(publicApp);
+  await acknowledge(page);
+  await page
+    .getByRole('navigation', { name: 'Site', exact: true })
+    .getByRole('link', { name: 'Guide', exact: true })
+    .click();
+  await page
+    .getByRole('combobox', { name: 'Search help', exact: true })
+    .fill('Physics for drawn objects');
+  await page
+    .getByRole('region', { name: 'Search results', exact: true })
+    .getByRole('link', { name: 'Studio recipes for Score, Behaviors and physics' })
+    .click();
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Studio recipes for Score, Behaviors and physics',
+    }),
+  ).toBeVisible();
+  await page
+    .locator('.help-toc')
+    .getByRole('link', { name: 'Physics for drawn objects', exact: true })
+    .click();
+  await expect(page).toHaveURL(/#physics-for-drawn-objects$/);
+  await noOverflow(page, 390);
 });
 
 test('local full-text search is keyboard accessible, handles no results and clears with Escape', async ({

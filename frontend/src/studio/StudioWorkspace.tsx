@@ -3509,6 +3509,8 @@ function StudioWorkspaceView({
               open={layout.panels.diagnostics.open && editable && !spatial && !stageOnly}
               run={run}
               definitions={behaviorDefinitions}
+              project={project}
+              onOpenTarget={openCastBehavior}
             />
           ),
         }}

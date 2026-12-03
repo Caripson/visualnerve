@@ -168,6 +168,7 @@ it('copies every current Help guide with matching search, navigation and offline
   const { source, output } = fixture();
   expect(helpGuideNames).toContain('visual-nerve-script');
   expect(helpGuideNames).toContain('behaviors');
+  expect(helpGuideNames).toContain('studio-recipes');
   const prepared = await buildAppSurface(source, output);
   expect(prepared.files.filter((path) => /^help\/[^/]+\/index\.html$/.test(path))).toEqual(
     helpGuideNames.map((name) => `help/${name}/index.html`),

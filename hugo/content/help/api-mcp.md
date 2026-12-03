@@ -844,6 +844,22 @@ With **Read only** or **Read + write**, read the run's frozen model and `options
 
 Replay and reset require **Read + write** and approval for the exact captured sources. The browser retains the authority of an approved API-started run for its current session. A reopened capture otherwise needs approval for the same source versions through current definitions. Approval granted to replay an archived run locally applies to the browser UI. Behavior execution is unavailable in shared rooms. Missing approval returns `403 SIMULATION_BEHAVIOR_NOT_APPROVED`. Invalid binding references return `422 SIMULATION_BEHAVIOR_INVALID` with a source location when available.
 
+## Inspect a Studio project through API or MCP
+
+Open the [local Studio development preview](/help/studio-templates/#open-studio) and connect a development bridge from the same checkout. In the unlocked Studio workspace, grant **Read only** for inspection. Replace `DIAGRAM_ID` with the ID from `GET /diagrams`. With REST, send `GET /api/v1/diagrams/DIAGRAM_ID/studio`. With MCP, pass the equivalent request to `visual_nerve_request`.
+
+```json
+{ "method": "GET", "path": "/diagrams/DIAGRAM_ID/studio" }
+```
+
+In the response, use `baseVersion` to identify the saved revision and `capabilities.authoringActions` to discover supported edits in the connected browser. The current schema is available through `visual_nerve_api_docs`.
+
+```json
+{ "document": "endpoint", "path": "/diagrams/{diagramId}/studio/commands", "method": "POST" }
+```
+
+Edits, run starts and controls require **Read + write**. A run uses the reviewed source and parameters in its capture. Editing project data through the bridge leaves source approval with the person in the open browser. [Run and verify a Studio example](/help/studio-recipes/)
+
 ## Parallel processes through the API
 
 `GET /simulation/capabilities` exposes `fork` and `join` node types and the `parallel` contract. Read the current model and canonical IDs before editing. Configure a complete block in one versioned `PUT /diagrams/{diagramId}/simulation` with `{baseVersion,model}`; creating an unpaired node through individual CRUD is rejected. The following is a fragment, to insert alongside the model's valid Sources, Work nodes, Outcomes and edges:

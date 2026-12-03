@@ -513,6 +513,9 @@ export function StudioPhysicsInspector({
   return (
     <section className="studio-physics-inspector" aria-labelledby={heading}>
       <h3 id={heading}>{sprite || linked ? 'Physics' : 'World settings'}</h3>
+      <a href="/help/studio-recipes/#physics-for-drawn-objects" target="_blank" rel="noreferrer">
+        Physics help
+      </a>
       <p className="studio-physics-kind">
         {(sprite || linked) && <strong>{name}</strong>}
         {settings && <span>{quantity(settings.pixelsPerMetre)} px/m</span>}
