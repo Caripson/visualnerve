@@ -1,0 +1,216 @@
+# Visual Nerve Studio development contract
+
+Charts, Stage, Score and Player are views of one editable project. The saved project owns definitions and stable references. A run owns a capture of those definitions and the state produced by executing them. Each view reads a projection. The existing charts, simulation engine and Visual Nerve Script hosts remain the authorities for their respective model values, event order and source execution. [CAR-342](https://linear.app/caripson/issue/CAR-342) · [Development baseline](STUDIO_DEV_BASELINE.md)
+
+## Project and compatibility
+
+Use the native Graph envelope `format: "visual-nerve", formatVersion: 1` internally. Studio occupies the reserved optional field `diagram.settings.studio` with `schemaVersion: 1`. An absent field means Studio is disabled. A legacy diagram opens with Score closed, uses its existing graph, simulator, Behaviors and presentation, and saves without creating Studio data. Enabling Studio is an explicit authoring operation. It can start with empty collections and an empty scene. Panel positions, visibility, camera and playhead selection are local view preferences.
+
+For development, run `VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort` from `frontend`. Open the loopback origin with `?studio=1` to select the dedicated encrypted workspace. Its IndexedDB database is `visual-nerve-studio-dev-vault`. Import a copy of an existing project using the existing native format.
+
+Studio transfer uses the envelope below. Workspace backups containing Studio use `{format: "visual-nerve-studio-workspace", formatVersion: 1, backup: WorkspaceBackup}` inside the usual encrypted backup envelope. Historical clients reject the Studio transfer tag before reading or remapping Graphs. Ordinary Graph documents keep their existing transfer format. The Studio importer unwraps and validates the Graph before using the normal repository import and collision handling.
+
+```ts
+interface StudioProjectFileV1 {
+  format: 'visual-nerve-studio';
+  formatVersion: 1;
+  graph: Graph; // native v1, with diagram.settings.studio
+}
+```
+
+Treat an unsupported `studio.schemaVersion` or unrecognized semantic fields as opaque JSON. Preserve them in lossless reads and compatible exports. Show a version diagnostic and protect the document from changes or remaps whose safety requires understanding its references. A generic graph replacement or settings patch that omits `studio` inherits the stored value. A generic patch that changes it is rejected and directed to the Studio command boundary. This also protects against clients shaped by the older API. Validate current-version Studio references on ordinary Graph writes. A deletion that would orphan references needs an explicit detach or cascade in the same transaction. Use an explicit Studio operation to remove the extension.
+
+| Version | Meaning |
+| --- | --- |
+| Graph `formatVersion` 1 | Existing graph and simulator envelope. |
+| `studio.schemaVersion` 1 | Studio project entities, references and authored values. |
+| Studio file `formatVersion` 1 | Studio-aware transfer envelope. |
+| `asset.formatVersion` 1 | Immutable original bytes and metadata. |
+| `runtimeVersion` 1 | Studio capture, ordering, controls and replay rules. The capture records the simulator and physics adapter identity separately. |
+| Behavior definition `version` | Existing Visual Nerve Script language version. Versions 1–3 keep their current hosts and semantics. Add a language version when Studio-specific source syntax, events or host actions are implemented. |
+
+## Saved identities and the first model slice
+
+Assign every new saved Studio entity a UUID. The collection defines its identity namespace. Use a typed reference such as `{ kind: 'body', id }` where several target kinds are allowed. Validate uniqueness in each collection, expected target kinds, ownership by the project and all cross-references. Names, file names, frame numbers, channel positions and engine handles are display or runtime values. Existing Chart node, edge, simulator scenario and Behavior definition IDs retain their current formats.
+
+The following is the first saved slice for CAR-312. Later slices add validated optional collections to the schema. `bodyId` is reserved for the physics slice. Accept it only once the physics catalog and target body are available.
+
+```ts
+type UUID = string;
+
+interface StudioAssetV1 {
+  id: UUID;
+  formatVersion: 1;
+  mime: 'image/png' | 'image/jpeg' | 'image/webp';
+  encoding: 'base64';
+  data: string;
+  byteLength: number;
+  widthPx: number;
+  heightPx: number;
+  sha256: string;
+}
+
+type CastContent =
+  | { kind: 'asset'; assetId: UUID }
+  | { kind: 'shape'; shape: 'rectangle' | 'ellipse' }
+  | { kind: 'text'; text: string }
+  | { kind: 'chartNode' };
+
+interface CastMember {
+  id: UUID;
+  name: string;
+  content: CastContent;
+}
+
+interface SpriteInstance {
+  id: UUID;
+  castId: UUID;
+  name: string;
+  nodeId?: string;
+  bodyId?: UUID;
+  transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
+  opacity: number;
+}
+
+interface Scene {
+  id: UUID;
+  name: string;
+  frameCount: number;
+}
+
+interface ScoreChannel {
+  id: UUID;
+  sceneId: UUID;
+  name: string;
+}
+
+interface ScoreSpan {
+  id: UUID;
+  channelId: UUID;
+  spriteId: UUID;
+  firstFrame: number;
+  endFrame: number;
+}
+
+interface StudioProjectV1 {
+  schemaVersion: 1;
+  assets: StudioAssetV1[];
+  cast: CastMember[];
+  sprites: SpriteInstance[];
+  scenes: Scene[];
+  channels: ScoreChannel[];
+  spans: ScoreSpan[];
+}
+```
+
+- The Cast owns reusable content. Each Sprite owns authored position, dimensions, rotation and opacity. Validate finite transforms, positive dimensions and opacity in `[0, 1]`. Replacing a Cast image changes only that Cast member's `assetId`. Instances keep their IDs, geometry, Score placement and Behavior parameters. An image's intrinsic dimensions are asset metadata.
+- A Sprite may project a Chart node, a physics body, both or neither. A `chartNode` Cast representation requires `nodeId`. Decorative sprites require only visual content. Create a model entity through its own typed operation. Creating another sprite for a model entity adds a reference to the same state. Deleting a sprite removes its presentation relationships and leaves the referenced model entity available.
+- Score uses scene-local, zero-based integer frames at 30 logical frames per second in runtime version 1. Scene length is positive and scene-local frame and tick values must fit safe integers. Authoring sorts channel rows in stored channel order. A span is visible on the half-open interval `[firstFrame, endFrame)`, with `0 <= firstFrame < endFrame <= scene.frameCount`. Consecutive spans can meet at the same frame. Reject overlap in the same channel and simultaneous spans for the same sprite in a scene. A sprite can return later in a scene or appear in another scene. Stage transforms and Score ranges are independent authored properties.
+- CAR-313 adds local PNG, JPEG and WebP ingestion. Validate actual format and decoded dimensions, up to 2 MiB per asset, 8 MiB total original bytes per project, 4096 pixels per side and 16 million decoded pixels per image, within existing project and transport limits. One immutable asset holds the original once per project and repeated equal bytes reuse it. Validate SHA-256, byte length and MIME together. Cast drop inserts the original and Cast member together. Stage drop also adds its first instance in the same operation. Keep small dev payloads inline under the Graph transaction and normal encryption. Carry the original through save, undo and Studio transfer. The production storage work in CAR-343 owns any move to independently allocated encrypted asset records, including migration, atomic replacement and retention by history, exports and captured runs. [History](../frontend/src/history/store.ts) · [Vault payload boundaries](../frontend/src/security/vault-workspace-fields.ts)
+
+### Copy, import and history
+
+| Operation | Identity rule |
+| --- | --- |
+| Save, reopen, drag, reorder, undo, redo or asset replacement | Preserve IDs for surviving entities. Undo and redo restore the IDs and references of the corresponding authoring state. |
+| Duplicate a sprite in one project | Allocate a fresh sprite ID and, when explicitly included, fresh span and Behavior instance IDs. Retain the same Cast, asset, Chart node and body references. Copy the authored instance values. |
+| Lossless import into a project namespace without a collision | Preserve IDs and validate the full reference graph. |
+| Clone, cross-project copy or import with an ID collision | Build a typed old-to-new map once for each copied collection and reuse the Graph identity maps. Deep graph copies allocate fresh Studio IDs and map each node, asset and body reference once, preserving shared targets. A selected cross-project copy includes the referenced dependency closure or rejects an incomplete copy. Missing external references require an explicit supported detachment. |
+| Workspace backup with named history | Reuse the live restore's identity maps for archived Graphs. Extend them for archive-only IDs. Keep this identity mapping separate from the digest of immutable asset bytes. |
+
+Cover native import, templates and duplication, clipboard, workspace restore and named history restore with one remapping contract. Remap declared reference fields and typed Behavior parameters. Source text and display labels remain their authored values. Keep a copied Behavior inactive until existing source approval permits execution in the destination scope. [Repository import](../frontend/src/storage/repository.ts) · [Templates](../frontend/src/templates/templates.ts) · [Clipboard](../frontend/src/state/clipboard.ts) · [History restore](../frontend/src/history/backup.ts)
+
+## Planned entities and runtime ownership
+
+| Entity | Saved reference and runtime owner |
+| --- | --- |
+| Marker and Cue | A marker has a stable ID and names one frame in its scene. A cue has a stable ID and targets a typed marker ID or scene/frame. Cues at one arrival use authored order with stable IDs breaking ties. An editable name is a label, while runtime jumps resolve the ID. |
+| Binding | A stable ID names a typed source property and a typed destination property. Read Chart and body values from their published model snapshots. A presentation binding is read-only toward the model. |
+| Scenario | A Studio scenario selects its initial scene or marker, seed, duration and initial body set. It may reference the existing simulator scenario ID and use the existing resolver for overrides. A plain visual or physical scenario can use the existing empty engine model internally. Charts and project files retain their original diagram type. |
+| Behavior instance | A stable instance ID references an existing Behavior definition, typed scope (sprite or Score cue), enabled state and authored parameter values. Capture the effective approved source, language version, typed parameter mapping and declared initial state. Each attachment gets its own runtime state. |
+| Physics world and body | The project owns stable world, body and collider IDs, initial pose and velocity, material, collision filter and configured units. One runtime owns one world and at most one solver body per body definition ID. Node and sprite views reference that state. |
+
+Start a run from a validated, immutable capture containing the effective scenario, seed, authored project revision and digest, simulator model, initial state, selected assets and exact active Behavior sources. Draft source, camera, layout, transient selection and archive listing changes are excluded from the semantic revision. A capture pins the bytes it needs for its lifetime. A saved replay or portable snapshot must retain the inputs it needs, including the versioned config and retained assets. Keep the run's logical clocks, queue, body state, Behavior state and ordered input journal distinct from the project. Compare the canonical model state and model event trace independently of view projections and per-run identifiers. Animations can be hidden without changing them.
+
+Reentering a sprite span creates one new activation and reattaches subscriptions. Preserve the instance state and authored parameters for the life of that run. Leaving the span cancels its pending scope work and removes its active subscriptions. Deleting an authored instance takes effect in the next capture. A typed runtime removal takes effect at an ordered boundary and disposes that active instance. Reset and teardown release all handles, timers, subscriptions and contacts. Binding and cue traces record the target, binding or instance ID, logical time, event sequence and code position. Budget exhaustion or a fatal Studio model action pauses at a defined boundary and reports the cause. [Behavior language](BEHAVIOR_LANGUAGE_CONTRACT.md) · [Existing host](../frontend/src/simulation/behaviors.ts)
+
+### Property ownership
+
+For each projected target/property, the authoring value supplies the static fallback. A typed binding, animation track or Behavior lease can be its one active driver. Track ownership applies for the life of its authored span. A Behavior lease applies only within its declared scope and ends on deactivation. Validate overlapping driver claims before running. A conflicting runtime claim is rejected and traced without overwriting the current value. Inspector reads the live value and source ID and labels it **Static**, **Binding**, **Animation**, **Behavior** or **Physics**. Selection, hover and temporary highlight live in a separate rendering overlay.
+
+Physics owns a dynamic body's position and rotation, including when projected through multiple sprites. Score can drive visual properties such as color and opacity. Authoring scale changes the initial collider before the next start. Reject runtime scale tracks on a physical sprite and use a separate visual representation where visual scaling is needed. A kinematic-body controller writes an explicit target through the physics host.
+
+## Logical clocks and event order
+
+Run the Studio scheduler through the existing SimulationService and worker. Use an integer clock of 3,000 ticks per second for Studio ordering. A native simulator millisecond maps to 3 ticks, one physics step to 50 ticks and a 30 Hz Score frame interval to 100 ticks. Map legacy timestamps after the engine's existing millisecond rounding. Feed the delegate exact native boundaries rather than a fractional tick converted through `SimulationEngine.advance()` rounding. Keep its original queue, accounting, completion, tie-breaking and replay inputs. The Studio driver includes the next native event or replay boundary, fixed physics step, Score boundary and accepted input in the same earliest-boundary selection. Legacy-only simulations retain their current execution path. [Event queue](../frontend/src/simulation/event-queue.ts) · [Engine](../frontend/src/simulation/engine.ts) · [Worker](../frontend/src/simulation/worker.ts)
+
+The simulation clock advances monotonically. Score has a separate scene/frame cursor derived from logical advancement and ordered Score transitions. Studio scenarios have a captured run horizon, allowing a Score or physics sequence to continue even when the delegated Charts simulation has completed. Rendering samples the latest projection and may interpolate presentation. Tab visibility, update rate and visual effects do not change clock advancement order. Worker pacing and event budgets may yield between chunks. Carry the remaining horizon forward with bounded catch-up. If a budget cannot be honored, pause or terminate with a diagnostic and preserve the last completed boundary.
+
+At one logical timestamp, use this order. A boundary is published after all of its due phases complete.
+
+| Order | Work |
+| --- | --- |
+| 1 | Let the legacy delegate process due work in its existing order, including its queue and message phases 0–5. Preserve the recorded `(timeSeconds, processedEvents)` placement of legacy reserve-close input and its phase 6 trace. Collect any signals for Studio without altering existing recipients. |
+| 2 | Apply accepted Studio model input in recorded acceptance order. Authoritative input identifies the first unprocessed timestamp and stable sequence. Collect validated physics commands for their fixed-step boundary and collect Score intents. |
+| 3 | At a due fixed step, apply pending body additions, removals, controls and forces in order, then step the solver. Use the resulting canonical body snapshot for readers. |
+| 4 | Normalize contact events by stable body/collider pair and `begin`, `impact`, `end` order. Dispatch matching active handlers in stable binding order. A physical action from these handlers is eligible at the following fixed step. A command into the legacy scheduler enters at the first whole millisecond strictly after this Studio boundary, so it cannot reopen a drained legacy phase. |
+| 5 | Resolve Score signals, hold/resume and jumps in acceptance or handler trace order. A directed transition supersedes an automatic frame at the same timestamp. Exit deactivated spans, enter newly active spans, then run destination cues in stored order. Distinct visits have distinct arrival ordinals. Any cue-driven transition appends to a bounded queue at this timestamp. Reject an unbounded same-timestamp loop with a trace. |
+| 6 | Derive the new read-only Stage, Score, Charts and Player projections. |
+
+### Controls and lifetime
+
+| Control or transition | Simulation and physics | Score and presentation |
+| --- | --- | --- |
+| Play | Start the selected capture or resume its paused live owner. | Continue the live cursor subject to its independent Hold flag. |
+| Hold Score | Continue model events, messages and physics. | Suspend automatic advancement at the current cursor. Explicit transitions and matching signals can still arrive. The Hold flag remains set unless an ordered Resume Score command clears it. |
+| Resume Score | Continue the same run and model clock. | Schedule the next automatic advancement one logical frame interval after resume. |
+| Global Pause | Finish the current ordered boundary, publish and freeze both model and physics clocks. | Freeze the live cursor and cue dispatch. Queue accepted semantic inputs for processing on Play. Preview navigation is available while paused. |
+| Goto or automatic loop | Preserve the current model, seed, handlers and bodies. | Arrive at the destination once, including a deliberate reentry of the same frame. Visit skipped frames zero times. Keep the active span set in sync with the destination. |
+| Seek preview | Pause the live owner and retain its runtime instance and both live clock values. | Derive a separate projection at the requested frame from authored data and frozen snapshots. Evaluate visibility and visual keyframes as reads. Skip all event dispatch and body or subscription lifecycle changes. |
+| Exit preview | Keep the original runtime, model state and clocks paused. | Return to the live cursor and Hold state. Play explicitly resumes from there. |
+| Start from preview | Explicitly choose a scenario to initialize at its specified start or activate a new runtime reconstructed through verified replay. A frame index alone never identifies the corresponding model point. | Use the explicit scenario start or reproduced Score cursor. Expose replay only when its required capture, input log, versions and approval are available. |
+| Reset | Validate and stage the same captured scenario and seed before retiring the old epoch. Publish one fresh paused run. Reset queues, messages, state, pending inputs, physics bodies, contacts and subscriptions. | Return to the initial scene/frame, with default Hold and static/initial visual values. Dispatch the first arrival on Play. |
+| Stop or revoke | Dispose the owned worker, subscriptions, pending inputs and physics world. | Retain only the permitted final display or explicitly saved run record. |
+
+`SimulationService.seek` is the established replay entry point for legacy simulations. It uses a separate worker that executes captured inputs. Studio's pure Seek preview is a separate operation. Reuse the replay worker flow for explicit replay, keeping effects inside isolated replay state. Recreate solver state from the run start when the adapter lacks complete checkpoints. Positions and velocities alone cannot restore the complete world. Verify the replay to the requested point before making it live and record the boundary it reproduced. [Run ownership and replay](../frontend/src/simulation/service.ts)
+
+### Physics units and lifecycle
+
+Physics version 1 uses metres, kilograms, seconds and radians, with positive Y upwards. Store a positive project `pixelsPerMetre` scale, initially 100 in dev. Stage coordinates use `(originX + x * scale, originY - y * scale)` and invert rotation when converting handedness. A world records gravity, timestep, adapter version and solver configuration. Choose and pin the adapter as part of the CAR-359 ball demonstration. [CAR-359](https://linear.app/caripson/issue/CAR-359) · [CAR-360](https://linear.app/caripson/issue/CAR-360) · [Fixed-step and contact reference](https://box2d.org/documentation/md_simulation.html)
+
+Start with circle and rectangle colliders. Body definitions carry the body type (`dynamic`, `static` or `kinematic`), geometry, initial pose and velocity, restitution, friction, linear and angular damping and collision filter. Validate finite values, positive sizes and dynamic mass, restitution in `[0, 1]` and nonnegative friction and damping. Store physical geometry in world units. The runtime keeps it fixed. Initialize the scenario's declared bodies once. A Stage/Score view or span crossing changes visibility and subscription state. Explicit model commands create or remove bodies at a safe fixed-step boundary. Use adapter-supported kinematic contact rules and capture any setting that affects replay.
+
+Normalize contact identities from stable collider IDs. Emit begin and end on contact transitions. Emit at most one qualifying impact per pair per step after sampling the adapter's contact results and applying the configured threshold. Record the tick, pair and event kind. A resting contact does not emit a new begin on repaint. A removal ends the active contacts at that boundary, removes pending commands for the body and releases its handles. Use deterministic insertion order and compare physics results at equal step counts with documented tolerances in world units. [CAR-362](https://linear.app/caripson/issue/CAR-362)
+
+## Commands, revisions and permissions
+
+Use the same typed operation validators and reducers from the editor, Behavior host and existing browser-owned API/MCP bridge. Validate the post-image of a document batch with all references before committing. Preflight parsing, media decode or compilation outside the write transaction and recheck the document and permissions when committing. A saved batch uses one transaction with the graph and its assets or references, one expected `baseVersion` and one authoring undo delta. Use the existing structured errors for missing revision (`428 VERSION_REQUIRED`), stale revision (`409 VERSION_CONFLICT`), invalid values/references (`422`) and revoked authority (`403`, or the existing locked/unavailable codes). A failed validation, quota check, grant check or compare-and-swap leaves the last saved graph intact. [Repository write path](../frontend/src/storage/repository.ts) · [Graph undo](../frontend/src/state/history.ts)
+
+For run start, check the exact semantic revision at capture and again when committing the run record or publishing the Worker. Compare canonical simulation/scenario/Studio data and active source and parameters, excluding cosmetic state and storage timestamps. A deliberate pin to a named historical capture uses that capture's identity. Ordinary authoring still uses the stored Graph version. Serialize Studio run start and reset per workspace/project and bind subsequent controls to the current run ID and epoch. Retain the existing per-run ownership for independent legacy simulation runs. A duplicate start cannot bind a second Studio worker to the same project.
+
+Runtime inputs use the live owner and captured revision and enter the ordered journal with the assigned logical tick and stable sequence. Retrying an accepted input returns the same acceptance/result. A safe pause can interrupt pacing, while only accepted commands reach the model. Runtime inputs and replay remain separate from Undo and Redo. Import, save/load, applying an undo delta, captured replay and consuming projections use explicit origins. Existing manual Chart editing events retain their own origin rules. Studio source commands propose typed operations through the same validators, within the handler's execution scope.
+
+| Boundary | Required authority |
+| --- | --- |
+| Read project and projections | Existing open workspace and storage consent. Bridge callers also require active Read only or Read + write. Limit exposure to the caller's document and permitted inspection scope. |
+| Save authoring batch or control run | Existing write authority and matching project or run revision. Bridge requires a live Read + write grant. Check consent, vault/session and grant again in the committing scope and enforce them at worker dispatch. |
+| Execute or replay Behavior source | Exact source/version reviewed for the current document or captured replay under existing human approval rules. Source import and MCP writes do not grant approval. |
+| Active collaboration room | Keep Studio data and bytes outside room projection. Reject Studio authoring and execution in an active room and reject attaching a Studio project to a live room. An explicit ordinary Chart export can be shared on its own. |
+
+Reuse the existing bridge operation ID and receipt logic for retries. Same operation ID and identical input within the original page/grant scope execute at most once. Conflicting reuse returns `409 OPERATION_CONFLICT`. A lost acknowledgement follows the existing outcome-unknown and receipt recovery rules. A fresh grant, reload or expired receipt requires inspecting persisted or live state before issuing a new operation. Keep receipts small, for example committed revision and IDs. Stop or abandon pending operations on lock, revoked grant or workspace closure using existing scope cancellation. [Bridge receipts](MCP.md) · [Browser authority](../frontend/src/storage/workspace.ts) · [Source review](../frontend/src/behaviors/trust.ts)
+
+## Reference sequences
+
+Use these as the compatibility checks for CAR-312–320. Compare deterministic simulation/model state and event traces against the [baseline](STUDIO_DEV_BASELINE.md). Run storage, editor and integration checks in the dedicated dev workspace.
+
+| Case | Expected result |
+| --- | --- |
+| Legacy diagram | Open and save a pre-Studio Chart, then run a seeded Chart with Score closed. No Studio field is allocated. Existing events and model results match the baseline. |
+| Shared Cast and model | Place sprites `S1` and `S2` from Cast `C` and asset `A`. Give them distinct transforms and instance parameters. Point both at node `N` or body `B`. Move and rescore `S1`, then replace `C`'s asset with `A2`. Both projections use `A2`, their transforms and parameters and `S2`'s range remain intact, and there is still one `N` or `B`. Undo, reopen and clone. Identities survive reopen. The clone remaps each shared target exactly once. |
+| Driver conflict | Bind `S1.opacity` to a Chart value and add an opacity track over that binding. Validation identifies the destination, binding and track. Move the track to a free property and verify Inspector provenance. Apply a temporary highlight and confirm its overlay leaves sources and values intact. |
+| Hold, messages and physics | Reach frame 5, Hold, then advance model ticks through a queue threshold and a collision. Record the queue and contact trace while the cursor stays at 5. A configured signal can send it directly to frame 12 once and keep it held. Resume Score explicitly. |
+| Goto and loop | Jump from frame 5 to frame 12. Count zero cue arrivals at frames 6–11 and one at frame 12. Loop back to frame 5 and observe a new arrival while model time, queue, body state and instance counters continue. Repeated same-tick cue jumps hit the defined budget. |
+| Seek across scene boundaries | Pause at a live nonzero tick with an active body/contact. Preview frames across multiple scene and span boundaries. The original runtime, clocks, traces, bodies, contacts and subscriptions remain byte-equivalent at the model boundary. Exit and observe the original cursor, paused. Play resumes there. Explicit Start from frame succeeds through a selected scenario or a verified replay point. |
+| Pause, reset and rendering independence | Play ball/floor and queue fixtures with the same seed/input at 15, 30, 60 and 120 rendered FPS. At a shared boundary verify legacy events, input, physics, contacts and Score in the declared order. Pause, measure unchanged clocks, reset, then compare the fresh run with a fresh start. Repeat start/pause/reset 100 times for the integrated regression, with no duplicate active handles. |
+| Older formats and concurrency | Import a Studio envelope in a legacy reader and verify it rejects the outer tag. On the current API submit an older-shaped document write that omits `studio` and check its data survives. An unsupported Studio schema is preserved and blocks unsafe remap. A stale/conflicting batch, expired grant or failed asset write leaves prior data intact. Retry a successful placement and an impulse with the same receipt and verify single effects. |
+| Capture race | Start from a read revision while another action updates viewport or local panel layout. The capture still starts from the same semantic inputs. Repeat while changing the simulator model or active Behavior source and verify the stale capture is rejected before a runtime publishes. Two concurrent starts leave one active owner. |
