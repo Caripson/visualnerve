@@ -1,4 +1,5 @@
 .studio-workspace {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -16,10 +17,13 @@
   background: var(--surface);
 }
 
-.studio-stage-layout {
-  display: flex;
-  flex: 1;
-  min-height: 0;
+.studio-workspace-controls[hidden],
+.studio-workspace-controls button[hidden] {
+  display: none;
+}
+
+.studio-layout-status {
+  color: var(--muted);
 }
 
 .studio-stage {
@@ -84,8 +88,45 @@
   border-radius: 50%;
 }
 
-@media (max-width: 620px) {
-  .studio-stage-layout {
-    flex-direction: column;
-  }
+.studio-empty-panel {
+  margin: 0;
+  padding: 14px;
+  color: var(--muted);
+}
+
+.studio-workspace:fullscreen,
+.studio-workspace[data-fullscreen-fallback='true'] {
+  width: 100%;
+  height: 100%;
+  background: var(--canvas);
+}
+
+.studio-workspace[data-fullscreen-fallback='true'] {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+}
+
+.studio-exit-fullscreen {
+  position: absolute;
+  z-index: 12;
+  inset: 8px 8px auto auto;
+  background: var(--surface);
+}
+
+.studio-workspace[data-studio-fullscreen='stage'] .canvas-shell {
+  pointer-events: none;
+}
+
+.studio-workspace[data-studio-fullscreen='stage']
+  :is(
+    .react-flow__controls,
+    .react-flow__minimap,
+    .canvas-toggles,
+    .canvas-ruler-layer,
+    .selection-panel,
+    .overview-panel,
+    .canvas-empty
+  ) {
+  display: none;
 }

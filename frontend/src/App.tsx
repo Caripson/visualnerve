@@ -582,6 +582,7 @@ export function App() {
         backup ||
         csvDraft ||
         importing ||
+        (studioDevEnabled && document.querySelector('[data-studio-fullscreen="stage"]')) ||
         document.querySelector('[role="dialog"][aria-modal="true"]') ||
         !useEditor.getState().privacyAcknowledged
       )

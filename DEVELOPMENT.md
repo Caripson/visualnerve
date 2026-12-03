@@ -31,6 +31,8 @@ In a 2D project, choose **Open Cast** and add or drop a local PNG, JPEG or WebP.
 
 Open **Score** to place a Cast member on a channel or use **Add to Score** in Sprite Inspector. Selecting a span selects the same sprite on Stage. Stage position and Score range are separate undoable edits. Use the range fields to enter exact first and exclusive end frames.
 
+Use the panel placement controls to dock, float or resize Cast, Inspector and Score. Wait for **Layout saved** before reloading the development workspace. **Reset panels** restores the default layout. **Workspace fullscreen** keeps the tools and panels visible. **Stage fullscreen** shows the canvas with its editing panels hidden, then restores focus to the same fullscreen command on exit.
+
 The Studio browser suite uses its own dev server. Stop the manual server on port 5183 before running `npx playwright test -c playwright.studio.config.ts` from `frontend`.
 
 This prototype supports standalone browser diagrams and simulator runs. The editor reports the result of each rename in the Behavior library. Simulator runs capture the active definitions and parameters at start, so their Behavior trace and replay use the original inputs. The reserve action uses a Work node with one regular slot, one reserve slot, and one required unit of the selected staff pool per case.

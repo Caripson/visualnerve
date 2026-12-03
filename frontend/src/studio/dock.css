@@ -1,0 +1,211 @@
+.studio-dock {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.studio-dock-switcher {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.625rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.studio-dock-switcher button[aria-pressed='true'],
+.studio-dock-switcher button[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--text);
+}
+
+.studio-dock-reset {
+  margin-inline-start: auto;
+}
+
+.studio-dock-body {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--canvas);
+}
+
+.studio-dock-stage {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.studio-dock-stage[data-covered='true'] {
+  visibility: hidden;
+}
+
+.studio-dock-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.studio-dock-panel[hidden] {
+  display: none;
+}
+
+.studio-dock-panel[data-dock='left'][data-expanded='false'] {
+  border-right: 1px solid var(--border);
+}
+
+.studio-dock-panel[data-dock='right'][data-expanded='false'] {
+  border-left: 1px solid var(--border);
+}
+
+.studio-dock-panel[data-dock='bottom'][data-expanded='false'] {
+  border-top: 1px solid var(--border);
+}
+
+.studio-dock-panel[data-dock='floating'][data-expanded='false'] {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  box-shadow: var(--shadow);
+}
+
+.studio-dock-panel-header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.375rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.studio-dock-panel-header h2 {
+  flex: 1 1 auto;
+  min-width: min-content;
+  margin: 0;
+  padding-inline: 0.25rem;
+  font-size: 0.8rem;
+}
+
+.studio-dock-panel-header button {
+  width: 1.625rem;
+  min-height: 1.625rem;
+  padding: 0;
+}
+
+.studio-dock-panel-header select {
+  max-width: 100%;
+  min-height: 1.625rem;
+  padding: 0.125rem 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.73rem;
+}
+
+button.studio-dock-drag {
+  cursor: grab;
+  touch-action: none;
+}
+
+button.studio-dock-drag:active {
+  cursor: grabbing;
+}
+
+.studio-dock-panel-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.studio-dock-panel-content > :is(.studio-cast-panel, .studio-score, .studio-sprite-inspector) {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+}
+
+.studio-dock-panel-content > .studio-cast-panel .studio-cast-header h2,
+.studio-dock-panel-content > .studio-score .studio-score-header h2 {
+  display: none;
+}
+
+.studio-dock-resize,
+button.studio-dock-float-resize {
+  position: absolute;
+  z-index: 1;
+  background: transparent;
+  touch-action: none;
+}
+
+[data-dock='left'] > .studio-dock-resize,
+[data-dock='right'] > .studio-dock-resize {
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+[data-dock='left'] > .studio-dock-resize {
+  right: 0;
+}
+
+[data-dock='right'] > .studio-dock-resize {
+  left: 0;
+}
+
+[data-dock='bottom'] > .studio-dock-resize {
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.studio-dock-resize:hover,
+.studio-dock-resize:focus-visible {
+  outline: 0;
+  background: var(--accent);
+}
+
+button.studio-dock-float-resize {
+  right: 0;
+  bottom: 0;
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--muted) 3px 4px);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  cursor: nwse-resize;
+}
+
+button.studio-dock-float-resize:hover,
+button.studio-dock-float-resize:focus-visible {
+  background: var(--accent);
+}
