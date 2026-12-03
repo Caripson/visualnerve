@@ -86,6 +86,7 @@ import type { StudioStageFrameExportSource } from './stage-frame-export';
 import { StudioSpriteInspector } from './StudioSpriteInspector';
 import { StudioBehaviorEditor } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
+import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
 import { StudioPhysicsInspector } from './StudioPhysicsInspector';
 import { StudioPlayerExportDialog } from './StudioPlayerExportDialog';
@@ -2853,7 +2854,19 @@ export default function StudioWorkspace({
             )}
           </>
         }
-        panels={{ cast: castPanel, inspector, score, code }}
+        panels={{
+          cast: castPanel,
+          inspector,
+          score,
+          code,
+          diagnostics: (
+            <StudioBehaviorDiagnostics
+              open={layout.panels.diagnostics.open && editable && !spatial && !stageOnly}
+              run={run}
+              definitions={behaviorDefinitions}
+            />
+          ),
+        }}
         castHost={fullscreen.mode || spatial || !editable ? null : castHost}
         stageOnly={stageOnly}
         chartsOnly={(spatial || !editable) && !stageOnly}

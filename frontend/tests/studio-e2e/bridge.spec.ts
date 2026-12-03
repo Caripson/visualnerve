@@ -279,6 +279,266 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('inspects exact captured source and trials a handler without mutating Studio', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = scriptedStageFixture();
+  const graph = fixture.envelope.graph;
+  const project = getStudioProject(graph)!;
+  const activationSource = {
+    ...fixture.definition,
+    source: [
+      'parameter amount as number = 39',
+      'property visits as number = 0',
+      'on spriteActivated',
+      '  set visits to visits + 1',
+      '  set opacity of sprite to amount + visits',
+      'end',
+    ].join('\n'),
+  };
+  const frameSource = {
+    id: randomUUID(),
+    name: 'Report the opening frame',
+    version: 4,
+    source: 'on frameEntered\n  signal score "diagnostic-opening"\nend',
+  };
+  const frameBinding = {
+    id: randomUUID(),
+    definitionId: frameSource.id,
+    sceneId: fixture.sceneId,
+    frame: 0,
+    enabled: true,
+    parameters: {},
+  };
+  graph.diagram.settings.behaviors = {
+    definitions: [activationSource, frameSource],
+    bindings: [],
+  };
+  project.behaviorInstances = project.behaviorInstances!.map((binding) => ({
+    ...binding,
+    parameters: { amount: 39 },
+  }));
+  project.frameBehaviors = [frameBinding];
+
+  const password = await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const readStudio = () => mcp<StudioDocument>(studio);
+    const window = page.getByRole('button', { name: 'Window', exact: true });
+    const diagnostics = page.getByRole('region', {
+      name: 'Behavior diagnostics panel',
+      exact: true,
+    });
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    const stage = page.locator('.studio-stage-viewport');
+    const sprite = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
+    const preview = page.getByRole('button', { name: 'Preview Stage', exact: true });
+    const spriteEditor = page.getByRole('region', {
+      name: `Sprite Behaviors for ${actor}`,
+      exact: true,
+    });
+
+    await expect(score).toBeVisible();
+    await expect(diagnostics).toBeHidden();
+    await approveScriptedStageSource(page, { ...fixture, definition: activationSource });
+    await window.click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    const frame = code.getByRole('region', { name: /Frame Behaviors.*Frame 0/ });
+    await frame
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption(frameSource.id);
+    await frame.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    const frameReview = frame.getByRole('group', {
+      name: `Review ${frameSource.name}`,
+      exact: true,
+    });
+    expect(await frameReview.locator('code').textContent()).toBe(frameSource.source);
+    await frameReview.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    await expect(
+      frame.getByRole('button', { name: 'Revoke execution trust', exact: true }),
+    ).toBeVisible();
+    await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+
+    await preview.click();
+    await stage.getByRole('button', { name: `Activate ${actor}`, exact: true }).click();
+    await expect(sprite).toHaveCSS('opacity', '0.4');
+    const runId = (await readStudio()).activeRunId!;
+    expect(runId).toBeTruthy();
+    const runPath = `${studio}/runs/${runId}`;
+    const readRun = () => rest<Run>(runPath);
+    await mcp(`${runPath}/controls`, 'POST', { kind: 'pause' });
+    await expect.poll(async () => (await readRun()).status).toBe('paused');
+    const liveBeforeEdit = await readRun();
+    expect(liveBeforeEdit.state?.inputs).toHaveLength(1);
+    const [capturedInput] = liveBeforeEdit.state!.inputs;
+    expect(capturedInput.intent).toEqual({
+      kind: 'sprite-activate',
+      spriteId: fixture.spriteId,
+      input: 'pointer',
+    });
+    expect(liveBeforeEdit).not.toHaveProperty('behaviorSources');
+    expect(liveBeforeEdit.state).not.toHaveProperty('behaviorSources');
+    await preview.click();
+
+    await spriteEditor.getByRole('button', { name: 'Edit source', exact: true }).click();
+    const sourceEditor = spriteEditor.getByRole('form', { name: 'Edit Studio Behavior source' });
+    const newSource = activationSource.source.replace('amount + visits', '10');
+    await sourceEditor
+      .getByRole('textbox', { name: 'Visual Nerve Script · v4', exact: true })
+      .fill(newSource);
+    await sourceEditor.getByRole('button', { name: 'Save source', exact: true }).click();
+    await expect(sourceEditor).toBeHidden();
+    const reviewChanged = spriteEditor.getByRole('button', {
+      name: 'Review saved source',
+      exact: true,
+    });
+    await expect(reviewChanged).toBeVisible();
+    const readGraph = () => rest<Graph>(graphPath);
+    await expect
+      .poll(async () => (await readGraph()).diagram.settings.behaviors?.definitions[0].source)
+      .toBe(newSource);
+    const saved = await readGraph();
+    expect(saved.diagram.version).toBeGreaterThan(liveBeforeEdit.baseVersion);
+    expect(await readRun()).toEqual(liveBeforeEdit);
+
+    await window.click();
+    await page.getByRole('button', { name: 'Close Score', exact: true }).click();
+    await expect(score).toBeHidden();
+    await window.click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    await expect(diagnostics).toBeVisible();
+    await expect(score).toBeHidden();
+    const rows = diagnostics.getByRole('list', { name: 'Behavior trace rows', exact: true });
+    const activationRow = rows.locator(
+      `[data-binding-id="${fixture.binding.id}"][data-event="spriteActivated"][data-outcome="applied"]`,
+    );
+    const frameRow = rows.locator(
+      `[data-binding-id="${frameBinding.id}"][data-event="frameEntered"][data-outcome="applied"]`,
+    );
+    await expect(activationRow).toBeVisible();
+    await expect(activationRow).toHaveAttribute('data-tick', String(capturedInput.tick));
+    await expect(frameRow).toBeVisible();
+
+    const sourceFilter = diagnostics.getByRole('combobox', { name: 'Trace source', exact: true });
+    const targetFilter = diagnostics.getByRole('combobox', { name: 'Trace target', exact: true });
+    const eventFilter = diagnostics.getByRole('combobox', { name: 'Trace event', exact: true });
+    await sourceFilter.selectOption(activationSource.id);
+    await expect(activationRow).toBeVisible();
+    await expect(frameRow).toHaveCount(0);
+    await sourceFilter.selectOption('');
+    await expect(frameRow).toBeVisible();
+    const spriteTarget = targetFilter.getByRole('option', { name: new RegExp(actor) });
+    const spriteTargetValue = await spriteTarget.getAttribute('value');
+    await targetFilter.selectOption(spriteTargetValue!);
+    await expect(activationRow).toBeVisible();
+    await expect(frameRow).toHaveCount(0);
+    await eventFilter.selectOption('frameEntered');
+    await expect(activationRow).toHaveCount(0);
+    await expect(frameRow).toHaveCount(0);
+    await targetFilter.selectOption('');
+    await expect(frameRow).toBeVisible();
+    await expect(activationRow).toHaveCount(0);
+    await eventFilter.selectOption('spriteActivated');
+    await expect(activationRow).toBeVisible();
+
+    await activationRow.getByRole('button', { name: 'Inspect source', exact: true }).click();
+    const captured = diagnostics.getByRole('region', {
+      name: 'Captured Behavior source',
+      exact: true,
+    });
+    await expect(
+      captured.getByText(`Saved revision ${liveBeforeEdit.baseVersion}`, { exact: true }),
+    ).toBeVisible();
+    await expect(captured.getByText('Line 5, column 3', { exact: true })).toBeVisible();
+    expect(await captured.locator('pre > code').textContent()).toBe(activationSource.source);
+    await expect(captured.locator('[data-line="5"][aria-current="location"]')).toHaveText(
+      /set opacity of sprite to amount \+ visits/,
+    );
+
+    await activationRow.getByRole('button', { name: 'Use event in trial', exact: true }).click();
+    const trialSource = diagnostics.getByRole('combobox', { name: 'Trial source', exact: true });
+    const trialEvent = diagnostics.getByRole('combobox', { name: 'Trial event', exact: true });
+    const input = diagnostics.getByRole('combobox', { name: 'Input', exact: true });
+    const tick = diagnostics.getByRole('spinbutton', { name: 'Tick', exact: true });
+    const amount = diagnostics.getByRole('spinbutton', { name: 'Parameter amount', exact: true });
+    const runTrial = diagnostics.getByRole('button', { name: 'Run isolated trial', exact: true });
+    const result = diagnostics.getByRole('region', { name: 'Trial result', exact: true });
+    const effects = result.getByRole('list', { name: 'Proposed effects', exact: true });
+    await expect(trialSource).toHaveValue('captured');
+    await expect(trialSource.locator('option:checked')).toHaveText(
+      `${activationSource.name} · captured revision ${liveBeforeEdit.baseVersion}`,
+    );
+    await expect(trialEvent).toHaveValue('spriteActivated');
+    await expect(input).toHaveValue('pointer');
+    await expect(tick).toHaveValue(String(capturedInput.tick));
+    await expect(amount).toHaveValue('39');
+    await runTrial.click();
+    await expect(effects.getByRole('listitem')).toHaveCount(1);
+    await expect(effects.getByRole('listitem')).toContainText('setSpriteOpacity');
+    expect(JSON.parse((await effects.locator('pre').textContent())!)).toEqual({
+      line: 5,
+      column: 3,
+      spriteId: fixture.spriteId,
+      percent: 40,
+    });
+    await amount.fill('100');
+    await runTrial.click();
+    await expect(result.getByRole('status')).toHaveText('Trial stopped during evaluate.');
+    await expect(result).toContainText(
+      'Sprite opacity percent must be an integer from 0 through 100.',
+    );
+    await expect(result).toContainText(/Line 5, column \d+/);
+    await expect(effects).toHaveCount(0);
+    await expect(trialEvent).toHaveValue('spriteActivated');
+    await expect(trialSource).toHaveValue('captured');
+    await expect(input).toHaveValue('pointer');
+    await expect(tick).toHaveValue(String(capturedInput.tick));
+
+    expect(await readGraph()).toEqual(saved);
+    expect(await readRun()).toEqual(liveBeforeEdit);
+    await expect(score).toBeHidden();
+    await mcp(`${runPath}/controls`, 'POST', { kind: 'stop' });
+    await expect.poll(async () => (await readStudio()).activeRunId).toBeUndefined();
+    await diagnostics.getByRole('button', { name: 'Trace', exact: true }).click();
+    await expect(
+      diagnostics.getByText(`Last captured run · Saved revision ${liveBeforeEdit.baseVersion}`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(activationRow).toBeVisible();
+    await diagnostics.getByRole('button', { name: 'Close Behavior diagnostics panel' }).click();
+    await expect(reviewChanged).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+
+    await page.reload();
+    await page.getByLabel('Workspace password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+    ).toBeVisible();
+    await window.click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    await expect(
+      diagnostics.getByText('No Behavior trace events recorded.', { exact: true }),
+    ).toBeVisible();
+    await expect(activationRow).toHaveCount(0);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('authors an exact Score span Behavior target through REST and MCP', async ({
   page,
   playwright,

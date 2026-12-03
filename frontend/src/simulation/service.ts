@@ -42,6 +42,7 @@ import type {
   WorkerUpdate,
 } from './protocol';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
+import type { StudioBehaviorSource } from '../studio/behavior-runtime';
 import {
   indexStudioSpriteActivations,
   type StudioSpriteActivationIndex,
@@ -81,6 +82,7 @@ export interface StudioSimulationView {
   diagramId: string;
   diagramVersion: number;
   project: StudioRunCapture['project'];
+  behaviorSources?: readonly Readonly<StudioBehaviorSource>[];
   model: SimulationModel;
   options: ExecutionOptions;
   spriteActivationIds?: ReadonlySet<string>;
@@ -466,6 +468,7 @@ export class SimulationService {
           diagramId,
           diagramVersion: current.diagram.version,
           project: capture.project,
+          behaviorSources: capture.behaviorSources,
           model: capture.model,
           options: capture.options,
           spriteActivationIds: new Set(spriteActivationIndex.bySprite.keys()),

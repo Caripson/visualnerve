@@ -1,0 +1,620 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
+import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
+import type { BehaviorDefinition, BehaviorParameters } from '../behaviors/document';
+import {
+  compileStudioBehavior,
+  type BehaviorStudioEvent,
+  type BehaviorStudioScope,
+} from '../behaviors/language';
+import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import type { StudioSimulationView } from '../simulation/service';
+import {
+  defaultStudioBehaviorTrialEvent,
+  evaluateStudioBehaviorTrial,
+  studioBehaviorTrialEventKinds,
+  type StudioBehaviorTrialResult,
+} from './behavior-diagnostics';
+import type { StudioBehaviorSource, StudioBehaviorTrace } from './behavior-runtime';
+import './behavior-diagnostics.css';
+
+type TrialSeed = {
+  source: StudioBehaviorSource;
+  scope: BehaviorStudioScope;
+  revision: number;
+  event: BehaviorStudioEvent;
+  parameters: BehaviorParameters;
+};
+type Inspection = {
+  seed: TrialSeed;
+  row: StudioBehaviorTrace;
+  trigger: HTMLButtonElement;
+};
+type TraceTarget = { id: string; label: string };
+type TrialValueType = 'number' | 'boolean' | 'text';
+
+const rowsPerPage = 80;
+const traceLabels: Record<string, string> = {
+  sceneId: 'Scene ID',
+  spriteId: 'Sprite ID',
+  spanId: 'Span ID',
+  bodyId: 'Body ID',
+  colliderId: 'Collider ID',
+  otherBodyId: 'Other body ID',
+  otherColliderId: 'Other collider ID',
+  contactId: 'Contact ID',
+  contactKind: 'Contact kind',
+  normalImpulseMilliNs: 'Normal impulse (mN·s)',
+  arrivalOrdinal: 'Arrival ordinal',
+  frame: 'Frame',
+  tick: 'Tick',
+  input: 'Input',
+};
+const inputOptions = ['pointer', 'touch', 'keyboard', 'api'];
+const contactOptions = ['begin', 'impact', 'end'];
+
+function traceTarget(
+  event: BehaviorStudioEvent,
+  sprites: ReadonlyMap<string, string>,
+  scenes: ReadonlyMap<string, string>,
+  spans: ReadonlyMap<string, { firstFrame: number; endFrame: number }>,
+): TraceTarget {
+  const scene = scenes.get(event.sceneId) ?? event.sceneId;
+  if ('spriteId' in event) {
+    const sprite = sprites.get(event.spriteId) ?? event.spriteId;
+    const span = spans.get(event.spanId);
+    return {
+      id: event.spanId ? `span:${event.spanId}` : `sprite:${event.spriteId}`,
+      label: span
+        ? `${sprite} · ${scene} · frames ${span.firstFrame} through ${span.endFrame - 1}`
+        : sprite,
+    };
+  }
+  return {
+    id: `frame:${event.sceneId}:${event.frame}`,
+    label: `${scene} · Frame ${event.frame}`,
+  };
+}
+
+function ValueField({
+  label,
+  type,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  type: TrialValueType;
+  value: string;
+  onChange: (raw: string) => void;
+  options?: string[];
+}) {
+  const choices = options ?? (type === 'boolean' ? ['true', 'false'] : undefined);
+  return (
+    <label>
+      {label}
+      {choices ? (
+        <select value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+          <option value="">Choose a value</option>
+          {choices.map((choice) => (
+            <option key={choice}>{choice}</option>
+          ))}
+        </select>
+      ) : (
+        <input
+          type={type}
+          step={type === 'number' ? 'any' : undefined}
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+        />
+      )}
+    </label>
+  );
+}
+
+function trialValue(value: string, type: TrialValueType) {
+  if (type === 'boolean') return value === 'true';
+  return type === 'number' && value.trim() ? Number(value) : value;
+}
+
+function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
+  if (!result.ok)
+    return (
+      <section aria-label="Trial result">
+        <p role="status">Trial stopped during {result.stage}.</p>
+        {result.path && <p>{result.path}</p>}
+        <BehaviorDiagnosticMessage diagnostic={result.diagnostic} />
+      </section>
+    );
+  return (
+    <section aria-label="Trial result">
+      <p role="status">
+        Handler completed at line {result.handler.line}, column {result.handler.column}.
+      </p>
+      {result.effects.length > 0 ? (
+        <ol aria-label="Proposed effects">
+          {result.effects.map(({ kind, ...effect }, index) => (
+            <li key={index}>
+              <strong>{kind}</strong>
+              <pre>{JSON.stringify(effect, null, 2)}</pre>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>No effects proposed.</p>
+      )}
+      {Object.keys(result.initialProperties).length > 0 && (
+        <div className="studio-diagnostics-property-values">
+          <div>
+            <h4>Initial properties</h4>
+            <pre>{JSON.stringify(result.initialProperties, null, 2)}</pre>
+          </div>
+          <div>
+            <h4>Resulting properties</h4>
+            <pre>{JSON.stringify(result.properties, null, 2)}</pre>
+          </div>
+        </div>
+      )}
+      <details>
+        <summary>Resolved trial inputs</summary>
+        <pre>{JSON.stringify({ event: result.event, parameters: result.parameters }, null, 2)}</pre>
+      </details>
+    </section>
+  );
+}
+
+function HandlerTrial({
+  definitions,
+  seed,
+}: {
+  definitions: readonly BehaviorDefinition[];
+  seed?: TrialSeed;
+}) {
+  const [sourceId, setSourceId] = useState(seed ? 'captured' : '');
+  const [scope, setScope] = useState<BehaviorStudioScope>(seed?.scope ?? 'sprite');
+  const [handlerKind, setHandlerKind] = useState<BehaviorStudioEvent['kind'] | ''>(
+    seed?.event.kind ?? '',
+  );
+  const [eventEdits, setEventEdits] = useState<Record<string, string>>({});
+  const [parameterEdits, setParameterEdits] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<StudioBehaviorTrialResult>();
+  const fromCapture = sourceId === 'captured' ? seed : undefined;
+  const source = fromCapture?.source ?? definitions.find(({ id }) => `saved:${id}` === sourceId);
+  const compiled = useMemo(
+    () => source && compileStudioBehavior(source.source, source.version, scope),
+    [scope, source],
+  );
+  const program = compiled?.ok ? compiled.program : undefined;
+  const kinds = studioBehaviorTrialEventKinds(scope).filter((kind) =>
+    program?.handlers.some((handler) => handler.kind === kind),
+  );
+  const kind = handlerKind && kinds.includes(handlerKind) ? handlerKind : kinds[0];
+  const initialEvent = kind
+    ? fromCapture?.event.kind === kind
+      ? fromCapture.event
+      : defaultStudioBehaviorTrialEvent(kind)
+    : undefined;
+  const eventFields = Object.entries(initialEvent ?? {})
+    .filter(([name]) => name !== 'kind')
+    .map(([name, value]) => ({
+      name,
+      type: typeof value === 'number' ? ('number' as const) : ('text' as const),
+      value: eventEdits[name] ?? String(value ?? ''),
+    }));
+  const initialParameters = fromCapture?.parameters ?? {};
+  const resetInputs = () => {
+    setHandlerKind('');
+    setEventEdits({});
+    setParameterEdits({});
+    setResult(undefined);
+  };
+  return (
+    <form
+      className="studio-diagnostics-form"
+      aria-label="Handler trial"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!source || !kind || !program) return;
+        const values = Object.fromEntries(
+          eventFields.map(({ name, value, type }) => [name, trialValue(value, type)]),
+        );
+        const parameters = Object.fromEntries(
+          program.parameters.flatMap(({ name, type }) => {
+            const raw = parameterEdits[name];
+            if (raw === undefined)
+              return Object.hasOwn(initialParameters, name)
+                ? [[name, initialParameters[name]]]
+                : [];
+            if (raw === '' && type !== 'text') return [];
+            return [
+              [name, trialValue(raw, type === 'number' || type === 'boolean' ? type : 'text')],
+            ];
+          }),
+        );
+        setResult(
+          evaluateStudioBehaviorTrial({ source, scope, event: { kind, ...values }, parameters }),
+        );
+      }}
+    >
+      <p>
+        Trials start with fresh properties and show proposed effects without changing the project or
+        the live run.
+      </p>
+      <div className="studio-diagnostics-fields">
+        <label>
+          Trial source
+          <select
+            value={source ? sourceId : ''}
+            onChange={(event) => {
+              const id = event.currentTarget.value;
+              setSourceId(id);
+              resetInputs();
+              if (id === 'captured' && seed) {
+                setScope(seed.scope);
+                setHandlerKind(seed.event.kind);
+              }
+            }}
+          >
+            <option value="">Choose saved source</option>
+            {seed && (
+              <option value="captured">
+                {seed.source.name} · captured revision {seed.revision}
+              </option>
+            )}
+            {definitions.map(({ id, name }) => (
+              <option value={`saved:${id}`} key={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Trial scope
+          <select
+            value={scope}
+            onChange={(event) => {
+              setScope(event.currentTarget.value === 'frame' ? 'frame' : 'sprite');
+              resetInputs();
+            }}
+          >
+            <option value="sprite">Sprite</option>
+            <option value="frame">Frame</option>
+          </select>
+        </label>
+        <label>
+          Trial event
+          <select
+            value={kind ?? ''}
+            disabled={!kinds.length}
+            onChange={(event) => {
+              setHandlerKind(event.currentTarget.value as BehaviorStudioEvent['kind']);
+              setEventEdits({});
+              setResult(undefined);
+            }}
+          >
+            {!kinds.length && <option value="">No matching handler</option>}
+            {kinds.map((kind) => (
+              <option key={kind}>{kind}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {compiled && !compiled.ok && <BehaviorDiagnosticMessage diagnostic={compiled.error} />}
+      {eventFields.length > 0 && (
+        <fieldset>
+          <legend>Event values</legend>
+          <div className="studio-diagnostics-fields">
+            {eventFields.map(({ name, type, value }) => (
+              <ValueField
+                key={name}
+                label={traceLabels[name] ?? name}
+                type={type}
+                value={value}
+                options={
+                  name === 'input'
+                    ? inputOptions
+                    : name === 'contactKind'
+                      ? contactOptions
+                      : undefined
+                }
+                onChange={(raw) => {
+                  setEventEdits((before) => ({ ...before, [name]: raw }));
+                  setResult(undefined);
+                }}
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {!!program?.parameters.length && (
+        <fieldset>
+          <legend>Parameter values</legend>
+          <div className="studio-diagnostics-fields">
+            {program.parameters.map(({ name, type, defaultValue }) => (
+              <ValueField
+                key={name}
+                label={`Parameter ${name}`}
+                type={type === 'number' || type === 'boolean' ? type : 'text'}
+                value={
+                  parameterEdits[name] ?? String(initialParameters[name] ?? defaultValue ?? '')
+                }
+                onChange={(raw) => {
+                  setParameterEdits((before) => ({ ...before, [name]: raw }));
+                  setResult(undefined);
+                }}
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <button type="submit" className="primary" disabled={!source || !kind}>
+        Run isolated trial
+      </button>
+      {result && <TrialResult result={result} />}
+    </form>
+  );
+}
+
+export function StudioBehaviorDiagnostics({
+  open,
+  run,
+  definitions,
+}: {
+  open: boolean;
+  run?: StudioSimulationView;
+  definitions: readonly BehaviorDefinition[];
+}) {
+  const lastRun = useRef<StudioSimulationView>(undefined);
+  useLayoutEffect(() => {
+    if (run?.state) lastRun.current = run;
+  }, [run]);
+  const capture = run?.state ? run : lastRun.current;
+  const [view, setView] = useState<'trace' | 'trial'>('trace');
+  const [filters, setFilters] = useState({ source: '', target: '', event: '' });
+  const [limit, setLimit] = useState(rowsPerPage);
+  const [inspection, setInspection] = useState<Inspection>();
+  const [trial, setTrial] = useState<{ seed: TrialSeed; key: number }>();
+  const traceTab = useRef<HTMLButtonElement>(null);
+  const trialSource = useRef<HTMLButtonElement>(null);
+  const runProject = capture?.project;
+  const sources = useMemo(
+    () => new Map(capture?.behaviorSources?.map((source) => [source.id, source])),
+    [capture?.behaviorSources],
+  );
+  const savedDefinitions = useMemo(
+    () => definitions.filter(({ version }) => version === BEHAVIOR_STUDIO_VERSION),
+    [definitions],
+  );
+  const rows = useMemo(() => {
+    if (!open || !runProject) return [];
+    const sprites = new Map(runProject.sprites.map(({ id, name }) => [id, name]));
+    const scenes = new Map(runProject.scenes.map(({ id, name }) => [id, name]));
+    const spans = new Map(runProject.spans.map((span) => [span.id, span]));
+    const bindings = new Map(
+      [...(runProject.behaviorInstances ?? []), ...(runProject.frameBehaviors ?? [])].map(
+        ({ id, parameters }) => [id, parameters],
+      ),
+    );
+    const occurrences = new Map<string, number>();
+    return (capture?.state?.behaviors?.trace ?? [])
+      .map((row) => {
+        const { event } = row;
+        const identity = [
+          capture?.id,
+          row.instanceId,
+          event.kind,
+          event.tick,
+          event.arrivalOrdinal,
+          row.outcome,
+          row.line,
+          row.column,
+        ].join(':');
+        const occurrence = (occurrences.get(identity) ?? 0) + 1;
+        occurrences.set(identity, occurrence);
+        return {
+          key: `${identity}:${occurrence}`,
+          row,
+          target: traceTarget(event, sprites, scenes, spans),
+          scene: scenes.get(event.sceneId) ?? event.sceneId,
+          source: sources.get(row.definitionId),
+          parameters: bindings.get(row.instanceId) ?? {},
+        };
+      })
+      .reverse();
+  }, [capture?.id, capture?.state?.behaviors?.trace, open, runProject, sources]);
+  if (!open) return null;
+  const sourceOptions = new Map(rows.map(({ row }) => [row.definitionId, row.name]));
+  const targetOptions = new Map(rows.map(({ target }) => [target.id, target.label]));
+  const eventOptions = [...new Set(rows.map(({ row }) => row.event.kind))];
+  const sourceFilter = sourceOptions.has(filters.source) ? filters.source : '';
+  const targetFilter = targetOptions.has(filters.target) ? filters.target : '';
+  const eventFilter = eventOptions.some((kind) => kind === filters.event) ? filters.event : '';
+  const matching = rows.filter(
+    ({ row, target }) =>
+      (!sourceFilter || sourceFilter === row.definitionId) &&
+      (!targetFilter || targetFilter === target.id) &&
+      (!eventFilter || eventFilter === row.event.kind),
+  );
+  const changeFilter = (key: keyof typeof filters, value: string) => {
+    setFilters((before) => ({ ...before, [key]: value }));
+    setLimit(rowsPerPage);
+  };
+  const useTrial = (seed: TrialSeed) => {
+    setTrial((before) => ({ seed, key: (before?.key ?? 0) + 1 }));
+    setView('trial');
+    trialSource.current?.focus({ preventScroll: true });
+  };
+  const closeInspection = () => {
+    const trigger = inspection?.trigger;
+    setInspection(undefined);
+    const focusTarget = trigger?.isConnected ? trigger : traceTab.current;
+    focusTarget?.focus({ preventScroll: true });
+  };
+  return (
+    <div className="studio-behavior-diagnostics">
+      <div className="studio-diagnostics-tabs" role="group" aria-label="Diagnostics view">
+        <button
+          ref={traceTab}
+          type="button"
+          aria-pressed={view === 'trace'}
+          onClick={() => setView('trace')}
+        >
+          Trace
+        </button>
+        <button
+          ref={trialSource}
+          type="button"
+          aria-pressed={view === 'trial'}
+          onClick={() => setView('trial')}
+        >
+          Handler trial
+        </button>
+      </div>
+      <div className="studio-diagnostics-trace" hidden={view !== 'trace'}>
+        {capture && (
+          <p>
+            {capture === run ? 'Captured run' : 'Last captured run'} · Saved revision{' '}
+            {capture.diagramVersion}
+          </p>
+        )}
+        {inspection && (
+          <section className="studio-diagnostics-source" aria-label="Captured Behavior source">
+            <h3>{inspection.seed.source.name}</h3>
+            <p>Saved revision {inspection.seed.revision}</p>
+            <BehaviorSourceCode source={inspection.seed.source} location={inspection.row} />
+            <div className="studio-diagnostics-tabs">
+              <button type="button" onClick={() => useTrial(inspection.seed)}>
+                Use event in trial
+              </button>
+              <button type="button" onClick={closeInspection}>
+                Close source
+              </button>
+            </div>
+          </section>
+        )}
+        {rows.length ? (
+          <>
+            <div className="studio-diagnostics-fields">
+              <label>
+                Trace source
+                <select
+                  value={sourceFilter}
+                  onChange={(event) => changeFilter('source', event.currentTarget.value)}
+                >
+                  <option value="">All sources</option>
+                  {[...sourceOptions].map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Trace target
+                <select
+                  value={targetFilter}
+                  onChange={(event) => changeFilter('target', event.currentTarget.value)}
+                >
+                  <option value="">All targets</option>
+                  {[...targetOptions].map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Trace event
+                <select
+                  value={eventFilter}
+                  onChange={(event) => changeFilter('event', event.currentTarget.value)}
+                >
+                  <option value="">All events</option>
+                  {eventOptions.map((kind) => (
+                    <option key={kind}>{kind}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {matching.length > 0 ? (
+              <ol className="studio-diagnostics-rows" aria-label="Behavior trace rows">
+                {matching.slice(0, limit).map(({ key, row, target, scene, source, parameters }) => {
+                  const { event } = row;
+                  const seed: TrialSeed | undefined =
+                    source && capture
+                      ? {
+                          source,
+                          parameters,
+                          event,
+                          scope: 'spriteId' in event ? 'sprite' : 'frame',
+                          revision: capture.diagramVersion,
+                        }
+                      : undefined;
+                  return (
+                    <li
+                      key={key}
+                      data-binding-id={row.instanceId}
+                      data-target-id={target.id}
+                      data-event={event.kind}
+                      data-outcome={row.outcome}
+                      data-tick={event.tick}
+                    >
+                      <strong>
+                        {row.name} · {row.outcome}
+                      </strong>
+                      <p>
+                        {target.label} · {event.kind}
+                        {'input' in event ? ` · Input ${event.input}` : ''}
+                      </p>
+                      <p>
+                        {scene} · Frame {event.frame} · Tick {event.tick} · Line {row.line}, column{' '}
+                        {row.column}
+                      </p>
+                      <small>Binding {row.instanceId}</small>
+                      {row.detail && <p>{row.detail}</p>}
+                      {'contactKind' in event && (
+                        <small>
+                          Contact {event.contactKind} · {event.bodyId} / {event.otherBodyId}
+                          {event.normalImpulseMilliNs
+                            ? ` · ${event.normalImpulseMilliNs / 1000} N·s`
+                            : ''}
+                        </small>
+                      )}
+                      {seed && (
+                        <div className="studio-diagnostics-tabs">
+                          <button
+                            type="button"
+                            onClick={(event) =>
+                              setInspection({ seed, row, trigger: event.currentTarget })
+                            }
+                          >
+                            Inspect source
+                          </button>
+                          <button type="button" onClick={() => useTrial(seed)}>
+                            Use event in trial
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <p>No trace rows match these filters.</p>
+            )}
+            {matching.length > limit && (
+              <button type="button" onClick={() => setLimit((shown) => shown + rowsPerPage)}>
+                Show older rows
+              </button>
+            )}
+          </>
+        ) : (
+          <p>No Behavior trace events recorded.</p>
+        )}
+      </div>
+      <div hidden={view !== 'trial'}>
+        <HandlerTrial key={trial?.key ?? 0} definitions={savedDefinitions} seed={trial?.seed} />
+      </div>
+    </div>
+  );
+}

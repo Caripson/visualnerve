@@ -80,11 +80,25 @@ it('round trips known preferences and falls back from unknown or invalid layouts
 it('round trips Top and custom panel order alongside older layout preferences', () => {
   const layout = defaultStudioPanelLayout();
   layout.panels.code.placement = 'top';
-  layout.order = ['code', 'score', 'cast', 'inspector'];
+  layout.order = ['code', 'score', 'diagnostics', 'cast', 'inspector'];
   expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout);
   const repeated = ['code', 'score', 'cast', 'cast'];
   expect(parseStudioPanelLayout({ ...layout, order: repeated }).order).toBeUndefined();
   expect(parseStudioPanelLayout(defaultStudioPanelLayout()).order).toBeUndefined();
+});
+
+it('preserves panel order and grouping from before Behavior diagnostics was added', () => {
+  const { cast, inspector, score, code } = defaultStudioPanelLayout().panels;
+  const tabGroups = [{ panels: ['code', 'inspector'], active: 'code' }];
+  const remembered = parseStudioPanelLayout({
+    schemaVersion: 1,
+    panels: { cast, inspector, score, code },
+    order: ['code', 'score', 'cast', 'inspector'],
+    tabGroups,
+  });
+  expect(remembered.order).toEqual(['code', 'score', 'cast', 'inspector', 'diagnostics']);
+  expect(remembered.tabGroups).toEqual(tabGroups);
+  expect(remembered.panels.diagnostics.open).toBe(false);
 });
 
 it('puts Score below Charts and stacks Stage above Inspector in an independent column', () => {

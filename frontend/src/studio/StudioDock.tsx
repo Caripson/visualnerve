@@ -14,7 +14,8 @@ import { createPortal } from 'react-dom';
 import './dock.css';
 
 const basePanelIds = ['cast', 'inspector', 'score'] as const;
-const panelIds = [...basePanelIds, 'code'] as const;
+const previousPanelIds = [...basePanelIds, 'code'] as const;
+const panelIds = [...previousPanelIds, 'diagnostics'] as const;
 const surfacePlacements = ['left', 'right', 'top', 'bottom'] as const;
 const placements = [...surfacePlacements, 'floating'] as const;
 const placementNames = {
@@ -24,7 +25,13 @@ const placementNames = {
   bottom: 'Bottom',
   floating: 'Floating',
 };
-const panelNames = { cast: 'Cast', inspector: 'Inspector', score: 'Score', code: 'Code' };
+const panelNames: Record<StudioPanelId, string> = {
+  cast: 'Cast',
+  inspector: 'Inspector',
+  score: 'Score',
+  code: 'Code',
+  diagnostics: 'Behavior diagnostics',
+};
 const surfaceNames = { charts: 'Charts', stage: 'Stage' };
 
 export type StudioPanelId = (typeof panelIds)[number];
@@ -107,6 +114,12 @@ export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
         size: 336,
         floating: { x: 176, y: 48, width: 440, height: 360 },
       },
+      diagnostics: {
+        open: false,
+        placement: 'bottom',
+        size: 272,
+        floating: { x: 120, y: 64, width: 580, height: 380 },
+      },
     },
   };
 }
@@ -183,21 +196,27 @@ function panelWithGeometry(
 export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   if (!record(value) || value.schemaVersion !== 1 || !record(value.panels))
     return defaultStudioPanelLayout();
-  const { cast, inspector, score, code } = value.panels;
+  const { cast, inspector, score, code, diagnostics } = value.panels;
   if (!validPanel(cast) || !validPanel(inspector) || !validPanel(score))
     return defaultStudioPanelLayout();
   const rawOrder = value.order;
-  const order =
-    Array.isArray(rawOrder) &&
-    rawOrder.length === panelIds.length &&
-    panelIds.every((id) => rawOrder.includes(id))
-      ? (rawOrder as StudioPanelId[])
-      : undefined;
+  let order: StudioPanelId[] | undefined;
+  if (Array.isArray(rawOrder)) {
+    if (rawOrder.length === panelIds.length && panelIds.every((id) => rawOrder.includes(id)))
+      order = [...rawOrder];
+    else if (
+      rawOrder.length === previousPanelIds.length &&
+      previousPanelIds.every((id) => rawOrder.includes(id))
+    )
+      order = [...rawOrder, 'diagnostics'];
+  }
+  const defaults = defaultStudioPanelLayout().panels;
   const panels = {
     cast,
     inspector,
     score,
-    code: validPanel(code) ? code : defaultStudioPanelLayout().panels.code,
+    code: validPanel(code) ? code : defaults.code,
+    diagnostics: validPanel(diagnostics) ? diagnostics : defaults.diagnostics,
   };
   const tabGroups = parseTabGroups(value.tabGroups);
   const surfaceLayout = parseSurfaceLayout(value.surfaceLayout);
@@ -225,11 +244,12 @@ interface StudioDockProps {
   stage: ReactNode;
   stageActions?: ReactNode;
   compactAudienceSurface?: SurfaceId;
-  panels: Record<(typeof basePanelIds)[number], ReactNode> & { code?: ReactNode };
+  panels: Record<(typeof basePanelIds)[number], ReactNode> &
+    Partial<Record<'code' | 'diagnostics', ReactNode>>;
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
   windowOptions?: (dismissWindow: () => void) => ReactNode;
-  panelRequest?: { id: 'inspector' | 'code' | 'score' };
+  panelRequest?: { id: 'inspector' | 'code' | 'score' | 'diagnostics' };
   toolbar?: ReactNode;
   chartsOnly?: boolean;
   stageOnly?: boolean;
@@ -444,7 +464,9 @@ export function StudioDock({
   const surfaceOnly = stageOnly || fullCharts;
   const chartsOpen = layout.chartsOpen;
   const stageOpen = !desk || layout.stageOpen;
-  const availablePanels = panels.code === undefined ? basePanelIds : panelIds;
+  const availablePanels = panelIds.filter(
+    (id) => (id !== 'code' && id !== 'diagnostics') || panels[id] !== undefined,
+  );
   const panelAvailable = (id: StudioPanelId) => availablePanels.some((panel) => panel === id);
   const groups = layout.tabGroups ?? [];
   const groupOf = (id: StudioPanelId) => groups.find((group) => group.panels.includes(id));

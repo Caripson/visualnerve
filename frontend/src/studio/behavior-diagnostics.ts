@@ -1,0 +1,295 @@
+import {
+  BEHAVIOR_LIMITS,
+  behaviorHandlerLocation,
+  compileStudioBehavior,
+  createBehaviorBudget,
+  createBehaviorInstanceState,
+  runBehavior,
+  validateBehaviorBindings,
+  type BehaviorBindings,
+  type BehaviorDiagnostic,
+  type BehaviorInstanceState,
+  type BehaviorLocation,
+  type BehaviorStudioAction,
+  type BehaviorStudioEvent,
+  type BehaviorStudioScope,
+} from '../behaviors/language';
+import { studioBehaviorLanguageContract } from '../behaviors/language-contract';
+
+export type StudioBehaviorTrialEventKind = BehaviorStudioEvent['kind'];
+
+export interface StudioBehaviorTrialInput {
+  source: { source: string; version: number };
+  scope: BehaviorStudioScope;
+  event: unknown;
+  parameters?: unknown;
+}
+
+export type StudioBehaviorTrialResult =
+  | {
+      ok: true;
+      event: BehaviorStudioEvent;
+      parameters: BehaviorBindings;
+      initialProperties: BehaviorInstanceState;
+      properties: BehaviorInstanceState;
+      effects: BehaviorStudioAction[];
+      handler: BehaviorLocation;
+    }
+  | {
+      ok: false;
+      stage: 'compile' | 'event' | 'parameters' | 'handler' | 'evaluate';
+      diagnostic: BehaviorDiagnostic;
+      path?: string;
+    };
+
+const activationInputs = ['pointer', 'touch', 'keyboard', 'api'] as const;
+const contactKinds = {
+  spriteContact: 'begin',
+  spriteContactBegin: 'begin',
+  spriteContactImpact: 'impact',
+  spriteContactEnd: 'end',
+} as const;
+const start: BehaviorLocation = { line: 1, column: 1 };
+const maxTrialJsonLength =
+  6 *
+  (BEHAVIOR_LIMITS.sourceLength + BEHAVIOR_LIMITS.parameterNameLength + 8) *
+  (BEHAVIOR_LIMITS.parameters + 1);
+
+class TrialInputError extends Error {
+  constructor(
+    readonly path: string,
+    message: string,
+    readonly code: BehaviorDiagnostic['code'] = 'type',
+  ) {
+    super(message);
+  }
+
+  get diagnostic(): BehaviorDiagnostic {
+    return { ...start, code: this.code, message: this.message };
+  }
+}
+
+function readObject(input: unknown, path: string): Record<string, unknown> {
+  if (typeof input === 'string') {
+    if (input.length > maxTrialJsonLength)
+      throw new TrialInputError(path, 'The test input is too long.', 'limit');
+    try {
+      input = JSON.parse(input) as unknown;
+    } catch {
+      throw new TrialInputError(path, 'Enter a JSON object.', 'syntax');
+    }
+  }
+  if (input === null || typeof input !== 'object' || Array.isArray(input))
+    throw new TrialInputError(path, 'Enter an object.');
+  if (![Object.prototype, null].includes(Object.getPrototypeOf(input)))
+    throw new TrialInputError(path, 'Enter a plain object.');
+
+  const entries = [];
+  for (const key of Reflect.ownKeys(input)) {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    if (typeof key !== 'string' || !descriptor?.enumerable || !('value' in descriptor))
+      throw new TrialInputError(path, 'Use only ordinary data fields.');
+    entries.push([key, descriptor.value]);
+  }
+  return Object.fromEntries(entries);
+}
+
+function eventText(value: unknown, field: string, allowEmpty = false): string {
+  if (typeof value !== 'string' || (!value.trim() && !(allowEmpty && value === '')))
+    throw new TrialInputError(`event.${field}`, `Enter text for ${field}.`);
+  if (value.length > BEHAVIOR_LIMITS.sourceLength)
+    throw new TrialInputError(`event.${field}`, `The ${field} value is too long.`, 'limit');
+  return value;
+}
+
+function eventNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    throw new TrialInputError(`event.${field}`, `Enter a nonnegative safe integer for ${field}.`);
+  return value;
+}
+
+export function studioBehaviorTrialEventKinds(
+  scope: BehaviorStudioScope,
+): StudioBehaviorTrialEventKind[] {
+  const { events } = studioBehaviorLanguageContract();
+  const context = scope === 'sprite' ? 'studio-sprite' : 'studio-frame';
+  return (Object.keys(events) as StudioBehaviorTrialEventKind[]).filter(
+    (kind) => events[kind].context === context,
+  );
+}
+
+export function defaultStudioBehaviorTrialEvent(
+  kind: StudioBehaviorTrialEventKind,
+): BehaviorStudioEvent {
+  const position = { sceneId: 'test-scene', frame: 0, tick: 0, arrivalOrdinal: 1 };
+  if (kind === 'frameEntered') return { ...position, kind };
+  const sprite = { ...position, spriteId: 'test-sprite', spanId: '', bodyId: '' };
+  if (kind === 'spriteEntered' || kind === 'spriteExited') return { ...sprite, kind };
+  if (kind === 'spriteActivated') return { ...sprite, kind, input: 'keyboard' };
+  const contact = {
+    ...sprite,
+    bodyId: 'test-body',
+    colliderId: 'test-collider',
+    otherBodyId: 'other-body',
+    otherColliderId: 'other-collider',
+    contactId: 'test-contact',
+  };
+  if (kind === 'spriteContact')
+    return { ...contact, kind, contactKind: 'begin', normalImpulseMilliNs: 0 };
+  return {
+    ...contact,
+    kind,
+    contactKind: contactKinds[kind],
+    normalImpulseMilliNs: kind === 'spriteContactImpact' ? 1000 : 0,
+  };
+}
+
+function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEvent {
+  const record = readObject(input, 'event');
+  const kind = studioBehaviorTrialEventKinds(scope).find((value) => value === record.kind);
+  if (!kind)
+    throw new TrialInputError('event.kind', `Choose a Studio event for ${scope} scope.`, 'context');
+  const shape = defaultStudioBehaviorTrialEvent(kind);
+  for (const field of Object.keys(record))
+    if (!Object.hasOwn(shape, field))
+      throw new TrialInputError(`event.${field}`, `The ${kind} event has no ${field} field.`);
+
+  const position = {
+    sceneId: eventText(record.sceneId, 'sceneId'),
+    frame: eventNumber(record.frame, 'frame'),
+    tick: eventNumber(record.tick, 'tick'),
+    arrivalOrdinal: eventNumber(record.arrivalOrdinal, 'arrivalOrdinal'),
+  };
+  if (kind === 'frameEntered') return { ...position, kind };
+  const sprite = {
+    ...position,
+    spriteId: eventText(record.spriteId, 'spriteId'),
+    spanId: eventText(record.spanId, 'spanId', true),
+    bodyId: record.bodyId === undefined ? '' : eventText(record.bodyId, 'bodyId', true),
+  };
+  if (kind === 'spriteEntered' || kind === 'spriteExited') return { ...sprite, kind };
+  if (kind === 'spriteActivated') {
+    const activation = activationInputs.find((value) => value === record.input);
+    if (!activation)
+      throw new TrialInputError('event.input', 'Choose pointer, touch, keyboard or api.');
+    return { ...sprite, kind, input: activation };
+  }
+
+  const legacy = kind === 'spriteContact';
+  const contactKind = contactKinds[kind];
+  if (record.contactKind !== contactKind && !(legacy && record.contactKind === undefined))
+    throw new TrialInputError(
+      'event.contactKind',
+      `The ${kind} event requires contact kind ${contactKind}.`,
+    );
+  const impulse =
+    legacy && record.normalImpulseMilliNs === undefined
+      ? 0
+      : eventNumber(record.normalImpulseMilliNs, 'normalImpulseMilliNs');
+  if (contactKind !== 'impact' && impulse !== 0)
+    throw new TrialInputError(
+      'event.normalImpulseMilliNs',
+      'Only an impact event can have a nonzero impulse.',
+    );
+  const contact = {
+    ...sprite,
+    bodyId: eventText(record.bodyId, 'bodyId'),
+    colliderId: eventText(record.colliderId, 'colliderId'),
+    otherBodyId: eventText(record.otherBodyId, 'otherBodyId'),
+    otherColliderId: eventText(record.otherColliderId, 'otherColliderId'),
+  };
+  if (kind === 'spriteContact')
+    return {
+      ...contact,
+      kind,
+      ...(record.contactId === undefined
+        ? {}
+        : { contactId: eventText(record.contactId, 'contactId') }),
+      contactKind: 'begin',
+      normalImpulseMilliNs: 0,
+    };
+  return {
+    ...contact,
+    kind,
+    contactId: eventText(record.contactId, 'contactId'),
+    contactKind,
+    normalImpulseMilliNs: impulse,
+  };
+}
+
+export function parseStudioBehaviorTrialEvent(
+  input: unknown,
+  scope: BehaviorStudioScope,
+):
+  | { ok: true; event: BehaviorStudioEvent }
+  | { ok: false; diagnostic: BehaviorDiagnostic; path: string } {
+  try {
+    return { ok: true, event: readEvent(input, scope) };
+  } catch (error) {
+    if (!(error instanceof TrialInputError)) throw error;
+    return { ok: false, diagnostic: error.diagnostic, path: error.path };
+  }
+}
+
+function readParameters(input: unknown): BehaviorBindings {
+  const parameters = readObject(input === undefined ? {} : input, 'parameters');
+  for (const [key, value] of Object.entries(parameters))
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')
+      throw new TrialInputError(
+        `parameters.${key}`,
+        `Enter text, a number or a boolean for “${key}”.`,
+        'binding',
+      );
+  return parameters as BehaviorBindings;
+}
+
+/** Propose effects from one handler using a fresh state and the normal evaluator budgets. */
+export function evaluateStudioBehaviorTrial(
+  input: StudioBehaviorTrialInput,
+): StudioBehaviorTrialResult {
+  const compiled = compileStudioBehavior(input.source.source, input.source.version, input.scope);
+  if (!compiled.ok) return { ok: false, stage: 'compile', diagnostic: compiled.error };
+  const { program } = compiled;
+  const parsed = parseStudioBehaviorTrialEvent(input.event, input.scope);
+  if (!parsed.ok) return { ...parsed, stage: 'event' };
+  const { event } = parsed;
+  const handler = behaviorHandlerLocation(program, event);
+  if (!handler)
+    return {
+      ok: false,
+      stage: 'handler',
+      diagnostic: {
+        ...start,
+        code: 'context',
+        message: `This source has no ${event.kind} handler.`,
+      },
+      path: 'event.kind',
+    };
+
+  let parameters: BehaviorBindings;
+  try {
+    parameters = readParameters(input.parameters);
+  } catch (error) {
+    if (!(error instanceof TrialInputError)) throw error;
+    return { ok: false, stage: 'parameters', diagnostic: error.diagnostic, path: error.path };
+  }
+  const resolved = validateBehaviorBindings(program, parameters);
+  if (!resolved.ok) return { ok: false, stage: 'parameters', diagnostic: resolved.error };
+
+  const initialProperties = createBehaviorInstanceState(program);
+  const result = runBehavior(program, resolved.bindings, event, {
+    state: initialProperties,
+    budget: createBehaviorBudget(),
+  });
+  if (!result.ok) return { ok: false, stage: 'evaluate', diagnostic: result.error };
+  return {
+    ok: true,
+    event,
+    parameters: resolved.bindings,
+    initialProperties,
+    properties: result.state ?? initialProperties,
+    // The Studio-only compiler admits only Studio effects in this program.
+    effects: result.actions as BehaviorStudioAction[],
+    handler,
+  };
+}

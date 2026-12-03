@@ -1,0 +1,108 @@
+.studio-behavior-diagnostics,
+.studio-diagnostics-form,
+.studio-diagnostics-trace {
+  display: grid;
+  min-width: 0;
+  gap: 0.625rem;
+}
+
+.studio-behavior-diagnostics {
+  padding: 0.625rem 0.75rem;
+}
+
+.studio-behavior-diagnostics [hidden] {
+  display: none;
+}
+
+.studio-behavior-diagnostics :is(p, h3, h4) {
+  margin: 0;
+}
+
+.studio-diagnostics-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.studio-diagnostics-tabs button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.studio-diagnostics-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: start;
+  gap: 0.375rem 0.625rem;
+}
+
+.studio-diagnostics-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.studio-diagnostics-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.studio-diagnostics-rows {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-diagnostics-rows > li,
+.studio-diagnostics-source,
+.studio-diagnostics-form fieldset,
+.studio-diagnostics-form > section {
+  display: grid;
+  min-width: 0;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0.5rem;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.studio-diagnostics-rows > li[data-outcome='error'] {
+  border-color: var(--danger);
+}
+
+.studio-diagnostics-rows small {
+  color: var(--muted);
+}
+
+.studio-diagnostics-form > button,
+.studio-diagnostics-trace > button {
+  justify-self: start;
+}
+
+.studio-diagnostics-form pre {
+  max-height: 12rem;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.studio-diagnostics-form ol {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.studio-diagnostics-property-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.5rem;
+}

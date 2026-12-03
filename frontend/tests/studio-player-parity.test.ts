@@ -63,6 +63,7 @@ async function savedEditorCapture(graph: Graph, options: StudioPlayerRunOptions)
     expect(view.diagramVersion).toBe(version);
     expect(await database.graph(id)).toEqual(saved);
     if (!capture) throw new Error('Editor did not start a Studio worker.');
+    expect(view.behaviorSources).toEqual(capture.behaviorSources);
     return { saved, capture };
   } finally {
     service.dispose();

@@ -30,6 +30,20 @@ Välj en vanlig sprite och öppna **Sprite Behaviors → Activation preset** i I
 
 Öppna **Behaviors** i Cast och dra en sparad definition till en sprite på Stage, ett spann i Score eller en bildruta i Score-linjalen. Välj **Attach Behavior** på definitionen om du vill ange målet med tangentbord eller touch. Redigeraren öppnar den nya kopplingen. Ange parametrarna, granska källan och välj **Enabled**. En koppling till ett spann gäller just det spannet och följer med om det flyttas. Använd kopplingens rad under **Behaviors** i Cast för att öppna den igen.
 
+Öppna **Window → Behavior diagnostics** för att följa körningsspåret även med Score stängt. Filtrera på källa, mål eller händelse. Välj **Inspect source** för att se den fångade revisionens kod vid rätt rad och kolumn. Välj **Use event in trial** för att prova radens händelse, eller öppna **Handler trial** och ange ett eget testevent. Testet visar observerade värden, föreslagna effekter och eventuella diagnoser. Det skriver varken till projektet eller körningen.
+
+Spara följande Studio Behavior och välj ett `spriteActivated`-event för provet.
+
+```text
+parameter level as number
+
+on spriteActivated
+  set opacity of sprite to level + 1
+end
+```
+
+Ange 39 i **Parameter level** och välj **Run isolated trial**. Resultatet visar en föreslagen opacitet på 40 procent. Prova samma källa och händelse med värdet 100. Diagnostiken pekar då på raden där opaciteten hamnar över 100 procent.
+
 Slå på **Select multiple spans** i Score och välj de spann du vill redigera tillsammans. Du kan också växla markeringen för ett spann med Skift-klick. Dra i mitten av ett markerat spann för att flytta gruppen i tid eller mellan kanaler. Dra i en kant för att trimma samma kant på alla valda spann. Under **Selected Score spans** kan du också ange ändringen i bildrutor och kanaler. **Undo** återställer hela gruppen. En ändring som krockar med ett annat spann eller gör att en nyckelbild hamnar utanför sitt spann avvisas.
 
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.

@@ -103,13 +103,14 @@ export async function openScriptedStage(
   page: Page,
   fixture: ReturnType<typeof scriptedStageFixture>,
 ) {
-  await openWorkspace(page);
+  const password = await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'sprite-activation.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(fixture.envelope)),
   });
   await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  return password;
 }
 
 export async function approveScriptedStageSource(

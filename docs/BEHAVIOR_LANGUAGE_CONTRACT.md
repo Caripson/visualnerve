@@ -49,6 +49,10 @@ end
 
 Bind `destination` to a saved Score marker in that attachment. `go to marker` takes a required text parameter without a source default. Each instance can choose its own destination. The saved binding retains the marker reference on document copies, and a Player export includes the destination scene. Inspect and allow the exact source before playback. The Studio bridge reports `capabilities.spriteActivation` for builds that provide this host operation. [Studio run controls](STUDIO_DEV_MCP.md#activate-a-stage-sprite) · [Player source review](STUDIO_PLAYER_PACKAGE.md)
 
+### Test a Studio handler
+
+Open **Behavior diagnostics** from Studio's **Window** menu to inspect the exact source and code position for a captured event. A trial can read the captured attachment parameters or use explicit test values. The trial starts from the source's initial properties, evaluates one handler under the normal language budgets, and reports the observed event, parameters and proposed effects. A compile error, invalid event, missing handler, invalid parameter or evaluation fault is displayed with its diagnostic location. The trial leaves execution approvals, live state and authored revisions intact. [Runnable example](STUDIO_DEV_DEMOS.md)
+
 ## Studio version 4 physics
 
 `on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` receive the shared contact ID and the receiving sprite's oriented body and collider IDs. In each handler, `event.contactKind` gives the phase and `event.normalImpulseMilliNs` supplies the normal impulse in milli-newton-seconds for impact, or zero for the other phases. Compare `event.otherBodyId` to filter a handler to a counterparty. Existing `on spriteContact` definitions still receive begin events. `event.bodyId` in a sprite entry or exit handler resolves through the captured sprite's body reference, so a reusable definition can survive project copies.

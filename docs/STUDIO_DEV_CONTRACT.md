@@ -20,6 +20,8 @@ In **Build**, select a Chart node and choose a Score marker under **Inspector â†
 
 The **Behaviors** section in Cast reads the canonical library. Drag a saved Studio definition to a Stage sprite, a Score span or a Score frame, or use **Attach Behavior** to choose the same target with keyboard or touch. Cast usage links open the exact existing attachment. New attachments start disabled so their own parameters can be set before execution. Source approval stays in the destination's explicit review flow.
 
+Open **Window â†’ Behavior diagnostics** to inspect the Studio trace independently of Score. Filter by source, target or event and open a row to see its captured project revision, exact source line and attachment. The trial evaluator can use that row's event and attachment parameters or accept an explicit test event. A trial starts with the source's initial properties and a fresh evaluation budget. It returns values and proposed effects within the diagnostics panel. The running model, input journal, authored project, Undo history and execution approvals are unaffected. This is a local editor workflow. [Language diagnostics](BEHAVIOR_LANGUAGE_CONTRACT.md)
+
 Studio transfer uses the envelope below. Workspace backups containing Studio use `{format: "visual-nerve-studio-workspace", formatVersion: 1, backup: WorkspaceBackup}` inside the usual encrypted backup envelope. Historical clients reject the Studio transfer tag before reading or remapping Graphs. Ordinary Graph documents keep their existing transfer format. The Studio importer unwraps and validates the Graph before using the normal repository import and collision handling.
 
 ```ts
