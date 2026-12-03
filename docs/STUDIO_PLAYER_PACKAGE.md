@@ -14,6 +14,8 @@ Package authoring is available in the local Studio development preview. Start th
 
 The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it. Internal Explore controls can be included for model or script dependencies. Only controls selected in the export dialog appear as viewer inputs.
 
+A published sprite carries its saved presentation property bindings. A Work metric reads the packaged simulation model, and a body binding keeps the physics world and its bodies even when no published sprite is linked to a body. A retained binding with a missing Work node or body stops package preparation. Retarget or remove that binding in Studio before reviewing the package. [Binding sources and fallback](STUDIO_DEV_CONTRACT.md#presentation-property-bindings)
+
 The archive contains readable project data and any included script source. Workspace keys, permissions, sessions, revision history, and other projects are excluded. Saving the project, reviewing it, opening the audience preview, and downloading the ZIP all keep package content on the author’s device. A hosted URL exists once you publish the extracted files yourself.
 
 An authorized local REST or MCP client can prepare a ZIP from the saved revision. Open **Window → Review prepared Player package** in the connected Studio tab to inspect that archive and use the same preview and download actions. Closing the review keeps it available for reopening. Download or **Discard prepared package** consumes it. [REST and MCP preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)
@@ -65,6 +67,8 @@ The package also includes the referenced WAV audio and MP4/WebM video originals 
 Select **Verify replay** after pausing or finishing a run. Player reconstructs the current run from the exact in-memory capture and prior controls. It verifies the clocks, model, Score, physics, effects and pending work before replacing the runtime. In a paused run, **Play** continues at the verified boundary. A reset, new run or closed session releases the recorded history.
 
 The package also retains Stage fades in those scenes. Player samples the artwork opacity for the current Score frame over the saved background.
+
+Player also uses the saved property bindings to sample current Work and body values from its run. A binding can change a sprite's position, rotation, scale, fill or tint, or opacity. Before a source publishes a value or if its captured body is absent during the run, Player uses the sprite's authored value.
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.
 

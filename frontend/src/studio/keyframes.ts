@@ -22,7 +22,7 @@ export interface StudioSpriteKeyframeProjection {
   drivers: Partial<Record<StudioTrack['property'], string>>;
 }
 
-function lerp(from: number, to: number, progress: number) {
+export function interpolateStudioNumber(from: number, to: number, progress: number) {
   if (progress <= 0) return from;
   if (progress >= 1) return to;
   if ((from < 0 && to > 0) || (from > 0 && to < 0)) return from * (1 - progress) + to * progress;
@@ -43,11 +43,13 @@ function easedProgress(progress: number, easing: StudioKeyframeEasing = 'linear'
   }
 }
 
-function interpolateColor(from: string, to: string, progress: number): string {
+export function interpolateStudioColor(from: string, to: string, progress: number): string {
   const left = Number.parseInt(from.slice(1), 16);
   const right = Number.parseInt(to.slice(1), 16);
   return `#${[16, 8, 0]
-    .map((shift) => Math.round(lerp((left >> shift) & 255, (right >> shift) & 255, progress)))
+    .map((shift) =>
+      Math.round(interpolateStudioNumber((left >> shift) & 255, (right >> shift) & 255, progress)),
+    )
     .map((channel) => channel.toString(16).padStart(2, '0'))
     .join('')}`;
 }
@@ -72,11 +74,15 @@ export function evaluateStudioTrack(
     (offset - before.frame) / (after.frame - before.frame),
     before.easing,
   );
-  if (typeof from === 'number' && typeof to === 'number') return lerp(from, to, progress);
+  if (typeof from === 'number' && typeof to === 'number')
+    return interpolateStudioNumber(from, to, progress);
   if (typeof from === 'string' && typeof to === 'string')
-    return interpolateColor(from, to, progress);
+    return interpolateStudioColor(from, to, progress);
   if (typeof from === 'object' && typeof to === 'object')
-    return { xPx: lerp(from.xPx, to.xPx, progress), yPx: lerp(from.yPx, to.yPx, progress) };
+    return {
+      xPx: interpolateStudioNumber(from.xPx, to.xPx, progress),
+      yPx: interpolateStudioNumber(from.yPx, to.yPx, progress),
+    };
   return undefined;
 }
 

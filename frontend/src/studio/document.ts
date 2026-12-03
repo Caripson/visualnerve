@@ -37,6 +37,11 @@ import {
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 import { studioTempoRates, type StudioTempoPoint } from './score-tempo';
 import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
+import {
+  studioBodyBindingMetrics,
+  studioWorkBindingMetrics,
+  type StudioPropertyBinding,
+} from './property-binding-definition';
 import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
 
 export type { StudioPhysicsBody, StudioPhysicsSettings } from './physics-definition';
@@ -243,6 +248,7 @@ export interface StudioProjectV1 {
   tempoPoints?: StudioTempoPoint[];
   transitionPoints?: StudioTransitionPoint[];
   chartBindings?: StudioChartBinding[];
+  propertyBindings?: StudioPropertyBinding[];
   explainSteps?: StudioExplainStep[];
   exploreControls?: StudioExploreControl[];
   behaviorInstances?: StudioBehaviorInstance[];
@@ -282,6 +288,7 @@ const optionalCollections = [
   'tempoPoints',
   'transitionPoints',
   'chartBindings',
+  'propertyBindings',
   'explainSteps',
   'exploreControls',
   'tracks',
@@ -903,6 +910,87 @@ function validateKeyframeValue(
     case 'opacity':
       finite(value, path);
       requireValue(value >= 0 && value <= 1, path, 'Opacity must be between 0 and 1.');
+  }
+}
+
+export function validateStudioPropertyBinding(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioPropertyBinding {
+  const binding = fields(value, path, ['id', 'spriteId', 'source', 'min', 'max', 'target']);
+  identity(binding.id, `${path}.id`);
+  identity(binding.spriteId, `${path}.spriteId`);
+  finite(binding.min, `${path}.min`);
+  finite(binding.max, `${path}.max`);
+  requireValue(binding.min < binding.max, `${path}.max`, 'Source maximum must exceed its minimum.');
+  const sourcePath = `${path}.source`;
+  const source = binding.source;
+  requireValue(record(source), sourcePath, 'Choose a Work metric or physics body value.');
+  if (source.kind === 'work') {
+    fields(source, sourcePath, ['kind', 'nodeId', 'metric']);
+    requireValue(
+      typeof source.nodeId === 'string' &&
+        source.nodeId.trim().length > 0 &&
+        source.nodeId.length <= 300,
+      `${sourcePath}.nodeId`,
+      'Choose a saved Work node ID.',
+    );
+    requireValue(
+      studioWorkBindingMetrics.some((metric) => metric === source.metric),
+      `${sourcePath}.metric`,
+      'Choose a published Work metric.',
+    );
+  } else {
+    requireValue(source.kind === 'body', `${sourcePath}.kind`, 'Choose Work or a physics body.');
+    fields(source, sourcePath, ['kind', 'bodyId', 'metric']);
+    identity(source.bodyId, `${sourcePath}.bodyId`);
+    requireValue(
+      studioBodyBindingMetrics.some((metric) => metric === source.metric),
+      `${sourcePath}.metric`,
+      'Choose a published physics value.',
+    );
+  }
+  const targetPath = `${path}.target`;
+  const { kind, from, to } = fields(binding.target, targetPath, ['kind', 'from', 'to']);
+  requireValue(isStudioTrackProperty(kind), `${targetPath}.kind`, 'Choose a sprite property.');
+  validateKeyframeValue(from, kind, `${targetPath}.from`, fields);
+  validateKeyframeValue(to, kind, `${targetPath}.to`, fields);
+}
+
+function validatePropertyBindingDestinations(
+  bindings: ReadonlyMap<UUID, StudioPropertyBinding>,
+  sprites: ReadonlyMap<UUID, SpriteInstance>,
+  spans: ReadonlyMap<UUID, ScoreSpan>,
+  tracks: ReadonlyMap<UUID, StudioTrack> | undefined,
+) {
+  const animated = new Set(
+    [...(tracks?.values() ?? [])].map(
+      ({ spanId, property }) => `${spans.get(spanId)?.spriteId}:${property}`,
+    ),
+  );
+  const bound = new Set<string>();
+  for (const [index, binding] of [...bindings.values()].entries()) {
+    const { spriteId, target } = binding;
+    const path = `${projectPath}.propertyBindings.${index}`;
+    const sprite = sprites.get(spriteId);
+    requireValue(sprite, `${path}.spriteId`, 'Choose a sprite in this project.');
+    const key = `${spriteId}:${target.kind}`;
+    const error = bound.has(key)
+      ? 'This sprite already has a binding for this property.'
+      : animated.has(key)
+        ? 'A Score animation track already controls this property on the sprite.'
+        : sprite.bodyId !== undefined && studioBodyOwnsTrack(target.kind)
+          ? 'Physics controls position, rotation and scale for a sprite with a body.'
+          : undefined;
+    if (error)
+      throw new StudioDocumentError(
+        422,
+        'STUDIO_PROPERTY_BINDING_CONFLICT',
+        `${path}.target`,
+        error,
+      );
+    bound.add(key);
   }
 }
 
@@ -1842,15 +1930,30 @@ function validateProject(
   }
   requireDisjoint(byChannel, 'Spans in one Score channel cannot overlap.');
   requireDisjoint(bySpriteAndScene, 'A sprite cannot occupy overlapping spans in one scene.');
-  if (Object.hasOwn(project, 'tracks'))
+  const tracks = Object.hasOwn(project, 'tracks')
+    ? readCollection(project.tracks, 'tracks', track, fields)
+    : undefined;
+  if (tracks)
     validateKeyframeTracks(
-      readCollection(project.tracks, 'tracks', track, fields),
+      tracks,
       spans,
       new Set(
         [...sprites.values()]
           .filter(({ bodyId }) => bodyId !== undefined && !opaqueBodies)
           .map(({ id }) => id),
       ),
+    );
+  if (Object.hasOwn(project, 'propertyBindings'))
+    validatePropertyBindingDestinations(
+      readCollection(
+        project.propertyBindings,
+        'propertyBindings',
+        validateStudioPropertyBinding,
+        fields,
+      ),
+      sprites,
+      spans,
+      tracks,
     );
   return recognized ? (project as unknown as StudioProjectV1) : undefined;
 }
@@ -1928,6 +2031,7 @@ export function createStudioIdMap(): StudioIdMap {
     tempoPoints: new Map(),
     transitionPoints: new Map(),
     chartBindings: new Map(),
+    propertyBindings: new Map(),
     explainSteps: new Map(),
     exploreControls: new Map(),
     tracks: new Map(),
@@ -2027,6 +2131,12 @@ export function remapStudioGraph(
   for (const binding of studio.chartBindings ?? []) {
     binding.nodeId = nodeIds.get(binding.nodeId) ?? binding.nodeId;
     binding.action.markerId = remap('markers', binding.action.markerId);
+  }
+  for (const binding of studio.propertyBindings ?? []) {
+    binding.spriteId = remap('sprites', binding.spriteId);
+    if (binding.source.kind === 'work')
+      binding.source.nodeId = nodeIds.get(binding.source.nodeId) ?? binding.source.nodeId;
+    else binding.source.bodyId = remap('bodies', binding.source.bodyId);
   }
   for (const step of studio.explainSteps ?? []) {
     step.nodeIds = step.nodeIds.map((id) => nodeIds.get(id) ?? id);

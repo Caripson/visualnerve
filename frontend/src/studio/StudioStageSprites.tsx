@@ -25,6 +25,7 @@ import {
   type StudioPhysicsPose,
 } from './physics-definition';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
+import type { StudioBoundSpriteProperties } from './property-bindings';
 import {
   projectStudioSpriteProperties,
   type StudioSpriteColorOverride,
@@ -170,6 +171,7 @@ export function StudioStageSprites({
   interactive,
   move,
   animation,
+  boundProperties,
   media,
   opacityOverrides,
   colorOverrides,
@@ -190,6 +192,7 @@ export function StudioStageSprites({
   interactive: boolean;
   move: (id: string, position: StagePosition) => void;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
+  boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
@@ -415,6 +418,7 @@ export function StudioStageSprites({
           const bodyState = body && bodyStates.get(body.id);
           const rendered = projectStudioSpriteProperties(sprite, content, {
             animation: pose,
+            binding: boundProperties?.get(sprite.id),
             body,
             physics: physics
               ? { bodyPose: bodyState?.pose, pixelsPerMetre: project.physics?.pixelsPerMetre }

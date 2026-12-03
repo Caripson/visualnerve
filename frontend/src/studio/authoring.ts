@@ -139,9 +139,15 @@ export function removeStudioSprite(graph: Graph, spriteId: string): Graph {
   const project = editableProject(graph);
   const sprites = project.sprites.filter(({ id }) => id !== spriteId);
   if (sprites.length === project.sprites.length) return graph;
+  const { propertyBindings, ...remainingProject } = filterStudioSpans(
+    project,
+    (span) => span.spriteId !== spriteId,
+  );
+  const retainedBindings = propertyBindings?.filter((binding) => binding.spriteId !== spriteId);
   return withStudioProject(graph, {
-    ...filterStudioSpans(project, (span) => span.spriteId !== spriteId),
+    ...remainingProject,
     sprites,
+    ...(retainedBindings?.length ? { propertyBindings: retainedBindings } : {}),
     ...(project.behaviorInstances
       ? {
           behaviorInstances: project.behaviorInstances.filter(

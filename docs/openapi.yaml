@@ -38673,7 +38673,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the sprite, its Score spans and their keyframes, and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the sprite, its Score spans and their keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "spriteId": {
                 "format": "uuid",
@@ -39064,6 +39064,47 @@
             "required": [
               "type",
               "nodeId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Create or edit a read-only sprite property binding by UUID. An unknown Work node or physics body returns 422 STUDIO_INVALID. Duplicate targets and overlap with physics transform ownership or an animation track return 422 STUDIO_PROPERTY_BINDING_CONFLICT. Reusing an ID on a different sprite returns 409 STUDIO_ID_CONFLICT. The result id is the binding UUID. Existing run captures keep their saved bindings.",
+            "properties": {
+              "binding": {
+                "$ref": "#/components/schemas/StudioPropertyBinding"
+              },
+              "type": {
+                "enum": [
+                  "propertyBinding.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "binding"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Remove the saved read-only sprite property binding. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "bindingId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "propertyBinding.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "bindingId"
             ],
             "type": "object"
           },
@@ -39473,7 +39514,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the saved body and atomically detach all sprite links. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the saved body and atomically detach all sprite links. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "bodyId": {
                 "format": "uuid",
@@ -39721,6 +39762,8 @@
                 "marker.remove",
                 "chartBinding.set",
                 "chartBinding.remove",
+                "propertyBinding.upsert",
+                "propertyBinding.remove",
                 "explainStep.upsert",
                 "explainStep.move",
                 "explainStep.remove",
@@ -42957,6 +43000,12 @@
           "physics": {
             "$ref": "#/components/schemas/StudioPhysicsWorld"
           },
+          "propertyBindings": {
+            "items": {
+              "$ref": "#/components/schemas/StudioPropertyBinding"
+            },
+            "type": "array"
+          },
           "scenes": {
             "items": {
               "$ref": "#/components/schemas/StudioScene"
@@ -43014,6 +43063,270 @@
           "spans"
         ],
         "type": "object"
+      },
+      "StudioPropertyBinding": {
+        "additionalProperties": false,
+        "description": "The source range requires finite min and max with min less than max. Read the captured metric, clamp it to that range and interpolate the presentation value. A sprite can have one binding per property. An unavailable source displays the authored value. Player preparation requires sources for every retained binding.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "max": {
+            "type": "number"
+          },
+          "min": {
+            "type": "number"
+          },
+          "source": {
+            "$ref": "#/components/schemas/StudioPropertyBindingSource"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/StudioPropertyBindingTarget"
+          }
+        },
+        "required": [
+          "id",
+          "spriteId",
+          "source",
+          "min",
+          "max",
+          "target"
+        ],
+        "type": "object"
+      },
+      "StudioPropertyBindingSource": {
+        "description": "A read-only numeric metric from a saved Process Simulator Work node or Stage physics body.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "work"
+                ],
+                "type": "string"
+              },
+              "metric": {
+                "description": "Current queue length, busy units, capacity, utilization as a fraction from 0 to 1, or completed work count.",
+                "enum": [
+                  "queueLength",
+                  "busy",
+                  "capacity",
+                  "utilization",
+                  "completed"
+                ],
+                "type": "string"
+              },
+              "nodeId": {
+                "maxLength": 300,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "nodeId",
+              "metric"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "body"
+                ],
+                "type": "string"
+              },
+              "metric": {
+                "description": "World position and rotation, linear or angular velocity, or the magnitude of linear velocity in metres per second.",
+                "enum": [
+                  "xM",
+                  "yM",
+                  "rotationRad",
+                  "xMps",
+                  "yMps",
+                  "angularRadps",
+                  "speedMps"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId",
+              "metric"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioPropertyBindingTarget": {
+        "description": "The sprite property and its values at the minimum and maximum source readings. Use world pixels for position, radians for rotation and a multiplier for scale. Color drives the fill or tint.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "additionalProperties": false,
+                "properties": {
+                  "xPx": {
+                    "type": "number"
+                  },
+                  "yPx": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "xPx",
+                  "yPx"
+                ],
+                "type": "object"
+              },
+              "kind": {
+                "enum": [
+                  "position"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "additionalProperties": false,
+                "properties": {
+                  "xPx": {
+                    "type": "number"
+                  },
+                  "yPx": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "xPx",
+                  "yPx"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "color"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "number"
+              },
+              "kind": {
+                "enum": [
+                  "rotation"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "type": "number"
+              },
+              "kind": {
+                "enum": [
+                  "scale"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "kind": {
+                "enum": [
+                  "opacity"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "StudioReplayVerification": {
         "additionalProperties": false,

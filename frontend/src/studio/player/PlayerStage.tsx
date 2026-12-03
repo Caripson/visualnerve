@@ -9,6 +9,7 @@ import {
 } from '../behavior-references';
 import type { StudioProjectV1 } from '../document';
 import { projectStudioKeyframes } from '../keyframes';
+import { projectStudioPropertyBindings } from '../property-bindings';
 import type { StudioMediaPlayback } from '../media-projection';
 import type { StudioScorePosition } from '../score-runtime';
 import { studioTransitionOpacity } from '../score-transitions';
@@ -43,6 +44,11 @@ export function PlayerStage({
   const sceneId = position?.sceneId;
   const frame = position?.frame;
   const transitionOpacity = studioTransitionOpacity(project.transitionPoints, position);
+  const { sprites: boundProperties } = projectStudioPropertyBindings(
+    project.propertyBindings,
+    state?.model,
+    state?.physics,
+  );
   const pose = useMemo(
     () =>
       sceneId !== undefined && frame !== undefined
@@ -82,6 +88,7 @@ export function PlayerStage({
               move={noEdit}
               interactive={false}
               animation={pose}
+              boundProperties={boundProperties}
               media={media}
               opacityOverrides={state?.behaviors?.spriteOpacity}
               colorOverrides={state?.behaviors?.spriteColor}

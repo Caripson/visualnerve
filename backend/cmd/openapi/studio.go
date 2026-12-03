@@ -55,6 +55,43 @@ func addStudioExploreSchemas(schemas object) {
 	schemas["StudioExploreValue"] = object{"oneOf": []any{boolean, rate}, "description": "The saved Explore control further determines the value type, bounds, increments and choices."}
 }
 
+func addStudioPropertyBindingSchemas(schemas object) {
+	id := studioUUID()
+	number := object{"type": "number"}
+	workMetric := behaviorChoice("queueLength", "busy", "capacity", "utilization", "completed")
+	workMetric["description"] = "Current queue length, busy units, capacity, utilization as a fraction from 0 to 1, or completed work count."
+	bodyMetric := behaviorChoice("xM", "yM", "rotationRad", "xMps", "yMps", "angularRadps", "speedMps")
+	bodyMetric["description"] = "World position and rotation, linear or angular velocity, or the magnitude of linear velocity in metres per second."
+	schemas["StudioPropertyBindingSource"] = object{"oneOf": []any{
+		studioShape("work", []string{"nodeId", "metric"}, object{
+			"nodeId": object{"type": "string", "minLength": 1, "maxLength": 300, "pattern": `\S`},
+			"metric": workMetric,
+		}),
+		studioShape("body", []string{"bodyId", "metric"}, object{
+			"bodyId": id,
+			"metric": bodyMetric,
+		}),
+	}, "description": "A read-only numeric metric from a saved Process Simulator Work node or Stage physics body."}
+	point := strictObject([]string{"xPx", "yPx"}, object{"xPx": number, "yPx": number})
+	color := object{"type": "string", "pattern": `^#[0-9a-fA-F]{6}$`}
+	target := func(kind string, value object) object {
+		return studioShape(kind, []string{"from", "to"}, object{"from": value, "to": value})
+	}
+	schemas["StudioPropertyBindingTarget"] = object{"oneOf": []any{
+		target("position", point),
+		target("color", color),
+		target("rotation", number),
+		target("scale", object{"type": "number", "minimum": 0, "exclusiveMinimum": true}),
+		target("opacity", studioNumber(0, 1)),
+	}, "description": "The sprite property and its values at the minimum and maximum source readings. Use world pixels for position, radians for rotation and a multiplier for scale. Color drives the fill or tint."}
+	binding := strictObject([]string{"id", "spriteId", "source", "min", "max", "target"}, object{
+		"id": id, "spriteId": id, "source": ref("StudioPropertyBindingSource"),
+		"min": number, "max": number, "target": ref("StudioPropertyBindingTarget"),
+	})
+	binding["description"] = "The source range requires finite min and max with min less than max. Read the captured metric, clamp it to that range and interpolate the presentation value. A sprite can have one binding per property. An unavailable source displays the authored value. Player preparation requires sources for every retained binding."
+	schemas["StudioPropertyBinding"] = binding
+}
+
 func addStudioSchemas(schemas object) {
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	name := object{"type": "string", "minLength": 1}
@@ -225,6 +262,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioFrameBinding"] = strictObject(append(append([]string{}, bindingKeys...), "sceneId", "frame"), frameBinding)
 
 	addStudioPhysicsSchemas(schemas)
+	addStudioPropertyBindingSchemas(schemas)
 	sprites := behaviorArray(ref("StudioSprite"))
 	sprites["description"] = "Saved sprite instances in back-to-front drawing order."
 	project := strictObject([]string{"schemaVersion", "assets", "cast", "sprites", "scenes", "channels", "spans"}, object{
@@ -237,6 +275,7 @@ func addStudioSchemas(schemas object) {
 		"tempoPoints":       behaviorArray(ref("StudioTempoPoint")),
 		"transitionPoints":  behaviorArray(ref("StudioTransitionPoint")),
 		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
+		"propertyBindings":  behaviorArray(ref("StudioPropertyBinding")),
 		"explainSteps":      object{"type": "array", "maxItems": 1000, "items": ref("StudioExplainStep"), "description": "Authored step order with at most 100,000 total object references."},
 		"exploreControls":   behaviorArray(ref("StudioExploreControl")),
 		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
@@ -286,6 +325,8 @@ func addStudioSchemas(schemas object) {
 	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
 	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
 	setTransitionPoint["description"] = "Create or edit a Stage fade on the Score timeline. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fade in or out changes artwork opacity over the saved background and applies the final opacity until another transition or scene. The model and clocks are unchanged. Existing captures retain their transition track."
+	setPropertyBinding := behaviorAction("propertyBinding.upsert", []string{"binding"}, object{"binding": ref("StudioPropertyBinding")})
+	setPropertyBinding["description"] = "Create or edit a read-only sprite property binding by UUID. An unknown Work node or physics body returns 422 STUDIO_INVALID. Duplicate targets and overlap with physics transform ownership or an animation track return 422 STUDIO_PROPERTY_BINDING_CONFLICT. Reusing an ID on a different sprite returns 409 STUDIO_ID_CONFLICT. The result id is the binding UUID. Existing run captures keep their saved bindings."
 	mediaMime := behaviorChoice("audio/wav", "video/mp4", "video/webm")
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
@@ -297,7 +338,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
 		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
 		reorderSprite,
-		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and their keyframes, and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained."),
+		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and their keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained."),
 		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
 		behaviorAction("scene.move", []string{"sceneId", "index"}, object{"sceneId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored scene order."}}),
 		behaviorAction("scene.remove", []string{"sceneId"}, object{"sceneId": id}),
@@ -314,6 +355,8 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("marker.remove", []string{"markerId"}, object{"markerId": id}),
 		behaviorAction("chartBinding.set", []string{"nodeId", "markerId"}, object{"nodeId": id, "markerId": id}),
 		behaviorAction("chartBinding.remove", []string{"nodeId"}, object{"nodeId": id}),
+		setPropertyBinding,
+		remove("propertyBinding.remove", "bindingId", "Remove the saved read-only sprite property binding."),
 		behaviorAction("explainStep.upsert", []string{"step"}, object{"step": ref("StudioExplainStep")}),
 		behaviorAction("explainStep.move", []string{"stepId", "index"}, object{"stepId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored Explain order."}}),
 		behaviorAction("explainStep.remove", []string{"stepId"}, object{"stepId": id}),
@@ -332,7 +375,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id}),
 		behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id}),
 		behaviorAction("physics.body.update", []string{"bodyId", "changes"}, object{"bodyId": id, "changes": ref("StudioPhysicsBodyChanges")}),
-		remove("physics.body.remove", "bodyId", "Remove the saved body and atomically detach all sprite links. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE."),
+		remove("physics.body.remove", "bodyId", "Remove the saved body and atomically detach all sprite links. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE."),
 		behaviorAction("physics.world.update", []string{"changes"}, object{"changes": ref("StudioPhysicsWorldChanges")}),
 		behaviorAction("physics.material.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": material}),
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),

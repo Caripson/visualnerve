@@ -1,0 +1,127 @@
+.studio-property-bindings {
+  display: grid;
+  flex: none;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  background: var(--surface);
+}
+
+.studio-dock-panel-content:has(> .studio-property-bindings) > .studio-sprite-inspector {
+  flex: none;
+  overflow: visible;
+}
+
+.studio-property-binding-header,
+.studio-property-binding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.studio-property-binding-header {
+  justify-content: space-between;
+}
+
+.studio-property-bindings h3,
+.studio-property-bindings h4 {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.studio-property-bindings p,
+.studio-property-binding-list {
+  margin: 0;
+}
+
+.studio-property-bindings p,
+.studio-property-bindings dl {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.studio-property-bindings p {
+  color: var(--muted);
+}
+
+.studio-property-binding-list,
+.studio-property-binding-list li,
+.studio-property-binding-editor,
+.studio-property-binding-editor fieldset {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.studio-property-binding-list {
+  padding: 0;
+  list-style: none;
+}
+
+.studio-property-binding-list li,
+.studio-property-binding-editor {
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.studio-property-bindings dl {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 0.125rem 0.5rem;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-property-bindings dt {
+  color: var(--muted);
+}
+
+.studio-property-bindings dd {
+  margin: 0;
+}
+
+.studio-property-binding-editor fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-property-binding-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.studio-property-binding-fields > .studio-property-binding-fields {
+  grid-column: 1 / -1;
+}
+
+.studio-property-binding-editor .field {
+  min-width: 0;
+  margin: 0;
+  font-size: 0.73rem;
+}
+
+.studio-property-binding-editor :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.studio-property-binding-editor input[type='color'] {
+  width: 3rem;
+}
+
+.studio-property-bindings button {
+  min-height: 1.75rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+.studio-property-bindings p.studio-property-binding-error {
+  color: var(--danger);
+}

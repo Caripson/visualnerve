@@ -112,6 +112,42 @@ Use `cast.upsert` with the member UUID to edit shared content. Text content can 
 
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
 
+## Bind a sprite property to a run value
+
+Read `project.propertyBindings` and `capabilities.authoringActions` from `GET /diagrams/{diagramId}/studio`. Send `propertyBinding.upsert` with a `binding` containing `id`, `spriteId`, `source`, `min`, `max` and `target`. Use an existing binding UUID to edit it in place. The source must reference a saved Work node or physics body. Read Work IDs from `GET /diagrams/{diagramId}/simulation` and body IDs from `project.bodies` in the Studio projection.
+
+| Source | Fields and metrics |
+| --- | --- |
+| `kind: "work"` | `nodeId` is the saved Work ID, a nonblank string up to 300 characters. `metric` is `queueLength`, `busy`, `capacity`, `utilization` or `completed`. Utilization is a fraction from 0 to 1. |
+| `kind: "body"` | `bodyId` is the saved body UUID. `metric` is `xM`, `yM`, `rotationRad`, `xMps`, `yMps`, `angularRadps` or `speedMps`. Position and linear velocity use world axes with positive Y upwards. `speedMps` is the magnitude of linear velocity. |
+
+`min` and `max` are finite numbers with `min < max`. The target includes a `kind` and the values `from` and `to`. Choose `position` with numeric `{xPx, yPx}` endpoints, `rotation` with numeric radians, `scale` with positive factors, `opacity` with numbers from 0 to 1, or `color` with `#RRGGBB` endpoints. Studio clamps the reading before linearly interpolating the display value.
+
+This batch maps a Work queue of 0–24 items to opacity 0.25–1. Use the current `baseVersion` and replace the example sprite and Work IDs with saved IDs.
+
+```json
+{
+  "baseVersion": 4,
+  "actions": [
+    {
+      "type": "propertyBinding.upsert",
+      "binding": {
+        "id": "00000000-0000-4000-8000-000000000046",
+        "spriteId": "00000000-0000-4000-8000-000000000031",
+        "source": { "kind": "work", "nodeId": "checkout-work", "metric": "queueLength" },
+        "min": 0,
+        "max": 24,
+        "target": { "kind": "opacity", "from": 0.25, "to": 1 }
+      }
+    }
+  ]
+}
+```
+
+Validate through `/studio/commands/validate` and commit through `/studio/commands` with **Read + write** at the same revision. The commit result `id` is the binding UUID. Send `propertyBinding.remove` with `bindingId` to remove it. Removing an absent binding is a no-op. A missing source returns `422 STUDIO_INVALID` at `actions.N.binding.source`. A second binding for the same sprite property or a conflict with physics-owned geometry or a Score animation track returns `422 STUDIO_PROPERTY_BINDING_CONFLICT` with an issue under `diagram.settings.studio.propertyBindings`. Reusing a binding UUID on a different sprite returns `409 STUDIO_ID_CONFLICT`.
+
+Saved changes apply to the next run. While a run exists, Stage, Stage frame export and Inspector use the captured binding and published source value. Score preview uses the same paused source snapshot. Missing source values fall back to the authored sprite value. The run projection continues to report its original source data under `state.model` and `state.physics`. A binding projects presentation artwork through those snapshots without creating a runtime input. [Property ownership](STUDIO_DEV_CONTRACT.md#presentation-property-bindings) · [Player dependencies](STUDIO_PLAYER_PACKAGE.md#review-and-download)
+
 ## Import and replace Cast images
 
 Send one of these actions through the Studio batch endpoint. The fields listed for each action are required and form its complete payload.

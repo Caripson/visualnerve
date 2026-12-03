@@ -18,6 +18,7 @@ import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { studioMediaBlob, studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
 import type { StudioMediaPlayback } from './media-projection';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
+import type { StudioBoundSpriteProperties } from './property-bindings';
 import {
   projectStudioSpriteProperties,
   type StudioSpriteColorOverride,
@@ -35,6 +36,7 @@ export interface StudioStageFrameExportSource {
   project: StudioProjectV1;
   graph: Graph;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
+  boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
@@ -100,6 +102,7 @@ function* visibleArtwork(source: StudioStageFrameExportSource) {
     const bodyPose = body && liveBodies.get(body.id)?.pose;
     const rendered = projectStudioSpriteProperties(sprite, member.content, {
       animation: animation?.get(sprite.id),
+      binding: source.boundProperties?.get(sprite.id),
       body,
       physics: physics ? { bodyPose, pixelsPerMetre: project.physics?.pixelsPerMetre } : undefined,
       opacityOverride: behaviorOpacity.get(sprite.id),

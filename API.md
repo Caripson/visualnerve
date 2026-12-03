@@ -406,6 +406,8 @@ Studio batches accept `physics.body.update` with a partial `changes.pose` to edi
 
 Use `sprite.reorder` with `spriteId` and `order` to update the saved back-to-front order used by Stage, exports and Player packages. The command accepts `forward`, `backward`, `front` and `back`. An attempted move at the boundary is a no-op. [Saved Studio actions](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+Studio development batches accept `propertyBinding.upsert` with `binding` and `propertyBinding.remove` with `bindingId`. A saved binding maps a published Work metric or physics body value to one sprite property with clamping and interpolation. `GET /studio` returns `project.propertyBindings`. A conflicting animation track, physics transform or existing target binding returns `422 STUDIO_PROPERTY_BINDING_CONFLICT`. Saved changes apply to new captures and leave the live model and event journal unchanged. [Property binding fields and examples](docs/STUDIO_DEV_MCP.md#bind-a-sprite-property-to-a-run-value)
+
 Use `span.ranges.update` with `sceneId` and `edits` to replace up to 256 existing Score ranges in one saved batch action. The final state is validated together, which allows swaps across occupied ranges in one scene. Span and keyframe identities are preserved. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `span.ranges.scale` uses the same fields and saves the proportional keyframe timing change in the same edit. If any two keys on one track would share a frame, the batch returns 422 `STUDIO_KEYFRAME_COLLISION`. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)

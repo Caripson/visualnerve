@@ -8,8 +8,12 @@ import { unzipSync, zipSync } from 'fflate';
 import { getStudioProject, type CastContent, type StudioEnvelope } from '../../src/studio/document';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import type { buildStudioPlayerPackage } from '../../src/studio/player/package';
-import { openWorkspace } from './fixtures';
+import { authored, openWorkspace } from './fixtures';
 import { authorScoreMedia, mediaScoreFixture, sampleSwatchVideo } from './media-clip-fixtures';
+import {
+  openPresentationBindingFixture,
+  presentationBindingFixture,
+} from './presentation-binding-fixture';
 import {
   actor,
   approveScriptedStageSource,
@@ -161,6 +165,77 @@ test('plays saved Score tempo from an offline Player ZIP without speeding up sim
     await expect(player.getByLabel('Active scenario', { exact: true })).toHaveText(scenarioName);
     await expect(player.getByText('Live frame 59', { exact: true })).toBeVisible();
     await expect(player.getByText('Simulation 1.050 s', { exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('samples presentation bindings from the selected scenario and an unlinked body in an offline ZIP', async ({
+  browser,
+  page,
+}) => {
+  const fixture = await presentationBindingFixture();
+  const { envelope, title, queueBinding, bodyBinding, seed, durationSeconds, scenarioId } = fixture;
+  const project = authored(envelope);
+  project.propertyBindings = [queueBinding, bodyBinding];
+  await openPresentationBindingFixture(page, fixture);
+  const archive = await downloadPackage(page, [], scenarioId);
+  const content = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  const published = getStudioProject(content.graph)!;
+  expect(published.propertyBindings).toEqual(project.propertyBindings);
+  expect(published.physics).toEqual(project.physics);
+  expect(published.bodies).toEqual(project.bodies);
+  expect(published.sprites.some(({ bodyId }) => bodyId === fixture.bodyId)).toBe(false);
+  expect(content.options).toMatchObject({ durationSeconds, seed, scenarioId });
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer);
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const meter = stage.locator(`[data-sprite-id="${fixture.queueSprite}"]`);
+    const marker = stage.locator(`[data-sprite-id="${fixture.bodySprite}"]`);
+    const status = player.getByLabel('Playback status', { exact: true });
+    const scenario = player.getByLabel('Active scenario', { exact: true });
+    const charts = player.getByRole('region', { name: 'Charts', exact: true });
+    await expect(meter).toHaveCSS('opacity', '0.85');
+    await expect(marker).toHaveCSS('left', '40px');
+
+    const playToHorizon = async (name: string, queue: string, opacity: string) => {
+      await playerButton(player, 'Play').click();
+      await expect(status).toHaveText('Completed');
+      await expect(scenario).toHaveText(name);
+      await expect(player.getByText('Live frame 31', { exact: true })).toBeVisible();
+      await expect(player.getByText('Simulation 1.050 s', { exact: true })).toBeVisible();
+      await expect(charts.getByLabel('Queue length', { exact: true })).toHaveText(queue);
+      await expect(meter).toHaveCSS('opacity', opacity);
+      await expect
+        .poll(() =>
+          marker.evaluate((element: HTMLElement) => Number.parseFloat(element.style.left)),
+        )
+        .toBeCloseTo(172, 3);
+    };
+    await playToHorizon(fixture.scenarioName, '12', '0.5');
+    await player.getByRole('combobox', { name: 'Scenario', exact: true }).selectOption('');
+    await expect(status).toHaveText('Ready');
+    await expect(meter).toHaveCSS('opacity', '0.85');
+    await playToHorizon('Base scenario', '18', '0.75');
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

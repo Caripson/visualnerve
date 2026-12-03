@@ -60,6 +60,22 @@ func TestStudioSpanBehaviorTargetsForwardUnchanged(t *testing.T) {
 	})
 }
 
+func TestStudioPropertyBindingsForwardAuthoringAndConflict(t *testing.T) {
+	const bindingID = "00000000-0000-4000-8000-000000000046"
+	binding := `{"id":"` + bindingID + `","spriteId":"00000000-0000-4000-8000-000000000031","source":{"kind":"work","nodeId":"checkout-work","metric":"queueLength"},"min":2,"max":10,"target":{"kind":"opacity","from":0.25,"to":1}}`
+	upsert := `{"baseVersion":3,"actions":[{"type":"propertyBinding.upsert","binding":` + binding + `}]}`
+	remove := `{"baseVersion":4,"actions":[{"type":"propertyBinding.remove","bindingId":"` + bindingID + `"}]}`
+	const conflictMessage = "A Score animation track already controls this property on the sprite."
+	conflict := `{"error":"` + conflictMessage + `","code":"STUDIO_PROPERTY_BINDING_CONFLICT","issues":[{"path":"diagram.settings.studio.propertyBindings.0.target","code":"STUDIO_PROPERTY_BINDING_CONFLICT","message":"` + conflictMessage + `"}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", upsert, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
+		{studioFixturePath + "/commands", "POST", upsert, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"propertyBinding.upsert","id":"` + bindingID + `"}]}`, 200},
+		{studioFixturePath + "/commands", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":5,"results":[{"type":"propertyBinding.remove","id":"` + bindingID + `"}]}`, 200},
+		{studioFixturePath + "/commands/validate", "POST", upsert, conflict, 422},
+		{studioFixturePath + "/commands", "POST", upsert, conflict, 422},
+	})
+}
+
 func TestStudioImageBatchesForwardBytesAndBrowserLimits(t *testing.T) {
 	original, err := base64.StdEncoding.DecodeString(studioFixturePNG)
 	if err != nil {
@@ -181,19 +197,24 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, required := range map[string][]string{
-		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
-		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
+		"/diagrams/{diagramId}/studio":                         {"StudioDocument", "StudioProjectRecord", "StudioPropertyBinding", "StudioPropertyBindingSource", "StudioPropertyBindingTarget"},
+		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"},
+		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"},
 		"/diagrams/{diagramId}/studio/player-packages/prepare": {"StudioPlayerPackageInput", "StudioPlayerSelection", "StudioPlayerRunOptions", "StudioPreparedPlayerPackage"},
 		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"},
 	} {
-		output, err := endpointOpenAPI(data, path, "POST")
+		method := "post"
+		if path == "/diagrams/{diagramId}/studio" {
+			method = "get"
+		}
+		output, err := endpointOpenAPI(data, path, method)
 		if err != nil {
 			t.Fatal(err)
 		}
 		doc := decodeEndpointDocument(t, output)
 		requireResolvedEndpointReferences(t, doc)
-		post := doc["paths"].(map[string]any)[path].(map[string]any)["post"].(map[string]any)
-		if post["x-visual-nerve-dev-only"] != true {
+		operation := doc["paths"].(map[string]any)[path].(map[string]any)[method].(map[string]any)
+		if operation["x-visual-nerve-dev-only"] != true {
 			t.Fatal("MCP endpoint discovery lost the Studio development gate", path)
 		}
 		schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
@@ -203,7 +224,7 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 			}
 		}
 		if action, ok := schemas["StudioAction"].(map[string]any); ok {
-			wanted := map[string]bool{"sprite.reorder": true, "span.ranges.update": true, "span.ranges.scale": true, "tempo.upsert": true, "tempo.remove": true, "transition.upsert": true, "transition.remove": true}
+			wanted := map[string]bool{"sprite.reorder": true, "span.ranges.update": true, "span.ranges.scale": true, "tempo.upsert": true, "tempo.remove": true, "transition.upsert": true, "transition.remove": true, "propertyBinding.upsert": true, "propertyBinding.remove": true}
 			for _, raw := range action["oneOf"].([]any) {
 				properties := raw.(map[string]any)["properties"].(map[string]any)
 				name := properties["type"].(map[string]any)["enum"].([]any)[0].(string)

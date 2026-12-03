@@ -22,6 +22,10 @@ import {
   toneWav,
 } from './media-clip-fixtures';
 import {
+  openPresentationBindingFixture,
+  presentationBindingFixture,
+} from './presentation-binding-fixture';
+import {
   actor,
   approveScriptedStageSource,
   decorative,
@@ -2790,6 +2794,221 @@ test('Score tempo changes presentation arrivals while REST and MCP preserve the 
     expect(faster.score.position).toEqual({ sceneId: point.sceneId, frame: 59 });
     expect(faster.model).toEqual(normal.model);
     expect(faster.inputs).toEqual(normal.inputs);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('presentation bindings report real source values without changing the saved scenario or worker', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = await presentationBindingFixture();
+  const { envelope, workId, bodyId, seed, durationSeconds, scenarioId, sceneId } = fixture;
+  await openPresentationBindingFixture(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${envelope.graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const runs = `${studio}/runs`;
+    const readStudio = () => mcp<StudioDocument>(studio);
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const runToEnd = async (send: typeof rest, control: typeof rest, baseVersion: number) => {
+      const start = {
+        baseVersion,
+        durationSeconds,
+        seed,
+        scenarioId,
+        start: { sceneId, frame: 0 },
+      };
+      const run = await send<Run>(runs, 'POST', start, 201);
+      expect(run).toMatchObject({
+        baseVersion,
+        durationSeconds,
+        seed,
+        scenarioId,
+        status: 'paused',
+      });
+      const path = `${runs}/${run.id}`;
+      const inputs = `${path}/controls`;
+      await control(inputs, 'POST', { kind: 'signal', signal: 'presentation-probe' });
+      await control(inputs, 'POST', { kind: 'play' });
+      await expect.poll(async () => (await send<Run>(path)).status).toBe('completed');
+      return { path, inputs, state: (await send<Run>(path)).state! };
+    };
+
+    const baseline = await readStudio();
+    expect(baseline.capabilities.authoringActions).toEqual(
+      expect.arrayContaining(['propertyBinding.upsert', 'propertyBinding.remove']),
+    );
+    const native = await runToEnd(rest, mcp, baseline.baseVersion);
+    expect(native.state).toMatchObject({
+      tick: 3150,
+      score: { position: { sceneId, frame: 31 } },
+      model: {
+        timeSeconds: 1.05,
+        nodes: { [workId]: { capacity: 2, queue: { current: 12 }, completed: 10 } },
+      },
+      inputs: [{ tick: 0, sequence: 1, intent: { kind: 'signal', signal: 'presentation-probe' } }],
+    });
+    expect(native.state.model.events).toContainEqual(
+      expect.objectContaining({ type: 'PROCESS_COMPLETED', nodeId: workId }),
+    );
+    expect(native.state.physics?.bodies.map(({ id }) => id)).toEqual([bodyId]);
+    expect(native.state.physics?.bodies[0].pose.xM).toBeCloseTo(1.92, 9);
+    await mcp(native.inputs, 'POST', { kind: 'stop' });
+    await expect.poll(async () => (await readStudio()).activeRunId).toBeUndefined();
+
+    const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    const bindings = inspector.getByRole('region', { name: 'Property bindings', exact: true });
+    const readback = (name: string) =>
+      bindings.getByText(name, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    const select = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+    const table = inspector.getByRole('table', { name: 'Rendered properties', exact: true });
+    const property = (name: string) =>
+      table.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+    const stage = page.locator('.studio-stage');
+    const queueSprite = stage.locator(`[data-sprite-id="${fixture.queueSprite}"]`);
+    const bodySprite = stage.locator(`[data-sprite-id="${fixture.bodySprite}"]`);
+    await select.selectOption(fixture.queueSprite);
+    await bindings.getByRole('button', { name: 'Add binding', exact: true }).click();
+    const form = bindings.getByRole('form', { name: 'New property binding', exact: true });
+    await form
+      .getByRole('combobox', { name: 'Source value', exact: true })
+      .selectOption(`work:${workId}:queueLength`);
+    await form
+      .getByRole('combobox', { name: 'Target property', exact: true })
+      .selectOption('opacity');
+    await form.getByLabel('Source minimum', { exact: true }).fill('0');
+    await form.getByLabel('Source maximum', { exact: true }).fill('24');
+    await form.getByLabel('Output from', { exact: true }).fill('0');
+    await form.getByLabel('Output to', { exact: true }).fill('1');
+    await form.getByRole('button', { name: 'Save binding', exact: true }).click();
+    await expect(
+      bindings.getByRole('button', { name: 'Edit Opacity binding', exact: true }),
+    ).toBeVisible();
+    await expect(bindings.getByText('Waiting for a run', { exact: true })).toBeVisible();
+    await expect(property('Opacity').getByRole('cell')).toHaveText(['85%', 'Static']);
+    await expect(queueSprite).toHaveCSS('opacity', '0.85');
+    await expect.poll(async () => (await readStudio()).project?.propertyBindings).toHaveLength(1);
+    const authoredQueue = await readStudio();
+    const [queueBinding] = authoredQueue.project!.propertyBindings!;
+    expect(queueBinding).toEqual({ ...fixture.queueBinding, id: queueBinding.id });
+
+    const beforeBatch = await rest<Graph>(graphPath);
+    const change = {
+      baseVersion: authoredQueue.baseVersion,
+      actions: [{ type: 'propertyBinding.upsert', binding: fixture.bodyBinding }],
+    };
+    const span = authored(envelope).spans[0];
+    const conflict = {
+      ...change,
+      actions: [
+        ...change.actions,
+        {
+          type: 'keyframe.upsert',
+          spanId: span.id,
+          property: 'opacity',
+          keyframe: { id: randomUUID(), frame: 0, value: 0.6 },
+        },
+        {
+          type: 'propertyBinding.upsert',
+          binding: { ...fixture.queueBinding, spriteId: span.spriteId },
+        },
+      ],
+    };
+    const rejection = await rest(validate, 'POST', conflict, 422);
+    expect(rejection).toMatchObject({ code: 'STUDIO_PROPERTY_BINDING_CONFLICT' });
+    expect(await mcp(commands, 'POST', conflict, 422)).toEqual(rejection);
+    expect(await rest<Graph>(graphPath)).toEqual(beforeBatch);
+    expect(await mcp(validate, 'POST', change)).toEqual({
+      diagramId: envelope.graph.diagram.id,
+      baseVersion: authoredQueue.baseVersion,
+      actionCount: 1,
+    });
+    expect(await rest<Graph>(graphPath)).toEqual(beforeBatch);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const applied = await rest<AuthoringResult>(commands, 'POST', change, 200, operationId);
+    expect(applied).toMatchObject({
+      baseVersion: authoredQueue.baseVersion + 1,
+      results: [{ type: 'propertyBinding.upsert', id: fixture.bodyBinding.id }],
+    });
+    expect(await mcp(commands, 'POST', change, 200, operationId)).toEqual(applied);
+    const saved = await readStudio();
+    expect(saved.project?.propertyBindings).toEqual([queueBinding, fixture.bodyBinding]);
+    const bound = await runToEnd(mcp, rest, saved.baseVersion);
+    expect(bound.state).toEqual(native.state);
+    await expect(readback('Current source value')).toHaveText('12');
+    await expect(readback('Current output')).toHaveText('50%');
+    await expect(property('Opacity').getByRole('cell')).toHaveText(['50%', 'Binding']);
+    await expect(property('Opacity').getByRole('cell').last()).toHaveAttribute(
+      'title',
+      queueBinding.id,
+    );
+    await expect(queueSprite).toHaveCSS('opacity', '0.5');
+    await select.selectOption(fixture.bodySprite);
+    await expect(readback('Current source value')).toHaveText('1.92');
+    await expect(property('Position').getByRole('cell')).toHaveText([
+      'X 172 px Y 166 px',
+      'Binding',
+    ]);
+    await expect(property('Position').getByRole('cell').last()).toHaveAttribute(
+      'title',
+      fixture.bodyBinding.id,
+    );
+    await expect
+      .poll(() =>
+        bodySprite.evaluate((element: HTMLElement) => Number.parseFloat(element.style.left)),
+      )
+      .toBeCloseTo(172, 3);
+
+    await score.getByLabel('Preview frame', { exact: true }).fill('5');
+    await score.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<Run>(bound.path)).state?.preview?.position)
+      .toEqual({ sceneId, frame: 5 });
+    const { preview: _preview, ...previewed } = (await rest<Run>(bound.path)).state!;
+    expect(previewed).toEqual(native.state);
+    await expect(property('Position').getByRole('cell')).toHaveText([
+      'X 172 px Y 166 px',
+      'Binding',
+    ]);
+    await expect(queueSprite).toHaveCSS('opacity', '0.5');
+    await score.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+    await expect.poll(async () => (await rest<Run>(bound.path)).state).toEqual(native.state);
+    await rest(bound.inputs, 'POST', { kind: 'stop' });
+    await expect.poll(async () => (await readStudio()).activeRunId).toBeUndefined();
+
+    const remove = {
+      baseVersion: (await readStudio()).baseVersion,
+      actions: [{ type: 'propertyBinding.remove', bindingId: fixture.bodyBinding.id }],
+    };
+    expect(await mcp(commands, 'POST', remove)).toMatchObject({
+      baseVersion: remove.baseVersion + 1,
+      results: [{ type: 'propertyBinding.remove', id: fixture.bodyBinding.id }],
+    });
+    const removed = await readStudio();
+    expect(removed.project?.propertyBindings).toEqual([queueBinding]);
+    expect(removed.project?.bodies).toEqual(saved.project?.bodies);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await readStudio()).project).toEqual(saved.project);
+
+    await bridgeAccess(page, request, 'read');
+    const readOnly = await readStudio();
+    const denied = { ...remove, baseVersion: readOnly.baseVersion };
+    await rest(validate, 'POST', denied, 403);
+    await mcp(commands, 'POST', denied, 403);
+    expect(await readStudio()).toEqual(readOnly);
   } finally {
     await request.dispose();
   }

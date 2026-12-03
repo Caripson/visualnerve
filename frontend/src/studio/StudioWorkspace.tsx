@@ -35,6 +35,8 @@ import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
   emptyStudioProject,
   getStudioProject,
+  studioBodyOwnsTrack,
+  studioTrackProperties,
   type CastMember,
   type SpriteInstance,
   type StudioProjectV1,
@@ -144,6 +146,15 @@ import { useStudioFullscreen } from './useStudioFullscreen';
 import { projectStudioKeyframes } from './keyframes';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 import { projectStudioSpriteProperties } from './sprite-properties';
+import {
+  projectStudioPropertyBindings,
+  studioPropertyBindingSourceOptions,
+} from './property-bindings';
+import {
+  removeStudioPropertyBinding,
+  upsertStudioPropertyBinding,
+} from './property-binding-authoring';
+import { StudioPropertyBindings } from './StudioPropertyBindings';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
 import {
@@ -740,6 +751,10 @@ function StudioWorkspaceView({
   );
   const stageBehavior = previewPosition ? undefined : live?.behaviors;
   const stagePhysics = previewPosition ? undefined : live?.physics;
+  const stageBindings = useMemo(
+    () => projectStudioPropertyBindings(capture?.propertyBindings, live?.model, live?.physics),
+    [capture?.propertyBindings, live?.model, live?.physics],
+  );
   const renderedSprite = selected && stageProject?.sprites.find(({ id }) => id === selected.id);
   const renderedContent =
     renderedSprite && stageProject?.cast.find(({ id }) => id === renderedSprite.castId)?.content;
@@ -750,6 +765,7 @@ function StudioWorkspaceView({
     renderedSprite && renderedContent
       ? projectStudioSpriteProperties(renderedSprite, renderedContent, {
           animation: pose?.get(renderedSprite.id),
+          binding: stageBindings.sprites.get(renderedSprite.id),
           colorOverride: stageBehavior?.spriteColor.find(
             ({ spriteId }) => spriteId === renderedSprite.id,
           ),
@@ -764,6 +780,40 @@ function StudioWorkspaceView({
         })
       : undefined;
   const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
+  const selectedBindings =
+    project?.propertyBindings?.filter(({ spriteId }) => spriteId === selected?.id) ?? [];
+  const bindingSources = useMemo(
+    () =>
+      project
+        ? studioPropertyBindingSourceOptions(graph.simulation, project.bodies, (body) =>
+            physicsBodyLabel(project, body),
+          )
+        : [],
+    [graph.simulation, project],
+  );
+  const selectedSpanIds = new Set(selectedSpans.map(({ id }) => id));
+  const animatedProperties = new Set(
+    project?.tracks
+      ?.filter(({ spanId }) => selectedSpanIds.has(spanId))
+      .map(({ property }) => property),
+  );
+  const allowedBindingTargets = studioTrackProperties.filter(
+    (property) =>
+      !animatedProperties.has(property) && (!selectedBody || !studioBodyOwnsTrack(property)),
+  );
+  const capturedBindings =
+    capture?.propertyBindings?.filter(({ spriteId }) => spriteId === selected?.id) ?? [];
+  const savedBindingReadbacks = new Map(
+    selectedBindings.flatMap((binding) => {
+      const readback = stageBindings.readbacks.get(binding.id);
+      const original = capturedBindings.find(({ id }) => id === binding.id);
+      return readback && JSON.stringify(original) === JSON.stringify(binding)
+        ? [[binding.id, readback] as const]
+        : [];
+    }),
+  );
+  const pendingBindingEdits =
+    !!live && JSON.stringify(selectedBindings) !== JSON.stringify(capturedBindings);
   const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
   const selectedSpan =
     selectedSpans.find(({ id }) => id === selection.spanId) ??
@@ -1670,6 +1720,7 @@ function StudioWorkspaceView({
                 }
                 move={moveSprite}
                 animation={pose}
+                boundProperties={stageBindings.sprites}
                 media={media.videos}
                 transitionOpacity={transitionOpacity}
                 opacityOverrides={stageBehavior?.spriteOpacity}
@@ -1834,6 +1885,34 @@ function StudioWorkspaceView({
           sprite={selected}
           member={selectedMember}
           renderedProperties={renderedProperties ?? null}
+          propertyBindings={
+            (selectedBindings.length > 0 || bindingSources.length > 0 || pendingBindingEdits) && (
+              <>
+                <StudioPropertyBindings
+                  spriteId={selected.id}
+                  bindings={selectedBindings}
+                  sources={bindingSources}
+                  readbacks={savedBindingReadbacks}
+                  snapshotAvailable={!!live}
+                  allowedTargets={allowedBindingTargets}
+                  disabled={!editable}
+                  onSave={(binding) =>
+                    edit('Save property binding', (current) => ({
+                      graph: upsertStudioPropertyBinding(current, binding),
+                    }))
+                  }
+                  onRemove={(id) =>
+                    edit('Remove property binding', (current) => ({
+                      graph: removeStudioPropertyBinding(current, id),
+                    }))
+                  }
+                />
+                {pendingBindingEdits && (
+                  <p role="status">Saved binding changes apply to the next run.</p>
+                )}
+              </>
+            )
+          }
           node={graph.nodes.find(({ id }) => id === selected.nodeId)}
           instances={project?.behaviorInstances?.filter(({ definitionId }) =>
             legacyBehaviorIds.has(definitionId),
@@ -3119,6 +3198,7 @@ function StudioWorkspaceView({
                         project: projectStudioStage(capture, pose),
                         graph,
                         animation: pose,
+                        boundProperties: stageBindings.sprites,
                         transitionOpacity,
                         media: media.videos,
                         opacityOverrides: stageBehavior?.spriteOpacity,

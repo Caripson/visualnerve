@@ -3,12 +3,13 @@ import type { CastContent, SpriteInstance, StudioTrackProperty } from './documen
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsPose } from './physics-definition';
+import type { StudioBoundSpriteProperties } from './property-bindings';
 
 export type StudioSpriteOpacityOverride = StudioSpriteOpacity;
 export type StudioSpriteColorOverride = StudioSpriteColor;
 
 interface StudioSpritePropertySource {
-  readonly kind: 'static' | 'animation' | 'behavior' | 'physics';
+  readonly kind: 'static' | 'animation' | 'behavior' | 'physics' | 'binding';
   readonly id?: string;
 }
 
@@ -23,6 +24,7 @@ export interface StudioRenderedSpriteProperties {
 
 interface SpritePropertyInputs {
   animation?: StudioSpriteKeyframeProjection;
+  binding?: StudioBoundSpriteProperties;
   opacityOverride?: StudioSpriteOpacityOverride;
   colorOverride?: StudioSpriteColorOverride;
   body?: StudioPhysicsBody;
@@ -36,11 +38,17 @@ function animationSource(id: string | undefined): StudioSpritePropertySource {
   return id === undefined ? staticSource : { kind: 'animation', id };
 }
 
+function bindingSource(
+  binding: { id: string } | undefined,
+): StudioSpritePropertySource | undefined {
+  return binding && { kind: 'binding', id: binding.id };
+}
+
 /** Project the local sprite properties before editor overlays and scene-wide transitions. */
 export function projectStudioSpriteProperties(
   sprite: SpriteInstance,
   content: CastContent,
-  { animation, opacityOverride, colorOverride, body, physics }: SpritePropertyInputs = {},
+  { animation, binding, opacityOverride, colorOverride, body, physics }: SpritePropertyInputs = {},
 ): StudioRenderedSpriteProperties | undefined {
   if (body && physics && !physics.bodyPose) return;
   const bodyTransform =
@@ -56,31 +64,42 @@ export function projectStudioSpriteProperties(
     opacityOverride?.spanId === spanId && !opacity ? opacityOverride : undefined;
   const { xPx, yPx } = body
     ? (bodyTransform ?? sprite.transform)
-    : (animation?.position ?? sprite.transform);
+    : (binding?.position?.value ?? animation?.position ?? sprite.transform);
   const { widthPx, heightPx } = bodyTransform ?? sprite.transform;
   const rotationRad = body
     ? (bodyTransform ?? sprite.transform).rotationRad
-    : (animation?.rotationRad ?? sprite.transform.rotationRad);
+    : (binding?.rotation?.value ?? animation?.rotationRad ?? sprite.transform.rotationRad);
 
   return {
     transform: { xPx, yPx, widthPx, heightPx, rotationRad },
-    scale: body ? 1 : (animation?.scale ?? 1),
+    scale: body ? 1 : (binding?.scale?.value ?? animation?.scale ?? 1),
     color:
+      binding?.color?.value ??
       colorEffect?.color ??
       animation?.color ??
       (content.kind === 'shape' ? content.style?.fill : undefined),
     colorFallback: content.kind === 'asset' || content.kind === 'media' ? 'original' : 'theme',
-    opacity: opacityEffect ? opacityEffect.percent / 100 : (animation?.opacity ?? sprite.opacity),
+    opacity:
+      binding?.opacity?.value ??
+      (opacityEffect ? opacityEffect.percent / 100 : (animation?.opacity ?? sprite.opacity)),
     sources: {
-      position: body ? (bodySource ?? staticSource) : animationSource(position),
-      rotation: body ? (bodySource ?? staticSource) : animationSource(rotation),
-      scale: body ? (bodySource ?? staticSource) : animationSource(scale),
-      color: colorEffect
-        ? { kind: 'behavior', id: colorEffect.instanceId }
-        : animationSource(color),
-      opacity: opacityEffect
-        ? { kind: 'behavior', id: opacityEffect.instanceId }
-        : animationSource(opacity),
+      position: body
+        ? (bodySource ?? staticSource)
+        : (bindingSource(binding?.position) ?? animationSource(position)),
+      rotation: body
+        ? (bodySource ?? staticSource)
+        : (bindingSource(binding?.rotation) ?? animationSource(rotation)),
+      scale: body
+        ? (bodySource ?? staticSource)
+        : (bindingSource(binding?.scale) ?? animationSource(scale)),
+      color:
+        bindingSource(binding?.color) ??
+        (colorEffect ? { kind: 'behavior', id: colorEffect.instanceId } : animationSource(color)),
+      opacity:
+        bindingSource(binding?.opacity) ??
+        (opacityEffect
+          ? { kind: 'behavior', id: opacityEffect.instanceId }
+          : animationSource(opacity)),
     },
   };
 }

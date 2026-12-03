@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 48 {
+	if len(actions) != 50 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -87,6 +87,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"tempo.remove":            {"type", "pointId"},
 		"transition.upsert":       {"type", "point"},
 		"transition.remove":       {"type", "pointId"},
+		"propertyBinding.upsert":  {"type", "binding"},
+		"propertyBinding.remove":  {"type", "bindingId"},
 		"cast.media.import":       {"type", "castId", "name", "mime", "data"},
 		"cast.media.replace":      {"type", "castId", "mime", "data"},
 		"audioClip.upsert":        {"type", "clip"},
@@ -115,6 +117,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			}
 			if name == "sprite.reorder" && (props["spriteId"].(map[string]any)["format"] != "uuid" || !reflect.DeepEqual(props["order"].(map[string]any)["enum"], []any{"forward", "backward", "front", "back"})) {
 				t.Fatal("Sprite reorder must use a saved sprite UUID and exactly four layer commands", action)
+			}
+			if name == "propertyBinding.upsert" && props["binding"].(map[string]any)["$ref"] != "#/components/schemas/StudioPropertyBinding" {
+				t.Fatal("Property binding upsert must use the strict saved binding schema", action)
+			}
+			if name == "propertyBinding.remove" && props["bindingId"].(map[string]any)["format"] != "uuid" {
+				t.Fatal("Property binding removal must use the saved binding UUID", action)
 			}
 			if name == "span.ranges.update" || name == "span.ranges.scale" {
 				edits := props["edits"].(map[string]any)
@@ -363,6 +371,93 @@ func TestStudioTransitionPointContract(t *testing.T) {
 		points["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioTransitionPoint" ||
 		slices.Contains(project["required"].([]any), "transitionPoints") {
 		t.Fatal("Score transition points must be typed and optional in saved projects", transition, points)
+	}
+}
+
+func TestStudioPropertyBindingContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	binding := schemas["StudioPropertyBinding"].(map[string]any)
+	fields := binding["properties"].(map[string]any)
+	project := schemas["StudioProjectRecord"].(map[string]any)
+	bindings := project["properties"].(map[string]any)["propertyBindings"].(map[string]any)
+	if binding["additionalProperties"] != false || len(fields) != 6 ||
+		!reflect.DeepEqual(binding["required"], []any{"id", "spriteId", "source", "min", "max", "target"}) ||
+		fields["id"].(map[string]any)["format"] != "uuid" || fields["spriteId"].(map[string]any)["format"] != "uuid" ||
+		fields["min"].(map[string]any)["type"] != "number" || fields["max"].(map[string]any)["type"] != "number" ||
+		fields["source"].(map[string]any)["$ref"] != "#/components/schemas/StudioPropertyBindingSource" ||
+		fields["target"].(map[string]any)["$ref"] != "#/components/schemas/StudioPropertyBindingTarget" ||
+		bindings["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioPropertyBinding" ||
+		slices.Contains(project["required"].([]any), "propertyBindings") {
+		t.Fatal("Saved presentation bindings must be strict and optional", binding, bindings)
+	}
+
+	sources := schemas["StudioPropertyBindingSource"].(map[string]any)["oneOf"].([]any)
+	if len(sources) != 2 {
+		t.Fatal("Expected Work and body sources", sources)
+	}
+	for i, shape := range []struct {
+		kind, id string
+		metrics  []any
+	}{
+		{"work", "nodeId", []any{"queueLength", "busy", "capacity", "utilization", "completed"}},
+		{"body", "bodyId", []any{"xM", "yM", "rotationRad", "xMps", "yMps", "angularRadps", "speedMps"}},
+	} {
+		variant := sources[i].(map[string]any)
+		fields := variant["properties"].(map[string]any)
+		if variant["additionalProperties"] != false || len(fields) != 3 ||
+			!reflect.DeepEqual(variant["required"], []any{"kind", shape.id, "metric"}) ||
+			!reflect.DeepEqual(fields["kind"].(map[string]any)["enum"], []any{shape.kind}) ||
+			!reflect.DeepEqual(fields["metric"].(map[string]any)["enum"], shape.metrics) {
+			t.Fatal("Source variants must have a kind, saved ID and matching metric enum", variant)
+		}
+		id := fields[shape.id].(map[string]any)
+		if id["type"] != "string" ||
+			(shape.kind == "body" && id["format"] != "uuid") ||
+			(shape.kind == "work" && (id["format"] != nil || id["minLength"] != float64(1) || id["maxLength"] != float64(300) || id["pattern"] != `\S`)) {
+			t.Fatal("Work IDs accept bounded stable strings and body IDs require UUIDs", variant)
+		}
+	}
+
+	targets := schemas["StudioPropertyBindingTarget"].(map[string]any)["oneOf"].([]any)
+	kinds := []string{"position", "color", "rotation", "scale", "opacity"}
+	if len(targets) != len(kinds) {
+		t.Fatal("Expected all five presentation properties", targets)
+	}
+	for i, kind := range kinds {
+		variant := targets[i].(map[string]any)
+		fields := variant["properties"].(map[string]any)
+		from := fields["from"].(map[string]any)
+		if variant["additionalProperties"] != false || len(fields) != 3 ||
+			!reflect.DeepEqual(variant["required"], []any{"kind", "from", "to"}) ||
+			!reflect.DeepEqual(fields["kind"].(map[string]any)["enum"], []any{kind}) ||
+			!reflect.DeepEqual(from, fields["to"]) {
+			t.Fatal("Target variants require matching typed endpoints", variant)
+		}
+		switch kind {
+		case "position":
+			axes := from["properties"].(map[string]any)
+			if from["additionalProperties"] != false || len(axes) != 2 ||
+				!reflect.DeepEqual(from["required"], []any{"xPx", "yPx"}) ||
+				axes["xPx"].(map[string]any)["type"] != "number" || axes["yPx"].(map[string]any)["type"] != "number" {
+				t.Fatal("Position endpoints require both numeric world axes", from)
+			}
+		case "color":
+			if from["type"] != "string" || from["pattern"] != `^#[0-9a-fA-F]{6}$` {
+				t.Fatal("Color endpoints require a six-digit hex color", from)
+			}
+		case "rotation":
+			if from["type"] != "number" {
+				t.Fatal("Rotation endpoints require numeric radians", from)
+			}
+		case "scale":
+			if from["type"] != "number" || from["minimum"] != float64(0) || from["exclusiveMinimum"] != true {
+				t.Fatal("Scale endpoints must be positive", from)
+			}
+		case "opacity":
+			if from["type"] != "number" || from["minimum"] != float64(0) || from["maximum"] != float64(1) {
+				t.Fatal("Opacity endpoints must be between zero and one", from)
+			}
+		}
 	}
 }
 

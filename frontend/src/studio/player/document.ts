@@ -33,6 +33,7 @@ import {
 import { getStudioExplainStepMissingReferences } from '../explain-step-authoring';
 import { getStudioExploreTargetIssue, validateStudioExploreValue } from '../explore-controls';
 import { validateStudioPhysicsCommand } from '../physics-definition';
+import { hasStudioPropertyBindingSource } from '../property-binding-definition';
 
 export interface StudioPlayerSelection {
   sceneIds: string[];
@@ -615,6 +616,9 @@ export function projectStudioPlayer(
   );
   const spanIds = new Set(ids(spans));
   const audioClips = original.audioClips?.filter(({ sceneId }) => includedScenes.has(sceneId));
+  const propertyBindings = original.propertyBindings?.filter(({ spriteId }) =>
+    includedSprites.has(spriteId),
+  );
   for (const { castId } of audioClips ?? []) includedCast.add(castId);
   const members = original.cast.filter(({ id }) => includedCast.has(id));
   const assetIds = new Set(
@@ -633,6 +637,7 @@ export function projectStudioPlayer(
     spans,
     explainSteps,
     ...(audioClips ? { audioClips } : {}),
+    ...(propertyBindings?.length ? { propertyBindings } : {}),
     ...(original.mediaAssets
       ? { mediaAssets: original.mediaAssets.filter(({ id }) => mediaIds.has(id)) }
       : {}),
@@ -688,7 +693,11 @@ export function projectStudioPlayer(
     project.frameBehaviors = project.frameBehaviors.map((binding) =>
       portableParameters(binding, studioSources.declaredParameters),
     );
-  if (!studioSources.needsPhysics && !project.sprites.some(({ bodyId }) => bodyId !== undefined)) {
+  if (
+    !studioSources.needsPhysics &&
+    !project.sprites.some(({ bodyId }) => bodyId !== undefined) &&
+    !project.propertyBindings?.some(({ source }) => source.kind === 'body')
+  ) {
     delete project.physics;
     delete project.bodies;
   }
@@ -867,6 +876,12 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
   for (const control of controls) {
     const issue = getStudioExploreTargetIssue(graph, control);
     requireValue(!issue, issue ?? 'Invalid Player Explore target.');
+  }
+  for (const { id, source } of project.propertyBindings ?? []) {
+    requireValue(
+      hasStudioPropertyBindingSource(source, graph.simulation, project.bodies),
+      `Property binding “${id}” references a missing Work node or physics body.`,
+    );
   }
   const library = getBehaviorLibrary(graph);
   const studio = checkStudioSources(project, index(library.definitions));

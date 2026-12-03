@@ -254,6 +254,7 @@ export class StudioBehaviorRuntime {
   private readonly absentBodies = new Set<string>();
   private readonly scheduledSprites: ReadonlySet<string>;
   private readonly keyframedProperties: Map<'opacity' | 'color', Set<string>>;
+  private readonly modelBoundProperties = new Map<string, string>();
   private readonly propertyBindings: ActiveBinding[] = [];
   private readonly activeSpans = new Map<string, string>();
   private readonly opacity = new Map<string, StudioSpriteOpacity>();
@@ -288,6 +289,10 @@ export class StudioBehaviorRuntime {
         ),
       ]),
     );
+    for (const { id, spriteId, target } of project.propertyBindings ?? []) {
+      if (target.kind === 'opacity' || target.kind === 'color')
+        this.modelBoundProperties.set(`${spriteId}:${target.kind}`, id);
+    }
     for (const entry of compileStudioBehaviorBindings(project, sources)) {
       const { binding, source, program, parameters } = entry;
       const active: ActiveBinding = {
@@ -593,8 +598,15 @@ export class StudioBehaviorRuntime {
         ) {
           const property = effect.kind === 'setSpriteOpacity' ? 'opacity' : 'color';
           const driver = (property === 'opacity' ? this.opacity : this.color).get(effect.spriteId);
+          const modelBinding = this.modelBoundProperties.get(`${effect.spriteId}:${property}`);
           if (event.kind === 'spriteExited') {
             record('conflict', effect, 'The sprite has left the span.');
+          } else if (modelBinding) {
+            record(
+              'conflict',
+              effect,
+              `Property binding ${modelBinding} controls ${property} on this sprite.`,
+            );
           } else if (this.keyframedProperties.get(property)?.has(event.spanId)) {
             record('conflict', effect, `A Score keyframe track controls ${property} in this span.`);
           } else if (driver && driver.instanceId !== entry.binding.id) {

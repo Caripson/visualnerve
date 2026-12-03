@@ -28,6 +28,7 @@ export interface StudioSpriteInspectorProps {
   definitions?: readonly BehaviorDefinition[];
   stageLayers?: ReactNode;
   behaviorEditor?: ReactNode;
+  propertyBindings?: ReactNode;
   renderedProperties?: StudioRenderedSpriteProperties | null;
 }
 
@@ -47,6 +48,7 @@ const sourceLabels: Record<
   animation: 'Animation',
   behavior: 'Behavior',
   physics: 'Physics',
+  binding: 'Binding',
 };
 
 const renderedNumber = new Intl.NumberFormat('en', {
@@ -228,6 +230,7 @@ export function StudioSpriteInspector({
   definitions,
   stageLayers,
   behaviorEditor,
+  propertyBindings,
   renderedProperties,
 }: StudioSpriteInspectorProps) {
   const { t } = useI18n();
@@ -249,6 +252,7 @@ export function StudioSpriteInspector({
         )}
       </header>
       {renderedProperties !== undefined && <RenderedProperties properties={renderedProperties} />}
+      {propertyBindings}
       <section>
         <h3>Shared Chart model</h3>
         {linked ? (

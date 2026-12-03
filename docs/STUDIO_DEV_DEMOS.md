@@ -62,7 +62,11 @@ Välj **Add media** i Cast och importera en WAV-fil och en MP4- eller WebM-video
 
 Starta köexemplet, pausa efter att Score har börjat och välj **Verify replay**. Tidpunkten visas när den fångade körningen har återskapats med samma klockor, köer, Score och behandlade indata. Välj **Play** för att fortsätta därifrån. Samma kontroll finns i fristående Player för en pausad eller avslutad körning i den aktuella sessionen.
 
-Markera en sprite och öppna **Rendered properties** i Inspector för att se aktuell position, rotation, skala, fyllningsfärg eller färgton och opacitet. **Source** visar om värdet kommer från **Static**, **Animation**, **Behavior** eller **Physics**. Gå över den första nyckelbilden för att se när **Animation** börjar leverera värdet. En Behavior-effekt som gäller den visade spriten syns även när spriten saknar ett Score-spann.
+Markera en sprite och öppna **Rendered properties** i Inspector för att se aktuell position, rotation, skala, fyllningsfärg eller färgton och opacitet. **Source** visar om värdet kommer från **Static**, **Animation**, **Behavior**, **Physics** eller **Binding**. Gå över den första nyckelbilden för att se när **Animation** börjar leverera värdet. En Behavior-effekt som gäller den visade spriten syns även när spriten saknar ett Score-spann.
+
+Placera en ny form på Stage i köexemplet. Markera formen och välj **Property bindings → Add binding** i Inspector. Välj **Work · Queue length** som **Source value** och **Opacity** som **Target property**. Ange källans minimum `0` och maximum `24`, sedan `0.25` under **Output from** och `1` under **Output to**. Välj **Save binding** och starta en körning. Följ **Current source value**, **Current output** och **Binding** under **Rendered properties** när kön ändras. Vid 12 väntande är opaciteten 62,5 procent.
+
+Pausa körningen och använd **Preview** på en annan Score-bildruta. Bindningen läser fortfarande värdet från den pausade körningen. Välj **Return to live Score** för att återgå. Om du sparar ett nytt intervall medan körningen finns kvar använder Stage det gamla intervallet fram till nästa nya körning. Före första körningen, eller om källan saknas, visas spritens sparade opacitet. [Köexemplet](../frontend/tests/fixtures/studio/queue-score.json)
 
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 

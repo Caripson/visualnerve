@@ -103,6 +103,11 @@ import {
   upsertStudioTransitionPoint,
 } from './score-authoring';
 import { setStudioStageFrame } from './stage-frame-authoring';
+import {
+  upsertStudioPropertyBinding,
+  removeStudioPropertyBinding,
+} from './property-binding-authoring';
+import type { StudioPropertyBinding } from './property-binding-definition';
 
 const actionFields = {
   'cast.upsert': ['member'],
@@ -131,6 +136,8 @@ const actionFields = {
   'marker.remove': ['markerId'],
   'chartBinding.set': ['nodeId', 'markerId'],
   'chartBinding.remove': ['nodeId'],
+  'propertyBinding.upsert': ['binding'],
+  'propertyBinding.remove': ['bindingId'],
   'explainStep.upsert': ['step'],
   'explainStep.move': ['stepId', 'index'],
   'explainStep.remove': ['stepId'],
@@ -640,6 +647,20 @@ function applyAction(
         invalid(`${path}.nodeId`, 'Choose a Chart node in this diagram.');
       const binding = project.chartBindings?.find((item) => item.nodeId === nodeId);
       return done(removeStudioChartBinding(graph, nodeId), binding?.id ?? nodeId);
+    }
+    case 'propertyBinding.upsert': {
+      const binding = entity<StudioPropertyBinding>(input.binding, `${path}.binding`, [
+        'spriteId',
+        'source',
+        'min',
+        'max',
+        'target',
+      ]);
+      return done(upsertStudioPropertyBinding(graph, binding, `${path}.binding`), binding.id);
+    }
+    case 'propertyBinding.remove': {
+      const id = stableId(input.bindingId, `${path}.bindingId`);
+      return done(removeStudioPropertyBinding(graph, id), id);
     }
     case 'explainStep.upsert': {
       const step = input.step;

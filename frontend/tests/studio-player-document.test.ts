@@ -412,6 +412,51 @@ it('retains and plays tempo for selected and dependent scenes without leaking om
   expect(() => validateStudioPlayerContent(leaked)).toThrow('Choose a scene in this project.');
 });
 
+it('keeps only bindings for published sprites and validates their sources', () => {
+  const { graph, studio, opening, omitted, global, hidden } = projectedFixture();
+  const queue = (JSON.parse(queueFixture) as StudioEnvelope).graph;
+  graph.diagram.type = queue.diagram.type;
+  graph.simulation = queue.simulation!;
+  graph.nodes.push(...queue.nodes.map((node) => ({ ...node, diagramId: graph.diagram.id })));
+  graph.edges.push(...queue.edges.map((edge) => ({ ...edge, diagramId: graph.diagram.id })));
+  const workId = graph.simulation.nodes.find(({ type }) => type === 'work')!.id;
+  studio.propertyBindings = [
+    {
+      id: id(),
+      spriteId: global,
+      source: { kind: 'work', nodeId: workId, metric: 'queueLength' },
+      min: 0,
+      max: 10,
+      target: { kind: 'opacity', from: 0, to: 1 },
+    },
+    {
+      id: id(),
+      spriteId: hidden,
+      source: { kind: 'body', bodyId: id(), metric: 'xM' },
+      min: 0,
+      max: 10,
+      target: { kind: 'rotation', from: 0, to: 1 },
+    },
+  ];
+  const publish = (sceneId: string) =>
+    projectStudioPlayer(
+      graph,
+      { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+      defaultRun,
+    );
+  const { content } = publish(opening.id);
+  const portable = validateStudioPlayerContent(JSON.parse(JSON.stringify(content)));
+  const parsed = getStudioProject(portable.graph)!;
+  expect(parsed.propertyBindings).toEqual([studio.propertyBindings[0]]);
+  expect(() => publish(omitted.id)).toThrow('references a missing Work node or physics body');
+
+  parsed.propertyBindings![0].source = { kind: 'work', nodeId: 'deleted', metric: 'queueLength' };
+  portable.graph.diagram.settings.studio = parsed;
+  expect(() => validateStudioPlayerContent(portable)).toThrow(
+    'references a missing Work node or physics body',
+  );
+});
+
 it('retains only the transitions of selected and dependent Player scenes', () => {
   const { graph, studio, opening, waitTarget, omitted } = projectedFixture();
   const fadeIn = {
