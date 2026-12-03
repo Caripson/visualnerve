@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) {
 	doc := generatedCollaborationDocument(t)
@@ -96,5 +99,20 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		if props["baseVersion"] != nil || props["source"] != nil || props["kind"] == nil {
 			t.Fatal("Studio runtime controls are scoped to a run ID and take no source or authored revision", props)
 		}
+	}
+}
+
+func TestStudioKeyframeContractDescribesRotationAndOutgoingEasing(t *testing.T) {
+	doc := generatedCollaborationDocument(t)
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	keys := schemas["StudioKeyframe"].(map[string]any)
+	easing := keys["properties"].(map[string]any)["easing"].(map[string]any)
+	if !reflect.DeepEqual(easing["enum"], []any{"linear", "ease-in", "ease-out", "ease-in-out"}) ||
+		!reflect.DeepEqual(keys["required"], []any{"id", "frame", "value"}) {
+		t.Fatal("Studio curves must stay optional and list every supported name", keys)
+	}
+	track := schemas["StudioTrack"].(map[string]any)["properties"].(map[string]any)
+	if !reflect.DeepEqual(track["property"].(map[string]any)["enum"], []any{"position", "scale", "rotation", "color", "opacity"}) {
+		t.Fatal("Studio track property enum should match saved authoring support", track)
 	}
 }

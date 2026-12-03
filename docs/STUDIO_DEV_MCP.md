@@ -30,6 +30,8 @@ Use the existing UUID in `marker.upsert` or `cue.upsert` to edit a saved marker 
 
 Use `scene.upsert` with the scene UUID to rename or resize it. Send `{"type":"scene.move","sceneId":"<scene UUID>","index":0}` to move a scene to the first position. Send `{"type":"scene.remove","sceneId":"<scene UUID>"}` to remove the scene and its channels, spans, keyframes, markers, cues and frame Behaviors. Sprites and Cast members stay in the project. `STUDIO_SCENE_TOO_SHORT` reports the minimum length needed by saved timeline items. `STUDIO_SCENE_IN_USE` identifies Chart activations and cues in other scenes that still use a marker in the scene. Retarget those references before removing the scene.
 
+For `keyframe.upsert`, `property: "rotation"` accepts a signed numeric value in radians. A keyframe can include `easing` with `linear`, `ease-in`, `ease-out` or `ease-in-out` to select the interpolation from that key to the next. New keys default to linear. An upsert without `easing` keeps the existing key’s curve. Use `"easing":"linear"` to reset it. A body-linked sprite can use color and opacity tracks. The physics body controls its position, scale and rotation.
+
 Use `chartBinding.set` with `nodeId` and `markerId` to set the saved action a Chart node triggers in interactive Preview. Send `chartBinding.remove` with `nodeId` to clear it. A saved binding appears under `project.chartBindings`.
 
 ## Create the checkout presentation through MCP

@@ -119,3 +119,65 @@ test('adds, edits, removes, undoes and reopens keyframes with stable IDs', async
     modified,
   );
 });
+
+test('authors a full eased turn and renders the same rotation in paused playback and seek', async ({
+  page,
+}) => {
+  await openCountdown(page);
+  await page
+    .getByRole('combobox', { name: 'Stage sprite' })
+    .selectOption({ label: 'Countdown card' });
+  const editor = page.getByRole('region', { name: 'Keyframes', exact: true });
+  await editor.getByRole('combobox', { name: 'Animated property' }).selectOption('rotation');
+  const offset = editor.getByLabel('Frame offset', { exact: true });
+  const radians = editor.getByLabel('Rotation (rad)', { exact: true });
+  const easing = editor.getByRole('combobox', { name: 'Easing to next keyframe', exact: true });
+  const add = editor.getByRole('button', { name: 'Add keyframe', exact: true });
+  await offset.fill('0');
+  await radians.fill('0');
+  await easing.selectOption('ease-in');
+  await add.click();
+  await offset.fill('40');
+  await radians.fill(String(2 * Math.PI));
+  await easing.selectOption('linear');
+  await add.click();
+
+  const saved = authored(await exportStudio(page)).tracks?.find(
+    ({ property }) => property === 'rotation',
+  );
+  expect(saved?.keyframes).toMatchObject([
+    { frame: 0, value: 0, easing: 'ease-in' },
+    { frame: 40, value: 2 * Math.PI },
+  ]);
+  const card = countdownCard(page);
+  const direction = () =>
+    card.evaluate((element) => {
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+      return Math.atan2(matrix.b, matrix.a);
+    });
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  const frame = controls.getByLabel('Preview frame', { exact: true });
+  const preview = controls.getByRole('button', { name: 'Preview', exact: true });
+  const leave = controls.getByRole('button', { name: 'Return to live Score', exact: true });
+  await frame.fill('10');
+  await preview.click();
+  await expect(controls.getByText('Previewing Countdown, frame 10')).toBeVisible();
+  await expect.poll(direction).toBeCloseTo(Math.PI / 8, 5);
+  await leave.click();
+
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+  const liveFrame = controls.getByText(/^Live frame /);
+  const tick = controls.getByText(/^Simulation /);
+  const before = await Promise.all([liveFrame.textContent(), tick.textContent()]);
+  const pausedAngle = await direction();
+  await frame.fill(before[0]!.slice('Live frame '.length));
+  await preview.click();
+  await expect(controls.getByText(/^Previewing Countdown, frame /)).toBeVisible();
+  await expect.poll(direction).toBeCloseTo(pausedAngle, 5);
+  await leave.click();
+  await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(liveFrame).toHaveText(before[0]!);
+  await expect(tick).toHaveText(before[1]!);
+});

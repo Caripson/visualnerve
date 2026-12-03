@@ -1,6 +1,16 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { SpriteInstance, StudioKeyframe, StudioProjectV1, StudioTrack } from './document';
+import {
+  isStudioKeyframeEasing,
+  studioBodyOwnsTrack,
+  studioKeyframeEasings,
+  studioTrackProperties,
+  type SpriteInstance,
+  type StudioKeyframe,
+  type StudioKeyframeEasing,
+  type StudioProjectV1,
+  type StudioTrack,
+} from './document';
 import {
   evaluateStudioTrack,
   type StudioKeyframeInput,
@@ -12,9 +22,17 @@ import './keyframes.css';
 const properties = {
   position: 'Position',
   scale: 'Scale',
+  rotation: 'Rotation',
   color: 'Color',
   opacity: 'Opacity',
-} as const;
+} satisfies Record<StudioTrack['property'], string>;
+
+const easingLabels: Record<StudioKeyframeEasing, string> = {
+  linear: 'Linear',
+  'ease-in': 'Ease in',
+  'ease-out': 'Ease out',
+  'ease-in-out': 'Ease in and out',
+};
 
 interface StudioKeyframesPanelProps {
   project: StudioProjectV1;
@@ -42,6 +60,8 @@ function staticValue(
       return sprite.opacity;
     case 'scale':
       return 1;
+    case 'rotation':
+      return sprite.transform.rotationRad;
     case 'color':
       return '#ffffff';
   }
@@ -70,6 +90,7 @@ function readValue(
   }
   const numeric = finiteField(values, 'value');
   if (numeric === undefined) return undefined;
+  if (property === 'rotation') return numeric;
   if (property === 'scale') return numeric > 0 ? numeric : undefined;
   return numeric >= 0 && numeric <= 1 ? numeric : undefined;
 }
@@ -78,6 +99,7 @@ function KeyframeEditor({
   property,
   frame,
   value,
+  easing,
   maxFrame,
   onSave,
   onRemove,
@@ -85,6 +107,7 @@ function KeyframeEditor({
   property: StudioTrack['property'];
   frame: number;
   value: StudioKeyframe['value'];
+  easing?: StudioKeyframeEasing;
   maxFrame: number;
   onSave: (input: StudioKeyframeInput) => void;
   onRemove?: () => void;
@@ -110,8 +133,17 @@ function KeyframeEditor({
           );
           return;
         }
+        const nextEasing = values.get('easing');
+        if (!isStudioKeyframeEasing(nextEasing)) {
+          setError('Choose an easing for the transition to the next keyframe.');
+          return;
+        }
         setError('');
-        onSave({ frame, value });
+        onSave({
+          frame,
+          value,
+          ...(nextEasing === 'linear' && easing === undefined ? {} : { easing: nextEasing }),
+        });
       }}
     >
       <label>
@@ -136,11 +168,15 @@ function KeyframeEditor({
         </label>
       ) : (
         <label>
-          {property === 'scale' ? 'Scale factor' : 'Opacity'}
+          {property === 'rotation'
+            ? 'Rotation (rad)'
+            : property === 'scale'
+              ? 'Scale factor'
+              : 'Opacity'}
           <input
             name="value"
             type="number"
-            min={0}
+            min={property === 'rotation' ? undefined : 0}
             max={property === 'opacity' ? 1 : undefined}
             step="any"
             defaultValue={value}
@@ -148,6 +184,16 @@ function KeyframeEditor({
           />
         </label>
       )}
+      <label>
+        Easing to next keyframe
+        <select name="easing" defaultValue={easing ?? 'linear'}>
+          {studioKeyframeEasings.map((value) => (
+            <option key={value} value={value}>
+              {easingLabels[value]}
+            </option>
+          ))}
+        </select>
+      </label>
       {error && (
         <p className="studio-keyframe-error" role="alert">
           {error}
@@ -186,12 +232,15 @@ export function StudioKeyframesPanel({
   onRemoveKeyframe,
 }: StudioKeyframesPanelProps) {
   const heading = useId();
-  const [property, setProperty] = useState<StudioTrack['property']>('position');
+  const [requestedProperty, setProperty] = useState<StudioTrack['property']>('position');
   const [selection, setSelection] = useState<{ spanId: string; keyframeId: string }>();
   const span = project.spans.find(({ id }) => id === spanId);
   const channel = span && project.channels.find(({ id }) => id === span.channelId);
   const sprite = span && project.sprites.find(({ id }) => id === span.spriteId);
   if (!span || !channel || !sprite) return null;
+  const physical = sprite.bodyId !== undefined;
+  const property =
+    physical && studioBodyOwnsTrack(requestedProperty) ? 'opacity' : requestedProperty;
 
   const track = project.tracks?.find(
     (item) => item.spanId === spanId && item.property === property,
@@ -213,7 +262,7 @@ export function StudioKeyframesPanel({
       ? !!drivers[property]
       : track && offset !== undefined && evaluateStudioTrack(track, offset) !== undefined);
   const key = selected
-    ? `${selected.id}/${selected.frame}/${JSON.stringify(selected.value)}`
+    ? `${selected.id}/${selected.frame}/${selected.easing ?? 'linear'}/${JSON.stringify(selected.value)}`
     : 'new';
 
   return (
@@ -233,13 +282,16 @@ export function StudioKeyframesPanel({
             setSelection(undefined);
           }}
         >
-          {Object.entries(properties).map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
+          {studioTrackProperties.map((value) => (
+            <option key={value} value={value} disabled={physical && studioBodyOwnsTrack(value)}>
+              {properties[value]}
             </option>
           ))}
         </select>
       </label>
+      {physical && (
+        <p className="studio-keyframe-source">Physics controls position, scale and rotation.</p>
+      )}
       <p className="studio-keyframe-source">
         Source <strong>{animated ? 'Animation' : 'Static'}</strong>
       </p>
@@ -264,6 +316,7 @@ export function StudioKeyframesPanel({
         property={property}
         frame={selected?.frame ?? offset ?? 0}
         value={selected?.value ?? staticValue(property, sprite)}
+        easing={selected?.easing}
         maxFrame={span.endFrame - span.firstFrame - 1}
         onSave={(input) => {
           if (selected && track) onUpdateKeyframe(track.id, selected.id, input);

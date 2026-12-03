@@ -86,7 +86,11 @@ export interface ScoreSpan {
   endFrame: number;
 }
 
-export type StudioTrackProperty = 'position' | 'scale' | 'color' | 'opacity';
+export const studioTrackProperties = ['position', 'scale', 'rotation', 'color', 'opacity'] as const;
+export const studioKeyframeEasings = ['linear', 'ease-in', 'ease-out', 'ease-in-out'] as const;
+
+export type StudioTrackProperty = (typeof studioTrackProperties)[number];
+export type StudioKeyframeEasing = (typeof studioKeyframeEasings)[number];
 export type StudioKeyframeValue = number | string | { xPx: number; yPx: number };
 
 export interface StudioKeyframe {
@@ -94,6 +98,8 @@ export interface StudioKeyframe {
   /** Frame offset from the containing span's first frame. */
   frame: number;
   value: StudioKeyframeValue;
+  /** Progress from this key to the next key in time. Defaults to linear. */
+  easing?: StudioKeyframeEasing;
 }
 
 export interface StudioTrack {
@@ -101,6 +107,18 @@ export interface StudioTrack {
   spanId: UUID;
   property: StudioTrackProperty;
   keyframes: StudioKeyframe[];
+}
+
+export function isStudioTrackProperty(value: unknown): value is StudioTrackProperty {
+  return studioTrackProperties.some((property) => property === value);
+}
+
+export function isStudioKeyframeEasing(value: unknown): value is StudioKeyframeEasing {
+  return studioKeyframeEasings.some((easing) => easing === value);
+}
+
+export function studioBodyOwnsTrack(property: StudioTrackProperty): boolean {
+  return property === 'position' || property === 'scale' || property === 'rotation';
 }
 
 interface StudioBehaviorConfiguration {
@@ -519,6 +537,9 @@ function validateKeyframeValue(
       finite(value, path);
       requireValue(value > 0, path, 'Scale must be positive.');
       return;
+    case 'rotation':
+      finite(value, path);
+      return;
     case 'color':
       requireValue(
         typeof value === 'string' && /^#[\da-f]{6}$/i.test(value),
@@ -538,12 +559,9 @@ function track(value: unknown, path: string, fields: FieldCheck): asserts value 
   identity(item.spanId, `${path}.spanId`);
   const property = item.property;
   requireValue(
-    property === 'position' ||
-      property === 'scale' ||
-      property === 'color' ||
-      property === 'opacity',
+    isStudioTrackProperty(property),
     `${path}.property`,
-    'Choose a position, scale, color or opacity track.',
+    'Choose a position, scale, rotation, color or opacity track.',
   );
   requireValue(
     Array.isArray(item.keyframes),
@@ -552,10 +570,16 @@ function track(value: unknown, path: string, fields: FieldCheck): asserts value 
   );
   for (const [index, entry] of item.keyframes.entries()) {
     const keyframePath = `${path}.keyframes.${index}`;
-    const keyframe = fields(entry, keyframePath, ['id', 'frame', 'value']);
+    const keyframe = fields(entry, keyframePath, ['id', 'frame', 'value'], ['easing']);
     identity(keyframe.id, `${keyframePath}.id`);
     integer(keyframe.frame, 0, `${keyframePath}.frame`);
     validateKeyframeValue(keyframe.value, property, `${keyframePath}.value`, fields);
+    if (Object.hasOwn(keyframe, 'easing'))
+      requireValue(
+        isStudioKeyframeEasing(keyframe.easing),
+        `${keyframePath}.easing`,
+        'Choose linear, ease-in, ease-out or ease-in-out.',
+      );
   }
 }
 
@@ -571,10 +595,9 @@ function validateKeyframeTracks(
     const span = spans.get(item.spanId);
     requireValue(span, `${path}.spanId`, 'Choose a Score span in this project.');
     requireValue(
-      !physicalSprites.has(span.spriteId) ||
-        (item.property !== 'position' && item.property !== 'scale'),
+      !physicalSprites.has(span.spriteId) || !studioBodyOwnsTrack(item.property),
       `${path}.property`,
-      'Physics owns position and scale for a sprite with a body. Use an opacity or color track.',
+      'Physics owns position, scale and rotation for a sprite with a body. Use an opacity or color track.',
     );
     const spanProperty = `${item.spanId}:${item.property}`;
     requireValue(

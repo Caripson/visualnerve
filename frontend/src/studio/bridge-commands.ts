@@ -19,6 +19,8 @@ import { removeStudioChartBinding, setStudioChartBinding } from './chart-authori
 import {
   emptyStudioProject,
   getStudioProject,
+  isStudioKeyframeEasing,
+  isStudioTrackProperty,
   type CastMember,
   type Scene,
   type ScoreChannel,
@@ -178,8 +180,9 @@ function entity<T extends { id: string }>(
   value: unknown,
   path: string,
   required: readonly string[],
+  optional?: readonly string[],
 ): T {
-  const record = fields(value, path, ['id', ...required]);
+  const record = fields(value, path, ['id', ...required], optional);
   stableId(record.id, `${path}.id`);
   return record as T;
 }
@@ -389,17 +392,16 @@ function applyAction(graph: Graph, value: unknown, path: string) {
     case 'keyframe.upsert': {
       const spanId = stableId(input.spanId, `${path}.spanId`);
       const property = input.property;
-      if (
-        property !== 'position' &&
-        property !== 'scale' &&
-        property !== 'color' &&
-        property !== 'opacity'
-      )
-        invalid(`${path}.property`, 'Choose position, scale, color or opacity.');
-      const keyframe = entity<StudioKeyframe>(input.keyframe, `${path}.keyframe`, [
-        'frame',
-        'value',
-      ]);
+      if (!isStudioTrackProperty(property))
+        invalid(`${path}.property`, 'Choose position, scale, rotation, color or opacity.');
+      const keyframe = entity<StudioKeyframe>(
+        input.keyframe,
+        `${path}.keyframe`,
+        ['frame', 'value'],
+        ['easing'],
+      );
+      if (Object.hasOwn(keyframe, 'easing') && !isStudioKeyframeEasing(keyframe.easing))
+        invalid(`${path}.keyframe.easing`, 'Choose linear, ease-in, ease-out or ease-in-out.');
       if (property === 'position') fields(keyframe.value, `${path}.keyframe.value`, ['xPx', 'yPx']);
       const track = project.tracks?.find(
         (item) => item.spanId === spanId && item.property === property,

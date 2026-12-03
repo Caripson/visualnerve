@@ -203,8 +203,10 @@ export function updateStudioKeyframe(
   const track = tracks.find(({ id }) => id === trackId);
   const keyframe = track?.keyframes.find(({ id }) => id === keyframeId);
   if (!track || !keyframe) throw new StorageError(422, 'Choose a keyframe on this Score track.');
+  const easing = input.easing ?? keyframe.easing;
   if (
     keyframe.frame === input.frame &&
+    (keyframe.easing ?? 'linear') === (easing ?? 'linear') &&
     JSON.stringify(keyframe.value) === JSON.stringify(input.value)
   )
     return graph;
@@ -215,7 +217,14 @@ export function updateStudioKeyframe(
         ? {
             ...item,
             keyframes: item.keyframes.map((current) =>
-              current === keyframe ? { ...input, id: current.id } : current,
+              current === keyframe
+                ? {
+                    id: current.id,
+                    frame: input.frame,
+                    value: input.value,
+                    ...(easing === undefined ? {} : { easing }),
+                  }
+                : current,
             ),
           }
         : item,

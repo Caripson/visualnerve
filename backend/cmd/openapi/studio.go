@@ -59,11 +59,14 @@ func addStudioSchemas(schemas object) {
 		studioShape("wait", []string{"signal"}, object{"signal": signal, "markerId": id}),
 	}}
 	schemas["StudioCue"] = strictObject([]string{"id", "sceneId", "frame", "action"}, object{"id": id, "sceneId": id, "frame": frame, "action": ref("StudioCueAction")})
-	property := behaviorChoice("position", "scale", "color", "opacity")
+	property := behaviorChoice("position", "scale", "rotation", "color", "opacity")
+	easing := behaviorChoice("linear", "ease-in", "ease-out", "ease-in-out")
+	easing["description"] = "Progress curve from this key to the next key in time. New keys default to linear. An upsert without easing retains an existing key's curve."
 	schemas["StudioKeyframe"] = strictObject([]string{"id", "frame", "value"}, object{
 		"id": id, "frame": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Frame offset relative to the span start."}, "value": object{"oneOf": []any{
 			number, text, strictObject([]string{"xPx", "yPx"}, object{"xPx": number, "yPx": number}),
-		}, "description": "Value type follows property: Stage position, positive scale, hex color or fractional opacity from 0 to 1."},
+		}, "description": "Value type follows property: Stage position, positive scale, signed rotation in radians, hex color or fractional opacity from 0 to 1."},
+		"easing": easing,
 	})
 	schemas["StudioTrack"] = strictObject([]string{"id", "spanId", "property", "keyframes"}, object{
 		"id": id, "spanId": id, "property": property, "keyframes": behaviorArray(ref("StudioKeyframe")),

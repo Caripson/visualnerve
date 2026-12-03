@@ -163,10 +163,10 @@ describe('saved Studio physics', () => {
   it('reserves the body transform while permitting visual Score tracks', () => {
     const { graph, project } = fixture();
     const spanId = project.spans[0].id;
-    for (const property of ['position', 'scale'] as const) {
+    for (const property of ['position', 'scale', 'rotation'] as const) {
       const tracks = [{ id: id(), spanId, property, keyframes: [] }];
       expect(() => validateStudioGraph(withStudio(graph, { ...project, tracks }))).toThrow(
-        'Physics owns position and scale',
+        'Physics owns position, scale and rotation',
       );
     }
     const tracks = [{ id: id(), spanId, property: 'opacity', keyframes: [] }];

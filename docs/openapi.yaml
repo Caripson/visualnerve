@@ -38700,6 +38700,7 @@
                 "enum": [
                   "position",
                   "scale",
+                  "rotation",
                   "color",
                   "opacity"
                 ],
@@ -39696,6 +39697,16 @@
       "StudioKeyframe": {
         "additionalProperties": false,
         "properties": {
+          "easing": {
+            "description": "Progress curve from this key to the next key in time. New keys default to linear. An upsert without easing retains an existing key's curve.",
+            "enum": [
+              "linear",
+              "ease-in",
+              "ease-out",
+              "ease-in-out"
+            ],
+            "type": "string"
+          },
           "frame": {
             "description": "Frame offset relative to the span start.",
             "maximum": 9007199254740991,
@@ -39707,7 +39718,7 @@
             "type": "string"
           },
           "value": {
-            "description": "Value type follows property: Stage position, positive scale, hex color or fractional opacity from 0 to 1.",
+            "description": "Value type follows property: Stage position, positive scale, signed rotation in radians, hex color or fractional opacity from 0 to 1.",
             "oneOf": [
               {
                 "type": "number"
@@ -41054,6 +41065,7 @@
             "enum": [
               "position",
               "scale",
+              "rotation",
               "color",
               "opacity"
             ],

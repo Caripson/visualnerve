@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canRunBehavior } from '../src/behaviors/trust';
 import { collaborationPermissions } from '../src/collaboration/access';
-import { blankGraph, newNode } from '../src/model/types';
+import { blankGraph, newNode, type Graph } from '../src/model/types';
 import { withStudioProject } from '../src/studio/authoring';
 import {
   applyStudioBridgeCommands,
@@ -219,6 +219,55 @@ describe('Studio bridge edits', () => {
     expect(() =>
       applyStudioBridgeCommands(first, { baseVersion: 9, actions: [actions[3]] }),
     ).toThrow(expect.objectContaining({ status: 409, code: 'STUDIO_ID_CONFLICT' }));
+  });
+
+  it('applies signed rotation and outgoing easing while protecting linked physics bodies', () => {
+    const { graph, actions, second } = fixture();
+    const first = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const project = getStudioProject(first)!;
+    const span = {
+      id: id(),
+      spriteId: second,
+      channelId: project.channels[0].id,
+      firstFrame: 30,
+      endFrame: 48,
+    };
+    const authored = { id: id(), frame: 2, value: -Math.PI * 2, easing: 'ease-out' };
+    const input = {
+      type: 'keyframe.upsert',
+      spanId: span.id,
+      property: 'rotation',
+      keyframe: authored,
+    };
+    const send = (current: Graph, ...actions: unknown[]) =>
+      applyStudioBridgeCommands(current, { baseVersion: 9, actions });
+    const created = send(first, { type: 'span.upsert', span }, input);
+    const trackId = created.results.at(-1)?.trackId;
+    const track = (graph: Graph) =>
+      getStudioProject(graph)?.tracks?.find(({ id }) => id === trackId);
+    expect(track(created.graph)).toMatchObject({ property: 'rotation', keyframes: [authored] });
+    const changed = send(created.graph, {
+      ...input,
+      keyframe: { id: authored.id, frame: 3, value: -Math.PI },
+    });
+    expect(track(changed.graph)?.keyframes).toEqual([{ ...authored, frame: 3, value: -Math.PI }]);
+    const linear = send(changed.graph, { ...input, keyframe: { ...authored, easing: 'linear' } });
+    expect(track(linear.graph)?.keyframes[0].easing).toBe('linear');
+    expect(() =>
+      send(created.graph, { ...input, keyframe: { ...authored, easing: 'bounce' } }),
+    ).toThrow(
+      expect.objectContaining({
+        status: 422,
+        issues: [expect.objectContaining({ path: 'actions.0.keyframe.easing' })],
+      }),
+    );
+    expect(() =>
+      send(created.graph, {
+        ...input,
+        spanId: project.spans[0].id,
+        keyframe: { ...authored, id: id() },
+      }),
+    ).toThrow('Physics owns position, scale and rotation');
   });
 
   it('sets and removes saved Chart activation bindings through strict ordered actions', () => {

@@ -253,7 +253,10 @@ export function StudioStageSprites({
           const { xPx, yPx } = dragging
             ? preview.position
             : (bodyTransform ?? pose?.position ?? sprite.transform);
-          const { widthPx, heightPx, rotationRad } = bodyTransform ?? sprite.transform;
+          const { widthPx, heightPx } = bodyTransform ?? sprite.transform;
+          const rotationRad = body
+            ? (bodyTransform ?? sprite.transform).rotationRad
+            : (pose?.rotationRad ?? sprite.transform.rotationRad);
           const assetUrl = asset ? `data:${asset.mime};base64,${asset.data}` : undefined;
           const color = pose?.color;
           const scale = body ? 1 : (pose?.scale ?? 1);

@@ -733,6 +733,35 @@ describe('Studio document', () => {
     expect(remapStudioGraph(reopened, new Map())).toBe(reopened);
   });
 
+  it('round-trips signed rotation and optional outgoing easing while preserving linear v1 payloads', () => {
+    const { graph, project } = trackFixture();
+    const track: StudioTrack = {
+      id: id(),
+      spanId: project.spans[0].id,
+      property: 'rotation',
+      keyframes: [
+        { id: id(), frame: 1, value: -Math.PI, easing: 'ease-in-out' },
+        { id: id(), frame: 4, value: Math.PI * 3 },
+      ],
+    };
+    const saved = withStudio(graph, { ...project, tracks: [...project.tracks, track] });
+    const reopened: Graph = JSON.parse(JSON.stringify(saved));
+    validateStudioGraph(reopened);
+    expect(getStudioProject(reopened)?.tracks).toEqual([...project.tracks, track]);
+    const copy = remapStudioGraph(reopened, new Map(), { clone: true });
+    const cloned = getStudioProject(copy)!.tracks!.at(-1)!;
+    expect(cloned.id).not.toBe(track.id);
+    expect(cloned.keyframes.map(({ id: _id, ...key }) => key)).toEqual(
+      track.keyframes.map(({ id: _id, ...key }) => key),
+    );
+    for (const patch of [{ easing: 'spring' }, { easing: null }, { value: 'half turn' }]) {
+      const invalid = { ...track, keyframes: [{ ...track.keyframes[0], ...patch }] };
+      expect(() =>
+        validateStudioGraph(withStudio(graph, { ...project, tracks: [invalid] })),
+      ).toThrow(expect.objectContaining({ status: 422, code: 'STUDIO_INVALID' }));
+    }
+  });
+
   it('seeds archive keyframe identity by parent track even when both orders change', () => {
     const { graph, project } = trackFixture();
     const tracks = [...project.tracks].reverse().map((track) => ({
@@ -764,7 +793,7 @@ describe('Studio document', () => {
     invalid([{ ...position, id: 'position' }], '.0.id');
     invalid([{ ...position, spanId: id() }], '.0.spanId');
     invalid([{ ...position, keyframes: {} }], '.0.keyframes');
-    invalid([{ ...position, property: 'rotation' }], '.0.property');
+    invalid([{ ...position, property: 'translation' }], '.0.property');
     invalid([position, position], '.1.id');
     invalid([position, { ...position, id: id(), keyframes: [] }], '.1.property');
     const first = position.keyframes[0];

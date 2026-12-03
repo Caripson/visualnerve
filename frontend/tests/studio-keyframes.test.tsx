@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { emptyStudioProject, type StudioTrack } from '../src/studio/document';
+import {
+  emptyStudioProject,
+  type StudioKeyframeEasing,
+  type StudioTrack,
+} from '../src/studio/document';
 import { evaluateStudioTrack, projectStudioKeyframes } from '../src/studio/keyframes';
 import { StudioKeyframesPanel } from '../src/studio/StudioKeyframesPanel';
 
@@ -69,6 +73,7 @@ it('projects static defaults, linearly interpolates all four properties, and hol
     spriteId,
     position: { xPx: -10, yPx: 20 },
     scale: 1,
+    rotationRad: 0,
     opacity: 0.8,
     drivers: {},
   };
@@ -85,6 +90,7 @@ it('projects static defaults, linearly interpolates all four properties, and hol
     spriteId,
     position: { xPx: 20, yPx: 26 },
     scale: 1,
+    rotationRad: 0,
     opacity: 0.5,
     color: '#802b80',
     drivers: {
@@ -119,6 +125,122 @@ it('samples unordered keys without aliasing the project or overflowing signed in
     ],
   };
   expect(evaluateStudioTrack(span, 1)).toEqual({ xPx: 0, yPx: 0 });
+});
+
+it.each(['ease-out', 'ease-in-out'] as const)(
+  'returns finite exact endpoints when %s rounds to the end of a long segment',
+  (easing) => {
+    const frame = 1_000_000_000;
+    const from = 3 * 2 ** 970;
+    const to = Number.MAX_VALUE;
+    const track: StudioTrack = {
+      id: 'large-position',
+      spanId,
+      property: 'position',
+      keyframes: [
+        { id: 'origin', frame: 0, value: { xPx: from, yPx: -from }, easing },
+        { id: 'destination', frame, value: { xPx: to, yPx: -to } },
+      ],
+    };
+    expect(evaluateStudioTrack(track, frame - 1)).toEqual({ xPx: to, yPx: -to });
+
+    const scale: StudioTrack = {
+      ...track,
+      property: 'scale',
+      keyframes: [
+        { id: 'origin', frame: 0, value: to, easing },
+        { id: 'destination', frame, value: Number.MIN_VALUE },
+      ],
+    };
+    expect(evaluateStudioTrack(scale, frame - 1)).toBe(Number.MIN_VALUE);
+  },
+);
+
+it('keeps ease-out in order at the last frames of a maximum-length segment', () => {
+  const end = Number.MAX_SAFE_INTEGER - 1;
+  const track: StudioTrack = {
+    id: 'maximum-rotation',
+    spanId,
+    property: 'rotation',
+    keyframes: [
+      { id: 'origin', frame: 0, value: 0, easing: 'ease-out' },
+      { id: 'destination', frame: end, value: 8 },
+    ],
+  };
+  expect(evaluateStudioTrack(track, end - 4)).toBe(8);
+  expect(evaluateStudioTrack(track, end - 1)).toBe(8);
+});
+
+it.each<{ easing: StudioKeyframeEasing | undefined; firstQuarter: number; thirdQuarter: number }>([
+  { easing: undefined, firstQuarter: 2, thirdQuarter: 6 },
+  { easing: 'linear', firstQuarter: 2, thirdQuarter: 6 },
+  { easing: 'ease-in', firstQuarter: 0.5, thirdQuarter: 4.5 },
+  { easing: 'ease-out', firstQuarter: 3.5, thirdQuarter: 7.5 },
+  { easing: 'ease-in-out', firstQuarter: 1, thirdQuarter: 7 },
+])(
+  'uses $easing on the outgoing key with exact endpoints',
+  ({ easing, firstQuarter, thirdQuarter }) => {
+    const track: StudioTrack = {
+      id: 'rotation',
+      spanId,
+      property: 'rotation',
+      keyframes: [
+        { id: 'last', frame: 9, value: 8, easing: 'ease-out' },
+        { id: 'first', frame: 1, value: 0, ...(easing ? { easing } : {}) },
+      ],
+    };
+    expect(evaluateStudioTrack(track, 0)).toBeUndefined();
+    expect(evaluateStudioTrack(track, 1)).toBe(0);
+    expect(evaluateStudioTrack(track, 3)).toBe(firstQuarter);
+    expect(evaluateStudioTrack(track, 7)).toBe(thirdQuarter);
+    expect(evaluateStudioTrack(track, 9)).toBe(8);
+    expect(evaluateStudioTrack(track, 15)).toBe(8);
+  },
+);
+
+it('projects authored rotation and eased visual values without changing a body-linked transform', () => {
+  const project = fixture();
+  const sprite = project.sprites[0];
+  sprite.transform.rotationRad = -1;
+  const rotation: StudioTrack = {
+    id: 'rotation-track',
+    spanId,
+    property: 'rotation',
+    keyframes: [
+      { id: 'from', frame: 2, value: 0, easing: 'ease-in' },
+      { id: 'to', frame: 10, value: 2 * Math.PI },
+    ],
+  };
+  project.tracks!.push(rotation);
+  const [position, scale, color, opacity] = project.tracks!;
+  for (const track of [position, scale, color, opacity])
+    track.keyframes.find(({ frame }) => frame === 2)!.easing = 'ease-in';
+  const before = structuredClone(project);
+  const sampled = poseAt(project, 14);
+  expect(sampled?.position.xPx).toBeCloseTo(-20 + 80 / 9);
+  expect(sampled?.position.yPx).toBeCloseTo(10 + 32 / 9);
+  expect(sampled).toMatchObject({
+    scale: 0.5 + 1 / 9,
+    color: '#1c17e3',
+    rotationRad: Math.PI / 8,
+    opacity: 0.1 + 0.8 / 9,
+    drivers: { rotation: rotation.id },
+  });
+  expect(poseAt(project, 17)?.rotationRad).toBeCloseTo((2 * Math.PI * 25) / 64);
+  expect(poseAt(project, 14)).toEqual(sampled);
+  expect(poseAt(project, 14, false)?.rotationRad).toBe(-1);
+  expect(project).toEqual(before);
+
+  sprite.bodyId = 'body';
+  expect(poseAt(project, 14)).toMatchObject({
+    position: { xPx: -10, yPx: 20 },
+    scale: 1,
+    rotationRad: -1,
+    color: sampled?.color,
+    opacity: sampled?.opacity,
+    drivers: { color: color.id, opacity: opacity.id },
+  });
+  expect(Object.keys(poseAt(project, 14)!.drivers)).toEqual(['color', 'opacity']);
 });
 
 function panelProps() {
@@ -216,4 +338,32 @@ it('uses typed color and numeric inputs and rejects invalid offsets and scale fa
     frame: 0,
     value: '#123456',
   });
+});
+
+it('authors signed rotation and eases from the selected key, while protecting a body-linked sprite', () => {
+  const props = panelProps();
+  props.project.sprites[0].transform.rotationRad = -0.5;
+  const { rerender } = render(<StudioKeyframesPanel {...props} />);
+  const property = screen.getByRole('combobox', { name: 'Animated property' });
+  fireEvent.change(property, { target: { value: 'rotation' } });
+  const add = screen.getByRole('form', { name: 'Add keyframe' });
+  const rotation = within(add).getByRole('spinbutton', { name: 'Rotation (rad)' });
+  expect(rotation).toHaveValue(-0.5);
+  fireEvent.change(rotation, { target: { value: '-6.25' } });
+  fireEvent.change(within(add).getByRole('combobox', { name: 'Easing to next keyframe' }), {
+    target: { value: 'ease-out' },
+  });
+  fireEvent.submit(add);
+  expect(props.onAddKeyframe).toHaveBeenCalledExactlyOnceWith(spanId, 'rotation', {
+    frame: 0,
+    value: -6.25,
+    easing: 'ease-out',
+  });
+
+  props.project.sprites[0].bodyId = 'physical';
+  rerender(<StudioKeyframesPanel {...props} />);
+  for (const name of ['Position', 'Scale', 'Rotation'])
+    expect(within(property).getByRole('option', { name })).toBeDisabled();
+  expect(property).toHaveValue('opacity');
+  expect(screen.getByText('Physics controls position, scale and rotation.')).toBeVisible();
 });

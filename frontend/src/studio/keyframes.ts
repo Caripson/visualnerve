@@ -1,7 +1,13 @@
-import type { StudioKeyframe, StudioProjectV1, StudioTrack } from './document';
+import {
+  studioBodyOwnsTrack,
+  type StudioKeyframe,
+  type StudioKeyframeEasing,
+  type StudioProjectV1,
+  type StudioTrack,
+} from './document';
 import type { StudioScorePosition } from './score-runtime';
 
-export type StudioKeyframeInput = Pick<StudioKeyframe, 'frame' | 'value'>;
+export type StudioKeyframeInput = Pick<StudioKeyframe, 'frame' | 'value' | 'easing'>;
 
 type Point = { xPx: number; yPx: number };
 
@@ -10,14 +16,31 @@ export interface StudioSpriteKeyframeProjection {
   spriteId: string;
   position: Point;
   scale: number;
+  rotationRad: number;
   opacity: number;
   color?: string;
   drivers: Partial<Record<StudioTrack['property'], string>>;
 }
 
 function lerp(from: number, to: number, progress: number) {
+  if (progress <= 0) return from;
+  if (progress >= 1) return to;
   if ((from < 0 && to > 0) || (from > 0 && to < 0)) return from * (1 - progress) + to * progress;
-  return from + (to - from) * progress;
+  const value = from + (to - from) * progress;
+  return from < to ? Math.min(to, value) : Math.max(to, value);
+}
+
+function easedProgress(progress: number, easing: StudioKeyframeEasing = 'linear') {
+  switch (easing) {
+    case 'linear':
+      return progress;
+    case 'ease-in':
+      return progress * progress;
+    case 'ease-out':
+      return progress < 0.5 ? progress * (2 - progress) : 1 - (1 - progress) ** 2;
+    case 'ease-in-out':
+      return progress < 0.5 ? 2 * progress ** 2 : 1 - 2 * (1 - progress) ** 2;
+  }
 }
 
 function interpolateColor(from: string, to: string, progress: number): string {
@@ -45,7 +68,10 @@ export function evaluateStudioTrack(
   const from = before.value;
   if (!after || before.frame === offset) return typeof from === 'object' ? { ...from } : from;
   const to = after.value;
-  const progress = (offset - before.frame) / (after.frame - before.frame);
+  const progress = easedProgress(
+    (offset - before.frame) / (after.frame - before.frame),
+    before.easing,
+  );
   if (typeof from === 'number' && typeof to === 'number') return lerp(from, to, progress);
   if (typeof from === 'string' && typeof to === 'string')
     return interpolateColor(from, to, progress);
@@ -92,16 +118,18 @@ export function projectStudioKeyframes(
       continue;
     const sprite = sprites.get(span.spriteId);
     if (!sprite) continue;
-    const { xPx, yPx } = sprite.transform;
+    const { xPx, yPx, rotationRad } = sprite.transform;
     const projection: StudioSpriteKeyframeProjection = {
       spanId: span.id,
       spriteId: sprite.id,
       position: { xPx, yPx },
       scale: 1,
+      rotationRad,
       opacity: sprite.opacity,
       drivers: {},
     };
     for (const track of tracksBySpan.get(span.id) ?? []) {
+      if (sprite.bodyId !== undefined && studioBodyOwnsTrack(track.property)) continue;
       const value = evaluateStudioTrack(track, position.frame - span.firstFrame);
       if (value === undefined) continue;
       switch (track.property) {
@@ -112,6 +140,10 @@ export function projectStudioKeyframes(
         case 'scale':
           if (typeof value !== 'number') continue;
           projection.scale = value;
+          break;
+        case 'rotation':
+          if (typeof value !== 'number') continue;
+          projection.rotationRad = value;
           break;
         case 'color':
           if (typeof value !== 'string') continue;
