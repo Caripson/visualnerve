@@ -12,6 +12,7 @@ import {
   type BehaviorParameterType,
 } from './language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from './source-lexer';
+import type { StudioPhysicsCommand } from '../studio/physics-definition';
 
 export {
   BEHAVIOR_DEVELOPMENT_VERSION,
@@ -63,16 +64,31 @@ type StudioEventPosition = {
   tick: number;
   arrivalOrdinal: number;
 };
-type StudioSpritePosition = StudioEventPosition & { spriteId: string; spanId: string };
+type StudioSpritePosition = StudioEventPosition & {
+  spriteId: string;
+  spanId: string;
+  bodyId?: string;
+};
+type StudioContactPosition = StudioSpritePosition & {
+  bodyId: string;
+  colliderId: string;
+  otherBodyId: string;
+  otherColliderId: string;
+};
 export type BehaviorStudioEvent =
   | (StudioEventPosition & { kind: 'frameEntered' })
   | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteExited' })
-  | (StudioSpritePosition & {
+  | (StudioContactPosition & {
       kind: 'spriteContact';
-      bodyId: string;
-      colliderId: string;
-      otherBodyId: string;
-      otherColliderId: string;
+      contactId?: string;
+      contactKind?: 'begin';
+      normalImpulseMilliNs?: 0;
+    })
+  | (StudioContactPosition & {
+      kind: 'spriteContactBegin' | 'spriteContactImpact' | 'spriteContactEnd';
+      contactId: string;
+      contactKind: 'begin' | 'impact' | 'end';
+      normalImpulseMilliNs: number;
     });
 export type BehaviorEvent =
   | BehaviorEditorEvent
@@ -107,6 +123,8 @@ export type BehaviorWorkflowAction = BehaviorLocation &
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
+    | { kind: 'setSpriteColor'; spriteId: string; color: string }
+    | { kind: 'physics'; command: StudioPhysicsCommand }
     | { kind: 'setExploreControl'; controlId: string; value: boolean | number }
     | { kind: 'signalScore'; signal: string }
   );
@@ -188,11 +206,29 @@ type Statement = BehaviorLocation &
       }
     | { kind: 'exportVideo'; source: Expression }
     | { kind: 'setSpriteOpacity'; percent: Expression }
+    | { kind: 'setSpriteColor'; color: Expression }
+    | {
+        kind: 'physics';
+        command: StudioPhysicsCommand['kind'];
+        bodyId: Expression;
+        x: Expression;
+        y: Expression;
+        angular?: Expression;
+      }
     | { kind: 'setExploreControl'; control: Expression; value: Expression }
     | { kind: 'signalScore'; name: Expression }
   );
 
 type NamedEventKind = Exclude<BehaviorLanguageEventKind, 'message'>;
+const physicsCommands = {
+  applyImpulse: 'impulse',
+  applyForce: 'force',
+  setBodyVelocity: 'velocity',
+} as const;
+
+function canonicalHandlerKind(kind: BehaviorLanguageEventKind): BehaviorLanguageEventKind {
+  return kind === 'spriteContact' ? 'spriteContactBegin' : kind;
+}
 type Handler = BehaviorLocation & { body: readonly Statement[] } & (
     | { kind: NamedEventKind }
     | { kind: 'message'; name: string }
@@ -335,6 +371,18 @@ function signalName(name: BehaviorValue, where: BehaviorLocation, label: string)
     );
   }
   return name;
+}
+
+function spriteColor(value: BehaviorValue, where: BehaviorLocation): string {
+  if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))
+    fail('type', where, 'Sprite color must be a six-digit hexadecimal color.');
+  return value.toLowerCase();
+}
+
+function physicsBodyId(value: BehaviorValue, where: BehaviorLocation): string {
+  if (typeof value !== 'string' || !value.trim())
+    fail('type', where, 'A physics body ID must use nonempty text.');
+  return value;
 }
 
 function literal(token: Token): Operand | undefined {
@@ -495,14 +543,18 @@ class Parser {
       Object.hasOwn(this.contract.events, event.text)
     ) {
       const kind = event.text as NamedEventKind;
-      if (this.handlers.some((handler) => handler.kind === kind)) {
+      if (
+        this.handlers.some(
+          (handler) => canonicalHandlerKind(handler.kind) === canonicalHandlerKind(kind),
+        )
+      ) {
         fail('syntax', event, 'This event already has a handler.');
       }
       this.handlers.push({ ...location(start), kind, body: this.parseBlock(kind, 0).body });
       return;
     }
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION)
-      fail('syntax', event, 'Expected spriteEntered, spriteExited, spriteContact or frameEntered.');
+      fail('syntax', event, 'Expected a sprite, contact or frame event.');
     if (event.kind !== 'string')
       fail(
         'syntax',
@@ -681,6 +733,18 @@ class Parser {
         line.finish();
         return { ...where, kind: 'signalScore', name };
       }
+      case 'apply': {
+        if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
+        const command = line.take();
+        if (command.text !== 'impulse' && command.text !== 'force')
+          fail('syntax', command, 'Expected impulse or force.');
+        return this.parsePhysicsCommand(
+          line,
+          start,
+          event,
+          command.text === 'force' ? 'applyForce' : 'applyImpulse',
+        );
+      }
     }
     if (this.extended) {
       if (start.text === 'local') return this.parseLocal(line, start, event);
@@ -700,7 +764,7 @@ class Parser {
         };
       }
       if (this.contract.version === BEHAVIOR_STUDIO_VERSION)
-        fail('syntax', start, 'Expected if, local, set, repeat or signal score.');
+        fail('syntax', start, 'Expected if, local, set, repeat, signal score or apply.');
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
     fail('syntax', start, 'Expected if, rename, send or open reserve slot.');
@@ -743,8 +807,56 @@ class Parser {
       fail('limit', name, `The ${kind} name is too long.`);
   }
 
+  private parsePhysicsCommand(
+    line: SourceLine,
+    start: Token,
+    event: BehaviorEvent['kind'],
+    action: keyof typeof physicsCommands,
+  ): Statement {
+    const args = this.actionArguments(action, event, start);
+    const x = this.parseExpression(line, event, args.x);
+    const y = this.parseExpression(line, event, args.y);
+    const velocity = action === 'setBodyVelocity';
+    const angularType = this.contract.actions.setBodyVelocity?.optionalArguments?.angular;
+    const angular =
+      velocity && angularType && line.accept('angular')
+        ? this.parseExpression(line, event, angularType)
+        : undefined;
+    line.expect(velocity ? 'of' : 'to');
+    line.expect('body');
+    const bodyId = this.parseExpression(line, event, args.bodyId);
+    if (bodyId.kind === 'literal') physicsBodyId(bodyId.value, bodyId);
+    line.finish();
+    return {
+      ...location(start),
+      kind: 'physics',
+      command: physicsCommands[action],
+      bodyId,
+      x,
+      y,
+      ...(angular ? { angular } : {}),
+    };
+  }
+
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
     const opacityLimit = this.contract.studioOpacityPercent;
+    if (this.contract.version === BEHAVIOR_STUDIO_VERSION) {
+      if (line.peek().text === 'color' && line.peek(1).text === 'of') {
+        const args = this.actionArguments('setSpriteColor', event, start);
+        line.take();
+        line.take();
+        line.expect('sprite');
+        line.expect('to');
+        const color = this.parseExpression(line, event, args.color);
+        if (color.kind === 'literal') spriteColor(color.value, color);
+        line.finish();
+        return { ...location(start), kind: 'setSpriteColor', color };
+      }
+      if (line.peek().text === 'velocity' && line.peek(1).text !== 'to') {
+        line.take();
+        return this.parsePhysicsCommand(line, start, event, 'setBodyVelocity');
+      }
+    }
     if (
       this.contract.version === BEHAVIOR_STUDIO_VERSION &&
       line.peek().text === 'control' &&
@@ -1019,7 +1131,7 @@ export function validateBehaviorBindings(
 function findHandler(program: BehaviorProgram, event: BehaviorEvent): Handler | undefined {
   return program.handlers.find(
     (handler) =>
-      handler.kind === event.kind &&
+      canonicalHandlerKind(handler.kind) === canonicalHandlerKind(event.kind) &&
       (handler.kind !== 'message' || (event.kind === 'message' && handler.name === event.name)),
   );
 }
@@ -1097,20 +1209,30 @@ function eventFields(event: BehaviorEvent): BehaviorBindings {
     case 'spriteEntered':
     case 'spriteExited':
     case 'spriteContact':
+    case 'spriteContactBegin':
+    case 'spriteContactImpact':
+    case 'spriteContactEnd':
       return {
         'event.sceneId': event.sceneId,
         'event.frame': event.frame,
         'event.tick': event.tick,
         'event.arrivalOrdinal': event.arrivalOrdinal,
         ...('spriteId' in event
-          ? { 'event.spriteId': event.spriteId, 'event.spanId': event.spanId }
-          : {}),
-        ...(event.kind === 'spriteContact'
           ? {
-              'event.bodyId': event.bodyId,
+              'event.spriteId': event.spriteId,
+              'event.spanId': event.spanId,
+              'event.bodyId': event.bodyId ?? '',
+            }
+          : {}),
+        ...('colliderId' in event
+          ? {
               'event.colliderId': event.colliderId,
               'event.otherBodyId': event.otherBodyId,
               'event.otherColliderId': event.otherColliderId,
+              'event.contactId': event.contactId ?? '',
+              'event.contactKind': event.contactKind ?? 'begin',
+              'event.normalImpulseMilliNs':
+                event.kind === 'spriteContactImpact' ? event.normalImpulseMilliNs : 0,
             }
           : {}),
       };
@@ -1355,6 +1477,37 @@ export function runBehavior(
             'Sprite opacity percent',
           );
           actions.push({ ...where, kind: 'setSpriteOpacity', spriteId: event.spriteId, percent });
+          break;
+        }
+        case 'setSpriteColor':
+          if (!('spriteId' in event))
+            fail('context', where, 'Sprite color can only be changed during a sprite event.');
+          actions.push({
+            ...where,
+            kind: 'setSpriteColor',
+            spriteId: event.spriteId,
+            color: spriteColor(read(statement.color), statement.color),
+          });
+          break;
+        case 'physics': {
+          const vector = {
+            bodyId: physicsBodyId(read(statement.bodyId), statement.bodyId),
+            x: read(statement.x) as number,
+            y: read(statement.y) as number,
+          };
+          const command: StudioPhysicsCommand =
+            statement.command === 'velocity'
+              ? {
+                  ...vector,
+                  kind: 'velocity',
+                  ...(statement.angular ? { angularRadps: read(statement.angular) as number } : {}),
+                }
+              : { ...vector, kind: statement.command };
+          actions.push({
+            ...where,
+            kind: 'physics',
+            command,
+          });
           break;
         }
         case 'setExploreControl':

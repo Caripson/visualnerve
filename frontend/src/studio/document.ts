@@ -26,8 +26,10 @@ import {
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
 import {
+  studioPhysicsAdapterVersion,
   studioPhysicsBodyLimit,
   studioPhysicsLimits,
+  studioPhysicsStepTicks,
   type StudioPhysicsBody,
   type StudioPhysicsSettings,
 } from './physics-definition';
@@ -617,7 +619,12 @@ function physicalValue(value: unknown, path: string, [min, max]: readonly [numbe
 }
 
 function validatePhysicsSettings(value: unknown, path: string, fields: FieldCheck) {
-  const settings = fields(value, path, ['id', 'pixelsPerMetre', 'gravityMps2']);
+  const settings = fields(
+    value,
+    path,
+    ['id', 'pixelsPerMetre', 'gravityMps2'],
+    ['engine', 'stepTicks', 'impactThresholdNs'],
+  );
   identity(settings.id, `${path}.id`);
   physicalValue(
     settings.pixelsPerMetre,
@@ -625,6 +632,24 @@ function validatePhysicsSettings(value: unknown, path: string, fields: FieldChec
     studioPhysicsLimits.pixelsPerMetre,
   );
   physicalValue(settings.gravityMps2, `${path}.gravityMps2`, studioPhysicsLimits.gravityMps2);
+  if (Object.hasOwn(settings, 'engine'))
+    requireValue(
+      settings.engine === studioPhysicsAdapterVersion,
+      `${path}.engine`,
+      'Choose the supported Studio physics engine.',
+    );
+  if (Object.hasOwn(settings, 'stepTicks'))
+    requireValue(
+      settings.stepTicks === studioPhysicsStepTicks,
+      `${path}.stepTicks`,
+      `Studio physics uses ${studioPhysicsStepTicks} ticks per step.`,
+    );
+  if (Object.hasOwn(settings, 'impactThresholdNs'))
+    physicalValue(
+      settings.impactThresholdNs,
+      `${path}.impactThresholdNs`,
+      studioPhysicsLimits.impactThresholdNs,
+    );
 }
 
 function physicsBody(
@@ -635,15 +660,20 @@ function physicsBody(
   requireValue(record(value), path, 'Expected a physics body.');
   const { type } = value;
   requireValue(
-    type === 'dynamic' || type === 'static',
+    type === 'dynamic' || type === 'static' || type === 'kinematic',
     `${path}.type`,
-    'Choose a dynamic or static body.',
+    'Choose a dynamic, static or kinematic body.',
   );
   const base = ['id', 'type', 'pose', 'collider', 'restitution', 'friction'];
   const item = fields(
     value,
     path,
-    type === 'dynamic' ? [...base, 'massKg', 'velocity', 'linearDamping', 'angularDamping'] : base,
+    [
+      ...base,
+      ...(type === 'static' ? [] : ['velocity']),
+      ...(type === 'dynamic' ? ['massKg', 'linearDamping', 'angularDamping'] : []),
+    ],
+    ['collision'],
   );
   identity(item.id, `${path}.id`);
   const limits = studioPhysicsLimits;
@@ -655,30 +685,42 @@ function physicsBody(
   physicalValue(item.friction, `${path}.friction`, limits.friction);
 
   const colliderPath = `${path}.collider`;
-  if (type === 'static') {
-    const collider = fields(item.collider, colliderPath, ['id', 'kind', 'widthM', 'heightM']);
-    identity(collider.id, `${colliderPath}.id`);
-    requireValue(
-      collider.kind === 'rectangle',
-      `${colliderPath}.kind`,
-      'Choose a rectangle for a static body.',
-    );
+  requireValue(record(item.collider), colliderPath, 'Choose a circle or rectangle.');
+  const { kind } = item.collider;
+  requireValue(
+    kind === 'circle' || kind === 'rectangle',
+    `${colliderPath}.kind`,
+    'Choose a circle or rectangle.',
+  );
+  const collider = fields(item.collider, colliderPath, [
+    'id',
+    'kind',
+    ...(kind === 'circle' ? ['radiusM'] : ['widthM', 'heightM']),
+  ]);
+  identity(collider.id, `${colliderPath}.id`);
+  if (kind === 'circle')
+    physicalValue(collider.radiusM, `${colliderPath}.radiusM`, limits.colliderM);
+  else {
     physicalValue(collider.widthM, `${colliderPath}.widthM`, limits.colliderM);
     physicalValue(collider.heightM, `${colliderPath}.heightM`, limits.colliderM);
-    return;
   }
-
-  const collider = fields(item.collider, colliderPath, ['id', 'kind', 'radiusM']);
-  identity(collider.id, `${colliderPath}.id`);
-  requireValue(
-    collider.kind === 'circle',
-    `${colliderPath}.kind`,
-    'Choose a circle for a dynamic body.',
-  );
-  physicalValue(collider.radiusM, `${colliderPath}.radiusM`, limits.colliderM);
-  physicalValue(item.massKg, `${path}.massKg`, limits.massKg);
-  physicalValue(item.linearDamping, `${path}.linearDamping`, limits.damping);
-  physicalValue(item.angularDamping, `${path}.angularDamping`, limits.damping);
+  if (Object.hasOwn(item, 'collision')) {
+    const filterPath = `${path}.collision`;
+    const filter = fields(item.collision, filterPath, ['categoryBits', 'maskBits'], ['sensor']);
+    const [min, max] = limits.collisionBits;
+    for (const key of ['categoryBits', 'maskBits'] as const) {
+      integer(filter[key], min, `${filterPath}.${key}`);
+      requireValue(filter[key] <= max, `${filterPath}.${key}`, `Expected a mask up to ${max}.`);
+    }
+    if (Object.hasOwn(filter, 'sensor'))
+      requireValue(typeof filter.sensor === 'boolean', `${filterPath}.sensor`, 'Choose on or off.');
+  }
+  if (type === 'dynamic') {
+    physicalValue(item.massKg, `${path}.massKg`, limits.massKg);
+    physicalValue(item.linearDamping, `${path}.linearDamping`, limits.damping);
+    physicalValue(item.angularDamping, `${path}.angularDamping`, limits.damping);
+  }
+  if (type === 'static') return;
   const velocity = fields(item.velocity, `${path}.velocity`, ['xMps', 'yMps', 'angularRadps']);
   physicalValue(velocity.xMps, `${path}.velocity.xMps`, limits.linearVelocityMps);
   physicalValue(velocity.yMps, `${path}.velocity.yMps`, limits.linearVelocityMps);

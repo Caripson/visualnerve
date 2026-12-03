@@ -2,7 +2,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import type { SpriteInstance } from '../src/studio/document';
-import type { StudioDynamicBody, StudioStaticBody } from '../src/studio/physics-definition';
+import type {
+  StudioDynamicBody,
+  StudioKinematicBody,
+  StudioStaticBody,
+} from '../src/studio/physics-definition';
 import { StudioPhysicsInspector } from '../src/studio/StudioPhysicsInspector';
 import { StudioShapeDrawing } from '../src/studio/StudioShapeDrawing';
 
@@ -128,7 +132,7 @@ function inspectorProps() {
     transform: { xPx: 25, yPx: 25, widthPx: 50, heightPx: 50, rotationRad: 0 },
     opacity: 1,
   };
-  return { sprite, onEnable: vi.fn(), onUpdateBody: vi.fn(), onUpdateGravity: vi.fn() };
+  return { sprite, onEnable: vi.fn(), onUpdateBody: vi.fn(), onUpdateSettings: vi.fn() };
 }
 
 it('enables physics on a supported shape and commits only valid material and world input', () => {
@@ -160,7 +164,7 @@ it('enables physics on a supported shape and commits only valid material and wor
   const gravity = screen.getByRole('spinbutton', { name: 'Gravity (m/s²)' });
   fireEvent.change(gravity, { target: { value: '12' } });
   fireEvent.blur(gravity);
-  expect(props.onUpdateGravity).toHaveBeenCalledExactlyOnceWith(12);
+  expect(props.onUpdateSettings).toHaveBeenCalledExactlyOnceWith({ gravityMps2: 12 });
 });
 
 it('shows only floor materials and reads live values from the selected body ID', () => {
@@ -179,7 +183,7 @@ it('shows only floor materials and reads live values from the selected body ID',
       shape="rectangle"
       sprite={{ ...props.sprite, bodyId: floor.id }}
       body={floor}
-      state={{ id: floor.id, pose: floor.pose, velocity: { xMps: 0, yMps: 0, angularRadps: 0 } }}
+      live={{ id: floor.id, pose: floor.pose, velocity: { xMps: 0, yMps: 0, angularRadps: 0 } }}
     />,
   );
   const inspector = screen.getByRole('region', { name: 'Physics' });
@@ -196,4 +200,157 @@ it('shows only floor materials and reads live values from the selected body ID',
   ).not.toBeInTheDocument();
   expect(within(inspector).getByLabelText('Body Y (m)')).toHaveTextContent('-3');
   expect(within(inspector).getByLabelText('Body Y velocity (m/s)')).toHaveTextContent('0');
+});
+
+it('edits an image collider, selects the moving platform preset and validates collision bits', () => {
+  const props = inspectorProps();
+  const onToggleCollider = vi.fn();
+  const platform: StudioKinematicBody = {
+    id: 'moving-platform',
+    type: 'kinematic',
+    pose: circle.pose,
+    velocity: { xMps: 1, yMps: 0, angularRadps: 0 },
+    collider: { id: 'image-collider', kind: 'rectangle', widthM: 0.6, heightM: 0.3 },
+    restitution: 0,
+    friction: 0.3,
+  };
+  const { rerender } = render(<StudioPhysicsInspector {...props} shape="image" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Enable physics' }));
+  expect(props.onEnable).toHaveBeenCalledExactlyOnceWith(props.sprite.id);
+  rerender(
+    <StudioPhysicsInspector
+      {...props}
+      shape="image"
+      sprite={{ ...props.sprite, bodyId: platform.id }}
+      body={platform}
+      settings={{ id: 'world', pixelsPerMetre: 100, gravityMps2: 9.81 }}
+      showCollider
+      onToggleCollider={onToggleCollider}
+    />,
+  );
+  expect(screen.getByRole('combobox', { name: 'Body type' })).toHaveValue('kinematic');
+  expect(screen.queryByRole('spinbutton', { name: 'Mass (kg)' })).not.toBeInTheDocument();
+  expect(screen.getByRole('spinbutton', { name: 'Initial X velocity (m/s)' })).toHaveValue(1);
+  const show = screen.getByRole('checkbox', { name: 'Show collider' });
+  expect(show).toBeChecked();
+  fireEvent.click(show);
+  expect(onToggleCollider).toHaveBeenCalledOnce();
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Collider shape' }), {
+    target: { value: 'circle' },
+  });
+  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform.id, {
+    collider: { kind: 'circle' },
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Physics preset' }), {
+    target: { value: 'Moving platform' },
+  });
+  expect(props.onUpdateBody).toHaveBeenLastCalledWith(
+    platform.id,
+    expect.objectContaining({ type: 'kinematic', velocity: { xMps: 1, yMps: 0, angularRadps: 0 } }),
+  );
+  fireEvent.click(screen.getByText('Collision settings', { exact: true }));
+  const category = screen.getByRole('spinbutton', { name: 'Category bits' });
+  expect(category).toHaveValue(1);
+  fireEvent.change(category, { target: { value: '1.5' } });
+  fireEvent.keyDown(category, { key: 'Enter' });
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number');
+  expect(props.onUpdateBody).toHaveBeenCalledTimes(2);
+  fireEvent.change(category, { target: { value: '4' } });
+  fireEvent.keyDown(category, { key: 'Enter' });
+  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform.id, {
+    collision: { categoryBits: 4 },
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Sensor' }));
+  expect(props.onUpdateBody).toHaveBeenLastCalledWith(platform.id, { collision: { sensor: true } });
+  const threshold = screen.getByRole('spinbutton', { name: 'Impact threshold (N·s)' });
+  expect(threshold).toHaveValue(0.1);
+  fireEvent.change(threshold, { target: { value: '2' } });
+  fireEvent.keyDown(threshold, { key: 'Enter' });
+  expect(props.onUpdateSettings).toHaveBeenCalledExactlyOnceWith({ impactThresholdNs: 2 });
+});
+
+it('sends one validated impulse or force per submit while saved authoring is disabled', () => {
+  const props = inspectorProps();
+  const onPhysicsCommand = vi.fn();
+  render(
+    <StudioPhysicsInspector
+      {...props}
+      sprite={{ ...props.sprite, bodyId: circle.id }}
+      body={circle}
+      live={{ id: circle.id, pose: circle.pose, velocity: circle.velocity }}
+      disabled
+      onPhysicsCommand={onPhysicsCommand}
+    />,
+  );
+  expect(screen.getByRole('combobox', { name: 'Body type' })).toBeDisabled();
+  const impulse = screen.getByRole('spinbutton', { name: 'Impulse Y (N·s)' });
+  fireEvent.change(impulse, { target: { value: '1.25' } });
+  expect(onPhysicsCommand).not.toHaveBeenCalled();
+  fireEvent.submit(screen.getByRole('form', { name: 'Live physics command' }));
+  expect(onPhysicsCommand).toHaveBeenCalledExactlyOnceWith({
+    kind: 'impulse',
+    bodyId: circle.id,
+    x: 0,
+    y: 1.25,
+  });
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Live command' }), {
+    target: { value: 'force' },
+  });
+  const force = screen.getByRole('spinbutton', { name: 'Force X (N)' });
+  expect(force).toHaveAccessibleDescription('Force applies for one physics step.');
+  fireEvent.change(force, { target: { value: '100001' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply force' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('from -100000 to 100000');
+  expect(onPhysicsCommand).toHaveBeenCalledTimes(1);
+  fireEvent.change(force, { target: { value: '-30' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply force' }));
+  expect(onPhysicsCommand).toHaveBeenCalledTimes(2);
+  expect(onPhysicsCommand).toHaveBeenLastCalledWith({
+    kind: 'force',
+    bodyId: circle.id,
+    x: -30,
+    y: 0,
+  });
+});
+
+it('offers a kinematic velocity command and preserves angular velocity when blank', () => {
+  const props = inspectorProps();
+  const onPhysicsCommand = vi.fn();
+  const { massKg, linearDamping, angularDamping, ...shared } = circle;
+  const velocity = { xMps: 1, yMps: 2, angularRadps: 3 };
+  const platform: StudioKinematicBody = { ...shared, type: 'kinematic', velocity };
+  render(
+    <StudioPhysicsInspector
+      {...props}
+      sprite={{ ...props.sprite, bodyId: platform.id }}
+      body={platform}
+      live={{ id: platform.id, pose: platform.pose, velocity }}
+      disabled
+      onPhysicsCommand={onPhysicsCommand}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: 'Apply impulse' })).not.toBeInTheDocument();
+  expect(screen.getByRole('spinbutton', { name: 'Velocity X (m/s)' })).toHaveValue(1);
+  const y = screen.getByRole('spinbutton', { name: 'Velocity Y (m/s)' });
+  fireEvent.change(y, { target: { value: '-4' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Set velocity' }));
+  expect(onPhysicsCommand).toHaveBeenCalledExactlyOnceWith({
+    kind: 'velocity',
+    bodyId: platform.id,
+    x: 1,
+    y: -4,
+  });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Angular velocity (rad/s)' }), {
+    target: { value: '0' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Set velocity' }));
+  expect(onPhysicsCommand).toHaveBeenLastCalledWith({
+    kind: 'velocity',
+    bodyId: platform.id,
+    x: 1,
+    y: -4,
+    angularRadps: 0,
+  });
 });

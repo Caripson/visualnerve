@@ -45,6 +45,7 @@ import { getStudioProject, validateStudioExploreValue } from '../studio/document
 import { studioDevEnabled } from '../studio/feature';
 import { studioBridgeGrant } from '../studio/bridge-authority';
 import { getStudioExploreTargetIssue } from '../studio/explore-controls';
+import { validateStudioPhysicsCommand } from '../studio/physics-definition';
 import { createEmptySimulationModel } from './starter';
 
 export type SimulationStartOptions = RunOptions & {
@@ -531,6 +532,13 @@ export class SimulationService {
         throw new StorageError(409, 'Reset this Studio run before changing Explore controls.');
       if (live.view.state?.preview)
         throw new StorageError(409, 'Leave the Score preview before changing Explore controls.');
+    }
+    if (command.kind === 'studio-input' && command.intent.kind === 'physics-command') {
+      validateStudioPhysicsCommand(command.intent.command, live.view.project.bodies ?? []);
+      if (live.view.error || ['completed', 'failed'].includes(live.view.state?.status ?? ''))
+        throw new StorageError(409, 'Reset the Studio run before sending physics commands.');
+      if (live.view.state?.preview)
+        throw new StorageError(409, 'Leave the Score preview before sending physics commands.');
     }
     if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
     else live.client.send(command);

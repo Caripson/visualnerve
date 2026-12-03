@@ -15,16 +15,32 @@ import {
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { BoundedRing } from '../simulation/ring';
 import type { ScoreSpan, StudioProjectV1 } from './document';
+import type { StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsContact } from './physics-runtime';
 import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
 
 export type StudioBehaviorSource = Pick<BehaviorDefinition, 'id' | 'name' | 'version' | 'source'>;
+export type { StudioPhysicsCommand } from './physics-definition';
 
 export interface StudioSpriteOpacity {
   spriteId: string;
   spanId: string;
   instanceId: string;
   percent: number;
+}
+
+export interface StudioSpriteColor {
+  spriteId: string;
+  spanId: string;
+  instanceId: string;
+  color: string;
+}
+
+export interface StudioBehaviorProperties {
+  instanceId: string;
+  spriteId?: string;
+  spanId?: string;
+  values: BehaviorInstanceState;
 }
 
 export interface StudioBehaviorTrace extends BehaviorLocation {
@@ -38,6 +54,8 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
 
 export interface StudioBehaviorSnapshot {
   spriteOpacity: StudioSpriteOpacity[];
+  spriteColor: StudioSpriteColor[];
+  instanceProperties: StudioBehaviorProperties[];
   trace: StudioBehaviorTrace[];
 }
 
@@ -53,11 +71,17 @@ interface ActiveBinding {
   source: StudioBehaviorSource;
   program: BehaviorProgram;
   state: BehaviorInstanceState;
+  spriteId?: string;
 }
 
 const traceRows = 1_024;
 const handlersPerTick = 256;
 const frameKey = (sceneId: string, frame: number) => `${sceneId}:${frame}`;
+const contactEvents = {
+  begin: 'spriteContactBegin',
+  impact: 'spriteContactImpact',
+  end: 'spriteContactEnd',
+} as const;
 
 function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
   const entries = index.get(key);
@@ -65,15 +89,19 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
   else index.set(key, [value]);
 }
 
-/** Evaluates only captured Score arrivals. It has no model, timers or subscriptions. */
+/** Evaluates captured Score and contact events. It has no model, timers or subscriptions. */
 export class StudioBehaviorRuntime {
   private readonly sprites = new Map<string, ActiveBinding[]>();
   private readonly frames = new Map<string, ActiveBinding[]>();
   private readonly spans: Map<string, ScoreSpan>;
+  private readonly bodyBySprite = new Map<string, string>();
   private readonly spritesByBody = new Map<string, string[]>();
   private readonly scheduledSprites: ReadonlySet<string>;
-  private readonly keyframedOpacity: Set<string>;
+  private readonly keyframedProperties: Map<'opacity' | 'color', Set<string>>;
+  private readonly propertyBindings: ActiveBinding[] = [];
+  private readonly activeSpans = new Map<string, string>();
   private readonly opacity = new Map<string, StudioSpriteOpacity>();
+  private readonly color = new Map<string, StudioSpriteColor>();
   private readonly trace = new BoundedRing<StudioBehaviorTrace>(traceRows);
   private readonly budget = createBehaviorBudget();
   private previousTick = -1;
@@ -83,14 +111,25 @@ export class StudioBehaviorRuntime {
     project: StudioProjectV1,
     sources: readonly StudioBehaviorSource[],
     private readonly applyExplore?: (id: string, value: boolean | number) => void,
+    private readonly applyPhysics?: (command: StudioPhysicsCommand) => void,
   ) {
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
-    for (const { id, bodyId } of project.sprites)
-      if (bodyId) register(this.spritesByBody, bodyId, id);
+    for (const { id, bodyId } of project.sprites) {
+      if (!bodyId) continue;
+      this.bodyBySprite.set(id, bodyId);
+      register(this.spritesByBody, bodyId, id);
+    }
     for (const ids of this.spritesByBody.values()) ids.sort();
     this.scheduledSprites = new Set(project.spans.map(({ spriteId }) => spriteId));
-    this.keyframedOpacity = new Set(
-      project.tracks?.filter(({ property }) => property === 'opacity').map(({ spanId }) => spanId),
+    this.keyframedProperties = new Map(
+      (['opacity', 'color'] as const).map((property) => [
+        property,
+        new Set(
+          project.tracks
+            ?.filter((track) => track.property === property)
+            .map(({ spanId }) => spanId),
+        ),
+      ]),
     );
     const definitions = new Map(sources.map((source) => [source.id, source]));
     const programs = new Map<string, BehaviorProgram>();
@@ -120,17 +159,34 @@ export class StudioBehaviorRuntime {
 
     for (const binding of project.behaviorInstances ?? []) {
       const active = activate(binding, 'sprite');
-      if (active) register(this.sprites, binding.spriteId, active);
+      if (active) {
+        active.spriteId = binding.spriteId;
+        register(this.sprites, binding.spriteId, active);
+        if (active.program.properties?.length) this.propertyBindings.push(active);
+      }
     }
     for (const binding of project.frameBehaviors ?? []) {
       const active = activate(binding, 'frame');
-      if (active) register(this.frames, frameKey(binding.sceneId, binding.frame), active);
+      if (active) {
+        register(this.frames, frameKey(binding.sceneId, binding.frame), active);
+        if (active.program.properties?.length) this.propertyBindings.push(active);
+      }
     }
   }
 
   snapshot(): StudioBehaviorSnapshot {
     return {
       spriteOpacity: structuredClone([...this.opacity.values()]),
+      spriteColor: structuredClone([...this.color.values()]),
+      instanceProperties: this.propertyBindings.map(({ binding, spriteId, state }) => {
+        const spanId = spriteId ? this.activeSpans.get(spriteId) : undefined;
+        return {
+          instanceId: binding.id,
+          ...(spriteId === undefined ? {} : { spriteId }),
+          ...(spanId === undefined ? {} : { spanId }),
+          values: { ...state },
+        };
+      }),
       trace: structuredClone(this.trace.values()),
     };
   }
@@ -140,13 +196,20 @@ export class StudioBehaviorRuntime {
     const context = { ...position, tick, arrivalOrdinal };
     const signals: string[] = [];
     this.startTick(tick);
-    function spriteEvent(kind: 'spriteEntered' | 'spriteExited', span: ScoreSpan) {
-      return { ...context, kind, spriteId: span.spriteId, spanId: span.id };
-    }
+    const spriteEvent = (kind: 'spriteEntered' | 'spriteExited', span: ScoreSpan) => ({
+      ...context,
+      kind,
+      spriteId: span.spriteId,
+      spanId: span.id,
+      bodyId: this.bodyBySprite.get(span.spriteId) ?? '',
+    });
     for (const id of exitedSpanIds) {
       const span = this.spans.get(id)!;
       this.opacity.delete(span.spriteId);
+      this.color.delete(span.spriteId);
+      this.activeSpans.delete(span.spriteId);
     }
+    for (const id of enteredSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
     for (const [ids, event] of [
       [exitedSpanIds, 'spriteExited'],
       [enteredSpanIds, 'spriteEntered'],
@@ -176,6 +239,14 @@ export class StudioBehaviorRuntime {
     const signals: string[] = [];
     for (const contact of contacts) {
       const { tick, bodyAId, bodyBId, colliderAId, colliderBId } = contact;
+      const { id: contactId, kind: contactKind } = contact;
+      const normalImpulseMilliNs =
+        contactKind === 'impact'
+          ? Math.min(
+              Number.MAX_SAFE_INTEGER,
+              Math.max(0, Math.round((contact.normalImpulseNs ?? 0) * 1000)),
+            )
+          : 0;
       this.startTick(tick);
       for (const [bodyId, colliderId, otherBodyId, otherColliderId] of [
         [bodyAId, colliderAId, bodyBId, colliderBId],
@@ -188,7 +259,7 @@ export class StudioBehaviorRuntime {
             this.sprites.get(spriteId),
             {
               ...score.position,
-              kind: 'spriteContact',
+              kind: contactEvents[contactKind],
               tick,
               arrivalOrdinal: score.arrivalOrdinal,
               spriteId,
@@ -197,6 +268,9 @@ export class StudioBehaviorRuntime {
               colliderId,
               otherBodyId,
               otherColliderId,
+              contactId,
+              contactKind,
+              normalImpulseMilliNs,
             },
             0,
             signals,
@@ -216,11 +290,16 @@ export class StudioBehaviorRuntime {
 
   private dispatch(
     bindings: readonly ActiveBinding[] | undefined,
-    event: BehaviorStudioEvent,
+    received: BehaviorStudioEvent,
     depth: number,
     signals: string[],
   ): string | undefined {
     for (const entry of bindings ?? []) {
+      const event: BehaviorStudioEvent =
+        received.kind === 'spriteContactBegin' &&
+        entry.program.handlers.some(({ kind }) => kind === 'spriteContact')
+          ? { ...received, kind: 'spriteContact', contactKind: 'begin', normalImpulseMilliNs: 0 }
+          : received;
       const handler = behaviorHandlerLocation(entry.program, event);
       if (!handler) continue;
       const record = (
@@ -260,32 +339,55 @@ export class StudioBehaviorRuntime {
         if (effect.kind === 'signalScore') {
           signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
-        } else if (effect.kind === 'setExploreControl') {
+        } else if (effect.kind === 'setExploreControl' || effect.kind === 'physics') {
           try {
-            if (!this.applyExplore) throw new Error('The active run has no Explore host.');
-            this.applyExplore(effect.controlId, effect.value);
-            record('applied', effect, `Explore control: ${effect.controlId} = ${effect.value}`);
+            if (effect.kind === 'setExploreControl') {
+              if (!this.applyExplore) throw new Error('The active run has no Explore host.');
+              this.applyExplore(effect.controlId, effect.value);
+              record('applied', effect, `Explore control: ${effect.controlId} = ${effect.value}`);
+            } else {
+              if (!this.applyPhysics) throw new Error('The active run has no physics host.');
+              this.applyPhysics(effect.command);
+              record(
+                'applied',
+                effect,
+                `Physics ${effect.command.kind} for body ${effect.command.bodyId}.`,
+              );
+            }
           } catch (cause) {
             const detail = cause instanceof Error ? cause.message : String(cause);
             record('error', effect, detail);
             return `${entry.source.name} (${effect.line}:${effect.column}): ${detail}`;
           }
-        } else if (effect.kind === 'setSpriteOpacity' && event.kind !== 'frameEntered') {
-          const driver = this.opacity.get(effect.spriteId);
+        } else if (
+          (effect.kind === 'setSpriteOpacity' || effect.kind === 'setSpriteColor') &&
+          event.kind !== 'frameEntered'
+        ) {
+          const property = effect.kind === 'setSpriteOpacity' ? 'opacity' : 'color';
+          const driver = (property === 'opacity' ? this.opacity : this.color).get(effect.spriteId);
           if (event.kind === 'spriteExited') {
             record('conflict', effect, 'The sprite has left the span.');
-          } else if (this.keyframedOpacity.has(event.spanId)) {
-            record('conflict', effect, 'A Score keyframe track controls opacity in this span.');
+          } else if (this.keyframedProperties.get(property)?.has(event.spanId)) {
+            record('conflict', effect, `A Score keyframe track controls ${property} in this span.`);
           } else if (driver && driver.instanceId !== entry.binding.id) {
-            record('conflict', effect, 'Another Behavior instance controls opacity in this span.');
+            record(
+              'conflict',
+              effect,
+              `Another Behavior instance controls ${property} in this span.`,
+            );
           } else {
-            this.opacity.set(effect.spriteId, {
+            const projection = {
               spriteId: effect.spriteId,
               spanId: event.spanId,
               instanceId: entry.binding.id,
-              percent: effect.percent,
-            });
-            record('applied', effect, `Opacity: ${effect.percent}%`);
+            };
+            if (effect.kind === 'setSpriteOpacity') {
+              this.opacity.set(effect.spriteId, { ...projection, percent: effect.percent });
+              record('applied', effect, `Opacity: ${effect.percent}%`);
+            } else {
+              this.color.set(effect.spriteId, { ...projection, color: effect.color });
+              record('applied', effect, `Color: ${effect.color}`);
+            }
           }
         }
       }

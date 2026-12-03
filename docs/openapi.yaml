@@ -38987,6 +38987,49 @@
           {
             "additionalProperties": false,
             "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "changes": {
+                "$ref": "#/components/schemas/StudioPhysicsBodyChanges"
+              },
+              "type": {
+                "enum": [
+                  "physics.body.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "bodyId",
+              "changes"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "changes": {
+                "$ref": "#/components/schemas/StudioPhysicsWorldChanges"
+              },
+              "type": {
+                "enum": [
+                  "physics.world.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "changes"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "changes": {
                 "additionalProperties": false,
                 "description": "Mass and linear damping apply only to dynamic circle bodies.",
@@ -39131,6 +39174,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "contactId": {
+            "type": "string"
+          },
+          "contactKind": {
+            "enum": [
+              "begin",
+              "impact",
+              "end"
+            ],
+            "type": "string"
+          },
           "frame": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -39141,9 +39195,17 @@
               "frameEntered",
               "spriteEntered",
               "spriteExited",
-              "spriteContact"
+              "spriteContact",
+              "spriteContactBegin",
+              "spriteContactImpact",
+              "spriteContactEnd"
             ],
             "type": "string"
+          },
+          "normalImpulseMilliNs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "otherBodyId": {
             "format": "uuid",
@@ -39183,6 +39245,94 @@
       "StudioBehaviorRunProjection": {
         "additionalProperties": false,
         "properties": {
+          "instanceProperties": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "instanceId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "spanId": {
+                  "oneOf": [
+                    {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    {
+                      "maxLength": 0,
+                      "type": "string"
+                    }
+                  ]
+                },
+                "spriteId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "values": {
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "instanceId",
+                "values"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "spriteColor": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "pattern": "^#[0-9a-fA-F]{6}$",
+                  "type": "string"
+                },
+                "instanceId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "spanId": {
+                  "oneOf": [
+                    {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    {
+                      "maxLength": 0,
+                      "type": "string"
+                    }
+                  ]
+                },
+                "spriteId": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "spriteId",
+                "spanId",
+                "instanceId",
+                "color"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "spriteOpacity": {
             "items": {
               "additionalProperties": false,
@@ -39197,8 +39347,16 @@
                   "type": "integer"
                 },
                 "spanId": {
-                  "format": "uuid",
-                  "type": "string"
+                  "oneOf": [
+                    {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    {
+                      "maxLength": 0,
+                      "type": "string"
+                    }
+                  ]
                 },
                 "spriteId": {
                   "format": "uuid",
@@ -39274,6 +39432,8 @@
         },
         "required": [
           "spriteOpacity",
+          "spriteColor",
+          "instanceProperties",
           "trace"
         ],
         "type": "object"
@@ -40532,30 +40692,69 @@
                 "type": "number"
               },
               "collider": {
-                "additionalProperties": false,
-                "properties": {
-                  "id": {
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "kind": {
-                    "enum": [
-                      "circle"
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "circle"
+                        ],
+                        "type": "string"
+                      },
+                      "radiusM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "radiusM"
                     ],
-                    "type": "string"
+                    "type": "object"
                   },
-                  "radiusM": {
-                    "maximum": 100,
-                    "minimum": 0.01,
-                    "type": "number"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "heightM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "rectangle"
+                        ],
+                        "type": "string"
+                      },
+                      "widthM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "widthM",
+                      "heightM"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "kind",
-                  "id",
-                  "radiusM"
-                ],
-                "type": "object"
+                ]
+              },
+              "collision": {
+                "$ref": "#/components/schemas/StudioPhysicsCollision"
               },
               "friction": {
                 "maximum": 10,
@@ -40612,36 +40811,69 @@
             "additionalProperties": false,
             "properties": {
               "collider": {
-                "additionalProperties": false,
-                "properties": {
-                  "heightM": {
-                    "maximum": 100,
-                    "minimum": 0.01,
-                    "type": "number"
-                  },
-                  "id": {
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "kind": {
-                    "enum": [
-                      "rectangle"
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "circle"
+                        ],
+                        "type": "string"
+                      },
+                      "radiusM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "radiusM"
                     ],
-                    "type": "string"
+                    "type": "object"
                   },
-                  "widthM": {
-                    "maximum": 100,
-                    "minimum": 0.01,
-                    "type": "number"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "heightM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "rectangle"
+                        ],
+                        "type": "string"
+                      },
+                      "widthM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "widthM",
+                      "heightM"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "kind",
-                  "id",
-                  "widthM",
-                  "heightM"
-                ],
-                "type": "object"
+                ]
+              },
+              "collision": {
+                "$ref": "#/components/schemas/StudioPhysicsCollision"
               },
               "friction": {
                 "maximum": 10,
@@ -40674,6 +40906,369 @@
               "restitution",
               "friction",
               "collider"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "collider": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "circle"
+                        ],
+                        "type": "string"
+                      },
+                      "radiusM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "radiusM"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "heightM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "rectangle"
+                        ],
+                        "type": "string"
+                      },
+                      "widthM": {
+                        "maximum": 100,
+                        "minimum": 0.01,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "widthM",
+                      "heightM"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "collision": {
+                "$ref": "#/components/schemas/StudioPhysicsCollision"
+              },
+              "friction": {
+                "maximum": 10,
+                "minimum": 0,
+                "type": "number"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "pose": {
+                "$ref": "#/components/schemas/StudioBodyPose"
+              },
+              "restitution": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "type": {
+                "enum": [
+                  "kinematic"
+                ],
+                "type": "string"
+              },
+              "velocity": {
+                "$ref": "#/components/schemas/StudioBodyVelocity"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "pose",
+              "restitution",
+              "friction",
+              "collider",
+              "velocity"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioPhysicsBodyChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "angularDamping": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "collider": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "circle"
+                    ],
+                    "type": "string"
+                  },
+                  "radiusM": {
+                    "maximum": 100,
+                    "minimum": 0.01,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "heightM": {
+                    "maximum": 100,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  "kind": {
+                    "enum": [
+                      "rectangle"
+                    ],
+                    "type": "string"
+                  },
+                  "widthM": {
+                    "maximum": 100,
+                    "minimum": 0.01,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "collision": {
+            "additionalProperties": false,
+            "properties": {
+              "categoryBits": {
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maskBits": {
+                "maximum": 65535,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sensor": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "friction": {
+            "maximum": 10,
+            "minimum": 0,
+            "type": "number"
+          },
+          "linearDamping": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "massKg": {
+            "maximum": 10000,
+            "minimum": 0.001,
+            "type": "number"
+          },
+          "restitution": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "dynamic",
+              "static",
+              "kinematic"
+            ],
+            "type": "string"
+          },
+          "velocity": {
+            "additionalProperties": false,
+            "properties": {
+              "angularRadps": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "xMps": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "yMps": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "StudioPhysicsCollision": {
+        "additionalProperties": false,
+        "properties": {
+          "categoryBits": {
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maskBits": {
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sensor": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "categoryBits",
+          "maskBits"
+        ],
+        "type": "object"
+      },
+      "StudioPhysicsCommand": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "impulse"
+                ],
+                "type": "string"
+              },
+              "x": {
+                "maximum": 10000,
+                "minimum": -10000,
+                "type": "number"
+              },
+              "y": {
+                "maximum": 10000,
+                "minimum": -10000,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId",
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "force"
+                ],
+                "type": "string"
+              },
+              "x": {
+                "maximum": 100000,
+                "minimum": -100000,
+                "type": "number"
+              },
+              "y": {
+                "maximum": 100000,
+                "minimum": -100000,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId",
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "angularRadps": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "velocity"
+                ],
+                "type": "string"
+              },
+              "x": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "y": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "bodyId",
+              "x",
+              "y"
             ],
             "type": "object"
           }
@@ -40740,6 +41335,42 @@
             },
             "type": "array"
           },
+          "commands": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "$ref": "#/components/schemas/StudioPhysicsCommand"
+                },
+                "sequence": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "source": {
+                  "enum": [
+                    "user",
+                    "behavior"
+                  ],
+                  "type": "string"
+                },
+                "tick": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "tick",
+                "sequence",
+                "source",
+                "command"
+              ],
+              "type": "object"
+            },
+            "maxItems": 512,
+            "type": "array"
+          },
           "contacts": {
             "items": {
               "additionalProperties": false,
@@ -40760,11 +41391,20 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "id": {
+                  "type": "string"
+                },
                 "kind": {
                   "enum": [
-                    "begin"
+                    "begin",
+                    "impact",
+                    "end"
                   ],
                   "type": "string"
+                },
+                "normalImpulseNs": {
+                  "minimum": 0,
+                  "type": "number"
                 },
                 "tick": {
                   "maximum": 9007199254740991,
@@ -40773,6 +41413,7 @@
                 }
               },
               "required": [
+                "id",
                 "tick",
                 "kind",
                 "bodyAId",
@@ -40782,7 +41423,25 @@
               ],
               "type": "object"
             },
+            "maxItems": 512,
             "type": "array"
+          },
+          "engine": {
+            "enum": [
+              "planck@1.4.2"
+            ],
+            "type": "string"
+          },
+          "impactThresholdNs": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "stepTicks": {
+            "enum": [
+              50
+            ],
+            "type": "integer"
           },
           "tick": {
             "maximum": 9007199254740991,
@@ -40792,14 +41451,24 @@
         },
         "required": [
           "tick",
+          "engine",
+          "stepTicks",
+          "impactThresholdNs",
           "bodies",
-          "contacts"
+          "contacts",
+          "commands"
         ],
         "type": "object"
       },
       "StudioPhysicsWorld": {
         "additionalProperties": false,
         "properties": {
+          "engine": {
+            "enum": [
+              "planck@1.4.2"
+            ],
+            "type": "string"
+          },
           "gravityMps2": {
             "maximum": 100,
             "minimum": 0,
@@ -40809,10 +41478,21 @@
             "format": "uuid",
             "type": "string"
           },
+          "impactThresholdNs": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          },
           "pixelsPerMetre": {
             "maximum": 1000,
             "minimum": 1,
             "type": "number"
+          },
+          "stepTicks": {
+            "enum": [
+              50
+            ],
+            "type": "integer"
           }
         },
         "required": [
@@ -40820,6 +41500,23 @@
           "pixelsPerMetre",
           "gravityMps2"
         ],
+        "type": "object"
+      },
+      "StudioPhysicsWorldChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "gravityMps2": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "impactThresholdNs": {
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
         "type": "object"
       },
       "StudioPlacement": {
@@ -41156,6 +41853,25 @@
               "value"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "$ref": "#/components/schemas/StudioPhysicsCommand"
+              },
+              "kind": {
+                "enum": [
+                  "physics-command"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "command"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -41400,6 +42116,25 @@
                         "kind",
                         "controlId",
                         "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "command": {
+                          "$ref": "#/components/schemas/StudioPhysicsCommand"
+                        },
+                        "kind": {
+                          "enum": [
+                            "physics-command"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "command"
                       ],
                       "type": "object"
                     }

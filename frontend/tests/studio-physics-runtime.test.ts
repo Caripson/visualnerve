@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   studioPhysicsGravityMps2,
   studioPhysicsPixelsPerMetre,
+  validateStudioPhysicsCommand,
   type StudioDynamicBody,
+  type StudioKinematicBody,
   type StudioStaticBody,
 } from '../src/studio/physics-definition';
 import {
@@ -50,8 +52,11 @@ function body(runtime: StudioPhysicsRuntime, id: string) {
 
 describe('Studio fixed-step physics', () => {
   it('falls, bounces according to restitution and emits one begin for a resting contact', () => {
-    function run(restitution: number) {
-      const runtime = new StudioPhysicsRuntime(world, [ball({ restitution }), floor]);
+    function run(restitution: number, impactThresholdNs?: number) {
+      const runtime = new StudioPhysicsRuntime({ ...world, impactThresholdNs }, [
+        ball({ restitution }),
+        floor,
+      ]);
       let peakAfterContact = 0;
       let lowestBeforeContact = 2;
       const contacts: StudioPhysicsContact[] = [];
@@ -66,20 +71,168 @@ describe('Studio fixed-step physics', () => {
 
     const rest = run(0);
     expect(rest.lowestBeforeContact).toBeLessThan(0.4);
-    expect(rest.contacts).toEqual([
+    expect(rest.contacts).toMatchObject([
       {
         kind: 'begin',
-        tick: expect.any(Number),
+        tick: 1800,
+        id: '["a-floor","z-circle"]',
         bodyAId: 'floor',
         colliderAId: 'a-floor',
         bodyBId: 'ball',
         colliderBId: 'z-circle',
       },
+      {
+        kind: 'impact',
+        tick: 1800,
+        id: '["a-floor","z-circle"]',
+        normalImpulseNs: expect.any(Number),
+      },
     ]);
-    expect(rest.contacts[0].tick % studioPhysicsStepTicks).toBe(0);
+    expect(rest.contacts[1].normalImpulseNs).toBeCloseTo(5.886, 6);
     expect(rest.state.pose.yM).toBeCloseTo(0.25, 1);
     expect(rest.state.velocity.yMps).toBeCloseTo(0, 6);
-    expect(run(0.8).peakAfterContact).toBeGreaterThan(rest.peakAfterContact + 0.8);
+    const bounce = run(0.8);
+    expect(bounce.peakAfterContact).toBeGreaterThan(rest.peakAfterContact + 0.8);
+    expect(bounce.contacts.slice(0, 3)).toMatchObject([
+      { kind: 'begin', id: rest.contacts[0].id },
+      { kind: 'impact', id: rest.contacts[0].id },
+      { kind: 'end', id: rest.contacts[0].id },
+    ]);
+    expect(new Set(bounce.contacts.map(({ tick, id, kind }) => `${tick}:${id}:${kind}`)).size).toBe(
+      bounce.contacts.length,
+    );
+    expect(run(0, 6).contacts.map(({ kind }) => kind)).toEqual(['begin']);
+  });
+
+  it('applies the same impulse by mass and clears a force after one fixed step', () => {
+    const light = ball({ id: 'light', massKg: 1 });
+    const heavy = ball({
+      id: 'heavy',
+      massKg: 4,
+      collider: { id: 'rectangle', kind: 'rectangle', widthM: 0.3, heightM: 0.4 },
+      pose: { xM: 0, yM: 4, rotationRad: 0 },
+    });
+    const settings = { ...world, gravityMps2: 0, engine: 'planck@1.4.2', stepTicks: 50 } as const;
+    const run = new StudioPhysicsRuntime(settings, [light, heavy]);
+    const replay = new StudioPhysicsRuntime(settings, [heavy, light]);
+    const impulses = [light, heavy].map(({ id: bodyId }) => ({
+      kind: 'impulse' as const,
+      bodyId,
+      x: 4,
+      y: 0,
+    }));
+    for (const runtime of [run, replay]) {
+      expect(runtime.step(50, impulses)).toEqual([]);
+      expect(body(runtime, 'light').velocity.xMps).toBeCloseTo(4, 6);
+      expect(body(runtime, 'heavy').velocity.xMps).toBeCloseTo(1, 6);
+      expect(body(runtime, 'heavy').velocity.angularRadps).toBe(0);
+      expect(runtime.step(100, [{ kind: 'force', bodyId: 'light', x: 60, y: 0 }])).toEqual([]);
+      const paused = runtime.snapshot();
+      expect(body(runtime, 'light').velocity.xMps).toBeCloseTo(5, 6);
+      expect(runtime.snapshot()).toEqual(paused);
+      runtime.step(150);
+      expect(body(runtime, 'light').velocity.xMps).toBeCloseTo(5, 6);
+      expect(body(runtime, 'heavy').velocity.xMps).toBeCloseTo(1, 6);
+    }
+    expect(run.snapshot()).toEqual(replay.snapshot());
+  });
+
+  it('drives a kinematic platform in command order, preserving omitted angular velocity', () => {
+    const platform: StudioKinematicBody = {
+      id: 'platform',
+      type: 'kinematic',
+      collider: { id: 'platform-rectangle', kind: 'rectangle', widthM: 0.4, heightM: 0.5 },
+      pose: { xM: -1.2, yM: 2, rotationRad: 0 },
+      velocity: { xMps: 0, yMps: 0, angularRadps: 0 },
+      restitution: 0,
+      friction: 0,
+    };
+    const settings = { ...world, gravityMps2: 0 };
+    const runtime = new StudioPhysicsRuntime(settings, [platform, ball()]);
+    runtime.step(50, [
+      { kind: 'velocity', bodyId: 'platform', x: -1, y: 0, angularRadps: 0.01 },
+      { kind: 'velocity', bodyId: 'platform', x: 1, y: 0 },
+    ]);
+    const contacts: StudioPhysicsContact[] = [];
+    for (let step = 2; step <= 60; step++) contacts.push(...runtime.step(step * 50));
+    const driven = body(runtime, 'platform');
+    expect(driven.pose.xM).toBeCloseTo(-0.2, 6);
+    expect(driven.pose.rotationRad).toBeCloseTo(0.01, 6);
+    expect(driven.velocity.angularRadps).toBe(0.01);
+    expect(body(runtime, 'ball').pose.xM).toBeGreaterThan(0.2);
+    expect(contacts).toContainEqual(
+      expect.objectContaining({ kind: 'begin', bodyAId: 'platform', bodyBId: 'ball' }),
+    );
+  });
+
+  it('reports sensor transitions without force and honors both collision bit masks', () => {
+    const sensor: StudioStaticBody = {
+      ...floor,
+      id: 'sensor',
+      collider: { id: 'a-sensor', kind: 'circle', radiusM: 0.35 },
+      pose: { xM: 0, yM: 0, rotationRad: 0 },
+      collision: { categoryBits: 4, maskBits: 2, sensor: true },
+    };
+    const detected = ball({
+      id: 'detected',
+      collider: { id: 'b-detector', kind: 'rectangle', widthM: 0.2, heightM: 0.2 },
+      velocity: { xMps: 2, yMps: 0, angularRadps: 0 },
+      pose: { xM: -1, yM: 0, rotationRad: 0 },
+      collision: { categoryBits: 2, maskBits: 4 },
+    });
+    const excluded = ball({
+      id: 'excluded',
+      velocity: detected.velocity,
+      pose: { xM: -1.4, yM: 0, rotationRad: 0 },
+      collision: { categoryBits: 2, maskBits: 0 },
+    });
+    const incompatible = ball({
+      id: 'incompatible',
+      collider: { id: 'd-circle', kind: 'circle', radiusM: 0.2 },
+      velocity: detected.velocity,
+      pose: { xM: -1.6, yM: 0, rotationRad: 0 },
+      collision: { categoryBits: 8, maskBits: 4 },
+    });
+    const runtime = new StudioPhysicsRuntime({ ...world, gravityMps2: 0 }, [
+      detected,
+      excluded,
+      incompatible,
+      sensor,
+    ]);
+    const contacts: StudioPhysicsContact[] = [];
+    for (let step = 1; step <= 60; step++) contacts.push(...runtime.step(step * 50));
+    expect(contacts).toMatchObject([
+      { kind: 'begin', bodyAId: 'sensor', bodyBId: 'detected' },
+      { kind: 'end', bodyAId: 'sensor', bodyBId: 'detected' },
+    ]);
+    expect(contacts[0].id).toBe(contacts[1].id);
+    expect(body(runtime, 'detected').velocity.xMps).toBe(2);
+    expect(body(runtime, 'detected').pose.xM).toBeCloseTo(1, 6);
+  });
+
+  it('validates every command before mutating the solver', () => {
+    const definitions = [ball(), floor];
+    const runtime = new StudioPhysicsRuntime({ ...world, gravityMps2: 0 }, definitions);
+    const initial = runtime.snapshot();
+    const valid = { kind: 'impulse', bodyId: 'ball', x: 4, y: 0 } as const;
+    for (const invalid of [
+      { ...valid, bodyId: 'missing' },
+      { ...valid, bodyId: 'floor' },
+      { ...valid, x: Infinity },
+      { ...valid, x: 10_001 },
+      { ...valid, angularRadps: 0 },
+      { ...valid, kind: 'velocity' },
+      { ...valid, next: 50 },
+      { kind: 'force', bodyId: 'ball', x: 0 },
+    ]) {
+      expect(() => validateStudioPhysicsCommand(invalid, definitions)).toThrow(
+        expect.objectContaining({ status: 422 }),
+      );
+    }
+    expect(() => runtime.step(50, [valid, { ...valid, y: NaN }])).toThrow('finite number');
+    expect(runtime.snapshot()).toEqual(initial);
+    runtime.step(50);
+    expect(body(runtime, 'ball').velocity.xMps).toBe(0);
   });
 
   it('computes mass from circle area and transfers momentum between unequal masses', () => {

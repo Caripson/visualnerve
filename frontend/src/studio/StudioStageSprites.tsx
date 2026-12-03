@@ -13,6 +13,11 @@ import type { Graph } from '../model/types';
 import type { SpriteInstance, StudioProjectV1, StudioStageFrame } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioBodySprite } from './physics-authoring';
+import {
+  studioPhysicsLimits,
+  type StudioPhysicsBody,
+  type StudioPhysicsCommand,
+} from './physics-definition';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import {
   stageButtonFontWeight,
@@ -30,6 +35,12 @@ export interface StudioSpriteOpacityOverride {
   percent: number;
 }
 
+export interface StudioSpriteColorOverride {
+  spriteId: string;
+  spanId: string;
+  color: string;
+}
+
 interface Drag {
   diagramId: string;
   spriteId: string;
@@ -39,6 +50,7 @@ interface Drag {
   startFlow: { x: number; y: number };
   origin: StagePosition;
   moving: boolean;
+  bodyId?: string;
 }
 
 const dragThresholdPx = 4;
@@ -62,7 +74,10 @@ export function StudioStageSprites({
   move,
   animation,
   opacityOverrides,
+  colorOverrides,
   physics,
+  showCollider,
+  onPhysicsCommand,
   activateButton,
   buttonAvailable,
   interactionFrame,
@@ -75,7 +90,10 @@ export function StudioStageSprites({
   move: (id: string, position: StagePosition) => void;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
+  colorOverrides?: readonly StudioSpriteColorOverride[];
   physics?: StudioPhysicsSnapshot;
+  showCollider?: string;
+  onPhysicsCommand?: (command: StudioPhysicsCommand) => void;
   activateButton?: (spriteId: string) => void;
   buttonAvailable?: (spriteId: string) => boolean;
   interactionFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
@@ -97,6 +115,10 @@ export function StudioStageSprites({
     () => new Map(opacityOverrides?.map((change) => [change.spriteId, change])),
     [opacityOverrides],
   );
+  const behaviorColor = useMemo(
+    () => new Map(colorOverrides?.map((change) => [change.spriteId, change])),
+    [colorOverrides],
+  );
   const bodyDefinitions = useMemo(
     () => new Map(project.bodies?.map((body) => [body.id, body])),
     [project.bodies],
@@ -108,11 +130,14 @@ export function StudioStageSprites({
 
   const canContinue = useCallback(
     (active: Drag) => {
-      if (!interactive || active.diagramId !== diagramId) return false;
+      if (active.diagramId !== diagramId) return false;
       const sprite = project.sprites.find(({ id }) => id === active.spriteId);
-      return !!sprite && !sprite.locked && samePosition(sprite.transform, active.origin);
+      if (!sprite || sprite.locked) return false;
+      return active.bodyId
+        ? !!onPhysicsCommand && sprite.bodyId === active.bodyId
+        : interactive && samePosition(sprite.transform, active.origin);
     },
-    [diagramId, interactive, project.sprites],
+    [diagramId, interactive, onPhysicsCommand, project.sprites],
   );
 
   const stop = useCallback((clearPreview = true) => {
@@ -141,12 +166,12 @@ export function StudioStageSprites({
     return flow.screenToFlowPosition({ x, y }, { snapToGrid: false });
   }
 
-  function start(event: PointerEvent<HTMLButtonElement>, sprite: SpriteInstance) {
+  function start(event: PointerEvent<HTMLButtonElement>, sprite: SpriteInstance, bodyId?: string) {
     if (
       event.button !== 0 ||
       event.isPrimary === false ||
       drag.current ||
-      !interactive ||
+      !(bodyId ? onPhysicsCommand : interactive) ||
       sprite.locked
     )
       return;
@@ -170,6 +195,7 @@ export function StudioStageSprites({
       startFlow: toFlow(startScreen.x, startScreen.y),
       origin: { xPx: sprite.transform.xPx, yPx: sprite.transform.yPx },
       moving: false,
+      bodyId,
     };
   }
 
@@ -201,7 +227,7 @@ export function StudioStageSprites({
       return;
     }
     const position = dragPosition(active, event);
-    if (position) setPreview({ spriteId: active.spriteId, position });
+    if (position && !active.bodyId) setPreview({ spriteId: active.spriteId, position });
   }
 
   function finish(event: PointerEvent<HTMLButtonElement>, commit: boolean) {
@@ -209,7 +235,21 @@ export function StudioStageSprites({
     if (!active) return;
     const position = commit && canContinue(active) ? dragPosition(active, event) : undefined;
     stop();
-    if (position && !samePosition(position, active.origin)) move(active.spriteId, position);
+    if (!position || samePosition(position, active.origin)) return;
+    if (!active.bodyId) {
+      move(active.spriteId, position);
+      return;
+    }
+    if (project.physics && onPhysicsCommand) {
+      const { pixelsPerMetre } = project.physics;
+      const [min, max] = studioPhysicsLimits.impulseNs;
+      onPhysicsCommand({
+        kind: 'impulse',
+        bodyId: active.bodyId,
+        x: Math.max(min, Math.min(max, (2 * (position.xPx - active.origin.xPx)) / pixelsPerMetre)),
+        y: Math.max(min, Math.min(max, (2 * (active.origin.yPx - position.yPx)) / pixelsPerMetre)),
+      });
+    }
   }
 
   function onKey(event: KeyboardEvent<HTMLButtonElement>, sprite: SpriteInstance) {
@@ -270,7 +310,11 @@ export function StudioStageSprites({
             ? (bodyTransform ?? sprite.transform).rotationRad
             : (pose?.rotationRad ?? sprite.transform.rotationRad);
           const assetUrl = asset ? `data:${asset.mime};base64,${asset.data}` : undefined;
-          const color = pose?.color;
+          const colorEffect = behaviorColor.get(sprite.id);
+          const color =
+            colorEffect && (pose?.spanId ?? '') === colorEffect.spanId && !pose?.drivers.color
+              ? colorEffect.color
+              : pose?.color;
           const paint = stageSpritePaint(content, widthPx, heightPx, color);
           const text = paint.textStyle;
           const button = content.kind === 'button';
@@ -313,6 +357,7 @@ export function StudioStageSprites({
               data-locked={sprite.locked === true}
               data-selected={interactive && selection === sprite.id}
               data-dragging={dragging || undefined}
+              data-show-collider={!!body && body.id === showCollider}
               style={{
                 left: xPx,
                 top: yPx,
@@ -379,10 +424,51 @@ export function StudioStageSprites({
                   }}
                 />
               )}
+              {body && body.id === showCollider && project.physics && (
+                <StudioCollider body={body} pixelsPerMetre={project.physics.pixelsPerMetre} />
+              )}
+              {body?.type === 'dynamic' && bodyState && !sprite.locked && onPhysicsCommand && (
+                <button
+                  type="button"
+                  className="studio-stage-impulse nodrag nopan"
+                  aria-label={`Drag to apply impulse to ${sprite.name}`}
+                  title="Drag and release for one impulse. Use Inspector to enter an exact impulse."
+                  onPointerDown={(event) => start(event, sprite, body.id)}
+                  onPointerMove={update}
+                  onPointerUp={(event) => finish(event, true)}
+                  onPointerCancel={(event) => finish(event, false)}
+                  onLostPointerCapture={(event) => finish(event, false)}
+                  onKeyDown={(event) => onKey(event, sprite)}
+                  onClick={() => choose(sprite.id)}
+                />
+              )}
             </div>
           );
         })}
       </div>
     </ViewportPortal>
+  );
+}
+
+function StudioCollider({
+  body,
+  pixelsPerMetre,
+}: {
+  body: StudioPhysicsBody;
+  pixelsPerMetre: number;
+}) {
+  const { collider, collision } = body;
+  const circle = collider.kind === 'circle';
+  return (
+    <span
+      className="studio-stage-collider"
+      aria-hidden="true"
+      data-collider={collider.kind}
+      style={{
+        width: pixelsPerMetre * (circle ? 2 * collider.radiusM : collider.widthM),
+        height: pixelsPerMetre * (circle ? 2 * collider.radiusM : collider.heightM),
+        borderStyle: collision?.sensor ? 'dotted' : 'dashed',
+      }}
+    />
   );
 }

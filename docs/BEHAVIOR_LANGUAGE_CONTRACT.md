@@ -34,6 +34,23 @@ end
 
 The host validates the value against the control captured by the run, then queues it for the next eligible model boundary. The change appears in the live Explore journal with source `behavior`. The saved diagram and the control's initial value remain intact. Reset reinitializes the model from the capture. [Studio host contract](STUDIO_DEV_CONTRACT.md)
 
+## Studio version 4 physics
+
+`on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` receive the shared contact ID and the receiving sprite's oriented body and collider IDs. In each handler, `event.contactKind` gives the phase and `event.normalImpulseMilliNs` supplies the normal impulse in milli-newton-seconds for impact, or zero for the other phases. Compare `event.otherBodyId` to filter a handler to a counterparty. Existing `on spriteContact` definitions still receive begin events. `event.bodyId` in a sprite entry or exit handler resolves through the captured sprite's body reference, so a reusable definition can survive project copies.
+
+```text
+on spriteEntered
+  apply impulse 4 0 to body event.bodyId
+end
+
+on spriteContactBegin
+  set color of sprite to "#e05d32"
+  signal score "floor-hit"
+end
+```
+
+`apply impulse X Y to body ID` uses N·s. `apply force X Y to body ID` uses N for one step. Both target dynamic bodies. `set velocity X Y of body ID` uses m/s and targets a kinematic body. Add `angular Z` before `of body` to set rad/s. Script values use the language's integer expressions. The host checks captured body ownership and bounds and applies proposals at the next fixed step. Sprite paint accepts six-digit hex colors. A live Score color track takes precedence. [Studio physics and replay](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
+
 ## Syntax and types
 
 Source is case-sensitive and line-based. LF, CRLF and CR delimit lines. The parser ignores blank lines and `#` comments. Parameter names start with a Unicode letter or underscore and continue with letters, numbers or underscores. Reserved names and dots are excluded from parameter names. Double-quoted strings use JSON escapes. `number` is a signed safe integer, and `boolean` uses `true` or `false`.

@@ -5,7 +5,12 @@ import {
   type StudioChartBinding,
   type StudioExploreControl,
 } from '../studio/document';
-import { studioPhysicsStepTicks } from '../studio/physics-definition';
+import {
+  studioPhysicsAdapterVersion,
+  studioPhysicsDefaultImpactThresholdNs,
+  studioPhysicsStepTicks,
+  validateStudioPhysicsCommand,
+} from '../studio/physics-definition';
 import type { StudioPhysicsRuntime, StudioPhysicsContact } from '../studio/physics-runtime';
 import {
   StudioScoreRuntime,
@@ -20,6 +25,7 @@ import type {
   StudioQueueSignals,
   StudioExploreChange,
   StudioExploreIntent,
+  StudioPhysicsCommandChange,
   StudioRunCapture,
   StudioRunState,
   StudioRuntimeIntent,
@@ -35,9 +41,12 @@ const limits = {
   runInputs: 4_096,
   signalsPerBoundary: 256,
   physicsContacts: 512,
+  physicsCommands: 512,
   exploreChanges: 512,
 };
 const exploreScene = { id: '00000000-0000-4000-8000-000000000348', name: 'Explore', frameCount: 1 };
+const nextPhysicsBoundary = (tick: number) =>
+  Math.ceil(tick / studioPhysicsStepTicks) * studioPhysicsStepTicks;
 type QueuedInput = {
   tick: number;
   intent: StudioRuntimeIntent;
@@ -89,6 +98,8 @@ export class StudioWorkerRun {
   private physics: StudioPhysicsRuntime | undefined;
   private physicsTick = 0;
   private contacts = new BoundedRing<StudioPhysicsContact>(limits.physicsContacts);
+  private physicsCommands = new BoundedRing<StudioPhysicsCommandChange>(limits.physicsCommands);
+  private physicsSequence = 0;
   private engine: SimulationEngine;
   private status: StudioRunState['status'] = 'paused';
   private completedThrough = -1;
@@ -156,7 +167,13 @@ export class StudioWorkerRun {
         ? {
             physics: {
               ...this.physics.snapshot(),
+              engine: studioPhysicsAdapterVersion,
+              stepTicks: studioPhysicsStepTicks,
+              impactThresholdNs:
+                this.capture.project.physics?.impactThresholdNs ??
+                studioPhysicsDefaultImpactThresholdNs,
               contacts: structuredClone(this.contacts.values()),
+              commands: structuredClone(this.physicsCommands.values()),
             },
           }
         : {}),
@@ -205,15 +222,25 @@ export class StudioWorkerRun {
   private deferPreviewInputs(through: number) {
     if (!this.preview && !this.pendingPreview) return;
     for (const queued of this.pending)
-      if (queued.intent.kind !== 'explore-set' && queued.tick <= through) queued.tick = through + 1;
+      if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
+        queued.tick =
+          queued.intent.kind === 'physics-command' ? nextPhysicsBoundary(through + 1) : through + 1;
     this.pending.sort((left, right) => left.tick - right.tick);
   }
 
   private queueInput(intent: StudioRuntimeIntent, source: QueuedInput['source']) {
-    let tick = Math.max(
-      (this.boundary?.tick ?? this.completedThrough) + 1,
-      this.pending.at(-1)?.tick ?? 0,
-    );
+    let tick = (this.boundary?.tick ?? this.completedThrough) + 1;
+    if (intent.kind === 'physics-command') {
+      if (!this.physics) throw new Error('The active run has no physics world.');
+      validateStudioPhysicsCommand(intent.command, this.capture.project.bodies ?? []);
+      tick = nextPhysicsBoundary(Math.max(1, tick));
+    } else {
+      const last = this.pending.reduce(
+        (latest, queued) => (queued.intent.kind === 'physics-command' ? latest : queued.tick),
+        0,
+      );
+      tick = Math.max(tick, last);
+    }
     if (intent.kind === 'explore-set') {
       validateStudioExploreValue(
         this.exploreControl(intent.controlId),
@@ -233,6 +260,7 @@ export class StudioWorkerRun {
         `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
       );
     this.pending.push({ tick, intent: structuredClone(intent), source });
+    this.pending.sort((left, right) => left.tick - right.tick);
     return tick;
   }
 
@@ -272,6 +300,8 @@ export class StudioWorkerRun {
     this.physics = physics;
     this.physicsTick = 0;
     this.contacts = new BoundedRing(limits.physicsContacts);
+    this.physicsCommands = new BoundedRing(limits.physicsCommands);
+    this.physicsSequence = 0;
     this.status = 'paused';
     this.completedThrough = -1;
     this.pressureHigh = false;
@@ -361,8 +391,12 @@ export class StudioWorkerRun {
   private createBehaviors() {
     const sources = this.capture.behaviorSources;
     return sources?.length
-      ? new StudioBehaviorRuntime(this.capture.project, sources, (controlId, value) =>
-          this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
+      ? new StudioBehaviorRuntime(
+          this.capture.project,
+          sources,
+          (controlId, value) =>
+            this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
+          (command) => this.queueInput({ kind: 'physics-command', command }, 'behavior'),
         )
       : undefined;
   }
@@ -494,7 +528,7 @@ export class StudioWorkerRun {
     return this.pending.splice(0, inputCount).flatMap(({ intent, source }) => {
       if (source === 'behavior' || (exploreOnly && intent.kind !== 'explore-set')) return [];
       const entry = { tick, sequence: this.inputs.length + 1, intent };
-      if (intent.kind === 'explore-set') {
+      if (intent.kind === 'explore-set' || intent.kind === 'physics-command') {
         this.inputs.push(entry);
         return [];
       }
@@ -514,11 +548,21 @@ export class StudioWorkerRun {
   }
 
   private finishScorePhase({ tick, signals, physics }: Boundary) {
+    const commands = this.pending.flatMap(({ tick: inputTick, intent, source }) =>
+      inputTick === tick && intent.kind === 'physics-command'
+        ? [{ command: intent.command, source }]
+        : [],
+    );
     const inputs = this.takeScoreInputs(tick);
     let contactSignals: string[] = [];
     if (physics && this.physics) {
-      const contacts = this.physics.step(tick);
+      const contacts = this.physics.step(
+        tick,
+        commands.map(({ command }) => command),
+      );
       this.physicsTick = tick;
+      for (const { command, source } of commands)
+        this.physicsCommands.push({ tick, sequence: ++this.physicsSequence, source, command });
       for (const contact of contacts) this.contacts.push(contact);
       const effects = contacts.length
         ? this.behaviors?.contacts(contacts, this.score.snapshot())

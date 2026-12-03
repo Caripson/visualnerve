@@ -87,15 +87,18 @@ import { StudioBehaviorEditor } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
 import { StudioPhysicsInspector } from './StudioPhysicsInspector';
+import { StudioPhysicsReadouts } from './StudioPhysicsReadouts';
+import { createStudioPhysicsExample } from './physics-examples';
 import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeDrawing';
 import {
   drawStudioShape,
   enableStudioSpritePhysics,
-  updateStudioPhysicsGravity,
-  updateStudioPhysicsMaterial,
+  updateStudioPhysicsSettings,
+  updateStudioPhysicsBody,
   updateStudioSpriteWithBody,
   type StudioShape,
 } from './physics-authoring';
+import type { StudioPhysicsCommand } from './physics-definition';
 import {
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
@@ -235,6 +238,7 @@ export default function StudioWorkspace({
   const [creatingExploreExample, setCreatingExploreExample] = useState(false);
   const [stageExport, setStageExport] = useState<StudioStageFrameExportSource>();
   const [frameError, setFrameError] = useState('');
+  const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
   const lastShape = useRef<StudioShape>('rectangle');
@@ -428,6 +432,11 @@ export default function StudioWorkspace({
     ? studioExploreReadout(exploreControls, exploreModel, live)
     : undefined;
   const stageAudience = stageOnly || stagePreview || chartPreview || explainAudience || exploring;
+  const canSendPhysics =
+    editable &&
+    !!live?.physics &&
+    !previewPosition &&
+    (live.status === 'running' || live.status === 'paused');
   const stageTransport =
     stageOnly && (!!stageFrame || !!capture?.cast.some(({ content }) => content.kind === 'button'));
   const stageRunError = runError || run?.error || live?.message;
@@ -791,6 +800,10 @@ export default function StudioWorkspace({
       .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
   }
 
+  function sendPhysicsCommand(command: StudioPhysicsCommand) {
+    runControl({ kind: 'studio-input', intent: { kind: 'physics-command', command } });
+  }
+
   function chooseChartPreview(enabled: boolean) {
     previewRevision.current++;
     setChartPreview(enabled);
@@ -847,6 +860,19 @@ export default function StudioWorkspace({
       setRunError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setCreatingExploreExample(false);
+    }
+  }
+
+  async function openPhysicsExample(kind: 'bounce' | 'impulse') {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await workspace.create(createStudioPhysicsExample(kind));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1070,7 +1096,14 @@ export default function StudioWorkspace({
                 move={moveSprite}
                 animation={pose}
                 opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
+                colorOverrides={previewPosition ? undefined : live?.behaviors?.spriteColor}
                 physics={live?.physics}
+                showCollider={stageAudience ? undefined : visibleCollider}
+                onPhysicsCommand={
+                  canSendPhysics && !stageAudience && live.status === 'running'
+                    ? sendPhysicsCommand
+                    : undefined
+                }
                 activateButton={
                   stageAudience && editable
                     ? (spriteId) => playStudio(undefined, { kind: 'stage-button', spriteId })
@@ -1095,6 +1128,13 @@ export default function StudioWorkspace({
           {exploreTransport}
           {stageRunError && <span role="alert">{stageRunError}</span>}
         </div>
+      )}
+      {capture && graph.diagram.tags.includes('physics-example') && (
+        <StudioPhysicsReadouts
+          project={capture}
+          live={live?.physics}
+          properties={live?.behaviors?.instanceProperties}
+        />
       )}
       {!exploring && stageTransport && (scoreAvailable || stageRunError) && (
         <div className="studio-stage-playback" role="group" aria-label="Stage playback">
@@ -1239,25 +1279,37 @@ export default function StudioWorkspace({
               ? selectedMember.content.shape === 'ellipse'
                 ? 'circle'
                 : 'rectangle'
-              : undefined
+              : selectedMember.content.kind === 'asset'
+                ? 'image'
+                : undefined
           }
           body={selectedBody}
           settings={project?.physics}
-          state={live?.physics?.bodies.find(({ id }) => id === selectedBody?.id)}
+          live={live?.physics?.bodies.find(({ id }) => id === selectedBody?.id)}
           disabled={!editable || !!run}
+          showCollider={!!selectedBody && visibleCollider === selectedBody.id}
+          onToggleCollider={
+            selectedBody
+              ? () =>
+                  setVisibleCollider((before) =>
+                    before === selectedBody.id ? undefined : selectedBody.id,
+                  )
+              : undefined
+          }
+          onPhysicsCommand={canSendPhysics ? sendPhysicsCommand : undefined}
           onEnable={(id) =>
             editAndReport('Enable sprite physics', (current) => ({
               graph: enableStudioSpritePhysics(current, id),
             }))
           }
           onUpdateBody={(id, changes) =>
-            editAndReport('Edit physics material', (current) => ({
-              graph: updateStudioPhysicsMaterial(current, id, changes),
+            editAndReport('Edit physics body', (current) => ({
+              graph: updateStudioPhysicsBody(current, id, changes),
             }))
           }
-          onUpdateGravity={(gravity) =>
-            editAndReport('Edit physics gravity', (current) => ({
-              graph: updateStudioPhysicsGravity(current, gravity),
+          onUpdateSettings={(changes) =>
+            editAndReport('Edit physics world', (current) => ({
+              graph: updateStudioPhysicsSettings(current, changes),
             }))
           }
         />
@@ -1748,14 +1800,30 @@ export default function StudioWorkspace({
           <details className="studio-behavior-trace">
             <summary>Physics contacts ({live.physics.contacts.length})</summary>
             <ol aria-label="Physics contacts">
-              {live.physics.contacts.slice(-40).map(({ tick, colliderAId, colliderBId }) => (
-                <li key={`${tick}:${colliderAId}:${colliderBId}`}>
-                  Contact begin at tick {tick}
-                  <small>
-                    {colliderAId} · {colliderBId}
-                  </small>
-                </li>
-              ))}
+              {live.physics.contacts
+                .slice(-40)
+                .map(
+                  ({
+                    tick,
+                    id,
+                    kind,
+                    bodyAId,
+                    bodyBId,
+                    colliderAId,
+                    colliderBId,
+                    normalImpulseNs,
+                  }) => (
+                    <li key={`${tick}:${id}:${kind}`}>
+                      Contact {kind} at tick {tick}
+                      <small>
+                        {bodyAId} ({colliderAId}) · {bodyBId} ({colliderBId})
+                        {normalImpulseNs === undefined
+                          ? ''
+                          : ` · ${normalImpulseNs.toFixed(3)} N·s`}
+                      </small>
+                    </li>
+                  ),
+                )}
             </ol>
           </details>
         )}
@@ -2023,6 +2091,31 @@ export default function StudioWorkspace({
         windowHost={fullscreen.mode ? null : windowHost}
         windowOptions={(dismissWindow) => (
           <>
+            <details className="studio-dock-arrange">
+              <summary>Physics examples</summary>
+              <div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    dismissWindow();
+                    void openPhysicsExample('bounce');
+                  }}
+                >
+                  Open bouncing ball example
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    dismissWindow();
+                    void openPhysicsExample('impulse');
+                  }}
+                >
+                  Open mass and impulse example
+                </button>
+              </div>
+            </details>
             <button
               type="button"
               aria-label="Stage tools"
@@ -2152,6 +2245,7 @@ export default function StudioWorkspace({
                         opacityOverrides: previewPosition
                           ? undefined
                           : live?.behaviors?.spriteOpacity,
+                        colorOverrides: previewPosition ? undefined : live?.behaviors?.spriteColor,
                         physics: live?.physics,
                         themeSource: surface.current ?? undefined,
                       })

@@ -1,14 +1,22 @@
-import { Box, Circle, World, type Body, type Fixture } from 'planck';
-import { studioPhysicsBodyLimit, studioPhysicsStepTicks } from './physics-definition';
+import { Box, Circle, World, type Body, type Contact, type Fixture } from 'planck';
+import {
+  studioPhysicsAdapterVersion,
+  studioPhysicsBodyLimit,
+  studioPhysicsDefaultCollision,
+  studioPhysicsDefaultImpactThresholdNs,
+  studioPhysicsLimits,
+  studioPhysicsStepTicks,
+  validateStudioPhysicsCommand,
+} from './physics-definition';
 import type {
   StudioPhysicsBody,
+  StudioPhysicsCommand,
   StudioPhysicsPose,
   StudioPhysicsSettings,
   StudioPhysicsVelocity,
 } from './physics-definition';
 
-export { studioPhysicsStepTicks };
-export const studioPhysicsAdapterVersion = 'planck@1.4.2';
+export { studioPhysicsAdapterVersion, studioPhysicsStepTicks };
 export const studioPhysicsSolver = {
   stepSeconds: 1 / 60,
   velocityIterations: 8,
@@ -28,6 +36,7 @@ export interface StudioPhysicsSnapshot {
 }
 
 interface ContactPair {
+  id: string;
   bodyAId: string;
   colliderAId: string;
   bodyBId: string;
@@ -36,7 +45,15 @@ interface ContactPair {
 
 export interface StudioPhysicsContact extends ContactPair {
   tick: number;
-  kind: 'begin';
+  kind: 'begin' | 'impact' | 'end';
+  normalImpulseNs?: number;
+}
+
+interface StepContact {
+  pair: ContactPair;
+  begin?: true;
+  end?: true;
+  normalImpulseNs?: number;
 }
 
 interface FixtureIdentity {
@@ -48,13 +65,33 @@ function compareId(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function isApproaching(contact: Contact) {
+  const manifold = contact.getWorldManifold(null);
+  if (!manifold) return false;
+  const { points, pointCount, normal } = manifold;
+  const bodyA = contact.getFixtureA().getBody();
+  const bodyB = contact.getFixtureB().getBody();
+  for (let index = 0; index < pointCount; index++) {
+    const point = points[index];
+    const a = bodyA.getLinearVelocityFromWorldPoint(point);
+    const b = bodyB.getLinearVelocityFromWorldPoint(point);
+    // Sample before integration so a resting body's gravity support is not reported as an impact.
+    if ((b.x - a.x) * normal.x + (b.y - a.y) * normal.y < -1e-6) return true;
+  }
+  return false;
+}
+
 /** Fixed-step owner for a validated Studio physics world captured in a run. */
 export class StudioPhysicsRuntime {
   private readonly world: World;
+  private readonly definitions: readonly StudioPhysicsBody[];
+  private readonly impactThresholdNs: number;
   private readonly bodies = new Map<string, Body>();
   private readonly fixtures = new WeakMap<Fixture, FixtureIdentity>();
-  // A body has one collider. Each unordered pair can emit at most one row per step.
-  private readonly began = new Map<string, ContactPair>();
+  private readonly activePairs = new Set<string>();
+  // CCD can call the same pair multiple times. Publish at most one row of each kind per step.
+  private readonly stepContacts = new Map<string, StepContact>();
+  private approaching = new WeakSet<Contact>();
   private tick = 0;
 
   constructor(settings: StudioPhysicsSettings, definitions: readonly StudioPhysicsBody[]) {
@@ -62,13 +99,27 @@ export class StudioPhysicsRuntime {
       throw new RangeError(
         `A Studio physics run supports up to ${studioPhysicsRuntimeBodyLimit} bodies.`,
       );
+    if ((settings.engine ?? studioPhysicsAdapterVersion) !== studioPhysicsAdapterVersion)
+      throw new Error('Unsupported Studio physics engine.');
+    if ((settings.stepTicks ?? studioPhysicsStepTicks) !== studioPhysicsStepTicks)
+      throw new Error('Unsupported Studio physics step size.');
+    this.impactThresholdNs = settings.impactThresholdNs ?? studioPhysicsDefaultImpactThresholdNs;
+    const [minImpact, maxImpact] = studioPhysicsLimits.impactThresholdNs;
+    if (
+      !Number.isFinite(this.impactThresholdNs) ||
+      this.impactThresholdNs < minImpact ||
+      this.impactThresholdNs > maxImpact
+    )
+      throw new RangeError(`Impact threshold must be from ${minImpact} to ${maxImpact} N·s.`);
+    this.definitions = structuredClone(definitions);
     this.world = new World({
       gravity: { x: 0, y: -settings.gravityMps2 },
       allowSleep: false,
       continuousPhysics: true,
     });
+    this.world.setAutoClearForces(true);
     const colliderIds = new Set<string>();
-    for (const definition of [...definitions].sort((a, b) => compareId(a.id, b.id))) {
+    for (const definition of [...this.definitions].sort((a, b) => compareId(a.id, b.id))) {
       const { id, collider, pose } = definition;
       if (this.bodies.has(id) || colliderIds.has(collider.id))
         throw new Error('Physics bodies and colliders must have unique IDs.');
@@ -78,22 +129,28 @@ export class StudioPhysicsRuntime {
         type: definition.type,
         position: { x: pose.xM, y: pose.yM },
         angle: pose.rotationRad,
-        ...(dynamic && {
-          bullet: true,
+        ...(definition.type !== 'static' && {
           linearVelocity: { x: definition.velocity.xMps, y: definition.velocity.yMps },
           angularVelocity: definition.velocity.angularRadps,
+        }),
+        ...(dynamic && {
+          bullet: true,
           linearDamping: definition.linearDamping,
           angularDamping: definition.angularDamping,
         }),
       });
+      const circle = collider.kind === 'circle';
+      const area = circle ? Math.PI * collider.radiusM ** 2 : collider.widthM * collider.heightM;
+      const collision = definition.collision ?? studioPhysicsDefaultCollision;
       const fixture = body.createFixture(
-        dynamic
-          ? new Circle(definition.collider.radiusM)
-          : new Box(definition.collider.widthM / 2, definition.collider.heightM / 2),
+        circle ? new Circle(collider.radiusM) : new Box(collider.widthM / 2, collider.heightM / 2),
         {
-          density: dynamic ? definition.massKg / (Math.PI * definition.collider.radiusM ** 2) : 0,
+          density: dynamic ? definition.massKg / area : 0,
           friction: definition.friction,
           restitution: definition.restitution,
+          filterCategoryBits: collision.categoryBits,
+          filterMaskBits: collision.maskBits,
+          isSensor: collision.sensor ?? false,
         },
       );
       this.bodies.set(id, body);
@@ -102,17 +159,56 @@ export class StudioPhysicsRuntime {
     }
 
     this.world.on('begin-contact', (contact) => {
-      const from = this.fixtures.get(contact.getFixtureA());
-      const to = this.fixtures.get(contact.getFixtureB());
-      if (!from || !to) return;
-      const [a, b] = compareId(from.colliderId, to.colliderId) < 0 ? [from, to] : [to, from];
-      this.began.set(JSON.stringify([a.colliderId, b.colliderId]), {
-        bodyAId: a.bodyId,
-        colliderAId: a.colliderId,
-        bodyBId: b.bodyId,
-        colliderBId: b.colliderId,
-      });
+      const entry = this.contactAtStep(contact);
+      if (!entry || this.activePairs.has(entry.pair.id)) return;
+      this.activePairs.add(entry.pair.id);
+      entry.begin = true;
     });
+    this.world.on('end-contact', (contact) => {
+      const entry = this.contactAtStep(contact);
+      if (entry && this.activePairs.delete(entry.pair.id)) entry.end = true;
+    });
+    this.world.on('pre-solve', (contact) => {
+      if (isApproaching(contact)) this.approaching.add(contact);
+      else this.approaching.delete(contact);
+    });
+    this.world.on('post-solve', (contact, impulse) => {
+      if (!this.approaching.has(contact)) return;
+      const normalImpulseNs = impulse.normalImpulses.reduce((sum, component) => sum + component, 0);
+      if (
+        !Number.isFinite(normalImpulseNs) ||
+        normalImpulseNs <= 0 ||
+        normalImpulseNs < this.impactThresholdNs
+      )
+        return;
+      const entry = this.contactAtStep(contact);
+      if (entry) {
+        // A later CCD callback may resample the same impulse; retain the largest solve.
+        entry.normalImpulseNs = Math.max(entry.normalImpulseNs ?? 0, normalImpulseNs);
+      }
+    });
+  }
+
+  private contactAtStep(contact: Contact): StepContact | undefined {
+    const from = this.fixtures.get(contact.getFixtureA());
+    const to = this.fixtures.get(contact.getFixtureB());
+    if (!from || !to) return;
+    const [a, b] = compareId(from.colliderId, to.colliderId) < 0 ? [from, to] : [to, from];
+    const id = JSON.stringify([a.colliderId, b.colliderId]);
+    let entry = this.stepContacts.get(id);
+    if (!entry) {
+      entry = {
+        pair: {
+          id,
+          bodyAId: a.bodyId,
+          colliderAId: a.colliderId,
+          bodyBId: b.bodyId,
+          colliderBId: b.colliderId,
+        },
+      };
+      this.stepContacts.set(id, entry);
+    }
+    return entry;
   }
 
   snapshot(): StudioPhysicsSnapshot {
@@ -130,18 +226,35 @@ export class StudioPhysicsRuntime {
     };
   }
 
-  step(tick: number): StudioPhysicsContact[] {
+  step(tick: number, commands: readonly StudioPhysicsCommand[] = []): StudioPhysicsContact[] {
     if (!Number.isSafeInteger(tick) || tick !== this.tick + studioPhysicsStepTicks)
       throw new RangeError(`Advance physics by exactly ${studioPhysicsStepTicks} Studio ticks.`);
-    this.began.clear();
+    for (const command of commands) validateStudioPhysicsCommand(command, this.definitions);
+    this.stepContacts.clear();
+    this.approaching = new WeakSet();
+    for (const { bodyId, kind, x, y, angularRadps } of commands) {
+      const body = this.bodies.get(bodyId)!;
+      const vector = { x, y };
+      if (kind === 'impulse') body.applyLinearImpulse(vector, body.getWorldCenter(), true);
+      else if (kind === 'force') body.applyForceToCenter(vector, true);
+      else {
+        body.setLinearVelocity(vector);
+        if (angularRadps !== undefined) body.setAngularVelocity(angularRadps);
+      }
+    }
     const { stepSeconds, velocityIterations, positionIterations } = studioPhysicsSolver;
     this.world.step(stepSeconds, velocityIterations, positionIterations);
     this.tick = tick;
-    return [...this.began.values()]
-      .sort(
-        (a, b) =>
-          compareId(a.colliderAId, b.colliderAId) || compareId(a.colliderBId, b.colliderBId),
-      )
-      .map((pair) => ({ ...pair, kind: 'begin', tick }));
+    const contacts: StudioPhysicsContact[] = [];
+    for (const { pair, begin, end, normalImpulseNs } of [...this.stepContacts.values()].sort(
+      ({ pair: a }, { pair: b }) =>
+        compareId(a.colliderAId, b.colliderAId) || compareId(a.colliderBId, b.colliderBId),
+    )) {
+      if (begin) contacts.push({ ...pair, kind: 'begin', tick });
+      if (normalImpulseNs !== undefined)
+        contacts.push({ ...pair, kind: 'impact', tick, normalImpulseNs });
+      if (end) contacts.push({ ...pair, kind: 'end', tick });
+    }
+    return contacts;
   }
 }

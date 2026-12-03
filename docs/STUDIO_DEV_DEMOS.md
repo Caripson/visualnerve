@@ -71,6 +71,12 @@ Starta den lokala bryggan för samma webbläsarflik, lås upp och ge **Read + wr
 
 ## 4. Rita och studsa en boll
 
+Öppna **Window → Physics examples → Open bouncing ball example** för ett redigerbart boll- och golvexempel. Välj **Ball** i Stage och öppna **Sprite Behaviors** i Inspector. Välj **Floor contact**, granska källan och välj **Allow saved source**. När du spelar väntar Score på bollens första golvkontakt. Bollen byter färg och **Physics values** visar **Hits 1** när Score går vidare. **Reset** återställer körningens läge, räknare och väntvillkor.
+
+Öppna **Open mass and impulse example** från samma meny för att jämföra **Light ball** och **Heavy ball**. Granska den gemensamma **Same impulse**-källan från en av bollarna och spela. Båda får en impuls på 4 N·s åt höger. **Physics values** visar 4,00 m/s för 1 kg och 1,00 m/s för 4 kg. Modellen använder noll gravitation och dämpning och placerar bollarna på olika höjd. Två dynamiska bollar kan också provas med **Apply impulse** i Inspector, där värdet anges i N·s.
+
+I **Physics** kan du välja kropps- och kollidertyp oberoende av hur sprite-objektet ser ut. Använd **Moving platform** för en styrd plattform och **Show collider** för att se geometrin på Stage. **Set velocity** styr en kinematisk kropp. **Apply force** ger kraft under ett simuleringssteg. Under pågående körning i Build kan du dra en dynamisk sprite och släppa för att ge den en impuls. Motsvarande kommandon finns i Script och genom bryggan. [Fysikkommandon](STUDIO_DEV_MCP.md#inspect-and-edit-a-physical-sprite)
+
 1. Skapa ett tomt diagram. Öppna **Stage** och **Inspector** via **Window**. Välj cirkelikonen **Draw circle** i Stage-verktygen och dra en cirkel på Stage. Välj **Enable physics** i Inspector och sätt **Mass (kg)** till 2.5 och **Restitution (bounce)** till 0.8.
 2. Välj fyrkantsikonen **Draw rectangle** och dra ett golv under bollen som är bredare än bollen. Aktivera fysik även för golvet. Cirkeln är dynamisk och rektangeln statisk. Ritverktyget förblir aktivt efter varje figur. Med fokus på Stage väljer **U** den senast använda formen och **Shift+U** växlar form. Tryck **V** eller **Escape** för att återgå till **Select and move**.
 3. Öppna **Score** via **Window** och tryck **Play**. Bollen faller, kolliderar och får positiv Y-hastighet efter studsen. **Physics contacts** visar kontakten. **Hold Score** låter bollen fortsätta när Score står stilla. **Pause** fryser position och hastighet. **Reset** återställer läge, hastighet och kontaktspår.

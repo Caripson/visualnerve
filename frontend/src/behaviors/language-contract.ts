@@ -32,6 +32,9 @@ export type BehaviorStudioEventKind =
   | 'spriteEntered'
   | 'spriteExited'
   | 'spriteContact'
+  | 'spriteContactBegin'
+  | 'spriteContactImpact'
+  | 'spriteContactEnd'
   | 'frameEntered';
 export type BehaviorLanguageEventKind = BehaviorEventKind | BehaviorStudioEventKind;
 export type BehaviorActionKind =
@@ -46,6 +49,10 @@ export type BehaviorActionKind =
   | 'drawRectangle'
   | 'exportVideo'
   | 'setSpriteOpacity'
+  | 'setSpriteColor'
+  | 'applyImpulse'
+  | 'applyForce'
+  | 'setBodyVelocity'
   | 'setExploreControl'
   | 'signalScore';
 
@@ -82,6 +89,10 @@ interface ActionArguments {
   drawRectangle: ActionArguments['drawLine'];
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
+  setSpriteColor: 'color';
+  applyImpulse: 'x' | 'y' | 'bodyId';
+  applyForce: ActionArguments['applyImpulse'];
+  setBodyVelocity: ActionArguments['applyImpulse'];
   setExploreControl: 'control';
   signalScore: 'name';
 }
@@ -304,7 +315,28 @@ const spriteEventFields = {
   ...scoreEventFields,
   'event.spriteId': 'text',
   'event.spanId': 'text',
+  'event.bodyId': 'text',
 } as const;
+const spriteContactFields = {
+  ...spriteEventFields,
+  'event.colliderId': 'text',
+  'event.otherBodyId': 'text',
+  'event.otherColliderId': 'text',
+  'event.contactId': 'text',
+  'event.contactKind': 'text',
+  'event.normalImpulseMilliNs': 'number',
+} as const;
+const studioSpriteEvents = [
+  'spriteEntered',
+  'spriteExited',
+  'spriteContact',
+  'spriteContactBegin',
+  'spriteContactImpact',
+  'spriteContactEnd',
+] as const;
+const studioEvents = [...studioSpriteEvents, 'frameEntered'] as const;
+const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
+const physicsUnavailable = 'Physics commands are only available during a Studio event.';
 const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, BehaviorStudioEventKind> = {
   version: BEHAVIOR_STUDIO_VERSION,
   contexts: studioContexts,
@@ -326,32 +358,66 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     spriteContact: {
       context: 'studio-sprite',
       syntax: 'on spriteContact',
-      fields: {
-        ...spriteEventFields,
-        'event.bodyId': 'text',
-        'event.colliderId': 'text',
-        'event.otherBodyId': 'text',
-        'event.otherColliderId': 'text',
-      },
+      fields: spriteContactFields,
+    },
+    spriteContactBegin: {
+      context: 'studio-sprite',
+      syntax: 'on spriteContactBegin',
+      fields: spriteContactFields,
+    },
+    spriteContactImpact: {
+      context: 'studio-sprite',
+      syntax: 'on spriteContactImpact',
+      fields: spriteContactFields,
+    },
+    spriteContactEnd: {
+      context: 'studio-sprite',
+      syntax: 'on spriteContactEnd',
+      fields: spriteContactFields,
     },
     frameEntered: { context: 'studio-frame', syntax: 'on frameEntered', fields: scoreEventFields },
   },
   actions: {
     setSpriteOpacity: {
       syntax: 'set opacity of sprite to percent',
-      events: ['spriteEntered', 'spriteExited', 'spriteContact'],
+      events: studioSpriteEvents,
       arguments: { percent: 'number' },
       unavailable: 'Sprite opacity can only be changed during a sprite event.',
     },
+    setSpriteColor: {
+      syntax: 'set color of sprite to color',
+      events: studioSpriteEvents,
+      arguments: { color: 'text' },
+      unavailable: 'Sprite color can only be changed during a sprite event.',
+    },
+    applyImpulse: {
+      syntax: 'apply impulse x y to body bodyId',
+      events: studioEvents,
+      arguments: physicsArguments,
+      unavailable: physicsUnavailable,
+    },
+    applyForce: {
+      syntax: 'apply force x y to body bodyId',
+      events: studioEvents,
+      arguments: physicsArguments,
+      unavailable: physicsUnavailable,
+    },
+    setBodyVelocity: {
+      syntax: 'set velocity x y of body bodyId',
+      events: studioEvents,
+      arguments: physicsArguments,
+      optionalArguments: { angular: 'number' },
+      unavailable: physicsUnavailable,
+    },
     setExploreControl: {
       syntax: 'set control id to value',
-      events: ['spriteEntered', 'spriteExited', 'spriteContact', 'frameEntered'],
+      events: studioEvents,
       arguments: { control: 'text' },
       unavailable: 'Explore controls are only available during a Studio event.',
     },
     signalScore: {
       syntax: 'signal score name',
-      events: ['spriteEntered', 'spriteExited', 'spriteContact', 'frameEntered'],
+      events: studioEvents,
       arguments: { name: 'text' },
       unavailable: 'Score signals are only available during a Studio event.',
     },

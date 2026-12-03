@@ -1,12 +1,22 @@
+import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { ensureStudioScene, updateStudioSprite, withStudioProject } from './authoring';
 import { getStudioProject, type CastMember, type SpriteInstance } from './document';
 import {
+  studioPhysicsAdapterVersion,
+  studioPhysicsDefaultCollision,
+  studioPhysicsDefaultImpactThresholdNs,
   studioPhysicsGravityMps2,
+  studioPhysicsLimits,
   studioPhysicsPixelsPerMetre,
+  studioPhysicsStepTicks,
   type StudioPhysicsBody,
+  type StudioPhysicsCollider,
+  type StudioPhysicsCollision,
   type StudioPhysicsPose,
+  type StudioPhysicsSettings,
+  type StudioPhysicsVelocity,
 } from './physics-definition';
 
 type Transform = SpriteInstance['transform'];
@@ -14,12 +24,30 @@ type Bounds = Pick<Transform, 'xPx' | 'yPx' | 'widthPx' | 'heightPx'>;
 type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
 
 export type StudioShape = 'circle' | 'rectangle';
-export type StudioPhysicsMaterialChange = Partial<{
+type StudioPhysicsColliderChange =
+  | { kind: 'circle'; radiusM?: number }
+  | { kind: 'rectangle'; widthM?: number; heightM?: number };
+
+export type StudioPhysicsBodyChange = Partial<{
+  type: StudioPhysicsBody['type'];
+  collider: StudioPhysicsColliderChange;
+  collision: Partial<StudioPhysicsCollision>;
   massKg: number;
   restitution: number;
   friction: number;
   linearDamping: number;
+  angularDamping: number;
+  velocity: Partial<StudioPhysicsVelocity>;
 }>;
+export type StudioPhysicsSettingsChange = Partial<
+  Pick<StudioPhysicsSettings, 'gravityMps2' | 'impactThresholdNs'>
+>;
+export type StudioPhysicsMaterialChange = Pick<
+  StudioPhysicsBodyChange,
+  'massKg' | 'restitution' | 'friction' | 'linearDamping'
+>;
+
+const atRest: StudioPhysicsVelocity = { xMps: 0, yMps: 0, angularRadps: 0 };
 
 function projectOf(graph: Graph) {
   const project = getStudioProject(graph);
@@ -85,46 +113,50 @@ export function enableStudioSpritePhysics(graph: Graph, spriteId: string): Graph
   const project = projectOf(graph);
   const sprite = project.sprites.find(({ id }) => id === spriteId);
   const member = project.cast.find(({ id }) => id === sprite?.castId);
-  if (!sprite || member?.content.kind !== 'shape')
-    throw new StorageError(422, 'Draw or select a circle or rectangle to enable physics.');
+  if (!sprite || (member?.content.kind !== 'shape' && member?.content.kind !== 'asset'))
+    throw new StorageError(422, 'Select a shape or image to enable physics.');
   if (sprite.bodyId) return graph;
-  const physics = project.physics ?? {
+  const physics: StudioPhysicsSettings = project.physics ?? {
     id: crypto.randomUUID(),
     pixelsPerMetre: studioPhysicsPixelsPerMetre,
     gravityMps2: studioPhysicsGravityMps2,
+    engine: studioPhysicsAdapterVersion,
+    stepTicks: studioPhysicsStepTicks,
   };
   const { pixelsPerMetre } = physics;
   const { widthPx, heightPx } = sprite.transform;
-  if (member.content.shape === 'ellipse' && widthPx !== heightPx)
-    throw new StorageError(422, 'Use equal width and height for a dynamic circle.');
+  const round = member.content.kind === 'shape' && member.content.shape === 'ellipse';
   const common = {
     id: crypto.randomUUID(),
     pose: bodyPose(sprite.transform, pixelsPerMetre),
-    restitution: member.content.shape === 'ellipse' ? 0.7 : 0,
+    restitution: round ? 0.7 : 0,
     friction: 0.3,
   };
   const colliderId = crypto.randomUUID();
-  const body: StudioPhysicsBody =
-    member.content.shape === 'ellipse'
-      ? {
-          ...common,
-          type: 'dynamic',
-          collider: { id: colliderId, kind: 'circle', radiusM: widthPx / (2 * pixelsPerMetre) },
-          massKg: 1,
-          linearDamping: 0,
-          angularDamping: 0,
-          velocity: { xMps: 0, yMps: 0, angularRadps: 0 },
-        }
-      : {
-          ...common,
-          type: 'static',
-          collider: {
-            id: colliderId,
-            kind: 'rectangle',
-            widthM: widthPx / pixelsPerMetre,
-            heightM: heightPx / pixelsPerMetre,
-          },
-        };
+  const body: StudioPhysicsBody = round
+    ? {
+        ...common,
+        type: 'dynamic',
+        collider: {
+          id: colliderId,
+          kind: 'circle',
+          radiusM: Math.min(widthPx, heightPx) / (2 * pixelsPerMetre),
+        },
+        massKg: 1,
+        linearDamping: 0,
+        angularDamping: 0,
+        velocity: { ...atRest },
+      }
+    : {
+        ...common,
+        type: 'static',
+        collider: {
+          id: colliderId,
+          kind: 'rectangle',
+          widthM: widthPx / pixelsPerMetre,
+          heightM: heightPx / pixelsPerMetre,
+        },
+      };
   return withStudioProject(graph, {
     ...project,
     physics,
@@ -135,11 +167,107 @@ export function enableStudioSpritePhysics(graph: Graph, spriteId: string): Graph
   });
 }
 
-export function updateStudioPhysicsGravity(graph: Graph, gravityMps2: number): Graph {
+export function updateStudioPhysicsSettings(
+  graph: Graph,
+  changes: StudioPhysicsSettingsChange,
+): Graph {
   const project = projectOf(graph);
   if (!project.physics) throw new StorageError(422, 'Enable physics on a sprite first.');
-  if (project.physics.gravityMps2 === gravityMps2) return graph;
-  return withStudioProject(graph, { ...project, physics: { ...project.physics, gravityMps2 } });
+  const { physics } = project;
+  const gravityMps2 = changes.gravityMps2 ?? physics.gravityMps2;
+  const impactThresholdNs = changes.impactThresholdNs ?? physics.impactThresholdNs;
+  if (
+    physics.gravityMps2 === gravityMps2 &&
+    (physics.impactThresholdNs ?? studioPhysicsDefaultImpactThresholdNs) ===
+      (impactThresholdNs ?? studioPhysicsDefaultImpactThresholdNs)
+  )
+    return graph;
+  return withStudioProject(graph, {
+    ...project,
+    physics: {
+      ...physics,
+      gravityMps2,
+      ...(impactThresholdNs === undefined ? {} : { impactThresholdNs }),
+    },
+  });
+}
+
+export function updateStudioPhysicsGravity(graph: Graph, gravityMps2: number): Graph {
+  return updateStudioPhysicsSettings(graph, { gravityMps2 });
+}
+
+function changedCollider(
+  collider: StudioPhysicsCollider,
+  change: StudioPhysicsColliderChange | undefined,
+): StudioPhysicsCollider {
+  if (!change) return collider;
+  const { id } = collider;
+  const [min, max] = studioPhysicsLimits.colliderM;
+  if (change.kind === 'circle') {
+    const radiusM =
+      collider.kind === 'circle'
+        ? collider.radiusM
+        : Math.max(min, Math.min(collider.widthM, collider.heightM) / 2);
+    return { id, kind: 'circle', radiusM: change.radiusM ?? radiusM };
+  }
+  const widthM =
+    collider.kind === 'rectangle' ? collider.widthM : Math.min(max, 2 * collider.radiusM);
+  const heightM = collider.kind === 'rectangle' ? collider.heightM : widthM;
+  return {
+    id,
+    kind: 'rectangle',
+    widthM: change.widthM ?? widthM,
+    heightM: change.heightM ?? heightM,
+  };
+}
+
+function changedBody(body: StudioPhysicsBody, changes: StudioPhysicsBodyChange): StudioPhysicsBody {
+  const type = changes.type ?? body.type;
+  const collision = changes.collision
+    ? { ...(body.collision ?? studioPhysicsDefaultCollision), ...changes.collision }
+    : body.collision;
+  const saveCollision =
+    collision &&
+    (body.collision ||
+      collision.categoryBits !== studioPhysicsDefaultCollision.categoryBits ||
+      collision.maskBits !== studioPhysicsDefaultCollision.maskBits ||
+      collision.sensor);
+  const common = {
+    id: body.id,
+    pose: body.pose,
+    collider: changedCollider(body.collider, changes.collider),
+    restitution: changes.restitution ?? body.restitution,
+    friction: changes.friction ?? body.friction,
+    ...(saveCollision && { collision }),
+  };
+  if (type === 'static') return { ...common, type };
+  const velocity = { ...(body.type === 'static' ? atRest : body.velocity), ...changes.velocity };
+  if (type === 'kinematic') return { ...common, type, velocity };
+  const previous = body.type === 'dynamic' ? body : undefined;
+  return {
+    ...common,
+    type,
+    velocity,
+    massKg: changes.massKg ?? previous?.massKg ?? 1,
+    linearDamping: changes.linearDamping ?? previous?.linearDamping ?? 0,
+    angularDamping: changes.angularDamping ?? previous?.angularDamping ?? 0,
+  };
+}
+
+export function updateStudioPhysicsBody(
+  graph: Graph,
+  bodyId: string,
+  changes: StudioPhysicsBodyChange,
+): Graph {
+  const project = projectOf(graph);
+  const body = project.bodies?.find(({ id }) => id === bodyId);
+  if (!body) throw new StorageError(422, 'Choose a physics body in this project.');
+  const updated = changedBody(body, changes);
+  if (stableJson(updated) === stableJson(body)) return graph;
+  return withStudioProject(graph, {
+    ...project,
+    bodies: project.bodies?.map((item) => (item === body ? updated : item)),
+  });
 }
 
 export function updateStudioPhysicsMaterial(
@@ -147,28 +275,7 @@ export function updateStudioPhysicsMaterial(
   bodyId: string,
   changes: StudioPhysicsMaterialChange,
 ): Graph {
-  const project = projectOf(graph);
-  const body = project.bodies?.find(({ id }) => id === bodyId);
-  if (!body) throw new StorageError(422, 'Choose a physics body in this project.');
-  const { restitution, friction } = changes;
-  const material = {
-    restitution: restitution ?? body.restitution,
-    friction: friction ?? body.friction,
-  };
-  const updated =
-    body.type === 'dynamic'
-      ? {
-          ...body,
-          ...material,
-          massKg: changes.massKg ?? body.massKg,
-          linearDamping: changes.linearDamping ?? body.linearDamping,
-        }
-      : { ...body, ...material };
-  if (JSON.stringify(body) === JSON.stringify(updated)) return graph;
-  return withStudioProject(graph, {
-    ...project,
-    bodies: project.bodies?.map((item) => (item === body ? updated : item)),
-  });
+  return updateStudioPhysicsBody(graph, bodyId, changes);
 }
 
 export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, changes: SpriteChanges) {
@@ -187,34 +294,74 @@ export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, chang
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
 
   const transform = { ...changes.transform };
-  if (body.type === 'dynamic') {
-    const side =
-      transform.widthPx !== sprite.transform.widthPx ? transform.widthPx : transform.heightPx;
+  const { pixelsPerMetre } = project.physics;
+  const { collider } = body;
+  const previous = sprite.transform;
+  const matchedSize =
+    collider.kind === 'circle'
+      ? nearlyEqual(
+          collider.radiusM * 2 * pixelsPerMetre,
+          Math.min(previous.widthPx, previous.heightPx),
+        )
+      : nearlyEqual(collider.widthM * pixelsPerMetre, previous.widthPx) &&
+        nearlyEqual(collider.heightM * pixelsPerMetre, previous.heightPx);
+  const content = project.cast.find(({ id }) => id === sprite.castId)?.content;
+  if (
+    matchedSize &&
+    collider.kind === 'circle' &&
+    content?.kind === 'shape' &&
+    content.shape === 'ellipse' &&
+    nearlyEqual(previous.widthPx, previous.heightPx)
+  ) {
+    const side = transform.widthPx !== previous.widthPx ? transform.widthPx : transform.heightPx;
     transform.widthPx = side;
     transform.heightPx = side;
   }
-  const { pixelsPerMetre } = project.physics;
-  const pose = bodyPose(transform, pixelsPerMetre);
-  const nextBody: StudioPhysicsBody =
-    body.type === 'dynamic'
-      ? {
-          ...body,
-          pose,
-          collider: { ...body.collider, radiusM: transform.widthPx / (2 * pixelsPerMetre) },
-        }
-      : {
-          ...body,
-          pose,
-          collider: {
-            ...body.collider,
-            widthM: transform.widthPx / pixelsPerMetre,
-            heightM: transform.heightPx / pixelsPerMetre,
-          },
-        };
+  const nextBody: StudioPhysicsBody = {
+    ...body,
+    pose: moveBodyWithSprite(body.pose, previous, transform, pixelsPerMetre),
+    collider: matchedSize ? resizeCollider(collider, transform, pixelsPerMetre) : collider,
+  };
   const nextSprite = { ...sprite, ...changes, transform };
   return withStudioProject(graph, {
     ...project,
     sprites: project.sprites.map((item) => (item === sprite ? nextSprite : item)),
     bodies: project.bodies?.map((item) => (item === body ? nextBody : item)),
   });
+}
+
+function nearlyEqual(left: number, right: number) {
+  return Math.abs(left - right) <= 1e-8;
+}
+
+function moveBodyWithSprite(
+  body: StudioPhysicsPose,
+  previous: Transform,
+  next: Transform,
+  pixelsPerMetre: number,
+): StudioPhysicsPose {
+  const from = bodyPose(previous, pixelsPerMetre);
+  const to = bodyPose(next, pixelsPerMetre);
+  const x = body.xM - from.xM;
+  const y = body.yM - from.yM;
+  const angle = to.rotationRad - from.rotationRad;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return {
+    xM: to.xM + x * cos - y * sin,
+    yM: to.yM + x * sin + y * cos,
+    rotationRad: to.rotationRad + (body.rotationRad - from.rotationRad),
+  };
+}
+
+function resizeCollider(
+  collider: StudioPhysicsCollider,
+  transform: Transform,
+  pixelsPerMetre: number,
+): StudioPhysicsCollider {
+  const widthM = transform.widthPx / pixelsPerMetre;
+  const heightM = transform.heightPx / pixelsPerMetre;
+  return collider.kind === 'circle'
+    ? { ...collider, radiusM: Math.min(widthM, heightM) / 2 }
+    : { ...collider, widthM, heightM };
 }

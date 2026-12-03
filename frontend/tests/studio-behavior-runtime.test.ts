@@ -208,7 +208,15 @@ end`,
     ).toMatchObject([{ signal: 'rush' }, { signal: 'normal' }]);
 
     run.reset();
-    expect(run.state().behaviors).toEqual({ spriteOpacity: [], trace: [] });
+    expect(run.state().behaviors).toEqual({
+      spriteOpacity: [],
+      spriteColor: [],
+      instanceProperties: [
+        { instanceId: 'binding-0', spriteId: 'a', values: { visits: 0 } },
+        { instanceId: 'binding-1', spriteId: 'b', values: { visits: 0 } },
+      ],
+      trace: [],
+    });
     run.play();
     for (let tick = 30; tick <= 3_000; tick += 30) while (!run.advance(tick)) {}
     expect(run.state()).toEqual(returned);
@@ -251,6 +259,7 @@ end`,
             kind: 'spriteEntered',
             spriteId: 'a',
             spanId: 'a-span',
+            bodyId: '',
           },
           instanceId: 'binding-0',
           outcome: 'conflict',

@@ -71,6 +71,32 @@ end`;
       ok: true,
       actions: [],
     });
+    expect(
+      runBehavior(
+        program,
+        {},
+        {
+          ...contact,
+          kind: 'spriteContactBegin',
+          contactKind: 'begin',
+          contactId: 'pair',
+          normalImpulseMilliNs: 0,
+        },
+      ),
+    ).toMatchObject({ state: { bounces: 1 } });
+    expect(
+      runBehavior(
+        program,
+        {},
+        {
+          ...contact,
+          kind: 'spriteContactImpact',
+          contactKind: 'impact',
+          contactId: 'pair',
+          normalImpulseMilliNs: 1000,
+        },
+      ),
+    ).toMatchObject({ actions: [], state: { bounces: 0 } });
   });
 
   it('keeps contact handlers and read-only contact identifiers in their sprite scope', () => {
@@ -96,5 +122,124 @@ end`;
       error: { code: 'syntax', line: 1 },
     });
     expect(compileBehavior(source, 4)).toMatchObject({ ok: false, error: { code: 'version' } });
+  });
+
+  it('distinguishes contact phases and exposes contact filters and canonical color', () => {
+    const source = `property hits as number = 0
+on spriteContactBegin
+  if event.contactKind == "begin" and event.normalImpulseMilliNs == 0 then
+    signal score "touch"
+  end if
+end
+on spriteContactImpact
+  if event.contactId == "circle-floor" and event.normalImpulseMilliNs >= 1500 then
+    set hits to hits + 1
+    set color of sprite to "#0BCDEF"
+    apply impulse 1 -2 to body event.bodyId
+  end if
+end
+on spriteContactEnd
+  if event.contactKind == "end" and event.normalImpulseMilliNs == 0 then
+    signal score "separated"
+  end if
+end`;
+    const compiled = compileStudioBehavior(source, BEHAVIOR_STUDIO_VERSION, 'sprite');
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const base = { ...contact, contactId: 'circle-floor', normalImpulseMilliNs: 1500 };
+    expect(
+      runBehavior(
+        compiled.program,
+        {},
+        { ...base, kind: 'spriteContactBegin', contactKind: 'begin' },
+      ),
+    ).toMatchObject({ actions: [{ kind: 'signalScore', signal: 'touch' }], state: { hits: 0 } });
+    expect(
+      runBehavior(
+        compiled.program,
+        {},
+        { ...base, kind: 'spriteContactImpact', contactKind: 'impact', normalImpulseMilliNs: 1499 },
+      ),
+    ).toMatchObject({ actions: [], state: { hits: 0 } });
+    expect(
+      runBehavior(
+        compiled.program,
+        {},
+        { ...base, kind: 'spriteContactImpact', contactKind: 'impact' },
+      ),
+    ).toMatchObject({
+      actions: [
+        { kind: 'setSpriteColor', spriteId: 'ball-sprite', color: '#0bcdef', line: 10, column: 5 },
+        {
+          kind: 'physics',
+          command: { kind: 'impulse', bodyId: 'ball', x: 1, y: -2 },
+          line: 11,
+          column: 5,
+        },
+      ],
+      state: { hits: 1 },
+    });
+    expect(
+      runBehavior(compiled.program, {}, { ...base, kind: 'spriteContactEnd', contactKind: 'end' }),
+    ).toMatchObject({
+      actions: [{ kind: 'signalScore', signal: 'separated' }],
+      state: { hits: 0 },
+    });
+    expect(
+      compileStudioBehavior('on spriteContact\nend\non spriteContactBegin\nend'),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'syntax', line: 3 },
+    });
+  });
+
+  it('allows typed force and velocity on frames, rejects invalid inputs, and uses the existing action budget', () => {
+    const source = `parameter ball as text = "ball"
+parameter strength as number = 3
+on frameEntered
+  apply force strength + 1 -2 to body ball
+  set velocity 0 7 of body ball
+  set velocity 1 4 angular -5 of body ball
+end`;
+    const compiled = compileStudioBehavior(source, BEHAVIOR_STUDIO_VERSION, 'frame');
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    const frame = {
+      kind: 'frameEntered',
+      sceneId: 'launch',
+      frame: 2,
+      tick: 200,
+      arrivalOrdinal: 3,
+    } as const;
+    expect(runBehavior(compiled.program, {}, frame)).toMatchObject({
+      ok: true,
+      actions: [
+        { kind: 'physics', command: { kind: 'force', bodyId: 'ball', x: 4, y: -2 } },
+        { kind: 'physics', command: { kind: 'velocity', bodyId: 'ball', x: 0, y: 7 } },
+        {
+          kind: 'physics',
+          command: { kind: 'velocity', bodyId: 'ball', x: 1, y: 4, angularRadps: -5 },
+        },
+      ],
+    });
+    expect(
+      compileStudioBehavior('on frameEntered\n  set color of sprite to "#ff0000"\nend'),
+    ).toMatchObject({ ok: false, error: { code: 'context', line: 2 } });
+    expect(
+      compileStudioBehavior('on frameEntered\n  apply force "strong" 2 to body "ball"\nend'),
+    ).toMatchObject({ ok: false, error: { code: 'type', line: 2 } });
+    expect(
+      compileStudioBehavior('on spriteContactImpact\n  set color of sprite to "red"\nend'),
+    ).toMatchObject({ ok: false, error: { code: 'type', line: 2 } });
+    expect(compileBehavior('on run\n  apply impulse 1 2 to body "ball"\nend', 3)).toMatchObject({
+      ok: false,
+      error: { code: 'syntax', line: 2 },
+    });
+    const excessive = compileStudioBehavior(
+      `on frameEntered\n${'  apply impulse 1 2 to body "ball"\n'.repeat(33)}end`,
+    );
+    if (!excessive.ok) throw new Error(excessive.error.message);
+    expect(runBehavior(excessive.program, {}, frame)).toMatchObject({
+      ok: false,
+      error: { code: 'limit', line: 34 },
+    });
   });
 });

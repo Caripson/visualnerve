@@ -46,8 +46,11 @@ import { removeStudioExploreControl, upsertStudioExploreControl } from './explor
 import { studioDevEnabled } from './feature';
 import {
   enableStudioSpritePhysics,
+  updateStudioPhysicsBody,
   updateStudioPhysicsGravity,
   updateStudioPhysicsMaterial,
+  updateStudioPhysicsSettings,
+  type StudioPhysicsBodyChange,
 } from './physics-authoring';
 import {
   moveStudioScene,
@@ -84,6 +87,8 @@ const actionFields = {
   'behavior.definition.upsert': ['scope', 'definition'],
   'behavior.binding.upsert': ['target', 'binding'],
   'physics.enable': ['spriteId'],
+  'physics.body.update': ['bodyId', 'changes'],
+  'physics.world.update': ['changes'],
   'physics.material.update': ['spriteId', 'changes'],
   'physics.gravity.update': ['gravityMps2'],
 } as const;
@@ -517,6 +522,99 @@ function applyAction(graph: Graph, value: unknown, path: string) {
       const id = studioProject(next)?.sprites.find((sprite) => sprite.id === spriteId)?.bodyId;
       if (!id) invalid(`${path}.spriteId`, 'Choose a sprite that can use physics.');
       return done(next, id);
+    }
+    case 'physics.body.update': {
+      const bodyId = stableId(input.bodyId, `${path}.bodyId`);
+      const body = project.bodies?.find(({ id }) => id === bodyId);
+      if (!body) invalid(`${path}.bodyId`, 'Choose a saved physics body.');
+      const changesPath = `${path}.changes`;
+      const numbers = [
+        'massKg',
+        'restitution',
+        'friction',
+        'linearDamping',
+        'angularDamping',
+      ] as const;
+      const changes = fields(
+        input.changes,
+        changesPath,
+        [],
+        ['type', 'collider', 'collision', 'velocity', ...numbers],
+      );
+      if (!Object.keys(changes).length) invalid(changesPath, 'Provide at least one body change.');
+      const result: StudioPhysicsBodyChange = {};
+      if (Object.hasOwn(changes, 'type')) {
+        const { type } = changes;
+        if (type !== 'dynamic' && type !== 'static' && type !== 'kinematic')
+          invalid(`${changesPath}.type`, 'Choose a dynamic, static or kinematic body.');
+        result.type = type;
+      }
+      for (const key of numbers)
+        if (Object.hasOwn(changes, key))
+          result[key] = number(changes[key], `${changesPath}.${key}`);
+      if (Object.hasOwn(changes, 'collider')) {
+        const colliderPath = `${changesPath}.collider`;
+        const { kind } = object(changes.collider, colliderPath);
+        if (kind !== 'circle' && kind !== 'rectangle')
+          invalid(`${colliderPath}.kind`, 'Choose a circle or rectangle.');
+        const dimensions = fields(
+          changes.collider,
+          colliderPath,
+          ['kind'],
+          kind === 'circle' ? ['radiusM'] : ['widthM', 'heightM'],
+        );
+        if (kind === 'circle') {
+          result.collider = { kind };
+          if (Object.hasOwn(dimensions, 'radiusM'))
+            result.collider.radiusM = number(dimensions.radiusM, `${colliderPath}.radiusM`);
+        } else {
+          result.collider = { kind };
+          for (const key of ['widthM', 'heightM'] as const)
+            if (Object.hasOwn(dimensions, key))
+              result.collider[key] = number(dimensions[key], `${colliderPath}.${key}`);
+        }
+      }
+      if (Object.hasOwn(changes, 'velocity')) {
+        const velocityPath = `${changesPath}.velocity`;
+        const keys = ['xMps', 'yMps', 'angularRadps'] as const;
+        const velocity = fields(changes.velocity, velocityPath, [], keys);
+        result.velocity = {};
+        for (const key of keys)
+          if (Object.hasOwn(velocity, key))
+            result.velocity[key] = number(velocity[key], `${velocityPath}.${key}`);
+      }
+      if (Object.hasOwn(changes, 'collision')) {
+        const filterPath = `${changesPath}.collision`;
+        const filter = fields(
+          changes.collision,
+          filterPath,
+          [],
+          ['categoryBits', 'maskBits', 'sensor'],
+        );
+        result.collision = {};
+        for (const key of ['categoryBits', 'maskBits'] as const)
+          if (Object.hasOwn(filter, key))
+            result.collision[key] = number(filter[key], `${filterPath}.${key}`);
+        if (Object.hasOwn(filter, 'sensor')) {
+          if (typeof filter.sensor !== 'boolean')
+            invalid(`${filterPath}.sensor`, 'Choose on or off.');
+          result.collision.sensor = filter.sensor;
+        }
+      }
+      return done(updateStudioPhysicsBody(graph, bodyId, result), bodyId);
+    }
+    case 'physics.world.update': {
+      if (!project.physics) invalid(`${path}.changes`, 'Enable physics on a sprite first.');
+      const changesPath = `${path}.changes`;
+      const changes = fields(input.changes, changesPath, [], ['gravityMps2', 'impactThresholdNs']);
+      if (!Object.keys(changes).length) invalid(changesPath, 'Provide at least one world change.');
+      const values = Object.fromEntries(
+        Object.entries(changes).map(([key, value]) => [
+          key,
+          number(value, `${changesPath}.${key}`),
+        ]),
+      );
+      return done(updateStudioPhysicsSettings(graph, values), project.physics.id);
     }
     case 'physics.material.update': {
       const spriteId = stableId(input.spriteId, `${path}.spriteId`);

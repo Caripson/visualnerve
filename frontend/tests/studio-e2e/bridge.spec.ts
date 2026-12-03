@@ -5,6 +5,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import type { Diagram, Graph } from '../../src/model/types';
 import type { StudioRunState } from '../../src/simulation/protocol';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
+import { getStudioProject } from '../../src/studio/document';
+import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import type {
   StudioBridgeActionResult,
   StudioBridgeProjection,
@@ -109,6 +111,120 @@ async function bridgeAccess(
     .toBe(access);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 }
+
+test('shares physics authoring and ordered live commands through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graph = createStudioPhysicsExample('impulse');
+    const project = getStudioProject(graph)!;
+    delete project.behaviorInstances;
+    delete graph.diagram.settings.behaviors;
+    const file = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'physics-bridge.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(file)),
+    });
+    await expect(
+      page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+    ).toBeVisible();
+    const imported = (await rest<Diagram[]>('/diagrams')).find(
+      ({ name }) => name === graph.diagram.name,
+    )!;
+    const graphPath = `/diagrams/${imported.id}`;
+    const path = `${graphPath}/studio`;
+    const original = await mcp<StudioDocument>(path);
+    const lightId = original.project!.sprites.find(({ name }) => name === 'Light ball')!.bodyId!;
+    const heavyId = original.project!.sprites.find(({ name }) => name === 'Heavy ball')!.bodyId!;
+    const authored = await mcp<AuthoringResult>(`${path}/commands`, 'POST', {
+      baseVersion: original.baseVersion,
+      actions: [
+        {
+          type: 'physics.body.update',
+          bodyId: heavyId,
+          changes: { type: 'kinematic', collider: { kind: 'rectangle', widthM: 1, heightM: 1 } },
+        },
+        { type: 'physics.world.update', changes: { impactThresholdNs: 0.25 } },
+      ],
+    });
+    const saved = await rest<Graph>(graphPath);
+    const started = await rest<Run>(
+      `${path}/runs`,
+      'POST',
+      { baseVersion: authored.baseVersion, durationSeconds: 0.4 },
+      201,
+    );
+    const run = `${path}/runs/${started.id}`;
+    const controls = `${run}/controls`;
+    await expect
+      .poll(() => mcp<Run>(run))
+      .toMatchObject({
+        status: 'paused',
+        state: {
+          physics: { tick: 0, engine: 'planck@1.4.2', stepTicks: 50, impactThresholdNs: 0.25 },
+        },
+      });
+    const impulse = { kind: 'impulse', bodyId: lightId, x: 4, y: 0 };
+    const velocity = { kind: 'velocity', bodyId: heavyId, x: 1, y: 0 };
+    await mcp(
+      controls,
+      'POST',
+      { kind: 'physics-command', command: { ...impulse, bodyId: heavyId } },
+      422,
+    );
+    await rest(controls, 'POST', { kind: 'physics-command', command: impulse });
+    await mcp(controls, 'POST', { kind: 'physics-command', command: velocity });
+    expect(await rest<Run>(run)).toMatchObject({
+      status: 'paused',
+      state: { physics: { commands: [] } },
+    });
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(() => rest<Run>(run))
+      .toMatchObject({
+        state: {
+          physics: {
+            bodies: expect.arrayContaining([
+              expect.objectContaining({
+                id: lightId,
+                velocity: expect.objectContaining({ xMps: expect.closeTo(4, 8) }),
+              }),
+              expect.objectContaining({
+                id: heavyId,
+                velocity: expect.objectContaining({ xMps: expect.closeTo(1, 8) }),
+              }),
+            ]),
+            commands: [
+              { tick: 50, sequence: 1, source: 'user', command: impulse },
+              { tick: 50, sequence: 2, source: 'user', command: velocity },
+            ],
+          },
+        },
+      });
+    await rest(controls, 'POST', { kind: 'reset' });
+    await expect
+      .poll(() => rest<Run>(run))
+      .toMatchObject({
+        status: 'paused',
+        state: { physics: { tick: 0, commands: [] }, inputs: [] },
+      });
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
 
 test('REST and MCP share live Explore values, reject invalid inputs, and reset authored defaults without Score', async ({
   page,

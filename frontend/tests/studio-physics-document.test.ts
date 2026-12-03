@@ -133,14 +133,20 @@ describe('saved Studio physics', () => {
     invalid({ physics: { ...project.physics, id: 'world' } }, 'physics.id');
     invalid({ physics: { ...project.physics, pixelsPerMetre: 1e9 } }, 'physics.pixelsPerMetre');
     invalid({ physics: { ...project.physics, gravityMps2: -1 } }, 'physics.gravityMps2');
+    invalid({ physics: { ...project.physics, engine: 'future' } }, 'physics.engine');
+    invalid({ physics: { ...project.physics, stepTicks: 30 } }, 'physics.stepTicks');
+    invalid(
+      { physics: { ...project.physics, impactThresholdNs: -0.5 } },
+      'physics.impactThresholdNs',
+    );
     invalid({ bodies: [ball, ball] }, 'bodies.1.id');
     invalid(
       { bodies: [ball, { ...floor, collider: { ...floor.collider, id: ball.collider.id } }] },
       'bodies.1.collider.id',
     );
     const badBody = [
-      [{ type: 'kinematic' }, 'type'],
-      [{ collider: { ...ball.collider, kind: 'rectangle' } }, 'collider.kind'],
+      [{ type: 'unknown' }, 'type'],
+      [{ collider: { ...ball.collider, kind: 'triangle' } }, 'collider.kind'],
       [{ collider: { ...ball.collider, radiusM: 0 } }, 'collider.radiusM'],
       [{ pose: { ...ball.pose, xM: 1e30 } }, 'pose.xM'],
       [{ massKg: 0 }, 'massKg'],
@@ -149,6 +155,8 @@ describe('saved Studio physics', () => {
       [{ friction: -1 }, 'friction'],
       [{ linearDamping: -1 }, 'linearDamping'],
       [{ velocity: { ...ball.velocity, xMps: '2' } }, 'velocity.xMps'],
+      [{ collision: { categoryBits: 65536, maskBits: 2 } }, 'collision.categoryBits'],
+      [{ collision: { categoryBits: 1, maskBits: 0.5 } }, 'collision.maskBits'],
     ] as const;
     for (const [patch, field] of badBody)
       invalid({ bodies: [{ ...ball, ...patch }, floor] }, `bodies.0.${field}`);
@@ -158,6 +166,23 @@ describe('saved Studio physics', () => {
     );
     const [first, second] = project.sprites;
     invalid({ sprites: [{ ...first, bodyId: id() }, second] }, 'sprites.0.bodyId');
+  });
+
+  it('keeps collider geometry independent of dynamic, static and kinematic body types', () => {
+    const { graph, ball, floor, project } = fixture();
+    const bodies = [
+      { ...ball, collider: { ...floor.collider, id: ball.collider.id } },
+      {
+        ...floor,
+        type: 'kinematic',
+        collider: { ...ball.collider, id: floor.collider.id },
+        velocity: { xMps: 1, yMps: 0, angularRadps: 0 },
+        collision: { categoryBits: 1, maskBits: 2, sensor: true },
+      },
+    ];
+    const edited = withStudio(graph, { ...project, bodies });
+    validateStudioGraph(edited);
+    expect(getStudioProject(edited)?.bodies).toEqual(bodies);
   });
 
   it('reserves the body transform while permitting visual Score tracks', () => {

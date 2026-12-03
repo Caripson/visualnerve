@@ -13,6 +13,7 @@ import {
   readStudioBridgeProjection,
 } from '../studio/bridge-commands';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
+import { validateStudioPhysicsCommand } from '../studio/physics-definition';
 import { studioBridgeGrant } from '../studio/bridge-authority';
 import type { WorkspaceStorage } from './contracts';
 import type { CommandOptions } from './repository';
@@ -170,7 +171,7 @@ type RuntimeCommand =
 function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
   const input = fields(
     payload,
-    ['kind', 'markerId', 'signal', 'position', 'controlId', 'value'],
+    ['kind', 'markerId', 'signal', 'position', 'controlId', 'value', 'command'],
     'a Studio control',
   );
   switch (input.kind) {
@@ -203,6 +204,12 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       if (!target) throw new StorageError(422, 'Choose an Explore control captured by this run.');
       const value = validateStudioExploreValue(target, input.value, 'Explore value');
       return { kind: 'studio-input', intent: { kind: 'explore-set', controlId, value } };
+    }
+    case 'physics-command': {
+      fields(payload, ['kind', 'command'], 'a physics control');
+      const { command } = input;
+      validateStudioPhysicsCommand(command, live.project.bodies ?? []);
+      return { kind: 'studio-input', intent: { kind: 'physics-command', command } };
     }
     case 'preview': {
       fields(payload, ['kind', 'position'], 'a preview control');

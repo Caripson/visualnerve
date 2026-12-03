@@ -116,6 +116,22 @@
   min-height: 0;
 }
 
+.studio-physics-readouts {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 0.25rem;
+  padding: 0.375rem 0.625rem;
+  border-block-start: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.8125rem;
+}
+
+.studio-physics-readouts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
 .studio-stage-surface {
   isolation: isolate;
   overflow: hidden;

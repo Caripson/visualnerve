@@ -32,6 +32,14 @@ export function StudioBehaviorTrace({
               {outcome}
               {detail ? ` · ${detail}` : ''}
               <small>Instance {instanceId}</small>
+              {'contactId' in event && (
+                <small>
+                  {event.bodyId} · {event.otherBodyId} · {event.contactKind}
+                  {event.normalImpulseMilliNs !== undefined && event.normalImpulseMilliNs > 0
+                    ? ` · ${event.normalImpulseMilliNs / 1000} N·s`
+                    : ''}
+                </small>
+              )}
             </li>
           ))}
       </ol>

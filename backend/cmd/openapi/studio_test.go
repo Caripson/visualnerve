@@ -37,7 +37,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 25 {
+	if len(actions) != 27 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -166,6 +166,45 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		props := raw.(map[string]any)["properties"].(map[string]any)
 		if props["baseVersion"] != nil || props["source"] != nil || props["kind"] == nil {
 			t.Fatal("Studio runtime controls are scoped to a run ID and take no source or authored revision", props)
+		}
+	}
+}
+
+func TestStudioPhysicsContractDistinguishesBodyTypesAndFixedStepRunCommands(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	body := schemas["StudioPhysicsBody"].(map[string]any)["oneOf"].([]any)
+	if len(body) != 3 {
+		t.Fatal("expected dynamic, static and kinematic body schemas", body)
+	}
+	types := map[string]bool{}
+	for _, raw := range body {
+		props := raw.(map[string]any)["properties"].(map[string]any)
+		kind := props["type"].(map[string]any)["enum"].([]any)[0].(string)
+		types[kind] = true
+		if (props["velocity"] != nil) != (kind != "static") ||
+			(props["massKg"] != nil) != (kind == "dynamic") ||
+			len(props["collider"].(map[string]any)["oneOf"].([]any)) != 2 {
+			t.Fatal("physics body must expose the fields allowed for its type", props)
+		}
+	}
+	if !types["dynamic"] || !types["static"] || !types["kinematic"] {
+		t.Fatal("body type coverage is incomplete", types)
+	}
+	controls := schemas["StudioRunControl"].(map[string]any)["oneOf"].([]any)
+	found := false
+	for _, raw := range controls {
+		props := raw.(map[string]any)["properties"].(map[string]any)
+		if props["kind"].(map[string]any)["enum"].([]any)[0] == "physics-command" {
+			found = props["command"].(map[string]any)["$ref"] == "#/components/schemas/StudioPhysicsCommand"
+		}
+	}
+	if !found {
+		t.Fatal("missing bounded physics run command")
+	}
+	projection := schemas["StudioPhysicsRunProjection"].(map[string]any)["properties"].(map[string]any)
+	for _, key := range []string{"contacts", "commands"} {
+		if projection[key].(map[string]any)["maxItems"] != float64(512) {
+			t.Fatal("physics journals must be bounded", projection)
 		}
 	}
 }

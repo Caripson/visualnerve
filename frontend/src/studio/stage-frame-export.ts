@@ -17,7 +17,7 @@ import {
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
-import type { StudioSpriteOpacityOverride } from './StudioStageSprites';
+import type { StudioSpriteColorOverride, StudioSpriteOpacityOverride } from './StudioStageSprites';
 import {
   stageButtonFontWeight,
   stageSpriteIntersectsFrame,
@@ -31,6 +31,7 @@ export interface StudioStageFrameExportSource {
   graph: Graph;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
+  colorOverrides?: readonly StudioSpriteColorOverride[];
   physics?: StudioPhysicsSnapshot;
   themeSource?: HTMLElement;
 }
@@ -80,7 +81,7 @@ function embeddedAsset(asset: StudioAssetV1): string {
 
 /** Snapshot the authored frame in world units. The editor camera and its controls are never sampled. */
 export function studioStageFrameSVG(source: StudioStageFrameExportSource): string {
-  const { graph, project, animation, opacityOverrides, physics } = source;
+  const { graph, project, animation, opacityOverrides, colorOverrides, physics } = source;
   const { width, height, background } = frameSize(source.frame);
   const theme = stageTheme(source.themeSource);
   const casts = new Map(project.cast.map((member) => [member.id, member]));
@@ -89,6 +90,7 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
   const bodies = new Map(project.bodies?.map((body) => [body.id, body]));
   const liveBodies = new Map(physics?.bodies.map((body) => [body.id, body]));
   const behaviorOpacity = new Map(opacityOverrides?.map((change) => [change.spriteId, change]));
+  const behaviorColor = new Map(colorOverrides?.map((change) => [change.spriteId, change]));
   const embedded = new Map<string, string>();
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
@@ -215,7 +217,13 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
       continue;
 
     const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
-    const color = svgPaint(pose?.color, '');
+    const colorEffect = behaviorColor.get(sprite.id);
+    const color = svgPaint(
+      colorEffect && (pose?.spanId ?? '') === colorEffect.spanId && !pose?.drivers.color
+        ? colorEffect.color
+        : pose?.color,
+      '',
+    );
     art.add(
       `<g ${attrs({ transform, opacity })}><svg ${attrs({ width: w, height: h, overflow: 'hidden' })}>`,
     );

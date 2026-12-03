@@ -211,6 +211,8 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame"), "definition": ref("StudioDefinitionInput")}),
 		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": object{"oneOf": []any{strictObject([]string{"spriteId"}, object{"spriteId": id}), position}}, "binding": ref("StudioBindingInput")}),
 		behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id}),
+		behaviorAction("physics.body.update", []string{"bodyId", "changes"}, object{"bodyId": id, "changes": ref("StudioPhysicsBodyChanges")}),
+		behaviorAction("physics.world.update", []string{"changes"}, object{"changes": ref("StudioPhysicsWorldChanges")}),
 		behaviorAction("physics.material.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": material}),
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
 	}
@@ -228,28 +230,63 @@ func addStudioSchemas(schemas object) {
 func addStudioPhysicsSchemas(schemas object) {
 	id := studioUUID()
 	metres, rotation := studioNumber(-10000, 10000), studioNumber(-10000, 10000)
+	threshold := studioNumber(0, 1000000)
+	solverStep := object{"type": "integer", "enum": []int{50}}
+	worldChanges := strictObject(nil, object{"gravityMps2": studioNumber(0, 100), "impactThresholdNs": threshold})
+	worldChanges["minProperties"] = 1
+	schemas["StudioPhysicsWorldChanges"] = worldChanges
 	schemas["StudioPhysicsWorld"] = strictObject([]string{"id", "pixelsPerMetre", "gravityMps2"}, object{
 		"id": id, "pixelsPerMetre": studioNumber(1, 1000), "gravityMps2": studioNumber(0, 100),
+		"engine": behaviorChoice("planck@1.4.2"), "stepTicks": solverStep, "impactThresholdNs": threshold,
 	})
 	schemas["StudioBodyPose"] = strictObject([]string{"xM", "yM", "rotationRad"}, object{"xM": metres, "yM": metres, "rotationRad": rotation})
 	velocity := studioNumber(-100, 100)
-	schemas["StudioBodyVelocity"] = strictObject([]string{"xMps", "yMps", "angularRadps"}, object{"xMps": velocity, "yMps": velocity, "angularRadps": velocity})
-	common := object{"id": id, "pose": ref("StudioBodyPose"), "restitution": studioNumber(0, 1), "friction": studioNumber(0, 10)}
-	dynamic, static := clone(common), clone(common)
+	velocityFields := object{"xMps": velocity, "yMps": velocity, "angularRadps": velocity}
+	schemas["StudioBodyVelocity"] = strictObject([]string{"xMps", "yMps", "angularRadps"}, velocityFields)
+	bits := object{"type": "integer", "minimum": 0, "maximum": 65535}
+	filter := object{"categoryBits": bits, "maskBits": bits, "sensor": object{"type": "boolean"}}
+	schemas["StudioPhysicsCollision"] = strictObject([]string{"categoryBits", "maskBits"}, filter)
+	common := object{"id": id, "pose": ref("StudioBodyPose"), "restitution": studioNumber(0, 1), "friction": studioNumber(0, 10), "collision": ref("StudioPhysicsCollision")}
+	colliderSize := studioNumber(0.01, 100)
+	circle := object{"radiusM": colliderSize}
+	box := object{"widthM": colliderSize, "heightM": colliderSize}
+	circleWithID, boxWithID := clone(circle), clone(box)
+	circleWithID["id"], boxWithID["id"] = id, id
+	common["collider"] = object{"oneOf": []any{
+		studioShape("circle", []string{"id", "radiusM"}, circleWithID),
+		studioShape("rectangle", []string{"id", "widthM", "heightM"}, boxWithID),
+	}}
+	dynamic, static, kinematic := clone(common), clone(common), clone(common)
 	dynamic["type"], static["type"] = behaviorChoice("dynamic"), behaviorChoice("static")
+	kinematic["type"], kinematic["velocity"] = behaviorChoice("kinematic"), ref("StudioBodyVelocity")
 	dynamic["massKg"], dynamic["velocity"] = studioNumber(0.001, 10000), ref("StudioBodyVelocity")
 	dynamic["linearDamping"], dynamic["angularDamping"] = studioNumber(0, 100), studioNumber(0, 100)
-	dynamic["collider"] = studioShape("circle", []string{"id", "radiusM"}, object{"id": id, "radiusM": studioNumber(0.01, 100)})
-	static["collider"] = studioShape("rectangle", []string{"id", "widthM", "heightM"}, object{"id": id, "widthM": studioNumber(0.01, 100), "heightM": studioNumber(0.01, 100)})
 	schemas["StudioPhysicsBody"] = object{"oneOf": []any{
 		strictObject([]string{"id", "type", "pose", "restitution", "friction", "collider", "massKg", "velocity", "linearDamping", "angularDamping"}, dynamic),
 		strictObject([]string{"id", "type", "pose", "restitution", "friction", "collider"}, static),
+		strictObject([]string{"id", "type", "pose", "restitution", "friction", "collider", "velocity"}, kinematic),
+	}}
+	changes := strictObject(nil, object{
+		"type":      behaviorChoice("dynamic", "static", "kinematic"),
+		"collider":  object{"oneOf": []any{studioShape("circle", nil, circle), studioShape("rectangle", nil, box)}},
+		"collision": strictObject(nil, filter), "velocity": strictObject(nil, velocityFields),
+		"massKg": dynamic["massKg"], "linearDamping": dynamic["linearDamping"], "angularDamping": dynamic["angularDamping"],
+		"restitution": common["restitution"], "friction": common["friction"],
+	})
+	changes["minProperties"] = 1
+	schemas["StudioPhysicsBodyChanges"] = changes
+	schemas["StudioPhysicsCommand"] = object{"oneOf": []any{
+		studioShape("impulse", []string{"bodyId", "x", "y"}, object{"bodyId": id, "x": studioNumber(-10000, 10000), "y": studioNumber(-10000, 10000)}),
+		studioShape("force", []string{"bodyId", "x", "y"}, object{"bodyId": id, "x": studioNumber(-100000, 100000), "y": studioNumber(-100000, 100000)}),
+		studioShape("velocity", []string{"bodyId", "x", "y"}, object{"bodyId": id, "x": velocity, "y": velocity, "angularRadps": velocity}),
 	}}
 }
 
 func addStudioRunSchemas(schemas object, signal object) {
 	id, count, ordinal := studioUUID(), behaviorInteger(0), behaviorInteger(1)
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
+	scalar := object{"oneOf": []any{text, number, boolean}}
+	span := object{"oneOf": []any{id, object{"type": "string", "maxLength": 0}}}
 	status := behaviorChoice("paused", "running", "completed", "failed")
 	projection := object{"position": ref("StudioPosition"), "activeSpanIds": behaviorArray(id), "activeSpriteIds": behaviorArray(id)}
 	schemas["StudioScoreProjection"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds"}, projection)
@@ -269,27 +306,43 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"signal": signal, "outcome": behaviorChoice("matched", "ignored"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
 	})
 	schemas["StudioBehaviorEvent"] = strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
-		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteContact"),
+		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd"),
 		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "spanId": id,
 		"bodyId": id, "colliderId": id, "otherBodyId": id, "otherColliderId": id,
+		"contactId": text, "contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
 	})
-	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "trace"}, object{
+	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{
-			"spriteId": id, "spanId": id, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
+			"spriteId": id, "spanId": span, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
+		})),
+		"spriteColor": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "color"}, object{
+			"spriteId": id, "spanId": span, "instanceId": id, "color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+		})),
+		"instanceProperties": behaviorArray(strictObject([]string{"instanceId", "values"}, object{
+			"instanceId": id, "spriteId": id, "spanId": span, "values": object{"type": "object", "additionalProperties": scalar},
 		})),
 		"trace": behaviorArray(strictObject([]string{"instanceId", "definitionId", "name", "event", "outcome", "line", "column"}, object{
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
 			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
 		})),
 	})
-	schemas["StudioPhysicsRunProjection"] = strictObject([]string{"tick", "bodies", "contacts"}, object{
+	contactRows := behaviorArray(strictObject([]string{"id", "tick", "kind", "bodyAId", "colliderAId", "bodyBId", "colliderBId"}, object{
+		"id": text, "tick": count, "kind": behaviorChoice("begin", "impact", "end"),
+		"bodyAId": id, "colliderAId": id, "bodyBId": id, "colliderBId": id,
+		"normalImpulseNs": object{"type": "number", "minimum": 0},
+	}))
+	contactRows["maxItems"] = 512
+	physicsCommands := behaviorArray(strictObject([]string{"tick", "sequence", "source", "command"}, object{
+		"tick": count, "sequence": ordinal, "source": behaviorChoice("user", "behavior"), "command": ref("StudioPhysicsCommand"),
+	}))
+	physicsCommands["maxItems"] = 512
+	schemas["StudioPhysicsRunProjection"] = strictObject([]string{"tick", "engine", "stepTicks", "impactThresholdNs", "bodies", "contacts", "commands"}, object{
 		"tick": count, "bodies": behaviorArray(strictObject([]string{"id", "pose", "velocity"}, object{
 			"id": id, "pose": strictObject([]string{"xM", "yM", "rotationRad"}, object{"xM": number, "yM": number, "rotationRad": number}),
 			"velocity": strictObject([]string{"xMps", "yMps", "angularRadps"}, object{"xMps": number, "yMps": number, "angularRadps": number}),
 		})),
-		"contacts": behaviorArray(strictObject([]string{"tick", "kind", "bodyAId", "colliderAId", "bodyBId", "colliderBId"}, object{
-			"tick": count, "kind": behaviorChoice("begin"), "bodyAId": id, "colliderAId": id, "bodyBId": id, "colliderBId": id,
-		})),
+		"contacts": contactRows, "commands": physicsCommands, "engine": behaviorChoice("planck@1.4.2"),
+		"stepTicks": object{"type": "integer", "enum": []int{50}}, "impactThresholdNs": studioNumber(0, 1000000),
 	})
 	intent := object{"oneOf": []any{
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("hold", "resume", "next")}),
@@ -297,6 +350,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		studioShape("signal", []string{"signal"}, object{"signal": signal, "arrivalOrdinal": ordinal}),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
+		studioShape("physics-command", []string{"command"}, object{"command": ref("StudioPhysicsCommand")}),
 	}}
 	inputs := object{"type": "array", "maxItems": 4096, "items": strictObject([]string{"tick", "sequence", "intent"}, object{
 		"tick": count, "sequence": ordinal, "intent": intent,
@@ -338,6 +392,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		studioShape("signal", []string{"signal"}, object{"signal": signal}),
 		studioShape("preview", []string{"position"}, object{"position": ref("StudioPosition")}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
+		studioShape("physics-command", []string{"command"}, object{"command": ref("StudioPhysicsCommand")}),
 	}}
 }
 

@@ -84,7 +84,7 @@ describe('Studio physics on the existing worker clock', () => {
     expect(run.advance(50)).toBe(true);
     expect(run.state().physics?.bodies[0].velocity.yMps).toBeLessThan(0);
     while (!run.advance(1_950)) {}
-    expect(run.state().physics?.contacts).toMatchObject([
+    expect(run.state().physics?.contacts.filter(({ kind }) => kind === 'begin')).toMatchObject([
       {
         kind: 'begin',
         bodyAId: 'ball',
@@ -117,6 +117,72 @@ describe('Studio physics on the existing worker clock', () => {
     expect(run.state()).toEqual(paused);
     run.reset();
     expect(run.state()).toEqual(initial);
+  });
+
+  it('journals a viewer impulse at the next solver boundary and replays it once', () => {
+    const config = capture();
+    config.project.physics!.gravityMps2 = 0;
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    const initial = run.state().physics;
+    const intent = {
+      kind: 'physics-command',
+      command: { kind: 'impulse', bodyId: 'ball', x: 3, y: 0 },
+    } as const;
+    expect(run.input(intent)).toBe(50);
+    expect(run.state().physics).toEqual(initial);
+    run.play();
+    expect(run.advance(49)).toBe(true);
+    expect(run.state().physics).toEqual(initial);
+    expect(run.advance(50)).toBe(true);
+    const state = run.state();
+    expect(state.physics?.bodies[0].velocity.xMps).toBeCloseTo(1, 8);
+    expect(state.physics?.commands).toEqual([
+      { tick: 50, sequence: 1, source: 'user', command: intent.command },
+    ]);
+    expect(state.inputs).toEqual([{ tick: 50, sequence: 1, intent }]);
+    const replay = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    replay.play();
+    replay.advance(49);
+    replay.input(state.inputs[0].intent);
+    replay.advance(50);
+    expect(replay.state()).toEqual(state);
+    run.reset();
+    expect(run.state().physics).toEqual(initial);
+    expect(run.state().inputs).toEqual([]);
+  });
+
+  it('schedules a contact Behavior impulse on the following step during a Score hold', () => {
+    const config = capture();
+    config.behaviorSources![0].source = `on spriteContactBegin
+  if event.otherBodyId == "floor" then
+    apply impulse 3 0 to body event.bodyId
+  end if
+end`;
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    run.play();
+    run.input({ kind: 'hold' });
+    for (let tick = 50; tick <= 2_500; tick += 50) {
+      run.advance(tick);
+      if (run.state().physics?.contacts.some(({ kind }) => kind === 'begin')) {
+        expect(run.state().physics?.commands).toEqual([]);
+        expect(run.state().physics?.bodies[0].velocity.xMps).toBeCloseTo(0, 8);
+        run.advance(tick + 50);
+        const state = run.state();
+        expect(state.physics?.commands).toEqual([
+          {
+            tick: tick + 50,
+            sequence: 1,
+            source: 'behavior',
+            command: { kind: 'impulse', bodyId: 'ball', x: 3, y: 0 },
+          },
+        ]);
+        expect(state.physics?.bodies[0].velocity.xMps).toBeCloseTo(1, 8);
+        expect(state.inputs).toHaveLength(1);
+        expect(state.score.held).toBe(true);
+        return;
+      }
+    }
+    throw new Error('Expected the ball to reach the floor.');
   });
 
   it('delivers one body contact to all eligible sprite projections in stable order', () => {
@@ -169,7 +235,8 @@ end`;
     const { physics, behaviors } = run.state();
 
     expect(physics?.bodies.map(({ id }) => id)).toEqual(['ball', 'floor']);
-    expect(physics?.contacts).toHaveLength(1);
+    expect(physics?.contacts.map(({ kind }) => kind)).toEqual(['begin', 'impact', 'end']);
+    expect(new Set(physics?.contacts.map(({ id }) => id)).size).toBe(1);
     expect(behaviors?.spriteOpacity).toMatchObject([
       { spriteId: 'sprite', spanId: '', percent: 61 },
       { spriteId: 'sprite-active', spanId: 'active-span', percent: 41 },

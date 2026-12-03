@@ -1,6 +1,7 @@
 import type { StudioProjectV1 } from '../studio/document';
 import type { StudioBehaviorSnapshot, StudioBehaviorSource } from '../studio/behavior-runtime';
 import type { StudioPhysicsContact, StudioPhysicsSnapshot } from '../studio/physics-runtime';
+import type { StudioPhysicsCommand } from '../studio/physics-definition';
 import type {
   StudioChartActivation,
   StudioScoreIntent,
@@ -70,7 +71,15 @@ export type StudioExploreIntent = {
 export type StudioRuntimeIntent =
   | StudioScoreIntent
   | { kind: 'chart-activate'; nodeId: string }
+  | { kind: 'physics-command'; command: StudioPhysicsCommand }
   | StudioExploreIntent;
+
+export interface StudioPhysicsCommandChange {
+  tick: number;
+  sequence: number;
+  source: 'user' | 'behavior';
+  command: StudioPhysicsCommand;
+}
 
 export interface StudioExploreChange {
   tick: number;
@@ -88,7 +97,13 @@ export interface StudioRunState {
   score: StudioScoreSnapshot;
   trace: StudioScoreTraceRow[];
   behaviors?: StudioBehaviorSnapshot;
-  physics?: StudioPhysicsSnapshot & { contacts: StudioPhysicsContact[] };
+  physics?: StudioPhysicsSnapshot & {
+    engine: 'planck@1.4.2';
+    stepTicks: 50;
+    impactThresholdNs: number;
+    contacts: StudioPhysicsContact[];
+    commands: StudioPhysicsCommandChange[];
+  };
   explore?: {
     values: Record<string, boolean | number>;
     pendingValues: Record<string, boolean | number>;
