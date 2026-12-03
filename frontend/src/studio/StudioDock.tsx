@@ -1058,17 +1058,18 @@ export function StudioDock({
       const otherVisible = other === 'charts' ? !chartsCovered : !stageCovered;
       const otherPlacement =
         other === 'charts' ? oppositePlacement[stagePlacement] : stagePlacement;
-      const swapTarget =
-        zone === 'floating' &&
-        otherVisible &&
-        otherPane?.contains(document.elementFromPoint(clientX, clientY))
-          ? other
-          : undefined;
-      const placement = zone === 'floating' ? swapTarget && otherPlacement : zone;
+      const hit = document.elementFromPoint(clientX, clientY);
+      const overTitle = !!hit?.closest('.studio-dock-surface-title, .studio-dock-drag');
+      const swap = otherVisible && otherPane?.contains(hit) && (overTitle || zone === 'floating');
+      const placement = swap ? otherPlacement : zone === 'floating' ? undefined : zone;
       if (done) {
         if (placement) arrangeSurface(active.id, placement);
       } else
-        setDrop({ surfaceOnly: true, placement: swapTarget ? undefined : placement, swapTarget });
+        setDrop({
+          surfaceOnly: true,
+          placement: swap ? undefined : placement,
+          swapTarget: swap ? other : undefined,
+        });
       return;
     }
     if (!samePanel(active.source, layout.panels[active.id])) return;
@@ -1144,7 +1145,7 @@ export function StudioDock({
       className="studio-dock-drag"
       aria-label={`Move ${surfaceNames[id]} panel`}
       aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
-      title="Drag to an edge to dock, over the other view to swap, or use Alt+arrow."
+      title="Drag to an edge to dock, onto the other panel title to swap, or use Alt+arrow."
       onKeyDown={(event) => {
         const placement = moveShortcuts[event.key];
         if (
@@ -1700,7 +1701,9 @@ export function StudioDock({
               onPointerDown={(event) => startSurface(event, 'charts')}
             >
               {surfaceGrip('charts')}
-              <h2>Charts</h2>
+              <h2>
+                <span className="studio-dock-surface-title">Charts</span>
+              </h2>
             </header>
             {charts}
             {surfaceSwapTarget('charts')}
@@ -1724,7 +1727,9 @@ export function StudioDock({
               onPointerDown={(event) => startSurface(event, 'stage')}
             >
               {surfaceGrip('stage')}
-              <h2>Stage</h2>
+              <h2>
+                <span className="studio-dock-surface-title">Stage</span>
+              </h2>
               {stageActions}
               {onStageFullscreen && (
                 <button

@@ -8,29 +8,39 @@ const title = 'Studio · Shared Cast and two sprites';
 async function dragSurface(
   page: Page,
   handle: Locator,
-  target: { edge: 'top' | 'left' } | { surface: 'stage' | 'charts'; pane: Locator },
+  target:
+    | { edge: 'top' | 'left' }
+    | { surface: 'stage' | 'charts'; pane: Locator; title?: Locator },
 ) {
   const body = page.locator('.studio-dock-body');
-  const [grip, area] = await Promise.all([
-    handle.boundingBox(),
-    ('edge' in target ? body : target.pane).boundingBox(),
-  ]);
+  const destination = 'edge' in target ? body : (target.title ?? target.pane);
+  const [grip, area] = await Promise.all([handle.boundingBox(), destination.boundingBox()]);
   expect(grip).not.toBeNull();
   expect(area).not.toBeNull();
+  const dropPoint = {
+    x: area!.x + ('edge' in target && target.edge === 'left' ? 8 : area!.width / 2),
+    y: area!.y + ('edge' in target && target.edge === 'top' ? 8 : area!.height / 2),
+  };
   await page.mouse.move(grip!.x + grip!.width / 2, grip!.y + grip!.height / 2);
   await page.mouse.down();
   try {
-    await page.mouse.move(
-      area!.x + ('edge' in target && target.edge === 'left' ? 8 : area!.width / 2),
-      area!.y + ('edge' in target && target.edge === 'top' ? 8 : area!.height / 2),
-      { steps: 12 },
-    );
+    await page.mouse.move(dropPoint.x, dropPoint.y, { steps: 12 });
     if ('edge' in target)
       await expect(body.locator(`[data-dock-zone="${target.edge}"]`)).toHaveAttribute(
         'data-active',
         'true',
       );
     else {
+      if (target.title) {
+        const topZone = body.locator('[data-dock-zone="top"]');
+        await expect(topZone).toBeVisible();
+        const bounds = (await topZone.boundingBox())!;
+        expect(dropPoint.x).toBeGreaterThan(bounds.x);
+        expect(dropPoint.x).toBeLessThan(bounds.x + bounds.width);
+        expect(dropPoint.y).toBeGreaterThan(bounds.y);
+        expect(dropPoint.y).toBeLessThan(bounds.y + bounds.height);
+        await expect(topZone).toHaveAttribute('data-active', 'false');
+      }
       await expect(target.pane.locator(`[data-surface-drop="${target.surface}"]`)).toBeVisible();
     }
   } finally {
@@ -64,6 +74,8 @@ test('docks Stage and Charts by their titles and resizes and restores the split'
   const chartsGrip = charts.getByRole('button', { name: 'Move Charts panel', exact: true });
   const stageTitle = stage.getByRole('heading', { name: 'Stage', exact: true });
   const chartsTitle = charts.getByRole('heading', { name: 'Charts', exact: true });
+  const stageTitleText = stageTitle.locator('.studio-dock-surface-title');
+  const chartsTitleText = chartsTitle.locator('.studio-dock-surface-title');
   const divider = stage.getByRole('separator', { name: 'Resize Stage and Charts' });
   const stageCanvas = stage.locator('.studio-stage-viewport');
   const chartsCanvas = charts.locator('.react-flow');
@@ -79,6 +91,19 @@ test('docks Stage and Charts by their titles and resizes and restores the split'
   await expect(preview).toHaveAttribute('aria-pressed', 'true');
   await preview.click();
   await expect(preview).toHaveAttribute('aria-pressed', 'false');
+
+  await dragSurface(page, chartsTitleText, {
+    surface: 'stage',
+    pane: stage,
+    title: stageTitleText,
+  });
+  await expectBefore(stage, charts, 'x');
+  await dragSurface(page, stageTitleText, {
+    surface: 'charts',
+    pane: charts,
+    title: chartsTitleText,
+  });
+  await expectBefore(charts, stage, 'x');
 
   await dragSurface(page, stageTitle, { surface: 'charts', pane: charts });
   await expectBefore(stage, charts, 'x');
