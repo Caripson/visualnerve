@@ -28,6 +28,12 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   snapshot?: StudioScoreSnapshot;
   modelTick?: number;
   status?: 'paused' | 'running' | 'completed' | 'failed';
+  scenario?: {
+    id: string;
+    choices: readonly { id: string; name: string }[];
+    locked: boolean;
+    select: (id: string) => void;
+  };
   running: boolean;
   pausedOnBehaviorFault?: boolean;
   preview?: StudioScorePosition;
@@ -327,6 +333,7 @@ export function StudioScoreControls({
   snapshot,
   modelTick = 0,
   status,
+  scenario,
   running,
   pausedOnBehaviorFault,
   preview,
@@ -417,6 +424,25 @@ export function StudioScoreControls({
             </button>
           )}
         </div>
+        {scenario && (
+          <label className="studio-score-scenario">
+            Scenario
+            <select
+              aria-label="Score scenario"
+              title={scenario.locked ? 'Stop the run to choose another scenario.' : undefined}
+              disabled={scenario.locked}
+              value={scenario.id}
+              onChange={(event) => scenario.select(event.currentTarget.value)}
+            >
+              <option value="">Base scenario</option>
+              {scenario.choices.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {lastReplay && (
           <span role="status">
             Replay verified at {(lastReplay.tick / studioScoreTicksPerSecond).toFixed(3)} s

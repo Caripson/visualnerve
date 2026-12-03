@@ -1,0 +1,301 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
+import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+
+type Template =
+  | 'Whiteboard walkthrough'
+  | 'Checkout queue'
+  | 'Countdown'
+  | 'Network redundancy'
+  | 'Bouncing ball';
+
+const markerName = 'Review step';
+const sketchName = 'Walkthrough sketch.png';
+const reviewFrame = 24;
+
+async function createExample(page: Page, template: Template, name: string = template) {
+  await page
+    .getByRole('button', { name: /^New diagram\b/ })
+    .first()
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+  await dialog.getByLabel('Template collection', { exact: true }).selectOption('studio');
+  await dialog.getByRole('button', { name: new RegExp(`^${template}\\b`) }).click();
+  await dialog.getByLabel('New diagram name', { exact: true }).fill(name);
+  await dialog.getByRole('button', { name: 'Create diagram', exact: true }).click();
+  await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Template guide', exact: true }).click();
+  const guide = page.getByRole('dialog', { name: `${template} guide`, exact: true });
+  await expect(guide.getByText('Assumptions', { exact: true })).toBeVisible();
+  await expect(guide.getByText('Expected result', { exact: true })).toBeVisible();
+  await expect(guide.getByText('Make it your own', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(guide).toBeHidden();
+}
+
+async function revealPanel(page: Page, name: 'Cast' | 'Score' | 'Inspector', panel: Locator) {
+  if (await panel.isVisible()) return;
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: `Open ${name}`, exact: true }).click();
+  await expect(panel).toBeVisible();
+}
+
+function mode(page: Page, name: 'Build' | 'Explain' | 'Explore') {
+  return page
+    .getByRole('group', { name: 'Studio mode', exact: true })
+    .getByRole('button', { name, exact: true });
+}
+
+async function addReviewMarker(score: Locator) {
+  await score.getByText('Markers and cues', { exact: true }).click();
+  const marker = score.getByRole('form', { name: 'Add Score marker' });
+  await marker.getByLabel('Marker name').fill(markerName);
+  await marker.getByLabel('Marker frame').fill(String(reviewFrame));
+  await marker.getByRole('button', { name: 'Add marker' }).click();
+  const cue = score.getByRole('form', { name: 'Add Score cue' });
+  await cue.getByLabel('Cue frame').fill(String(reviewFrame));
+  await cue.getByLabel('Signal name').fill('continue-review');
+  await cue.getByRole('button', { name: 'Add cue' }).click();
+}
+
+async function stageBehavior(page: Page, sprite: string) {
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  await revealPanel(page, 'Inspector', inspector);
+  await page
+    .getByRole('combobox', { name: 'Stage sprite', exact: true })
+    .selectOption({ label: sprite });
+  return inspector.getByRole('region', { name: `Sprite Behaviors for ${sprite}`, exact: true });
+}
+
+async function approveBehavior(editor: Locator) {
+  await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  await editor.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+  await expect(
+    editor.getByRole('button', { name: 'Revoke execution trust', exact: true }),
+  ).toBeVisible();
+}
+
+test('makes a shareable explanation from the Whiteboard template and leaves a new copy intact', async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await openWorkspace(page);
+  const title = 'Whiteboard to Player';
+  await createExample(page, 'Whiteboard walkthrough', title);
+  const initial = await exportStudio(page);
+  expect(initial.graph.nodes.map(({ title }) => title).sort()).toEqual(['Intake', 'Review']);
+  expect(initial.graph.edges).toHaveLength(1);
+  expect(authored(initial).scenes).toEqual([]);
+  expect(authored(initial).cast.map(({ name }) => name)).toContain('Checkout sketch');
+
+  await page.getByRole('button', { name: 'Connect nodes', exact: true }).click();
+  const connection = page.getByRole('dialog', { name: 'Connect nodes', exact: true });
+  await connection.getByLabel('Connection from', { exact: true }).selectOption({ label: 'Review' });
+  await connection.getByLabel('Connection to', { exact: true }).selectOption({ label: 'Intake' });
+  await connection.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(connection).toBeHidden();
+
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await revealPanel(page, 'Cast', cast);
+  await cast
+    .getByLabel('Import image to Cast', { exact: true })
+    .setInputFiles(await whiteboard(page, sketchName, '#215d68'));
+  const scorePanel = page.getByRole('region', { name: 'Score panel', exact: true });
+  await revealPanel(page, 'Score', scorePanel);
+  await scorePanel.getByRole('button', { name: 'Create Score', exact: true }).click();
+  const score = scorePanel.getByRole('region', { name: 'Score controls', exact: true });
+  await cast.getByRole('button', { name: sketchName, exact: true }).click();
+  await cast.getByRole('button', { name: 'Place at Score frame', exact: true }).click();
+  await addReviewMarker(score);
+
+  const editor = await stageBehavior(page, sketchName);
+  const keys = page.getByRole('region', { name: 'Keyframes', exact: true });
+  await keys
+    .getByRole('combobox', { name: 'Animated property', exact: true })
+    .selectOption('opacity');
+  await keys.getByLabel('Frame offset', { exact: true }).fill(String(reviewFrame));
+  await keys.getByLabel('Opacity', { exact: true }).fill('0.6');
+  await keys.getByRole('button', { name: 'Add keyframe', exact: true }).click();
+  const stage = page.locator('.studio-stage');
+  const art = stage
+    .locator('.studio-stage-sprite')
+    .filter({ has: page.getByRole('img', { name: sketchName, exact: true }) });
+  await score.getByLabel('Preview frame', { exact: true }).fill(String(reviewFrame));
+  await score.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(art).toHaveCSS('opacity', '0.6');
+  await score.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+
+  await editor.getByText('Activation preset', { exact: true }).click();
+  await editor
+    .getByRole('combobox', { name: 'Activation marker', exact: true })
+    .selectOption({ label: markerName });
+  await editor.getByRole('button', { name: 'Add marker activation Behavior', exact: true }).click();
+  await approveBehavior(editor);
+  await editor.getByRole('checkbox', { name: 'Enabled', exact: true }).check();
+  await page.getByRole('button', { name: 'Preview Stage', exact: true }).click();
+  const activationName = `Activate ${sketchName}`;
+  await stage.getByRole('button', { name: activationName, exact: true }).press('Enter');
+  await expect(score.getByText(`Live frame ${reviewFrame}`, { exact: true })).toBeVisible();
+  await expect(score.getByText('Waiting for continue-review', { exact: true })).toBeVisible();
+  await expect(art).toHaveCSS('opacity', '0.6');
+  await score.getByRole('button', { name: 'Stop run', exact: true }).click();
+
+  await mode(page, 'Explain').click();
+  const explain = page.getByRole('region', { name: 'Explain', exact: true });
+  await explain.getByRole('button', { name: 'Add step', exact: true }).click();
+  const step = explain.getByRole('form', { name: 'Explain step settings', exact: true });
+  const stepTitle = 'Review incoming work';
+  await step.getByLabel('Step title', { exact: true }).fill(stepTitle);
+  await step.getByLabel('Instructions', { exact: true }).fill('Follow work from intake to review.');
+  await step
+    .getByRole('combobox', { name: 'Score marker', exact: true })
+    .selectOption({ label: markerName });
+  await step.getByText(/^Chart objects ·/).click();
+  for (const label of ['Intake', 'Review'])
+    await step.getByRole('checkbox', { name: label, exact: true }).check();
+  await step
+    .getByRole('list', { name: 'Chart links', exact: true })
+    .getByRole('checkbox')
+    .first()
+    .check();
+  await step.getByRole('button', { name: 'Save step', exact: true }).click();
+  const edited = await exportStudio(page);
+  expect(edited.graph.edges).toHaveLength(2);
+  const intake = edited.graph.nodes.find(({ title }) => title === 'Intake')!;
+  const review = edited.graph.nodes.find(({ title }) => title === 'Review')!;
+  expect(edited.graph.edges).toContainEqual(
+    expect.objectContaining({ sourceNodeId: review.id, targetNodeId: intake.id }),
+  );
+
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Export Player package', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export Player package', exact: true });
+  await dialog.getByRole('checkbox', { name: stepTitle, exact: true }).check();
+  await dialog.getByRole('button', { name: 'Review package', exact: true }).click();
+  await expect(dialog.getByRole('region', { name: 'Package content', exact: true })).toBeVisible();
+  const opened = context.waitForEvent('page');
+  await dialog.getByRole('button', { name: 'Open audience preview', exact: true }).click();
+  const audience = await opened;
+  const player = audience.getByRole('region', { name: 'Studio Player', exact: true });
+  await expect(player.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+  const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+  await sources.getByText('Go to marker on activation · v4', { exact: true }).click();
+  await sources
+    .getByRole('button', { name: 'Allow Go to marker on activation', exact: true })
+    .click();
+  await player.getByRole('button', { name: activationName, exact: true }).press('Enter');
+  await expect(player.getByText(`Live frame ${reviewFrame}`, { exact: true })).toBeVisible();
+  await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+  await audience.close();
+
+  const downloading = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
+  const download = await downloading;
+  const files = unzipSync(await readFile((await download.path())!));
+  const content = JSON.parse(new TextDecoder().decode(files['content.json']));
+  expect(content.graph.diagram.name).toBe(title);
+  expect(content.graph.diagram.settings.studio.explainSteps[0]).toMatchObject({ title: stepTitle });
+
+  await createExample(page, 'Whiteboard walkthrough', 'Second whiteboard copy');
+  const second = await exportStudio(page);
+  expect(second.graph.diagram.id).not.toBe(initial.graph.diagram.id);
+  expect(second.graph.edges).toHaveLength(1);
+  expect(authored(second).scenes).toEqual([]);
+  expect(authored(second).assets.map(({ sha256 }) => sha256)).toEqual(
+    authored(initial).assets.map(({ sha256 }) => sha256),
+  );
+  expect(new Set([...second.graph.nodes, ...initial.graph.nodes].map(({ id }) => id)).size).toBe(4);
+});
+
+test('compares both saved Checkout queue workloads through Score', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openWorkspace(page);
+  await createExample(page, 'Checkout queue');
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const scenario = page.getByRole('combobox', { name: 'Score scenario', exact: true });
+  const initial = await exportStudio(page);
+  expect(initial.graph.simulation?.scenarios.map(({ name }) => name)).toEqual([
+    'Normal day',
+    'Rush hour',
+  ]);
+  const model = initial.graph.simulation!;
+  const work = model.nodes.find(({ type }) => type === 'work')!;
+  const charts = page.locator('.studio-charts');
+  const chartNode = charts.locator(`.react-flow__node[data-id="${work.id}"]`);
+
+  for (const sample of [
+    { label: 'Normal day', completed: 6 },
+    { label: 'Rush hour', completed: 24 },
+  ]) {
+    await scenario.selectOption({ label: sample.label });
+    await score.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(scenario).toBeDisabled();
+    await expect(score.getByText(/^Completed(?: · Score held)?$/)).toBeVisible({ timeout: 15_000 });
+    await chartNode.press('Space');
+    await expect(
+      charts
+        .locator(`[data-simulation-logical-node="${work.id}"]`)
+        .first()
+        .locator('.simulation-node-queue'),
+    ).toHaveText(`Queue 0 · done ${sample.completed}`);
+    await score.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    await expect(
+      scenario.getByRole('option', { name: sample.label, exact: true }),
+    ).toHaveJSProperty('selected', true);
+    await score.getByRole('button', { name: 'Stop run', exact: true }).click();
+    await expect(scenario).toBeEnabled();
+  }
+});
+
+test('scrubs the Countdown example without a process model', async ({ page }) => {
+  await openWorkspace(page);
+  await createExample(page, 'Countdown');
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await score.getByLabel('Preview frame', { exact: true }).fill('60');
+  await score.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(score.getByText('Previewing Countdown, frame 60', { exact: true })).toBeVisible();
+  await expect(page.locator('.studio-stage').getByText('2', { exact: true })).toBeVisible();
+  await expect(score.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
+  await score.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+  await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+  expect((await exportStudio(page)).graph.simulation).toBeUndefined();
+});
+
+test('reroutes deliveries in the Network redundancy example', async ({ page }) => {
+  await openWorkspace(page);
+  await createExample(page, 'Network redundancy');
+  await mode(page, 'Explore').click();
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  await inspector.getByRole('button', { name: 'Play Explore', exact: true }).click();
+  const readout = page.getByRole('region', { name: 'Charts Explore readout', exact: true });
+  await expect(readout.getByText('Last route: Primary route', { exact: true })).toBeVisible();
+  const primary = inspector.getByRole('checkbox', { name: 'Primary route', exact: true });
+  await primary.press('Space');
+  await expect(primary).not.toBeChecked();
+  await expect(readout.getByText('Last route: Reserve route', { exact: true })).toBeVisible();
+  await inspector.getByRole('button', { name: 'Reset Explore', exact: true }).click();
+  await expect(primary).toBeChecked();
+});
+
+test('reviews, runs and resets a contact Behavior in the Bouncing ball example', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await createExample(page, 'Bouncing ball');
+  const editor = await stageBehavior(page, 'Ball');
+  await editor
+    .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+    .selectOption({ label: 'Floor contact' });
+  await approveBehavior(editor);
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await score.getByRole('button', { name: 'Play', exact: true }).click();
+  const physics = page.getByRole('region', { name: 'Physics values', exact: true });
+  await expect(physics.getByText(/^Hits [1-9]\d*$/)).toBeVisible();
+  await score.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+  await expect(physics.getByText('Hits 0', { exact: true })).toBeVisible();
+});

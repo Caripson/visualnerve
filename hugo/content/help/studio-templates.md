@@ -1,0 +1,51 @@
+---
+title: "Start from a Studio template"
+summary: "Open an editable Studio example or turn a whiteboard sketch into an interactive Player package."
+weight: 2
+---
+
+In the local Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose **Template guide** in the project toolbar to reopen its instructions.
+
+```sh
+cd frontend
+npm ci
+VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
+```
+
+Open Studio, complete its encrypted workspace setup, and accept local storage. All five templates use synthetic examples. [Open local Studio](http://127.0.0.1:5183/?studio=1)
+
+## Pick an example
+
+### Whiteboard walkthrough
+
+Use the sketch in Stage as a reference for **Intake → Review** in Charts. Edit either title or connect **Review** back to **Intake** to show work returning for clarification. You can build and edit the diagram with Score and Code closed. Open Score when you're ready to make a presentation. See the [walkthrough below](#from-a-sketch-to-an-interactive-explanation).
+
+### Checkout queue
+
+Compare two workloads at a checkout that serves one item at a time in 0.2 seconds. With seed 42 and all arrivals at the start, **Normal day** brings six items and **Rush hour** brings 24. Choose a **Score scenario** and select **Play**. Five items wait initially on a normal day and 23 wait in a rush. The queue drains as work completes. Stage shows **Rush hour** when the queue crosses its upper threshold. Choose **Hold Score** to watch the queue while the presentation stays put. Choose **Stop run** before selecting the other scenario. **Reset** repeats the current scenario from the beginning. Edit service time or capacity through **Assumptions** in Charts.
+
+### Countdown
+
+Select **Play** in Score. The 30-frame-per-second scene counts **3**, **2**, **1**, **Go!** on Stage. Scrub the playhead to see the animated card's position, color, scale and opacity at a specific frame. Try editing a keyframe on one of the card's Score rows. Choose **Return to live Score** to leave the scrub preview and **Reset** to return the run to its start. [Edit keyframes on Score and Stage](/help/presentations/#animate-a-sprite-in-studio)
+
+### Network redundancy
+
+Open **Explore** and select **Play**. The abstract model offers one item per second at the start and sends each new item to the first open route. Turn off **Primary route** and look for **Last route: Reserve route** in the readout. Turn off the reserve too and watch **Failed deliveries** increase. Open either route to resume new deliveries. Change **Offered load** to test a different input rate. **Reset** clears the run and restores the original routes and input rate.
+
+### Bouncing ball
+
+Select **Ball** and open **Sprite Behaviors** in Inspector. Select **Floor contact**, choose **Review saved source**, then **Allow saved source**. Play the example in Score. The ball falls under gravity of 9.81 m/s². Its mass is 1 kg and its restitution is 0.75. Its first floor contact changes its color, increments **Hits** and releases the Score wait. **Reset** restores the ball's pose and the counter.
+
+To draw another ball, stop the run, select **Draw circle** in Stage and draw above the floor. Choose **Enable physics** in Inspector. Try **Mass (kg)** 2.5 and **Restitution (bounce)** 0.8. The saved floor is a static body. Play to compare the bounces. When you pause, both the model and Score stop. **Hold Score** keeps the physics running while Score is held.
+
+## From a sketch to an interactive explanation
+
+1. Create a **Whiteboard walkthrough**. In Charts, open **Connect nodes**, choose **Review** in **From** and **Intake** in **To**, then choose **Connect**. The new arrow documents work returning for clarification.
+2. Open **Window → Cast**. Choose **Add image** and import your own PNG, JPEG or WebP sketch. Open **Window → Score** and choose **Create Score**. Select the new image in Cast and choose **Place at Score frame** with the playhead at frame `0`. The picture is now a sprite on a timed channel.
+3. In **Score controls → Markers and cues**, add a marker named `Review step` at frame `24`. Add a **Wait for signal** cue at the same frame and enter `continue-review` as its signal. This keeps the example at the review frame until you continue or reset.
+4. Select the imported picture from **Stage sprite**. In the **Keyframes** section of Inspector, choose **Opacity** under **Animated property**. Add offset `24` with opacity `0.6`. Use **Preview frame** `24` and **Preview** to check the dimmed sketch. Choose **Return to live Score** before testing the interaction.
+5. In **Sprite Behaviors → Activation preset**, choose `Review step` under **Activation marker** and select **Add marker activation Behavior**. Choose **Review saved source** and **Allow saved source**, then enable the attachment. Select **Preview Stage** and activate the picture. Score jumps to frame `24` and the picture dims. Choose **Send signal** on the wait row to continue, or **Reset** to start again.
+6. To include the diagram in the explanation, choose **Explain → Add step**. In the step settings, write a title and instructions, select `Review step` as the **Score marker**, and choose **Intake**, **Review** and their link under **Chart objects**. Choose **Save step**.
+7. Open **Window → Export Player package**, select the scene and your saved Explain step, and choose **Review package**. Choose **Open audience preview** to open the reviewed package in a separate Player tab. Open **Behavior sources** in Player and review and allow the included source for that session. Try the picture in **Free play** and choose **Explain** to see the saved step. Back in the editor, choose **Download Player package** to save the reviewed ZIP. [Player and publication guide](/help/presentations/)
+
+To compare a fresh playthrough with the current one, pause it and choose **Verify replay**. Use **Reset** to return to the captured starting state. After editing a saved project, use **Stop run** and **Play** to start with the new revision. Scrubbing **Preview frame** lets you inspect the picture and animation while retaining the live run position.

@@ -89,6 +89,7 @@ import { NotationLifecycle } from '../notation/lifecycle';
 import { notationAttachmentMoves } from '../notation/attachments';
 import { documentProfilePreference } from '../collaboration/profile-preference';
 import { getStudioProject, remapStudioGraph } from '../studio/document';
+import { studioDevEnabled } from '../studio/feature';
 import {
   decodeWorkspaceTransfer,
   projectTransferHasStudioMedia,
@@ -1383,8 +1384,20 @@ export class Repository {
         return undefined as T;
       });
     }
-    if (collection === 'templates' && read)
+    if (collection === 'templates' && read) {
+      if (import.meta.env.DEV && studioDevEnabled && !action) {
+        const { studioTemplateRecords } = await import('./studio-templates');
+        await this.commandReady(options);
+        const studio = studioTemplateRecords(id);
+        if (id && studio.length) return studio[0] as T;
+        if (!id) {
+          const reserved = new Set(studio.map((record) => record.id));
+          const stored = await this.db.templates.toArray();
+          return [...stored.filter((record) => !reserved.has(record.id)), ...studio] as T;
+        }
+      }
       return (id ? await this.db.templates.get(id) : await this.db.templates.toArray()) as T;
+    }
     if (collection === 'workspace' && action === undefined && id === 'export' && read) {
       const backup = await this.db.backup();
       if (workspaceBackupContainsStudio(backup))
@@ -1659,6 +1672,22 @@ export class Repository {
           return (type ? diagrams.filter((diagram) => diagram.type === type) : diagrams) as T;
         }
         const data = object(payload);
+        if (
+          import.meta.env.DEV &&
+          studioDevEnabled &&
+          method === 'POST' &&
+          typeof data.template === 'string' &&
+          data.template.startsWith('studio-')
+        ) {
+          const { studioTemplateCreation } = await import('./studio-templates');
+          await this.commandReady(options);
+          const graph = studioTemplateCreation(data);
+          const authorize: WriteGuard = async (scope) => {
+            await options.beforeWrite?.(scope);
+            options.signal?.throwIfAborted();
+          };
+          return (await this.saveGraph(graph, 0, authorize)).diagram as T;
+        }
         if (data.template === 'ibm-flowcharting') {
           if (data.mode !== undefined || (data.type !== undefined && data.type !== 'flowchart'))
             throw new StorageError(

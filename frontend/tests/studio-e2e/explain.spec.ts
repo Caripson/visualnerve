@@ -5,7 +5,9 @@ import type { StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
-const countdown = fileURLToPath(new URL('../fixtures/studio/countdown.json', import.meta.url));
+const countdown = fileURLToPath(
+  new URL('../../src/studio/template-fixtures/countdown.json', import.meta.url),
+);
 const panelName = 'Explain';
 
 type Step = {

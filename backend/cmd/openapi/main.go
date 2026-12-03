@@ -163,8 +163,12 @@ func main() {
 		}
 		if name == "Diagram" {
 			create["required"] = []string{"name"}
-			cp["template"] = object{"type": "string", "enum": append(append([]string{"time-series-analysis", "ibm-flowcharting"}, model.NotationTemplateKeys...), infrastructureTemplateKeys...), "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here."}
-			create["allOf"] = []any{object{"anyOf": []any{object{"not": object{"required": []string{"template"}, "properties": object{"template": object{"enum": infrastructureTemplateKeys}}}}, object{"properties": object{"type": simEnum("process-simulator")}, "not": object{"required": []string{"mode"}}}}}}
+			keys := append(append(append([]string{"time-series-analysis", "ibm-flowcharting"}, model.NotationTemplateKeys...), infrastructureTemplateKeys...), studioTemplateKeys...)
+			cp["template"] = object{"type": "string", "enum": keys, "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. " + studioTemplatePolicy + " GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here."}
+			create["allOf"] = []any{
+				object{"anyOf": []any{object{"not": object{"required": []string{"template"}, "properties": object{"template": object{"enum": infrastructureTemplateKeys}}}}, object{"properties": object{"type": simEnum("process-simulator")}, "not": object{"required": []string{"mode"}}}}},
+				studioTemplateConstraint(),
+			}
 			cp["mode"] = object{"type": "string", "enum": []string{"example", "import"}, "default": "example", "description": "For template:time-series-analysis, choose locally packaged illustrative data or an empty import workspace."}
 		}
 		schemas[name+"Input"] = create
@@ -193,7 +197,7 @@ func main() {
 		"id":   object{"type": "string", "minLength": 1, "description": "Stable template key, such as ibm-flowcharting, process-simulator-blank (guided empty setup) or process-simulator (kiosk example); template keys are not graph UUIDs."},
 		"name": object{"type": "string"}, "builtin": object{"type": "boolean"}, "graph": ref("Graph"),
 	})
-	schemas["TemplateRecord"].(object)["description"] = "Browser-local built-in or user template with its complete reusable native graph. Classic Flowcharting (ibm-flowcharting; Based on the IBM GX20-8020 stencil) retains type flowchart and nodes[].flowchartSymbol; a Process Simulator template includes graph.simulation. Discovery requires an accepted, connected browser and at least Read only access; records are not stored by the server."
+	schemas["TemplateRecord"].(object)["description"] = "Browser-local built-in or user template with its complete reusable native graph. Classic Flowcharting (ibm-flowcharting; Based on the IBM GX20-8020 stencil) retains type flowchart and nodes[].flowchartSymbol; a Process Simulator template includes graph.simulation. In a connected Studio development workspace, the five bundled Studio templates appear as read-only catalog previews. Discovery requires an accepted, connected browser and at least Read only access; records are not stored by the server."
 	// CSV source records are validated in the browser and forwarded losslessly by the bridge.
 	schemas["CsvDataset"] = object{
 		"type":                 "object",
@@ -306,12 +310,14 @@ func main() {
 	lockOperation["description"] = workspaceSecurityPolicyDescription + workspaceSecurityReauthorizationDescription
 	lockOperation["requestBody"].(object)["required"] = false
 	add("GET", "/templates", "Discover browser-local templates and complete graphs, including Classic Flowcharting, guided Process Simulator and kiosk example", "", "TemplateRecord[]", "200")
+	paths["/templates"].(object)["get"].(object)["description"] = "An enabled Studio development workspace also lists read-only previews for its five built-in templates. " + studioTemplatePolicy
 	add("GET", "/flowchart/symbols", "Discover the complete IBM Flowcharting symbol catalog; read-only access allowed", "", "FlowchartSymbolRecord[]", "200")
 	paths["/flowchart/symbols"].(object)["get"].(object)["description"] = flowchartPolicy
 	add("GET", "/flowchart/stencils", "Discover the exact original and revised IBM stencil cutout memberships; read-only access allowed", "", "FlowchartStencilRecord[]", "200")
 	paths["/flowchart/stencils"].(object)["get"].(object)["description"] = flowchartPolicy
 	add("GET", "/templates/{templateId}", "Read one browser-local template by its stable string key", "", "TemplateRecord", "200")
 	paths["/templates/{templateId}"].(object)["get"].(object)["parameters"] = []any{object{"name": "templateId", "in": "path", "required": true, "schema": object{"type": "string", "minLength": 1}}}
+	paths["/templates/{templateId}"].(object)["get"].(object)["description"] = "A built-in Studio template preview is available only in the enabled Studio development workspace. Create an independent copy through POST /diagrams."
 	addPresentationPaths(add)
 	addUnderstandingPaths(add, paths)
 	addSimulationPaths(add, paths)

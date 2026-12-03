@@ -34,6 +34,10 @@ import { VaultSettings } from '../security/VaultSettings';
 import { vaultSession } from '../storage/runtime';
 import { isEncryptedWorkspaceSurface } from '../security/surface';
 import { getIbmSymbol } from '../flowchart/ibm-symbols';
+import { studioDevEnabled } from '../studio/feature';
+import { studioTemplateInfo, studioTemplates } from '../studio/template-catalog';
+import { StudioTemplateCard } from '../studio/StudioTemplateCard';
+import { StudioTemplateInstructions } from '../studio/StudioTemplateGuide';
 import {
   TemplatePreview,
   notationTemplate,
@@ -52,10 +56,13 @@ export function NewDiagram({ close }: { close: () => void }) {
   const [analyticsMode, setAnalyticsMode] = useState<'example' | 'import'>('example');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const visibleTemplates = templates.filter((value) =>
+  const showStudio = import.meta.env.DEV && studioDevEnabled;
+  const catalog = showStudio ? [...templates, ...studioTemplates] : templates;
+  const visibleTemplates = catalog.filter((value) =>
     templateMatches(value, query, collection, templateLabel(translate, value.key, value.name)),
   );
-  const selectedTemplate = templates.find((value) => value.key === template)!;
+  const selectedTemplate = catalog.find((value) => value.key === template)!;
+  const selectedStudio = showStudio ? studioTemplateInfo(template) : undefined;
   return (
     <Modal title={translate('workspace.newDiagram')} close={close} wide>
       <form
@@ -108,16 +115,18 @@ export function NewDiagram({ close }: { close: () => void }) {
               value={collection}
               onChange={(event) => setCollection(event.target.value as TemplateCollectionFilter)}
             >
-              {templateCollections.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
+              {templateCollections
+                .filter(([value]) => value !== 'studio' || showStudio)
+                .map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </Field>
         </div>
         <p role="status" style={{ fontSize: 12, color: 'var(--muted)' }}>
-          {visibleTemplates.length} of {templates.length} templates · Selected:{' '}
+          {visibleTemplates.length} of {catalog.length} templates · Selected:{' '}
           {templateLabel(translate, selectedTemplate.key, selectedTemplate.name)}
         </p>
         {!visibleTemplates.length && (
@@ -135,124 +144,149 @@ export function NewDiagram({ close }: { close: () => void }) {
               <h3 id={`template-group-${group.id}`} style={{ fontSize: 13, margin: '0 0 10px' }}>
                 {group.label}
               </h3>
-              <div className="template-grid">
-                {members.map((t) => (
-                  <button
-                    type="button"
-                    key={t.key}
-                    className={`template-option ${template === t.key ? 'selected' : ''}`}
-                    aria-pressed={template === t.key}
-                    onClick={() => setTemplate(t.key)}
-                  >
-                    <div
-                      className={`template-preview ${notationTemplate(t.key) ? 'preview-notation' : t.key === 'ibm-flowcharting' ? 'preview-ibm' : t.key === 'time-series-analysis' ? 'preview-analytics' : `preview-${t.type}`}`}
-                      style={
-                        notationTemplate(t.key)
-                          ? { height: 84, color: 'var(--accent)', padding: 4 }
-                          : infrastructureTemplateHints[t.key]
-                            ? { display: 'grid', placeItems: 'center', color: 'var(--accent)' }
-                            : t.key === 'ibm-flowcharting'
-                              ? { display: 'grid', placeItems: 'center', color: 'var(--accent)' }
-                              : undefined
-                      }
-                      aria-hidden="true"
+              <div
+                className={
+                  group.id === 'studio' ? 'template-grid studio-template-gallery' : 'template-grid'
+                }
+              >
+                {members.map((t) => {
+                  const studio = showStudio && studioTemplateInfo(t.key);
+                  if (studio)
+                    return (
+                      <StudioTemplateCard
+                        key={t.key}
+                        template={studio}
+                        selected={template === t.key}
+                        select={() => {
+                          if (name === 'Untitled diagram' || name === selectedStudio?.name)
+                            setName(studio.name);
+                          setTemplate(t.key);
+                        }}
+                      />
+                    );
+                  return (
+                    <button
+                      type="button"
+                      key={t.key}
+                      className={`template-option ${template === t.key ? 'selected' : ''}`}
+                      aria-pressed={template === t.key}
+                      onClick={() => setTemplate(t.key)}
                     >
-                      {notationTemplate(t.key) ? (
-                        <TemplatePreview templateKey={t.key} />
-                      ) : infrastructureTemplateHints[t.key] ? (
-                        <InfrastructureTemplatePreview templateKey={t.key} />
-                      ) : t.key === 'ibm-flowcharting' ? (
-                        <svg viewBox="0 0 140 64" style={{ width: '90%', height: '90%' }}>
-                          <path
-                            d="M34 32H51M83 32H104"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                          />
-                          <path
-                            d="M47 29L51 32L47 35M100 29L104 32L100 35"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                          />
-                          {(
-                            [
-                              ['ibm-process', 'translate(4 18) scale(.3 .28)'],
-                              ['ibm-decision', 'translate(51 13) scale(.32 .38)'],
-                              ['ibm-document', 'translate(104 18) scale(.3 .3)'],
-                            ] as const
-                          ).map(([id, transform]) => (
+                      <div
+                        className={`template-preview ${notationTemplate(t.key) ? 'preview-notation' : t.key === 'ibm-flowcharting' ? 'preview-ibm' : t.key === 'time-series-analysis' ? 'preview-analytics' : `preview-${t.type}`}`}
+                        style={
+                          notationTemplate(t.key)
+                            ? { height: 84, color: 'var(--accent)', padding: 4 }
+                            : infrastructureTemplateHints[t.key]
+                              ? { display: 'grid', placeItems: 'center', color: 'var(--accent)' }
+                              : t.key === 'ibm-flowcharting'
+                                ? { display: 'grid', placeItems: 'center', color: 'var(--accent)' }
+                                : undefined
+                        }
+                        aria-hidden="true"
+                      >
+                        {notationTemplate(t.key) ? (
+                          <TemplatePreview templateKey={t.key} />
+                        ) : infrastructureTemplateHints[t.key] ? (
+                          <InfrastructureTemplatePreview templateKey={t.key} />
+                        ) : t.key === 'ibm-flowcharting' ? (
+                          <svg viewBox="0 0 140 64" style={{ width: '90%', height: '90%' }}>
                             <path
-                              key={id}
-                              data-ibm-preview={id}
-                              d={getIbmSymbol(id)!.outlinePath}
-                              transform={transform}
-                              fill="var(--surface)"
+                              d="M34 32H51M83 32H104"
+                              fill="none"
                               stroke="currentColor"
                               strokeWidth="1.5"
-                              vectorEffect="non-scaling-stroke"
-                              strokeLinejoin="round"
                             />
-                          ))}
-                        </svg>
-                      ) : t.key === 'time-series-analysis' ? (
-                        <svg viewBox="0 0 140 64">
-                          <path
-                            d="M8 52H132M8 8V52"
-                            fill="none"
-                            stroke="currentColor"
-                            opacity=".3"
-                          />
-                          <path
-                            d="M10 45L26 38L42 40L58 27L74 31L90 14L106 19L130 8"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                          />
-                          <path
-                            d="M8 25H132"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeDasharray="4 4"
-                            opacity=".5"
-                          />
-                          <circle cx="90" cy="14" r="4" fill="currentColor" />
-                        </svg>
-                      ) : (
-                        <>
-                          <span />
-                          <i />
-                          <i />
-                          <i />
-                        </>
-                      )}
-                    </div>
-                    <b>{templateLabel(translate, t.key, t.name)}</b>
-                    <small>
-                      {notationTemplate(t.key)
-                        ? `${t.nodes} editable example objects · ${notationTemplate(t.key)!.diagramKind.replaceAll('-', ' ')}`
-                        : infrastructureTemplateHints[t.key]
-                          ? infrastructureTemplateHints[t.key]
-                          : t.key === 'ibm-flowcharting'
-                            ? 'Based on the IBM GX20-8020 stencil'
-                            : t.key === 'time-series-analysis'
-                              ? 'Import → Explore → Measure → Detect → Validate → Simulate'
-                              : t.key === 'process-simulator-blank'
-                                ? translate('dialogs.templateGuidedProcessHint')
-                                : t.key === 'process-simulator'
-                                  ? translate('dialogs.templateKioskHint')
-                                  : t.key === 'delivery-network-simulator'
-                                    ? translate('dialogs.templateNestedProcessHint')
-                                    : t.nodes
-                                      ? translate('dialogs.templateCounts', {
-                                          count: t.nodes,
-                                          type: diagramModeLabel(translate, t.type),
-                                        })
-                                      : translate('dialogs.blankTemplateHint')}
-                    </small>
-                  </button>
-                ))}
+                            <path
+                              d="M47 29L51 32L47 35M100 29L104 32L100 35"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                            />
+                            {(
+                              [
+                                ['ibm-process', 'translate(4 18) scale(.3 .28)'],
+                                ['ibm-decision', 'translate(51 13) scale(.32 .38)'],
+                                ['ibm-document', 'translate(104 18) scale(.3 .3)'],
+                              ] as const
+                            ).map(([id, transform]) => (
+                              <path
+                                key={id}
+                                data-ibm-preview={id}
+                                d={getIbmSymbol(id)!.outlinePath}
+                                transform={transform}
+                                fill="var(--surface)"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                                vectorEffect="non-scaling-stroke"
+                                strokeLinejoin="round"
+                              />
+                            ))}
+                          </svg>
+                        ) : t.key === 'time-series-analysis' ? (
+                          <svg viewBox="0 0 140 64">
+                            <path
+                              d="M8 52H132M8 8V52"
+                              fill="none"
+                              stroke="currentColor"
+                              opacity=".3"
+                            />
+                            <path
+                              d="M10 45L26 38L42 40L58 27L74 31L90 14L106 19L130 8"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="3"
+                            />
+                            <path
+                              d="M8 25H132"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeDasharray="4 4"
+                              opacity=".5"
+                            />
+                            <circle cx="90" cy="14" r="4" fill="currentColor" />
+                          </svg>
+                        ) : (
+                          <>
+                            <span />
+                            <i />
+                            <i />
+                            <i />
+                          </>
+                        )}
+                      </div>
+                      <b>{templateLabel(translate, t.key, t.name)}</b>
+                      <small>
+                        {notationTemplate(t.key)
+                          ? `${t.nodes} editable example objects · ${notationTemplate(t.key)!.diagramKind.replaceAll('-', ' ')}`
+                          : infrastructureTemplateHints[t.key]
+                            ? infrastructureTemplateHints[t.key]
+                            : t.key === 'ibm-flowcharting'
+                              ? 'Based on the IBM GX20-8020 stencil'
+                              : t.key === 'time-series-analysis'
+                                ? 'Import → Explore → Measure → Detect → Validate → Simulate'
+                                : t.key === 'process-simulator-blank'
+                                  ? translate('dialogs.templateGuidedProcessHint')
+                                  : t.key === 'process-simulator'
+                                    ? translate('dialogs.templateKioskHint')
+                                    : t.key === 'delivery-network-simulator'
+                                      ? translate('dialogs.templateNestedProcessHint')
+                                      : t.nodes
+                                        ? translate('dialogs.templateCounts', {
+                                            count: t.nodes,
+                                            type: diagramModeLabel(translate, t.type),
+                                          })
+                                        : translate('dialogs.blankTemplateHint')}
+                      </small>
+                    </button>
+                  );
+                })}
               </div>
+              {group.id === 'studio' &&
+                selectedStudio &&
+                members.some(({ key }) => key === selectedStudio.key) && (
+                  <StudioTemplateInstructions template={selectedStudio} />
+                )}
             </section>
           );
         })}

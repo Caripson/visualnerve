@@ -74,7 +74,8 @@
   font-weight: 600;
 }
 
-.studio-score-preview-control label {
+.studio-score-preview-control label,
+.studio-score-scenario {
   display: flex;
   align-items: center;
   gap: 0.375rem;

@@ -8,7 +8,19 @@ npm ci
 VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
 ```
 
-Öppna Studio och importera exempelfilerna via **Import** i vänsterspalten. Filerna innehåller syntetiska data. [Studio lokalt](http://127.0.0.1:5183/?studio=1)
+Öppna Studio och välj **New diagram → Template collection → Studio examples**. Välj ett exempel och skapa en namngiven, redigerbar kopia. **Template guide** öppnar samma instruktioner i projektet. Exempelfilerna längre ned kan också öppnas via **Import**. Exemplen använder syntetiska data. [Studio lokalt](http://127.0.0.1:5183/?studio=1)
+
+## Börja med en Studio-mall
+
+| Mall | Prova | Förväntat resultat |
+| --- | --- | --- |
+| **Whiteboard walkthrough** | Redigera **Intake → Review** i Charts och jämför med **Checkout sketch** i Stage. Öppna **Window → Score** när du vill lägga till en presentation. | Skissen och de två redigerbara noderna går att använda direkt för att bygga ett vanligt diagram. |
+| **Checkout queue** | Välj **Normal day** eller **Rush hour** under **Score scenario** och välj **Play**. En arbetsplats behandlar ett ärende åt gången på 0,2 sekunder med fast seed 42. | Om sex respektive 24 ärenden kommer samtidigt väntar fem respektive 23 vid start. I Rusning flyttas presentationen till **Rush hour** när kön går över tröskeln. Prova **Hold Score** och följ kön i Charts. **Reset** upprepar samma scenario. Välj **Stop run** före scenariobyte. |
+| **Countdown** | Välj **Play** i Score. Flytta sedan spelhuvudet och redigera en nyckelbild på **Countdown card**. | Stage visar **3**, **2**, **1** och **Go!** i en 30 fps-scen. **Reset** går tillbaka till början av Score. |
+| **Network redundancy** | Välj **Explore → Play**. Standardlasten är ett ärende per sekund. Stäng **Primary route** och stäng sedan **Reserve route**. | Nya ärenden använder reservvägen när den är öppen. **Failed deliveries** ökar när båda vägarna är stängda. **Reset** öppnar båda igen. |
+| **Bouncing ball** | Granska **Floor contact** på **Ball** i Inspector och välj **Allow saved source**. Välj **Play**. Bollen har 1 kg massa och studskoefficient 0,75. | Första golvkontakten ändrar bollens färg, ökar **Hits** och släpper Score-väntan. **Reset** återställer bollen och räknaren. Välj **Stop run** för att rita en ny cirkel eller ändra fysikvärden. |
+
+Följ guiden från bildimport och nodkoppling till en markör, en nyckelbild, en aktiverings-Behavior och en fristående Player. [Från skiss till delbar Studio-förklaring](../hugo/content/help/studio-templates.md#from-a-sketch-to-an-interactive-explanation) · [Skapa samma mall via REST eller MCP](STUDIO_DEV_MCP.md#create-a-studio-template-copy)
 
 Använd **Charts** för diagram och processmodell. **Stage** visar sprites, inklusive skisser och Score-presentationer, i en egen vy. Öppna de paneler du behöver via **Window** i översta menyraden, till exempel **Cast**, **Inspector**, **Score** och den separata **Code**-panelen. På smala skärmar växlar knapparna **Charts** och **Stage** mellan arbetsytorna.
 
@@ -101,7 +113,7 @@ Välj **Open queue example** för att prova bemanning och inflöde. Spela med **
 
 ## 1. Från skiss till Normaldag och Rusning
 
-1. Importera köexemplet. Öppna **Cast**, välj **Add image** och lägg till kassaskissen. Använd **Place on Stage** eller dra bilden till Stage och markera **Lock geometry** i Inspector. Välj **Fit Stage** om skissen hamnar utanför vyn. [Köexemplet](../frontend/tests/fixtures/studio/queue-score.json) · [Kassaskissen](../frontend/tests/fixtures/studio/checkout-whiteboard.png)
+1. Importera köexemplet. Öppna **Cast**, välj **Add image** och lägg till kassaskissen. Använd **Place on Stage** eller dra bilden till Stage och markera **Lock geometry** i Inspector. Välj **Fit Stage** om skissen hamnar utanför vyn. [Köexemplet](../frontend/tests/fixtures/studio/queue-score.json) · [Kassaskissen](../frontend/src/studio/template-fixtures/checkout-whiteboard.png)
 2. Välj noden **Work** i Charts. Använd **Add next** och **Insert work step** för att lägga in en ansluten arbetsnod. Upprepa från den nya noden. Öppna **Assumptions** och ge de två nya noderna namnen **Checkout** och **Receipt**. Ange behandlingstiderna `0.003` respektive `0.002` minuter. Sätt **Source start (minutes)** till `0.05` på **Arrivals** och byt namn på **Revenue** till **Exit**.
 3. I **Assumptions** väljer du den ursprungliga noden **Work** och klickar på **Delete process node**. Öppna **connections** och koppla **Arrivals** till **Checkout**. Sätt **Travel time** till `0` på **Checkout → Receipt** och **Receipt → Exit** så att hela flödet hinner köra inom åtta sekunder. Välj **Apply assumptions**. Den färdiga kedjan ska vara **Arrivals → Checkout → Receipt → Exit**.
 4. Välj **Workspace fullscreen** vid behov och använd **Fit view** i Charts för att se hela kedjan. Välj **Play** i panelen **Score** och tryck **Hold Score** när **Normalday** visas på Stage. Över 20 väntande flyttar signalen Score till **Rush**, där kön och simuleringstiden fortsätter förändras medan Score hålls stilla. Följ arbetsnodernas kömått i Charts. Under 10 väntande flyttar styrspåret tillbaka till **Normalday**. Både **Checkout** och **Receipt** visar 24 slutförda arbetsenheter när körningen är klar.
@@ -113,7 +125,7 @@ Importera kön med Behaviors för att se en faktisk reservkassa. De två sprites
 
 ## 2. Nedräkning i Stage-helskärm
 
-1. Importera nedräkningsexemplet. [Nedräkning](../frontend/tests/fixtures/studio/countdown.json)
+1. Välj **Countdown** bland **Studio examples** i **New diagram**. Du kan också importera nedräkningsfilen. [Nedräkning](../frontend/src/studio/template-fixtures/countdown.json)
 2. Klicka eller dra i tidslinjalen i Score. **Score zoom** ändrar tidslinjens skala. Det går också att välja en frame under **Preview frame** och trycka **Preview**. Rutan ändrar position, storlek, färg och opacitet längs de sparade nyckelbilderna. Välj **Stage fullscreen** i Stage-rubriken och använd **Exit fullscreen** eller Escape för att återställa fokus.
 3. Välj spannet för **Countdown card** i Score. Varje sparad egenskap har en egen rad. Välj positionsnyckeln vid bildruta 24 för att ändra dess värde, **Frame offset** eller **Easing to next keyframe**. Linjalen visar scenens bildrutor. **Frame offset** räknas från spannets början. Dra nyckeln till en ledig bildruta eller fokusera den och använd vänster eller höger piltangent. Skift flyttar tio bildrutor i taget. Ett drag sparar en ändring som går att ångra.
 4. Flytta spelhuvudet till bildruta 40 i samma spann. Välj **Rotation** under **Score keyframe property** och välj **Add keyframe at frame 40**. Ange rotationen i radianer och välj **Add keyframe**. Om egenskapen redan har en nyckelbild på spelhuvudet öppnar **Edit keyframe at frame 40** den befintliga nyckeln.

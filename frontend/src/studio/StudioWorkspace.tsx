@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { Diamond, Download, ScanLine, Settings2 } from 'lucide-react';
+import { BookOpen, Diamond, Download, ScanLine, Settings2 } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -52,6 +52,8 @@ import {
   type StudioCastBehaviorTarget,
 } from './StudioCastPanel';
 import { StudioCastCollections } from './StudioCastCollections';
+import { StudioTemplateInstructions } from './StudioTemplateGuide';
+import { studioTemplateInfo } from './template-catalog';
 import { importStudioCastCollection } from './cast-collections';
 import {
   StudioCastContentEditor,
@@ -386,6 +388,8 @@ function StudioWorkspaceView({
 }: StudioWorkspaceProps) {
   const diagramId = graph.diagram.id;
   const project = useMemo(() => getStudioProject(graph), [graph]);
+  const template = studioTemplateInfo(graph.diagram.metadata.studioTemplate);
+  const [templateGuideOpen, setTemplateGuideOpen] = useState(false);
   useSyncExternalStore(
     simulationService.subscribe,
     simulationService.version,
@@ -455,6 +459,7 @@ function StudioWorkspaceView({
   const livePosition = previewPosition ?? live?.score.position;
   const [runError, setRunError] = useState('');
   const [signals, setSignals] = useState({ upper: '20', lower: '10' });
+  const [requestedScenarioId, setRequestedScenarioId] = useState('');
   const [runModelBehaviors, setRunModelBehaviors] = useState(false);
   const [reserveNode, setReserveNode] = useState('');
   const [codeFrame, setCodeFrame] = useState('0');
@@ -1554,8 +1559,10 @@ function StudioWorkspaceView({
   }
 
   function studioStartOptions(saved: Graph): StudioSimulationStart {
+    const scenarioId = saved.simulation?.scenarios.find(({ id }) => id === requestedScenarioId)?.id;
     return {
       useModelBehaviors: runModelBehaviors,
+      ...(scenarioId ? { scenarioId } : {}),
       ...(saved.simulation
         ? {
             queueSignals: {
@@ -2492,6 +2499,8 @@ function StudioWorkspaceView({
     </>
   );
 
+  const scoreScenarios = (run?.model ?? graph.simulation)?.scenarios ?? [];
+  const scoreScenarioId = (run ? run.options.scenarioId : requestedScenarioId) ?? '';
   const score =
     project && scene ? (
       <div
@@ -2552,6 +2561,18 @@ function StudioWorkspaceView({
           snapshot={live?.score}
           modelTick={live?.tick}
           status={live?.status}
+          scenario={
+            scoreScenarios.length
+              ? {
+                  id: scoreScenarios.some(({ id }) => id === scoreScenarioId)
+                    ? scoreScenarioId
+                    : '',
+                  choices: scoreScenarios,
+                  locked: !!run,
+                  select: setRequestedScenarioId,
+                }
+              : undefined
+          }
           running={live?.status === 'running'}
           pausedOnBehaviorFault={!!behaviorFault}
           preview={previewPosition}
@@ -3026,6 +3047,16 @@ function StudioWorkspaceView({
           )}
         </div>
       )}
+      {template && (
+        <button
+          type="button"
+          className="studio-template-guide-button"
+          onClick={() => setTemplateGuideOpen(true)}
+        >
+          <BookOpen size={14} aria-hidden="true" />
+          Template guide
+        </button>
+      )}
       {studioToolsOpen && !!project?.sprites.length && (
         <select
           aria-label="Stage sprite"
@@ -3185,6 +3216,11 @@ function StudioWorkspaceView({
             onSave={createStageMember}
             onCancel={() => setStageMemberDraft(undefined)}
           />
+        </Modal>
+      )}
+      {templateGuideOpen && template && (
+        <Modal title={`${template.name} guide`} close={() => setTemplateGuideOpen(false)}>
+          <StudioTemplateInstructions template={template} />
         </Modal>
       )}
       {editable && castCollectionsOpen && (

@@ -1,0 +1,100 @@
+export interface StudioTemplateInfo {
+  key: StudioTemplateKey;
+  name: string;
+  type: 'blank' | 'freeform' | 'flowchart' | 'process-simulator';
+  nodes: number;
+  summary: string;
+  assumptions: string;
+  steps: readonly string[];
+  result: string;
+  edit: string;
+}
+
+export type StudioTemplateKey =
+  | 'studio-whiteboard'
+  | 'studio-queue'
+  | 'studio-countdown'
+  | 'studio-redundancy'
+  | 'studio-bouncing-ball';
+
+export const studioTemplates: readonly StudioTemplateInfo[] = [
+  {
+    key: 'studio-whiteboard',
+    name: 'Whiteboard walkthrough',
+    type: 'flowchart',
+    nodes: 2,
+    summary: 'Turn a sketch into two connected Charts nodes.',
+    assumptions: 'The checkout sketch shows a single handoff from Intake to Review.',
+    steps: [
+      'Use Build to edit the cards in Charts. Open Stage from Window to see the original sketch.',
+      'Move a card or connect the cards using their handles. Choose Undo to reverse the last edit.',
+    ],
+    result: 'Charts starts with two editable cards and one directional connection.',
+    edit: 'Rename a card, change the connection, or use Cast to add your own sketch.',
+  },
+  {
+    key: 'studio-queue',
+    name: 'Checkout queue',
+    type: 'process-simulator',
+    nodes: 3,
+    summary: 'Compare Normal day and Rush hour at one checkout.',
+    assumptions:
+      'One worker handles an item every 0.2 seconds. With seed 42, Normal day starts with 6 arrivals and Rush hour starts with 24.',
+    steps: [
+      'Choose Normal day in the Score scenario selector, then choose Play.',
+      'Choose Stop run, select Rush hour, and play again. Reset repeats the current scenario.',
+    ],
+    result: 'The initial queue has 5 waiting on Normal day and 23 waiting during Rush hour.',
+    edit: 'Change the rush threshold in Score or adjust the worker capacity in the saved model.',
+  },
+  {
+    key: 'studio-countdown',
+    name: 'Countdown',
+    type: 'freeform',
+    nodes: 0,
+    summary: 'Animate a Stage card with keyframes and a timed reveal.',
+    assumptions: 'The presentation uses one 150-frame scene at 30 frames per second.',
+    steps: [
+      'Scrub the Score ruler and watch the card on Stage. Return to live Score before choosing Play.',
+      'Play the scene, then choose Reset to return to the start.',
+    ],
+    result: 'The card animates through its saved keys and Go! appears near the end.',
+    edit: 'Select the card’s span in Score. Open a keyframe to change its value or easing.',
+  },
+  {
+    key: 'studio-redundancy',
+    name: 'Network redundancy',
+    type: 'process-simulator',
+    nodes: 5,
+    summary: 'Close a route and watch traffic switch to the reserve.',
+    assumptions:
+      'One item arrives per second at the initial load. The router tries the primary path first and uses the reserve when the primary is closed.',
+    steps: [
+      'Open Explore and choose Play Explore. Turn Primary route off while Reserve route stays on.',
+      'Turn Reserve route off to observe failures. Choose Reset Explore to restore both routes.',
+    ],
+    result:
+      'The reserve path handles new arrivals after the primary closes. New arrivals fail when both routes are closed.',
+    edit: 'Change Offered load in Explore or adjust processing time on a saved Work node.',
+  },
+  {
+    key: 'studio-bouncing-ball',
+    name: 'Bouncing ball',
+    type: 'blank',
+    nodes: 0,
+    summary: 'Drop a 1 kg ball onto a fixed floor and count contacts.',
+    assumptions:
+      'The ball starts at rest under 9.81 m/s² gravity. Its restitution is 0.75 and the floor is fixed.',
+    steps: [
+      'Select Ball on Stage and review its Floor contact Behavior in Inspector. Choose Play in Score.',
+      'Watch for the first contact, then choose Reset. Use Stop run before editing the ball or drawing a new Circle.',
+    ],
+    result:
+      'The ball bounces on the floor. The reviewed contact Behavior changes its color, counts hits and releases the Score wait.',
+    edit: 'Select a circle in Stage, enable physics if needed, and change Mass or Bounce in Inspector.',
+  },
+];
+
+export function studioTemplateInfo(key: unknown): StudioTemplateInfo | undefined {
+  return studioTemplates.find((entry) => entry.key === key);
+}

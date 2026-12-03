@@ -1,5 +1,6 @@
 import { useId, useMemo } from 'react';
 import type { GraphNode } from '../model/types';
+import { studioTemplateInfo } from '../studio/template-catalog';
 import { notationGeometry } from './geometry';
 import {
   notationConnectorPaths,
@@ -15,6 +16,7 @@ import type { NotationSide } from './types';
 export const templateCollections = [
   ['all', 'All templates'],
   ['ordinary', 'General diagrams'],
+  ['studio', 'Studio examples'],
   ['hipo', 'HIPO'],
   ['dfd', 'Classic DFDs'],
   ['uml', 'UML'],
@@ -34,6 +36,7 @@ const structuralUml = new Set([
 ]);
 export const templateGroups = [
   { id: 'ordinary', label: 'General diagrams' },
+  { id: 'studio', label: 'Studio examples' },
   { id: 'hipo', label: 'HIPO documentation' },
   { id: 'dfd', label: 'Classic data-flow diagrams' },
   { id: 'uml-structure', label: 'UML · Structure' },
@@ -46,6 +49,7 @@ export function notationTemplate(key: string) {
   return notationTemplates.find((template) => template.key === key);
 }
 export function templateGroup(key: string) {
+  if (import.meta.env.DEV && studioTemplateInfo(key)) return 'studio';
   const notation = notationTemplate(key);
   if (notation?.collection === 'uml')
     return structuralUml.has(notation.diagramKind) ? 'uml-structure' : 'uml-behavior';
@@ -77,6 +81,7 @@ export function templateMatches(
   )
     return false;
   const notation = notationTemplate(template.key);
+  const studio = import.meta.env.DEV ? studioTemplateInfo(template.key) : undefined;
   const haystack = [
     displayName,
     template.name,
@@ -84,6 +89,7 @@ export function templateMatches(
     template.type,
     templateGroups.find((value) => value.id === group)?.label,
     notation?.diagramKind,
+    studio?.summary,
   ]
     .join(' ')
     .toLocaleLowerCase()

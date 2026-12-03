@@ -10,6 +10,7 @@ import {
 } from "./bridge-downloads.mjs";
 const helpGuides = [
   "getting-started",
+  "studio-templates",
   "editing",
   "layouts",
   "3d",

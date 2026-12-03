@@ -1,0 +1,54 @@
+package main
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestStudioTemplateContractUsesExistingRoutesAndExactDevelopmentCreationInputs(t *testing.T) {
+	doc := generatedCollaborationDocument(t)
+	paths := doc["paths"].(object)
+	for _, path := range []string{"/templates", "/templates/{templateId}"} {
+		op := paths[path].(object)["get"].(object)
+		if !strings.Contains(op["description"].(string), "Studio development workspace") || op["x-visual-nerve-dev-only"] != nil {
+			t.Fatal("ordinary template reads remain available, with studio-only template records", path)
+		}
+	}
+	schemas := doc["components"].(object)["schemas"].(object)
+	input := schemas["DiagramInput"].(object)
+	enum := input["properties"].(object)["template"].(object)["enum"].([]any)
+	want := map[string]string{
+		"studio-whiteboard": "flowchart", "studio-queue": "process-simulator", "studio-countdown": "freeform",
+		"studio-redundancy": "process-simulator", "studio-bouncing-ball": "blank",
+	}
+	for key := range want {
+		if !slices.Contains(enum, any(key)) {
+			t.Fatal("missing supported Studio key", key)
+		}
+	}
+	constraints := input["allOf"].([]any)
+	var found map[string]string
+	for _, raw := range constraints {
+		for _, choice := range raw.(object)["anyOf"].([]any) {
+			candidate := choice.(object)
+			if candidate["x-visual-nerve-dev-only"] != true {
+				continue
+			}
+			fields := candidate["properties"].(object)
+			if candidate["additionalProperties"] != false || len(fields) != 3 || !reflect.DeepEqual(candidate["required"], []any{"name", "template"}) {
+				t.Fatal("Studio creation accepts only name, template and a matching optional type", candidate)
+			}
+			if found == nil {
+				found = make(map[string]string)
+			}
+			for _, key := range fields["template"].(object)["enum"].([]any) {
+				found[key.(string)] = fields["type"].(object)["enum"].([]any)[0].(string)
+			}
+		}
+	}
+	if !reflect.DeepEqual(found, want) {
+		t.Fatal("unexpected Studio template and native type pairs", found)
+	}
+}

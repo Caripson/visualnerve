@@ -4,7 +4,7 @@ import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const queueProject = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 const whiteboard = fileURLToPath(
-  new URL('../fixtures/studio/checkout-whiteboard.png', import.meta.url),
+  new URL('../../src/studio/template-fixtures/checkout-whiteboard.png', import.meta.url),
 );
 
 test('builds Checkout and Receipt from the whiteboard and runs the queue while Score is held', async ({

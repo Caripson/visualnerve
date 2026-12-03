@@ -28,6 +28,28 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 
 GET requires Read only or Read + write. Every POST requires Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
 
+## Create a Studio template copy
+
+In the connected local Studio workspace, call `GET /templates` to find the same five examples as **New diagram → Studio examples**. Use **Read + write** to create a named copy through `POST /diagrams`. Send this request through MCP to create a Checkout queue copy.
+
+```json
+{
+  "method": "POST",
+  "path": "/diagrams",
+  "data": { "name": "My checkout comparison", "template": "studio-queue" }
+}
+```
+
+| Template key | Try it with the copied project |
+| --- | --- |
+| `studio-whiteboard` | Read `GET /diagrams/{diagramId}` for **Intake → Review** and `GET /diagrams/{diagramId}/studio` for the sketch. Add a scene and channel before creating timed spans. |
+| `studio-queue` | Read the saved **Normal day** and **Rush hour** scenario IDs from the diagram's simulation model. Pass one ID to `POST /studio/runs` and compare the queue in `GET /studio/runs/{runId}` after sending Play. |
+| `studio-countdown` | Start a run in the **Countdown** scene. Send Play and read the Score position. Use a frame preview to inspect the animation at a specific time. |
+| `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
+| `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
+
+Use the copied project's IDs and current `baseVersion` from `GET /studio` for subsequent authoring or run commands. For the queue, set `options.scenarioId` with the selected scenario ID and `options.queueSignals` with `upper: 20`, `lower: 10`, `upSignal: "rush"` and `downSignal: "normal"` to move Score as the live queue crosses the thresholds. For a downloaded presentation, use **Review prepared Player package** in the connected browser after the [package preparation request](#prepare-a-player-package).
+
 ## Start a Studio run
 
 Before reserving a worker, `POST /diagrams/{diagramId}/studio/runs` checks the saved source and full parameter set for each enabled Studio v4 attachment. The total is limited to 500 across sprites, spans and frames. Disabled attachments and older versions saved on a Studio target use no runtime slots. Approved native model Behaviors remain subject to the model host's rules.
@@ -168,7 +190,7 @@ With **Read + write**, run the same batch through `POST /diagrams/{diagramId}/st
 Set `STUDIO_BASE_VERSION` from `GET /studio` and run this from the repository root to generate a batch using the example image. Save the output once because it contains newly generated UUIDs. Use that JSON as the MCP `data` argument or REST body.
 
 ```bash
-node --input-type=module - "$STUDIO_BASE_VERSION" frontend/tests/fixtures/studio/checkout-whiteboard.png <<'JS'
+node --input-type=module - "$STUDIO_BASE_VERSION" frontend/src/studio/template-fixtures/checkout-whiteboard.png <<'JS'
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -186,7 +208,7 @@ JS
 
 ## Create the checkout presentation through MCP
 
-Create an ordinary process simulator diagram using `POST /diagrams` with `{"name":"Checkout from MCP","template":"process-simulator-blank"}`. Read the resulting graph and its current version with `GET /diagrams/{diagramId}`. Set the simulator model with `PUT /diagrams/{diagramId}/simulation` at that version. From the repository root, the following emits the request data using the synthetic checkout model. Pass the JSON as the MCP `data` argument or REST body.
+Create an ordinary process simulator diagram using `POST /diagrams` with `{"name":"Checkout from MCP","type":"process-simulator"}`. Read the resulting graph and its current version with `GET /diagrams/{diagramId}`. Set the simulator model with `PUT /diagrams/{diagramId}/simulation` at that version. From the repository root, the following emits the request data using the synthetic checkout model. Pass the JSON as the MCP `data` argument or REST body.
 
 ```bash
 jq --argjson version "$DIAGRAM_VERSION" \

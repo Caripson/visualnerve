@@ -1,0 +1,116 @@
+.studio-template-card b {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.studio-template-gallery + .studio-template-instructions {
+  margin-block-start: 0.75rem;
+}
+
+@media (max-width: 600px) {
+  .template-grid.studio-template-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.studio-template-card small {
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+.studio-template-artwork {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 4.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  background-color: var(--surface-alt);
+  background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+  background-size: 8px 8px;
+  color: var(--accent);
+}
+
+.studio-template-artwork img {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: cover;
+}
+
+.studio-template-queue {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.studio-template-queue-items {
+  width: 2rem;
+  height: 0.5rem;
+  background: radial-gradient(circle closest-side, currentColor 82%, transparent 92%) 0 0 / 0.5rem
+    0.5rem repeat-x;
+}
+
+.studio-template-queue-server,
+.studio-template-network > div:first-child,
+.studio-template-network-branches > div {
+  width: 1.375rem;
+  height: 0.875rem;
+  border: 1px solid currentColor;
+  border-radius: 0.2rem;
+  background: var(--accent-bg);
+}
+
+.studio-template-queue-server {
+  height: 1.125rem;
+}
+
+.studio-template-countdown {
+  padding: 0.125rem 0.375rem;
+  border-bottom: 2px solid currentColor;
+  font-size: 1.625rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-template-network {
+  display: flex;
+  align-items: center;
+  gap: 1.125rem;
+}
+
+.studio-template-network-branches {
+  position: relative;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.studio-template-network-branches::before {
+  position: absolute;
+  inset: 0.4375rem 100% 0.4375rem auto;
+  width: 1.125rem;
+  border: 1px solid currentColor;
+  border-right: 0;
+  border-radius: 0.25rem 0 0 0.25rem;
+  content: '';
+}
+
+.studio-template-artwork[data-example='studio-bouncing-ball']::after {
+  position: absolute;
+  inset: auto 18% 0.65rem;
+  height: 0.1875rem;
+  border-radius: 1rem;
+  background: var(--muted);
+  content: '';
+}
+
+.studio-template-ball {
+  align-self: start;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-top: 0.5rem;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #ffcc72, #e9863b 60%, #a84318);
+}

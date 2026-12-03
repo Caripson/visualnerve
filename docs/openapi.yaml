@@ -11710,6 +11710,145 @@
                 }
               }
             ]
+          },
+          {
+            "anyOf": [
+              {
+                "not": {
+                  "properties": {
+                    "template": {
+                      "enum": [
+                        "studio-whiteboard",
+                        "studio-queue",
+                        "studio-countdown",
+                        "studio-redundancy",
+                        "studio-bouncing-ball"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "template"
+                  ]
+                }
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "template": {
+                    "enum": [
+                      "studio-whiteboard"
+                    ],
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "flowchart"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "template"
+                ],
+                "type": "object",
+                "x-visual-nerve-dev-only": true
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "template": {
+                    "enum": [
+                      "studio-queue",
+                      "studio-redundancy"
+                    ],
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "process-simulator"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "template"
+                ],
+                "type": "object",
+                "x-visual-nerve-dev-only": true
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "template": {
+                    "enum": [
+                      "studio-countdown"
+                    ],
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "freeform"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "template"
+                ],
+                "type": "object",
+                "x-visual-nerve-dev-only": true
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "template": {
+                    "enum": [
+                      "studio-bouncing-ball"
+                    ],
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "blank"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "template"
+                ],
+                "type": "object",
+                "x-visual-nerve-dev-only": true
+              }
+            ]
           }
         ],
         "properties": {
@@ -11803,7 +11942,7 @@
             "type": "array"
           },
           "template": {
-            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
+            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. The five Studio templates are available only in a connected, enabled loopback Studio development workspace. POST /diagrams with name and template creates an independent copy. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
             "enum": [
               "time-series-analysis",
               "ibm-flowcharting",
@@ -11831,7 +11970,12 @@
               "api-compute-capacity",
               "network-multi-site-capacity",
               "energy-power-capacity",
-              "datacenter-capacity"
+              "datacenter-capacity",
+              "studio-whiteboard",
+              "studio-queue",
+              "studio-countdown",
+              "studio-redundancy",
+              "studio-bouncing-ball"
             ],
             "type": "string"
           },
@@ -45133,7 +45277,7 @@
       },
       "TemplateRecord": {
         "additionalProperties": false,
-        "description": "Browser-local built-in or user template with its complete reusable native graph. Classic Flowcharting (ibm-flowcharting; Based on the IBM GX20-8020 stencil) retains type flowchart and nodes[].flowchartSymbol; a Process Simulator template includes graph.simulation. Discovery requires an accepted, connected browser and at least Read only access; records are not stored by the server.",
+        "description": "Browser-local built-in or user template with its complete reusable native graph. Classic Flowcharting (ibm-flowcharting; Based on the IBM GX20-8020 stencil) retains type flowchart and nodes[].flowchartSymbol; a Process Simulator template includes graph.simulation. In a connected Studio development workspace, the five bundled Studio templates appear as read-only catalog previews. Discovery requires an accepted, connected browser and at least Read only access; records are not stored by the server.",
         "properties": {
           "builtin": {
             "type": "boolean"
@@ -82290,6 +82434,7 @@
     },
     "/templates": {
       "get": {
+        "description": "An enabled Studio development workspace also lists read-only previews for its five built-in templates. The five Studio templates are available only in a connected, enabled loopback Studio development workspace. POST /diagrams with name and template creates an independent copy. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram.",
         "operationId": "get_templates",
         "responses": {
           "200": {
@@ -82427,6 +82572,7 @@
     },
     "/templates/{templateId}": {
       "get": {
+        "description": "A built-in Studio template preview is available only in the enabled Studio development workspace. Create an independent copy through POST /diagrams.",
         "operationId": "get_templates_templateId",
         "parameters": [
           {

@@ -5,6 +5,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { unzipSync } from 'fflate';
 import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
 import type { StudioReplayVerification, StudioRunState } from '../../src/simulation/protocol';
+import type { TemplateRecord } from '../../src/storage/database';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import { getStudioProject } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
@@ -4074,6 +4075,97 @@ test('REST and MCP share live Explore values, reject invalid inputs, and reset a
     );
     await rest(controls, 'POST', { kind: 'stop' });
     await mcp(run, 'GET', undefined, 404);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP discover Studio templates and make independent editable copies', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const key = 'studio-whiteboard';
+    const templatePath = `/templates/${key}`;
+    const data = { name: 'Checkout sketch from the bridge', template: key };
+    await bridgeAccess(page, request, 'read', bridge);
+    const templates = await rest<TemplateRecord[]>('/templates');
+    expect(
+      templates
+        .filter(({ id }) => id.startsWith('studio-'))
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([
+      'studio-bouncing-ball',
+      'studio-countdown',
+      'studio-queue',
+      'studio-redundancy',
+      'studio-whiteboard',
+    ]);
+    expect(templates.some(({ id }) => id === 'ibm-flowcharting')).toBe(true);
+    const template = await mcp<TemplateRecord>(templatePath);
+    expect(template).toMatchObject({ id: key, builtin: true });
+    expect(template.graph.nodes).toHaveLength(2);
+    const before = await rest<Diagram[]>('/diagrams');
+    await mcp('/diagrams', 'POST', data, 403);
+    await bridgeAccess(page, request, 'write');
+    await rest('/diagrams', 'POST', { ...data, mode: 'example' }, 422);
+    await mcp('/diagrams', 'POST', { ...data, type: 'process-simulator' }, 422);
+    expect(await mcp<Diagram[]>('/diagrams')).toEqual(before);
+
+    const first = await rest<Diagram>('/diagrams', 'POST', data, 201);
+    const second = await mcp<Diagram>('/diagrams', 'POST', { ...data, type: 'flowchart' }, 201);
+    const records = await Promise.all([
+      mcp<Graph>(`/diagrams/${first.id}`),
+      rest<Graph>(`/diagrams/${second.id}`),
+    ]);
+    const ids = new Set(
+      [template.graph, ...records].flatMap((copy) => copy.nodes.map(({ id }) => id)),
+    );
+    expect(ids.size).toBe(6);
+    expect(new Set([template.graph.diagram.id, first.id, second.id]).size).toBe(3);
+    for (const [index, graph] of records.entries()) {
+      expect(graph.diagram.name).toBe(data.name);
+      expect(graph.diagram.type).toBe('flowchart');
+      expect(graph.diagram.metadata.studioTemplate).toBe(key);
+      expect(graph.nodes.every(({ diagramId }) => diagramId === graph.diagram.id)).toBe(true);
+      expect(
+        graph.edges.every(({ sourceNodeId, targetNodeId }) =>
+          [sourceNodeId, targetNodeId].every((id) => graph.nodes.some((node) => node.id === id)),
+        ),
+      ).toBe(true);
+      const readStudio = index === 0 ? rest : mcp;
+      const document = await readStudio<StudioDocument>(`/diagrams/${graph.diagram.id}/studio`);
+      expect(document.project).toBeTruthy();
+      expect(document.activeRunId).toBeUndefined();
+    }
+    for (const [templateKey, type] of [
+      ['studio-queue', 'process-simulator'],
+      ['studio-countdown', 'freeform'],
+      ['studio-redundancy', 'process-simulator'],
+      ['studio-bouncing-ball', 'blank'],
+    ] as const) {
+      const created = await mcp<Diagram>(
+        '/diagrams',
+        'POST',
+        { name: `Bridge example ${templateKey}`, template: templateKey },
+        201,
+      );
+      expect(created).toMatchObject({ type, metadata: { studioTemplate: templateKey } });
+      const document = await rest<StudioDocument>(`/diagrams/${created.id}/studio`);
+      expect(document.project).toBeTruthy();
+      expect(document.activeRunId).toBeUndefined();
+    }
+    expect(await rest<TemplateRecord>(templatePath)).toEqual(template);
   } finally {
     await request.dispose();
   }

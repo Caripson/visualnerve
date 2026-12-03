@@ -1,0 +1,219 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { getBehaviorLibrary } from '../src/behaviors/document';
+import type { Graph } from '../src/model/types';
+import { validateGraph } from '../src/model/validation';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { getStudioProject } from '../src/studio/document';
+import { projectStudioKeyframes } from '../src/studio/keyframes';
+import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
+import { createStudioTemplateGraph } from '../src/studio/template-graphs';
+
+const keys = [
+  'studio-whiteboard',
+  'studio-queue',
+  'studio-countdown',
+  'studio-redundancy',
+  'studio-bouncing-ball',
+] as const;
+
+function templateIds(graph: Graph) {
+  const project = getStudioProject(graph)!;
+  return [
+    graph.diagram,
+    ...graph.nodes,
+    ...graph.edges,
+    ...(graph.simulation?.scenarios ?? []),
+    ...getBehaviorLibrary(graph).definitions,
+    ...project.assets,
+    ...project.cast,
+    ...project.sprites,
+    ...project.scenes,
+    ...project.channels,
+    ...project.spans,
+    ...(project.markers ?? []),
+    ...(project.cues ?? []),
+    ...(project.exploreControls ?? []),
+    ...(project.behaviorInstances ?? []),
+    ...(project.tracks ?? []),
+    ...(project.tracks?.flatMap(({ keyframes }) => keyframes) ?? []),
+    ...(project.physics ? [project.physics] : []),
+    ...(project.bodies ?? []),
+    ...(project.bodies?.map(({ collider }) => collider) ?? []),
+  ].map(({ id }) => id);
+}
+
+function advance(run: StudioWorkerRun, tick: number) {
+  while (!run.advance(tick)) {}
+  return run.state();
+}
+
+describe('Studio starter projects', () => {
+  it.each(keys)('creates independent validated copies of %s', (key) => {
+    const first = createStudioTemplateGraph(key, 'My first example');
+    const second = createStudioTemplateGraph(key, 'Another copy');
+    validateGraph(first);
+    validateGraph(second);
+    expect(first.diagram).toMatchObject({
+      name: 'My first example',
+      metadata: { studioTemplate: key },
+    });
+    expect(second.diagram.name).toBe('Another copy');
+    expect(getStudioProject(first)).toBeDefined();
+    expect(getStudioProject(second)).toBeDefined();
+    const ids = templateIds(first);
+    expect(ids).toHaveLength(new Set(ids).size);
+    expect(templateIds(second)).toHaveLength(ids.length);
+    expect(templateIds(second).filter((id) => ids.includes(id))).toEqual([]);
+
+    if (first.nodes.length) {
+      first.nodes[0].title = 'My edit';
+      expect(second.nodes[0].title).not.toBe('My edit');
+    }
+    if (first.simulation?.scenarios.length) {
+      first.simulation.scenarios[0].name = 'My scenario edit';
+      expect(second.simulation?.scenarios[0].name).not.toBe('My scenario edit');
+    }
+    const rootProject = getStudioProject(first)!;
+    if (rootProject.cast.length) {
+      rootProject.cast[0].name = 'My member edit';
+      expect(getStudioProject(second)?.cast[0].name).not.toBe('My member edit');
+    }
+  });
+
+  it('starts the whiteboard with an editable two-node flow and the exact sketch original', () => {
+    const graph = createStudioTemplateGraph('studio-whiteboard', 'Sketch');
+    const project = getStudioProject(graph)!;
+    const [intake, review] = graph.nodes;
+    expect([intake.title, review.title]).toEqual(['Intake', 'Review']);
+    expect(graph.edges).toMatchObject([{ sourceNodeId: intake.id, targetNodeId: review.id }]);
+    expect(project.scenes).toEqual([]);
+    expect(project.stageFrame).toMatchObject({ widthPx: 750, heightPx: 310 });
+    const [image] = project.assets;
+    const bytes = Buffer.from(image.data, 'base64');
+    expect(bytes.length).toBe(image.byteLength);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(image.sha256);
+    expect(project.cast).toMatchObject([
+      { name: 'Checkout sketch', content: { kind: 'asset', assetId: image.id } },
+    ]);
+    expect(project.sprites).toMatchObject([{ castId: project.cast[0].id }]);
+  });
+
+  it('uses the saved demand scenarios and follows the actual queue across Score markers', () => {
+    const graph = createStudioTemplateGraph('studio-queue', 'Checkout');
+    const model = graph.simulation!;
+    const project = getStudioProject(graph)!;
+    const workId = model.nodes.find(({ type }) => type === 'work')!.id;
+    const createRun = (name: string) => {
+      const scenarioId = model.scenarios.find((scenario) => scenario.name === name)!.id;
+      return new StudioWorkerRun({
+        project,
+        model,
+        options: { ...model.defaults, scenarioId },
+        queueSignals: { upper: 20, lower: 10, upSignal: 'rush', downSignal: 'normal' },
+      });
+    };
+
+    const normal = createRun('Normal day');
+    normal.play();
+    const normalState = advance(normal, 300);
+    expect(normalState.model).toMatchObject({
+      nodes: { [workId]: { queue: { current: 5 } } },
+      metrics: { created: 6 },
+    });
+    expect(normalState.score.position.frame).toBe(0);
+
+    const rush = createRun('Rush hour');
+    const initial = rush.state();
+    rush.play();
+    const rushState = advance(rush, 300);
+    expect(rushState.model).toMatchObject({
+      nodes: { [workId]: { queue: { current: 23 } } },
+      metrics: { created: 24 },
+    });
+    expect(rushState.score.position.frame).toBe(30);
+    const recovered = advance(rush, 12_000);
+    expect(recovered.model.nodes[workId].queue.current).toBeLessThanOrEqual(10);
+    expect(recovered.score.position.frame).toBe(0);
+    rush.reset();
+    expect(rush.state()).toEqual(initial);
+  });
+
+  it('preserves the countdown Score phases and keyframes without adding a simulation model', () => {
+    const graph = createStudioTemplateGraph('studio-countdown', 'Ready, set, go');
+    const project = getStudioProject(graph)!;
+    expect(graph.simulation).toBeUndefined();
+    expect(project.scenes).toMatchObject([{ name: 'Countdown', frameCount: 150 }]);
+    const run = new StudioWorkerRun({
+      project,
+      model: createEmptySimulationModel(),
+      options: { durationSeconds: 5, seed: 42, runId: 'countdown-template' },
+    });
+    const ready = run.state();
+    run.play();
+    for (const [seconds, text] of [
+      [1, '3'],
+      [2, '2'],
+      [3, '1'],
+      [4, 'Go!'],
+    ] as const) {
+      const { score } = advance(run, seconds * 3000);
+      expect(score.position.frame).toBe(seconds * 30);
+      const pose = projectStudioKeyframes(project, score.position);
+      expect(project.sprites.filter(({ id }) => pose.has(id)).map(({ name }) => name)).toEqual([
+        'Countdown card',
+        text,
+      ]);
+    }
+    run.reset();
+    expect(run.state()).toEqual(ready);
+    expect(project.tracks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ property: 'position' })]),
+    );
+  });
+
+  it('keeps canonical redundancy controls attached to the generated routes', () => {
+    const graph = createStudioTemplateGraph('studio-redundancy', 'Network');
+    const project = getStudioProject(graph)!;
+    const model = graph.simulation!;
+    const primary = graph.edges.find(({ externalId }) => externalId === 'primary-route')!.id;
+    const reserve = graph.nodes.find(({ externalId }) => externalId === 'reserve')!.id;
+    const control = project.exploreControls!.find(({ label }) => label === 'Primary route')!;
+    expect(control.target).toEqual({ kind: 'edge-enabled', edgeId: primary });
+    const run = new StudioWorkerRun({ project, model, options: model.defaults });
+    run.play();
+    advance(run, 9375);
+    expect(run.state().model.nodes[reserve].started).toBe(0);
+    run.input({ kind: 'explore-set', controlId: control.id, value: false });
+    expect(advance(run, 15_375).model.nodes[reserve].started).toBe(2);
+  });
+
+  it('keeps the existing live bounce, complete with the first-contact Behavior and Score jump', () => {
+    const graph = createStudioTemplateGraph('studio-bouncing-ball', 'Physics test');
+    const project = getStudioProject(graph)!;
+    const model = createEmptySimulationModel();
+    const run = new StudioWorkerRun(
+      {
+        project,
+        model,
+        behaviorSources: getBehaviorLibrary(graph).definitions,
+        options: { durationSeconds: 4, seed: 42, runId: 'bounce-template' },
+      },
+      StudioPhysicsRuntime,
+    );
+    const ball = project.sprites.find(({ name }) => name === 'Ball')!;
+    expect(project.bodies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: ball.bodyId, massKg: 1, restitution: 0.75 }),
+      ]),
+    );
+    run.play();
+    expect(advance(run, 1800).score.waits).toMatchObject([{ signal: 'floor-hit' }]);
+    const afterContact = advance(run, 2550);
+    expect(afterContact.score.waits).toEqual([]);
+    expect(afterContact.behaviors?.spriteColor).toContainEqual(
+      expect.objectContaining({ spriteId: ball.id, color: '#e05d32' }),
+    );
+  });
+});

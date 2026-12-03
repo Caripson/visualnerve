@@ -70,6 +70,8 @@ For the historical stencil's shape names, completed composites and 2D/3D editing
 
 For HIPO, both classic DFD dialects, UML and BPMN, see [Choose a notation collection](/help/notation-collections/). Each example contains editable specialist symbols and relationships. You can also add that vocabulary to a blank or ordinary diagram through **Notation collections**.
 
+In the local Studio preview, choose **Studio examples** in **Template collection** to open an editable whiteboard, queue, countdown, redundancy, or physics example. [Studio templates and walkthrough](/help/studio-templates/)
+
 For existing material, use an importer instead of manually copying everything: [CSV](/help/csv/), [SQL](/help/sql/), [source code](/help/code/), [draw.io or Visio](/help/diagram-import/), or [native JSON and Markdown](/help/sharing/).
 
 ## Try a five-minute workflow

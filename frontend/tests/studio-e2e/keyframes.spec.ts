@@ -2,7 +2,9 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 
-const countdown = fileURLToPath(new URL('../fixtures/studio/countdown.json', import.meta.url));
+const countdown = fileURLToPath(
+  new URL('../../src/studio/template-fixtures/countdown.json', import.meta.url),
+);
 
 async function openCountdown(page: Page) {
   const password = await openWorkspace(page);
