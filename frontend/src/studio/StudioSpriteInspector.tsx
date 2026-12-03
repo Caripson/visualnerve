@@ -1,4 +1,4 @@
-import { LocateFixed, Plus } from 'lucide-react';
+import { LocateFixed, Plus, Trash2 } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import type { BehaviorDefinition } from '../behaviors/document';
 import { Field } from '../components/Field';
@@ -17,6 +17,7 @@ export interface StudioSpriteInspectorProps {
   onUpdate: (changes: SpriteChanges) => void;
   onRevealNode: (id: string) => void;
   onAddToScore?: () => void;
+  onRemove?: () => void;
   instances?: readonly StudioBehaviorInstance[];
   definitions?: readonly BehaviorDefinition[];
   behaviorEditor?: ReactNode;
@@ -119,6 +120,7 @@ export function StudioSpriteInspector({
   onUpdate,
   onRevealNode,
   onAddToScore,
+  onRemove,
   instances,
   definitions,
   behaviorEditor,
@@ -132,7 +134,15 @@ export function StudioSpriteInspector({
 
   return (
     <aside key={sprite.id} className="studio-sprite-inspector" aria-labelledby={heading}>
-      <h2 id={heading}>Sprite Inspector</h2>
+      <header className="studio-inspector-heading">
+        <h2 id={heading}>Sprite Inspector</h2>
+        {onRemove && (
+          <button type="button" onClick={onRemove}>
+            <Trash2 size={15} aria-hidden="true" />
+            Remove sprite
+          </button>
+        )}
+      </header>
       <section>
         <h3>Shared Chart model</h3>
         {linked ? (

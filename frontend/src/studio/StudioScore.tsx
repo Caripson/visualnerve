@@ -27,6 +27,8 @@ interface StudioScoreProps {
   onSelect: (spriteId: string, spanId: string) => void;
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange) => void;
+  onRemoveSpan?: (spanId: string) => void;
+  onRemoveChannel?: (channelId: string) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
   onPreviewFrame?: (frame: number) => void;
   onSelectFrameBehavior?: (frame: number) => void;
@@ -187,11 +189,13 @@ function ScoreRangeEditor({
   channels,
   frameCount,
   onUpdateSpan,
+  onRemoveSpan,
 }: {
   span: ScoreSpan;
   channels: ScoreChannel[];
   frameCount: number;
   onUpdateSpan: StudioScoreProps['onUpdateSpan'];
+  onRemoveSpan?: StudioScoreProps['onRemoveSpan'];
 }) {
   const key = `${span.id}/${span.channelId}/${span.firstFrame}/${span.endFrame}`;
   const [draft, setDraft] = useState<{
@@ -263,6 +267,11 @@ function ScoreRangeEditor({
       <button type="submit" disabled={!changed}>
         Apply range
       </button>
+      {onRemoveSpan && (
+        <button type="button" onClick={() => onRemoveSpan(span.id)}>
+          Remove span
+        </button>
+      )}
     </form>
   );
 }
@@ -277,6 +286,8 @@ export function StudioScore({
   onSelect,
   onAddChannel,
   onUpdateSpan,
+  onRemoveSpan,
+  onRemoveChannel,
   onDropCast,
   onPreviewFrame,
   onSelectFrameBehavior,
@@ -292,6 +303,7 @@ export function StudioScore({
   const zoomScroll = useRef<number>(undefined);
   const [zoom, setZoom] = useState(100);
   const [selectedPoint, setSelectedPoint] = useState<{ kind: PointKind; id: string }>();
+  const [selectedChannelId, setSelectedChannelId] = useState<string>();
   const [preview, setPreview] = useState<{ spanId: string; range: SpanRange }>();
   const [castPreview, setCastPreview] = useState<{ channelId: string; firstFrame: number }>();
   const lanePoints = useMemo(() => scorePoints(project, sceneId), [project, sceneId]);
@@ -315,6 +327,9 @@ export function StudioScore({
     if (span.spriteId === selectedSpriteId && !spriteSpan) spriteSpan = span;
   }
   selectedSpan ??= spriteSpan;
+  const selectedChannel =
+    channels.find(({ id }) => id === selectedChannelId) ??
+    channels.find(({ id }) => id === selectedSpan?.channelId);
   if (!scene) return null;
 
   const { frameCount } = scene;
@@ -425,6 +440,11 @@ export function StudioScore({
     onPreviewFrame(frame);
   };
 
+  const selectSpan = (span: ScoreSpan) => {
+    setSelectedChannelId(undefined);
+    onSelect(span.spriteId, span.id);
+  };
+
   const begin = (event: PointerEvent<HTMLElement>, span: ScoreSpan, mode: DragMode) => {
     if (
       event.button !== 0 ||
@@ -441,7 +461,7 @@ export function StudioScore({
       scrollLeft: scrollport.current?.scrollLeft ?? 0,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    onSelect(span.spriteId, span.id);
+    selectSpan(span);
   };
 
   const rangeAtPointer = (event: PointerEvent, drag: SpanDrag) => {
@@ -485,6 +505,21 @@ export function StudioScore({
     span: ScoreSpan,
     channelIndex: number,
   ) => {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
+    if ((event.key === 'Delete' || event.key === 'Backspace') && onRemoveSpan) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && !gesture.current && !scrub.current) onRemoveSpan(span.id);
+      return;
+    }
     let delta = 0;
     let nextChannel = channelIndex;
     switch (event.key) {
@@ -503,10 +538,9 @@ export function StudioScore({
       default:
         return;
     }
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
-    onSelect(span.spriteId, span.id);
+    selectSpan(span);
     const range = editRange(
       span,
       'move',
@@ -639,9 +673,22 @@ export function StudioScore({
             <ul className="studio-score-channels" aria-label="Channels">
               {channels.map((channel, index) => (
                 <li className="studio-score-row" key={channel.id}>
-                  <span className="studio-score-track-label" title={channel.name}>
-                    {channel.name}
-                  </span>
+                  {onRemoveChannel ? (
+                    <button
+                      type="button"
+                      className="studio-score-track-label"
+                      title={channel.name}
+                      aria-label={`Select channel ${channel.name}`}
+                      aria-pressed={selectedChannel?.id === channel.id}
+                      onClick={() => setSelectedChannelId(channel.id)}
+                    >
+                      {channel.name}
+                    </button>
+                  ) : (
+                    <span className="studio-score-track-label" title={channel.name}>
+                      {channel.name}
+                    </span>
+                  )}
                   <div
                     className="studio-score-track"
                     data-channel-id={channel.id}
@@ -696,9 +743,10 @@ export function StudioScore({
                             aria-label={`${name}, ${channel.name}, frames ${span.firstFrame} through ${span.endFrame - 1}`}
                             aria-pressed={span.id === selectedSpan?.id}
                             aria-describedby={shortcuts}
+                            aria-keyshortcuts={onRemoveSpan ? 'Delete Backspace' : undefined}
                             title={`${name} · [${span.firstFrame}, ${span.endFrame})`}
                             onClick={(event) => {
-                              if (event.detail === 0) onSelect(span.spriteId, span.id);
+                              if (event.detail === 0) selectSpan(span);
                             }}
                             onPointerDown={(event) => begin(event, span, 'move')}
                             onKeyDown={(event) => moveOnKey(event, span, index)}
@@ -755,7 +803,20 @@ export function StudioScore({
           channels={channels}
           frameCount={frameCount}
           onUpdateSpan={onUpdateSpan}
+          onRemoveSpan={onRemoveSpan}
         />
+      )}
+      {selectedChannel && onRemoveChannel && (
+        <div
+          className="studio-score-channel-actions"
+          role="group"
+          aria-label="Selected Score channel"
+        >
+          <span>{selectedChannel.name}</span>
+          <button type="button" onClick={() => onRemoveChannel(selectedChannel.id)}>
+            Remove channel
+          </button>
+        </div>
       )}
     </section>
   );

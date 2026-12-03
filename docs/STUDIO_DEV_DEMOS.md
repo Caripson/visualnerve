@@ -24,6 +24,8 @@ Släpp en panel på en annan panelrubrik för att gruppera dem som flikar. Du ka
 
 Välj **Add text** i Stage-verktygen eller tryck **T** när Stage har fokus. Klicka för att placera texten, eller dra ut en ruta. Använd **Edit content** i Cast för att redigera delad text och typografi eller en forms fyllning och kontur. **Place on Stage** placerar ytterligare en instans av samma medlem.
 
+Välj en sprite och öppna **Remove sprite** i Inspector för att ta bort instansen och dess Score-intervall, nyckelbilder och Behavior-kopplingar. Cast-originalet, diagramnoden och den sparade fysikkroppen är egna objekt. Välj ett intervall eller en kanal i Score för **Remove span** eller **Remove channel**. En sprite utan intervall visas som en vanlig otidsstyrd instans på Stage. **Undo** återställer hela borttagningen i ett steg.
+
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
 ## Guidad förklaring med Explain

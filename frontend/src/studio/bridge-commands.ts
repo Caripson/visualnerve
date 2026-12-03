@@ -11,6 +11,7 @@ import {
   addStudioKeyframe,
   placeStudioMember,
   removeStudioKeyframe,
+  removeStudioSprite,
   updateStudioKeyframe,
   updateStudioSpan,
   withStudioProject,
@@ -68,9 +69,11 @@ import {
 } from './physics-authoring';
 import {
   moveStudioScene,
+  removeStudioChannel,
   removeStudioCue,
   removeStudioMarker,
   removeStudioScene,
+  removeStudioSpan,
   upsertStudioCue,
   upsertStudioMarker,
   upsertStudioScene,
@@ -84,11 +87,14 @@ const actionFields = {
   'cast.image.replace': ['castId', 'data'],
   'sprite.place': ['spriteId', 'castId', 'position'],
   'sprite.update': ['spriteId', 'changes'],
+  'sprite.remove': ['spriteId'],
   'scene.upsert': ['scene'],
   'scene.move': ['sceneId', 'index'],
   'scene.remove': ['sceneId'],
   'channel.upsert': ['channel'],
+  'channel.remove': ['channelId'],
   'span.upsert': ['span'],
+  'span.remove': ['spanId'],
   'stageFrame.set': ['frame'],
   'marker.upsert': ['marker'],
   'marker.remove': ['markerId'],
@@ -423,6 +429,10 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
       }
       return done(updateStudioSpriteWithBody(graph, id, changes), id);
     }
+    case 'sprite.remove': {
+      const id = stableId(input.spriteId, `${path}.spriteId`);
+      return done(removeStudioSprite(graph, id), id);
+    }
     case 'scene.upsert': {
       const scene = entity<Scene>(input.scene, `${path}.scene`, ['name', 'frameCount']);
       return done(upsertStudioScene(graph, scene), scene.id);
@@ -441,6 +451,10 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
         withStudioProject(graph, { ...project, channels: upsert(project.channels, channel) }),
         channel.id,
       );
+    }
+    case 'channel.remove': {
+      const id = stableId(input.channelId, `${path}.channelId`);
+      return done(removeStudioChannel(graph, id), id);
     }
     case 'span.upsert': {
       const span = entity<ScoreSpan>(input.span, `${path}.span`, [
@@ -465,6 +479,10 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
           })
         : withStudioProject(graph, { ...project, spans: [...project.spans, span] });
       return done(next, span.id);
+    }
+    case 'span.remove': {
+      const id = stableId(input.spanId, `${path}.spanId`);
+      return done(removeStudioSpan(graph, id), id);
     }
     case 'marker.upsert': {
       const marker = entity<StudioMarker>(input.marker, `${path}.marker`, [

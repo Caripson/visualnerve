@@ -123,9 +123,11 @@ import { projectStudioKeyframes } from './keyframes';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import {
   moveStudioScene,
+  removeStudioChannel,
   removeStudioCue,
   removeStudioMarker,
   removeStudioScene,
+  removeStudioSpan,
   upsertStudioCue,
   upsertStudioMarker,
   upsertStudioScene,
@@ -138,6 +140,7 @@ import {
   ensureStudioScene,
   placeStudioMember,
   removeStudioKeyframe,
+  removeStudioSprite,
   updateStudioKeyframe,
   updateStudioSpan,
   withStudioProject,
@@ -161,12 +164,62 @@ type StudioEdit = {
 };
 type StudioSelection = { spriteId: string; spanId?: string };
 type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
+type StudioRemoval = {
+  kind: 'sprite' | 'span' | 'channel';
+  id: string;
+  origin: 'stage' | 'inspector' | 'score';
+};
 type ExploreAction =
   | { kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-stop' }
   | { kind: 'studio-input'; intent: StudioExploreIntent };
 
 const layoutPreference = 'studio-panel-layout';
 let openingExploreDiagram: string | undefined;
+
+const removalChanges = {
+  sprite: removeStudioSprite,
+  channel: removeStudioChannel,
+  span: removeStudioSpan,
+};
+
+const removalDescriptions = {
+  sprite: 'The Cast member and any linked Chart node or physics body stay in the project.',
+  span: 'The sprite stays in the project.',
+  channel: 'The sprites stay in the project.',
+};
+
+function removalName(project: StudioProjectV1, { kind, id }: StudioRemoval) {
+  if (kind === 'sprite') return project.sprites.find((sprite) => sprite.id === id)?.name;
+  if (kind === 'channel') return project.channels.find((channel) => channel.id === id)?.name;
+  const span = project.spans.find((item) => item.id === id);
+  if (!span) return undefined;
+  const sprite = project.sprites.find(({ id }) => id === span.spriteId);
+  const channel = project.channels.find(({ id }) => id === span.channelId);
+  return `${sprite?.name ?? 'Sprite'} on ${channel?.name ?? 'Score'}, frames ${span.firstFrame} through ${span.endFrame - 1}`;
+}
+
+function removalConsequences(project: StudioProjectV1, { kind, id }: StudioRemoval) {
+  const spanField = { sprite: 'spriteId', channel: 'channelId', span: 'id' } as const;
+  const spans = new Set(
+    project.spans.filter((span) => span[spanField[kind]] === id).map((span) => span.id),
+  );
+  const keyframes = (project.tracks ?? []).reduce(
+    (count, track) => count + (spans.has(track.spanId) ? track.keyframes.length : 0),
+    0,
+  );
+  const attachments =
+    kind === 'sprite'
+      ? (project.behaviorInstances?.filter(({ spriteId }) => spriteId === id).length ?? 0)
+      : 0;
+  const counts = [
+    { count: kind === 'span' ? 0 : spans.size, label: 'Score span' },
+    { count: keyframes, label: 'keyframe' },
+    { count: attachments, label: 'Behavior attachment' },
+  ]
+    .filter(({ count }) => count > 0)
+    .map(({ count, label }) => `${count} ${label}${count === 1 ? '' : 's'}`);
+  return counts.length ? new Intl.ListFormat('en').format(counts) : undefined;
+}
 
 function stageButtonAction(project: StudioProjectV1 | undefined, spriteId: string) {
   const castId = project?.sprites.find(({ id }) => id === spriteId)?.castId;
@@ -279,9 +332,14 @@ export default function StudioWorkspace({
     { definitionId: string } & StudioCastBehaviorTarget
   >();
   const [scoreEditError, setScoreEditError] = useState('');
+  const [removalTarget, setRemovalTarget] = useState<StudioRemoval>();
+  const [removalError, setRemovalError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const surface = useRef<HTMLDivElement>(null);
+  const stageCanvas = useRef<HTMLDivElement>(null);
+  const spriteTab = useRef<HTMLButtonElement>(null);
+  const scoreRegion = useRef<HTMLDivElement>(null);
   const coordinates = useRef<StudioStageCoordinates>(null);
   const root = useRef<HTMLElement>(null);
   const fullscreenExit = useRef<HTMLButtonElement>(null);
@@ -421,6 +479,15 @@ export default function StudioWorkspace({
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
+  const removalLabel =
+    editable && project && removalTarget ? removalName(project, removalTarget) : undefined;
+  const removalDependents =
+    project && removalTarget && removalLabel !== undefined
+      ? removalConsequences(project, removalTarget)
+      : undefined;
+  useEffect(() => {
+    if (removalTarget && removalLabel === undefined) setRemovalTarget(undefined);
+  }, [removalLabel, removalTarget]);
   const spatial = getSpatialView(graph).mode === '3d';
   const stageOnly = fullscreen.mode === 'stage';
   const panelOpen = layout.panels.cast.open && editable && !stageOnly;
@@ -498,15 +565,18 @@ export default function StudioWorkspace({
     return { xPx: Math.round(x), yPx: Math.round(y) };
   };
 
-  function chooseSprite(spriteId: string, spanId?: string) {
+  function rememberSelection(next: StudioSelection) {
     userSelected.current = true;
-    setInspectorTarget('sprite');
-    const next = { spriteId, ...(spanId ? { spanId } : {}) };
     setSelection(next);
+    void workspace.setPreference(selectionKey, next).catch(() => undefined);
+  }
+
+  function chooseSprite(spriteId: string, spanId?: string) {
+    setInspectorTarget('sprite');
+    rememberSelection({ spriteId, ...(spanId ? { spanId } : {}) });
     const active = useEditor.getState().graph;
     const sprite = active && getStudioProject(active)?.sprites.find(({ id }) => id === spriteId);
     if (sprite) setCastId(sprite.castId);
-    void workspace.setPreference(selectionKey, next).catch(() => undefined);
   }
 
   function edit(label: string, change: (current: Graph) => StudioEdit) {
@@ -543,6 +613,35 @@ export default function StudioWorkspace({
       reportError(cause instanceof Error ? cause.message : String(cause));
       return false;
     }
+  }
+
+  function requestRemoval(target: StudioRemoval) {
+    if (!editable) return;
+    setRemovalError('');
+    setRemovalTarget(target);
+  }
+
+  function confirmRemoval(target: StudioRemoval) {
+    const { kind, id, origin } = target;
+    if (
+      !editAndReport(
+        `Remove ${kind}`,
+        (current) => ({ graph: removalChanges[kind](current, id) }),
+        setRemovalError,
+      )
+    )
+      return;
+    const saved = useEditor.getState().graph;
+    const next = saved && getStudioProject(saved);
+    if (selection.spriteId && !next?.sprites.some(({ id }) => id === selection.spriteId))
+      rememberSelection({ spriteId: '' });
+    else if (selection.spanId && !next?.spans.some(({ id }) => id === selection.spanId))
+      rememberSelection({ spriteId: selection.spriteId });
+    setRemovalTarget(undefined);
+    requestAnimationFrame(() => {
+      const focus = origin === 'stage' ? stageCanvas : origin === 'score' ? scoreRegion : spriteTab;
+      focus.current?.focus({ preventScroll: true });
+    });
   }
 
   async function importImage(
@@ -653,7 +752,6 @@ export default function StudioWorkspace({
   function stageShortcut(event: KeyboardEvent<HTMLDivElement>) {
     if (
       event.defaultPrevented ||
-      event.repeat ||
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
@@ -662,6 +760,23 @@ export default function StudioWorkspace({
     )
       return;
     const key = event.key.toLowerCase();
+    if (
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing &&
+      canEditStage &&
+      !livePosition &&
+      (key === 'delete' || key === 'backspace') &&
+      event.target.matches('.studio-stage-sprite-control')
+    ) {
+      const id = event.target.closest<HTMLElement>('[data-sprite-id]')?.dataset.spriteId;
+      if (id) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) requestRemoval({ kind: 'sprite', id, origin: 'stage' });
+      }
+      return;
+    }
+    if (event.repeat) return;
     if (key === 't' && !event.shiftKey && canDraw) {
       event.preventDefault();
       chooseStageTool('text');
@@ -1067,6 +1182,7 @@ export default function StudioWorkspace({
   );
   const stage = (
     <div
+      ref={stageCanvas}
       className="studio-stage"
       data-stage-player={stageTransport || undefined}
       tabIndex={canEditStage ? 0 : undefined}
@@ -1279,6 +1395,11 @@ export default function StudioWorkspace({
           }
           onUpdate={(changes) => changeSprite(selected.id, changes)}
           onRevealNode={revealChartNode}
+          onRemove={
+            editable
+              ? () => requestRemoval({ kind: 'sprite', id: selected.id, origin: 'inspector' })
+              : undefined
+          }
           onAddToScore={
             scoreVisible && firstChannel
               ? () =>
@@ -1402,6 +1523,7 @@ export default function StudioWorkspace({
           </button>
         )}
         <button
+          ref={spriteTab}
           type="button"
           aria-pressed={target === 'sprite'}
           onClick={() => setInspectorTarget('sprite')}
@@ -1602,7 +1724,13 @@ export default function StudioWorkspace({
 
   const score =
     project && scene ? (
-      <div className="studio-score-workspace">
+      <div
+        ref={scoreRegion}
+        className="studio-score-workspace"
+        role="region"
+        aria-label="Score editing"
+        tabIndex={-1}
+      >
         <StudioScenePicker
           scenes={project.scenes}
           scene={scene}
@@ -1766,6 +1894,12 @@ export default function StudioWorkspace({
             editAndReport('Edit Score span', (current) => ({
               graph: updateStudioSpan(current, spanId, range),
             }))
+          }
+          onRemoveSpan={
+            editable ? (id) => requestRemoval({ kind: 'span', id, origin: 'score' }) : undefined
+          }
+          onRemoveChannel={
+            editable ? (id) => requestRemoval({ kind: 'channel', id, origin: 'score' }) : undefined
           }
           onDropCast={(id, target) =>
             editAndReport('Place Cast member in Score', (current) => {
@@ -2088,6 +2222,28 @@ export default function StudioWorkspace({
         <p className="notice" role="alert">
           {runError}
         </p>
+      )}
+      {removalTarget && removalLabel !== undefined && (
+        <Modal title={`Remove ${removalTarget.kind}`} close={() => setRemovalTarget(undefined)}>
+          <p>
+            <strong>{removalLabel}</strong>
+          </p>
+          {removalDependents && <p>This also removes {removalDependents}.</p>}
+          <p>{removalDescriptions[removalTarget.kind]}</p>
+          {removalError && (
+            <p className="notice" role="alert">
+              {removalError}
+            </p>
+          )}
+          <div className="modal-actions">
+            <button type="button" onClick={() => setRemovalTarget(undefined)}>
+              Cancel
+            </button>
+            <button type="button" className="danger" onClick={() => confirmRemoval(removalTarget)}>
+              Confirm {removalTarget.kind} removal
+            </button>
+          </div>
+        </Modal>
       )}
       {stageExport && (
         <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />

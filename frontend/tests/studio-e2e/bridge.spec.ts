@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { blankGraph, type Diagram, type Graph } from '../../src/model/types';
+import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
 import type { StudioRunState } from '../../src/simulation/protocol';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import { getStudioProject } from '../../src/studio/document';
@@ -11,7 +11,7 @@ import type {
   StudioBridgeActionResult,
   StudioBridgeProjection,
 } from '../../src/studio/bridge-commands';
-import { openWorkspace } from './fixtures';
+import { openWorkspace, whiteboard } from './fixtures';
 
 const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -665,6 +665,224 @@ test('REST and MCP import, deduplicate, and replace Cast images shared by Stage 
     await rest(validate, 'POST', denied, 403);
     await mcp(edits, 'POST', denied, 403);
     expect(await rest<StudioDocument>(studio)).toEqual(current);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('REST and MCP remove Studio spans, channels and sprites as undoable edits', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const title = 'Studio removal bridge';
+    const graph = blankGraph(title);
+    const linkedNode = newNode(graph.diagram.id, { title: 'Linked Chart object' });
+    graph.nodes = [linkedNode];
+    const initial = await rest<Graph>('/import', 'POST', { format: 'json', data: graph }, 201);
+    const graphPath = `/diagrams/${initial.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const edits = `${studio}/commands`;
+    const validate = `${edits}/validate`;
+    const sceneId = randomUUID();
+    const mainChannel = randomUUID();
+    const extraChannel = randomUUID();
+    const castId = randomUUID();
+    const primary = randomUUID();
+    const sibling = randomUUID();
+    const firstSpan = randomUUID();
+    const laterSpan = randomUUID();
+    const siblingSpan = randomUUID();
+    const image = await whiteboard(page, 'Shared sketch.png', '#214c6d');
+    const definition = {
+      id: randomUUID(),
+      name: 'Shared appearance',
+      version: 4,
+      source: 'on spriteEntered\n  set opacity of sprite to 80\nend',
+    };
+    await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: initial.diagram.version,
+      actions: [
+        { type: 'scene.upsert', scene: { id: sceneId, name: 'Sequence', frameCount: 90 } },
+        { type: 'channel.upsert', channel: { id: mainChannel, sceneId, name: 'Main row' } },
+        { type: 'channel.upsert', channel: { id: extraChannel, sceneId, name: 'Extra row' } },
+        {
+          type: 'cast.image.import',
+          castId,
+          name: 'Shared sketch',
+          data: image.buffer.toString('base64'),
+        },
+        {
+          type: 'sprite.place',
+          spriteId: primary,
+          castId,
+          name: 'Primary sketch',
+          nodeId: linkedNode.id,
+          position: { xPx: 20, yPx: 20, widthPx: 72, heightPx: 48 },
+        },
+        {
+          type: 'sprite.place',
+          spriteId: sibling,
+          castId,
+          name: 'Sibling sketch',
+          position: { xPx: 120, yPx: 20, widthPx: 72, heightPx: 48 },
+        },
+        { type: 'physics.enable', spriteId: primary },
+        ...[
+          { id: firstSpan, channelId: mainChannel, spriteId: primary, firstFrame: 0, endFrame: 15 },
+          {
+            id: laterSpan,
+            channelId: extraChannel,
+            spriteId: primary,
+            firstFrame: 20,
+            endFrame: 35,
+          },
+          {
+            id: siblingSpan,
+            channelId: mainChannel,
+            spriteId: sibling,
+            firstFrame: 40,
+            endFrame: 55,
+          },
+        ].flatMap((span) => [
+          { type: 'span.upsert', span },
+          {
+            type: 'keyframe.upsert',
+            spanId: span.id,
+            property: 'opacity',
+            keyframe: { id: randomUUID(), frame: 0, value: 0.6 },
+          },
+        ]),
+        { type: 'behavior.definition.upsert', scope: 'sprite', definition },
+        ...[primary, sibling].map((spriteId) => ({
+          type: 'behavior.binding.upsert',
+          target: { spriteId },
+          binding: { id: randomUUID(), definitionId: definition.id, enabled: true, parameters: {} },
+        })),
+      ],
+    });
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    const score = page.getByRole('region', { name: 'Score', exact: true });
+    const spanCell = (id: string) => score.locator(`[data-span-id="${id}"]`);
+    const primaryOnStage = page.locator(`.studio-stage [data-sprite-id="${primary}"]`);
+    await expect(spanCell(laterSpan)).toBeVisible();
+    await expect(primaryOnStage).toBeVisible();
+    const loadedGraph = await rest<Graph>(graphPath);
+    const baseline = await rest<StudioDocument>(studio);
+    const project = baseline.project!;
+    expect(project.assets).toHaveLength(1);
+    expect(project.bodies).toHaveLength(1);
+    expect(project.tracks).toHaveLength(3);
+    expect(project.behaviorInstances).toHaveLength(2);
+
+    const withoutSpans = (...excluded: string[]) => ({
+      ...project,
+      spans: project.spans.filter(({ id }) => !excluded.includes(id)),
+      tracks: project.tracks!.filter(({ spanId }) => !excluded.includes(spanId)),
+    });
+    const spanRemoved = withoutSpans(laterSpan);
+    const channelRemoved = {
+      ...spanRemoved,
+      channels: project.channels.filter(({ id }) => id !== extraChannel),
+    };
+    const spriteRemoved = {
+      ...withoutSpans(firstSpan, laterSpan),
+      sprites: project.sprites.filter(({ id }) => id !== primary),
+      behaviorInstances: project.behaviorInstances!.filter(({ spriteId }) => spriteId !== primary),
+    };
+    const readStudio = () => rest<StudioDocument>(studio);
+    const undo = async () => {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect.poll(async () => (await readStudio()).project).toEqual(project);
+      await expect(spanCell(laterSpan)).toBeVisible();
+      await expect(primaryOnStage).toBeVisible();
+    };
+    const invalid = {
+      baseVersion: baseline.baseVersion,
+      actions: [
+        { type: 'span.remove', spanId: laterSpan },
+        { type: 'channel.remove', channelId: 'not-a-uuid' },
+      ],
+    };
+    await mcp(edits, 'POST', invalid, 422);
+    expect(await readStudio()).toEqual(baseline);
+
+    for (const { action, resultId, expected, commit, retry } of [
+      {
+        action: { type: 'span.remove', spanId: laterSpan },
+        resultId: laterSpan,
+        expected: spanRemoved,
+        commit: rest,
+        retry: mcp,
+      },
+      {
+        action: { type: 'channel.remove', channelId: extraChannel },
+        resultId: extraChannel,
+        expected: channelRemoved,
+        commit: mcp,
+        retry: rest,
+      },
+      {
+        action: { type: 'sprite.remove', spriteId: primary },
+        resultId: primary,
+        expected: spriteRemoved,
+        commit: mcp,
+        retry: rest,
+      },
+    ]) {
+      await test.step(action.type, async () => {
+        const before = await readStudio();
+        const batch = { baseVersion: before.baseVersion, actions: [action] };
+        expect(await retry(validate, 'POST', batch)).toEqual({
+          diagramId: initial.diagram.id,
+          baseVersion: before.baseVersion,
+          actionCount: 1,
+        });
+        expect(await readStudio()).toEqual(before);
+        const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+        const written = await commit<AuthoringResult>(edits, 'POST', batch, 200, operationId);
+        expect(written).toMatchObject({
+          baseVersion: before.baseVersion + 1,
+          results: [{ type: action.type, id: resultId }],
+        });
+        expect(await retry(edits, 'POST', batch, 200, operationId)).toEqual(written);
+        await expect(spanCell(laterSpan)).toHaveCount(0);
+        if (action.type === 'sprite.remove') await expect(primaryOnStage).toHaveCount(0);
+        expect(await readStudio()).toEqual({
+          ...before,
+          baseVersion: written.baseVersion,
+          project: expected,
+        });
+        expect((await rest<Graph>(graphPath)).nodes).toEqual(loadedGraph.nodes);
+
+        expect(await retry(edits, 'POST', { ...batch, baseVersion: written.baseVersion })).toEqual(
+          written,
+        );
+        expect((await readStudio()).baseVersion).toBe(written.baseVersion);
+        await undo();
+      });
+    }
+
+    await spanCell(laterSpan).getByRole('button').click();
+    await page.getByRole('button', { name: 'Remove span', exact: true }).click();
+    const confirmation = page.getByRole('dialog', { name: 'Remove span', exact: true });
+    await expect(spanCell(laterSpan)).toBeVisible();
+    await confirmation.getByRole('button', { name: 'Confirm span removal', exact: true }).click();
+    await expect(spanCell(laterSpan)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Score editing', exact: true })).toBeFocused();
+    await expect.poll(async () => (await readStudio()).project).toEqual(spanRemoved);
+    await undo();
   } finally {
     await request.dispose();
   }

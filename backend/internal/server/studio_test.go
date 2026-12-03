@@ -21,10 +21,13 @@ const studioFixturePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQV
 
 func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 	run := studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
+	remove := `{"baseVersion":3,"actions":[{"type":"sprite.remove","spriteId":"00000000-0000-4000-8000-000000000031"},{"type":"span.remove","spanId":"00000000-0000-4000-8000-000000000032"},{"type":"channel.remove","channelId":"00000000-0000-4000-8000-000000000033"}]}`
 	assertSemanticTransportParity(t, []semanticTransportCase{
 		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true}}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
 		{studioFixturePath + "/commands", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"scene.upsert","id":"00000000-0000-4000-8000-000000000033"}]}`, 200},
+		{studioFixturePath + "/commands/validate", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":3}`, 200},
+		{studioFixturePath + "/commands", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"results":[{"type":"sprite.remove","id":"00000000-0000-4000-8000-000000000031"},{"type":"span.remove","id":"00000000-0000-4000-8000-000000000032"},{"type":"channel.remove","id":"00000000-0000-4000-8000-000000000033"}]}`, 200},
 		{studioFixturePath + "/runs", "POST", `{"baseVersion":4,"seed":42,"durationSeconds":8,"useModelBehaviors":true}`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 201},
 		{run, "GET", `null`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"running","state":{"tick":1000,"score":{"position":{"sceneId":"00000000-0000-4000-8000-000000000033","frame":10}},"inputs":[{"tick":450,"sequence":1,"intent":{"kind":"hold"}}]}}`, 200},
 		{run + "/controls", "POST", `{"kind":"reset"}`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 200},

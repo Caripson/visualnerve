@@ -38570,6 +38570,27 @@
           },
           {
             "additionalProperties": false,
+            "description": "Remove the sprite, its Score spans and their keyframes, and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "sprite.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "scene": {
                 "$ref": "#/components/schemas/StudioScene"
@@ -38655,6 +38676,27 @@
           },
           {
             "additionalProperties": false,
+            "description": "Remove the Score channel, its spans and their keyframes. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "channelId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "channel.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "channelId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "span": {
                 "$ref": "#/components/schemas/StudioSpan"
@@ -38669,6 +38711,27 @@
             "required": [
               "type",
               "span"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Remove the Score span and its keyframes. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "spanId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "span.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spanId"
             ],
             "type": "object"
           },
@@ -39283,11 +39346,14 @@
                 "cast.image.replace",
                 "sprite.place",
                 "sprite.update",
+                "sprite.remove",
                 "scene.upsert",
                 "scene.move",
                 "scene.remove",
                 "channel.upsert",
+                "channel.remove",
                 "span.upsert",
+                "span.remove",
                 "stageFrame.set",
                 "marker.upsert",
                 "marker.remove",

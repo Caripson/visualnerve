@@ -1,6 +1,6 @@
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
-import { withStudioProject } from './authoring';
+import { filterStudioSpans, withStudioProject } from './authoring';
 import {
   getStudioProject,
   StudioDocumentError,
@@ -118,16 +118,10 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
   const channelIds = new Set(
     project.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
   );
-  const spans = project.spans.filter((span) => !channelIds.has(span.channelId));
-  const spanIds = new Set(spans.map(({ id }) => id));
   return withStudioProject(graph, {
-    ...project,
+    ...filterStudioSpans(project, ({ channelId }) => !channelIds.has(channelId)),
     scenes: project.scenes.filter(({ id }) => id !== sceneId),
     channels: project.channels.filter((channel) => channel.sceneId !== sceneId),
-    spans,
-    ...(project.tracks
-      ? { tracks: project.tracks.filter(({ spanId }) => spanIds.has(spanId)) }
-      : {}),
     ...(project.markers
       ? { markers: project.markers.filter((marker) => marker.sceneId !== sceneId) }
       : {}),
@@ -138,6 +132,24 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
         }
       : {}),
   });
+}
+
+export function removeStudioChannel(graph: Graph, channelId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const project = scoreProject(graph);
+  const channels = project.channels.filter(({ id }) => id !== channelId);
+  if (channels.length === project.channels.length) return graph;
+  return withStudioProject(graph, {
+    ...filterStudioSpans(project, (span) => span.channelId !== channelId),
+    channels,
+  });
+}
+
+export function removeStudioSpan(graph: Graph, spanId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const project = scoreProject(graph);
+  const updated = filterStudioSpans(project, ({ id }) => id !== spanId);
+  return updated === project ? graph : withStudioProject(graph, updated);
 }
 
 export function upsertStudioMarker(graph: Graph, marker: StudioMarker): Graph {

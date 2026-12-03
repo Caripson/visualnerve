@@ -53,11 +53,23 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 33 {
+	if len(actions) != 36 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
-	scoreRemovals := map[string]string{"marker.remove": "markerId", "cue.remove": "cueId", "scene.remove": "sceneId"}
+	scoreRemovals := map[string]string{
+		"marker.remove":  "markerId",
+		"cue.remove":     "cueId",
+		"scene.remove":   "sceneId",
+		"sprite.remove":  "spriteId",
+		"channel.remove": "channelId",
+		"span.remove":    "spanId",
+	}
+	cleanup := map[string][]string{
+		"sprite.remove":  {"Score spans", "keyframes", "Behavior bindings", "Cast member", "assets", "Chart node", "physics body"},
+		"channel.remove": {"spans", "keyframes"},
+		"span.remove":    {"keyframes"},
+	}
 	explainActions := map[string][]any{
 		"explainStep.upsert": {"type", "step"},
 		"explainStep.move":   {"type", "stepId", "index"},
@@ -104,8 +116,16 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			delete(chartActions, name)
 		}
 		if field, ok := scoreRemovals[name]; ok {
-			if len(props) != 2 || props[field].(map[string]any)["format"] != "uuid" {
+			if len(props) != 2 || !reflect.DeepEqual(action["required"], []any{"type", field}) || props[field].(map[string]any)["format"] != "uuid" {
 				t.Fatal("Score removal command must address one saved UUID", action)
+			}
+			if details, ok := cleanup[name]; ok {
+				description, _ := action["description"].(string)
+				for _, detail := range append(details, "already absent", "as id") {
+					if !strings.Contains(description, detail) {
+						t.Errorf("%s must document %s: %s", name, detail, description)
+					}
+				}
 			}
 			delete(scoreRemovals, name)
 		}

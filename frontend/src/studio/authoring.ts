@@ -80,6 +80,41 @@ export function updateStudioSprite(
   return withStudioProject(graph, { ...studio, sprites });
 }
 
+/** Score tracks belong to spans, even when a span is removed through another authored object. */
+export function filterStudioSpans(
+  project: StudioProjectV1,
+  keep: (span: ScoreSpan) => boolean,
+): StudioProjectV1 {
+  const spans = project.spans.filter(keep);
+  if (spans.length === project.spans.length) return project;
+  const retained = new Set(spans.map(({ id }) => id));
+  return {
+    ...project,
+    spans,
+    ...(project.tracks
+      ? { tracks: project.tracks.filter(({ spanId }) => retained.has(spanId)) }
+      : {}),
+  };
+}
+
+export function removeStudioSprite(graph: Graph, spriteId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const project = editableProject(graph);
+  const sprites = project.sprites.filter(({ id }) => id !== spriteId);
+  if (sprites.length === project.sprites.length) return graph;
+  return withStudioProject(graph, {
+    ...filterStudioSpans(project, (span) => span.spriteId !== spriteId),
+    sprites,
+    ...(project.behaviorInstances
+      ? {
+          behaviorInstances: project.behaviorInstances.filter(
+            (binding) => binding.spriteId !== spriteId,
+          ),
+        }
+      : {}),
+  });
+}
+
 export function placeStudioMember(
   graph: Graph,
   castId: string,

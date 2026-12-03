@@ -207,6 +207,11 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioBehaviorTarget"] = object{"oneOf": []any{
 		strictObject([]string{"spriteId"}, object{"spriteId": id}), ref("StudioPosition"),
 	}}
+	remove := func(kind, key, cleanup string) object {
+		action := behaviorAction(kind, []string{key}, object{key: id})
+		action["description"] = cleanup + " Returns the requested UUID as id, including when the target is already absent."
+		return action
+	}
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
@@ -214,11 +219,14 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
 		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
+		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and their keyframes, and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained."),
 		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
 		behaviorAction("scene.move", []string{"sceneId", "index"}, object{"sceneId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored scene order."}}),
 		behaviorAction("scene.remove", []string{"sceneId"}, object{"sceneId": id}),
 		behaviorAction("channel.upsert", []string{"channel"}, object{"channel": ref("StudioChannel")}),
+		remove("channel.remove", "channelId", "Remove the Score channel, its spans and their keyframes."),
 		behaviorAction("span.upsert", []string{"span"}, object{"span": ref("StudioSpan")}),
+		remove("span.remove", "spanId", "Remove the Score span and its keyframes."),
 		behaviorAction("stageFrame.set", []string{"frame"}, object{"frame": stageFrameInput}),
 		behaviorAction("marker.upsert", []string{"marker"}, object{"marker": ref("StudioMarker")}),
 		behaviorAction("marker.remove", []string{"markerId"}, object{"markerId": id}),
