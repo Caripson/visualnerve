@@ -12,6 +12,7 @@ import {
   type StudioScoreCue,
 } from './document';
 import type { StudioTempoPoint } from './score-tempo';
+import type { StudioTransitionPoint } from './score-transitions';
 
 function scoreProject(graph: Graph) {
   const project = getStudioProject(graph);
@@ -102,6 +103,10 @@ export function upsertStudioScene(graph: Graph, scene: Scene): Graph {
         if (item.sceneId === scene.id) minimum = Math.max(minimum, item.frame + 1);
       }
     }
+    for (const point of project.transitionPoints ?? []) {
+      if (point.sceneId === scene.id)
+        minimum = Math.max(minimum, point.frame + point.durationFrames + 1);
+    }
     if (scene.frameCount < minimum)
       throw new StudioDocumentError(
         422,
@@ -148,8 +153,9 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
       `Markers in “${scene.name}” are used by ${references.join(', ')}. Retarget or remove those references first.`,
     );
 
-  const { tempoPoints, ...remainingProject } = withoutSpans;
+  const { tempoPoints, transitionPoints, ...remainingProject } = withoutSpans;
   const survivingTempo = tempoPoints?.filter((point) => point.sceneId !== sceneId);
+  const survivingTransitions = transitionPoints?.filter((point) => point.sceneId !== sceneId);
   return withStudioProject(graph, {
     ...remainingProject,
     scenes: project.scenes.filter(({ id }) => id !== sceneId),
@@ -159,6 +165,7 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
       : {}),
     ...(project.cues ? { cues: project.cues.filter((cue) => cue.sceneId !== sceneId) } : {}),
     ...(survivingTempo?.length ? { tempoPoints: survivingTempo } : {}),
+    ...(survivingTransitions?.length ? { transitionPoints: survivingTransitions } : {}),
     ...(project.frameBehaviors
       ? {
           frameBehaviors: project.frameBehaviors.filter((behavior) => behavior.sceneId !== sceneId),
@@ -246,5 +253,30 @@ export function removeStudioTempoPoint(graph: Graph, pointId: string): Graph {
   return withStudioProject(graph, {
     ...project,
     ...(remaining.length ? { tempoPoints: remaining } : {}),
+  });
+}
+
+export function upsertStudioTransitionPoint(graph: Graph, point: StudioTransitionPoint): Graph {
+  const project = scoreProject(graph);
+  const points = project.transitionPoints ?? [];
+  const previous = points.find(({ id }) => id === point.id);
+  if (
+    previous?.sceneId === point.sceneId &&
+    previous.frame === point.frame &&
+    previous.kind === point.kind &&
+    previous.durationFrames === point.durationFrames
+  )
+    return graph;
+  return withStudioProject(graph, { ...project, transitionPoints: upsert(points, point) });
+}
+
+export function removeStudioTransitionPoint(graph: Graph, pointId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const { transitionPoints = [], ...project } = scoreProject(graph);
+  const remaining = transitionPoints.filter(({ id }) => id !== pointId);
+  if (remaining.length === transitionPoints.length) return graph;
+  return withStudioProject(graph, {
+    ...project,
+    ...(remaining.length ? { transitionPoints: remaining } : {}),
   });
 }

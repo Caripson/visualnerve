@@ -142,6 +142,7 @@ import { useStudioFullscreen } from './useStudioFullscreen';
 import { projectStudioKeyframes } from './keyframes';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
+import { studioTransitionOpacity } from './score-transitions';
 import {
   moveStudioScene,
   removeStudioChannel,
@@ -150,10 +151,12 @@ import {
   removeStudioScene,
   removeStudioSpan,
   removeStudioTempoPoint,
+  removeStudioTransitionPoint,
   upsertStudioCue,
   upsertStudioMarker,
   upsertStudioScene,
   upsertStudioTempoPoint,
+  upsertStudioTransitionPoint,
 } from './score-authoring';
 import {
   addStudioChannel,
@@ -681,6 +684,7 @@ export default function StudioWorkspace({
       : undefined;
   const frame = livePosition?.frame;
   const frameScene = livePosition?.sceneId;
+  const transitionOpacity = studioTransitionOpacity(capture?.transitionPoints, livePosition);
   const pose = useMemo(
     () =>
       capture && frameScene !== undefined && frame !== undefined
@@ -1580,6 +1584,7 @@ export default function StudioWorkspace({
                 }
                 move={moveSprite}
                 animation={pose}
+                transitionOpacity={transitionOpacity}
                 opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
                 colorOverrides={previewPosition ? undefined : live?.behaviors?.spriteColor}
                 physics={previewPosition ? undefined : live?.physics}
@@ -2339,6 +2344,26 @@ export default function StudioWorkspace({
                   )
               : undefined
           }
+          onUpsertTransitionPoint={
+            editable
+              ? (point) =>
+                  editAndReport(
+                    'Save Score transition point',
+                    (current) => ({ graph: upsertStudioTransitionPoint(current, point) }),
+                    setScoreEditError,
+                  )
+              : undefined
+          }
+          onRemoveTransitionPoint={
+            editable
+              ? (id) =>
+                  editAndReport(
+                    'Remove Score transition point',
+                    (current) => ({ graph: removeStudioTransitionPoint(current, id) }),
+                    setScoreEditError,
+                  )
+              : undefined
+          }
           onSelectFrameBehavior={(frame) => {
             const bindings = project.frameBehaviors?.filter(
               (binding) => binding.sceneId === scene.id && binding.frame === frame,
@@ -2975,6 +3000,7 @@ export default function StudioWorkspace({
                         project: projectStudioStage(capture, pose),
                         graph,
                         animation: pose,
+                        transitionOpacity,
                         opacityOverrides: previewPosition
                           ? undefined
                           : live?.behaviors?.spriteOpacity,

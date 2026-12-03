@@ -40,6 +40,7 @@ import {
   validateStudioExplainStep,
   validateStudioExploreControl,
   validateStudioTempoPoint,
+  validateStudioTransitionPoint,
   type CastMember,
   type Scene,
   type ScoreChannel,
@@ -83,10 +84,12 @@ import {
   removeStudioScene,
   removeStudioSpan,
   removeStudioTempoPoint,
+  removeStudioTransitionPoint,
   upsertStudioCue,
   upsertStudioMarker,
   upsertStudioScene,
   upsertStudioTempoPoint,
+  upsertStudioTransitionPoint,
 } from './score-authoring';
 import { setStudioStageFrame } from './stage-frame-authoring';
 
@@ -122,6 +125,8 @@ const actionFields = {
   'cue.remove': ['cueId'],
   'tempo.upsert': ['point'],
   'tempo.remove': ['pointId'],
+  'transition.upsert': ['point'],
+  'transition.remove': ['pointId'],
   'keyframe.upsert': ['spanId', 'property', 'keyframe'],
   'keyframe.remove': ['trackId', 'keyframeId'],
   'behavior.definition.upsert': ['scope', 'definition'],
@@ -614,6 +619,15 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
     case 'tempo.remove': {
       const pointId = stableId(input.pointId, `${path}.pointId`);
       return done(removeStudioTempoPoint(graph, pointId), pointId);
+    }
+    case 'transition.upsert': {
+      const point = input.point;
+      validateStudioTransitionPoint(point, `${path}.point`, fields);
+      return done(upsertStudioTransitionPoint(graph, point), point.id);
+    }
+    case 'transition.remove': {
+      const pointId = stableId(input.pointId, `${path}.pointId`);
+      return done(removeStudioTransitionPoint(graph, pointId), pointId);
     }
     case 'keyframe.upsert': {
       const spanId = stableId(input.spanId, `${path}.spanId`);

@@ -39123,6 +39123,47 @@
           },
           {
             "additionalProperties": false,
+            "description": "Create or edit a Stage fade on the Score timeline. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fade in or out changes artwork opacity over the saved background and applies the final opacity until another transition or scene. The model and clocks are unchanged. Existing captures retain their transition track.",
+            "properties": {
+              "point": {
+                "$ref": "#/components/schemas/StudioTransitionPoint"
+              },
+              "type": {
+                "enum": [
+                  "transition.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "point"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Remove the saved Stage fade point from Score. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "pointId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "transition.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "pointId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "cueId": {
                 "format": "uuid",
@@ -39526,6 +39567,8 @@
                 "cue.upsert",
                 "tempo.upsert",
                 "tempo.remove",
+                "transition.upsert",
+                "transition.remove",
                 "cue.remove",
                 "keyframe.upsert",
                 "keyframe.remove",
@@ -42615,6 +42658,12 @@
               "$ref": "#/components/schemas/StudioTrack"
             },
             "type": "array"
+          },
+          "transitionPoints": {
+            "items": {
+              "$ref": "#/components/schemas/StudioTransitionPoint"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -43902,6 +43951,45 @@
           "spanId",
           "property",
           "keyframes"
+        ],
+        "type": "object"
+      },
+      "StudioTransitionPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "durationFrames": {
+            "description": "Number of frame intervals from the start to the included finishing frame. The transition must finish within the scene.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "frame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "fadeIn",
+              "fadeOut"
+            ],
+            "type": "string"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sceneId",
+          "frame",
+          "durationFrames",
+          "kind"
         ],
         "type": "object"
       },

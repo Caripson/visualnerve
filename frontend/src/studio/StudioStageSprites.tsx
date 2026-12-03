@@ -154,6 +154,7 @@ export function StudioStageSprites({
   animation,
   opacityOverrides,
   colorOverrides,
+  transitionOpacity = 1,
   physics,
   showCollider,
   onPhysicsCommand,
@@ -172,6 +173,7 @@ export function StudioStageSprites({
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
+  transitionOpacity?: number;
   physics?: StudioPhysicsSnapshot;
   showCollider?: string;
   onPhysicsCommand?: (command: StudioPhysicsCommand) => void;
@@ -186,6 +188,8 @@ export function StudioStageSprites({
   const drag = useRef<Drag | undefined>(undefined);
   const [preview, setPreview] = useState<{ spriteId: string; position: StagePosition }>();
   const [behaviorDrop, setBehaviorDrop] = useState<string>();
+  const hasVisibleArtwork = transitionOpacity > 0;
+  const dropBehavior = hasVisibleArtwork ? onDropBehavior : undefined;
   const cast = useMemo(
     () => new Map(project.cast.map((member) => [member.id, member])),
     [project.cast],
@@ -217,14 +221,14 @@ export function StudioStageSprites({
 
   const canContinue = useCallback(
     (active: Drag) => {
-      if (active.diagramId !== diagramId) return false;
+      if (!hasVisibleArtwork || active.diagramId !== diagramId) return false;
       const sprite = project.sprites.find(({ id }) => id === active.spriteId);
       if (!sprite || sprite.locked) return false;
       return active.bodyId
         ? !!onPhysicsCommand && sprite.bodyId === active.bodyId && bodyStates.has(active.bodyId)
         : interactive && samePosition(sprite.transform, active.origin);
     },
-    [bodyStates, diagramId, interactive, onPhysicsCommand, project.sprites],
+    [bodyStates, diagramId, hasVisibleArtwork, interactive, onPhysicsCommand, project.sprites],
   );
 
   const stop = useCallback((clearPreview = true) => {
@@ -238,7 +242,8 @@ export function StudioStageSprites({
 
   useEffect(() => {
     if (drag.current && !canContinue(drag.current)) stop();
-  }, [canContinue, stop]);
+    if (!hasVisibleArtwork) setBehaviorDrop(undefined);
+  }, [canContinue, hasVisibleArtwork, stop]);
 
   useEffect(() => {
     const cancel = () => stop();
@@ -370,10 +375,12 @@ export function StudioStageSprites({
   return (
     <ViewportPortal>
       <div
-        className="studio-stage-layer"
+        className="studio-stage-layer studio-stage-artwork"
         role={onActivateSprite ? 'group' : undefined}
         aria-label={onActivateSprite ? 'Stage artwork' : undefined}
         tabIndex={onActivateSprite ? -1 : undefined}
+        style={transitionOpacity === 1 ? undefined : { opacity: transitionOpacity }}
+        inert={!hasVisibleArtwork || undefined}
       >
         {project.sprites.map((sprite) => {
           const member = cast.get(sprite.castId);
@@ -443,7 +450,7 @@ export function StudioStageSprites({
             effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
               ? effect.percent / 100
               : (pose?.opacity ?? sprite.opacity);
-          const invisible = offFrame || opacity <= 0;
+          const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
           const available = buttonAvailable?.(sprite.id) !== false;
           return (
             <div
@@ -456,16 +463,16 @@ export function StudioStageSprites({
               data-selected={interactive && selection === sprite.id}
               data-dragging={dragging || undefined}
               data-behavior-drop={behaviorDrop === sprite.id || undefined}
-              data-behavior-drop-target={onDropBehavior ? '' : undefined}
+              data-behavior-drop-target={dropBehavior ? '' : undefined}
               onDragOver={
-                onDropBehavior
+                dropBehavior
                   ? (event) => {
                       if (claimStudioBehaviorDrag(event, 'copy')) setBehaviorDrop(sprite.id);
                     }
                   : undefined
               }
               onDragLeave={
-                onDropBehavior
+                dropBehavior
                   ? (event) => {
                       if (
                         event.relatedTarget instanceof Node &&
@@ -477,12 +484,12 @@ export function StudioStageSprites({
                   : undefined
               }
               onDrop={
-                onDropBehavior
+                dropBehavior
                   ? (event) => {
                       if (!claimStudioBehaviorDrag(event, 'copy')) return;
                       setBehaviorDrop(undefined);
                       const definitionId = readStudioBehaviorDrag(event.dataTransfer, diagramId);
-                      if (definitionId) onDropBehavior(definitionId, sprite.id);
+                      if (definitionId) dropBehavior(definitionId, sprite.id);
                     }
                   : undefined
               }
@@ -537,7 +544,7 @@ export function StudioStageSprites({
                   onActivate={(input) => activate(sprite.id, input)}
                 />
               )}
-              {interactive && !sprite.locked && !activate && (
+              {hasVisibleArtwork && interactive && !sprite.locked && !activate && (
                 <button
                   className="studio-stage-sprite-control nodrag nopan"
                   type="button"
@@ -554,32 +561,38 @@ export function StudioStageSprites({
                   }}
                 />
               )}
-              {body?.type === 'dynamic' && bodyState && !sprite.locked && onPhysicsCommand && (
-                <button
-                  type="button"
-                  className="studio-stage-impulse nodrag nopan"
-                  aria-label={`Drag to apply impulse to ${sprite.name}`}
-                  title="Drag and release for one impulse. Use Inspector to enter an exact impulse."
-                  onPointerDown={(event) => start(event, sprite, body.id)}
-                  onPointerMove={update}
-                  onPointerUp={(event) => finish(event, true)}
-                  onPointerCancel={(event) => finish(event, false)}
-                  onLostPointerCapture={(event) => finish(event, false)}
-                  onKeyDown={(event) => onKey(event, sprite)}
-                  onClick={() => choose(sprite.id)}
-                />
-              )}
+              {hasVisibleArtwork &&
+                body?.type === 'dynamic' &&
+                bodyState &&
+                !sprite.locked &&
+                onPhysicsCommand && (
+                  <button
+                    type="button"
+                    className="studio-stage-impulse nodrag nopan"
+                    aria-label={`Drag to apply impulse to ${sprite.name}`}
+                    title="Drag and release for one impulse. Use Inspector to enter an exact impulse."
+                    onPointerDown={(event) => start(event, sprite, body.id)}
+                    onPointerMove={update}
+                    onPointerUp={(event) => finish(event, true)}
+                    onPointerCancel={(event) => finish(event, false)}
+                    onLostPointerCapture={(event) => finish(event, false)}
+                    onKeyDown={(event) => onKey(event, sprite)}
+                    onClick={() => choose(sprite.id)}
+                  />
+                )}
             </div>
           );
         })}
-        {outlinedBody && outlinedPose && project.physics && (
+      </div>
+      {outlinedBody && outlinedPose && project.physics && (
+        <div className="studio-stage-layer" aria-hidden="true">
           <StudioCollider
             body={outlinedBody}
             pose={outlinedPose}
             pixelsPerMetre={project.physics.pixelsPerMetre}
           />
-        )}
-      </div>
+        </div>
+      )}
     </ViewportPortal>
   );
 }

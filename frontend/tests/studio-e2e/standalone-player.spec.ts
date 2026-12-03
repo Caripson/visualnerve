@@ -18,6 +18,7 @@ import {
   title as scriptedStageTitle,
 } from './scripted-stage';
 import { tempoScoreFixture } from './tempo-score-fixture';
+import { transitionScoreFixture } from './transition-score-fixture';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 const countdown = fileURLToPath(new URL('../fixtures/studio/countdown.json', import.meta.url));
@@ -152,6 +153,60 @@ test('plays saved Score tempo from an offline Player ZIP without speeding up sim
     await expect(player.getByLabel('Active scenario', { exact: true })).toHaveText(scenarioName);
     await expect(player.getByText('Live frame 59', { exact: true })).toBeVisible();
     await expect(player.getByText('Simulation 1.050 s', { exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('plays saved transition opacity from an offline Player ZIP over the frame background', async ({
+  browser,
+  page,
+}) => {
+  const { envelope, fadeIn, fadeOut, seed, durationSeconds, title, scenarioId, scenarioName } =
+    await transitionScoreFixture();
+  getStudioProject(envelope.graph)!.transitionPoints = [fadeIn, fadeOut];
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-transitions.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const archive = await downloadPackage(page, [], scenarioId);
+  const content = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  expect(getStudioProject(content.graph)?.transitionPoints).toEqual([fadeIn, fadeOut]);
+  expect(content.options).toMatchObject({ durationSeconds, seed, scenarioId });
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer);
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await playerButton(player, 'Play').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed');
+    await expect(player.getByLabel('Active scenario', { exact: true })).toHaveText(scenarioName);
+    await expect(player.getByText('Live frame 31', { exact: true })).toBeVisible();
+    await expect(player.getByText('Simulation 1.050 s', { exact: true })).toBeVisible();
+    await expect(player.locator('.studio-stage-artwork')).toHaveCSS('opacity', '0.5');
+    await expect(player.locator('[data-stage-frame]')).toHaveCSS(
+      'background-color',
+      'rgb(32, 48, 64)',
+    );
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

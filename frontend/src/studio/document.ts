@@ -35,6 +35,7 @@ import {
 } from './physics-definition';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 import { studioTempoRates, type StudioTempoPoint } from './score-tempo';
+import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
 import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
 
 export type { StudioPhysicsBody, StudioPhysicsSettings } from './physics-definition';
@@ -225,6 +226,7 @@ export interface StudioProjectV1 {
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
   tempoPoints?: StudioTempoPoint[];
+  transitionPoints?: StudioTransitionPoint[];
   chartBindings?: StudioChartBinding[];
   explainSteps?: StudioExplainStep[];
   exploreControls?: StudioExploreControl[];
@@ -261,6 +263,7 @@ const optionalCollections = [
   'markers',
   'cues',
   'tempoPoints',
+  'transitionPoints',
   'chartBindings',
   'explainSteps',
   'exploreControls',
@@ -1280,6 +1283,64 @@ function validateTempoPoints(
   }
 }
 
+export function validateStudioTransitionPoint(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioTransitionPoint {
+  const point = fields(value, path, ['id', 'sceneId', 'frame', 'durationFrames', 'kind']);
+  identity(point.id, `${path}.id`);
+  identity(point.sceneId, `${path}.sceneId`);
+  integer(point.frame, 0, `${path}.frame`);
+  integer(point.durationFrames, 1, `${path}.durationFrames`);
+  requireValue(
+    studioTransitionKinds.some((kind) => kind === point.kind),
+    `${path}.kind`,
+    'Choose Fade in or Fade out.',
+  );
+}
+
+function validateTransitionPoints(
+  project: Record<string, unknown>,
+  scenes: ReadonlyMap<UUID, Scene>,
+  fields: FieldCheck,
+) {
+  if (!Object.hasOwn(project, 'transitionPoints')) return;
+  const points = readCollection(
+    project.transitionPoints,
+    'transitionPoints',
+    validateStudioTransitionPoint,
+    fields,
+  );
+  const byScene = new Map<string, { point: StudioTransitionPoint; path: string }[]>();
+  for (const [index, point] of [...points.values()].entries()) {
+    const path = `${projectPath}.transitionPoints.${index}`;
+    requireScoreFrame(point, scenes, path);
+    requireValue(
+      point.durationFrames < scenes.get(point.sceneId)!.frameCount - point.frame,
+      `${path}.durationFrames`,
+      'The transition must finish within its Score scene.',
+    );
+    const entries = byScene.get(point.sceneId) ?? [];
+    entries.push({ point, path });
+    byScene.set(point.sceneId, entries);
+  }
+  for (const entries of byScene.values()) {
+    entries.sort((a, b) => a.point.frame - b.point.frame);
+    for (let index = 1; index < entries.length; index++) {
+      const { point: previous } = entries[index - 1];
+      const { point, path } = entries[index];
+      if (point.frame - previous.frame < previous.durationFrames)
+        throw new StudioDocumentError(
+          422,
+          'STUDIO_TRANSITION_OVERLAP',
+          `${path}.frame`,
+          'Transitions in one scene cannot overlap. Change the frame or duration.',
+        );
+    }
+  }
+}
+
 function validateScoreControls(
   project: Record<string, unknown>,
   scenes: ReadonlyMap<UUID, Scene>,
@@ -1513,6 +1574,7 @@ function validateProject(
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
   validateTempoPoints(project, scenes, fields);
+  validateTransitionPoints(project, scenes, fields);
   validateExplainSteps(project, graph, markers, fields);
   validateExploreControls(project, fields);
   validateBehaviorInstances(project, sprites, spans, scenes, markers, graph, fields, nodeIds);
@@ -1693,6 +1755,7 @@ export function createStudioIdMap(): StudioIdMap {
     markers: new Map(),
     cues: new Map(),
     tempoPoints: new Map(),
+    transitionPoints: new Map(),
     chartBindings: new Map(),
     explainSteps: new Map(),
     exploreControls: new Map(),
@@ -1778,6 +1841,7 @@ export function remapStudioGraph(
   }
   for (const item of studio.markers ?? []) item.sceneId = remap('scenes', item.sceneId);
   for (const point of studio.tempoPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
+  for (const point of studio.transitionPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
   for (const item of studio.cues ?? []) {
     item.sceneId = remap('scenes', item.sceneId);
     if (item.action.markerId !== undefined)

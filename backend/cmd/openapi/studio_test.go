@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 42 {
+	if len(actions) != 44 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -85,6 +85,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"span.ranges.scale":       {"type", "sceneId", "edits"},
 		"tempo.upsert":            {"type", "point"},
 		"tempo.remove":            {"type", "pointId"},
+		"transition.upsert":       {"type", "point"},
+		"transition.remove":       {"type", "pointId"},
 		"keyframe.remove":         {"type", "trackId", "keyframeId"},
 		"behavior.binding.remove": {"type", "target", "bindingId"},
 		"physics.body.update":     {"type", "bodyId", "changes"},
@@ -123,6 +125,11 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			if name == "tempo.upsert" && (props["point"].(map[string]any)["$ref"] != "#/components/schemas/StudioTempoPoint" ||
 				!strings.Contains(action["description"].(string), "STUDIO_TEMPO_FRAME_IN_USE")) {
 				t.Fatal("Score tempo must expose its strict point and collision error", action)
+			}
+			if name == "transition.upsert" &&
+				(props["point"].(map[string]any)["$ref"] != "#/components/schemas/StudioTransitionPoint" ||
+					!strings.Contains(action["description"].(string), "STUDIO_TRANSITION_OVERLAP")) {
+				t.Fatal("Score transitions must expose their strict point and overlap error", action)
 			}
 			if name == "behavior.binding.remove" && props["target"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorTarget" {
 				t.Fatal("Behavior removal must use the same target as binding", action)
@@ -311,6 +318,22 @@ func TestStudioTempoPointContract(t *testing.T) {
 		points["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioTempoPoint" ||
 		slices.Contains(project["required"].([]any), "tempoPoints") {
 		t.Fatal("Score tempo points must be typed and optional in saved projects", tempo, points)
+	}
+}
+
+func TestStudioTransitionPointContract(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	transition := schemas["StudioTransitionPoint"].(map[string]any)
+	fields := transition["properties"].(map[string]any)
+	project := schemas["StudioProjectRecord"].(map[string]any)
+	points := project["properties"].(map[string]any)["transitionPoints"].(map[string]any)
+	if transition["additionalProperties"] != false ||
+		!reflect.DeepEqual(transition["required"], []any{"id", "sceneId", "frame", "durationFrames", "kind"}) ||
+		!reflect.DeepEqual(fields["kind"].(map[string]any)["enum"], []any{"fadeIn", "fadeOut"}) ||
+		fields["durationFrames"].(map[string]any)["minimum"] != float64(1) ||
+		points["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioTransitionPoint" ||
+		slices.Contains(project["required"].([]any), "transitionPoints") {
+		t.Fatal("Score transition points must be typed and optional in saved projects", transition, points)
 	}
 }
 

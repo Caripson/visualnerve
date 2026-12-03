@@ -134,6 +134,12 @@ func addStudioSchemas(schemas object) {
 		"rate": object{"type": "number", "enum": []float64{0.25, 0.5, 1, 1.25, 2, 4},
 			"description": "Score rate relative to 30 frames per second. It applies to the automatic interval after this frame and continues until the next tempo point in the same scene."},
 	})
+	schemas["StudioTransitionPoint"] = strictObject(
+		[]string{"id", "sceneId", "frame", "durationFrames", "kind"}, object{
+			"id": id, "sceneId": id, "frame": frame, "kind": behaviorChoice("fadeIn", "fadeOut"),
+			"durationFrames": object{"type": "integer", "minimum": 1, "maximum": 9007199254740991,
+				"description": "Number of frame intervals from the start to the included finishing frame. The transition must finish within the scene."},
+		})
 	schemas["StudioChartBinding"] = strictObject([]string{"id", "nodeId", "trigger", "action"}, object{
 		"id": id, "nodeId": id, "trigger": behaviorChoice("activate"),
 		"action": studioShape("goto", []string{"markerId"}, object{"markerId": id}),
@@ -201,6 +207,7 @@ func addStudioSchemas(schemas object) {
 		"stageFrame": ref("StudioStageFrame"),
 		"markers":    behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
 		"tempoPoints":       behaviorArray(ref("StudioTempoPoint")),
+		"transitionPoints":  behaviorArray(ref("StudioTransitionPoint")),
 		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
 		"explainSteps":      object{"type": "array", "maxItems": 1000, "items": ref("StudioExplainStep"), "description": "Authored step order with at most 100,000 total object references."},
 		"exploreControls":   behaviorArray(ref("StudioExploreControl")),
@@ -249,6 +256,8 @@ func addStudioSchemas(schemas object) {
 	scaleSpanRanges["description"] = "Replace the listed Score ranges and proportionally retime their span-relative keyframes in the same edit. Frame offsets map between the first and last included frames and round to the nearest frame, with ties rounded up. A key on a one-frame source span stays at offset zero. Track and keyframe IDs, values and easing stay intact. If two keys of one track map to the same frame, the batch returns 422 STUDIO_KEYFRAME_COLLISION. The result id is the scene UUID. Identical ranges are a no-op. Existing run captures retain their saved timing."
 	setTempoPoint := behaviorAction("tempo.upsert", []string{"point"}, object{"point": ref("StudioTempoPoint")})
 	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
+	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
+	setTransitionPoint["description"] = "Create or edit a Stage fade on the Score timeline. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fade in or out changes artwork opacity over the saved background and applies the final opacity until another transition or scene. The model and clocks are unchanged. Existing captures retain their transition track."
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
@@ -280,6 +289,8 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
 		setTempoPoint,
 		remove("tempo.remove", "pointId", "Remove the saved Score tempo point. The preceding point applies from that frame, or the default rate applies if there is no preceding point."),
+		setTransitionPoint,
+		remove("transition.remove", "pointId", "Remove the saved Stage fade point from Score."),
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
 		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
 		behaviorAction("keyframe.remove", []string{"trackId", "keyframeId"}, object{"trackId": id, "keyframeId": id}),

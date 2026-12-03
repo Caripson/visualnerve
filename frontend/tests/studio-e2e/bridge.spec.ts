@@ -23,6 +23,7 @@ import {
   scriptedStageFixture,
 } from './scripted-stage';
 import { tempoScoreFixture } from './tempo-score-fixture';
+import { transitionScoreFixture } from './transition-score-fixture';
 
 const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -2780,6 +2781,290 @@ test('Score tempo changes presentation arrivals while REST and MCP preserve the 
     expect(faster.score.position).toEqual({ sceneId: point.sceneId, frame: 59 });
     expect(faster.model).toEqual(normal.model);
     expect(faster.inputs).toEqual(normal.inputs);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('Score transitions fade grouped Stage artwork and exports without altering native execution', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const { envelope, fadeIn, fadeOut, sceneName, seed, durationSeconds, title, scenarioId, workId } =
+    await transitionScoreFixture();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-transitions.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const heading = page.getByRole('heading', { name: title, exact: true, level: 1 });
+  await expect(heading).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${envelope.graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const readStudio = () => rest<StudioDocument>(studio);
+    const baseline = await readStudio();
+    expect(baseline.project?.transitionPoints ?? []).toEqual([]);
+    expect(baseline.capabilities.authoringActions).toEqual(
+      expect.arrayContaining(['transition.upsert', 'transition.remove']),
+    );
+    const runToHorizon = async (send: typeof rest, inspect: typeof rest, baseVersion: number) => {
+      const start = {
+        baseVersion,
+        durationSeconds,
+        seed,
+        scenarioId,
+        start: { sceneId: fadeIn.sceneId, frame: 0 },
+      };
+      const run = await send<Run>(`${studio}/runs`, 'POST', start, 201);
+      expect(run).toMatchObject({
+        baseVersion,
+        durationSeconds,
+        seed,
+        scenarioId,
+        status: 'paused',
+      });
+      const runPath = `${studio}/runs/${run.id}`;
+      const controls = `${runPath}/controls`;
+      await inspect(controls, 'POST', { kind: 'signal', signal: 'transition-test-probe' });
+      await inspect(controls, 'POST', { kind: 'play' });
+      await expect.poll(async () => (await send<Run>(runPath)).status).toBe('completed');
+      return {
+        state: (await send<Run>(runPath)).state!,
+        stop: async () => {
+          await inspect(controls, 'POST', { kind: 'stop' });
+          await expect.poll(async () => (await readStudio()).activeRunId).toBeUndefined();
+        },
+      };
+    };
+    const { state: native, stop } = await runToHorizon(rest, mcp, baseline.baseVersion);
+    expect(native.tick).toBe(3150);
+    expect(native.score.position).toEqual({ sceneId: fadeIn.sceneId, frame: 31 });
+    expect(native.model.timeSeconds).toBeCloseTo(durationSeconds, 7);
+    expect(native.model.nodes[workId].capacity).toBe(2);
+    expect(native.model.events).toContainEqual(
+      expect.objectContaining({ type: 'PROCESS_COMPLETED', nodeId: workId }),
+    );
+    expect(native.inputs).toEqual([
+      { tick: 0, sequence: 1, intent: { kind: 'signal', signal: 'transition-test-probe' } },
+    ]);
+    await stop();
+
+    const score = page.getByRole('region', { name: 'Score', exact: true });
+    const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+    const artwork = page.locator('.studio-stage .studio-stage-artwork');
+    const backdrop = page.locator('.studio-stage [data-stage-frame]');
+    const lane = score.getByRole('group', { name: 'Score transitions', exact: true });
+    const mark = (kind: 'in' | 'out', frame: number, duration: number) =>
+      lane.getByRole('button', {
+        name: `Fade ${kind} at frame ${frame}, ${duration} frames`,
+        exact: true,
+      });
+    const seek = async (frame: number) => {
+      await controls.getByLabel('Preview frame', { exact: true }).fill(String(frame));
+      await controls.getByRole('button', { name: 'Preview', exact: true }).click();
+      await expect(
+        controls.getByText(`Previewing ${sceneName}, frame ${frame}`, { exact: true }),
+      ).toBeVisible();
+    };
+    const checkOpacity = async (frame: number, opacity: string) => {
+      await seek(frame);
+      await expect(artwork).toHaveCSS('opacity', opacity);
+      await expect(backdrop).toHaveCSS('background-color', 'rgb(32, 48, 64)');
+    };
+    await seek(fadeIn.frame);
+    await score.getByRole('button', { name: 'Add transition point', exact: true }).press('Enter');
+    const form = score.getByRole('form', { name: 'Transition point', exact: true });
+    const frameField = form.getByRole('spinbutton', { name: 'Transition frame', exact: true });
+    const durationField = form.getByRole('spinbutton', {
+      name: 'Transition duration (frames)',
+      exact: true,
+    });
+    const kindField = form.getByRole('combobox', { name: 'Transition kind', exact: true });
+    const save = form.getByRole('button', { name: 'Save transition point', exact: true });
+    await expect(frameField).toHaveValue(String(fadeIn.frame));
+    await durationField.fill(String(fadeIn.durationFrames));
+    await kindField.selectOption(fadeIn.kind);
+    await save.press('Enter');
+    await expect(mark('in', fadeIn.frame, fadeIn.durationFrames)).toBeVisible();
+    await expect.poll(readStudio).toMatchObject({
+      baseVersion: baseline.baseVersion + 1,
+      project: {
+        transitionPoints: [
+          {
+            sceneId: fadeIn.sceneId,
+            frame: fadeIn.frame,
+            durationFrames: fadeIn.durationFrames,
+            kind: 'fadeIn',
+          },
+        ],
+      },
+    });
+    const first = await readStudio();
+    const [authoredIn] = first.project!.transitionPoints!;
+
+    await test.step('fade-in start and midpoint apply to one group over an opaque background', async () => {
+      await checkOpacity(4, '0');
+      await checkOpacity(6, '0.5');
+      const sprites = artwork.locator('[data-sprite-id]');
+      await expect(sprites).toHaveCount(2);
+      for (const sprite of await sprites.all()) await expect(sprite).toHaveCSS('opacity', '1');
+      const exportStage = async (format: 'png' | 'svg') => {
+        await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
+        await dialog
+          .getByRole('combobox', { name: 'Stage export format', exact: true })
+          .selectOption(format);
+        const download = page.waitForEvent('download');
+        await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+        const file = await download;
+        await expect(dialog).toBeHidden();
+        return readFile((await file.path())!);
+      };
+      const svg = (await exportStage('svg')).toString('utf8');
+      const svgStructure = await page.evaluate((source) => {
+        const document = new DOMParser().parseFromString(source, 'image/svg+xml');
+        const clip = document.querySelector('g[clip-path="url(#frame)"]');
+        const background = [...(clip?.children ?? [])].find(
+          (element) => element.getAttribute('fill') === '#203040',
+        );
+        const group = [...(clip?.children ?? [])].find(
+          (element) => element.getAttribute('opacity') === '0.5',
+        );
+        return {
+          backgroundOpacity: background?.getAttribute('opacity') ?? '1',
+          backgroundFill: background?.getAttribute('fill'),
+          groupIsSeparate: !!group && !!background && !group.contains(background),
+          artwork: [...(group?.querySelectorAll('rect[fill]') ?? [])].map((element) => ({
+            fill: element.getAttribute('fill'),
+            opacity: element.getAttribute('opacity') ?? '1',
+          })),
+        };
+      }, svg);
+      expect(svgStructure).toEqual({
+        backgroundOpacity: '1',
+        backgroundFill: '#203040',
+        groupIsSeparate: true,
+        artwork: [
+          { fill: '#20a060', opacity: '1' },
+          { fill: '#e06020', opacity: '1' },
+        ],
+      });
+
+      const png = await exportStage('png');
+      const pixels = await page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const pixel = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data];
+        return {
+          width: canvas.width,
+          height: canvas.height,
+          background: pixel(4, 4),
+          overlap: pixel(46, 50),
+        };
+      }, png.toString('base64'));
+      expect(pixels).toEqual({
+        width: 240,
+        height: 160,
+        background: [32, 48, 64, 255],
+        overlap: [128, 72, 48, 255],
+      });
+      await checkOpacity(8, '1');
+    });
+
+    const batch = (baseVersion: number, action: object) => ({ baseVersion, actions: [action] });
+    const upsert = (point: object) => ({ type: 'transition.upsert', point });
+    const authoredGraph = await rest<Graph>(graphPath);
+    const overflow = batch(
+      first.baseVersion,
+      upsert({ ...fadeOut, frame: 118, durationFrames: 2 }),
+    );
+    expect(await mcp(commands, 'POST', overflow, 422)).toEqual(
+      await rest(validate, 'POST', overflow, 422),
+    );
+    expect(await rest<Graph>(graphPath)).toEqual(authoredGraph);
+    const change = batch(first.baseVersion, upsert(fadeOut));
+    await rest(validate, 'POST', change);
+    expect(await readStudio()).toEqual(first);
+    const committed = await mcp<AuthoringResult>(commands, 'POST', change);
+    expect(committed).toMatchObject({
+      baseVersion: first.baseVersion + 1,
+      results: [{ type: 'transition.upsert', id: fadeOut.id }],
+    });
+    const savedPoints = [authoredIn, fadeOut];
+    await expect(mark('out', fadeOut.frame, fadeOut.durationFrames)).toBeVisible();
+
+    await mark('in', fadeIn.frame, fadeIn.durationFrames).press('Enter');
+    await expect(frameField).toHaveValue(String(fadeIn.frame));
+    await expect(durationField).toHaveValue(String(fadeIn.durationFrames));
+    await durationField.fill('8');
+    await save.press('Enter');
+    await expect(mark('in', fadeIn.frame, 8)).toBeVisible();
+    await expect.poll(readStudio).toMatchObject({
+      baseVersion: committed.baseVersion + 1,
+      project: { transitionPoints: [{ ...authoredIn, durationFrames: 8 }, fadeOut] },
+    });
+    const undoPoint = async () => {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect
+        .poll(async () => (await readStudio()).project?.transitionPoints)
+        .toEqual(savedPoints);
+    };
+    await undoPoint();
+
+    const beforeRemove = await readStudio();
+    const remove = batch(beforeRemove.baseVersion, {
+      type: 'transition.remove',
+      pointId: fadeOut.id,
+    });
+    await mcp(validate, 'POST', remove);
+    expect(await readStudio()).toEqual(beforeRemove);
+    expect(await rest(commands, 'POST', remove)).toMatchObject({
+      baseVersion: beforeRemove.baseVersion + 1,
+      results: [{ type: 'transition.remove', id: fadeOut.id }],
+    });
+    await expect(mark('out', fadeOut.frame, fadeOut.durationFrames)).toHaveCount(0);
+    await undoPoint();
+    for (const [frame, opacity] of [
+      [28, '1'],
+      [31, '0.5'],
+      [34, '0'],
+      [35, '0'],
+    ] as const)
+      await checkOpacity(frame, opacity);
+
+    await page.reload();
+    await page.getByLabel('Workspace password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(heading).toBeVisible();
+    await expect(mark('in', fadeIn.frame, fadeIn.durationFrames)).toBeVisible();
+    await expect(mark('out', fadeOut.frame, fadeOut.durationFrames)).toBeVisible();
+    await bridgeAccess(page, request, 'write');
+    const restored = await mcp<StudioDocument>(studio);
+    expect(restored.project?.transitionPoints).toEqual(savedPoints);
+    const withTransitions = await runToHorizon(mcp, rest, restored.baseVersion);
+    expect(withTransitions.state).toEqual(native);
+    await expect(artwork).toHaveCSS('opacity', '0.5');
+    await expect(backdrop).toHaveCSS('background-color', 'rgb(32, 48, 64)');
+    await withTransitions.stop();
   } finally {
     await request.dispose();
   }

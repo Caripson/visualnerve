@@ -489,3 +489,98 @@ it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate o
   expect(props.onRemoveTempoPoint).toHaveBeenCalledExactlyOnceWith('faster');
   expect(screen.queryByRole('form', { name: 'Tempo point' })).not.toBeInTheDocument();
 });
+
+it('adds a transition at the visible cursor and bounds its end to a visible scene frame', () => {
+  const props = { ...scoreProps(), onUpsertTransitionPoint: vi.fn() };
+  const { rerender } = render(<StudioScore {...props} playheadFrame={3} previewFrame={59} />);
+  const add = screen.getByRole('button', { name: 'Add transition point' });
+  expect(screen.getByRole('group', { name: 'Score transitions' })).toBeVisible();
+  fireEvent.click(add);
+  const form = within(screen.getByRole('form', { name: 'Transition point' }));
+  const frame = form.getByRole('spinbutton', { name: 'Transition frame' });
+  const duration = form.getByRole('spinbutton', { name: 'Transition duration (frames)' });
+  const kind = form.getByRole('combobox', { name: 'Transition kind' });
+  const save = form.getByRole('button', { name: 'Save transition point' });
+  expect(frame).toHaveFocus();
+  expect(frame).toHaveValue(59);
+  expect(frame).toHaveAttribute('max', '58');
+  expect(duration).toHaveValue(1);
+  expect(
+    within(kind)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['Fade in', 'Fade out']);
+  expect(save).toBeDisabled();
+  rerender(<StudioScore {...props} playheadFrame={10} previewFrame={11} />);
+  expect(frame).toHaveValue(59);
+  fireEvent.change(frame, { target: { value: '57' } });
+  expect(duration).toHaveAttribute('max', '2');
+  fireEvent.change(duration, { target: { value: '3' } });
+  expect(save).toBeDisabled();
+  fireEvent.change(duration, { target: { value: '2' } });
+  fireEvent.change(kind, { target: { value: 'fadeOut' } });
+  fireEvent.click(save);
+  expect(props.onUpsertTransitionPoint).toHaveBeenCalledExactlyOnceWith({
+    id: expect.any(String),
+    sceneId,
+    frame: 57,
+    durationFrames: 2,
+    kind: 'fadeOut',
+  });
+  expect(screen.queryByRole('form', { name: 'Transition point' })).not.toBeInTheDocument();
+  expect(add).toHaveFocus();
+
+  const project = {
+    ...props.project,
+    scenes: [{ id: sceneId, name: 'Single frame', frameCount: 1 }],
+    spans: [],
+  };
+  rerender(<StudioScore {...props} project={project} />);
+  expect(add).toBeDisabled();
+});
+
+it('aligns a transition to its start and edits or removes it without changing its identity', () => {
+  const props = {
+    ...scoreProps(),
+    onUpsertTempoPoint: vi.fn(),
+    onUpsertTransitionPoint: vi.fn(),
+    onRemoveTransitionPoint: vi.fn(),
+  };
+  props.project.tempoPoints = [{ id: 'fast', sceneId, frame: 5, rate: 2 }];
+  props.project.transitionPoints = [
+    { id: 'other', sceneId: 'other', frame: 6, durationFrames: 12, kind: 'fadeOut' },
+    { id: 'entrance', sceneId, frame: 6, durationFrames: 3, kind: 'fadeIn' },
+  ];
+  render(<StudioScore {...props} />);
+  const lane = within(screen.getByRole('group', { name: 'Score transitions' }));
+  const mark = lane.getByRole('button', { name: 'Fade in at frame 6, 3 frames' });
+  expect(lane.getAllByRole('button')).toEqual([mark]);
+  expect(mark).toHaveStyle({ left: '108px' });
+  fireEvent.click(screen.getByRole('button', { name: 'Tempo 2× at frame 5' }));
+  expect(screen.getByRole('form', { name: 'Tempo point' })).toBeVisible();
+  fireEvent.click(mark);
+  expect(screen.queryByRole('form', { name: 'Tempo point' })).not.toBeInTheDocument();
+  expect(mark).toHaveAttribute('aria-pressed', 'true');
+  expect(props.onPreviewFrame).toHaveBeenLastCalledWith(6);
+  const form = within(screen.getByRole('form', { name: 'Transition point' }));
+  const frame = form.getByRole('spinbutton', { name: 'Transition frame' });
+  const duration = form.getByRole('spinbutton', { name: 'Transition duration (frames)' });
+  const kind = form.getByRole('combobox', { name: 'Transition kind' });
+  expect(frame).toHaveValue(6);
+  expect(duration).toHaveValue(3);
+  expect(kind).toHaveValue('fadeIn');
+  fireEvent.change(frame, { target: { value: '8' } });
+  fireEvent.change(kind, { target: { value: 'fadeOut' } });
+  fireEvent.click(form.getByRole('button', { name: 'Save transition point' }));
+  expect(props.onUpsertTransitionPoint).toHaveBeenCalledExactlyOnceWith({
+    id: 'entrance',
+    sceneId,
+    frame: 8,
+    durationFrames: 3,
+    kind: 'fadeOut',
+  });
+  fireEvent.click(mark);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove transition point' }));
+  expect(props.onRemoveTransitionPoint).toHaveBeenCalledExactlyOnceWith('entrance');
+  expect(props.onUpsertTempoPoint).not.toHaveBeenCalled();
+});

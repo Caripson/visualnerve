@@ -640,6 +640,13 @@ export function projectStudioPlayer(
     ...(original.tempoPoints
       ? { tempoPoints: original.tempoPoints.filter(({ sceneId }) => includedScenes.has(sceneId)) }
       : {}),
+    ...(original.transitionPoints
+      ? {
+          transitionPoints: original.transitionPoints.filter(({ sceneId }) =>
+            includedScenes.has(sceneId),
+          ),
+        }
+      : {}),
     ...(original.chartBindings
       ? { chartBindings: original.chartBindings.filter(({ nodeId }) => includedNodes.has(nodeId)) }
       : {}),

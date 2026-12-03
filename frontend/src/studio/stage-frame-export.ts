@@ -32,6 +32,7 @@ export interface StudioStageFrameExportSource {
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
+  transitionOpacity?: number;
   physics?: StudioPhysicsSnapshot;
   themeSource?: HTMLElement;
 }
@@ -81,7 +82,15 @@ function embeddedAsset(asset: StudioAssetV1): string {
 
 /** Snapshot the authored frame in world units. The editor camera and its controls are never sampled. */
 export function studioStageFrameSVG(source: StudioStageFrameExportSource): string {
-  const { graph, project, animation, opacityOverrides, colorOverrides, physics } = source;
+  const {
+    graph,
+    project,
+    animation,
+    opacityOverrides,
+    colorOverrides,
+    transitionOpacity = 1,
+    physics,
+  } = source;
   const { width, height, background } = frameSize(source.frame);
   const theme = stageTheme(source.themeSource);
   const casts = new Map(project.cast.map((member) => [member.id, member]));
@@ -268,7 +277,12 @@ export function studioStageFrameSVG(source: StudioStageFrameExportSource): strin
   svg.add('</defs><g clip-path="url(#frame)">');
   if (background !== 'transparent')
     svg.add(`<rect ${attrs({ width, height, fill: background })}/>`);
-  svg.add(art.finish());
+  const artwork = art.finish();
+  svg.add(
+    transitionOpacity === 1
+      ? artwork
+      : `<g ${attrs({ opacity: transitionOpacity })}>${artwork}</g>`,
+  );
   svg.add('</g></svg>');
   return svg.finish();
 }

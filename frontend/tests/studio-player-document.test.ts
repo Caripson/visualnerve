@@ -412,6 +412,47 @@ it('retains and plays tempo for selected and dependent scenes without leaking om
   expect(() => validateStudioPlayerContent(leaked)).toThrow('Choose a scene in this project.');
 });
 
+it('retains only the transitions of selected and dependent Player scenes', () => {
+  const { graph, studio, opening, waitTarget, omitted } = projectedFixture();
+  const fadeIn = {
+    id: id(),
+    sceneId: opening.id,
+    frame: 0,
+    durationFrames: 2,
+    kind: 'fadeIn',
+  } as const;
+  const fadeOut = {
+    id: id(),
+    sceneId: waitTarget.id,
+    frame: 2,
+    durationFrames: 2,
+    kind: 'fadeOut',
+  } as const;
+  const excluded = {
+    id: id(),
+    sceneId: omitted.id,
+    frame: 0,
+    durationFrames: 2,
+    kind: 'fadeIn',
+  } as const;
+  studio.transitionPoints = [fadeOut, excluded, fadeIn];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [opening.id], explainStepIds: [], controlIds: [] },
+    defaultRun,
+  );
+  const portable = validateStudioPlayerContent(JSON.parse(JSON.stringify(content)));
+  expect(createStudioPlayerCapture(portable, 'with-transitions').project.transitionPoints).toEqual([
+    fadeOut,
+    fadeIn,
+  ]);
+  expect(studio.transitionPoints).toEqual([fadeOut, excluded, fadeIn]);
+
+  const leaked = structuredClone(content);
+  getStudioProject(leaked.graph)!.transitionPoints!.push(excluded);
+  expect(() => validateStudioPlayerContent(leaked)).toThrow('Choose a scene in this project.');
+});
+
 it('retains the complete cue, Stage button and Chart dependency chain without unpublished sprites or metadata', () => {
   const fixture = projectedFixture();
   const {

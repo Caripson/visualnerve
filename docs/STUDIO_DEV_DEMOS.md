@@ -56,6 +56,8 @@ Välj ett animerat spann i Score och ändra dess start eller slut. **Apply range
 
 Flytta Score-spelhuvudet till bildruta 10, välj **Add tempo point** och spara **2×**. Bildruta 10 visas vid den ordinarie tidpunkten. Därefter tar varje steg hälften så lång tid fram till nästa tempopunkt. Lägg **1×** vid bildruta 20 för att återgå till normal takt. Testa genom att starta om uppspelningen med de sparade punkterna. Samma simuleringsscenario behåller sin egen klocka, kö och fysik. Välj en punkt på **Tempo**-spåret för att flytta, ändra eller ta bort den.
 
+För en toning på Stage väljer du **Add transition point** på Score och sparar **Fade in** från bildruta 4 med längden 4 bildrutor. Dra spelhuvudet till 4, 6 och 8 för att se innehållet dolt, halvtonat och fullt synligt över den sparade Stage-bakgrunden. Välj **Fade out** för att tona bort innehållet. Slutläget gäller fram till nästa övergång eller scen. Välj en punkt på spåret **Transitions** för att redigera den. **Undo** återställer ändringen, och Stage-export och Player använder samma toning.
+
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
 ## Guidad förklaring med Explain

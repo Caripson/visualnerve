@@ -10,6 +10,7 @@ import {
 import type { StudioProjectV1 } from '../document';
 import { projectStudioKeyframes } from '../keyframes';
 import type { StudioScorePosition } from '../score-runtime';
+import { studioTransitionOpacity } from '../score-transitions';
 import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
 import { StudioStageSprites, type StageActivationInput } from '../StudioStageSprites';
 import { StudioStageViewport, type StudioStageCoordinates } from '../StudioStageViewport';
@@ -38,6 +39,7 @@ export function PlayerStage({
   const coordinates = useRef<StudioStageCoordinates>(null);
   const sceneId = position?.sceneId;
   const frame = position?.frame;
+  const transitionOpacity = studioTransitionOpacity(project.transitionPoints, position);
   const pose = useMemo(
     () =>
       sceneId !== undefined && frame !== undefined
@@ -79,6 +81,7 @@ export function PlayerStage({
               animation={pose}
               opacityOverrides={state?.behaviors?.spriteOpacity}
               colorOverrides={state?.behaviors?.spriteColor}
+              transitionOpacity={transitionOpacity}
               physics={state?.physics}
               spriteActivationIds={spriteActivationIds}
               onActivateSprite={onActivate}

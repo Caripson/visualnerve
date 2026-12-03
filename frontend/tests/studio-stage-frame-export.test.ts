@@ -176,6 +176,33 @@ it('uses the captured body pose over Score motion while keeping the frame backgr
   );
 });
 
+it('exports faded overlapping sprites as one artwork group over the unmodified background', () => {
+  const input = source();
+  input.frame.background = '#203040';
+  input.project.cast = [
+    { id: 'shape', name: 'Shape', content: { kind: 'shape', shape: 'rectangle' } },
+  ];
+  input.project.sprites = [
+    { ...sprite('back', 'shape', 0), opacity: 0.6 },
+    sprite('front', 'shape', 12),
+  ];
+  for (const transitionOpacity of [0.5, 0]) {
+    const svg = parse({ ...input, transitionOpacity });
+    const clipped = svg.querySelector('g[clip-path="url(#frame)"]')!;
+    const [background, artwork] = clipped.children;
+    expect(background.tagName).toBe('rect');
+    expect(background.getAttribute('fill')).toBe('#203040');
+    expect(background.getAttribute('opacity')).toBeNull();
+    expect(artwork.tagName).toBe('g');
+    expect(artwork.getAttribute('opacity')).toBe(String(transitionOpacity));
+    expect([...artwork.children].map((sprite) => sprite.getAttribute('opacity'))).toEqual([
+      '0.6',
+      '1',
+    ]);
+  }
+  expect(studioStageFrameSVG({ ...input, transitionOpacity: 1 })).toBe(studioStageFrameSVG(input));
+});
+
 it('keeps styled artwork and animated fill while exporting buttons as inert vector shapes', () => {
   const input = source();
   input.project.cast = [
