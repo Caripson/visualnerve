@@ -1,0 +1,198 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { expect, it, vi } from 'vitest';
+import { blankGraph, newEdge, newNode } from '../src/model/types';
+import type { StoryboardView } from '../src/presentation/storyboard';
+import { createBasicModel } from '../src/simulation/examples';
+import type { StudioExplainStep, StudioMarker } from '../src/studio/document';
+import { StudioExplainPanel } from '../src/studio/StudioExplainPanel';
+
+const graph = blankGraph('Explain workshop');
+const intake = newNode(graph.diagram.id, { title: 'Intake' });
+const cash = newNode(graph.diagram.id, { title: 'Cash desk' });
+const link = newEdge(graph.diagram.id, intake.id, cash.id, { label: 'Handoff' });
+graph.nodes.push(intake, cash);
+graph.edges.push(link);
+graph.simulation = createBasicModel();
+graph.simulation.scenarios.push({ id: 'rush', name: 'Rush hour', overrides: {} });
+
+const marker: StudioMarker = { id: 'queue', name: 'Queue start', sceneId: 'checkout', frame: 9 };
+const view: StoryboardView = { mode: '2d', viewport: { x: 41, y: -3, zoom: 1.2 } };
+
+function step(id: string, title: string): StudioExplainStep {
+  return { id, title, instruction: '', nodeIds: [], edgeIds: [], pauseForExperiment: false };
+}
+
+it('authors, previews, moves and removes ordered steps with a saved Score reset', async () => {
+  const saved = vi.fn();
+  const moved = vi.fn();
+  const removed = vi.fn();
+  const preview = vi.fn();
+  function Demo() {
+    const [steps, setSteps] = useState([step('first', 'Opening'), step('second', 'Observe')]);
+    return (
+      <StudioExplainPanel
+        graph={graph}
+        steps={steps}
+        markers={[marker]}
+        getView={() => view}
+        onSave={(newStep) => {
+          saved(newStep);
+          setSteps((steps) => [...steps.filter(({ id }) => id !== newStep.id), newStep]);
+        }}
+        onMove={(id, index) => {
+          moved(id, index);
+          setSteps((steps) => {
+            const current = steps.find((step) => step.id === id)!;
+            const next = steps.filter((step) => step.id !== id);
+            next.splice(index, 0, current);
+            return next;
+          });
+        }}
+        onRemove={(id) => {
+          removed(id);
+          setSteps((steps) => steps.filter((step) => step.id !== id));
+        }}
+        onPreview={preview}
+      />
+    );
+  }
+  render(<Demo />);
+  const picker = screen.getByRole('combobox', { name: 'Explain step' });
+  fireEvent.click(screen.getByRole('button', { name: 'Add step' }));
+  const name = screen.getByLabelText('Step title');
+  expect(name).toHaveFocus();
+  fireEvent.change(name, { target: { value: '  Experiment  ' } });
+  fireEvent.change(screen.getByLabelText('Instructions'), {
+    target: { value: 'Inspect service.' },
+  });
+  fireEvent.click(screen.getByText(/^Chart objects/));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search Chart nodes' }), {
+    target: { value: 'cash' },
+  });
+  expect(screen.queryByRole('checkbox', { name: 'Intake' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Cash desk' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Handoff · Intake → Cash desk' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Capture Chart view' }));
+  expect(await screen.findByText('Saved 2D Chart view')).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Score marker' }), {
+    target: { value: marker.id },
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Score transition' }), {
+    target: { value: 'reset' },
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Simulation scenario' }), {
+    target: { value: 'rush' },
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Pause for experiment' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save step' }));
+  await waitFor(() => expect(picker).toHaveFocus());
+  const id = (saved.mock.calls[0][0] as StudioExplainStep).id;
+  expect(id).toMatch(/^[a-f\d-]{36}$/);
+  expect(saved).toHaveBeenCalledExactlyOnceWith({
+    id,
+    title: 'Experiment',
+    instruction: 'Inspect service.',
+    nodeIds: [cash.id],
+    edgeIds: [link.id],
+    view,
+    score: { markerId: marker.id, mode: 'reset', scenarioId: 'rush' },
+    pauseForExperiment: true,
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Preview saved step' }));
+  expect(preview).toHaveBeenCalledExactlyOnceWith(id);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Move step earlier' })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Move step earlier' }));
+  expect(moved).toHaveBeenCalledExactlyOnceWith(id, 1);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Remove step' })).toBeEnabled());
+  expect(
+    within(picker)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['Opening', 'Experiment', 'Observe']);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove step' }));
+  expect(removed).not.toHaveBeenCalled();
+  const confirmation = within(screen.getByRole('group', { name: 'Remove Explain step' }));
+  expect(confirmation.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  fireEvent.click(confirmation.getByRole('button', { name: 'Confirm step removal' }));
+  await waitFor(() => expect(picker).toHaveFocus());
+  expect(removed).toHaveBeenCalledExactlyOnceWith(id);
+  expect(within(picker).queryByRole('option', { name: 'Experiment' })).not.toBeInTheDocument();
+});
+
+it('discards an asynchronous Chart view when its saved step has been replaced', async () => {
+  let resolve: (value: StoryboardView) => void = () => {};
+  const pending = new Promise<StoryboardView>((accept) => {
+    resolve = accept;
+  });
+  const props = {
+    graph,
+    getView: vi.fn(() => pending),
+    onSave: vi.fn(),
+    onMove: vi.fn(),
+    onRemove: vi.fn(),
+  };
+  const { rerender } = render(<StudioExplainPanel {...props} steps={[step('first', 'Opening')]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Capture Chart view' }));
+  expect(props.getView).toHaveBeenCalledOnce();
+  rerender(<StudioExplainPanel {...props} steps={[step('other', 'Replacement')]} />);
+  await act(async () => {
+    resolve(view);
+  });
+  expect(screen.getByLabelText('Step title')).toHaveValue('Replacement');
+  expect(screen.queryByText('Saved 2D Chart view')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save step' })).toBeDisabled();
+  expect(props.onSave).not.toHaveBeenCalled();
+});
+
+it('shows missing references and clears a reset scenario while preserving the original step identity', async () => {
+  const onSave = vi.fn();
+  const existing: StudioExplainStep = {
+    ...step('saved', 'Repair'),
+    nodeIds: [intake.id, 'missing-node'],
+    edgeIds: ['missing-link'],
+    view,
+    score: { markerId: marker.id, mode: 'reset', scenarioId: 'missing-scenario' },
+  };
+  render(
+    <StudioExplainPanel
+      graph={graph}
+      steps={[existing]}
+      markers={[marker]}
+      onSave={onSave}
+      onMove={vi.fn()}
+      onRemove={vi.fn()}
+      selection={{ nodeIds: [cash.id], edgeIds: [link.id] }}
+    />,
+  );
+  const missing = within(screen.getByRole('group', { name: 'Missing Chart references' }));
+  expect(missing.getByText('Missing node missing-node')).toBeVisible();
+  expect(missing.getByText('Missing link missing-link')).toBeVisible();
+  expect(
+    screen.getByRole('option', { name: 'Missing scenario · missing-scenario' }),
+  ).toBeDisabled();
+  fireEvent.click(missing.getByRole('button', { name: 'Remove missing node missing-node' }));
+  fireEvent.click(missing.getByRole('button', { name: 'Remove missing link missing-link' }));
+  fireEvent.click(screen.getByText(/^Chart objects/));
+  fireEvent.click(screen.getByRole('button', { name: 'Use Chart selection' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Clear Chart view' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Score transition' }), {
+    target: { value: 'continue' },
+  });
+  expect(screen.queryByRole('combobox', { name: 'Simulation scenario' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save step' }));
+  await waitFor(() =>
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      id: 'saved',
+      title: 'Repair',
+      instruction: '',
+      nodeIds: [cash.id],
+      edgeIds: [link.id],
+      score: { markerId: marker.id, mode: 'continue' },
+      pauseForExperiment: false,
+    }),
+  );
+});

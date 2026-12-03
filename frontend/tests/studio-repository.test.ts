@@ -6,6 +6,7 @@ import { historyDigest, historyJsonBytes } from '../src/history/codec';
 import {
   base,
   blankGraph,
+  newEdge,
   newNode,
   type Diagram,
   type Graph,
@@ -24,6 +25,7 @@ import {
   getStudioProject,
   type StudioProjectExtension,
 } from '../src/studio/document';
+import { getStudioExplainStepMissingReferences } from '../src/studio/explain-step-authoring';
 import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/transfer';
 import { instantiate } from '../src/templates/templates';
 import fixture from './fixtures/studio/project.json?raw';
@@ -47,6 +49,67 @@ afterEach(async () => {
 });
 
 const project = () => parseImport('json', fixture);
+
+it('round-trips an Explain step through authoring, cloning, history restore and Chart deletion', async () => {
+  const graph = blankGraph('Explain a Chart');
+  const left = newNode(graph.diagram.id, { title: 'Source' });
+  const right = newNode(graph.diagram.id, { title: 'Destination' });
+  const edge = newEdge(graph.diagram.id, left.id, right.id);
+  graph.nodes.push(left, right);
+  graph.edges.push(edge);
+  const scene = { id: crypto.randomUUID(), name: 'Intro', frameCount: 60 };
+  const marker = { id: crypto.randomUUID(), sceneId: scene.id, name: 'Begin', frame: 2 };
+  const saved = await repo.importGraph(
+    withStudioProject(graph, { ...emptyStudioProject(), scenes: [scene], markers: [marker] }),
+  );
+  await db.settings.put({ key: 'mcp-access', value: 'write' });
+  const route = `/diagrams/${saved.diagram.id}/studio`;
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Follow the connection',
+    instruction: 'Watch the relationship.',
+    nodeIds: [left.id, right.id],
+    edgeIds: [edge.id],
+    score: { markerId: marker.id, mode: 'continue' as const },
+    pauseForExperiment: false,
+  };
+  const result = await repo.request<{ baseVersion: number; results: StudioBridgeActionResult[] }>(
+    `${route}/commands`,
+    'POST',
+    { baseVersion: saved.diagram.version, actions: [{ type: 'explainStep.upsert', step }] },
+  );
+  expect(result.results).toEqual([{ type: 'explainStep.upsert', id: step.id }]);
+  const input = await repo.getGraph(saved.diagram.id);
+  const checkCopy = (copy: Graph) => {
+    const project = getStudioProject(copy)!;
+    const [cloned] = project.explainSteps!;
+    expect(cloned.id).not.toBe(step.id);
+    expect(cloned.nodeIds).toEqual(copy.nodes.map(({ id }) => id));
+    expect(cloned.edgeIds).toEqual(copy.edges.map(({ id }) => id));
+    expect(cloned.score?.markerId).toBe(project.markers![0].id);
+    expect(cloned.score?.markerId).not.toBe(marker.id);
+  };
+  checkCopy(instantiate('explain', 'Copied Explain diagram', input));
+  await repo.history.create(saved.diagram.id, {
+    name: 'Before deletion',
+    baseVersion: result.baseVersion,
+  });
+  const [copy] = await repo.restore(await db.backup(), 'merge');
+  checkCopy(copy);
+  const [snapshot] = await repo.history.list(copy.diagram.id);
+  const snapshotGraph = (await repo.history.read(copy.diagram.id, snapshot.id)).graph;
+  expect(getStudioProject(snapshotGraph)!.explainSteps).toEqual(
+    getStudioProject(copy)!.explainSteps,
+  );
+
+  await repo.request(`/nodes/${left.id}`, 'DELETE');
+  const deleted = await repo.getGraph(saved.diagram.id);
+  expect((await repo.request<StudioBridgeProjection>(route)).project?.explainSteps).toEqual([step]);
+  expect(getStudioExplainStepMissingReferences(deleted, step)).toEqual({
+    nodeIds: [left.id],
+    edgeIds: [edge.id],
+  });
+});
 
 it('persists Stage frame changes and preserves the diagram revision when clearing an absent frame', async () => {
   await db.settings.put({ key: 'mcp-access', value: 'write' });

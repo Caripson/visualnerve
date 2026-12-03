@@ -58,4 +58,21 @@ describe('presentation command originating-session publication', () => {
     ).resolves.toEqual({ phase: 'started' });
     expect(fixture.video).toHaveBeenCalledWith(options, true);
   });
+  it('only publishes state for a locally opened Explain sequence over the bridge', async () => {
+    const state = { open: true, source: 'explain' };
+    fixture.state.mockReturnValue(state);
+    await expect(presentationRequest('/presentation', 'GET')).resolves.toEqual(state);
+    for (const action of ['play', 'pause', 'rewind', 'forward']) {
+      await expect(
+        presentationRequest(`/presentation/${action}`, 'POST', {}),
+      ).rejects.toMatchObject({ status: 409 });
+    }
+    await expect(
+      presentationRequest('/presentation/seek', 'POST', { index: 1 }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      presentationRequest('/presentation', 'PATCH', { audio: true }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(fixture.play).not.toHaveBeenCalled();
+  });
 });

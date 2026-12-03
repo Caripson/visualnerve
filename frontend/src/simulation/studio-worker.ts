@@ -83,6 +83,7 @@ export class StudioWorkerRun {
   private pending: { tick: number; intent: StudioRuntimeIntent }[] = [];
   private inputs: StudioRunState['inputs'] = [];
   private pauseRequested = false;
+  private pauseAfterTick: number | undefined;
   private preview: StudioScoreProjection | undefined;
   private pendingPreview: StudioScoreProjection | undefined;
   private message: string | undefined;
@@ -170,6 +171,19 @@ export class StudioWorkerRun {
         `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
       );
     this.pending.push({ tick, intent: structuredClone(intent) });
+    return tick;
+  }
+
+  enterExplainMarker(markerId: string | undefined, pause: boolean) {
+    if (markerId !== undefined && !this.capture.project.markers?.some(({ id }) => id === markerId))
+      throw new Error('Choose a Score marker from the captured run.');
+    const tick =
+      markerId === undefined
+        ? (this.boundary?.tick ?? this.completedThrough) + 1
+        : this.input({ kind: 'goto', markerId });
+    this.leavePreview();
+    this.play();
+    this.pauseAfterTick = pause ? tick : undefined;
   }
 
   seekPreview(position: StudioScorePosition) {
@@ -209,6 +223,7 @@ export class StudioWorkerRun {
     this.boundary = undefined;
     this.pending = [];
     this.pauseRequested = false;
+    this.pauseAfterTick = undefined;
     this.leavePreview();
   }
 
@@ -231,6 +246,7 @@ export class StudioWorkerRun {
           physics,
           this.score.nextBoundaryTick() ?? Infinity,
           this.pending[0]?.tick ?? Infinity,
+          this.pauseAfterTick ?? Infinity,
           this.horizonTick,
         );
       if (tick > target) {
@@ -332,7 +348,9 @@ export class StudioWorkerRun {
 
     if (this.pendingPreview) this.preview = this.pendingPreview;
     this.pendingPreview = undefined;
-    if (this.pauseRequested && this.running) this.status = 'paused';
+    const pauseAtMarker = this.pauseAfterTick !== undefined && boundary.tick >= this.pauseAfterTick;
+    if ((this.pauseRequested || pauseAtMarker) && this.running) this.status = 'paused';
+    if (pauseAtMarker) this.pauseAfterTick = undefined;
     this.pauseRequested = false;
   }
 

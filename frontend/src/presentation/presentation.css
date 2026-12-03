@@ -1,10 +1,18 @@
-.presentation-player {
+.presentation-layer {
   position: absolute;
   z-index: 12;
   bottom: 40px;
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 12px;
+  container: presentation / inline-size;
+  pointer-events: none;
+}
+.presentation-player {
   width: min(680px, calc(100% - 24px));
+  min-height: 0;
   max-height: min(70vh, 650px);
   overflow: auto;
   background: var(--surface, #fff);
@@ -16,6 +24,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  pointer-events: auto;
 }
 .presentation-player > * {
   flex-shrink: 0;
@@ -68,6 +77,44 @@
 .presentation-player[data-minimized='true'] :is(.presentation-message, .presentation-preparation) {
   grid-column: 1 / -1;
 }
+.presentation-explain-details,
+.presentation-explain-jump {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.presentation-explain-details {
+  display: grid;
+  gap: 8px;
+}
+.presentation-explain-details p {
+  margin: 0;
+}
+.presentation-explain-instruction {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.presentation-explain-options,
+.presentation-explain-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 0.8rem;
+}
+.presentation-explain-options:empty {
+  display: none;
+}
+.presentation-explain-values {
+  margin: 0;
+}
+.presentation-explain-values dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.presentation-explain-jump {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+}
 .presentation-heading,
 .presentation-controls,
 .presentation-order-actions {
@@ -119,11 +166,8 @@
   white-space: pre-wrap;
 }
 .presentation-subtitles-overlay {
-  position: absolute;
-  z-index: 13;
-  left: 50%;
-  transform: translateX(-50%);
   width: min(760px, calc(100% - 32px));
+  flex-shrink: 0;
   text-align: center;
   pointer-events: none;
 }
@@ -220,12 +264,14 @@
   padding-right: 24px;
 }
 @media (max-width: 900px), (max-width: 1100px) and (max-height: 500px) {
+  .presentation-layer {
+    top: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
   .presentation-player {
     padding: 12px 16px;
-    bottom: max(12px, env(safe-area-inset-bottom));
     gap: 10px;
-    width: min(680px, calc(100% - 24px));
-    max-height: calc(100% - 24px);
+    max-height: 100%;
     overscroll-behavior: contain;
     border-radius: 18px;
   }
@@ -271,31 +317,30 @@
     margin: 0;
   }
 }
-.presentation-player[data-minimized='true'][data-narrow='true'] {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 8px;
-  border-radius: 14px;
-}
-.presentation-player[data-minimized='true'][data-narrow='true'] .presentation-heading {
-  grid-column: 2;
-}
-.presentation-player[data-minimized='true'][data-narrow='true'] .presentation-control-fieldset {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-.presentation-player[data-minimized='true'][data-narrow='true'] .presentation-controls {
-  justify-content: center;
-  gap: 6px;
-}
-.presentation-player[data-minimized='true'][data-narrow='true']
-  .presentation-controls
-  .primary
-  span {
-  display: none;
-}
-.presentation-player[data-minimized='true'][data-narrow='true'] button {
-  min-width: 44px;
-  min-height: 44px;
+@container presentation (width < 626px) {
+  .presentation-player[data-minimized='true'] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    border-radius: 14px;
+  }
+  .presentation-player[data-minimized='true'] .presentation-heading {
+    grid-column: 2;
+  }
+  .presentation-player[data-minimized='true'] .presentation-control-fieldset {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .presentation-player[data-minimized='true'] .presentation-controls {
+    justify-content: center;
+    gap: 6px;
+  }
+  .presentation-player[data-minimized='true'] .presentation-controls .primary span {
+    display: none;
+  }
+  .presentation-player[data-minimized='true'] button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 @media (max-width: 599px) {
   .presentation-caption {

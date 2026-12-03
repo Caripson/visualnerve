@@ -5,6 +5,10 @@ const studioDevPolicy = "Studio development only. Start the frontend at a loopba
 
 func studioUUID() object { return object{"type": "string", "format": "uuid"} }
 
+func studioScenarioID() object {
+	return object{"type": "string", "minLength": 1, "maxLength": 300, "description": "Stable saved simulation scenario ID. Omit for the default model."}
+}
+
 func studioNumber(minimum, maximum float64) object {
 	return object{"type": "number", "minimum": minimum, "maximum": maximum}
 }
@@ -77,6 +81,21 @@ func addStudioSchemas(schemas object) {
 		"id": id, "nodeId": id, "trigger": behaviorChoice("activate"),
 		"action": studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 	})
+	schemas["StudioExplainScoreTarget"] = object{"oneOf": []any{
+		strictObject([]string{"mode", "markerId"}, object{"mode": behaviorChoice("continue"), "markerId": id}),
+		strictObject([]string{"mode", "markerId"}, object{
+			"mode": behaviorChoice("reset"), "markerId": id,
+			"scenarioId": studioScenarioID(),
+		}),
+	}}
+	explainStep := strictObject([]string{"id", "title", "instruction", "nodeIds", "edgeIds", "pauseForExperiment"}, object{
+		"id": id, "title": object{"type": "string", "pattern": `\S`, "minLength": 1, "maxLength": 200},
+		"instruction": object{"type": "string", "maxLength": 12000}, "pauseForExperiment": boolean,
+		"nodeIds": uuidList(20000), "edgeIds": uuidList(20000), "view": ref("StoryboardView"),
+		"score": ref("StudioExplainScoreTarget"),
+	})
+	explainStep["description"] = "Authored Explain step. Both object lists may be empty for Stage-only content. Missing Chart references are retained for repair. A Score target must reference a saved marker."
+	schemas["StudioExplainStep"] = explainStep
 	schemas["StudioCueAction"] = object{"oneOf": []any{
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("loop", []string{"markerId"}, object{"markerId": id}),
@@ -121,6 +140,7 @@ func addStudioSchemas(schemas object) {
 		"stageFrame": ref("StudioStageFrame"),
 		"markers":    behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
 		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
+		"explainSteps":      object{"type": "array", "maxItems": 1000, "items": ref("StudioExplainStep"), "description": "Authored step order with at most 100,000 total object references."},
 		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
 		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
 	})
@@ -148,6 +168,9 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("marker.remove", []string{"markerId"}, object{"markerId": id}),
 		behaviorAction("chartBinding.set", []string{"nodeId", "markerId"}, object{"nodeId": id, "markerId": id}),
 		behaviorAction("chartBinding.remove", []string{"nodeId"}, object{"nodeId": id}),
+		behaviorAction("explainStep.upsert", []string{"step"}, object{"step": ref("StudioExplainStep")}),
+		behaviorAction("explainStep.move", []string{"stepId", "index"}, object{"stepId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored Explain order."}}),
+		behaviorAction("explainStep.remove", []string{"stepId"}, object{"stepId": id}),
 		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
 		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
@@ -250,12 +273,12 @@ func addStudioRunSchemas(schemas object, signal object) {
 	duration := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 315360000}
 	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
-		"seed": count, "durationSeconds": duration, "state": ref("StudioRunState"), "error": text,
+		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
 	})
 	schemas["StudioRunInput"] = strictObject([]string{"baseVersion"}, object{
 		"baseVersion": ordinal, "seed": count,
-		"durationSeconds": duration,
-		"start":           object{"oneOf": []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")}},
+		"durationSeconds": duration, "scenarioId": studioScenarioID(),
+		"start": object{"oneOf": []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")}},
 		"queueSignals": strictObject([]string{"upper", "lower", "upSignal", "downSignal"}, object{
 			"upper": ordinal, "lower": count, "upSignal": signal, "downSignal": signal, "closeReserveNodeId": id,
 		}),

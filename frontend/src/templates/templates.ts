@@ -42,6 +42,13 @@ export function instantiate(key: string, name: string, source?: Graph): Graph {
   const ids = new Map(
     [...graph.nodes, ...graph.edges, ...graph.owners].map((e) => [e.id, crypto.randomUUID()]),
   );
+  const studioIds =
+    graph.diagram.settings.studio !== undefined
+      ? {
+          nodes: new Map(graph.nodes.map(({ id }) => [id, ids.get(id)!])),
+          edges: new Map(graph.edges.map(({ id }) => [id, ids.get(id)!])),
+        }
+      : undefined;
   graph.owners = graph.owners.map((o) => ({ ...o, ...base(), id: ids.get(o.id)! }));
   graph.nodes = graph.nodes.map((n) => ({
     ...n,
@@ -62,7 +69,11 @@ export function instantiate(key: string, name: string, source?: Graph): Graph {
   }));
   Object.assign(graph, remapNotationGraph(graph, ids));
   Object.assign(graph, remapBehaviorLibrary(graph, ids));
-  Object.assign(graph, remapStudioGraph(graph, ids, { clone: true }));
+  if (studioIds)
+    Object.assign(
+      graph,
+      remapStudioGraph(graph, studioIds.nodes, { clone: true, edgeIds: studioIds.edges }),
+    );
   if (graph.simulation) graph.simulation = remapSimulationModel(graph.simulation, ids, ids);
   if (graph.diagram.analytics)
     graph.diagram.analytics = remapAnalytics(graph.diagram.analytics, ids);

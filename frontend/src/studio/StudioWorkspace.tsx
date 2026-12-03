@@ -14,11 +14,17 @@ import { Canvas } from '../canvas/Canvas';
 import { collaborationPermissions } from '../collaboration/access';
 import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
+import { capturePresentationView } from '../presentation/camera';
+import { presentation, usePresentation } from '../presentation/service';
 import { getSpatialView } from '../spatial/types';
 import { useEditor } from '../state/editor';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { studioLayoutSetsPreference, workspace } from '../storage/workspace';
-import { simulationService, type StudioSimulationView } from '../simulation/service';
+import {
+  simulationService,
+  type StudioSimulationStart,
+  type StudioSimulationView,
+} from '../simulation/service';
 import type { StudioWorkerCommand } from '../simulation/protocol';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
@@ -52,6 +58,13 @@ import { StudioChartInteractions } from './StudioChartInteractions';
 import { StudioScore } from './StudioScore';
 import { StudioScoreControls } from './StudioScoreControls';
 import { StudioScenePicker } from './StudioScenePicker';
+import { StudioExplainPanel } from './StudioExplainPanel';
+import {
+  moveStudioExplainStep,
+  removeStudioExplainStep,
+  upsertStudioExplainStep,
+} from './explain-step-authoring';
+import { useStudioExplainPlayback } from './useStudioExplainPlayback';
 import { StudioKeyframesPanel } from './StudioKeyframesPanel';
 import { StudioStageSprites } from './StudioStageSprites';
 import { StudioStageExportDialog } from './StudioStageExportDialog';
@@ -182,6 +195,11 @@ export default function StudioWorkspace({
   );
   const run = simulationService.studioView(diagramId);
   const live = run?.state;
+  const player = usePresentation();
+  const explainAudience =
+    player.open && player.source === 'explain' && player.diagramId === diagramId;
+  const audienceStep =
+    explainAudience && project?.explainSteps?.find(({ id }) => id === player.explainStepId);
   const studioSimulation = useMemo(
     () =>
       graph.simulation && live && run
@@ -228,9 +246,9 @@ export default function StudioWorkspace({
   const [layoutSetError, setLayoutSetError] = useState('');
   const [castId, setCastId] = useState<string>();
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
-  const [inspectorTarget, setInspectorTarget] = useState<'chart' | 'sprite' | 'stage' | 'cast'>(
-    'sprite',
-  );
+  const [inspectorTarget, setInspectorTarget] = useState<
+    'chart' | 'sprite' | 'stage' | 'cast' | 'explain'
+  >('sprite');
   const [panelRequest, setPanelRequest] = useState<{ id: 'inspector' | 'score' | 'code' }>();
   const [behaviorRequest, setBehaviorRequest] = useState<
     { definitionId: string } & StudioCastBehaviorTarget
@@ -245,6 +263,7 @@ export default function StudioWorkspace({
   const fullscreen = useStudioFullscreen(root);
   const pending = useRef<AbortController | undefined>(undefined);
   const playbackQueue = useRef(Promise.resolve());
+  useStudioExplainPlayback(diagramId, playbackQueue, studioStartOptions);
   const playbackSession = useRef(Symbol());
   const previewRevision = useRef(0);
   const userSelected = useRef(false);
@@ -255,10 +274,13 @@ export default function StudioWorkspace({
   const scoreAvailable = hasScene || !!run;
   const hasProject = !!project;
   const selectionKey = `studio-selection:${diagramId}`;
-  const selectedNodeId = useEditor((state) => state.selectedNodes[0]);
-  const selectedEdgeId = useEditor((state) => state.selectedEdges[0]);
+  const selectedNodes = useEditor((state) => state.selectedNodes);
+  const selectedEdges = useEditor((state) => state.selectedEdges);
+  const selectedNodeId = selectedNodes[0];
+  const selectedEdgeId = selectedEdges[0];
   useEffect(() => {
-    if (selectedNodeId || selectedEdgeId) setInspectorTarget('chart');
+    if (selectedNodeId || selectedEdgeId)
+      setInspectorTarget((target) => (target === 'explain' ? target : 'chart'));
   }, [selectedNodeId, selectedEdgeId]);
   useEffect(
     () => () => {
@@ -370,7 +392,7 @@ export default function StudioWorkspace({
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
   const capture = live && run ? run.project : project;
   const stageFrame = capture?.stageFrame;
-  const stageAudience = stageOnly || stagePreview || chartPreview;
+  const stageAudience = stageOnly || stagePreview || chartPreview || explainAudience;
   const stageTransport =
     stageOnly && (!!stageFrame || !!capture?.cast.some(({ content }) => content.kind === 'button'));
   const stageRunError = runError || run?.error || live?.message;
@@ -746,6 +768,23 @@ export default function StudioWorkspace({
     setRunError('');
   }
 
+  function studioStartOptions(saved: Graph): StudioSimulationStart {
+    return {
+      useModelBehaviors: runModelBehaviors,
+      ...(saved.simulation
+        ? {
+            queueSignals: {
+              upper: Number(signals.upper),
+              lower: Number(signals.lower),
+              upSignal: 'rush',
+              downSignal: 'normal',
+              ...(runModelBehaviors && reserveNode ? { closeReserveNodeId: reserveNode } : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
   function playStudio(
     markerId?: string,
     activation?: StudioPreviewActivation,
@@ -780,21 +819,8 @@ export default function StudioWorkspace({
           )
             throw new Error('This Stage button has no saved action.');
           active = await simulationService.startStudio(saved, {
+            ...studioStartOptions(saved),
             ...(markerId ? { start: { markerId } } : {}),
-            useModelBehaviors: runModelBehaviors,
-            ...(saved.simulation
-              ? {
-                  queueSignals: {
-                    upper: Number(signals.upper),
-                    lower: Number(signals.lower),
-                    upSignal: 'rush',
-                    downSignal: 'normal',
-                    ...(runModelBehaviors && reserveNode
-                      ? { closeReserveNodeId: reserveNode }
-                      : {}),
-                  },
-                }
-              : {}),
           });
           if (!current()) {
             simulationService.stopStudio(diagramId, active.id);
@@ -1208,6 +1234,37 @@ export default function StudioWorkspace({
           }}
         />
       </div>
+      <div hidden={target !== 'explain'}>
+        <StudioExplainPanel
+          graph={graph}
+          steps={project?.explainSteps ?? []}
+          markers={project?.markers}
+          scenes={project?.scenes}
+          selection={{ nodeIds: selectedNodes, edgeIds: selectedEdges }}
+          getView={capturePresentationView}
+          disabled={!editable || explainAudience}
+          onSave={(step) =>
+            edit('Save Explain step', (current) => ({
+              graph: upsertStudioExplainStep(current, step),
+            }))
+          }
+          onMove={(id, index) =>
+            edit('Move Explain step', (current) => ({
+              graph: moveStudioExplainStep(current, id, index),
+            }))
+          }
+          onRemove={(id) =>
+            edit('Remove Explain step', (current) => ({
+              graph: removeStudioExplainStep(current, id),
+            }))
+          }
+          onPreview={(id) => {
+            chooseChartPreview(false);
+            setStagePreview(false);
+            presentation.open('explain', id);
+          }}
+        />
+      </div>
     </>
   );
 
@@ -1556,26 +1613,46 @@ export default function StudioWorkspace({
 
   const workspaceTools = (
     <div className="studio-workspace-controls">
-      {hasScene && (
+      {editable && (
         <div className="studio-mode-controls" role="group" aria-label="Studio mode">
           <button
             type="button"
-            aria-pressed={!chartPreview && !stagePreview}
+            aria-pressed={
+              !chartPreview && !stagePreview && target !== 'explain' && !explainAudience
+            }
             onClick={() => {
+              if (explainAudience) presentation.close();
               chooseChartPreview(false);
               setStagePreview(false);
+              if (target === 'explain') setInspectorTarget('sprite');
             }}
           >
             Build
           </button>
           <button
             type="button"
-            aria-label="Preview interactions"
-            aria-pressed={chartPreview}
-            onClick={() => chooseChartPreview(true)}
+            aria-pressed={
+              explainAudience || (target === 'explain' && !chartPreview && !stagePreview)
+            }
+            onClick={() => {
+              chooseChartPreview(false);
+              setStagePreview(false);
+              setInspectorTarget('explain');
+              revealPanel('inspector');
+            }}
           >
-            Preview
+            Explain
           </button>
+          {hasScene && (
+            <button
+              type="button"
+              aria-label="Preview interactions"
+              aria-pressed={chartPreview}
+              onClick={() => chooseChartPreview(true)}
+            >
+              Preview
+            </button>
+          )}
         </div>
       )}
       {studioToolsOpen && !!project?.sprites.length && (
@@ -1752,6 +1829,13 @@ export default function StudioWorkspace({
           </div>
         }
         stage={stage}
+        compactAudienceSurface={
+          audienceStep
+            ? audienceStep.view || player.nodeIds.length || player.edgeIds.length
+              ? 'charts'
+              : 'stage'
+            : undefined
+        }
         stageActions={
           <>
             <button

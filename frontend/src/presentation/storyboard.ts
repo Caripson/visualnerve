@@ -2,7 +2,8 @@ import type { Graph } from '../model/types';
 import { StorageError } from '../model/errors';
 import { validateSpatialCamera, type SpatialCamera } from '../spatial/types';
 
-export type PresentationSource = 'nodes' | 'storyboard';
+export type TimedPresentationSource = 'nodes' | 'storyboard';
+export type PresentationSource = TimedPresentationSource | 'explain';
 export type StoryboardView =
   | { mode: '2d'; viewport: { x: number; y: number; zoom: number } }
   | { mode: '3d'; camera: SpatialCamera };

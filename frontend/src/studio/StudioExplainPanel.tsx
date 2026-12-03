@@ -1,0 +1,571 @@
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Field } from '../components/Field';
+import { stableJson } from '../history/codec';
+import type { Graph } from '../model/types';
+import {
+  STORYBOARD_NARRATION_LIMIT,
+  STORYBOARD_SCENE_LIMIT,
+  type StoryboardView,
+} from '../presentation/storyboard';
+import type { Scene, StudioExplainStep, StudioMarker } from './document';
+import './explain-panel.css';
+
+type ExplainResult = void | boolean | Promise<void | boolean>;
+type ChartSelection = {
+  nodeIds: readonly string[];
+  edgeIds: readonly string[];
+};
+
+interface StudioExplainPanelProps {
+  graph: Graph;
+  steps: readonly StudioExplainStep[];
+  markers?: readonly StudioMarker[];
+  scenes?: readonly Pick<Scene, 'id' | 'name'>[];
+  selection?: ChartSelection;
+  getView?: () => StoryboardView | undefined | Promise<StoryboardView | undefined>;
+  onSave: (step: StudioExplainStep) => ExplainResult;
+  onMove: (id: string, index: number) => ExplainResult;
+  onRemove: (id: string) => ExplainResult;
+  onPreview?: (id: string) => ExplainResult;
+  disabled?: boolean;
+}
+
+type Objects = { id: string; label: string }[];
+const searchPageSize = 25;
+
+function ObjectChoices({
+  label,
+  objects,
+  selected,
+  onToggle,
+}: {
+  label: string;
+  objects: Objects;
+  selected: readonly string[];
+  onToggle: (id: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(searchPageSize);
+  const normalized = query.trim().toLocaleLowerCase();
+  const matches = useMemo(
+    () =>
+      objects.filter(({ id, label }) => `${label} ${id}`.toLocaleLowerCase().includes(normalized)),
+    [objects, normalized],
+  );
+  const picked = new Set(selected);
+  return (
+    <div className="studio-explain-objects">
+      <Field title={`Search ${label}`}>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.currentTarget.value);
+            setLimit(searchPageSize);
+          }}
+        />
+      </Field>
+      <small>{selected.length} selected</small>
+      {matches.length ? (
+        <ul aria-label={label}>
+          {matches.slice(0, limit).map(({ id, label }) => (
+            <li key={id}>
+              <label>
+                <input type="checkbox" checked={picked.has(id)} onChange={() => onToggle(id)} />
+                <span>{label}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No matching {label.toLocaleLowerCase()}.</p>
+      )}
+      {matches.length > limit && (
+        <button type="button" onClick={() => setLimit(limit + searchPageSize)}>
+          Show more {label.toLocaleLowerCase()}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function StudioExplainPanel({
+  graph,
+  steps,
+  markers = [],
+  scenes = [],
+  selection,
+  getView,
+  onSave,
+  onMove,
+  onRemove,
+  onPreview,
+  disabled,
+}: StudioExplainPanelProps) {
+  const titleId = useId();
+  const [chosenId, setChosenId] = useState('');
+  const [draft, setDraft] = useState<{ step: StudioExplainStep; base?: StudioExplainStep }>();
+  const [removeId, setRemoveId] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const instructionTitle = useRef<HTMLInputElement>(null);
+  const cancelRemove = useRef<HTMLButtonElement>(null);
+  const removeTrigger = useRef<HTMLButtonElement>(null);
+  const stepPicker = useRef<HTMLSelectElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  const captureScope = useRef<symbol>(undefined);
+  const chosen = steps.find(({ id }) => id === chosenId) ?? steps[0];
+  const step = draft?.step ?? chosen;
+  const saved = step && steps.find(({ id }) => id === step.id);
+  const savedFingerprint = useMemo(() => (saved ? stableJson(saved) : ''), [saved]);
+  const savedIndex = saved ? steps.indexOf(saved) : -1;
+  const newStep = !!draft && !draft.base;
+  const changedBase =
+    !busy && !!draft?.base && draft.base !== saved && stableJson(draft.base) !== savedFingerprint;
+  const nodeNames = useMemo(
+    () => new Map(graph.nodes.map(({ id, title }) => [id, title || 'Untitled node'])),
+    [graph.nodes],
+  );
+  const nodes = useMemo(() => [...nodeNames].map(([id, label]) => ({ id, label })), [nodeNames]);
+  const edges = useMemo(
+    () =>
+      graph.edges.map(({ id, sourceNodeId, targetNodeId, label }) => {
+        const endpoints = `${nodeNames.get(sourceNodeId) ?? 'Missing node'} → ${nodeNames.get(targetNodeId) ?? 'Missing node'}`;
+        return { id, label: label ? `${label} · ${endpoints}` : endpoints };
+      }),
+    [graph.edges, nodeNames],
+  );
+  const edgeIds = useMemo(() => new Set(edges.map(({ id }) => id)), [edges]);
+  const missingNodes = step?.nodeIds.filter((id) => !nodeNames.has(id)) ?? [];
+  const missingEdges = step?.edgeIds.filter((id) => !edgeIds.has(id)) ?? [];
+  const score = step?.score;
+  const markerAvailable = score && markers.some(({ id }) => id === score.markerId);
+  const scenarios = graph.simulation?.scenarios ?? [];
+  const sceneNames = new Map(scenes.map(({ id, name }) => [id, name]));
+  const markerCounts = new Map<string, number>();
+  for (const { name } of markers) markerCounts.set(name, (markerCounts.get(name) ?? 0) + 1);
+  const scenarioMissing = score?.scenarioId && !scenarios.some(({ id }) => id === score.scenarioId);
+
+  useLayoutEffect(() => {
+    if (newStep) instructionTitle.current?.focus();
+  }, [newStep]);
+
+  useLayoutEffect(() => {
+    if (removeId) cancelRemove.current?.focus();
+  }, [removeId]);
+
+  useLayoutEffect(() => {
+    if (busy || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    (stepPicker.current ?? addButton.current)?.focus();
+  }, [busy, steps.length]);
+
+  useLayoutEffect(() => {
+    captureScope.current = Symbol();
+    return () => {
+      captureScope.current = undefined;
+    };
+  }, [disabled, draft, savedFingerprint, step?.id]);
+
+  const perform = async (action: () => ExplainResult, success?: () => void) => {
+    if (disabled || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if ((await action()) === false) setError('The Explain change could not be saved.');
+      else success?.();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The Explain change could not be saved.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const choose = (id: string) => {
+    setChosenId(id);
+    setDraft(undefined);
+    setRemoveId(undefined);
+    setError('');
+  };
+
+  const update = (patch: Partial<StudioExplainStep>) => {
+    if (!step) return;
+    setDraft({ base: draft ? draft.base : saved, step: { ...step, ...patch } });
+    setError('');
+  };
+
+  const toggle = (field: 'nodeIds' | 'edgeIds', id: string) => {
+    if (!step) return;
+    const values = step[field];
+    update({
+      [field]: values.includes(id) ? values.filter((value) => value !== id) : [...values, id],
+    });
+  };
+
+  const captureView = async () => {
+    const scope = captureScope.current;
+    if (!scope || !getView) return;
+    try {
+      const view = await getView();
+      if (scope !== captureScope.current) return;
+      if (!view) throw new Error('No Chart view is available to capture.');
+      update({ view: structuredClone(view) });
+    } catch (cause) {
+      if (scope === captureScope.current) throw cause;
+    }
+  };
+
+  return (
+    <section className="studio-explain-panel" aria-labelledby={titleId}>
+      <h2 id={titleId}>Explain</h2>
+      <fieldset disabled={disabled || busy} className="studio-explain-fieldset">
+        <div className="studio-explain-picker">
+          {(steps.length > 0 || newStep) && (
+            <Field title="Explain step">
+              <select
+                ref={stepPicker}
+                value={step?.id ?? ''}
+                onChange={(event) => choose(event.currentTarget.value)}
+              >
+                {steps.map(({ id, title }) => (
+                  <option key={id} value={id}>
+                    {title}
+                  </option>
+                ))}
+                {newStep && <option value={step?.id}>New step</option>}
+                {changedBase && !saved && <option value={step?.id}>Removed step</option>}
+              </select>
+            </Field>
+          )}
+          <button
+            ref={addButton}
+            type="button"
+            disabled={steps.length >= STORYBOARD_SCENE_LIMIT}
+            onClick={() => {
+              setRemoveId(undefined);
+              setError('');
+              setDraft({
+                step: {
+                  id: crypto.randomUUID(),
+                  title: `Step ${steps.length + 1}`,
+                  instruction: '',
+                  nodeIds: [],
+                  edgeIds: [],
+                  pauseForExperiment: false,
+                },
+              });
+            }}
+          >
+            Add step
+          </button>
+        </div>
+        {step && (
+          <form
+            aria-label="Explain step settings"
+            className="studio-explain-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!draft || changedBase || !step.title.trim()) return;
+              const { view, score, ...base } = step;
+              const authored = {
+                ...base,
+                title: base.title.trim(),
+                ...(view ? { view } : {}),
+                ...(score ? { score } : {}),
+              };
+              if (saved && stableJson(authored) === stableJson(saved)) {
+                stepPicker.current?.focus();
+                choose(saved.id);
+                return;
+              }
+              void perform(
+                () => onSave(authored),
+                () => {
+                  restoreFocus.current = true;
+                  choose(authored.id);
+                },
+              );
+            }}
+          >
+            <Field title="Step title">
+              <input
+                ref={instructionTitle}
+                value={step.title}
+                required
+                maxLength={200}
+                onChange={(event) => update({ title: event.currentTarget.value })}
+              />
+            </Field>
+            <Field title="Instructions">
+              <textarea
+                rows={3}
+                maxLength={STORYBOARD_NARRATION_LIMIT}
+                value={step.instruction}
+                onChange={(event) => update({ instruction: event.currentTarget.value })}
+              />
+            </Field>
+            <label className="studio-explain-check">
+              <input
+                type="checkbox"
+                checked={step.pauseForExperiment}
+                onChange={(event) => update({ pauseForExperiment: event.currentTarget.checked })}
+              />
+              Pause for experiment
+            </label>
+            {(missingNodes.length > 0 || missingEdges.length > 0) && (
+              <div
+                role="group"
+                aria-label="Missing Chart references"
+                className="studio-explain-missing"
+              >
+                <p>Some highlighted objects are missing from Charts.</p>
+                {missingNodes.map((id) => (
+                  <div key={id}>
+                    <span>Missing node {id}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove missing node ${id}`}
+                      onClick={() => toggle('nodeIds', id)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                {missingEdges.map((id) => (
+                  <div key={id}>
+                    <span>Missing link {id}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove missing link ${id}`}
+                      onClick={() => toggle('edgeIds', id)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <details className="studio-explain-focus">
+              <summary>
+                Chart objects · {step.nodeIds.length} nodes, {step.edgeIds.length} links
+              </summary>
+              {selection && (
+                <button
+                  type="button"
+                  disabled={!selection.nodeIds.length && !selection.edgeIds.length}
+                  onClick={() =>
+                    update({
+                      nodeIds: [...new Set(selection.nodeIds.filter((id) => nodeNames.has(id)))],
+                      edgeIds: [...new Set(selection.edgeIds.filter((id) => edgeIds.has(id)))],
+                    })
+                  }
+                >
+                  Use Chart selection
+                </button>
+              )}
+              <ObjectChoices
+                label="Chart nodes"
+                objects={nodes}
+                selected={step.nodeIds}
+                onToggle={(id) => toggle('nodeIds', id)}
+              />
+              <ObjectChoices
+                label="Chart links"
+                objects={edges}
+                selected={step.edgeIds}
+                onToggle={(id) => toggle('edgeIds', id)}
+              />
+            </details>
+            {(getView || step.view) && (
+              <div className="studio-explain-actions">
+                {step.view && <small>Saved {step.view.mode.toUpperCase()} Chart view</small>}
+                {getView && (
+                  <button type="button" onClick={() => void perform(captureView)}>
+                    Capture Chart view
+                  </button>
+                )}
+                {step.view && (
+                  <button type="button" onClick={() => update({ view: undefined })}>
+                    Clear Chart view
+                  </button>
+                )}
+              </div>
+            )}
+            <Field title="Score marker">
+              <select
+                value={score?.markerId ?? ''}
+                onChange={(event) => {
+                  const markerId = event.currentTarget.value;
+                  update({
+                    score: markerId
+                      ? { ...score, markerId, mode: score?.mode ?? 'continue' }
+                      : undefined,
+                  });
+                }}
+              >
+                <option value="">No Score action</option>
+                {score && !markerAvailable && (
+                  <option value={score.markerId} disabled>
+                    Missing Score marker · {score.markerId}
+                  </option>
+                )}
+                {markers.map(({ id, name, sceneId, frame }) => (
+                  <option value={id} key={id}>
+                    {(markerCounts.get(name) ?? 0) > 1
+                      ? `${name} · ${sceneNames.get(sceneId) ?? 'Scene'} · Frame ${frame}`
+                      : name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {score && (
+              <>
+                <Field title="Score transition">
+                  <select
+                    value={score.mode}
+                    onChange={(event) => {
+                      const mode = event.currentTarget.value === 'reset' ? 'reset' : 'continue';
+                      if (mode !== score.mode)
+                        update({ score: { markerId: score.markerId, mode } });
+                    }}
+                  >
+                    <option value="continue">Continue current run</option>
+                    <option value="reset">Reset to scenario</option>
+                  </select>
+                </Field>
+                {score.mode === 'reset' && (graph.simulation || score.scenarioId) && (
+                  <Field title="Simulation scenario">
+                    <select
+                      value={score.scenarioId ?? ''}
+                      onChange={(event) =>
+                        update({
+                          score: {
+                            markerId: score.markerId,
+                            mode: 'reset',
+                            ...(event.currentTarget.value
+                              ? { scenarioId: event.currentTarget.value }
+                              : {}),
+                          },
+                        })
+                      }
+                    >
+                      <option value="">Base scenario</option>
+                      {scenarioMissing && (
+                        <option value={score.scenarioId} disabled>
+                          Missing scenario · {score.scenarioId}
+                        </option>
+                      )}
+                      {scenarios.map(({ id, name }) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+              </>
+            )}
+            {(error || changedBase) && (
+              <p role="alert" className="studio-explain-error">
+                {changedBase ? 'The saved step changed while you were editing.' : error}
+              </p>
+            )}
+            <div className="studio-explain-actions">
+              <button type="submit" disabled={!draft || changedBase || !step.title.trim()}>
+                Save step
+              </button>
+              {draft && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (steps.length) stepPicker.current?.focus();
+                    else addButton.current?.focus();
+                    choose(saved?.id ?? chosen?.id ?? '');
+                  }}
+                >
+                  {changedBase ? 'Reload step' : 'Discard changes'}
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+        {saved && (
+          <div className="studio-explain-actions" role="group" aria-label="Explain step actions">
+            <button
+              type="button"
+              disabled={savedIndex <= 0}
+              onClick={() =>
+                void perform(
+                  () => onMove(saved.id, savedIndex - 1),
+                  () => {
+                    restoreFocus.current = true;
+                  },
+                )
+              }
+            >
+              Move step earlier
+            </button>
+            <button
+              type="button"
+              disabled={savedIndex >= steps.length - 1}
+              onClick={() =>
+                void perform(
+                  () => onMove(saved.id, savedIndex + 1),
+                  () => {
+                    restoreFocus.current = true;
+                  },
+                )
+              }
+            >
+              Move step later
+            </button>
+            {onPreview && (
+              <button
+                type="button"
+                disabled={!!draft}
+                onClick={() => void perform(() => onPreview(saved.id))}
+              >
+                Preview saved step
+              </button>
+            )}
+            <button ref={removeTrigger} type="button" onClick={() => setRemoveId(saved.id)}>
+              Remove step
+            </button>
+          </div>
+        )}
+        {saved && removeId === saved.id && (
+          <div className="studio-explain-remove" role="group" aria-label="Remove Explain step">
+            <p>Remove “{saved.title}”?</p>
+            <div className="studio-explain-actions">
+              <button
+                type="button"
+                onClick={() =>
+                  void perform(
+                    () => onRemove(saved.id),
+                    () => {
+                      restoreFocus.current = true;
+                      choose((steps[savedIndex + 1] ?? steps[savedIndex - 1])?.id ?? '');
+                    },
+                  )
+                }
+              >
+                Confirm step removal
+              </button>
+              <button
+                ref={cancelRemove}
+                type="button"
+                onClick={() => {
+                  setRemoveId(undefined);
+                  removeTrigger.current?.focus();
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </fieldset>
+    </section>
+  );
+}

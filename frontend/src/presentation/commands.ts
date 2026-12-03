@@ -5,6 +5,12 @@ export { isVideoExporting } from './video-service';
 import type { PresentationSource } from './storyboard';
 import { VaultStorageError } from '../security/vault-storage';
 
+function assertBridgePlayerControl() {
+  const player = presentation.getState();
+  if (player.open && player.source === 'explain')
+    throw new StorageError(409, 'Use the Studio workspace to control an open Explain sequence.');
+}
+
 export async function presentationRequest(
   path: string,
   method: string,
@@ -34,11 +40,13 @@ export async function presentationRequest(
   if (path === '/presentation/voices' && method === 'GET') return voiceCatalog();
   if (path === '/presentation' && method === 'GET') return presentation.getState();
   if (path === '/presentation' && method === 'PATCH') {
+    assertBridgePlayerControl();
     if (video.isVideoExporting())
       throw new StorageError(409, 'Cancel or finish video export before controlling the player.');
     return presentation.options(value);
   }
   if (path === '/presentation/seek' && method === 'POST') {
+    assertBridgePlayerControl();
     if (video.isVideoExporting())
       throw new StorageError(409, 'Cancel or finish video export before controlling the player.');
     if (
@@ -75,6 +83,7 @@ export async function presentationRequest(
     throw new StorageError(404, 'Unknown presentation endpoint.');
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length)
     throw new StorageError(422, 'This player command requires an empty object.');
+  if (action !== 'open' && action !== 'close') assertBridgePlayerControl();
   if (video.isVideoExporting()) {
     if (action === 'close') video.videoExport.cancel();
     else

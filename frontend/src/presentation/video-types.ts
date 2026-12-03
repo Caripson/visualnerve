@@ -1,17 +1,17 @@
 import { StorageError } from '../model/errors';
-import type { PresentationSource } from './storyboard';
+import type { PresentationSource, TimedPresentationSource } from './storyboard';
 
 export const VIDEO_WIDTH = 1280;
 export const VIDEO_HEIGHT = 720;
 export const VIDEO_FPS = 30;
 export const VIDEO_MAX_SECONDS = 30 * 60;
 export interface VideoOptions {
-  source?: PresentationSource;
+  source?: TimedPresentationSource;
   audio: boolean;
   subtitles: boolean;
 }
 export interface VideoState {
-  source: PresentationSource;
+  source: TimedPresentationSource;
   status: 'idle' | 'preparing' | 'exporting' | 'complete' | 'cancelled' | 'error';
   progress: number;
   nodeIndex: number;
@@ -20,7 +20,10 @@ export interface VideoState {
   message: string;
   fileName: string | null;
 }
-export function videoOptions(value: unknown, defaults: VideoOptions): VideoOptions {
+export function videoOptions(
+  value: unknown,
+  defaults: Omit<VideoOptions, 'source'> & { source?: PresentationSource },
+): VideoOptions {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -35,10 +38,12 @@ export function videoOptions(value: unknown, defaults: VideoOptions): VideoOptio
       422,
       'Video export accepts optional audio/subtitles booleans and nodes/storyboard source.',
     );
+  if (defaults.source === 'explain' && !Object.hasOwn(value, 'source'))
+    throw new StorageError(422, 'Choose numbered nodes or storyboard to export video.');
   return {
     audio: defaults.audio,
     subtitles: defaults.subtitles,
-    ...(defaults.source ? { source: defaults.source } : {}),
+    ...(defaults.source && defaults.source !== 'explain' ? { source: defaults.source } : {}),
     ...value,
   };
 }

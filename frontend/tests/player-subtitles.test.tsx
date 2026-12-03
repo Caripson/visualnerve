@@ -69,7 +69,6 @@ function properties(overrides: Partial<PlayerSubtitlesProps> = {}): PlayerSubtit
     stepId: 'first',
     status: 'playing',
     getPlaybackTime,
-    bottom: 90,
     ...overrides,
   };
 }
@@ -91,7 +90,6 @@ it('shows a short first cue, measures the actual font and keeps complete narrati
   expect(caption()).toHaveAttribute('aria-description', narration);
   expect(caption()).toHaveAttribute('data-page', '1');
   expect(caption()).toHaveAttribute('data-page-count', '1');
-  expect(caption().parentElement).toHaveStyle({ bottom: '90px' });
   expect(context.font).toBe(getComputedStyle(caption()).font);
   expect(context.font).toContain('18px');
   expect(context.font).toContain('serif');
@@ -166,9 +164,9 @@ it('reflows at the same runtime position on resize and does not restart when the
   expect(pageCount()).toBeGreaterThan(previousCount);
   expect(caption()).toHaveAttribute('data-page', String(Math.floor(0.6 * pageCount()) + 1));
   const cue = caption().textContent;
-  view.rerender(<PlayerSubtitles {...props} bottom={210} />);
+  view.container.style.transform = 'translateY(-120px)';
+  act(() => resize());
   expect(caption().textContent).toBe(cue);
-  expect(caption().parentElement).toHaveStyle({ bottom: '210px' });
 });
 
 it('keeps page layout stable when a changing cue shrink-wraps within the same overlay', () => {

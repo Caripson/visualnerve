@@ -657,7 +657,11 @@ export class Repository {
         Object.assign(graph, remapNotationGraph(graph, nodeIds));
         Object.assign(
           graph,
-          remapStudioGraph(graph, nodeIds, { clone: collision, relatedIds: [ownerIds, sourceIds] }),
+          remapStudioGraph(graph, nodeIds, {
+            clone: collision,
+            edgeIds,
+            relatedIds: [ownerIds, sourceIds],
+          }),
         );
         Object.assign(graph, remapAnalysisReferences(graph, nodeIds));
         Object.assign(graph, remapPresentation(graph, nodeIds));

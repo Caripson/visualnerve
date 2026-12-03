@@ -25,6 +25,9 @@ func TestUnderstandingContractsKeepLegacyPresentationAndExposeBoundedSources(t *
 			t.Fatalf("%s cannot select both presentation sources", name)
 		}
 	}
+	if !reflect.DeepEqual(schemas["PresentationRuntime"].(object)["properties"].(object)["source"].(object)["enum"], []string{"nodes", "storyboard", "explain"}) {
+		t.Fatal("runtime must report the Studio Explain source")
+	}
 	if _, inventedDefault := schemas["PresentationVideoInput"].(object)["properties"].(object)["source"].(object)["default"]; inventedDefault {
 		t.Fatal("video source defaults to current player source, not always nodes")
 	}

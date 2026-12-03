@@ -1,6 +1,6 @@
 import { presentationMessage } from './display-messages';
 import { useI18n } from '../i18n';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Play,
   Pause,
@@ -16,8 +16,12 @@ import {
   ArrowDown,
   ChevronDown,
   ChevronUp,
+  RotateCcw,
 } from 'lucide-react';
 import { useEditor } from '../state/editor';
+import type { Graph } from '../model/types';
+import { simulationService } from '../simulation/service';
+import { studioDevEnabled } from '../studio/feature';
 import {
   autoNumber,
   assignPresentationNumber,
@@ -27,13 +31,99 @@ import {
 import { presentation, usePresentation } from './service';
 import { VideoControls } from './VideoControls';
 import { useVideoExport, videoExport, isVideoExporting } from './video-service';
-import { presentationSteps } from './sequence';
+import { explainSteps, presentationSteps, type PresentationStep } from './sequence';
 import { StoryboardEditor } from './StoryboardEditor';
 import { PlayerSubtitles } from './PlayerSubtitles';
 import './presentation.css';
 import { useCompactLayout } from '../hooks/useCompactLayout';
 
 export { PresentationFeature } from './PresentationFeature';
+
+function ExplainStepDetails({
+  graph,
+  step,
+  paused,
+}: {
+  graph: Graph;
+  step: PresentationStep;
+  paused: boolean;
+}) {
+  useSyncExternalStore(
+    simulationService.subscribe,
+    simulationService.version,
+    simulationService.version,
+  );
+  const run = simulationService.studioView(graph.diagram.id);
+  const state = run?.state;
+  const scenarioId = run?.options.scenarioId;
+  const scenarioName =
+    graph.simulation?.scenarios?.find(({ id }) => id === scenarioId)?.name ??
+    run?.model.scenarios?.find(({ id }) => id === scenarioId)?.name ??
+    'Base scenario';
+  const position = state?.score.position;
+  const scene = run?.project.scenes.find(({ id }) => id === position?.sceneId);
+  const captions = useMemo(
+    () => new Map(graph.nodes.map(({ id, title }) => [id, title])),
+    [graph.nodes],
+  );
+  const explain = step.explain;
+  if (!explain) return null;
+  return (
+    <div className="presentation-explain-details">
+      {explain.instruction && (
+        <p className="presentation-explain-instruction">{explain.instruction}</p>
+      )}
+      {explain.pauseForExperiment && paused && <p role="status">Experiment paused</p>}
+      <div className="presentation-explain-options">
+        {explain.view && <span>Saved {explain.view.mode.toUpperCase()} view</span>}
+        {explain.score && (
+          <span>{explain.score.mode === 'reset' ? 'Reset Score' : 'Continue Score'}</span>
+        )}
+      </div>
+      {!!step.missingObjectCount && (
+        <p role="status">
+          {step.missingObjectCount === 1
+            ? 'One referenced diagram object is missing.'
+            : `${step.missingObjectCount} referenced diagram objects are missing.`}
+        </p>
+      )}
+      {state && position && (
+        <dl className="presentation-explain-values" aria-label="Live Studio values">
+          <div>
+            <dt>Scenario</dt>
+            <dd>{scenarioName}</dd>
+          </div>
+          <div>
+            <dt>Score frame</dt>
+            <dd>
+              {scene ? `${scene.name} · ` : ''}
+              {position.frame}
+            </dd>
+          </div>
+          <div>
+            <dt>Simulation time</dt>
+            <dd>{state.model.timeSeconds.toFixed(2)} s</dd>
+          </div>
+          <div>
+            <dt>Queue</dt>
+            <dd>{state.model.metrics.queue.current}</dd>
+          </div>
+          {step.nodeIds.map((id) => {
+            const metric = state.model.nodes[id];
+            return metric ? (
+              <div key={id}>
+                <dt>{captions.get(id) || metric.name}</dt>
+                <dd>
+                  {metric.queue.current} queued · {metric.completed} completed
+                </dd>
+              </div>
+            ) : null;
+          })}
+        </dl>
+      )}
+    </div>
+  );
+}
 
 /** Optional player UI; graph and privacy lifecycle belong to its always-mounted controller. */
 export function PresentationPlayerView() {
@@ -47,34 +137,31 @@ export function PresentationPlayerView() {
   const [error, setError] = useState('');
   const compact = useCompactLayout();
   const minimized = player.minimized && player.total > 0 && !exporting;
-  const dock = useRef<HTMLElement>(null);
-  const [narrowDock, setNarrowDock] = useState(false);
-  const [captionBottom, setCaptionBottom] = useState(140);
+  const layer = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const element = dock.current;
+    const element = layer.current;
     const canvas = element?.parentElement;
     if (!element || !canvas || !minimized || !player.open) return;
+    const playerElement = element.querySelector('.presentation-player');
+    const captions = element.querySelector('.presentation-subtitles-overlay');
     const position = () => {
-      setNarrowDock(element.clientWidth < 600);
-      const clearance =
-        canvas.getBoundingClientRect().bottom - element.getBoundingClientRect().top + 12;
-      setCaptionBottom(clearance);
-      canvas.style.setProperty(
-        '--presentation-controls-offset',
-        `${clearance + (player.subtitles && player.narration.trim() ? 80 : 0)}px`,
-      );
+      const top = (captions ?? playerElement ?? element).getBoundingClientRect().top;
+      const clearance = canvas.getBoundingClientRect().bottom - top + 12;
+      canvas.style.setProperty('--presentation-controls-offset', `${clearance}px`);
     };
     position();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position);
     observer?.observe(element);
     observer?.observe(canvas);
+    if (playerElement) observer?.observe(playerElement);
+    if (captions) observer?.observe(captions);
     window.addEventListener('resize', position);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', position);
       canvas.style.removeProperty('--presentation-controls-offset');
     };
-  }, [minimized, player.open, player.diagramId, player.subtitles, player.narration]);
+  }, [minimized, player.open, player.diagramId, player.subtitles, player.narration, player.source]);
   useEffect(
     () => setPage((previous) => Math.min(previous, Math.max(0, Math.ceil(player.total / 25) - 1))),
     [player.total],
@@ -84,6 +171,7 @@ export function PresentationPlayerView() {
   const definition = getPresentation(graph);
   const byId = new Map(graph.nodes.map((node) => [node.id, node]));
   const source = exporting ? video.source : player.source;
+  const explain = source === 'explain';
   const steps = presentationSteps(graph, source);
   const current = steps[exporting ? video.nodeIndex : player.index];
   const total = exporting ? video.total : player.total;
@@ -115,21 +203,21 @@ export function PresentationPlayerView() {
         ),
     );
   return (
-    <>
+    <div className="presentation-layer" ref={layer}>
       <section
-        ref={dock}
         className="presentation-player"
         aria-label={t('presentation.playerRegion')}
         data-status={player.status}
         data-minimized={minimized}
-        data-narrow={narrowDock}
       >
         <div className="presentation-heading">
           <ListOrdered size={16} />
           <strong>
-            {compact
-              ? t('presentation.walkthroughCompactTitle')
-              : t('presentation.walkthroughTitle')}
+            {explain
+              ? 'Explain'
+              : compact
+                ? t('presentation.walkthroughCompactTitle')
+                : t('presentation.walkthroughTitle')}
           </strong>
           <span>
             {total
@@ -137,9 +225,11 @@ export function PresentationPlayerView() {
                   current: (exporting ? Math.max(0, video.nodeIndex) : player.index) + 1,
                   total,
                 })
-              : source === 'storyboard'
-                ? t('presentation.noScenes')
-                : t('presentation.noNumberedNodes')}
+              : explain
+                ? 'No Explain steps'
+                : source === 'storyboard'
+                  ? t('presentation.noScenes')
+                  : t('presentation.noNumberedNodes')}
           </span>
           {player.total > 0 && !exporting && (
             <button
@@ -183,16 +273,30 @@ export function PresentationPlayerView() {
           >
             {t('presentation.storyboardSource')}
           </button>
+          {(explain || (studioDevEnabled && explainSteps(graph).length > 0)) && (
+            <button
+              disabled={exporting}
+              aria-pressed={explain}
+              onClick={() => void run(() => presentation.open('explain'))}
+            >
+              Explain
+            </button>
+          )}
         </div>
         <div className="presentation-current" title={current?.name}>
           <strong>
             {current?.name ??
-              (source === 'storyboard'
-                ? t('presentation.createStoryboardHint')
-                : t('presentation.chooseOrderHint'))}
+              (explain
+                ? 'Create a step in Studio Explain.'
+                : source === 'storyboard'
+                  ? t('presentation.createStoryboardHint')
+                  : t('presentation.chooseOrderHint'))}
           </strong>
         </div>
-        {!minimized && player.subtitles && current?.narration && (
+        {explain && current && (
+          <ExplainStepDetails graph={graph} step={current} paused={player.status === 'paused'} />
+        )}
+        {!explain && !minimized && player.subtitles && current?.narration && (
           <div className="presentation-subtitle" aria-label={t('presentation.subtitlesRegion')}>
             {current.narration}
           </div>
@@ -200,7 +304,7 @@ export function PresentationPlayerView() {
         <fieldset className="presentation-control-fieldset" disabled={exporting}>
           <div className="presentation-controls">
             <button
-              aria-label={t('presentation.rewindAction')}
+              aria-label={explain ? 'Previous Explain step' : t('presentation.rewindAction')}
               disabled={!player.total || player.index <= 0}
               onClick={() => void run(() => presentation.skip(-1))}
             >
@@ -222,81 +326,111 @@ export function PresentationPlayerView() {
               </span>
             </button>
             <button
-              aria-label={t('presentation.forwardAction')}
+              aria-label={explain ? 'Next Explain step' : t('presentation.forwardAction')}
               disabled={!player.total || player.index + 1 >= player.total}
               onClick={() => void run(() => presentation.skip(1))}
             >
               <SkipForward size={18} />
             </button>
-            <button
-              aria-label={t('presentation.audioToggle')}
-              title={t('presentation.audioToggleHint')}
-              aria-pressed={player.audio}
-              onClick={() => presentation.options({ audio: !player.audio })}
-            >
-              {player.audio ? <Volume2 size={18} /> : <VolumeX size={18} />}
-            </button>
-            <button
-              aria-label={t('presentation.subtitlesToggle')}
-              title={t('presentation.subtitlesToggleHint')}
-              aria-pressed={player.subtitles}
-              onClick={() => presentation.options({ subtitles: !player.subtitles })}
-            >
-              <Captions size={18} />
-            </button>
-            <button
-              className="presentation-secondary"
-              aria-label={t('presentation.preloadAction')}
-              title={t('presentation.preloadHint')}
-              aria-pressed={player.preload}
-              disabled={!player.total}
-              onClick={() =>
-                void run(() =>
-                  player.preload
-                    ? presentation.options({ preload: false })
-                    : presentation.preload(),
-                )
-              }
-            >
-              <Download size={16} />
-              <span>{t('presentation.preload')}</span>
-            </button>
-            <button
-              className="presentation-secondary"
-              aria-expanded={ordering}
-              onClick={() => setOrdering(!ordering)}
-            >
-              {t('presentation.orderTab')}
-            </button>
+            {explain && (
+              <button
+                aria-label="Restart Explain"
+                title="Restart Explain"
+                disabled={!player.total}
+                onClick={() => void run(() => presentation.restart())}
+              >
+                <RotateCcw size={16} />
+              </button>
+            )}
+            {!explain && (
+              <>
+                <button
+                  aria-label={t('presentation.audioToggle')}
+                  title={t('presentation.audioToggleHint')}
+                  aria-pressed={player.audio}
+                  onClick={() => presentation.options({ audio: !player.audio })}
+                >
+                  {player.audio ? <Volume2 size={18} /> : <VolumeX size={18} />}
+                </button>
+                <button
+                  aria-label={t('presentation.subtitlesToggle')}
+                  title={t('presentation.subtitlesToggleHint')}
+                  aria-pressed={player.subtitles}
+                  onClick={() => presentation.options({ subtitles: !player.subtitles })}
+                >
+                  <Captions size={18} />
+                </button>
+                <button
+                  className="presentation-secondary"
+                  aria-label={t('presentation.preloadAction')}
+                  title={t('presentation.preloadHint')}
+                  aria-pressed={player.preload}
+                  disabled={!player.total}
+                  onClick={() =>
+                    void run(() =>
+                      player.preload
+                        ? presentation.options({ preload: false })
+                        : presentation.preload(),
+                    )
+                  }
+                >
+                  <Download size={16} />
+                  <span>{t('presentation.preload')}</span>
+                </button>
+                <button
+                  className="presentation-secondary"
+                  aria-expanded={ordering}
+                  onClick={() => setOrdering(!ordering)}
+                >
+                  {t('presentation.orderTab')}
+                </button>
+              </>
+            )}
           </div>
         </fieldset>
-        <VideoControls disabled={!player.total} />
-        {(player.audio || player.preload) && (
+        {explain && current && (
+          <label className="presentation-explain-jump">
+            Jump to Explain step
+            <select
+              value={current.id}
+              onChange={(event) => void run(() => presentation.seekStep(event.currentTarget.value))}
+            >
+              {steps.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!explain && <VideoControls disabled={!player.total} />}
+        {!explain && (player.audio || player.preload) && (
           <small className="muted presentation-secondary">{t('presentation.localVoiceHint')}</small>
         )}
-        {(player.message.startsWith('Preload ') ||
-          (player.status === 'loading' && player.audio)) && (
-          <div className="presentation-preparation">
-            <span>
-              {player.message.startsWith('Preload ')
-                ? t('presentation.preloadPercent', { percent: Math.floor(player.progress * 100) })
-                : t('presentation.voicePreparation')}
-            </span>
-            <progress
-              aria-label={
-                player.message.startsWith('Preload ')
-                  ? t('presentation.preloadProgress')
-                  : t('presentation.preparationProgress')
-              }
-              max="1"
-              value={
-                player.message.startsWith('Preload ') || player.progress > 0
-                  ? player.progress
-                  : undefined
-              }
-            />
-          </div>
-        )}
+        {!explain &&
+          (player.message.startsWith('Preload ') ||
+            (player.status === 'loading' && player.audio)) && (
+            <div className="presentation-preparation">
+              <span>
+                {player.message.startsWith('Preload ')
+                  ? t('presentation.preloadPercent', { percent: Math.floor(player.progress * 100) })
+                  : t('presentation.voicePreparation')}
+              </span>
+              <progress
+                aria-label={
+                  player.message.startsWith('Preload ')
+                    ? t('presentation.preloadProgress')
+                    : t('presentation.preparationProgress')
+                }
+                max="1"
+                value={
+                  player.message.startsWith('Preload ') || player.progress > 0
+                    ? player.progress
+                    : undefined
+                }
+              />
+            </div>
+          )}
         {(error || player.message) && (
           <p
             className="presentation-message"
@@ -427,15 +561,14 @@ export function PresentationPlayerView() {
           </div>
         )}
       </section>
-      {minimized && player.subtitles && current?.narration && (
+      {!explain && minimized && player.subtitles && current?.narration && (
         <PlayerSubtitles
           narration={current.narration}
           stepId={current.id}
           status={player.status}
           getPlaybackTime={presentation.getPlaybackTime}
-          bottom={captionBottom}
         />
       )}
-    </>
+    </div>
   );
 }

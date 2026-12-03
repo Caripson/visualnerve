@@ -27700,6 +27700,12 @@
             "type": "array",
             "uniqueItems": true
           },
+          "explainStepId": {
+            "description": "Current Explain step when the local Explain player is open.",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "index": {
             "description": "Zero-based active index, -1 for an empty sequence.",
             "minimum": -1,
@@ -27748,9 +27754,11 @@
           },
           "source": {
             "default": "nodes",
+            "description": "Explain is opened in the Studio authoring workspace.",
             "enum": [
               "nodes",
-              "storyboard"
+              "storyboard",
+              "explain"
             ],
             "type": "string"
           },
@@ -38697,6 +38705,72 @@
           {
             "additionalProperties": false,
             "properties": {
+              "step": {
+                "$ref": "#/components/schemas/StudioExplainStep"
+              },
+              "type": {
+                "enum": [
+                  "explainStep.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "step"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "index": {
+                "description": "Zero-based position in the authored Explain order.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "stepId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "explainStep.move"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "stepId",
+              "index"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "stepId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "explainStep.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "stepId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "cue": {
                 "$ref": "#/components/schemas/StudioCue"
               },
@@ -39729,6 +39803,112 @@
         ],
         "type": "object"
       },
+      "StudioExplainScoreTarget": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "continue"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode",
+              "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "reset"
+                ],
+                "type": "string"
+              },
+              "scenarioId": {
+                "description": "Stable saved simulation scenario ID. Omit for the default model.",
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode",
+              "markerId"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioExplainStep": {
+        "additionalProperties": false,
+        "description": "Authored Explain step. Both object lists may be empty for Stage-only content. Missing Chart references are retained for repair. A Score target must reference a saved marker.",
+        "properties": {
+          "edgeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20000,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "instruction": {
+            "maxLength": 12000,
+            "type": "string"
+          },
+          "nodeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20000,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "pauseForExperiment": {
+            "type": "boolean"
+          },
+          "score": {
+            "$ref": "#/components/schemas/StudioExplainScoreTarget"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/StoryboardView"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "instruction",
+          "nodeIds",
+          "edgeIds",
+          "pauseForExperiment"
+        ],
+        "type": "object"
+      },
       "StudioFrameBinding": {
         "additionalProperties": false,
         "properties": {
@@ -40265,6 +40445,14 @@
             },
             "type": "array"
           },
+          "explainSteps": {
+            "description": "Authored step order with at most 100,000 total object references.",
+            "items": {
+              "$ref": "#/components/schemas/StudioExplainStep"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
           "frameBehaviors": {
             "items": {
               "$ref": "#/components/schemas/StudioFrameBinding"
@@ -40348,6 +40536,12 @@
           },
           "id": {
             "format": "uuid",
+            "type": "string"
+          },
+          "scenarioId": {
+            "description": "Stable saved simulation scenario ID. Omit for the default model.",
+            "maxLength": 300,
+            "minLength": 1,
             "type": "string"
           },
           "seed": {
@@ -40517,6 +40711,12 @@
               "downSignal"
             ],
             "type": "object"
+          },
+          "scenarioId": {
+            "description": "Stable saved simulation scenario ID. Omit for the default model.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
           },
           "seed": {
             "maximum": 9007199254740991,

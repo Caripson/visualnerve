@@ -1,5 +1,6 @@
 import type { Graph } from '../model/types';
 import { StorageError } from '../model/errors';
+import type { StudioExplainStep } from '../studio/document';
 import { presentationSteps, type PresentationStep } from './sequence';
 import type { PresentationSource } from './storyboard';
 import type { PresentationRuntimeState } from './types';
@@ -21,6 +22,15 @@ export interface Narration {
   dispose(): void;
   remaining?(): number;
 }
+export type StudioExplainEntryReason = 'initial' | 'next' | 'back' | 'jump' | 'restart';
+export interface StudioExplainHost {
+  enterStep(
+    step: StudioExplainStep,
+    signal: AbortSignal,
+    reason: StudioExplainEntryReason,
+  ): void | Promise<void>;
+  setPaused?(step: StudioExplainStep, paused: boolean, signal: AbortSignal): void | Promise<void>;
+}
 export interface PlayerDependencies {
   graph(): Graph | null;
   minimizedDefault?(): boolean;
@@ -36,6 +46,7 @@ export interface PlayerDependencies {
   preloadVoice(voice: string, signal: AbortSignal, progress: PreparationProgress): Promise<void>;
   focus(nodeId: string, transitionMs: number, signal: AbortSignal): Promise<void>;
   focusStep?(step: PresentationStep, signal: AbortSignal): Promise<void>;
+  explainHost?(): StudioExplainHost | undefined;
   releaseHighlight?(): void;
   cancelCamera(): void;
   release?(): void;
@@ -85,6 +96,8 @@ export class PresentationPlayer {
   private needsFocus = false;
   private clips: NarrationClipStore;
   private sequence: string[] = [];
+  private enteredExplain?: StudioExplainStep;
+  private explainReason: StudioExplainEntryReason = 'initial';
   constructor(private deps: PlayerDependencies) {
     this.clips = this.newClipStore();
   }
@@ -162,10 +175,13 @@ export class PresentationPlayer {
       throw new StorageError(409, 'Open the presentation diagram first.');
     return graph;
   }
-  private fields(step?: PresentationStep) {
+  private fields(step?: PresentationStep, source = this.state.source) {
     return {
       nodeId: step?.nodeIds[0] ?? null,
-      sceneId: this.state.source === 'storyboard' ? (step?.id ?? null) : null,
+      sceneId: source === 'storyboard' ? (step?.id ?? null) : null,
+      ...(source === 'explain' || this.state.explainStepId !== undefined
+        ? { explainStepId: step?.explain?.id ?? null }
+        : {}),
       nodeIds: step?.nodeIds ?? [],
       edgeIds: step?.edgeIds ?? [],
       title: step?.name ?? '',
@@ -176,31 +192,42 @@ export class PresentationPlayer {
     return presentationSteps(graph, this.state.source);
   }
   private focus(step: PresentationStep, signal: AbortSignal) {
-    return this.deps.focusStep
-      ? this.deps.focusStep(step, signal)
-      : this.deps.focus(step.nodeIds[0], step.transitionMs, signal);
+    if (this.deps.focusStep) return this.deps.focusStep(step, signal);
+    if (step.explain && !step.nodeIds.length) return Promise.resolve();
+    return this.deps.focus(step.nodeIds[0], step.transitionMs, signal);
   }
-  open(source: PresentationSource = 'nodes') {
+  open(source: PresentationSource = 'nodes', startStepId?: string) {
     const graph = this.deps.graph();
     if (!graph) throw new StorageError(409, 'Open a diagram first.');
+    const steps = presentationSteps(graph, source);
+    const index =
+      startStepId === undefined
+        ? steps.length
+          ? 0
+          : -1
+        : steps.findIndex(({ id }) => id === startStepId);
+    if (startStepId !== undefined && (source !== 'explain' || index < 0))
+      throw new StorageError(422, 'Choose an existing Explain step to open.');
     this.cancel();
     this.clearClips();
     this.deps.releaseHighlight?.();
-    this.update({ source });
-    const steps = this.steps(graph);
+    this.enteredExplain = undefined;
+    this.explainReason = 'initial';
     this.sequence = steps.map((step) => step.id);
     this.update({
       open: true,
       minimized: this.deps.minimizedDefault?.() ?? false,
       diagramId: graph.diagram.id,
       status: 'idle',
-      index: this.sequence.length ? 0 : -1,
+      source,
+      index,
       total: this.sequence.length,
-      ...this.fields(steps[0]),
+      ...this.fields(steps[index], source),
       buffered: 0,
       progress: 0,
       message: '',
     });
+    if (source === 'explain' && index >= 0) void this.enterExplain('initial');
     return this.state;
   }
   close() {
@@ -209,8 +236,10 @@ export class PresentationPlayer {
     this.deps.narration.dispose();
     this.deps.release?.();
     this.deps.releaseHighlight?.();
+    this.enteredExplain = undefined;
     this.update({
       ...initial,
+      ...(this.state.explainStepId !== undefined ? { explainStepId: null } : {}),
       audio: this.state.audio,
       subtitles: this.state.subtitles,
       preload: this.state.preload,
@@ -227,22 +256,39 @@ export class PresentationPlayer {
       return;
     }
     const wasActive = active.has(this.state.status);
-    const previous = this.state.sceneId ?? this.state.nodeId;
+    const explainPaused = this.state.source === 'explain' && this.state.status === 'paused';
+    const previous = this.state.explainStepId ?? this.state.sceneId ?? this.state.nodeId;
+    const entered = this.enteredExplain;
     this.cancel();
     this.clearClips();
     this.deps.releaseHighlight?.();
     const steps = this.steps(graph);
     this.sequence = steps.map((step) => step.id);
     const index = Math.max(0, this.sequence.indexOf(previous ?? ''));
+    const updatedStep = steps[index]?.explain;
+    if (this.state.source === 'explain') {
+      if (updatedStep?.id !== previous) this.explainReason = previous ? 'jump' : 'initial';
+      this.enteredExplain =
+        updatedStep &&
+        entered?.id === updatedStep.id &&
+        entered.score?.markerId === updatedStep.score?.markerId &&
+        entered.score?.mode === updatedStep.score?.mode &&
+        entered.score?.scenarioId === updatedStep.score?.scenarioId
+          ? updatedStep
+          : undefined;
+      this.needsFocus = !!this.enteredExplain;
+    }
     this.update({
       total: this.sequence.length,
       index: this.sequence.length ? index : -1,
       ...this.fields(steps[index]),
-      status: wasActive ? 'paused' : 'idle',
+      status: wasActive || explainPaused ? 'paused' : 'idle',
       buffered: 0,
       progress: 0,
       message: wasActive ? 'Diagram changed. Press Play to continue with the updated diagram.' : '',
     });
+    if (this.state.source === 'explain' && wasActive && entered)
+      void this.setExplainPaused(entered, true, this.state.message, this.needsFocus);
   }
   private cancel(background = true) {
     ++this.epoch;
@@ -271,6 +317,15 @@ export class PresentationPlayer {
       if (message) this.update({ message });
       return this.state;
     }
+    if (this.state.source === 'explain') {
+      if (this.enteredExplain)
+        void this.setExplainPaused(this.enteredExplain, true, message, refocus);
+      else {
+        this.cancel(false);
+        this.update({ status: 'paused', message });
+      }
+      return this.state;
+    }
     if (this.state.status === 'playing') {
       this.holdElapsed += Math.max(0, Date.now() - this.holdStartedAt);
       this.remaining = Math.max(0, this.deadline - Date.now());
@@ -287,6 +342,13 @@ export class PresentationPlayer {
   async play() {
     if (!this.state.open) this.open();
     if (active.has(this.state.status)) return this.state;
+    if (this.state.source === 'explain') {
+      if (!this.sequence.length) throw new StorageError(422, 'Add an Explain step before playing.');
+      if (this.enteredExplain && this.enteredExplain.id === this.state.explainStepId)
+        await this.setExplainPaused(this.enteredExplain, false, '', this.needsFocus);
+      else await this.enterExplain(this.explainReason);
+      return this.state;
+    }
     if (!this.sequence.length)
       throw new StorageError(
         422,
@@ -379,6 +441,67 @@ export class PresentationPlayer {
     this.update({ buffered: this.clips.size });
     return blob;
   }
+  private async enterExplain(reason: StudioExplainEntryReason) {
+    this.cancel(false);
+    this.enteredExplain = undefined;
+    this.explainReason = reason;
+    const epoch = this.epoch;
+    const abort = new AbortController();
+    this.abort = abort;
+    try {
+      const step = this.steps().find(({ id }) => id === this.sequence[this.state.index]);
+      if (!step?.explain) throw new StorageError(409, 'This Explain step no longer exists.');
+      const host = this.deps.explainHost?.();
+      if (step.explain.score && !host)
+        throw new StorageError(409, 'Open Studio to run the Score action for this Explain step.');
+      this.update({ ...this.fields(step), status: 'moving', message: '', progress: 0 });
+      abort.signal.throwIfAborted();
+      await this.focus(step, abort.signal);
+      abort.signal.throwIfAborted();
+      await host?.enterStep(step.explain, abort.signal, reason);
+      if (epoch !== this.epoch || abort.signal.aborted) return;
+      this.enteredExplain = step.explain;
+      this.update({ status: step.explain.pauseForExperiment ? 'paused' : 'playing' });
+    } catch (error) {
+      if (epoch === this.epoch && !abort.signal.aborted) this.fail(error);
+    }
+  }
+
+  private async setExplainPaused(
+    entered: StudioExplainStep,
+    paused: boolean,
+    message: string,
+    refocus: boolean,
+  ) {
+    this.cancel(false);
+    const epoch = this.epoch;
+    const abort = new AbortController();
+    this.abort = abort;
+    this.needsFocus = refocus;
+    this.update({ status: paused ? 'paused' : 'moving', message });
+    try {
+      abort.signal.throwIfAborted();
+      if (!paused && refocus) {
+        const step = this.steps().find(({ id }) => id === entered.id);
+        if (step) await this.focus(step, abort.signal);
+      }
+      abort.signal.throwIfAborted();
+      await this.deps.explainHost?.()?.setPaused?.(entered, paused, abort.signal);
+      if (!paused && epoch === this.epoch && !abort.signal.aborted) {
+        this.needsFocus = false;
+        this.update({ status: 'playing' });
+      }
+    } catch (error) {
+      if (epoch === this.epoch && !abort.signal.aborted) this.fail(error);
+    }
+  }
+
+  private navigateExplain(index: number, reason: StudioExplainEntryReason) {
+    this.update({ index });
+    void this.enterExplain(reason);
+    return this.state;
+  }
+
   private async step(continuePlaying: boolean) {
     this.cancel(false);
     const epoch = this.epoch;
@@ -458,10 +581,13 @@ export class PresentationPlayer {
     if (!this.state.open) this.open();
     if (!this.sequence.length)
       throw new StorageError(422, 'Add a walkthrough node or storyboard scene first.');
+    const index = Math.max(0, Math.min(this.sequence.length - 1, this.state.index + direction));
+    if (this.state.source === 'explain')
+      return index === this.state.index
+        ? this.state
+        : this.navigateExplain(index, direction < 0 ? 'back' : 'next');
     const running = active.has(this.state.status);
-    this.update({
-      index: Math.max(0, Math.min(this.sequence.length - 1, this.state.index + direction)),
-    });
+    this.update({ index });
     void this.step(running);
     return this.state;
   }
@@ -469,9 +595,19 @@ export class PresentationPlayer {
     if (!this.state.open) this.open();
     if (!Number.isSafeInteger(index) || index < 0 || index >= this.sequence.length)
       throw new StorageError(422, 'Seek index must identify an existing walkthrough step.');
+    if (this.state.source === 'explain')
+      return index === this.state.index ? this.state : this.navigateExplain(index, 'jump');
     this.update({ index });
     void this.step(false);
     return this.state;
+  }
+  seekStep(id: string) {
+    return this.seek(this.sequence.indexOf(id));
+  }
+  restart() {
+    if (!this.state.open || this.state.source !== 'explain' || !this.sequence.length)
+      throw new StorageError(409, 'Open an Explain sequence before restarting it.');
+    return this.navigateExplain(0, 'restart');
   }
   options(value: unknown) {
     if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -495,6 +631,7 @@ export class PresentationPlayer {
     if (
       patch.audio !== undefined &&
       patch.audio !== this.state.audio &&
+      this.state.source !== 'explain' &&
       active.has(this.state.status)
     )
       this.pause('Audio changed. Press Play to continue.');
@@ -515,6 +652,8 @@ export class PresentationPlayer {
   }
   async preload() {
     if (!this.state.open) this.open();
+    if (this.state.source === 'explain')
+      throw new StorageError(422, 'Explain steps are navigated without narration preload.');
     if (!this.sequence.length)
       throw new StorageError(422, 'Add walkthrough steps before preloading.');
     this.update({ preload: true });

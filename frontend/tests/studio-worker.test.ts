@@ -51,6 +51,47 @@ function bindChart(value: StudioRunCapture): StudioChartBinding {
 }
 
 describe('Studio worker boundary adapter', () => {
+  it('enters an Explain marker and pauses the same model at the exact input boundary', () => {
+    const run = new StudioWorkerRun(capture([], 0.1));
+    run.play();
+    run.advance(76);
+    run.pause();
+    const before = run.state();
+
+    run.enterExplainMarker('rush', true);
+    expect(run.advance(240)).toBe(true);
+    const entered = run.state();
+    expect(entered).toMatchObject({
+      status: 'paused',
+      tick: 77,
+      model: before.model,
+      score: { position: rush(4), started: true },
+      inputs: [{ tick: 77, sequence: 1, intent: { kind: 'goto', markerId: 'rush' } }],
+      pendingInputs: 0,
+    });
+    expect(entered.trace.filter((row) => row.tick === 77)).toMatchObject([
+      { kind: 'arrival', via: 'goto', position: rush(4) },
+    ]);
+    run.play();
+    run.advance(80);
+    expect(run.state().trace.filter((row) => row.tick === 77)).toEqual(
+      entered.trace.filter((row) => row.tick === 77),
+    );
+  });
+
+  it('initializes an Explain reset at its authored marker exactly once before pausing', () => {
+    const run = new StudioWorkerRun({ ...capture(), start: { markerId: 'rush' } });
+    run.enterExplainMarker(undefined, true);
+    expect(run.advance(240)).toBe(true);
+    expect(run.state()).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      score: { position: rush(4), started: true },
+      inputs: [],
+      trace: [{ tick: 0, kind: 'arrival', via: 'start', markerId: 'rush' }],
+    });
+  });
+
   it('keeps fractional Score deadlines separate from the next native millisecond', () => {
     const run = new StudioWorkerRun({ ...capture([cueAtNormal(2)]), queueSignals });
     run.play();

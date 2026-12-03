@@ -84,6 +84,7 @@ export interface StudioSimulationView {
 export type StudioSimulationStart = Pick<StudioRunCapture, 'start' | 'queueSignals'> & {
   baseVersion?: number;
   seed?: number;
+  scenarioId?: string;
   durationSeconds?: number;
   useModelBehaviors?: boolean;
   origin?: 'ui' | 'api';
@@ -306,6 +307,11 @@ export class SimulationService {
       throw new StorageError(422, 'Create a Score scene before starting Studio playback.');
     const model = graph.simulation ?? createEmptySimulationModel();
     assertSimulationModel(model);
+    if (
+      input.scenarioId !== undefined &&
+      !model.scenarios.some(({ id }) => id === input.scenarioId)
+    )
+      throw new StorageError(422, 'Choose a saved Studio simulation scenario.');
     const durationSeconds =
       input.durationSeconds ??
       graph.simulation?.defaults.durationSeconds ??
@@ -355,6 +361,7 @@ export class SimulationService {
         durationSeconds,
         seed,
         runId: id,
+        ...(input.scenarioId === undefined ? {} : { scenarioId: input.scenarioId }),
         ...(modelBehaviors ? { behaviors: modelBehaviors } : {}),
       },
       start: input.start,

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { Diagram, Graph } from '../../src/model/types';
 import type { StudioRunState } from '../../src/simulation/protocol';
+import type { StudioEnvelope } from '../../src/studio/document';
 import type {
   StudioBridgeActionResult,
   StudioBridgeProjection,
@@ -29,6 +31,7 @@ type Run = {
   baseVersion: number;
   seed: number;
   durationSeconds: number;
+  scenarioId?: string;
   status: StudioRunState['status'];
   state?: StudioRunState;
 };
@@ -122,7 +125,20 @@ test('REST and MCP author one editable queue project and share reviewed Studio r
   try {
     const rest = client(request, 'rest');
     const mcp = client(request, 'mcp');
-    await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+    const fixture = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+    const model = fixture.graph.simulation!;
+    const work = model.nodes.find(({ type }) => type === 'work')!;
+    const scenarioId = 'checkout-line-variant';
+    model.scenarios.push({
+      id: scenarioId,
+      name: 'Checkout line variant',
+      overrides: { nodes: { [work.id]: { work: { processingSeconds: 0.6 } } } },
+    });
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'queue-with-variant.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(fixture)),
+    });
     const title = 'Studio · Normalday and Rush';
     await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
     await bridgeAccess(page, request, 'read', bridge);
@@ -460,6 +476,51 @@ test('REST and MCP author one editable queue project and share reviewed Studio r
     });
     const styled = await rest<StudioDocument>(path);
     expect(styled.project?.cast).toEqual(expect.arrayContaining([styledText, stageButton]));
+
+    const step = {
+      id: randomUUID(),
+      title: 'The checkout line',
+      instruction: 'Compare the same station with the saved variant.',
+      nodeIds: [work.id],
+      edgeIds: [],
+      score: { markerId: marker.id, mode: 'reset', scenarioId },
+      pauseForExperiment: true,
+    };
+    const explained = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: styled.baseVersion,
+      actions: [{ type: 'explainStep.upsert', step }],
+    });
+    expect((await mcp<StudioDocument>(path)).project?.explainSteps).toContainEqual(step);
+    const scenario = await mcp<Run>(
+      `${path}/runs`,
+      'POST',
+      {
+        baseVersion: explained.baseVersion,
+        scenarioId,
+        start: { markerId: marker.id },
+      },
+      201,
+    );
+    expect(scenario.scenarioId).toBe(scenarioId);
+    expect((await rest<Run>(`${path}/runs/${scenario.id}`)).scenarioId).toBe(scenarioId);
+    await rest(`${path}/runs/${scenario.id}/controls`, 'POST', { kind: 'stop' });
+
+    await page
+      .getByRole('group', { name: 'Studio mode', exact: true })
+      .getByRole('button', { name: 'Explain', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Preview saved step', exact: true }).click();
+    await expect(
+      page
+        .getByRole('region', { name: 'Diagram player', exact: true })
+        .getByText('Experiment paused', { exact: true }),
+    ).toBeVisible();
+    expect(await mcp('/presentation')).toMatchObject({
+      open: true,
+      source: 'explain',
+      explainStepId: step.id,
+    });
+    await rest('/presentation/forward', 'POST', {}, 409);
   } finally {
     await request.dispose();
   }

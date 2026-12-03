@@ -443,7 +443,8 @@ async function importHistoryBackupData(
         graph = remapStudioGraph(graph, nodes, {
           clone: !sameDiagram,
           idMap: studio,
-          relatedIds: [edges, owners, datasetMap],
+          edgeIds: edges,
+          relatedIds: [owners, datasetMap],
         });
         if (original.diagram.settings.storyboard)
           graph = setStoryboard(graph, {

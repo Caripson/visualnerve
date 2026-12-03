@@ -3,6 +3,7 @@ import { useEditor } from '../state/editor';
 import { getSpatialView } from '../spatial/types';
 import { getPresentation } from './definition';
 import { getStoryboard } from './storyboard';
+import { explainSteps } from './sequence';
 import { presentation } from './service';
 import { videoExport } from './video-service';
 
@@ -34,7 +35,12 @@ export function usePresentationLifecycle() {
           ])
         : '';
     };
+    const explainFingerprint = () => {
+      const graph = useEditor.getState().graph;
+      return graph ? JSON.stringify(explainSteps(graph)) : '';
+    };
     let previous = fingerprint();
+    let previousExplain = explainFingerprint();
     let previousGraph = useEditor.getState().graph;
     const unsubscribe = useEditor.subscribe((state) => {
       if (!state.privacyAcknowledged) {
@@ -44,10 +50,13 @@ export function usePresentationLifecycle() {
       if (state.graph === previousGraph) return;
       previousGraph = state.graph;
       const next = fingerprint();
-      if (next !== previous) {
-        previous = next;
-        presentation.changed();
-      }
+      const nextExplain = explainFingerprint();
+      const changed =
+        next !== previous ||
+        (nextExplain !== previousExplain && presentation.getState().source === 'explain');
+      previous = next;
+      previousExplain = nextExplain;
+      if (changed) presentation.changed();
     });
     const interrupt = () => presentation.pause('Camera taken over. Press Play to continue.', true);
     const hidden = () => {

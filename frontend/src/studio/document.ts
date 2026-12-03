@@ -16,6 +16,13 @@ import {
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
+import {
+  STORYBOARD_NARRATION_LIMIT,
+  STORYBOARD_REFERENCE_LIMIT,
+  STORYBOARD_SCENE_LIMIT,
+  validateStoryboardView,
+  type StoryboardView,
+} from '../presentation/storyboard';
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
 import {
@@ -165,6 +172,17 @@ export interface StudioChartBinding {
   action: { kind: 'goto'; markerId: UUID };
 }
 
+export interface StudioExplainStep {
+  id: UUID;
+  title: string;
+  instruction: string;
+  nodeIds: UUID[];
+  edgeIds: UUID[];
+  view?: StoryboardView;
+  score?: { markerId: UUID; mode: 'continue' | 'reset'; scenarioId?: string };
+  pauseForExperiment: boolean;
+}
+
 export interface StudioStageFrame {
   widthPx: number;
   heightPx: number;
@@ -187,6 +205,7 @@ export interface StudioProjectV1 {
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
   chartBindings?: StudioChartBinding[];
+  explainSteps?: StudioExplainStep[];
   behaviorInstances?: StudioBehaviorInstance[];
   frameBehaviors?: StudioFrameBehaviorInstance[];
   physics?: StudioPhysicsSettings;
@@ -220,6 +239,7 @@ const optionalCollections = [
   'markers',
   'cues',
   'chartBindings',
+  'explainSteps',
   'tracks',
   'bodies',
 ] as const;
@@ -840,6 +860,138 @@ function chartBinding(
   markerAction(item.action, `${path}.action`, fields);
 }
 
+function explainView(value: unknown, path: string, fields: FieldCheck) {
+  requireValue(record(value), path, 'Choose a saved 2D viewport or 3D camera.');
+  let view: unknown = value;
+  if (value.mode === '2d') {
+    const { viewport } = fields(value, path, ['mode', 'viewport']);
+    const { x, y, zoom } = fields(viewport, `${path}.viewport`, ['x', 'y', 'zoom']);
+    view = { mode: value.mode, viewport: { x, y, zoom } };
+  } else if (value.mode === '3d') {
+    const input = fields(value, path, ['mode', 'camera']);
+    const cameraPath = `${path}.camera`;
+    const camera = fields(input.camera, cameraPath, ['position', 'target'], ['up']);
+    const point = (key: 'position' | 'target' | 'up') => {
+      const { x, y, z } = fields(camera[key], `${cameraPath}.${key}`, ['x', 'y', 'z']);
+      return { x, y, z };
+    };
+    view = {
+      mode: value.mode,
+      camera: {
+        position: point('position'),
+        target: point('target'),
+        ...(Object.hasOwn(camera, 'up') ? { up: point('up') } : {}),
+      },
+    };
+  }
+  try {
+    validateStoryboardView(view);
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error;
+    requireValue(false, path, error.message);
+  }
+}
+
+export function validateStudioExplainStep(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioExplainStep {
+  const step = fields(
+    value,
+    path,
+    ['id', 'title', 'instruction', 'nodeIds', 'edgeIds', 'pauseForExperiment'],
+    ['view', 'score'],
+  );
+  identity(step.id, `${path}.id`);
+  requireValue(
+    typeof step.title === 'string' && step.title.trim().length > 0 && step.title.length <= 200,
+    `${path}.title`,
+    'Enter an Explain step title of 1–200 characters.',
+  );
+  requireValue(
+    typeof step.instruction === 'string' && step.instruction.length <= STORYBOARD_NARRATION_LIMIT,
+    `${path}.instruction`,
+    `Explain instructions support up to ${STORYBOARD_NARRATION_LIMIT} characters.`,
+  );
+  requireValue(
+    typeof step.pauseForExperiment === 'boolean',
+    `${path}.pauseForExperiment`,
+    'Choose whether the Explain step pauses for an experiment.',
+  );
+  for (const key of ['nodeIds', 'edgeIds'] as const) {
+    const ids = step[key];
+    const idsPath = `${path}.${key}`;
+    requireValue(
+      Array.isArray(ids) && ids.length <= 20000,
+      idsPath,
+      'Choose up to 20,000 objects.',
+    );
+    for (const [index, id] of ids.entries()) identity(id, `${idsPath}.${index}`);
+    requireValue(new Set(ids).size === ids.length, idsPath, 'Choose each object only once.');
+  }
+  if (Object.hasOwn(step, 'view')) explainView(step.view, `${path}.view`, fields);
+  if (!Object.hasOwn(step, 'score')) return;
+  const scorePath = `${path}.score`;
+  const score = fields(step.score, scorePath, ['mode', 'markerId'], ['scenarioId']);
+  identity(score.markerId, `${scorePath}.markerId`);
+  requireValue(
+    score.mode === 'continue' || score.mode === 'reset',
+    `${scorePath}.mode`,
+    'Choose whether the step continues or resets the Score run.',
+  );
+  if (Object.hasOwn(score, 'scenarioId'))
+    requireValue(
+      score.mode === 'reset' &&
+        typeof score.scenarioId === 'string' &&
+        score.scenarioId.length > 0 &&
+        score.scenarioId.length <= 300,
+      `${scorePath}.scenarioId`,
+      'Choose a saved simulation scenario only when resetting the run.',
+    );
+}
+
+function validateExplainSteps(
+  project: Record<string, unknown>,
+  graph: Graph,
+  markers: ReadonlyMap<UUID, StudioMarker> | undefined,
+  fields: FieldCheck,
+) {
+  if (!Object.hasOwn(project, 'explainSteps')) return;
+  const stepsPath = `${projectPath}.explainSteps`;
+  if (Array.isArray(project.explainSteps) && project.explainSteps.length > STORYBOARD_SCENE_LIMIT)
+    limit(stepsPath, `Studio supports up to ${STORYBOARD_SCENE_LIMIT} Explain steps.`);
+  const steps = readCollection(
+    project.explainSteps,
+    'explainSteps',
+    validateStudioExplainStep,
+    fields,
+  );
+  let references = 0;
+  for (const [index, step] of [...steps.values()].entries()) {
+    references += step.nodeIds.length + step.edgeIds.length;
+    if (!step.score) continue;
+    const { markerId, scenarioId } = step.score;
+    requireValue(
+      markers?.has(markerId),
+      `${stepsPath}.${index}.score.markerId`,
+      `Explain step “${step.title}” references a missing Score marker. Choose another marker or clear the Score target.`,
+    );
+    requireValue(
+      scenarioId === undefined ||
+        (Array.isArray(graph.simulation?.scenarios) &&
+          graph.simulation.scenarios.some((scenario) => scenario?.id === scenarioId)),
+      `${stepsPath}.${index}.score.scenarioId`,
+      `Explain step “${step.title}” references a missing simulation scenario. Choose another scenario or use the default.`,
+    );
+  }
+  if (references > STORYBOARD_REFERENCE_LIMIT)
+    limit(
+      stepsPath,
+      `Studio supports up to ${STORYBOARD_REFERENCE_LIMIT} Explain object references.`,
+    );
+}
+
 function requireScoreFrame(
   item: Pick<StudioMarker, 'sceneId' | 'frame'>,
   scenes: ReadonlyMap<UUID, Scene>,
@@ -1059,6 +1211,7 @@ function validateProject(
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
+  validateExplainSteps(project, graph, markers, fields);
   validateBehaviorInstances(project, sprites, scenes, graph, fields, nodeIds);
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
@@ -1237,6 +1390,7 @@ export function createStudioIdMap(): StudioIdMap {
     markers: new Map(),
     cues: new Map(),
     chartBindings: new Map(),
+    explainSteps: new Map(),
     tracks: new Map(),
     keyframes: new Map(),
     physics: new Map(),
@@ -1245,17 +1399,19 @@ export function createStudioIdMap(): StudioIdMap {
   };
 }
 
-/** Native node IDs on graph are already rewritten. Populate reusable Studio maps only after validation. */
+/** Native objects on graph are already rewritten. Populate reusable Studio maps only after validation. */
 export function remapStudioGraph(
   graph: Graph,
   nodeIds: ReadonlyMap<string, string>,
   {
     clone = false,
     idMap,
+    edgeIds,
     relatedIds = [],
   }: {
     clone?: boolean;
     idMap?: StudioIdMap;
+    edgeIds?: ReadonlyMap<string, string>;
     relatedIds?: readonly ReadonlyMap<string, string>[];
   } = {},
 ): Graph {
@@ -1265,6 +1421,7 @@ export function remapStudioGraph(
   const remapping =
     clone ||
     changes(nodeIds) ||
+    (!!edgeIds && changes(edgeIds)) ||
     (!!idMap && identityCollections.some((key) => changes(idMap[key])));
   const project = value.schemaVersion === 1 ? validateProject(value, graph, !remapping) : undefined;
   if (!project) {
@@ -1323,6 +1480,11 @@ export function remapStudioGraph(
   for (const binding of studio.chartBindings ?? []) {
     binding.nodeId = nodeIds.get(binding.nodeId) ?? binding.nodeId;
     binding.action.markerId = remap('markers', binding.action.markerId);
+  }
+  for (const step of studio.explainSteps ?? []) {
+    step.nodeIds = step.nodeIds.map((id) => nodeIds.get(id) ?? id);
+    step.edgeIds = step.edgeIds.map((id) => edgeIds?.get(id) ?? id);
+    if (step.score) step.score.markerId = remap('markers', step.score.markerId);
   }
   for (const instance of studio.behaviorInstances ?? [])
     instance.spriteId = remap('sprites', instance.spriteId);

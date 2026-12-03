@@ -1,0 +1,125 @@
+.studio-explain-panel {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  min-width: 0;
+  min-height: 0;
+  gap: 0.625rem;
+  padding: 0.625rem;
+  overflow: auto;
+}
+
+.studio-explain-panel :is(h2, p) {
+  margin: 0;
+}
+
+.studio-explain-panel h2 {
+  font-size: 0.94rem;
+}
+
+.studio-explain-fieldset,
+.studio-explain-form {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.studio-explain-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-explain-picker,
+.studio-explain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.375rem;
+}
+
+.studio-explain-picker .field {
+  flex: 1 1 8rem;
+}
+
+.studio-explain-picker .field,
+.studio-explain-panel :is(select, input, textarea) {
+  min-width: 0;
+}
+
+.studio-explain-form textarea {
+  resize: vertical;
+}
+
+.studio-explain-check {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8rem;
+}
+
+.studio-explain-check input,
+.studio-explain-objects input[type='checkbox'] {
+  width: auto;
+  flex: none;
+}
+
+.studio-explain-panel small {
+  color: var(--muted);
+}
+
+.studio-explain-focus,
+.studio-explain-missing,
+.studio-explain-remove {
+  min-width: 0;
+  padding: 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.studio-explain-focus summary {
+  padding: 0.125rem;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.studio-explain-focus > :not(summary) {
+  margin-block-start: 0.5rem;
+}
+
+.studio-explain-objects,
+.studio-explain-missing,
+.studio-explain-remove {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.studio-explain-objects ul {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  max-height: 9rem;
+  margin: 0;
+  padding: 0.125rem;
+  overflow: auto;
+  list-style: none;
+}
+
+.studio-explain-objects li label,
+.studio-explain-missing > div {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.studio-explain-objects li span,
+.studio-explain-missing span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-explain-error,
+.studio-explain-missing p {
+  color: var(--danger, var(--text));
+}

@@ -8,7 +8,6 @@ export interface PlayerSubtitlesProps {
   stepId: string;
   status: PresentationRuntimeState['status'];
   getPlaybackTime: () => { elapsedMs: number; durationMs: number };
-  bottom: number;
 }
 
 function pageAtTime(count: number, elapsedMs: number, durationMs: number) {
@@ -22,7 +21,6 @@ export function PlayerSubtitles({
   stepId,
   status,
   getPlaybackTime,
-  bottom,
 }: PlayerSubtitlesProps) {
   const { t } = useI18n();
   const caption = useRef<HTMLDivElement>(null);
@@ -115,7 +113,7 @@ export function PlayerSubtitles({
   if (!narration.trim()) return null;
   const current = Math.max(0, Math.min(page, pages.length - 1));
   return (
-    <div className="presentation-subtitles-overlay" style={{ bottom }}>
+    <div className="presentation-subtitles-overlay">
       <div
         ref={caption}
         className="presentation-caption"

@@ -110,7 +110,7 @@ export function attachSpatialPresentationCamera(
     // Prioritise a requested object in the bounded resident scene before planning.
     // Highlighting changes selection only, without an editor command or revision.
     if (options.selectMany) options.selectMany(ids, next.edgeIds ?? []);
-    else options.select(next.nodeId);
+    else if (next.nodeId) options.select(next.nodeId);
     const deadline = performance.now() + 5000;
     const prepare = () => {
       presentationFrame = requestAnimationFrame(() => {
@@ -128,13 +128,14 @@ export function attachSpatialPresentationCamera(
           return;
         }
         const instance = instances[0];
-        if (!instance || !current.batches) {
+        const savedCamera = next.view?.mode === '3d' ? next.view.camera : undefined;
+        if (!savedCamera && !instance) {
           current.cancelPresentation('The presentation object is not ready in the 3D view.');
           return;
         }
         current.root.updateMatrixWorld(true);
-        const matrix = instance.mesh.matrixWorld;
-        let target = instance.position.clone().applyMatrix4(matrix);
+        const matrix = instance?.mesh.matrixWorld ?? current.root.matrixWorld;
+        let target = instance?.position.clone().applyMatrix4(matrix) ?? new THREE.Vector3();
         const selectionBounds = new THREE.Box3();
         for (const member of instances)
           if (member) {
@@ -144,11 +145,11 @@ export function attachSpatialPresentationCamera(
             selectionBounds.union(box);
           }
         if (ids.length > 1) target = selectionBounds.getCenter(new THREE.Vector3());
-        if (next.view?.mode === '3d')
+        if (savedCamera)
           target = new THREE.Vector3(
-            next.view.camera.target.x,
-            next.view.camera.target.y,
-            next.view.camera.target.z,
+            savedCamera.target.x,
+            savedCamera.target.y,
+            savedCamera.target.z,
           );
         const normal = new THREE.Vector3(0, 0, 1).transformDirection(matrix);
         const right = new THREE.Vector3(1, 0, 0).transformDirection(matrix);
@@ -159,11 +160,14 @@ export function attachSpatialPresentationCamera(
           new THREE.Vector3().setFromMatrixColumn(matrix, 2).length(),
         );
         const width =
-          instance.dimensions.x * new THREE.Vector3().setFromMatrixColumn(matrix, 0).length();
+          (instance?.dimensions.x ?? 0) *
+          new THREE.Vector3().setFromMatrixColumn(matrix, 0).length();
         const height =
-          instance.dimensions.y * new THREE.Vector3().setFromMatrixColumn(matrix, 1).length();
+          (instance?.dimensions.y ?? 0) *
+          new THREE.Vector3().setFromMatrixColumn(matrix, 1).length();
         const depth =
-          instance.dimensions.z * new THREE.Vector3().setFromMatrixColumn(matrix, 2).length();
+          (instance?.dimensions.z ?? 0) *
+          new THREE.Vector3().setFromMatrixColumn(matrix, 2).length();
         const clearance = Math.max(0.01, 0.08 * current.glyphScale * worldScale);
         const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
         const focusDistance = Math.max(
@@ -189,9 +193,9 @@ export function attachSpatialPresentationCamera(
           camera.position.clone().sub(current.controls.target).dot(normal) >= 0 ? 1 : -1;
         let path: SpatialPoint[] | undefined;
         let failure: unknown;
-        if (next.view?.mode === '3d') {
+        if (savedCamera) {
           try {
-            path = planPresentationFlight(from, next.view.camera.position, obstacles, clearance);
+            path = planPresentationFlight(from, savedCamera.position, obstacles, clearance);
           } catch (error) {
             failure = error;
           }
@@ -230,10 +234,9 @@ export function attachSpatialPresentationCamera(
         const flight = presentationFlightFrames(route);
         const initialTarget = current.controls.target.clone();
         const originalUp = camera.up.clone();
-        const desiredUp =
-          next.view?.mode === '3d' && next.view.camera.up
-            ? new THREE.Vector3(next.view.camera.up.x, next.view.camera.up.y, next.view.camera.up.z)
-            : originalUp.clone();
+        const desiredUp = savedCamera?.up
+          ? new THREE.Vector3(savedCamera.up.x, savedCamera.up.y, savedCamera.up.z)
+          : originalUp.clone();
         presentationInitialUp = originalUp;
         const started = performance.now();
         current.presentationActive = true;

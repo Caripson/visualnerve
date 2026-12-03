@@ -139,6 +139,12 @@ function handleStudioCommand(
       case 'studio-input':
         studio.input(command.intent);
         break;
+      case 'studio-explain-marker': {
+        const wasRunning = studio.running;
+        studio.enterExplainMarker(command.markerId, command.pause);
+        if (!wasRunning) studioTarget = studio.tick;
+        break;
+      }
       case 'studio-preview':
         studio.seekPreview(command.position);
         break;

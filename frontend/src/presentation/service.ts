@@ -3,7 +3,7 @@ import { matchesCompactLayout } from '../hooks/useCompactLayout';
 import { useEditor } from '../state/editor';
 import { repository } from '../storage/repository';
 import { Narrator } from './narrator';
-import { PresentationPlayer } from './runtime';
+import { PresentationPlayer, type StudioExplainHost } from './runtime';
 import { speechService } from './speech/service';
 import { VOICE_SETTING, normalizeVoiceId, VOICES, DEFAULT_VOICE_ID } from './speech/voices';
 import type { SpeechProgress } from './speech/protocol';
@@ -17,8 +17,18 @@ import { assertStoryboardViewCompatible } from './view-compatibility';
 import type { PresentationVoice, PresentationVoiceCatalog } from './types';
 import { VOICE_CHANGED } from './speech/voice-events';
 
+export type { StudioExplainEntryReason, StudioExplainHost } from './runtime';
+
 let requestId = 0;
 let selectionBefore: { diagramId: string; nodes: string[]; edges: string[] } | undefined;
+let studioExplainHost: StudioExplainHost | undefined;
+
+export function setStudioExplainHost(host: StudioExplainHost) {
+  studioExplainHost = host;
+  return () => {
+    if (studioExplainHost === host) studioExplainHost = undefined;
+  };
+}
 export function releasePresentationHighlight() {
   const state = useEditor.getState();
   if (selectionBefore && state.graph?.diagram.id === selectionBefore.diagramId) {
@@ -97,7 +107,7 @@ function stepTarget(step: PresentationStep) {
     ]),
   ];
   return {
-    nodeId: ids[0],
+    nodeId: ids[0] ?? '',
     nodeIds: ids,
     edgeIds: step.edgeIds,
     ...(step.view ? { view: step.view } : {}),
@@ -143,6 +153,16 @@ export function revealPresentationStep(step: PresentationStep, signal: AbortSign
   });
 }
 export async function focusPresentationStepCamera(step: PresentationStep, signal: AbortSignal) {
+  const target = stepTarget(step);
+  if (step.explain && !target.nodeIds.length) {
+    signal.throwIfAborted();
+    const graph = useEditor.getState().graph;
+    if (graph) assertStoryboardViewCompatible(graph, step.view);
+    rememberSelection();
+    useEditor.setState({ selectedNodes: [], selectedEdges: [] });
+    if (step.view) return moveCamera(target, step.transitionMs, signal);
+    return;
+  }
   await revealPresentationStep(step, signal);
   signal.throwIfAborted();
   return moveCamera(stepTarget(step), step.transitionMs, signal);
@@ -172,6 +192,7 @@ export const presentation = new PresentationPlayer({
     speechService.preload(normalizeVoiceId(voice), signal, progressAdapter(progress)),
   focus: focusPresentationCamera,
   focusStep: focusPresentationStepCamera,
+  explainHost: () => studioExplainHost,
   releaseHighlight: releasePresentationHighlight,
   cancelCamera: () => window.dispatchEvent(new Event('visualnerve:presentation-camera-cancel')),
   narration: new Narrator(),
@@ -199,4 +220,6 @@ export function voiceCatalog(): PresentationVoiceCatalog {
   };
 }
 if (typeof window !== 'undefined')
-  window.addEventListener(VOICE_CHANGED, () => presentation.changed());
+  window.addEventListener(VOICE_CHANGED, () => {
+    if (presentation.getState().source !== 'explain') presentation.changed();
+  });

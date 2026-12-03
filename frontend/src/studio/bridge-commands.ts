@@ -24,6 +24,7 @@ import {
   isStudioTrackProperty,
   studioStageFrameFields,
   validateStudioCastContent,
+  validateStudioExplainStep,
   type CastMember,
   type Scene,
   type ScoreChannel,
@@ -35,6 +36,11 @@ import {
   type StudioScoreCue,
   type StudioStageFrame,
 } from './document';
+import {
+  moveStudioExplainStep,
+  removeStudioExplainStep,
+  upsertStudioExplainStep,
+} from './explain-step-authoring';
 import { studioDevEnabled } from './feature';
 import {
   enableStudioSpritePhysics,
@@ -65,6 +71,9 @@ const actionFields = {
   'marker.remove': ['markerId'],
   'chartBinding.set': ['nodeId', 'markerId'],
   'chartBinding.remove': ['nodeId'],
+  'explainStep.upsert': ['step'],
+  'explainStep.move': ['stepId', 'index'],
+  'explainStep.remove': ['stepId'],
   'cue.upsert': ['cue'],
   'cue.remove': ['cueId'],
   'keyframe.upsert': ['spanId', 'property', 'keyframe'],
@@ -379,6 +388,22 @@ function applyAction(graph: Graph, value: unknown, path: string) {
         invalid(`${path}.nodeId`, 'Choose a Chart node in this diagram.');
       const binding = project.chartBindings?.find((item) => item.nodeId === nodeId);
       return done(removeStudioChartBinding(graph, nodeId), binding?.id ?? nodeId);
+    }
+    case 'explainStep.upsert': {
+      const step = input.step;
+      validateStudioExplainStep(step, `${path}.step`, fields);
+      return done(upsertStudioExplainStep(graph, step), step.id);
+    }
+    case 'explainStep.move': {
+      const stepId = stableId(input.stepId, `${path}.stepId`);
+      return done(
+        moveStudioExplainStep(graph, stepId, number(input.index, `${path}.index`)),
+        stepId,
+      );
+    }
+    case 'explainStep.remove': {
+      const stepId = stableId(input.stepId, `${path}.stepId`);
+      return done(removeStudioExplainStep(graph, stepId), stepId);
     }
     case 'cue.upsert': {
       const cue = entity<StudioScoreCue>(input.cue, `${path}.cue`, ['sceneId', 'frame', 'action']);

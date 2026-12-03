@@ -75,9 +75,9 @@ export function attachCanvasPresentationCamera(
     transient = true;
     options.transient(true);
     if (options.selectMany) options.selectMany(ids, next.edgeIds ?? []);
-    else options.select(next.nodeId);
+    else if (next.nodeId) options.select(next.nodeId);
     void (async () => {
-      if (options.reveal) await options.reveal(next);
+      if (options.reveal && ids.length) await options.reveal(next);
       if (generation !== token || request !== next) return;
       if (options.reveal) {
         const deadline = performance.now() + 5000;

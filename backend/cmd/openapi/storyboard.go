@@ -19,8 +19,9 @@ func addStoryboardSchemas(schemas object) {
 	schemas["PresentationVideoInput"].(object)["description"] = "Optional audio/subtitles booleans and nodes/storyboard source. Omitted values use current player options/source. Export starts at the first numbered step or scene. Uses per-scene narration/timing/view/highlights and the same local voices, subtitle paging, limits and cancellation rules."
 	runtime := schemas["PresentationRuntime"].(object)
 	properties := runtime["properties"].(object)
-	properties["source"] = source
+	properties["source"] = object{"type": "string", "enum": []string{"nodes", "storyboard", "explain"}, "default": "nodes", "description": "Explain is opened in the Studio authoring workspace."}
 	properties["sceneId"] = object{"type": "string", "format": "uuid", "nullable": true}
+	properties["explainStepId"] = object{"type": "string", "format": "uuid", "nullable": true, "description": "Current Explain step when the local Explain player is open."}
 	properties["nodeIds"] = uuidList(20000)
 	properties["edgeIds"] = uuidList(20000)
 	properties["title"] = object{"type": "string"}

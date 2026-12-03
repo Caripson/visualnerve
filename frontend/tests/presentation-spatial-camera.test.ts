@@ -132,6 +132,37 @@ it('completes after the final camera frame and keeps the tour transient without 
   }
 });
 
+it('uses the safe route planner for a saved Explain camera without any selected nodes', () => {
+  const { runtime, options, arrived, dispose } = setup();
+  try {
+    const camera = { position: { x: 2, y: 1, z: 7 }, target: { x: 1, y: 0, z: 1 } };
+    window.dispatchEvent(
+      new CustomEvent(PRESENTATION_FOCUS, {
+        detail: {
+          requestId: 8,
+          transitionMs: 200,
+          nodeId: '',
+          nodeIds: [],
+          view: { mode: '3d', camera },
+        },
+      }),
+    );
+    tick(0);
+    tick(200);
+    tick(16);
+    expect(options.obstacles).toHaveBeenCalledOnce();
+    expect(options.select).not.toHaveBeenCalled();
+    expect(runtime.setCamera).toHaveBeenLastCalledWith(
+      expect.objectContaining(camera),
+      false,
+      true,
+    );
+    expect(arrived.mock.calls[0][0].detail).toEqual({ requestId: 8, nodeId: '' });
+  } finally {
+    dispose();
+  }
+});
+
 it('replacement and explicit cancellation stop earlier requests and leave a frozen camera pose', () => {
   const { runtime, arrived, dispose, focus } = setup();
   try {

@@ -74,6 +74,35 @@ it('waits for React Flow to complete before arrival and keeps viewport persisten
   }
 });
 
+it('moves to a saved Explain viewport without selecting a diagram object', async () => {
+  const { flow, options, transitions, arrived, dispose } = setup();
+  try {
+    const viewport = { x: 90, y: -35, zoom: 1.4 };
+    window.dispatchEvent(
+      new CustomEvent(PRESENTATION_FOCUS, {
+        detail: {
+          requestId: 7,
+          transitionMs: 200,
+          nodeId: '',
+          nodeIds: [],
+          view: { mode: '2d', viewport },
+        },
+      }),
+    );
+    expect(flow.setViewport).toHaveBeenCalledWith(
+      viewport,
+      expect.objectContaining({ duration: 200 }),
+    );
+    expect(options.select).not.toHaveBeenCalled();
+    expect(flow.getNodesBounds).not.toHaveBeenCalled();
+    transitions[0].resolve(true);
+    await Promise.resolve();
+    expect(arrived.mock.calls[0][0].detail).toEqual({ requestId: 7, nodeId: '' });
+  } finally {
+    dispose();
+  }
+});
+
 it('remembers frozen tour provenance through a move-end deferred after cancellation', async () => {
   vi.useFakeTimers();
   const { flow, options, transitions, controller, viewport, focus, dispose } = setup();

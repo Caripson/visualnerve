@@ -31,10 +31,11 @@ export function presentationViewportKey(viewport: { x: number; y: number; zoom: 
 
 export function presentationFocus(event: Event): PresentationFocus | undefined {
   const value = (event as CustomEvent<PresentationFocus>).detail;
+  const viewOnly = !!value?.view && value.nodeIds?.length === 0 && value.nodeId === '';
   if (
     !value ||
     typeof value.nodeId !== 'string' ||
-    !value.nodeId ||
+    (!value.nodeId && !viewOnly) ||
     !Number.isSafeInteger(value.requestId) ||
     !Number.isFinite(value.transitionMs) ||
     value.transitionMs < 0 ||
@@ -46,7 +47,8 @@ export function presentationFocus(event: Event): PresentationFocus | undefined {
           ids.some((id) => typeof id !== 'string' || !id) ||
           new Set(ids).size !== ids.length),
     ) ||
-    (value.nodeIds !== undefined &&
+    (!viewOnly &&
+      value.nodeIds !== undefined &&
       (!value.nodeIds.length || !value.nodeIds.includes(value.nodeId)))
   )
     return undefined;

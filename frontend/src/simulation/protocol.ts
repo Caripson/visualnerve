@@ -88,6 +88,7 @@ export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
   | { kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-leave-preview' }
   | { kind: 'studio-input'; intent: StudioRuntimeIntent }
+  | { kind: 'studio-explain-marker'; markerId?: string; pause: boolean }
   | { kind: 'studio-preview'; position: StudioScorePosition };
 
 export type StudioWorkerUpdate =

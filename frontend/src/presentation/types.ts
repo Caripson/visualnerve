@@ -27,6 +27,7 @@ export interface PresentationRuntimeState {
   nodeId: string | null;
   source: PresentationSource;
   sceneId: string | null;
+  explainStepId?: string | null;
   nodeIds: string[];
   edgeIds: string[];
   title: string;

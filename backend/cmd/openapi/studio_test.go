@@ -37,11 +37,16 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 20 {
+	if len(actions) != 23 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
 	scoreRemovals := map[string]string{"marker.remove": "markerId", "cue.remove": "cueId", "scene.remove": "sceneId"}
+	explainActions := map[string][]any{
+		"explainStep.upsert": {"type", "step"},
+		"explainStep.move":   {"type", "stepId", "index"},
+		"explainStep.remove": {"type", "stepId"},
+	}
 	var foundSceneMove, foundStageFrame bool
 	for _, raw := range actions {
 		action := raw.(map[string]any)
@@ -50,6 +55,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			t.Fatal("Studio actions must exclude execution authority", action)
 		}
 		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
+		if required, ok := explainActions[name]; ok {
+			if !reflect.DeepEqual(action["required"], required) || len(props) != len(required) {
+				t.Fatal("Explain commands must target one authored step", action)
+			}
+			delete(explainActions, name)
+		}
 		if hasMarker, ok := chartActions[name]; ok {
 			if props["nodeId"].(map[string]any)["format"] != "uuid" || (props["markerId"] != nil) != hasMarker {
 				t.Fatal("Chart binding command must address the saved node and only set takes a marker", action)
@@ -83,6 +94,9 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	if len(scoreRemovals) != 0 {
 		t.Fatal("missing documented Score removal commands", scoreRemovals)
 	}
+	if len(explainActions) != 0 {
+		t.Fatal("missing documented Explain authoring commands", explainActions)
+	}
 	if !foundSceneMove {
 		t.Fatal("missing documented scene move command")
 	}
@@ -108,6 +122,35 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	chartBindings := projectRecord["chartBindings"].(map[string]any)["items"].(map[string]any)
 	if chartBindings["$ref"] != "#/components/schemas/StudioChartBinding" {
 		t.Fatal("Studio inspection must expose saved Chart bindings", chartBindings)
+	}
+	explainSteps := projectRecord["explainSteps"].(map[string]any)
+	if explainSteps["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioExplainStep" || explainSteps["maxItems"] != float64(1000) {
+		t.Fatal("Studio inspection must expose the bounded Explain sequence", explainSteps)
+	}
+	step := schemas["StudioExplainStep"].(map[string]any)["properties"].(map[string]any)
+	for _, key := range []string{"nodeIds", "edgeIds"} {
+		if ids := step[key].(map[string]any); ids["minItems"] != nil || ids["uniqueItems"] != true {
+			t.Fatal("Explain object lists support empty Stage-only steps and unique IDs", ids)
+		}
+	}
+	scoreTargets := schemas["StudioExplainScoreTarget"].(map[string]any)["oneOf"].([]any)
+	for _, target := range scoreTargets {
+		props := target.(map[string]any)["properties"].(map[string]any)
+		mode := props["mode"].(map[string]any)["enum"].([]any)[0]
+		if (props["scenarioId"] != nil) != (mode == "reset") {
+			t.Fatal("only an Explain reset can select a scenario", props)
+		}
+	}
+	for _, schema := range []string{"StudioRunInput", "StudioRun"} {
+		fields := schemas[schema].(map[string]any)
+		if id := fields["properties"].(map[string]any)["scenarioId"].(map[string]any); id["type"] != "string" || id["maxLength"] != float64(300) {
+			t.Fatal("Studio runs capture saved simulation scenarios by their stable IDs", schema, id)
+		}
+		for _, required := range fields["required"].([]any) {
+			if required == "scenarioId" {
+				t.Fatal("Studio runs can omit a scenario to use the default model", schema)
+			}
+		}
 	}
 	assets := schemas["StudioAssetMetadata"].(map[string]any)["properties"].(map[string]any)
 	if assets["data"] != nil || assets["sha256"] == nil {

@@ -67,7 +67,15 @@ function positionOf(value: unknown) {
 function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
   const input = fields(
     payload,
-    ['baseVersion', 'seed', 'durationSeconds', 'start', 'queueSignals', 'useModelBehaviors'],
+    [
+      'baseVersion',
+      'seed',
+      'durationSeconds',
+      'scenarioId',
+      'start',
+      'queueSignals',
+      'useModelBehaviors',
+    ],
     'a Studio run',
   );
   if (input.baseVersion === undefined)
@@ -82,7 +90,7 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
   const project = getStudioProject(graph);
   if (!project?.scenes.length)
     throw new StorageError(422, 'Create a Score scene before starting Studio playback.');
-  const { durationSeconds, useModelBehaviors } = input;
+  const { durationSeconds, scenarioId, useModelBehaviors } = input;
   if (
     durationSeconds !== undefined &&
     (typeof durationSeconds !== 'number' ||
@@ -93,6 +101,12 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
     throw new StorageError(422, 'Specify a positive run duration of at most ten years.');
   if (useModelBehaviors !== undefined && typeof useModelBehaviors !== 'boolean')
     throw new StorageError(422, 'useModelBehaviors must be boolean.');
+  if (
+    scenarioId !== undefined &&
+    (typeof scenarioId !== 'string' ||
+      !graph.simulation?.scenarios.some(({ id }) => id === scenarioId))
+  )
+    throw new StorageError(422, 'Choose a saved Studio simulation scenario.');
   let start: StudioSimulationStart['start'];
   if (input.start !== undefined) {
     const raw = fields(input.start, ['markerId', 'sceneId', 'frame'], 'the start position');
@@ -142,6 +156,7 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
     baseVersion: graph.diagram.version,
     seed: input.seed === undefined ? undefined : nonnegative(input.seed, 'Seed'),
     durationSeconds,
+    scenarioId,
     useModelBehaviors,
     start,
     queueSignals,
@@ -200,6 +215,7 @@ function runProjection(live: StudioSimulationView, stopped = false) {
     baseVersion: live.diagramVersion,
     seed: live.options.seed,
     durationSeconds: live.options.durationSeconds,
+    ...(live.options.scenarioId === undefined ? {} : { scenarioId: live.options.scenarioId }),
     status: stopped ? 'stopped' : live.error ? 'failed' : (live.state?.status ?? 'paused'),
     ...(!stopped && live.state ? { state: live.state } : {}),
     ...(!stopped && live.error ? { error: live.error } : {}),

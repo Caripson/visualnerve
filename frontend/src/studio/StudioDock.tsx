@@ -224,6 +224,7 @@ interface StudioDockProps {
   charts?: ReactNode;
   stage: ReactNode;
   stageActions?: ReactNode;
+  compactAudienceSurface?: SurfaceId;
   panels: Record<(typeof basePanelIds)[number], ReactNode> & { code?: ReactNode };
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
@@ -349,6 +350,7 @@ export function StudioDock({
   charts,
   stage,
   stageActions,
+  compactAudienceSurface,
   panels,
   castHost,
   windowHost,
@@ -458,6 +460,12 @@ export function StudioDock({
     return states;
   };
   const compact = dimensions.width < 720 || dimensions.height < 294;
+  useLayoutEffect(() => {
+    if (!compact || !compactAudienceSurface || surfaceOnly) return;
+    const showStage = stageOpen && (compactAudienceSurface === 'stage' || !chartsOpen);
+    setCompactSurface(showStage ? 'stage' : 'charts');
+    setCompactPanel(undefined);
+  }, [chartsOpen, compact, compactAudienceSurface, stageOpen, surfaceOnly]);
   const overlayId = compact ? compactPanel : maximized;
   const overlay =
     !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
