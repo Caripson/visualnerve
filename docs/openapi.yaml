@@ -38403,6 +38403,2491 @@
           }
         ]
       },
+      "StudioAction": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "member": {
+                "$ref": "#/components/schemas/StudioCastMember"
+              },
+              "type": {
+                "enum": [
+                  "cast.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "member"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "nodeId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "position": {
+                "$ref": "#/components/schemas/StudioPlacement"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "sprite.place"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId",
+              "castId",
+              "position"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "scene": {
+                "$ref": "#/components/schemas/StudioScene"
+              },
+              "type": {
+                "enum": [
+                  "scene.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "scene"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/StudioChannel"
+              },
+              "type": {
+                "enum": [
+                  "channel.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "channel"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "span": {
+                "$ref": "#/components/schemas/StudioSpan"
+              },
+              "type": {
+                "enum": [
+                  "span.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "span"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "marker": {
+                "$ref": "#/components/schemas/StudioMarker"
+              },
+              "type": {
+                "enum": [
+                  "marker.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "marker"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "cue": {
+                "$ref": "#/components/schemas/StudioCue"
+              },
+              "type": {
+                "enum": [
+                  "cue.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "cue"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "keyframe": {
+                "$ref": "#/components/schemas/StudioKeyframe"
+              },
+              "property": {
+                "enum": [
+                  "position",
+                  "scale",
+                  "color",
+                  "opacity"
+                ],
+                "type": "string"
+              },
+              "spanId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "keyframe.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spanId",
+              "property",
+              "keyframe"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "definition": {
+                "$ref": "#/components/schemas/StudioDefinitionInput"
+              },
+              "scope": {
+                "enum": [
+                  "sprite",
+                  "frame"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "behavior.definition.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "scope",
+              "definition"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "binding": {
+                "$ref": "#/components/schemas/StudioBindingInput"
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "spriteId": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "spriteId"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "frame": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "sceneId": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "sceneId",
+                      "frame"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "behavior.binding.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "target",
+              "binding"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "physics.enable"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "changes": {
+                "additionalProperties": false,
+                "description": "Mass and linear damping apply only to dynamic circle bodies.",
+                "minProperties": 1,
+                "properties": {
+                  "friction": {
+                    "maximum": 10,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "linearDamping": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "massKg": {
+                    "maximum": 10000,
+                    "minimum": 0.001,
+                    "type": "number"
+                  },
+                  "restitution": {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "physics.material.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId",
+              "changes"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "gravityMps2": {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "type": {
+                "enum": [
+                  "physics.gravity.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "gravityMps2"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioAssetMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "byteLength": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "encoding": {
+            "enum": [
+              "base64"
+            ],
+            "type": "string"
+          },
+          "formatVersion": {
+            "enum": [
+              1
+            ],
+            "type": "integer"
+          },
+          "heightPx": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mime": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ],
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "widthPx": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "formatVersion",
+          "mime",
+          "encoding",
+          "byteLength",
+          "widthPx",
+          "heightPx",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "arrivalOrdinal": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bodyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "colliderId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "frame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "frameEntered",
+              "spriteEntered",
+              "spriteExited",
+              "spriteContact"
+            ],
+            "type": "string"
+          },
+          "otherBodyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "otherColliderId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "spanId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "sceneId",
+          "frame",
+          "tick",
+          "arrivalOrdinal"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorRunProjection": {
+        "additionalProperties": false,
+        "properties": {
+          "spriteOpacity": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "instanceId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "percent": {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "spanId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "spriteId": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "spriteId",
+                "spanId",
+                "instanceId",
+                "percent"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "trace": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "column": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "definitionId": {
+                  "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "event": {
+                  "$ref": "#/components/schemas/StudioBehaviorEvent"
+                },
+                "instanceId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "line": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "enum": [
+                    "handled",
+                    "applied",
+                    "conflict",
+                    "error"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "instanceId",
+                "definitionId",
+                "name",
+                "event",
+                "outcome",
+                "line",
+                "column"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "spriteOpacity",
+          "trace"
+        ],
+        "type": "object"
+      },
+      "StudioBindingInput": {
+        "additionalProperties": false,
+        "properties": {
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "maxProperties": 32,
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "definitionId",
+          "enabled",
+          "parameters"
+        ],
+        "type": "object"
+      },
+      "StudioBodyPose": {
+        "additionalProperties": false,
+        "properties": {
+          "rotationRad": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "xM": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          },
+          "yM": {
+            "maximum": 10000,
+            "minimum": -10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "xM",
+          "yM",
+          "rotationRad"
+        ],
+        "type": "object"
+      },
+      "StudioBodyVelocity": {
+        "additionalProperties": false,
+        "properties": {
+          "angularRadps": {
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
+          "xMps": {
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
+          "yMps": {
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          }
+        },
+        "required": [
+          "xMps",
+          "yMps",
+          "angularRadps"
+        ],
+        "type": "object"
+      },
+      "StudioCastMember": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "assetId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "asset"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "assetId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "shape"
+                    ],
+                    "type": "string"
+                  },
+                  "shape": {
+                    "enum": [
+                      "rectangle",
+                      "ellipse"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "shape"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "chartNode"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "content"
+        ],
+        "type": "object"
+      },
+      "StudioChannel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sceneId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "StudioCommandBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/StudioAction"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": "array"
+          },
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "baseVersion",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "StudioCommandResult": {
+        "additionalProperties": false,
+        "properties": {
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "diagramId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "trackId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "id"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "diagramId",
+          "baseVersion",
+          "results"
+        ],
+        "type": "object"
+      },
+      "StudioCue": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/StudioCueAction"
+          },
+          "frame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sceneId",
+          "frame",
+          "action"
+        ],
+        "type": "object"
+      },
+      "StudioCueAction": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "goto"
+                ],
+                "type": "string"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "loop"
+                ],
+                "type": "string"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "wait"
+                ],
+                "type": "string"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "signal": {
+                "description": "Nonblank printable name, matched exactly.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "signal"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioDefinitionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "version": {
+            "enum": [
+              4
+            ],
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "source"
+        ],
+        "type": "object"
+      },
+      "StudioDefinitionRecord": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BehaviorDefinition"
+          },
+          {
+            "properties": {
+              "version": {
+                "enum": [
+                  4
+                ],
+                "type": "integer"
+              }
+            }
+          }
+        ]
+      },
+      "StudioDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "activeRunId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "definitions": {
+            "items": {
+              "$ref": "#/components/schemas/StudioDefinitionRecord"
+            },
+            "type": "array"
+          },
+          "diagramId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "project": {
+            "$ref": "#/components/schemas/StudioProjectRecord"
+          }
+        },
+        "required": [
+          "diagramId",
+          "baseVersion",
+          "project",
+          "definitions"
+        ],
+        "type": "object"
+      },
+      "StudioFrameBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "frame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "maxProperties": 32,
+            "type": "object"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "definitionId",
+          "enabled",
+          "parameters",
+          "sceneId",
+          "frame"
+        ],
+        "type": "object"
+      },
+      "StudioKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "frame": {
+            "description": "Frame offset relative to the span start.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "value": {
+            "description": "Value type follows property: Stage position, positive scale, hex color or fractional opacity from 0 to 1.",
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "xPx": {
+                    "type": "number"
+                  },
+                  "yPx": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "xPx",
+                  "yPx"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "frame",
+          "value"
+        ],
+        "type": "object"
+      },
+      "StudioMarker": {
+        "additionalProperties": false,
+        "properties": {
+          "frame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sceneId",
+          "name",
+          "frame"
+        ],
+        "type": "object"
+      },
+      "StudioPhysicsBody": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "angularDamping": {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "collider": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "circle"
+                    ],
+                    "type": "string"
+                  },
+                  "radiusM": {
+                    "maximum": 100,
+                    "minimum": 0.01,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id",
+                  "radiusM"
+                ],
+                "type": "object"
+              },
+              "friction": {
+                "maximum": 10,
+                "minimum": 0,
+                "type": "number"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "linearDamping": {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              "massKg": {
+                "maximum": 10000,
+                "minimum": 0.001,
+                "type": "number"
+              },
+              "pose": {
+                "$ref": "#/components/schemas/StudioBodyPose"
+              },
+              "restitution": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "type": {
+                "enum": [
+                  "dynamic"
+                ],
+                "type": "string"
+              },
+              "velocity": {
+                "$ref": "#/components/schemas/StudioBodyVelocity"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "pose",
+              "restitution",
+              "friction",
+              "collider",
+              "massKg",
+              "velocity",
+              "linearDamping",
+              "angularDamping"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "collider": {
+                "additionalProperties": false,
+                "properties": {
+                  "heightM": {
+                    "maximum": 100,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "rectangle"
+                    ],
+                    "type": "string"
+                  },
+                  "widthM": {
+                    "maximum": 100,
+                    "minimum": 0.01,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id",
+                  "widthM",
+                  "heightM"
+                ],
+                "type": "object"
+              },
+              "friction": {
+                "maximum": 10,
+                "minimum": 0,
+                "type": "number"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "pose": {
+                "$ref": "#/components/schemas/StudioBodyPose"
+              },
+              "restitution": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "type": {
+                "enum": [
+                  "static"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "pose",
+              "restitution",
+              "friction",
+              "collider"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioPhysicsRunProjection": {
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "pose": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "rotationRad": {
+                      "type": "number"
+                    },
+                    "xM": {
+                      "type": "number"
+                    },
+                    "yM": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "xM",
+                    "yM",
+                    "rotationRad"
+                  ],
+                  "type": "object"
+                },
+                "velocity": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "angularRadps": {
+                      "type": "number"
+                    },
+                    "xMps": {
+                      "type": "number"
+                    },
+                    "yMps": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "xMps",
+                    "yMps",
+                    "angularRadps"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "pose",
+                "velocity"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bodyAId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "bodyBId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "colliderAId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "colliderBId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "begin"
+                  ],
+                  "type": "string"
+                },
+                "tick": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "tick",
+                "kind",
+                "bodyAId",
+                "colliderAId",
+                "bodyBId",
+                "colliderBId"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tick",
+          "bodies",
+          "contacts"
+        ],
+        "type": "object"
+      },
+      "StudioPhysicsWorld": {
+        "additionalProperties": false,
+        "properties": {
+          "gravityMps2": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "pixelsPerMetre": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "pixelsPerMetre",
+          "gravityMps2"
+        ],
+        "type": "object"
+      },
+      "StudioPlacement": {
+        "additionalProperties": false,
+        "properties": {
+          "heightPx": {
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          },
+          "widthPx": {
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          },
+          "xPx": {
+            "type": "number"
+          },
+          "yPx": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "xPx",
+          "yPx"
+        ],
+        "type": "object"
+      },
+      "StudioPosition": {
+        "additionalProperties": false,
+        "properties": {
+          "frame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sceneId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sceneId",
+          "frame"
+        ],
+        "type": "object"
+      },
+      "StudioProjectRecord": {
+        "additionalProperties": false,
+        "description": "Saved Studio v1 project without original image bytes, or null until Studio is enabled on this diagram.",
+        "nullable": true,
+        "properties": {
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/StudioAssetMetadata"
+            },
+            "type": "array"
+          },
+          "behaviorInstances": {
+            "items": {
+              "$ref": "#/components/schemas/StudioSpriteBinding"
+            },
+            "type": "array"
+          },
+          "bodies": {
+            "items": {
+              "$ref": "#/components/schemas/StudioPhysicsBody"
+            },
+            "type": "array"
+          },
+          "cast": {
+            "items": {
+              "$ref": "#/components/schemas/StudioCastMember"
+            },
+            "type": "array"
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/StudioChannel"
+            },
+            "type": "array"
+          },
+          "cues": {
+            "items": {
+              "$ref": "#/components/schemas/StudioCue"
+            },
+            "type": "array"
+          },
+          "frameBehaviors": {
+            "items": {
+              "$ref": "#/components/schemas/StudioFrameBinding"
+            },
+            "type": "array"
+          },
+          "markers": {
+            "items": {
+              "$ref": "#/components/schemas/StudioMarker"
+            },
+            "type": "array"
+          },
+          "physics": {
+            "$ref": "#/components/schemas/StudioPhysicsWorld"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/StudioScene"
+            },
+            "type": "array"
+          },
+          "schemaVersion": {
+            "enum": [
+              1
+            ],
+            "type": "integer"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/StudioSpan"
+            },
+            "type": "array"
+          },
+          "sprites": {
+            "items": {
+              "$ref": "#/components/schemas/StudioSprite"
+            },
+            "type": "array"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/StudioTrack"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "assets",
+          "cast",
+          "sprites",
+          "scenes",
+          "channels",
+          "spans"
+        ],
+        "type": "object"
+      },
+      "StudioRun": {
+        "additionalProperties": false,
+        "properties": {
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "diagramId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "durationSeconds": {
+            "exclusiveMinimum": true,
+            "maximum": 315360000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "seed": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StudioRunState"
+          },
+          "status": {
+            "enum": [
+              "paused",
+              "running",
+              "completed",
+              "failed",
+              "stopped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "diagramId",
+          "baseVersion",
+          "seed",
+          "durationSeconds",
+          "status"
+        ],
+        "type": "object"
+      },
+      "StudioRunControl": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "play",
+                  "pause",
+                  "reset",
+                  "stop",
+                  "hold",
+                  "resume",
+                  "next",
+                  "leave-preview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "goto"
+                ],
+                "type": "string"
+              },
+              "markerId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "markerId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "signal"
+                ],
+                "type": "string"
+              },
+              "signal": {
+                "description": "Nonblank printable name, matched exactly.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "signal"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "preview"
+                ],
+                "type": "string"
+              },
+              "position": {
+                "$ref": "#/components/schemas/StudioPosition"
+              }
+            },
+            "required": [
+              "kind",
+              "position"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioRunInput": {
+        "additionalProperties": false,
+        "properties": {
+          "baseVersion": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "durationSeconds": {
+            "exclusiveMinimum": true,
+            "maximum": 315360000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "queueSignals": {
+            "additionalProperties": false,
+            "properties": {
+              "closeReserveNodeId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "downSignal": {
+                "description": "Nonblank printable name, matched exactly.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "lower": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "upSignal": {
+                "description": "Nonblank printable name, matched exactly.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "upper": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "upper",
+              "lower",
+              "upSignal",
+              "downSignal"
+            ],
+            "type": "object"
+          },
+          "seed": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "start": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "markerId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "markerId"
+                ],
+                "type": "object"
+              },
+              {
+                "$ref": "#/components/schemas/StudioPosition"
+              }
+            ]
+          },
+          "useModelBehaviors": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "baseVersion"
+        ],
+        "type": "object"
+      },
+      "StudioRunState": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviors": {
+            "$ref": "#/components/schemas/StudioBehaviorRunProjection"
+          },
+          "horizonTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inputs": {
+            "description": "Ordered executed Score inputs. Pending input count is separate. Reset clears this journal.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "intent": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "hold",
+                            "resume",
+                            "next"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "goto"
+                          ],
+                          "type": "string"
+                        },
+                        "markerId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "markerId"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "arrivalOrdinal": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": [
+                            "signal"
+                          ],
+                          "type": "string"
+                        },
+                        "signal": {
+                          "description": "Nonblank printable name, matched exactly.",
+                          "maxLength": 80,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "signal"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "sequence": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "tick": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "tick",
+                "sequence",
+                "intent"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4096,
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/SimulationState"
+          },
+          "pendingInputs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "physics": {
+            "$ref": "#/components/schemas/StudioPhysicsRunProjection"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/StudioScoreProjection"
+          },
+          "score": {
+            "$ref": "#/components/schemas/StudioScoreState"
+          },
+          "status": {
+            "enum": [
+              "paused",
+              "running",
+              "completed",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "trace": {
+            "items": {
+              "$ref": "#/components/schemas/StudioScoreTraceRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "tick",
+          "horizonTick",
+          "model",
+          "score",
+          "trace",
+          "inputs",
+          "pendingInputs"
+        ],
+        "type": "object"
+      },
+      "StudioScene": {
+        "additionalProperties": false,
+        "properties": {
+          "frameCount": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "frameCount"
+        ],
+        "type": "object"
+      },
+      "StudioScoreFault": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "invalid-marker",
+              "cue-hop-limit",
+              "tick-overflow",
+              "behavior-limit"
+            ],
+            "type": "string"
+          },
+          "cueId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "markerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "StudioScoreProjection": {
+        "additionalProperties": false,
+        "properties": {
+          "activeSpanIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "activeSpriteIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "position": {
+            "$ref": "#/components/schemas/StudioPosition"
+          }
+        },
+        "required": [
+          "position",
+          "activeSpanIds",
+          "activeSpriteIds"
+        ],
+        "type": "object"
+      },
+      "StudioScoreState": {
+        "additionalProperties": false,
+        "properties": {
+          "activeSpanIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "activeSpriteIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "arrivalOrdinal": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fault": {
+            "$ref": "#/components/schemas/StudioScoreFault"
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "nextBoundaryTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "position": {
+            "$ref": "#/components/schemas/StudioPosition"
+          },
+          "started": {
+            "type": "boolean"
+          },
+          "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waits": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "arrivalOrdinal": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "cueId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "markerId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "signal": {
+                  "description": "Nonblank printable name, matched exactly.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cueId",
+                "signal",
+                "arrivalOrdinal"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "position",
+          "activeSpanIds",
+          "activeSpriteIds",
+          "tick",
+          "arrivalOrdinal",
+          "started",
+          "held",
+          "waits"
+        ],
+        "type": "object"
+      },
+      "StudioScoreTraceRow": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/StudioCueAction"
+          },
+          "arrivalOrdinal": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "control": {
+            "enum": [
+              "hold",
+              "resume"
+            ],
+            "type": "string"
+          },
+          "cueId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "enteredSpanIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "exitedSpanIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fault": {
+            "$ref": "#/components/schemas/StudioScoreFault"
+          },
+          "kind": {
+            "enum": [
+              "arrival",
+              "cue",
+              "signal",
+              "control",
+              "error"
+            ],
+            "type": "string"
+          },
+          "markerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "matched",
+              "ignored"
+            ],
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/components/schemas/StudioPosition"
+          },
+          "sequence": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "signal": {
+            "description": "Nonblank printable name, matched exactly.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "tick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "via": {
+            "enum": [
+              "start",
+              "automatic",
+              "next",
+              "goto",
+              "loop",
+              "signal"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "tick",
+          "sequence",
+          "position",
+          "arrivalOrdinal",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "StudioSpan": {
+        "additionalProperties": false,
+        "properties": {
+          "channelId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "endFrame": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "firstFrame": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "channelId",
+          "spriteId",
+          "firstFrame",
+          "endFrame"
+        ],
+        "type": "object"
+      },
+      "StudioSprite": {
+        "additionalProperties": false,
+        "properties": {
+          "bodyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "castId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "nodeId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "opacity": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "transform": {
+            "additionalProperties": false,
+            "properties": {
+              "heightPx": {
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "type": "number"
+              },
+              "rotationRad": {
+                "type": "number"
+              },
+              "widthPx": {
+                "exclusiveMinimum": true,
+                "minimum": 0,
+                "type": "number"
+              },
+              "xPx": {
+                "type": "number"
+              },
+              "yPx": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "xPx",
+              "yPx",
+              "widthPx",
+              "heightPx",
+              "rotationRad"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "castId",
+          "name",
+          "transform",
+          "opacity"
+        ],
+        "type": "object"
+      },
+      "StudioSpriteBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "definitionId": {
+            "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "maxProperties": 32,
+            "type": "object"
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "definitionId",
+          "enabled",
+          "parameters",
+          "spriteId"
+        ],
+        "type": "object"
+      },
+      "StudioTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "keyframes": {
+            "items": {
+              "$ref": "#/components/schemas/StudioKeyframe"
+            },
+            "type": "array"
+          },
+          "property": {
+            "enum": [
+              "position",
+              "scale",
+              "color",
+              "opacity"
+            ],
+            "type": "string"
+          },
+          "spanId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "spanId",
+          "property",
+          "keyframes"
+        ],
+        "type": "object"
+      },
       "SvgExportCapabilities": {
         "additionalProperties": false,
         "description": "Read-only background SVG export in the connected browser's local Web Worker. It snapshots the canonical 2D diagram without opening or mutating the project; a 3D view exports its corresponding 2D layout. The same renderer powers UI and API exports. Jobs and results are transient RAM, not IndexedDB or server files. Every request requires accepted storage, an unlocked workspace and at least Read only MCP access. A job retains its original vault session and MCP grant; lock, grant change, cache clear or bridge stop invalidates it rather than rerouting it to another authority. Expired, evicted or cancelled jobs return 404; after reauthorization, an invalidated original job is unavailable. Authorization errors, including 423 while locked, take precedence. Status may report failed with error details; result retrieval requires succeeded and otherwise returns 409 SVG_JOB_NOT_READY. The additive diagrams field discovers separate editable diagram exchange capabilities. Read-only editable diagram exchange in the connected browser's local Web Worker. POST /exports/diagrams snapshots saved logical nodes, internal connections and canonical 2D geometry into drawio XML without opening or changing the diagram. A 3D view exports the saved 2D layout. Editable draw.io drawings use a light drawing surface regardless of app Appearance. Ordinary nodes default to white fills; explicit backgroundColor is preserved with readable text contrast, alongside stored node/connection/mind-map color accents. IBM glyphs use semantic node-type shape approximations and report IBM_SYMBOL_GEOMETRY_SIMPLIFIED. Native JSON preserves exact glyph IDs and styling; workspace backups also retain portable appearance settings. Complete scope includes stored logical nodes, including nodes hidden in a temporary CSV or overview view; selected scope contains only explicit node UUIDs and internal edges. Visible labels may contain titles, descriptions, owner/status labels and simple process assumptions. Raw datasets, source files, arbitrary metadata, simulation execution/results, live capacity copies, presentation audio and vault data are not included. This is an editable drawing, not a full-fidelity native backup. Review warnings before sharing. Every request needs accepted storage, an unlocked workspace and at least Read only MCP access. Jobs retain their original vault session and MCP grant. Lock, explicit grant changes, cache clearing, stop or reload invalidate them. Jobs/results are transient local RAM, not IndexedDB or bridge files. Invalidated, evicted, expired or cancelled jobs return 404 after current authorization; locked requests return 423 first. Result retrieval before success returns 409.",
@@ -66693,6 +69178,919 @@
           {}
         ],
         "summary": "Save scene content, authored narration and camera views at baseVersion"
+      }
+    },
+    "/diagrams/{diagramId}/studio": {
+      "get": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions and the active run ID if present. Original image bytes are omitted from this projection.",
+        "operationId": "get_diagrams_diagramId_studio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioDocument"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local source review, workspace permission or private-project requirement not met"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Method unsupported for this Studio endpoint"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version or identity conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio project or command limit exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Input or graph validation failed; no partial writes"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Read the Studio development project and current revision",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
+    "/diagrams/{diagramId}/studio/commands": {
+      "post": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+        "operationId": "post_diagrams_diagramId_studio_commands",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional reserved operation identity for this non-GET command. Reuse only for the same method, path and exact JSON data. Omit on initial POST /operations reservation.",
+            "in": "header",
+            "name": "X-Visual-Nerve-Operation-Id",
+            "required": false,
+            "schema": {
+              "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioCommandBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioCommandResult"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "X-Visual-Nerve-Operation-Id": {
+                "description": "Server-issued identity for this operation when the current browser supports recoverable operations. Successful response bodies are unchanged.",
+                "schema": {
+                  "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local source review, workspace permission or private-project requirement not met"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Method unsupported for this Studio endpoint"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/OperationExpired"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio project or command limit exceeded"
+          },
+          "422": {
+            "$ref": "#/components/responses/OperationValidation"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "426": {
+            "$ref": "#/components/responses/OperationProtocolRequired"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "429": {
+            "$ref": "#/components/responses/OperationLimit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "502": {
+            "$ref": "#/components/responses/OperationInvalidAcknowledgment"
+          },
+          "503": {
+            "$ref": "#/components/responses/OperationUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimeout"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Commit one ordered Studio development authoring batch",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
+    "/diagrams/{diagramId}/studio/runs": {
+      "post": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused.",
+        "operationId": "post_diagrams_diagramId_studio_runs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional reserved operation identity for this non-GET command. Reuse only for the same method, path and exact JSON data. Omit on initial POST /operations reservation.",
+            "in": "header",
+            "name": "X-Visual-Nerve-Operation-Id",
+            "required": false,
+            "schema": {
+              "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioRunInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioRun"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "X-Visual-Nerve-Operation-Id": {
+                "description": "Server-issued identity for this operation when the current browser supports recoverable operations. Successful response bodies are unchanged.",
+                "schema": {
+                  "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local source review, workspace permission or private-project requirement not met"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Method unsupported for this Studio endpoint"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/OperationExpired"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio project or command limit exceeded"
+          },
+          "422": {
+            "$ref": "#/components/responses/OperationValidation"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "426": {
+            "$ref": "#/components/responses/OperationProtocolRequired"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "429": {
+            "$ref": "#/components/responses/OperationLimit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "502": {
+            "$ref": "#/components/responses/OperationInvalidAcknowledgment"
+          },
+          "503": {
+            "$ref": "#/components/responses/OperationUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimeout"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Start a paused Studio development worker at a saved revision",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
+    "/diagrams/{diagramId}/studio/runs/{runId}": {
+      "get": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections.",
+        "operationId": "get_diagrams_diagramId_studio_runs_runId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioRun"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local source review, workspace permission or private-project requirement not met"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Method unsupported for this Studio endpoint"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version or identity conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio project or command limit exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Input or graph validation failed; no partial writes"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Inspect the current Studio development run projection",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
+    "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
+      "post": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection.",
+        "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional reserved operation identity for this non-GET command. Reuse only for the same method, path and exact JSON data. Omit on initial POST /operations reservation.",
+            "in": "header",
+            "name": "X-Visual-Nerve-Operation-Id",
+            "required": false,
+            "schema": {
+              "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioRunControl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioRun"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "X-Visual-Nerve-Operation-Id": {
+                "description": "Server-issued identity for this operation when the current browser supports recoverable operations. Successful response bodies are unchanged.",
+                "schema": {
+                  "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Local source review, workspace permission or private-project requirement not met"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio development endpoint unavailable, diagram missing or requested live run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Method unsupported for this Studio endpoint"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/OperationExpired"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio project or command limit exceeded"
+          },
+          "422": {
+            "$ref": "#/components/responses/OperationValidation"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "426": {
+            "$ref": "#/components/responses/OperationProtocolRequired"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "429": {
+            "$ref": "#/components/responses/OperationLimit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "502": {
+            "$ref": "#/components/responses/OperationInvalidAcknowledgment"
+          },
+          "503": {
+            "$ref": "#/components/responses/OperationUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimeout"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Send a command to the existing Studio development worker",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
       }
     },
     "/edges/{edgeId}": {

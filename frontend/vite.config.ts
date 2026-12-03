@@ -1,11 +1,21 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { loadEnv } from 'vite';
 import { piperBrowserRuntime, vendorChunk } from './build/browser-runtime';
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   base: command === 'build' ? '/editor/' : '/',
   plugins: [piperBrowserRuntime(), react()],
-  optimizeDeps: { exclude: ['@diffusionstudio/piper-wasm/build/piper_phonemize.js'] },
+  optimizeDeps: {
+    exclude: ['@diffusionstudio/piper-wasm/build/piper_phonemize.js'],
+    // Prime the lazy worker dependency before Studio opens the encrypted workspace.
+    include:
+      command === 'serve' &&
+      loadEnv(mode, process.cwd(), 'VITE_VISUAL_NERVE_STUDIO_DEV').VITE_VISUAL_NERVE_STUDIO_DEV ===
+        '1'
+        ? ['planck']
+        : undefined,
+  },
   worker: { format: 'es', plugins: () => [piperBrowserRuntime()] },
   build: {
     outDir: '../hugo/static/editor',

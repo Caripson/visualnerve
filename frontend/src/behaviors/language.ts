@@ -63,11 +63,17 @@ type StudioEventPosition = {
   tick: number;
   arrivalOrdinal: number;
 };
-export type BehaviorStudioEvent = StudioEventPosition &
-  (
-    | { kind: 'frameEntered' }
-    | { kind: 'spriteEntered' | 'spriteExited'; spriteId: string; spanId: string }
-  );
+type StudioSpritePosition = StudioEventPosition & { spriteId: string; spanId: string };
+export type BehaviorStudioEvent =
+  | (StudioEventPosition & { kind: 'frameEntered' })
+  | (StudioSpritePosition & { kind: 'spriteEntered' | 'spriteExited' })
+  | (StudioSpritePosition & {
+      kind: 'spriteContact';
+      bodyId: string;
+      colliderId: string;
+      otherBodyId: string;
+      otherColliderId: string;
+    });
 export type BehaviorEvent =
   | BehaviorEditorEvent
   | BehaviorSimulationEvent
@@ -494,7 +500,7 @@ class Parser {
       return;
     }
     if (this.contract.version === BEHAVIOR_STUDIO_VERSION)
-      fail('syntax', event, 'Expected spriteEntered, spriteExited or frameEntered.');
+      fail('syntax', event, 'Expected spriteEntered, spriteExited, spriteContact or frameEntered.');
     if (event.kind !== 'string')
       fail(
         'syntax',
@@ -1073,6 +1079,7 @@ function eventFields(event: BehaviorEvent): BehaviorBindings {
     case 'frameEntered':
     case 'spriteEntered':
     case 'spriteExited':
+    case 'spriteContact':
       return {
         'event.sceneId': event.sceneId,
         'event.frame': event.frame,
@@ -1080,6 +1087,14 @@ function eventFields(event: BehaviorEvent): BehaviorBindings {
         'event.arrivalOrdinal': event.arrivalOrdinal,
         ...('spriteId' in event
           ? { 'event.spriteId': event.spriteId, 'event.spanId': event.spanId }
+          : {}),
+        ...(event.kind === 'spriteContact'
+          ? {
+              'event.bodyId': event.bodyId,
+              'event.colliderId': event.colliderId,
+              'event.otherBodyId': event.otherBodyId,
+              'event.otherColliderId': event.otherColliderId,
+            }
           : {}),
       };
   }
@@ -1313,7 +1328,7 @@ export function runBehavior(
           actions.push({ ...where, kind: 'exportVideo', source: read(statement.source) as string });
           break;
         case 'setSpriteOpacity': {
-          if (event.kind !== 'spriteEntered' && event.kind !== 'spriteExited')
+          if (!('spriteId' in event))
             fail('context', where, 'Sprite opacity can only be changed during a sprite event.');
           const value = statement.percent;
           const percent = integerInRange(

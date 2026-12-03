@@ -1,15 +1,14 @@
 import { createContext, useContext } from 'react';
 import { useEditor } from '../state/editor';
 import type { SimulationModel } from './types';
-import type { SimulationView } from './service';
-import { useSimulation } from './useSimulation';
+import { useSimulation, type SimulationDisplayView } from './useSimulation';
 import { resolveSimulationRenderModel } from './render-model';
 
-/** An isolated export owns its model/run; absence keeps the live canvas behavior. */
+/** An explicit projection owns its model and run. The ordinary canvas uses the live lookup. */
 export interface SimulationSummarySnapshot {
   diagramId: string;
   model?: SimulationModel;
-  view?: SimulationView;
+  view?: SimulationDisplayView;
 }
 export const SimulationSummaryContext = createContext<SimulationSummarySnapshot | undefined>(
   undefined,

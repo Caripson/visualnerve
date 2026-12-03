@@ -15,7 +15,8 @@ import {
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { BoundedRing } from '../simulation/ring';
 import type { ScoreSpan, StudioProjectV1 } from './document';
-import type { StudioScoreArrival } from './score-runtime';
+import type { StudioPhysicsContact } from './physics-runtime';
+import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
 
 export type StudioBehaviorSource = Pick<BehaviorDefinition, 'id' | 'name' | 'version' | 'source'>;
 
@@ -69,6 +70,8 @@ export class StudioBehaviorRuntime {
   private readonly sprites = new Map<string, ActiveBinding[]>();
   private readonly frames = new Map<string, ActiveBinding[]>();
   private readonly spans: Map<string, ScoreSpan>;
+  private readonly spritesByBody: ReadonlyMap<string, string>;
+  private readonly scheduledSprites: ReadonlySet<string>;
   private readonly keyframedOpacity: Set<string>;
   private readonly opacity = new Map<string, StudioSpriteOpacity>();
   private readonly trace = new BoundedRing<StudioBehaviorTrace>(traceRows);
@@ -78,6 +81,10 @@ export class StudioBehaviorRuntime {
 
   constructor(project: StudioProjectV1, sources: readonly StudioBehaviorSource[]) {
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
+    this.spritesByBody = new Map(
+      project.sprites.flatMap(({ id, bodyId }) => (bodyId ? [[bodyId, id] as const] : [])),
+    );
+    this.scheduledSprites = new Set(project.spans.map(({ spriteId }) => spriteId));
     this.keyframedOpacity = new Set(
       project.tracks?.filter(({ property }) => property === 'opacity').map(({ spanId }) => spanId),
     );
@@ -128,10 +135,7 @@ export class StudioBehaviorRuntime {
     const { tick, arrivalOrdinal, position, enteredSpanIds, exitedSpanIds } = arrival;
     const context = { ...position, tick, arrivalOrdinal };
     const signals: string[] = [];
-    if (tick !== this.previousTick) {
-      this.previousTick = tick;
-      this.handlersAtTick = 0;
-    }
+    this.startTick(tick);
     function spriteEvent(kind: 'spriteEntered' | 'spriteExited', span: ScoreSpan) {
       return { ...context, kind, spriteId: span.spriteId, spanId: span.id };
     }
@@ -161,6 +165,49 @@ export class StudioBehaviorRuntime {
       signals,
     );
     return fault ? { signals: [], fault } : { signals };
+  }
+
+  contacts(contacts: readonly StudioPhysicsContact[], score: StudioScoreSnapshot) {
+    const active = new Map(score.activeSpanIds.map((id) => [this.spans.get(id)!.spriteId, id]));
+    const signals: string[] = [];
+    for (const contact of contacts) {
+      const { tick, bodyAId, bodyBId, colliderAId, colliderBId } = contact;
+      this.startTick(tick);
+      for (const [bodyId, colliderId, otherBodyId, otherColliderId] of [
+        [bodyAId, colliderAId, bodyBId, colliderBId],
+        [bodyBId, colliderBId, bodyAId, colliderAId],
+      ]) {
+        const spriteId = this.spritesByBody.get(bodyId);
+        if (!spriteId) continue;
+        const spanId = active.get(spriteId);
+        if (spanId === undefined && this.scheduledSprites.has(spriteId)) continue;
+        const fault = this.dispatch(
+          this.sprites.get(spriteId),
+          {
+            ...score.position,
+            kind: 'spriteContact',
+            tick,
+            arrivalOrdinal: score.arrivalOrdinal,
+            spriteId,
+            spanId: spanId ?? '',
+            bodyId,
+            colliderId,
+            otherBodyId,
+            otherColliderId,
+          },
+          0,
+          signals,
+        );
+        if (fault) return { signals: [], fault };
+      }
+    }
+    return { signals };
+  }
+
+  private startTick(tick: number) {
+    if (tick === this.previousTick) return;
+    this.previousTick = tick;
+    this.handlersAtTick = 0;
   }
 
   private dispatch(

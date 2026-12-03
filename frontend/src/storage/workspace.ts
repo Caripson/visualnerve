@@ -147,6 +147,7 @@ function mutatesDocument(path: string, method: string) {
   if (['nodes', 'edges', 'owners'].includes(collection)) return true;
   if (collection !== 'diagrams' || !id) return false;
   if (action === 'simulation' && ['runs', 'compare'].includes(entity)) return false;
+  if (action === 'studio' && entity === 'runs') return false;
   if (
     action === 'analytics' &&
     ([
@@ -933,6 +934,13 @@ export class Workspace {
       workflowPath[0] === 'diagrams' &&
       (workflowPath[2] === 'graph' ||
         (workflowPath[2] === 'history' && workflowPath[4] === 'restore'));
+    const studioBatch =
+      import.meta.env.DEV &&
+      workflowPath[0] === 'diagrams' &&
+      workflowPath[2] === 'studio' &&
+      workflowPath[3] === 'commands' &&
+      workflowPath.length === 4 &&
+      method === 'POST';
     // Owner-mediated actions persist via applySharedProjection. Do not hold this
     // same queue while awaiting their acknowledgement (that would deadlock).
     if (liveWorkflow || !mutatesDocument(path, method)) {
@@ -951,7 +959,8 @@ export class Workspace {
       if (before) {
         const committed = await this.apiCommittedGraph(before, path, method, result, repo);
         await job.check();
-        if (committed !== undefined) this.acknowledgeApi(before, committed, graphReplacement);
+        if (committed !== undefined)
+          this.acknowledgeApi(before, committed, graphReplacement, studioBatch);
       }
       return result;
     });
@@ -989,7 +998,7 @@ export class Workspace {
     if (
       parts[0] === 'diagrams' &&
       parts[1] === before.diagram.id &&
-      parts[2] === 'analytics' &&
+      (parts[2] === 'analytics' || (parts[2] === 'studio' && parts[3] === 'commands')) &&
       method !== 'GET' &&
       value?.diagramId === before.diagram.id &&
       typeof value.baseVersion === 'number' &&
@@ -997,7 +1006,8 @@ export class Workspace {
     ) {
       const graph = await repo.getGraph(before.diagram.id);
       if (graph.diagram.version < value.baseVersion)
-        throw new StorageError(409, 'Analytics acknowledgement is ahead of the saved document.');
+        throw new StorageError(409, 'API acknowledgement is ahead of the saved document.');
+      if (parts[2] === 'studio' && graph.diagram.version !== value.baseVersion) return undefined;
       return graph;
     }
     if (
@@ -1042,7 +1052,12 @@ export class Workspace {
     // single commit is attributable; a newer unknown version belongs to another writer.
     return committed.diagram.version === expected ? committed : undefined;
   }
-  private acknowledgeApi(before: Graph, committed: Graph | null, graphReplacement: boolean) {
+  private acknowledgeApi(
+    before: Graph,
+    committed: Graph | null,
+    graphReplacement: boolean,
+    studioBatch = false,
+  ) {
     const id = before.diagram.id;
     const saves = [...this.queuedSaves].filter((save) => save.graph?.diagram.id === id);
     const state = useEditor.getState();
@@ -1079,9 +1094,17 @@ export class Workspace {
     }
     if (current) {
       if (graphReplacement || !committed) resetBehaviorTrust(committed?.diagram.id);
+      const graph = committed ? cameraRebased(before, current, committed) : null;
+      const history =
+        studioBatch && graph
+          ? [
+              ...state.history,
+              diffGraph({ ...graph, diagram: current.diagram }, graph, 'Edit Studio project'),
+            ].slice(-100)
+          : [];
       useEditor.setState({
-        graph: committed ? cameraRebased(before, current, committed) : null,
-        history: [],
+        graph,
+        history,
         future: [],
         status: committed && saves.length ? 'saving' : 'saved',
         message: '',
@@ -1250,6 +1273,14 @@ export class Workspace {
       throw new StorageError(403, 'Accept local storage before using the workspace.');
     assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), path, method);
     assertMcpAccess(mcpAccess(permission?.value), path, method);
+    if (import.meta.env.DEV) {
+      const trail = path.replace(/^\/api\/v1/, '').split(/[?#]/, 1)[0];
+      const studio = /^\/diagrams\/([^/]+)\/studio(?:\/|$)/.exec(trail);
+      if (studio) {
+        const { assertStudioBridgeAccess } = await import('../studio/bridge-commands');
+        assertStudioBridgeAccess(studio[1]);
+      }
+    }
     await operation.check();
   }
   private assertAccessChoice(choice: number) {

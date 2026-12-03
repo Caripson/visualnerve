@@ -21,6 +21,12 @@ Start with visual_nerve_api_docs with {} (or omit arguments) for this compact gu
 
 Call visual_nerve_request for workspace commands only. Paths omit /api/v1, for example {"path":"/diagrams","method":"GET"}. /api/docs and /api/openapi.yaml are HTTP documentation routes, not browser graph commands; do not send them to visual_nerve_request.
 
+## Studio source development
+
+Studio commands require a loopback development frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1, an open ?studio=1 tab, accepted storage, an unlocked private workspace and an active browser MCP grant. Discover the five dev-only operations with visual_nerve_api_docs and the exact /diagrams/{diagramId}/studio path templates in OpenAPI. Use GET /diagrams/{diagramId}/studio for the current baseVersion, Studio v1 project without image bytes and activeRunId when a run exists. POST /diagrams/{diagramId}/studio/commands applies 1–32 ordered actions atomically at baseVersion with Read + write and the ordinary operation receipt. Read saved IDs before referencing them. A different payload requires a new operation after reconciling saved state. Creating or binding source leaves review to the human in Studio.
+
+POST /diagrams/{diagramId}/studio/runs captures saved inputs and a seed and starts the browser worker paused. GET /diagrams/{diagramId}/studio/runs/{runId} reads the latest model, Score, Behavior and optional physics projections. POST /diagrams/{diagramId}/studio/runs/{runId}/controls sends a typed live command such as {"kind":"play"}, {"kind":"pause"} or {"kind":"reset"}. Starts and controls require Read + write. Enabled Studio scripts and explicitly selected model Behaviors require their exact saved source reviews. Controls change the run, with no authored revision write. The public browser app does not execute these development commands.
+
 The production browser editor is at https://app.visualnerve.com/; https://www.visualnerve.com/ is the public product website. Keep the app open, human-unlocked, with required local storage accepted and MCP access enabled in Settings. The old website /app entry redirects to the app origin; /app is not an editor alias on the app origin. Origins have separate IndexedDB databases and no automatic transfer. Local source-development builds may retain a development-only /app editor. REST /api/v1 and MCP POST /mcp keep their existing endpoints; the public GET /mcp/ page is setup documentation, not the local MCP endpoint. Allowed origins omit all paths; production uses https://app.visualnerve.com.
 
 ## Local listeners and upgrades

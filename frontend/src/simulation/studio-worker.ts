@@ -1,5 +1,7 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StudioBehaviorRuntime } from '../studio/behavior-runtime';
+import { studioPhysicsStepTicks } from '../studio/physics-definition';
+import type { StudioPhysicsRuntime, StudioPhysicsContact } from '../studio/physics-runtime';
 import {
   StudioScoreRuntime,
   studioScoreTicksPerSecond,
@@ -9,6 +11,7 @@ import {
 } from '../studio/score-runtime';
 import { SimulationEngine, type SimulationQueueChange } from './engine';
 import type { StudioQueueSignals, StudioRunCapture, StudioRunState } from './protocol';
+import { BoundedRing } from './ring';
 
 const ticksPerMillisecond = studioScoreTicksPerSecond / 1000;
 const nativeTick = (seconds: number) => Math.round(seconds * 1000) * ticksPerMillisecond;
@@ -16,12 +19,15 @@ const limits = {
   boundariesPerSlice: 64,
   nativeEventsPerSlice: 512,
   pendingInputs: 256,
+  runInputs: 4_096,
   signalsPerBoundary: 256,
+  physicsContacts: 512,
 };
 
 interface Boundary {
   tick: number;
   native: boolean;
+  physics: boolean;
   signals: StudioScoreIntent[];
   signalOverflow: boolean;
   closeReserve: boolean;
@@ -58,23 +64,31 @@ export class StudioWorkerRun {
   private readonly capture: StudioRunCapture;
   private score: StudioScoreRuntime;
   private behaviors: StudioBehaviorRuntime | undefined;
+  private physics: StudioPhysicsRuntime | undefined;
+  private physicsTick = 0;
+  private contacts = new BoundedRing<StudioPhysicsContact>(limits.physicsContacts);
   private engine: SimulationEngine;
   private status: StudioRunState['status'] = 'paused';
   private completedThrough = -1;
   private boundary: Boundary | undefined;
   private pressureHigh = false;
   private pending: { tick: number; intent: StudioScoreIntent }[] = [];
+  private inputs: StudioRunState['inputs'] = [];
   private pauseRequested = false;
   private preview: StudioScoreProjection | undefined;
   private pendingPreview: StudioScoreProjection | undefined;
   private message: string | undefined;
 
-  constructor(capture: StudioRunCapture) {
+  constructor(
+    capture: StudioRunCapture,
+    private readonly physicsRuntime?: typeof StudioPhysicsRuntime,
+  ) {
     this.capture = structuredClone(capture);
     if (this.capture.project.schemaVersion !== 1)
       throw new Error('Unsupported Studio project version.');
     if (this.capture.queueSignals) validateQueueSignals(this.capture.queueSignals);
     this.behaviors = this.createBehaviors();
+    this.physics = this.createPhysics();
     this.score = this.createScore(this.behaviors);
     this.engine = this.createEngine();
     this.horizonTick = nativeTick(this.engine.options.durationSeconds);
@@ -102,7 +116,16 @@ export class StudioWorkerRun {
       score: this.score.snapshot(),
       trace: this.score.trace(),
       ...(this.behaviors ? { behaviors: this.behaviors.snapshot() } : {}),
+      ...(this.physics
+        ? {
+            physics: {
+              ...this.physics.snapshot(),
+              contacts: structuredClone(this.contacts.values()),
+            },
+          }
+        : {}),
       pendingInputs: this.pending.length,
+      inputs: structuredClone(this.inputs),
       ...(this.preview ? { preview: structuredClone(this.preview) } : {}),
       ...(this.message ? { message: this.message } : {}),
     };
@@ -128,6 +151,10 @@ export class StudioWorkerRun {
     const tick = (this.boundary?.tick ?? this.completedThrough) + 1;
     if (tick > this.horizonTick) throw new Error('Studio has no remaining input boundaries.');
     if (this.pending.length >= limits.pendingInputs) throw new Error('Studio input queue is full.');
+    if (this.inputs.length + this.pending.length >= limits.runInputs)
+      throw new Error(
+        `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
+      );
     this.pending.push({ tick, intent: structuredClone(intent) });
   }
 
@@ -147,18 +174,24 @@ export class StudioWorkerRun {
     const behaviors = this.createBehaviors();
     const score = this.createScore(behaviors);
     const engine = this.createEngine();
+    const physics = this.createPhysics();
     this.dispose();
     this.behaviors = behaviors;
     this.score = score;
     this.engine = engine;
+    this.physics = physics;
+    this.physicsTick = 0;
+    this.contacts = new BoundedRing(limits.physicsContacts);
     this.status = 'paused';
     this.completedThrough = -1;
     this.pressureHigh = false;
+    this.inputs = [];
     this.message = undefined;
   }
 
   dispose() {
     this.engine.stop();
+    this.physics = undefined;
     this.boundary = undefined;
     this.pending = [];
     this.pauseRequested = false;
@@ -176,10 +209,12 @@ export class StudioWorkerRun {
     const target = Math.min(targetTick, this.horizonTick);
     for (let count = 0; this.running && count < limits.boundariesPerSlice; count++) {
       const delegate = this.nextNativeTick();
+      const physics = this.physics ? this.physicsTick + studioPhysicsStepTicks : Infinity;
       const tick =
         this.boundary?.tick ??
         Math.min(
           delegate ?? Infinity,
+          physics,
           this.score.nextBoundaryTick() ?? Infinity,
           this.pending[0]?.tick ?? Infinity,
           this.horizonTick,
@@ -191,6 +226,7 @@ export class StudioWorkerRun {
       this.boundary ??= {
         tick,
         native: tick === delegate,
+        physics: tick === physics,
         signals: [],
         signalOverflow: false,
         closeReserve: false,
@@ -221,6 +257,13 @@ export class StudioWorkerRun {
   private createBehaviors() {
     const sources = this.capture.behaviorSources;
     return sources?.length ? new StudioBehaviorRuntime(this.capture.project, sources) : undefined;
+  }
+
+  private createPhysics() {
+    const { physics, bodies } = this.capture.project;
+    if (!physics || !bodies?.length) return;
+    if (!this.physicsRuntime) throw new Error('Physics playback requires Studio development mode.');
+    return new this.physicsRuntime(physics, bodies);
   }
 
   private createEngine() {
@@ -279,14 +322,35 @@ export class StudioWorkerRun {
     this.pauseRequested = false;
   }
 
-  private finishScorePhase({ tick, signals }: Boundary) {
+  private finishScorePhase({ tick, signals, physics }: Boundary) {
     let inputCount = 0;
     while (this.pending[inputCount]?.tick === tick) inputCount++;
     const inputs = this.pending.splice(0, inputCount).map(({ intent }) => intent);
+    for (const intent of inputs)
+      this.inputs.push({ tick, sequence: this.inputs.length + 1, intent });
+    let contactSignals: string[] = [];
+    if (physics && this.physics) {
+      const contacts = this.physics.step(tick);
+      this.physicsTick = tick;
+      for (const contact of contacts) this.contacts.push(contact);
+      const effects = contacts.length
+        ? this.behaviors?.contacts(contacts, this.score.snapshot())
+        : undefined;
+      if (effects?.fault) {
+        this.fail(effects.fault);
+        return;
+      }
+      contactSignals = effects?.signals ?? [];
+    }
 
     // Queue observations arrive in native event order. Accepted inputs keep their own order.
-    if (signals.length || inputs.length || this.score.nextBoundaryTick() === tick) {
-      const { snapshot } = this.score.step(tick, [...signals, ...inputs]);
+    if (
+      signals.length ||
+      inputs.length ||
+      contactSignals.length ||
+      this.score.nextBoundaryTick() === tick
+    ) {
+      const { snapshot } = this.score.step(tick, [...signals, ...inputs], contactSignals);
       if (snapshot.fault) {
         this.fail(snapshot.fault.message);
         return;

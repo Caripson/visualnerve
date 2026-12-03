@@ -28,7 +28,11 @@ export type BehaviorParameterType = (typeof parameterTypes)[number];
 export type BehaviorComparison = (typeof comparisons)[number];
 type OriginalBehaviorEvent = 'connectionAdded' | 'queueChanged' | 'message';
 export type BehaviorEventKind = OriginalBehaviorEvent | 'run';
-export type BehaviorStudioEventKind = 'spriteEntered' | 'spriteExited' | 'frameEntered';
+export type BehaviorStudioEventKind =
+  | 'spriteEntered'
+  | 'spriteExited'
+  | 'spriteContact'
+  | 'frameEntered';
 export type BehaviorLanguageEventKind = BehaviorEventKind | BehaviorStudioEventKind;
 export type BehaviorActionKind =
   | 'rename'
@@ -317,18 +321,29 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       syntax: 'on spriteExited',
       fields: spriteEventFields,
     },
+    spriteContact: {
+      context: 'studio-sprite',
+      syntax: 'on spriteContact',
+      fields: {
+        ...spriteEventFields,
+        'event.bodyId': 'text',
+        'event.colliderId': 'text',
+        'event.otherBodyId': 'text',
+        'event.otherColliderId': 'text',
+      },
+    },
     frameEntered: { context: 'studio-frame', syntax: 'on frameEntered', fields: scoreEventFields },
   },
   actions: {
     setSpriteOpacity: {
       syntax: 'set opacity of sprite to percent',
-      events: ['spriteEntered', 'spriteExited'],
+      events: ['spriteEntered', 'spriteExited', 'spriteContact'],
       arguments: { percent: 'number' },
       unavailable: 'Sprite opacity can only be changed during a sprite event.',
     },
     signalScore: {
       syntax: 'signal score name',
-      events: ['spriteEntered', 'spriteExited', 'frameEntered'],
+      events: ['spriteEntered', 'spriteExited', 'spriteContact', 'frameEntered'],
       arguments: { name: 'text' },
       unavailable: 'Score signals are only available during a Studio event.',
     },

@@ -1,0 +1,417 @@
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import type { Diagram, Graph } from '../../src/model/types';
+import type { StudioRunState } from '../../src/simulation/protocol';
+import type {
+  StudioBridgeActionResult,
+  StudioBridgeProjection,
+} from '../../src/studio/bridge-commands';
+import { openWorkspace } from './fixtures';
+
+const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
+const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
+const operationHeader = 'x-visual-nerve-operation-id';
+
+test.skip(
+  !bridgeOrigin,
+  'Set VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL to a disposable Go loopback bridge.',
+);
+
+type StudioDocument = StudioBridgeProjection & { activeRunId?: string };
+type AuthoringResult = {
+  diagramId: string;
+  baseVersion: number;
+  results: StudioBridgeActionResult[];
+};
+type Run = {
+  id: string;
+  baseVersion: number;
+  seed: number;
+  durationSeconds: number;
+  status: StudioRunState['status'];
+  state?: StudioRunState;
+};
+
+function client(request: APIRequestContext, transport: 'rest' | 'mcp') {
+  return async <T>(
+    path: string,
+    method = 'GET',
+    data?: unknown,
+    expected = 200,
+    operationId?: string,
+  ): Promise<T> => {
+    const description = `${transport.toUpperCase()} ${method} ${path}`;
+    if (transport === 'rest') {
+      const response = await request.fetch(`/api/v1${path}`, {
+        method,
+        data,
+        ...(operationId ? { headers: { [operationHeader]: operationId } } : {}),
+      });
+      const body = await response.json();
+      expect(response.status(), `${description} ${response.ok() ? '' : JSON.stringify(body)}`).toBe(
+        expected,
+      );
+      return body as T;
+    }
+    const response = await request.post('/mcp', {
+      data: {
+        jsonrpc: '2.0',
+        id: randomUUID(),
+        method: 'tools/call',
+        params: {
+          name: 'visual_nerve_request',
+          arguments: { path, method, data, ...(operationId ? { operationId } : {}) },
+        },
+      },
+    });
+    expect(response.ok(), description).toBe(true);
+    const envelope = await response.json();
+    expect(envelope.error, description).toBeUndefined();
+    const result = envelope.result.structuredContent;
+    expect(
+      result.status,
+      `${description} ${result.status < 400 ? '' : JSON.stringify(result.body)}`,
+    ).toBe(expected);
+    expect(envelope.result.isError).toBe(expected >= 400);
+    if (operationId && expected < 400) expect(result.operationId).toBe(operationId);
+    return result.body as T;
+  };
+}
+
+async function bridgeAccess(
+  page: Page,
+  request: APIRequestContext,
+  access: 'read' | 'write',
+  bridge?: URL,
+) {
+  await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+  if (bridge) {
+    await page.getByText('Local connection details', { exact: true }).click();
+    await page
+      .getByLabel('Local bridge address', { exact: true })
+      .fill(`ws://${bridge.host}/bridge`);
+    await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+    await expect(
+      page.getByText(/Connection saved with MCP Off|Local connection updated/),
+    ).toBeVisible();
+  }
+  await page.getByLabel('MCP access', { exact: true }).selectOption(access);
+  await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const response = await request.get('/api/v1/settings/mcp-access');
+      return response.ok() ? response.json() : response.status();
+    })
+    .toBe(access);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+}
+
+test('REST and MCP author one editable queue project and share reviewed Studio runtime state', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+    const title = 'Studio · Normalday and Rush';
+    await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+    await bridgeAccess(page, request, 'read', bridge);
+    const diagrams = await rest<Diagram[]>('/diagrams');
+    const diagram = diagrams.find(({ name }) => name === title)!;
+    expect(diagram.id).toBeTruthy();
+    const path = `/diagrams/${diagram.id}/studio`;
+    const graphPath = `/diagrams/${diagram.id}`;
+    const edits = `${path}/commands`;
+    const original = await mcp<StudioDocument>(path);
+    const originalGraph = await rest<Graph>(graphPath);
+    const sceneId = original.project!.scenes[0].id;
+    const deniedMarker = {
+      type: 'marker.upsert',
+      marker: { id: randomUUID(), sceneId, frame: 10, name: 'Read cannot write' },
+    };
+    await rest(edits, 'POST', { baseVersion: original.baseVersion, actions: [deniedMarker] }, 403);
+    await bridgeAccess(page, request, 'write');
+
+    const staffCast = randomUUID();
+    const ballCast = randomUUID();
+    const floorCast = randomUUID();
+    const cashier = randomUUID();
+    const backupCashier = randomUUID();
+    const ball = randomUUID();
+    const floor = randomUUID();
+    const channelA = randomUUID();
+    const channelB = randomUUID();
+    const spanA = randomUUID();
+    const spanB = randomUUID();
+    const marker = { id: randomUUID(), sceneId, frame: 10, name: 'Bridge checkpoint' };
+    const keyframe = { id: randomUUID(), frame: 0, value: '#7799bd' };
+    const definition = {
+      id: randomUUID(),
+      name: 'Bridge shift opacity',
+      version: 4,
+      source:
+        'parameter percent as number\non spriteEntered\n  set opacity of sprite to percent\nend',
+    };
+    const binding = {
+      id: randomUUID(),
+      definitionId: definition.id,
+      enabled: true,
+      parameters: { percent: 45 },
+    };
+    const actions = [
+      {
+        type: 'cast.upsert',
+        member: {
+          id: staffCast,
+          name: 'Bridge cashier',
+          content: { kind: 'text', text: 'Cashier' },
+        },
+      },
+      {
+        type: 'cast.upsert',
+        member: { id: ballCast, name: 'Bridge ball', content: { kind: 'shape', shape: 'ellipse' } },
+      },
+      {
+        type: 'cast.upsert',
+        member: {
+          id: floorCast,
+          name: 'Bridge floor',
+          content: { kind: 'shape', shape: 'rectangle' },
+        },
+      },
+      {
+        type: 'sprite.place',
+        spriteId: cashier,
+        castId: staffCast,
+        name: 'Bridge cashier A',
+        position: { xPx: 140, yPx: 110, widthPx: 110, heightPx: 60 },
+      },
+      {
+        type: 'sprite.place',
+        spriteId: backupCashier,
+        castId: staffCast,
+        name: 'Bridge cashier B',
+        position: { xPx: 280, yPx: 110, widthPx: 110, heightPx: 60 },
+      },
+      {
+        type: 'sprite.place',
+        spriteId: ball,
+        castId: ballCast,
+        position: { xPx: 320, yPx: 180, widthPx: 50, heightPx: 50 },
+      },
+      {
+        type: 'sprite.place',
+        spriteId: floor,
+        castId: floorCast,
+        position: { xPx: 280, yPx: 330, widthPx: 160, heightPx: 20 },
+      },
+      { type: 'channel.upsert', channel: { id: channelA, sceneId, name: 'Bridge shift A' } },
+      { type: 'channel.upsert', channel: { id: channelB, sceneId, name: 'Bridge shift B' } },
+      {
+        type: 'span.upsert',
+        span: { id: spanA, channelId: channelA, spriteId: cashier, firstFrame: 0, endFrame: 120 },
+      },
+      {
+        type: 'span.upsert',
+        span: {
+          id: spanB,
+          channelId: channelB,
+          spriteId: backupCashier,
+          firstFrame: 0,
+          endFrame: 120,
+        },
+      },
+      { type: 'marker.upsert', marker },
+      { type: 'keyframe.upsert', spanId: spanB, property: 'color', keyframe },
+      { type: 'behavior.definition.upsert', scope: 'sprite', definition },
+      { type: 'behavior.binding.upsert', target: { spriteId: cashier }, binding },
+      { type: 'physics.enable', spriteId: ball },
+      { type: 'physics.enable', spriteId: floor },
+    ];
+    const payload = { baseVersion: original.baseVersion, actions };
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const saved = await mcp<AuthoringResult>(edits, 'POST', payload, 200, operationId);
+    expect(saved.baseVersion).toBe(original.baseVersion + 1);
+    expect(saved.results).toHaveLength(actions.length);
+    expect(await rest(edits, 'POST', payload, 200, operationId)).toEqual(saved);
+    expect(await mcp(`/operations/${operationId}`)).toMatchObject({
+      state: 'succeeded',
+      resultAvailable: true,
+      status: 200,
+      result: saved,
+    });
+    expect(
+      await rest(edits, 'POST', { ...payload, actions: [deniedMarker] }, 409, operationId),
+    ).toMatchObject({ code: 'OPERATION_CONFLICT' });
+    expect(await rest(edits, 'POST', { ...payload, actions: [deniedMarker] }, 409)).toMatchObject({
+      code: 'VERSION_CONFLICT',
+    });
+
+    const afterBatch = await rest<StudioDocument>(path);
+    const staff = afterBatch.project!.sprites.filter(({ castId }) => castId === staffCast);
+    expect(staff.map(({ id }) => id)).toEqual([cashier, backupCashier]);
+    expect(afterBatch.project?.markers).toContainEqual(marker);
+    expect(afterBatch.project?.tracks?.find(({ spanId }) => spanId === spanB)?.keyframes).toEqual([
+      keyframe,
+    ]);
+    expect(afterBatch.project?.behaviorInstances).toContainEqual({ ...binding, spriteId: cashier });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(path)).project)
+      .toEqual(original.project);
+    const undoneGraph = await rest<Graph>(graphPath);
+    expect(undoneGraph.nodes).toEqual(originalGraph.nodes);
+    expect(undoneGraph.edges).toEqual(originalGraph.edges);
+    expect(undoneGraph.simulation).toEqual(originalGraph.simulation);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(path)).project)
+      .toEqual(afterBatch.project);
+    const redone = await rest<StudioDocument>(path);
+    expect(redone.definitions).toEqual(afterBatch.definitions);
+    expect(
+      await mcp(
+        edits,
+        'POST',
+        {
+          baseVersion: redone.baseVersion,
+          actions: [
+            deniedMarker,
+            { type: 'physics.material.update', spriteId: ball, changes: { massKg: -1 } },
+          ],
+        },
+        422,
+      ),
+    ).toMatchObject({ code: 'STUDIO_INVALID' });
+    const afterFailure = await rest<StudioDocument>(path);
+    expect(afterFailure.project).toEqual(afterBatch.project);
+    expect(afterFailure.definitions).toEqual(afterBatch.definitions);
+
+    const material = { massKg: 3.25, restitution: 0.82, friction: 0.28, linearDamping: 0.1 };
+    const physicsEdit = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: afterFailure.baseVersion,
+      actions: [
+        { type: 'physics.material.update', spriteId: ball, changes: material },
+        { type: 'physics.gravity.update', gravityMps2: 12 },
+      ],
+    });
+    const physicsProject = (await mcp<StudioDocument>(path)).project!;
+    const ballBody = physicsProject.bodies!.find(({ id }) => id === physicsEdit.results[0].id)!;
+    expect(ballBody).toMatchObject({ ...material, type: 'dynamic' });
+    expect(physicsProject.bodies).toHaveLength(2);
+    expect(physicsProject.physics?.gravityMps2).toBe(12);
+
+    const spritePicker = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+    await expect(spritePicker.locator(`option[value="${ball}"]`)).toHaveText('Bridge ball');
+    await spritePicker.selectOption(ball);
+    await expect(page.getByLabel('Mass (kg)', { exact: true })).toHaveValue('3.25');
+    await expect(page.getByLabel('Restitution (bounce)', { exact: true })).toHaveValue('0.82');
+    await spritePicker.selectOption(cashier);
+    const name = page.getByLabel('Sprite name', { exact: true });
+    await name.fill('Bridge lead cashier');
+    await name.press('Enter');
+    await expect
+      .poll(
+        async () =>
+          (await rest<StudioDocument>(path)).project?.sprites.find(({ id }) => id === cashier)
+            ?.name,
+      )
+      .toBe('Bridge lead cashier');
+    const revision = (await rest<StudioDocument>(path)).baseVersion;
+    const options = {
+      baseVersion: revision,
+      seed: 42,
+      durationSeconds: 8,
+      queueSignals: { upper: 20, lower: 10, upSignal: 'rush', downSignal: 'normal' },
+    };
+    expect(await mcp(`${path}/runs`, 'POST', options, 403)).toMatchObject({
+      code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+    });
+
+    const editor = page.getByRole('region', {
+      name: 'Sprite Behaviors for Bridge lead cashier',
+      exact: true,
+    });
+    await editor
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption({ label: definition.name });
+    await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    const review = editor.getByRole('group', { name: `Review ${definition.name}`, exact: true });
+    await expect(review.locator('code')).toHaveText(definition.source);
+    await review.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    const approved = await rest<StudioDocument>(path);
+
+    const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+    await controls.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(async () => (await rest<StudioDocument>(path)).activeRunId).toBeTruthy();
+    const uiRunId = (await mcp<StudioDocument>(path)).activeRunId!;
+    await expect(controls.getByText('Completed', { exact: true })).toBeVisible({ timeout: 20_000 });
+    const ui = await mcp<Run>(`${path}/runs/${uiRunId}`);
+    expect(ui).toMatchObject({
+      id: uiRunId,
+      seed: options.seed,
+      durationSeconds: options.durationSeconds,
+      status: 'completed',
+    });
+    expect(ui.baseVersion).toBeGreaterThanOrEqual(approved.baseVersion);
+    expect(ui.state?.behaviors?.trace).toContainEqual(
+      expect.objectContaining({
+        instanceId: binding.id,
+        event: expect.objectContaining({ kind: 'spriteEntered' }),
+        outcome: 'applied',
+      }),
+    );
+    expect(ui.state?.physics?.contacts.length).toBeGreaterThan(0);
+
+    await mcp(`${path}/runs/${uiRunId}/controls`, 'POST', { kind: 'reset' });
+    await expect.poll(async () => (await rest<Run>(`${path}/runs/${uiRunId}`)).state?.tick).toBe(0);
+    await expect(controls.getByText('Ready', { exact: true })).toBeVisible();
+    const reset = (await rest<Run>(`${path}/runs/${uiRunId}`)).state!;
+    expect(reset.physics?.bodies.find(({ id }) => id === ballBody.id)?.pose).toEqual(ballBody.pose);
+    expect(reset.physics?.contacts).toEqual([]);
+    await controls.getByRole('button', { name: 'Stop run', exact: true }).click();
+    await expect.poll(async () => (await rest<StudioDocument>(path)).activeRunId).toBeUndefined();
+
+    const replayDocument = await rest<StudioDocument>(path);
+    expect(replayDocument.project).toEqual(approved.project);
+    expect(replayDocument.definitions).toEqual(approved.definitions);
+    const repeated = await mcp<Run>(
+      `${path}/runs`,
+      'POST',
+      { ...options, baseVersion: replayDocument.baseVersion },
+      201,
+    );
+    expect(repeated.id).not.toBe(uiRunId);
+    expect(repeated.baseVersion).toBe(replayDocument.baseVersion);
+    expect((await rest<StudioDocument>(path)).activeRunId).toBe(repeated.id);
+    await rest(`${path}/runs/${repeated.id}/controls`, 'POST', { kind: 'play' });
+    await expect(controls.getByText('Completed', { exact: true })).toBeVisible({ timeout: 20_000 });
+    const replay = await rest<Run>(`${path}/runs/${repeated.id}`);
+    expect(replay.state).toMatchObject({
+      tick: ui.state!.tick,
+      trace: ui.state!.trace,
+      score: ui.state!.score,
+      behaviors: ui.state!.behaviors,
+      physics: ui.state!.physics,
+      model: { metrics: ui.state!.model.metrics, events: ui.state!.model.events },
+    });
+
+    await bridgeAccess(page, request, 'read');
+    await expect.poll(async () => (await rest<StudioDocument>(path)).activeRunId).toBeUndefined();
+    await rest(`${path}/runs/${repeated.id}`, 'GET', undefined, 404);
+    await bridgeAccess(page, request, 'write');
+    expect((await mcp<StudioDocument>(path)).activeRunId).toBeUndefined();
+  } finally {
+    await request.dispose();
+  }
+});

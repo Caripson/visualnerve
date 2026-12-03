@@ -69,19 +69,26 @@ export function updateStudioSprite(
   return withStudioProject(graph, { ...studio, sprites });
 }
 
-export function placeStudioMember(graph: Graph, castId: string, position: StudioImagePosition) {
+export function placeStudioMember(
+  graph: Graph,
+  castId: string,
+  position: StudioImagePosition,
+  placement: Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId'>> = {},
+) {
   const studio = editableProject(graph);
   const cast = studio.cast.find(({ id }) => id === castId);
   if (!cast) throw new StorageError(422, 'Choose a member from this project’s Cast.');
-  if (cast.content.kind === 'asset') return placeStudioImage(graph, castId, position);
+  if (cast.content.kind === 'asset') return placeStudioImage(graph, castId, position, placement);
   const reference = studio.sprites.find((sprite) => sprite.castId === castId);
-  if (cast.content.kind === 'chartNode' && !reference?.nodeId)
+  const nodeId =
+    placement.nodeId ?? (cast.content.kind === 'chartNode' ? reference?.nodeId : undefined);
+  if (cast.content.kind === 'chartNode' && !nodeId)
     throw new StorageError(422, 'Choose a Cast member with a Chart node to show.');
   const sprite: SpriteInstance = {
-    id: crypto.randomUUID(),
+    id: placement.id ?? crypto.randomUUID(),
     castId,
-    name: cast.name,
-    ...(cast.content.kind === 'chartNode' ? { nodeId: reference?.nodeId } : {}),
+    name: placement.name ?? cast.name,
+    ...(nodeId === undefined ? {} : { nodeId }),
     transform: {
       xPx: position.xPx,
       yPx: position.yPx,
@@ -158,11 +165,12 @@ export function addStudioKeyframe(
   spanId: string,
   property: StudioTrack['property'],
   input: StudioKeyframeInput,
+  keyframeId: string = crypto.randomUUID(),
 ): Graph {
   const studio = editableProject(graph);
   const tracks = studio.tracks ?? [];
   const track = tracks.find((item) => item.spanId === spanId && item.property === property);
-  const keyframe = { ...input, id: crypto.randomUUID() };
+  const keyframe = { ...input, id: keyframeId };
   return withStudioProject(graph, {
     ...studio,
     tracks: track

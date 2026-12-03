@@ -5107,6 +5107,16 @@
   },
   {
     "ecosystem": "npm",
+    "name": "planck",
+    "version": "1.4.2",
+    "license": "MIT",
+    "scope": "direct runtime",
+    "notices": [
+      "licenses/planck-LICENSE.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
     "name": "platform",
     "version": "1.3.6",
     "license": "MIT",
@@ -5423,6 +5433,16 @@
     "scope": "transitive runtime",
     "notices": [
       "licenses/stackblur-canvas-LICENSE-MIT.txt"
+    ]
+  },
+  {
+    "ecosystem": "npm",
+    "name": "stage-js",
+    "version": "1.0.0-alpha.12",
+    "license": "MIT",
+    "scope": "transitive runtime",
+    "notices": [
+      "licenses/stage-js-LICENSE.md"
     ]
   },
   {

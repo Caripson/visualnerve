@@ -10,6 +10,7 @@ import type {
   ExecutionOptions,
 } from './protocol';
 import { StudioWorkerRun } from './studio-worker';
+import type { StudioPhysicsRuntime } from '../studio/physics-runtime';
 import type { SimulationModel } from './types';
 
 // Execution lives here, independently of the canvas, React, and requestAnimationFrame.
@@ -26,6 +27,7 @@ let lastPublish = 0;
 let target = 0;
 let studioTarget = 0;
 let studioCatchup = false;
+let loadingStudio: Promise<boolean> | undefined;
 const post = (update: WorkerUpdate | StudioWorkerUpdate) => scope.postMessage(update);
 function publish(
   final = false,
@@ -103,9 +105,12 @@ function isStudioCommand(
   return command.kind.startsWith('studio-');
 }
 
-function handleStudioCommand(command: StudioWorkerCommand) {
+function handleStudioCommand(
+  command: StudioWorkerCommand,
+  physicsRuntime?: typeof StudioPhysicsRuntime,
+) {
   if (command.kind === 'studio-start') {
-    const run = new StudioWorkerRun(command.capture);
+    const run = new StudioWorkerRun(command.capture, physicsRuntime);
     const execution = command.capture.options;
     studio?.dispose();
     engine?.stop();
@@ -151,11 +156,13 @@ function handleStudioCommand(command: StudioWorkerCommand) {
   if (studio.running && timer === undefined) timer = setTimeout(tick, 0);
 }
 
-scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => {
+function receiveCommand(
+  command: WorkerCommand | StudioWorkerCommand,
+  physicsRuntime?: typeof StudioPhysicsRuntime,
+) {
   try {
-    const command = event.data;
     if (isStudioCommand(command)) {
-      handleStudioCommand(command);
+      handleStudioCommand(command, physicsRuntime);
       return;
     }
     if (studio && command.kind !== 'start') return;
@@ -224,5 +231,35 @@ scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => 
     }
   } catch (error) {
     post({ kind: 'error', message: (error as Error).message });
+  }
+}
+
+scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => {
+  const command = event.data;
+  if (loadingStudio) {
+    void loadingStudio.then((ready) => {
+      if (ready || !isStudioCommand(command)) receiveCommand(command);
+    });
+  } else if (
+    import.meta.env.DEV &&
+    command.kind === 'studio-start' &&
+    command.capture.project.physics &&
+    command.capture.project.bodies?.length
+  ) {
+    loadingStudio = import('../studio/physics-runtime').then(
+      ({ StudioPhysicsRuntime: PhysicsRuntime }) => {
+        receiveCommand(command, PhysicsRuntime);
+        return !!studio;
+      },
+      (error: unknown) => {
+        post({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+        return false;
+      },
+    );
+    void loadingStudio.then(() => {
+      loadingStudio = undefined;
+    });
+  } else {
+    receiveCommand(command);
   }
 };

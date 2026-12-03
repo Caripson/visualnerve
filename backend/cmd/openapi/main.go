@@ -316,6 +316,8 @@ func main() {
 	addUnderstandingPaths(add, paths)
 	addSimulationPaths(add, paths)
 	addBehaviorPaths(add, paths)
+	addStudioSchemas(schemas)
+	addStudioPaths(add, paths)
 	addAnalyticsPaths(add, paths)
 	addNotationPaths(add, paths)
 	add("GET", "/diagrams", "List diagrams", "", "Diagram[]", "200")

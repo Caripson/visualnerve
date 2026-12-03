@@ -1,0 +1,110 @@
+# Studio development through MCP and REST
+
+Run the Studio development frontend from `frontend` and the existing loopback bridge from `backend`. Generate the local OpenAPI file from the same checkout so `visual_nerve_api_docs` can resolve the dev-only shapes. [Studio development contract](STUDIO_DEV_CONTRACT.md) · [Local bridge guide](MCP.md)
+
+```bash
+# frontend
+VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
+
+# backend, separate terminal
+go run ./cmd/openapi
+go run ./cmd/visual-nerve --bridge --static ../docs --addr 127.0.0.1:4317 \
+  --allowed-origin http://127.0.0.1:5183
+```
+
+Open `http://127.0.0.1:5183/?studio=1`. Unlock the development workspace, accept local storage and select **Read + write** in Settings. Point the browser at its loopback bridge and the MCP client at `http://127.0.0.1:4317/mcp`. Use the same token configured for that bridge if it requires one. Use the connected workspace ID in `workspaceId` for MCP or `X-Visual-Nerve-Workspace` for REST when multiple workspaces are connected.
+
+The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api_docs` with `{"document":"endpoint","path":"/diagrams/{diagramId}/studio/commands","method":"POST"}` to read its exact schemas. Call `visual_nerve_request` for commands, passing the actual diagram/run IDs and omitting `/api/v1` in its `path` argument. The same paths use `/api/v1` under REST. [OpenAPI](openapi.yaml)
+
+| Method and suffix under `/diagrams/{diagramId}` | Result |
+| --- | --- |
+| `GET /studio` | Current `baseVersion`, v1 project and v4 definitions. Assets expose their saved metadata and IDs. A diagram without Studio content returns `project: null`. `activeRunId` identifies the live Studio run if present. |
+| `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and one ID per action. |
+| `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
+| `GET /studio/runs/{runId}` | Read the worker's latest model, Score, traces, and any Behavior or physics projection. |
+| `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Poll the matching GET for the next projection. Stop releases the worker and subsequent reads of that run return 404. |
+
+GET requires Read only or Read + write. Every POST requires Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
+
+## Create the checkout presentation through MCP
+
+Create an ordinary process simulator diagram using `POST /diagrams` with `{"name":"Checkout from MCP","template":"process-simulator-blank"}`. Read the resulting graph and its current version with `GET /diagrams/{diagramId}`. Set the simulator model with `PUT /diagrams/{diagramId}/simulation` at that version. From the repository root, the following emits the request data using the synthetic checkout model. Pass the JSON as the MCP `data` argument or REST body.
+
+```bash
+jq --argjson version "$DIAGRAM_VERSION" \
+  '{baseVersion:$version, model:.graph.simulation}' \
+  frontend/tests/fixtures/studio/queue-behaviors.json
+```
+
+Read `GET /diagrams/{diagramId}/studio` for the new base version. From the repository root, set `STUDIO_BASE_VERSION` to that response's `baseVersion` and build an atomic authoring batch from the fixture's presentation data. This authors the shared Cast, two independently configured checkout sprites, markers, cues and source attachments through the same commands used by the UI.
+
+```bash
+node --input-type=module - "$STUDIO_BASE_VERSION" <<'JS'
+import { readFileSync } from 'node:fs';
+const { graph } = JSON.parse(readFileSync('frontend/tests/fixtures/studio/queue-behaviors.json', 'utf8'));
+const project = graph.diagram.settings.studio;
+const actions = [
+  ...project.cast.map(member => ({ type: 'cast.upsert', member })),
+  ...project.sprites.map(({ id: spriteId, castId, name, transform }) => {
+    const { xPx, yPx, widthPx, heightPx } = transform;
+    return { type: 'sprite.place', spriteId, castId, name, position: { xPx, yPx, widthPx, heightPx } };
+  }),
+  ...project.scenes.map(scene => ({ type: 'scene.upsert', scene })),
+  ...project.channels.map(channel => ({ type: 'channel.upsert', channel })),
+  ...project.spans.map(span => ({ type: 'span.upsert', span })),
+  ...project.markers.map(marker => ({ type: 'marker.upsert', marker })),
+  ...project.cues.map(cue => ({ type: 'cue.upsert', cue })),
+  ...graph.diagram.settings.behaviors.definitions.filter(({ version }) => version === 4).map(definition => ({
+    type: 'behavior.definition.upsert',
+    scope: project.frameBehaviors.some(({ definitionId }) => definitionId === definition.id) ? 'frame' : 'sprite',
+    definition,
+  })),
+  ...project.behaviorInstances.map(({ spriteId, ...binding }) => ({ type: 'behavior.binding.upsert', target: { spriteId }, binding })),
+  ...project.frameBehaviors.map(({ sceneId, frame, ...binding }) => ({ type: 'behavior.binding.upsert', target: { sceneId, frame }, binding })),
+];
+process.stdout.write(JSON.stringify({ baseVersion: Number(process.argv[2]), actions }));
+JS
+```
+
+Call `visual_nerve_request` with `{"path":"/operations","method":"POST","data":{}}` and use the returned `operationId` for `POST /diagrams/{diagramId}/studio/commands`. For REST, pass `X-Visual-Nerve-Operation-Id`. On `OPERATION_OUTCOME_UNKNOWN`, inspect `GET /operations/{operationId}` or retry the exact original path, method and JSON with the same ID. Reusing the ID for a different batch returns `OPERATION_CONFLICT`. A reload or revoked grant may remove receipt recovery. Read saved state before issuing fresh work. [Operation receipts](MCP.md)
+
+Open the diagram in the browser. In the Sprite Inspector select **Checkout staff A** and review **Checkout staff opacity**. In Score open **Frame code**, select frame 60 and review **Present the rush**. Allow both exact saved sources. The second staff sprite uses the reviewed source with its own parameter value. The source save, attachment and write grant confer no execution approval.
+
+Call `POST /diagrams/{diagramId}/studio/runs` with the current version and the same playback inputs. Then call `POST /diagrams/{diagramId}/studio/runs/{runId}/controls` with `{"kind":"play"}`. The body below uses `4` as an example `baseVersion`. Replace it with the current value returned by `GET /studio`.
+
+```json
+{
+  "baseVersion": 4,
+  "seed": 42,
+  "durationSeconds": 8,
+  "queueSignals": {
+    "upper": 20,
+    "lower": 10,
+    "upSignal": "rush",
+    "downSignal": "normal"
+  }
+}
+```
+
+Poll the run until completed. Inspect `state.trace` for frame 0, the queue signal and arrival at frame 60, the frame source's `present-rush` signal and arrival at frame 30, then the lower crossing back to frame 0. `state.behaviors.trace` identifies the two sprite attachments and their distinct opacity proposals plus the frame source and code location. To compare a separate UI run, keep a copy of the first observation, then start the same scenario in the browser and read its `activeRunId` through `GET /studio`. Compare `baseVersion`, `seed`, `durationSeconds`, `state.inputs`, `state.model` and the ordered traces at equal logical ticks. `state.inputs` retains the executed Score inputs with their assigned tick and sequence. `pendingInputs` counts accepted inputs awaiting execution. For replay within the same authorized capture, send `{"kind":"reset"}` and `{"kind":"play"}`. Reset clears the input journal and the controls leave the authored revision intact.
+
+For native shared-staff reinforcement, apply reviewed Work-node Behaviors through the ordinary versioned Behavior commands. Request `useModelBehaviors: true` and supply `queueSignals.closeReserveNodeId` using the canonical Work ID when the scenario should close that reserve at its lower crossing. Review each exact participating model source separately in the browser. [Behavior commands](BEHAVIOR_LANGUAGE_CONTRACT.md)
+
+## Inspect and edit a physical sprite
+
+Create an ellipse Cast member and place its sprite, or open a project with an existing placed ellipse. Use `physics.enable` with its sprite UUID. This creates or retains that sprite's linked circle body. Do the same for a rectangle sprite to create the static floor. Use `GET /studio` to inspect `project.physics`, the sprite's `bodyId` and the linked `project.bodies` records. The body ID and collider ID stay stable when material properties change.
+
+Submit the following as `actions` in a batch at the current version, replacing the example UUID with the ellipse sprite's ID. Mass is measured in kilograms and gravity in metres per second squared. The linear damping field applies to dynamic bodies.
+
+```json
+[
+  {
+    "type": "physics.material.update",
+    "spriteId": "00000000-0000-4000-8000-000000000033",
+    "changes": {"massKg": 2, "restitution": 0.8, "friction": 0.3, "linearDamping": 0.1}
+  },
+  {"type": "physics.gravity.update", "gravityMps2": 9.81}
+]
+```
+
+Start a worker at the new saved revision and play. `state.physics.bodies` contains the live pose and velocity at the fixed tick, and `state.physics.contacts` contains ordered contact records. Use `{"kind":"hold"}` to hold Score while the model and physics continue, `{"kind":"pause"}` to freeze both, and `{"kind":"reset"}` to restore the captured pose and velocity in a fresh paused run. Use `{"kind":"stop"}` to release the run. Reopen or edit the same objects in the Studio browser after the run. [Physics authoring and playback](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)

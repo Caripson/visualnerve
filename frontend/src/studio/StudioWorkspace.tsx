@@ -21,6 +21,16 @@ import { StudioSpriteInspector } from './StudioSpriteInspector';
 import { StudioBehaviorEditor } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
+import { StudioPhysicsInspector } from './StudioPhysicsInspector';
+import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeDrawing';
+import {
+  drawStudioShape,
+  enableStudioSpritePhysics,
+  updateStudioPhysicsGravity,
+  updateStudioPhysicsMaterial,
+  updateStudioSpriteWithBody,
+  type StudioShape,
+} from './physics-authoring';
 import {
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
@@ -44,7 +54,6 @@ import {
   removeStudioKeyframe,
   updateStudioKeyframe,
   updateStudioSpan,
-  updateStudioSprite,
   withStudioProject,
 } from './authoring';
 import './workspace.css';
@@ -76,8 +85,20 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
   );
   const run = simulationService.studioView(diagramId);
   const live = run?.state;
+  const studioSimulation = useMemo(
+    () =>
+      graph.simulation && live && run
+        ? {
+            run,
+            state:
+              live.status === 'paused' ? { ...live.model, status: 'paused' as const } : live.model,
+          }
+        : undefined,
+    [graph.simulation, live, run],
+  );
   const [editorPreview, setEditorPreview] = useState<StudioScorePosition>();
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
+  const [shapeTool, setShapeTool] = useState<StudioShape>();
   const preview = live?.preview;
   const previewPosition = preview?.position ?? (!run ? editorPreview : undefined);
   const livePosition = previewPosition ?? live?.score.position;
@@ -156,6 +177,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
 
   const selected = project?.sprites.find((sprite) => sprite.id === selection.spriteId);
   const selectedMember = project?.cast.find((member) => member.id === selected?.castId);
+  const selectedBody = project?.bodies?.find(({ id }) => id === selected?.bodyId);
   const linkedSprite = selectedNodeId
     ? project?.sprites.find((sprite) => sprite.nodeId === selectedNodeId)
     : undefined;
@@ -307,7 +329,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
 
   function changeSprite(id: string, changes: SpriteChanges) {
     editAndReport('Edit sprite', (current) => ({
-      graph: updateStudioSprite(current, id, changes),
+      graph: updateStudioSpriteWithBody(current, id, changes),
     }));
   }
 
@@ -316,9 +338,47 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
       const sprite = getStudioProject(current)?.sprites.find((item) => item.id === id);
       if (!sprite || sprite.locked) return { graph: current };
       return {
-        graph: updateStudioSprite(current, id, { transform: { ...sprite.transform, ...position } }),
+        graph: updateStudioSpriteWithBody(current, id, {
+          transform: { ...sprite.transform, ...position },
+        }),
       };
     });
+  }
+
+  function drawShape(shape: StudioShape, bounds: StudioShapeClientBounds) {
+    const origin = flow.screenToFlowPosition(
+      { x: bounds.left, y: bounds.top },
+      { snapToGrid: false },
+    );
+    const corner = flow.screenToFlowPosition(
+      { x: bounds.right, y: bounds.bottom },
+      { snapToGrid: false },
+    );
+    const widthPx = Math.max(1, Math.round(corner.x - origin.x));
+    const heightPx = shape === 'circle' ? widthPx : Math.max(1, Math.round(corner.y - origin.y));
+    setError('');
+    try {
+      edit(`Draw ${shape}`, (current) =>
+        drawStudioShape(current, shape, {
+          xPx: Math.round(origin.x),
+          yPx: Math.round(origin.y),
+          widthPx,
+          heightPx,
+        }),
+      );
+      setShapeTool(undefined);
+      if (!layout.panels.score.open || !layout.panels.inspector.open)
+        rearrangePanels({
+          ...layout,
+          panels: {
+            ...layout.panels,
+            score: { ...layout.panels.score, open: true },
+            inspector: { ...layout.panels.inspector, open: true },
+          },
+        });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
   }
 
   function rearrangePanels(next: StudioPanelLayoutV1) {
@@ -432,17 +492,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
       onDrop={stageDrop}
     >
       <Canvas
-        studioSimulation={
-          graph.simulation && live && run
-            ? {
-                run,
-                state: {
-                  ...live.model,
-                  status: live.status === 'paused' ? 'paused' : live.model.status,
-                },
-              }
-            : undefined
-        }
+        studioSimulation={studioSimulation}
         studioLayer={
           stageProject && (
             <StudioStageSprites
@@ -454,10 +504,18 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
               move={moveSprite}
               animation={pose}
               opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
+              physics={live?.physics}
             />
           )
         }
       />
+      {shapeTool && !stageOnly && !run && (
+        <StudioShapeDrawing
+          shape={shapeTool}
+          onDraw={(bounds) => drawShape(shapeTool, bounds)}
+          onCancel={() => setShapeTool(undefined)}
+        />
+      )}
     </div>
   );
 
@@ -527,6 +585,35 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
               : undefined
           }
         />
+        <StudioPhysicsInspector
+          sprite={selected}
+          shape={
+            selectedMember.content.kind === 'shape'
+              ? selectedMember.content.shape === 'ellipse'
+                ? 'circle'
+                : 'rectangle'
+              : undefined
+          }
+          body={selectedBody}
+          settings={project?.physics}
+          state={live?.physics?.bodies.find(({ id }) => id === selectedBody?.id)}
+          disabled={!editable || !!run}
+          onEnable={(id) =>
+            editAndReport('Enable sprite physics', (current) => ({
+              graph: enableStudioSpritePhysics(current, id),
+            }))
+          }
+          onUpdateBody={(id, changes) =>
+            editAndReport('Edit physics material', (current) => ({
+              graph: updateStudioPhysicsMaterial(current, id, changes),
+            }))
+          }
+          onUpdateGravity={(gravity) =>
+            editAndReport('Edit physics gravity', (current) => ({
+              graph: updateStudioPhysicsGravity(current, gravity),
+            }))
+          }
+        />
         {project && selectedSpan && (
           <StudioKeyframesPanel
             project={project}
@@ -563,6 +650,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
           project={project}
           sceneId={scene.id}
           snapshot={live?.score}
+          modelTick={live?.tick}
           status={live?.status}
           running={live?.status === 'running'}
           preview={previewPosition}
@@ -570,6 +658,7 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
           onPlay={(markerId) => void playStudio(markerId)}
           onPause={() => runControl({ kind: 'studio-pause' })}
           onReset={() => runControl({ kind: 'studio-reset' })}
+          onStop={run ? () => simulationService.stopStudio(diagramId, run.id) : undefined}
           onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
           onPreview={(position) => {
             if (run) runControl({ kind: 'studio-preview', position });
@@ -728,6 +817,21 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
         {run && live?.behaviors && (
           <StudioBehaviorTrace rows={live.behaviors.trace} project={run.project} />
         )}
+        {live?.physics && (
+          <details className="studio-behavior-trace">
+            <summary>Physics contacts ({live.physics.contacts.length})</summary>
+            <ol aria-label="Physics contacts">
+              {live.physics.contacts.slice(-40).map(({ tick, colliderAId, colliderBId }) => (
+                <li key={`${tick}:${colliderAId}:${colliderBId}`}>
+                  Contact begin at tick {tick}
+                  <small>
+                    {colliderAId} · {colliderBId}
+                  </small>
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
       </div>
     ) : (
       <div className="studio-empty-panel">
@@ -752,6 +856,22 @@ export default function StudioWorkspace({ graph }: { graph: Graph }) {
     >
       {editable && (
         <div className="studio-workspace-controls" hidden={stageOnly}>
+          <button
+            type="button"
+            disabled={!!run || !!previewPosition}
+            aria-pressed={shapeTool === 'circle'}
+            onClick={() => setShapeTool('circle')}
+          >
+            Draw circle
+          </button>
+          <button
+            type="button"
+            disabled={!!run || !!previewPosition}
+            aria-pressed={shapeTool === 'rectangle'}
+            onClick={() => setShapeTool('rectangle')}
+          >
+            Draw rectangle
+          </button>
           {studioToolsOpen && !!project?.sprites.length && (
             <select
               aria-label="Stage sprite"

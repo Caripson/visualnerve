@@ -140,7 +140,17 @@ on frameEntered
 end
 ```
 
-All three handlers (`spriteEntered`, `spriteExited`, `frameEntered`) read `event.sceneId`, `event.frame`, `event.tick` and `event.arrivalOrdinal`. Sprite handlers also read `event.spriteId` and `event.spanId`. Scene, sprite and span IDs are text. The frame, tick and arrival ordinal are exact integers. Each enabled attachment owns its own scalar parameters and property state for the lifetime of the captured run. Reset initializes the properties from source.
+All Studio handlers read `event.sceneId`, `event.frame`, `event.tick` and `event.arrivalOrdinal`. The frame, tick and arrival ordinal are exact integers. `spriteEntered`, `spriteExited` and `spriteContact` also read `event.spriteId` and `event.spanId`. The `spriteContact` handler additionally reads `event.bodyId`, `event.colliderId`, `event.otherBodyId` and `event.otherColliderId`. IDs are read-only text. Each enabled attachment owns its own scalar parameters and property state for the lifetime of the captured run. Reset initializes the properties from source.
+
+```text
+property bounces as number = 0
+on spriteContact
+  set bounces to bounces + 1
+  set opacity of sprite to 75
+end
+```
+
+The physics host dispatches contacts to active sprite attachments at a fixed simulation boundary. The handler may update its own properties and propose the same opacity and Score signals as other sprite handlers. Rendering can sample the resulting state at any refresh rate.
 
 `set opacity of sprite to` proposes a whole percent from 0 through 100 for the attached sprite. The current span owns an accepted override until exit. A Score opacity track takes precedence, and subsequent Behavior instances requesting an already leased property receive a conflict trace. `signal score` queues a printable text name for a matching Score wait in the same logical boundary. A handler can produce 32 actions, with at most 128 script signals per tick and 4,096 per run. Trace entries carry the source location, object, attachment ID and outcome.
 
@@ -215,6 +225,10 @@ At one logical timestamp, use this order. A boundary is published after all of i
 ### Physics units and lifecycle
 
 Physics version 1 uses metres, kilograms, seconds and radians, with positive Y upwards. Store a positive project `pixelsPerMetre` scale, initially 100 in dev. Stage coordinates use `(originX + x * scale, originY - y * scale)` and invert rotation when converting handedness. A world records gravity, timestep, adapter version and solver configuration. Choose and pin the adapter as part of the CAR-359 ball demonstration. [CAR-359](https://linear.app/caripson/issue/CAR-359) · [CAR-360](https://linear.app/caripson/issue/CAR-360) · [Fixed-step and contact reference](https://box2d.org/documentation/md_simulation.html)
+
+The dev ball demonstration uses Planck 1.4.2 (MIT) through a narrow TypeScript adapter. The local dev worker loads the pure JavaScript solver on the first run with physical bodies. The editor build excludes that lazy solver import. Its unused testbed peer, Stage.js 1.0.0-alpha.12, is pinned for the Node 22 toolchain. The adapter runs 60 fixed steps per simulation second with eight velocity and three position iterations, at most 64 bodies and continuous collision detection. Circle density is mass divided by area. Up to 512 normalized contact-start rows are retained in the live projection. Tests compare canonical results at equal ticks across several rendering cadences. [Planck World API](https://piqnt.com/planck.js/docs/api/classes/World.html) · [Dependencies and notices](../DEPENDENCIES.md) · [Demo instructions](STUDIO_DEV_DEMOS.md)
+
+The dev catalog supports a dynamic circle and a static rectangle. Studio maps physics geometry back to Stage from the canonical body centre and angular pose. Position and scale tracks on a physical sprite are rejected before saving. Color and opacity can still use Score, and an eligible `spriteContact` handler can take an opacity lease. Each linked body has one sprite in this slice. An unscheduled sprite can receive contacts throughout a run and uses the empty string as its event span ID. A Score sprite receives contacts for its currently active span. The recorded contact spellings are `begin` in the adapter and `spriteContact` in VNS.
 
 Start with circle and rectangle colliders. Body definitions carry the body type (`dynamic`, `static` or `kinematic`), geometry, initial pose and velocity, restitution, friction, linear and angular damping and collision filter. Validate finite values, positive sizes and dynamic mass, restitution in `[0, 1]` and nonnegative friction and damping. Store physical geometry in world units. The runtime keeps it fixed. Initialize the scenario's declared bodies once. A Stage/Score view or span crossing changes visibility and subscription state. Explicit model commands create or remove bodies at a safe fixed-step boundary. Use adapter-supported kinematic contact rules and capture any setting that affects replay.
 

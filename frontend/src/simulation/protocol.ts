@@ -1,5 +1,6 @@
 import type { StudioProjectV1 } from '../studio/document';
 import type { StudioBehaviorSnapshot, StudioBehaviorSource } from '../studio/behavior-runtime';
+import type { StudioPhysicsContact, StudioPhysicsSnapshot } from '../studio/physics-runtime';
 import type {
   StudioScoreIntent,
   StudioScorePosition,
@@ -68,7 +69,9 @@ export interface StudioRunState {
   score: StudioScoreSnapshot;
   trace: StudioScoreTraceRow[];
   behaviors?: StudioBehaviorSnapshot;
+  physics?: StudioPhysicsSnapshot & { contacts: StudioPhysicsContact[] };
   pendingInputs: number;
+  inputs: { tick: number; sequence: number; intent: StudioScoreIntent }[];
   preview?: StudioScoreProjection;
   message?: string;
 }

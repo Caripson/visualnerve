@@ -245,7 +245,11 @@ export class StudioScoreRuntime {
   }
 
   /** Process one worker boundary. Every due Score frame must be visited explicitly. */
-  step(tick: number, intents: readonly StudioScoreIntent[] = []): StudioScoreStep {
+  step(
+    tick: number,
+    intents: readonly StudioScoreIntent[] = [],
+    contactSignals: readonly string[] = [],
+  ): StudioScoreStep {
     if (this.fault) return { snapshot: this.snapshot(), events: [] };
     if (!Number.isSafeInteger(tick) || tick < 0 || (this.arrivalOrdinal > 0 && tick <= this.tick)) {
       throw new RangeError('Score requires a new, nonnegative integer boundary tick.');
@@ -254,7 +258,21 @@ export class StudioScoreRuntime {
     if (due !== undefined && tick > due)
       throw new RangeError(`Score boundary ${due} is still due.`);
     this.tick = tick;
-    const boundary: Boundary = { work: [...intents], events: [], cueHops: 0 };
+    const boundary: Boundary = {
+      work: [
+        ...intents,
+        ...contactSignals.map(
+          (signal): BehaviorSignal => ({
+            kind: 'behavior-signal',
+            signal,
+            depth: 1,
+            arrivalOrdinal: this.arrivalOrdinal,
+          }),
+        ),
+      ],
+      events: [],
+      cueHops: 0,
+    };
 
     if (this.arrivalOrdinal === 0) {
       const markerId = this.initialMarker;
@@ -348,6 +366,11 @@ export class StudioScoreRuntime {
       exitedSpanIds: previous.filter((id) => !activeSet.has(id)),
       enteredSpanIds: active.filter((id) => !previousSet.has(id)),
     });
+    const effects = this.onArrival?.(arrival, depth);
+    if (effects?.fault) {
+      this.fail(boundary, { code: 'behavior-limit', message: effects.fault });
+      return;
+    }
 
     for (const cue of this.cues.get(position.sceneId)?.get(position.frame) ?? []) {
       const { action } = cue;
@@ -378,11 +401,6 @@ export class StudioScoreRuntime {
           depth,
         });
       }
-    }
-    const effects = this.onArrival?.(arrival, depth);
-    if (effects?.fault) {
-      this.fail(boundary, { code: 'behavior-limit', message: effects.fault });
-      return;
     }
     for (const signal of effects?.signals ?? [])
       boundary.work.push({

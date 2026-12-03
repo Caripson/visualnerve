@@ -27,12 +27,16 @@ export function backupGraphIdentity(source: Graph, imported: Graph): BackupGraph
   const after = getStudioProject(imported);
   if (before && after) {
     const studio = createStudioIdMap();
-    const { keyframes, ...collections } = studio;
+    const { keyframes, physics, colliders, ...collections } = studio;
     for (const key of Object.keys(collections) as (keyof typeof collections)[])
       for (const [from, to] of pair(before[key] ?? [], after[key] ?? [])) studio[key].set(from, to);
     for (const [index, track] of (before.tracks ?? []).entries())
       for (const [from, to] of pair(track.keyframes, after.tracks?.[index]?.keyframes ?? []))
         keyframes.set(from, to);
+    if (before.physics && after.physics) physics.set(before.physics.id, after.physics.id);
+    const beforeColliders = before.bodies?.map(({ collider }) => collider) ?? [];
+    const afterColliders = after.bodies?.map(({ collider }) => collider) ?? [];
+    for (const [from, to] of pair(beforeColliders, afterColliders)) colliders.set(from, to);
     identity.studio = studio;
   }
   return identity;

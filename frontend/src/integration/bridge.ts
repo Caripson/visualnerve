@@ -8,6 +8,7 @@ import { workspace } from '../storage/workspace';
 import { VaultStorageError } from '../security/vault-storage';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { SvgExportError } from '../export/svg-job-types';
+import { revokeStudioBridgeGrant } from '../studio/bridge-authority';
 import {
   isWorkspaceLockCommand,
   isWorkspaceSecurityDiscovery,
@@ -362,6 +363,7 @@ export class Bridge {
   private revokeOperations() {
     this.accessGrantId = crypto.randomUUID();
     this.operations.clear();
+    if (import.meta.env.DEV) revokeStudioBridgeGrant();
   }
   private scheduleRetry(generation: number) {
     clearTimeout(this.retry);

@@ -246,11 +246,13 @@ function newImageSprite(
   cast: CastMember,
   asset: StudioAssetV1,
   position: StudioImagePosition,
+  { id = crypto.randomUUID(), name = cast.name, nodeId }: StudioImagePlacement = {},
 ): SpriteInstance {
   return {
-    id: crypto.randomUUID(),
+    id,
     castId: cast.id,
-    name: cast.name,
+    name,
+    ...(nodeId === undefined ? {} : { nodeId }),
     opacity: 1,
     transform: {
       xPx: position.xPx,
@@ -290,10 +292,13 @@ export function importStudioImage(
   };
 }
 
+type StudioImagePlacement = Partial<Pick<SpriteInstance, 'id' | 'name' | 'nodeId'>>;
+
 export function placeStudioImage(
   graph: Graph,
   castId: string,
   position: StudioImagePosition,
+  placement?: StudioImagePlacement,
 ): { graph: Graph; spriteId: string } {
   const studio = requireProject(graph);
   const cast = studio.cast.find(({ id }) => id === castId);
@@ -301,7 +306,7 @@ export function placeStudioImage(
     throw new StorageError(422, 'Choose an image from this project’s Cast.');
   const assetId = cast.content.assetId;
   const asset = studio.assets.find(({ id }) => id === assetId)!;
-  const sprite = newImageSprite(cast, asset, position);
+  const sprite = newImageSprite(cast, asset, position, placement);
   return {
     graph: withProject(graph, { ...studio, sprites: [...studio.sprites, sprite] }),
     spriteId: sprite.id,

@@ -32,6 +32,7 @@ Versions are locked in frontend/package-lock.json, collaboration-worker/package-
 | mediabunny | 1.61.3 | MPL-2.0 | direct runtime |
 | onnxruntime-web | 1.18.0 | MIT | direct runtime |
 | papaparse | 5.7.0 | MIT | direct runtime |
+| planck | 1.4.2 | MIT | direct runtime |
 | prettier | 3.7.4 | MIT | direct development |
 | react | 19.3.0 | MIT | direct runtime |
 | react-dom | 19.3.0 | MIT | direct runtime |

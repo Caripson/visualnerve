@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import type { StudioRunCapture } from '../src/simulation/protocol';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { emptyStudioProject } from '../src/studio/document';
+import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
+
+function capture(): StudioRunCapture {
+  const project = emptyStudioProject();
+  project.scenes = [{ id: 'physics-demo', name: 'Ball and floor', frameCount: 150 }];
+  project.physics = { id: 'world', pixelsPerMetre: 100, gravityMps2: 9.81 };
+  project.bodies = [
+    {
+      id: 'ball',
+      type: 'dynamic',
+      pose: { xM: 0, yM: 2, rotationRad: 0 },
+      velocity: { xMps: 0, yMps: 0, angularRadps: 0 },
+      collider: { id: 'circle', kind: 'circle', radiusM: 0.25 },
+      massKg: 3,
+      restitution: 0.8,
+      friction: 0.3,
+      linearDamping: 0,
+      angularDamping: 0,
+    },
+    {
+      id: 'floor',
+      type: 'static',
+      pose: { xM: 0, yM: -0.15, rotationRad: 0 },
+      collider: { id: 'rectangle', kind: 'rectangle', widthM: 5, heightM: 0.3 },
+      restitution: 0,
+      friction: 0.5,
+    },
+  ];
+  project.cast = [{ id: 'circle', name: 'Ball', content: { kind: 'shape', shape: 'ellipse' } }];
+  project.sprites = [
+    {
+      id: 'sprite',
+      bodyId: 'ball',
+      castId: 'circle',
+      name: 'Ball',
+      opacity: 1,
+      transform: { xPx: -25, yPx: -225, widthPx: 50, heightPx: 50, rotationRad: 0 },
+    },
+  ];
+  project.behaviorInstances = [
+    {
+      id: 'contact-instance',
+      spriteId: 'sprite',
+      definitionId: 'contact',
+      enabled: true,
+      parameters: {},
+    },
+  ];
+  return {
+    project,
+    model: createEmptySimulationModel(),
+    options: { durationSeconds: 2, seed: 42, runId: 'physics-demo' },
+    behaviorSources: [
+      {
+        id: 'contact',
+        version: 4,
+        name: 'Count floor contacts',
+        source: `property hits as number = 0
+on spriteContact
+  if event.otherBodyId == "floor" then
+    set hits to hits + 1
+    set opacity of sprite to 60 + hits
+  end if
+end`,
+      },
+    ],
+  };
+}
+
+describe('Studio physics on the existing worker clock', () => {
+  it('steps and delivers contacts during Hold, freezes on Pause and Reset recreates the initial world', () => {
+    const config = capture();
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    const initial = run.state();
+    run.play();
+    run.input({ kind: 'hold' });
+    expect(run.advance(49)).toBe(true);
+    expect(run.state().physics?.tick).toBe(0);
+    expect(run.advance(50)).toBe(true);
+    expect(run.state().physics?.bodies[0].velocity.yMps).toBeLessThan(0);
+    while (!run.advance(1_950)) {}
+    expect(run.state().physics?.contacts).toMatchObject([
+      {
+        kind: 'begin',
+        bodyAId: 'ball',
+        colliderAId: 'circle',
+        bodyBId: 'floor',
+        colliderBId: 'rectangle',
+      },
+    ]);
+    expect(run.state().physics?.bodies[0].velocity.yMps).toBeGreaterThan(0);
+    expect(run.state().behaviors).toMatchObject({
+      spriteOpacity: [
+        { spriteId: 'sprite', spanId: '', instanceId: 'contact-instance', percent: 61 },
+      ],
+      trace: expect.arrayContaining([
+        expect.objectContaining({
+          event: expect.objectContaining({ kind: 'spriteContact', frame: 0, otherBodyId: 'floor' }),
+          line: 5,
+          column: 5,
+          outcome: 'applied',
+        }),
+      ]),
+    });
+    expect(run.state().score).toMatchObject({ held: true, position: { frame: 0 } });
+    run.pause();
+    const paused = run.state();
+    expect(run.advance(3_000)).toBe(true);
+    run.seekPreview({ sceneId: 'physics-demo', frame: 20 });
+    expect(run.state()).toMatchObject({ physics: paused.physics, behaviors: paused.behaviors });
+    run.leavePreview();
+    expect(run.state()).toEqual(paused);
+    run.reset();
+    expect(run.state()).toEqual(initial);
+  });
+
+  it('replays the same model, contacts and Score at equal worker horizons', () => {
+    const config = capture();
+    function run(samples: number) {
+      const simulation = new StudioWorkerRun(config, StudioPhysicsRuntime);
+      simulation.play();
+      for (let index = 1; index <= samples; index++) {
+        const tick = Math.round((6_000 * index) / samples);
+        while (!simulation.advance(tick)) {}
+        simulation.state();
+      }
+      return simulation.state();
+    }
+    const once = run(1);
+    expect(once.status).toBe('completed');
+    expect(run(30)).toEqual(once);
+    expect(run(120)).toEqual(once);
+    expect(run(240)).toEqual(once);
+    const regular = new StudioWorkerRun({
+      ...config,
+      project: { ...config.project, physics: undefined, bodies: [] },
+    });
+    regular.play();
+    while (!regular.advance(6_000)) {}
+    expect(regular.state().model).toEqual(once.model);
+    expect(regular.state().trace).toEqual(once.trace);
+  });
+});

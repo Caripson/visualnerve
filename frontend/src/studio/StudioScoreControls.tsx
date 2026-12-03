@@ -1,4 +1,4 @@
-import { Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
+import { Pause, Play, RotateCcw, SkipForward, Square } from 'lucide-react';
 import { useState } from 'react';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { Scene, StudioProjectV1 } from './document';
@@ -16,6 +16,7 @@ interface StudioScoreControlsProps {
   project: StudioProjectV1;
   sceneId: string;
   snapshot?: StudioScoreSnapshot;
+  modelTick?: number;
   status?: 'paused' | 'running' | 'completed' | 'failed';
   running: boolean;
   preview?: StudioScorePosition;
@@ -23,6 +24,7 @@ interface StudioScoreControlsProps {
   onPlay: (markerId?: string) => void;
   onPause: () => void;
   onReset: () => void;
+  onStop?: () => void;
   onIntent: (intent: StudioScoreIntent) => void;
   onPreview: (position: StudioScorePosition) => void;
   onLeavePreview: () => void;
@@ -191,6 +193,7 @@ export function StudioScoreControls({
   project,
   sceneId,
   snapshot,
+  modelTick = 0,
   status,
   running,
   preview,
@@ -198,6 +201,7 @@ export function StudioScoreControls({
   onPlay,
   onPause,
   onReset,
+  onStop,
   onIntent,
   onPreview,
   onLeavePreview,
@@ -254,6 +258,12 @@ export function StudioScoreControls({
             <RotateCcw size={14} aria-hidden="true" />
             Reset
           </button>
+          {onStop && (
+            <button type="button" onClick={onStop}>
+              <Square size={14} aria-hidden="true" />
+              Stop run
+            </button>
+          )}
         </div>
         <div
           className="studio-score-transport-buttons"
@@ -312,8 +322,8 @@ export function StudioScoreControls({
             Live frame {livePosition?.frame ?? 0}
             {liveScene && liveScene.id !== sceneId ? ` · ${liveScene.name}` : ''}
           </span>
-          <span title={`Simulation tick ${snapshot?.tick ?? 0}`}>
-            Simulation {((snapshot?.tick ?? 0) / studioScoreTicksPerSecond).toFixed(3)} s
+          <span title={`Simulation tick ${modelTick}`}>
+            Simulation {(modelTick / studioScoreTicksPerSecond).toFixed(3)} s
           </span>
         </div>
         <form

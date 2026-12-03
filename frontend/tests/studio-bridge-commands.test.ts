@@ -1,0 +1,265 @@
+import { describe, expect, it, vi } from 'vitest';
+import { canRunBehavior } from '../src/behaviors/trust';
+import { collaborationPermissions } from '../src/collaboration/access';
+import { blankGraph, newNode } from '../src/model/types';
+import { withStudioProject } from '../src/studio/authoring';
+import {
+  applyStudioBridgeCommands,
+  assertStudioBridgeAccess,
+  readStudioBridgeProjection,
+} from '../src/studio/bridge-commands';
+import { emptyStudioProject, getStudioProject } from '../src/studio/document';
+
+const feature = vi.hoisted(() => ({ enabled: true }));
+vi.mock(import('../src/studio/feature'), () => ({
+  get studioDevEnabled() {
+    return feature.enabled;
+  },
+}));
+
+const id = () => crypto.randomUUID();
+
+function fixture() {
+  const graph = blankGraph('MCP Studio');
+  graph.diagram.version = 9;
+  const node = newNode(graph.diagram.id, { title: 'Checkout' });
+  graph.nodes.push(node);
+  const scene = { id: id(), name: 'Checkout', frameCount: 60 };
+  const channel = { id: id(), sceneId: scene.id, name: 'Stage' };
+  const member = { id: id(), name: 'Queue marker', content: { kind: 'shape', shape: 'ellipse' } };
+  const ball = id();
+  const second = id();
+  const span = { id: id(), spriteId: ball, channelId: channel.id, firstFrame: 0, endFrame: 30 };
+  const marker = { id: id(), sceneId: scene.id, frame: 24, name: 'Open' };
+  const keyframe = { id: id(), frame: 5, value: 0.75 };
+  const chartMember = { id: id(), name: 'Chart projection', content: { kind: 'chartNode' } };
+  const chartSprite = id();
+  const definition = {
+    id: 'mcp-score-signal',
+    name: 'Signal open',
+    version: 4,
+    source: 'parameter signalName as text\non frameEntered\n  signal score signalName\nend',
+  };
+  const binding = {
+    id: id(),
+    definitionId: definition.id,
+    enabled: true,
+    parameters: { signalName: 'open' },
+  };
+  const actions = [
+    { type: 'scene.upsert', scene },
+    { type: 'channel.upsert', channel },
+    { type: 'cast.upsert', member },
+    {
+      type: 'sprite.place',
+      spriteId: ball,
+      castId: member.id,
+      position: { xPx: 0, yPx: 10, widthPx: 50, heightPx: 50 },
+    },
+    {
+      type: 'sprite.place',
+      spriteId: second,
+      castId: member.id,
+      position: { xPx: 60, yPx: 70 },
+      name: 'Second copy',
+    },
+    { type: 'cast.upsert', member: chartMember },
+    {
+      type: 'sprite.place',
+      spriteId: chartSprite,
+      castId: chartMember.id,
+      nodeId: node.id,
+      position: { xPx: 90, yPx: 40 },
+    },
+    { type: 'span.upsert', span },
+    { type: 'marker.upsert', marker },
+    {
+      type: 'cue.upsert',
+      cue: {
+        id: id(),
+        sceneId: scene.id,
+        frame: 12,
+        action: { kind: 'wait', signal: 'open', markerId: marker.id },
+      },
+    },
+    { type: 'keyframe.upsert', spanId: span.id, property: 'opacity', keyframe },
+    { type: 'behavior.definition.upsert', scope: 'frame', definition },
+    { type: 'behavior.binding.upsert', target: { sceneId: scene.id, frame: 8 }, binding },
+    { type: 'physics.enable', spriteId: ball },
+    {
+      type: 'physics.material.update',
+      spriteId: ball,
+      changes: { massKg: 4, restitution: 0.8, friction: 0.1, linearDamping: 0.3 },
+    },
+    { type: 'physics.gravity.update', gravityMps2: 12 },
+  ];
+  return { graph, actions, ball, member, second, chartSprite, node, keyframe, definition, binding };
+}
+
+describe('Studio bridge edits', () => {
+  it('prepares one editable project from an ordinary diagram and returns compact stable result IDs', () => {
+    const {
+      graph,
+      actions,
+      ball,
+      second,
+      member,
+      chartSprite,
+      node,
+      keyframe,
+      definition,
+      binding,
+    } = fixture();
+    expect(readStudioBridgeProjection(graph)).toEqual({
+      diagramId: graph.diagram.id,
+      baseVersion: 9,
+      project: null,
+      definitions: [],
+    });
+    const { graph: next, results } = applyStudioBridgeCommands(graph, { baseVersion: 9, actions });
+    expect(graph.diagram.settings.studio).toBeUndefined();
+    expect(next.diagram.version).toBe(9);
+    expect(next.nodes).toEqual([node]);
+    const { project, definitions } = readStudioBridgeProjection(next);
+    expect(project?.sprites).toMatchObject([
+      { id: ball, castId: member.id, bodyId: project?.bodies?.[0].id },
+      { id: second, castId: member.id, name: 'Second copy' },
+      { id: chartSprite, nodeId: node.id },
+    ]);
+    expect(project?.tracks?.[0]).toMatchObject({ property: 'opacity', keyframes: [keyframe] });
+    expect(project?.frameBehaviors).toMatchObject([binding]);
+    expect(project?.bodies).toMatchObject([
+      { type: 'dynamic', massKg: 4, restitution: 0.8, friction: 0.1, linearDamping: 0.3 },
+    ]);
+    expect(project?.physics?.gravityMps2).toBe(12);
+    expect(definitions).toEqual([definition]);
+    expect(canRunBehavior(graph.diagram.id, definition)).toBe(false);
+    expect(results).toHaveLength(actions.length);
+    expect(results.filter(({ type }) => type === 'keyframe.upsert')).toEqual([
+      { type: 'keyframe.upsert', id: keyframe.id, trackId: project?.tracks?.[0].id },
+    ]);
+    expect(results.filter(({ type }) => type === 'physics.material.update')[0].id).toBe(
+      project?.bodies?.[0].id,
+    );
+  });
+
+  it('retains a linked body on repeated enable and updates keys by identity', () => {
+    const { graph, actions, ball, keyframe } = fixture();
+    const first = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const before = getStudioProject(first)!;
+    const updated = applyStudioBridgeCommands(first, {
+      baseVersion: 9,
+      actions: [
+        { type: 'physics.enable', spriteId: ball },
+        {
+          ...actions.find(({ type }) => type === 'keyframe.upsert'),
+          keyframe: { ...keyframe, value: 0.25 },
+        },
+      ],
+    });
+    const after = getStudioProject(updated.graph)!;
+    expect(after.bodies).toEqual(before.bodies);
+    expect(after.tracks?.[0]).toEqual({
+      ...before.tracks?.[0],
+      keyframes: [{ ...keyframe, value: 0.25 }],
+    });
+    expect(updated.results[0].id).toBe(before.bodies?.[0].id);
+    expect(() =>
+      applyStudioBridgeCommands(first, { baseVersion: 9, actions: [actions[3]] }),
+    ).toThrow(expect.objectContaining({ status: 409, code: 'STUDIO_ID_CONFLICT' }));
+  });
+
+  it('rejects stale versions and invalid late commands without changing the saved input graph', () => {
+    const { graph, actions, member } = fixture();
+    const original = structuredClone(graph);
+    expect(() => applyStudioBridgeCommands(graph, { actions })).toThrow(
+      expect.objectContaining({ status: 428, code: 'VERSION_REQUIRED' }),
+    );
+    expect(() => applyStudioBridgeCommands(graph, { baseVersion: 8, actions })).toThrow(
+      expect.objectContaining({ status: 409, code: 'VERSION_CONFLICT' }),
+    );
+    expect(() =>
+      applyStudioBridgeCommands(graph, {
+        baseVersion: 9,
+        actions: [
+          ...actions,
+          {
+            type: 'marker.upsert',
+            marker: { id: id(), sceneId: id(), frame: 0, name: 'Missing scene' },
+          },
+        ],
+      }),
+    ).toThrow(expect.objectContaining({ status: 422, code: 'STUDIO_INVALID' }));
+    expect(() =>
+      applyStudioBridgeCommands(graph, {
+        baseVersion: 9,
+        actions: [
+          {
+            type: 'cast.upsert',
+            member: { ...member, content: { kind: 'asset', url: 'https://example.test/asset' } },
+          },
+        ],
+      }),
+    ).toThrow(expect.objectContaining({ status: 422, code: 'STUDIO_INVALID_INPUT' }));
+    expect(() =>
+      applyStudioBridgeCommands(graph, {
+        baseVersion: 9,
+        actions: [{ type: 'node.update', title: 'Injected' }],
+      }),
+    ).toThrow(expect.objectContaining({ code: 'STUDIO_INVALID_INPUT' }));
+    expect(graph).toEqual(original);
+  });
+
+  it('reads asset metadata without original bytes and protects opaque project versions', () => {
+    const { graph, actions } = fixture();
+    const asset = {
+      id: id(),
+      formatVersion: 1 as const,
+      encoding: 'base64' as const,
+      mime: 'image/png' as const,
+      data: 'AA==',
+      byteLength: 1,
+      widthPx: 6,
+      heightPx: 10,
+      sha256: '0'.repeat(64),
+    };
+    const native = withStudioProject(graph, { ...emptyStudioProject(), assets: [asset] });
+    const { data: _data, ...metadata } = asset;
+    expect(readStudioBridgeProjection(native).project?.assets).toEqual([metadata]);
+    graph.diagram.settings.studio = { schemaVersion: 8, opaque: 'preserve' };
+    expect(() => readStudioBridgeProjection(graph)).toThrow(
+      expect.objectContaining({ code: 'STUDIO_UNSUPPORTED_VERSION' }),
+    );
+    expect(() => applyStudioBridgeCommands(graph, { baseVersion: 9, actions })).toThrow(
+      expect.objectContaining({ code: 'STUDIO_UNSUPPORTED_VERSION' }),
+    );
+    expect(graph.diagram.settings.studio).toEqual({ schemaVersion: 8, opaque: 'preserve' });
+  });
+
+  it('checks the dev opt-in and denies active room owners as well as read-only roles', () => {
+    const { graph } = fixture();
+    feature.enabled = false;
+    try {
+      expect(() => assertStudioBridgeAccess(graph.diagram.id)).toThrow(
+        expect.objectContaining({ status: 404, code: 'STUDIO_COMMAND_UNAVAILABLE' }),
+      );
+    } finally {
+      feature.enabled = true;
+    }
+    expect(() => assertStudioBridgeAccess(graph.diagram.id)).not.toThrow();
+    for (const role of ['owner', 'viewer'] as const) {
+      const release = collaborationPermissions.bind(graph.diagram.id, {
+        role,
+        check() {},
+        hasSharedChanges: () => false,
+      });
+      try {
+        expect(() => assertStudioBridgeAccess(graph.diagram.id)).toThrow(
+          expect.objectContaining({ status: 403, code: 'STUDIO_SHARED_UNSUPPORTED' }),
+        );
+      } finally {
+        release();
+      }
+    }
+  });
+});

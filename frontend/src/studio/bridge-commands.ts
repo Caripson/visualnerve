@@ -1,0 +1,513 @@
+import {
+  getBehaviorLibrary,
+  isBehaviorParameters,
+  type BehaviorDefinition,
+} from '../behaviors/document';
+import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { collaborationPermissions } from '../collaboration/access';
+import { StorageError } from '../model/errors';
+import type { Graph } from '../model/types';
+import {
+  addStudioKeyframe,
+  placeStudioMember,
+  updateStudioKeyframe,
+  updateStudioSpan,
+  withStudioProject,
+} from './authoring';
+import { saveStudioBehaviorDefinition, setStudioBehaviorBinding } from './behavior-authoring';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type CastMember,
+  type Scene,
+  type ScoreChannel,
+  type ScoreSpan,
+  type StudioBehaviorInstance,
+  type StudioKeyframe,
+  type StudioMarker,
+  type StudioProjectV1,
+  type StudioScoreCue,
+} from './document';
+import { studioDevEnabled } from './feature';
+import {
+  enableStudioSpritePhysics,
+  updateStudioPhysicsGravity,
+  updateStudioPhysicsMaterial,
+} from './physics-authoring';
+
+const actionFields = {
+  'cast.upsert': ['member'],
+  'sprite.place': ['spriteId', 'castId', 'position'],
+  'scene.upsert': ['scene'],
+  'channel.upsert': ['channel'],
+  'span.upsert': ['span'],
+  'marker.upsert': ['marker'],
+  'cue.upsert': ['cue'],
+  'keyframe.upsert': ['spanId', 'property', 'keyframe'],
+  'behavior.definition.upsert': ['scope', 'definition'],
+  'behavior.binding.upsert': ['target', 'binding'],
+  'physics.enable': ['spriteId'],
+  'physics.material.update': ['spriteId', 'changes'],
+  'physics.gravity.update': ['gravityMps2'],
+} as const;
+
+const actionLimit = 32;
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+export interface StudioBridgeActionResult {
+  type: keyof typeof actionFields;
+  id: string;
+  trackId?: string;
+}
+
+export interface StudioBridgeProjection {
+  diagramId: string;
+  baseVersion: number;
+  project:
+    | (Omit<StudioProjectV1, 'assets'> & {
+        assets: Omit<StudioProjectV1['assets'][number], 'data'>[];
+      })
+    | null;
+  definitions: BehaviorDefinition[];
+}
+
+export class StudioBridgeCommandError extends StorageError {
+  readonly issues: { path: string; code: string; message: string }[];
+
+  constructor(
+    status: number,
+    readonly code: string,
+    path: string,
+    message: string,
+  ) {
+    super(status, message);
+    this.issues = [{ path, code, message }];
+  }
+}
+
+export function assertStudioBridgeAccess(diagramId: string): void {
+  if (!studioDevEnabled)
+    throw new StudioBridgeCommandError(
+      404,
+      'STUDIO_COMMAND_UNAVAILABLE',
+      'path',
+      'Open the opted-in Studio development workspace to use Studio commands.',
+    );
+  if (collaborationPermissions.role(diagramId))
+    throw new StudioBridgeCommandError(
+      403,
+      'STUDIO_SHARED_UNSUPPORTED',
+      'diagramId',
+      'Studio commands are available only in local diagrams outside an active collaboration room.',
+    );
+}
+
+function invalid(path: string, message: string): never {
+  throw new StudioBridgeCommandError(422, 'STUDIO_INVALID_INPUT', path, message);
+}
+
+function object(value: unknown, path: string): Record<string, unknown> {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value))
+  )
+    invalid(path, 'Provide a JSON object.');
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== 'string' || !descriptor?.enumerable || !('value' in descriptor))
+      invalid(path, 'Provide a JSON object with data fields.');
+  }
+  return value as Record<string, unknown>;
+}
+
+function fields(
+  value: unknown,
+  path: string,
+  required: readonly string[],
+  optional: readonly string[] = [],
+) {
+  const record = object(value, path);
+  for (const key of required)
+    if (!Object.hasOwn(record, key)) invalid(`${path}.${key}`, 'Provide this field.');
+  for (const key of Object.keys(record))
+    if (!required.includes(key) && !optional.includes(key))
+      invalid(`${path}.${key}`, 'Unknown field.');
+  return record;
+}
+
+function stableId(value: unknown, path: string): string {
+  if (typeof value !== 'string' || !uuid.test(value)) invalid(path, 'Provide a stable UUID.');
+  return value;
+}
+
+function identifier(value: unknown, path: string): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 200)
+    invalid(path, 'Provide an ID of 1–200 characters.');
+  return value;
+}
+
+function text(value: unknown, path: string): string {
+  if (typeof value !== 'string' || !value.trim()) invalid(path, 'Provide nonempty text.');
+  return value;
+}
+
+function number(value: unknown, path: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    invalid(path, 'Provide a finite number.');
+  return value;
+}
+
+function entity<T extends { id: string }>(
+  value: unknown,
+  path: string,
+  required: readonly string[],
+): T {
+  const record = fields(value, path, ['id', ...required]);
+  stableId(record.id, `${path}.id`);
+  return record as T;
+}
+
+function upsert<T extends { id: string }>(items: readonly T[], item: T): T[] {
+  return items.some(({ id }) => id === item.id)
+    ? items.map((current) => (current.id === item.id ? item : current))
+    : [...items, item];
+}
+
+function studioProject(graph: Graph): StudioProjectV1 | undefined {
+  const project = getStudioProject(graph);
+  if (!project && graph.diagram.settings.studio !== undefined)
+    throw new StudioBridgeCommandError(
+      409,
+      'STUDIO_UNSUPPORTED_VERSION',
+      'project',
+      'Open a supported Studio project version.',
+    );
+  return project;
+}
+
+export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection {
+  const project = studioProject(graph);
+  return structuredClone({
+    diagramId: graph.diagram.id,
+    baseVersion: graph.diagram.version,
+    project: project
+      ? { ...project, assets: project.assets.map(({ data: _data, ...asset }) => asset) }
+      : null,
+    definitions: getBehaviorLibrary(graph).definitions.filter(
+      ({ version }) => version === BEHAVIOR_STUDIO_VERSION,
+    ),
+  });
+}
+
+function applyAction(graph: Graph, value: unknown, path: string) {
+  const raw = object(value, path);
+  if (typeof raw.type !== 'string' || !Object.hasOwn(actionFields, raw.type))
+    invalid(`${path}.type`, 'Choose a supported Studio command.');
+  const type = raw.type as keyof typeof actionFields;
+  const input = fields(
+    raw,
+    path,
+    ['type', ...actionFields[type]],
+    type === 'sprite.place' ? ['name', 'nodeId'] : [],
+  );
+  const project = studioProject(graph)!;
+  const done = (next: Graph, id: string, trackId?: string) => ({
+    graph: next,
+    result: { type, id, ...(trackId ? { trackId } : {}) } satisfies StudioBridgeActionResult,
+  });
+
+  switch (type) {
+    case 'cast.upsert': {
+      const member = entity<CastMember>(input.member, `${path}.member`, ['name', 'content']);
+      const contentPath = `${path}.member.content`;
+      const content = object(member.content, contentPath);
+      switch (content.kind) {
+        case 'asset':
+          fields(content, contentPath, ['kind', 'assetId']);
+          break;
+        case 'shape':
+          fields(content, contentPath, ['kind', 'shape']);
+          break;
+        case 'text':
+          fields(content, contentPath, ['kind', 'text']);
+          break;
+        case 'chartNode':
+          fields(content, contentPath, ['kind']);
+          break;
+        default:
+          invalid(`${contentPath}.kind`, 'Choose a supported Cast content kind.');
+      }
+      return done(
+        withStudioProject(graph, { ...project, cast: upsert(project.cast, member) }),
+        member.id,
+      );
+    }
+    case 'sprite.place': {
+      const id = stableId(input.spriteId, `${path}.spriteId`);
+      if (project.sprites.some((sprite) => sprite.id === id))
+        throw new StudioBridgeCommandError(
+          409,
+          'STUDIO_ID_CONFLICT',
+          `${path}.spriteId`,
+          'This sprite ID already exists.',
+        );
+      const position = fields(
+        input.position,
+        `${path}.position`,
+        ['xPx', 'yPx'],
+        ['widthPx', 'heightPx'],
+      );
+      const next = placeStudioMember(
+        graph,
+        stableId(input.castId, `${path}.castId`),
+        {
+          xPx: number(position.xPx, `${path}.position.xPx`),
+          yPx: number(position.yPx, `${path}.position.yPx`),
+          ...(Object.hasOwn(position, 'widthPx')
+            ? { widthPx: number(position.widthPx, `${path}.position.widthPx`) }
+            : {}),
+          ...(Object.hasOwn(position, 'heightPx')
+            ? { heightPx: number(position.heightPx, `${path}.position.heightPx`) }
+            : {}),
+        },
+        {
+          id,
+          ...(Object.hasOwn(input, 'name') ? { name: text(input.name, `${path}.name`) } : {}),
+          ...(Object.hasOwn(input, 'nodeId')
+            ? { nodeId: identifier(input.nodeId, `${path}.nodeId`) }
+            : {}),
+        },
+      );
+      return done(next.graph, next.spriteId);
+    }
+    case 'scene.upsert': {
+      const scene = entity<Scene>(input.scene, `${path}.scene`, ['name', 'frameCount']);
+      return done(
+        withStudioProject(graph, { ...project, scenes: upsert(project.scenes, scene) }),
+        scene.id,
+      );
+    }
+    case 'channel.upsert': {
+      const channel = entity<ScoreChannel>(input.channel, `${path}.channel`, ['name', 'sceneId']);
+      return done(
+        withStudioProject(graph, { ...project, channels: upsert(project.channels, channel) }),
+        channel.id,
+      );
+    }
+    case 'span.upsert': {
+      const span = entity<ScoreSpan>(input.span, `${path}.span`, [
+        'channelId',
+        'spriteId',
+        'firstFrame',
+        'endFrame',
+      ]);
+      const previous = project.spans.find(({ id }) => span.id === id);
+      if (previous && previous.spriteId !== span.spriteId)
+        throw new StudioBridgeCommandError(
+          409,
+          'STUDIO_ID_CONFLICT',
+          `${path}.span.spriteId`,
+          'This span already belongs to another sprite.',
+        );
+      const next = previous
+        ? updateStudioSpan(graph, span.id, {
+            channelId: span.channelId,
+            firstFrame: span.firstFrame,
+            endFrame: span.endFrame,
+          })
+        : withStudioProject(graph, { ...project, spans: [...project.spans, span] });
+      return done(next, span.id);
+    }
+    case 'marker.upsert': {
+      const marker = entity<StudioMarker>(input.marker, `${path}.marker`, [
+        'sceneId',
+        'frame',
+        'name',
+      ]);
+      return done(
+        withStudioProject(graph, { ...project, markers: upsert(project.markers ?? [], marker) }),
+        marker.id,
+      );
+    }
+    case 'cue.upsert': {
+      const cue = entity<StudioScoreCue>(input.cue, `${path}.cue`, ['sceneId', 'frame', 'action']);
+      const actionPath = `${path}.cue.action`;
+      const action = object(cue.action, actionPath);
+      if (action.kind === 'wait') fields(action, actionPath, ['kind', 'signal'], ['markerId']);
+      else if (action.kind === 'goto' || action.kind === 'loop')
+        fields(action, actionPath, ['kind', 'markerId']);
+      else invalid(`${actionPath}.kind`, 'Choose goto, loop or wait.');
+      return done(
+        withStudioProject(graph, { ...project, cues: upsert(project.cues ?? [], cue) }),
+        cue.id,
+      );
+    }
+    case 'keyframe.upsert': {
+      const spanId = stableId(input.spanId, `${path}.spanId`);
+      const property = input.property;
+      if (
+        property !== 'position' &&
+        property !== 'scale' &&
+        property !== 'color' &&
+        property !== 'opacity'
+      )
+        invalid(`${path}.property`, 'Choose position, scale, color or opacity.');
+      const keyframe = entity<StudioKeyframe>(input.keyframe, `${path}.keyframe`, [
+        'frame',
+        'value',
+      ]);
+      if (property === 'position') fields(keyframe.value, `${path}.keyframe.value`, ['xPx', 'yPx']);
+      const track = project.tracks?.find(
+        (item) => item.spanId === spanId && item.property === property,
+      );
+      const next = track?.keyframes.some(({ id }) => id === keyframe.id)
+        ? updateStudioKeyframe(graph, track.id, keyframe.id, keyframe)
+        : addStudioKeyframe(graph, spanId, property, keyframe, keyframe.id);
+      const trackId =
+        track?.id ??
+        studioProject(next)?.tracks?.find(
+          (item) => item.spanId === spanId && item.property === property,
+        )?.id;
+      return done(next, keyframe.id, trackId);
+    }
+    case 'behavior.definition.upsert': {
+      const scope = input.scope;
+      if (scope !== 'sprite' && scope !== 'frame')
+        invalid(`${path}.scope`, 'Choose sprite or frame.');
+      const definition = fields(input.definition, `${path}.definition`, [
+        'id',
+        'name',
+        'version',
+        'source',
+      ]);
+      if (definition.version !== BEHAVIOR_STUDIO_VERSION)
+        invalid(`${path}.definition.version`, 'Choose Studio language version 4.');
+      const id = identifier(definition.id, `${path}.definition.id`);
+      if (typeof definition.source !== 'string')
+        invalid(`${path}.definition.source`, 'Provide Behavior source text.');
+      const next = saveStudioBehaviorDefinition(graph, scope, {
+        id,
+        version: definition.version,
+        name: text(definition.name, `${path}.definition.name`),
+        source: definition.source,
+      });
+      return done(next, id);
+    }
+    case 'behavior.binding.upsert': {
+      const targetPath = `${path}.target`;
+      const rawTarget = object(input.target, targetPath);
+      const target = Object.hasOwn(rawTarget, 'spriteId')
+        ? {
+            spriteId: stableId(
+              fields(rawTarget, targetPath, ['spriteId']).spriteId,
+              `${targetPath}.spriteId`,
+            ),
+          }
+        : {
+            sceneId: stableId(
+              fields(rawTarget, targetPath, ['sceneId', 'frame']).sceneId,
+              `${targetPath}.sceneId`,
+            ),
+            frame: number(rawTarget.frame, `${targetPath}.frame`),
+          };
+      const binding = entity<Omit<StudioBehaviorInstance, 'spriteId'>>(
+        input.binding,
+        `${path}.binding`,
+        ['definitionId', 'enabled', 'parameters'],
+      );
+      identifier(binding.definitionId, `${path}.binding.definitionId`);
+      if (typeof binding.enabled !== 'boolean')
+        invalid(`${path}.binding.enabled`, 'Provide a boolean.');
+      if (!isBehaviorParameters(binding.parameters))
+        invalid(`${path}.binding.parameters`, 'Provide valid Behavior parameters.');
+      return done(setStudioBehaviorBinding(graph, target, binding), binding.id);
+    }
+    case 'physics.enable': {
+      const spriteId = stableId(input.spriteId, `${path}.spriteId`);
+      const next = enableStudioSpritePhysics(graph, spriteId);
+      const id = studioProject(next)?.sprites.find((sprite) => sprite.id === spriteId)?.bodyId;
+      if (!id) invalid(`${path}.spriteId`, 'Choose a sprite that can use physics.');
+      return done(next, id);
+    }
+    case 'physics.material.update': {
+      const spriteId = stableId(input.spriteId, `${path}.spriteId`);
+      const bodyId = project.sprites.find(({ id }) => id === spriteId)?.bodyId;
+      const body = project.bodies?.find(({ id }) => id === bodyId);
+      if (!body) invalid(`${path}.spriteId`, 'Choose a sprite with a physics body.');
+      const changesPath = `${path}.changes`;
+      const changes = fields(
+        input.changes,
+        changesPath,
+        [],
+        body.type === 'dynamic'
+          ? ['massKg', 'restitution', 'friction', 'linearDamping']
+          : ['restitution', 'friction'],
+      );
+      if (!Object.keys(changes).length)
+        invalid(changesPath, 'Provide at least one material change.');
+      const material = Object.fromEntries(
+        Object.entries(changes).map(([key, value]) => [
+          key,
+          number(value, `${changesPath}.${key}`),
+        ]),
+      );
+      return done(updateStudioPhysicsMaterial(graph, body.id, material), body.id);
+    }
+    case 'physics.gravity.update': {
+      if (!project.physics) invalid(`${path}.gravityMps2`, 'Enable physics on a sprite first.');
+      return done(
+        updateStudioPhysicsGravity(graph, number(input.gravityMps2, `${path}.gravityMps2`)),
+        project.physics.id,
+      );
+    }
+  }
+}
+
+/** Prepare one graph post-image and a small receipt payload for the caller's committing transaction. */
+export function applyStudioBridgeCommands(
+  graph: Graph,
+  input: unknown,
+): { graph: Graph; results: StudioBridgeActionResult[] } {
+  const body = fields(input, 'body', ['actions'], ['baseVersion']);
+  const version = body.baseVersion;
+  if (!Object.hasOwn(body, 'baseVersion'))
+    throw new StudioBridgeCommandError(
+      428,
+      'VERSION_REQUIRED',
+      'baseVersion',
+      'Read the current Studio diagram version before applying commands.',
+    );
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1)
+    invalid('baseVersion', 'Use a positive safe integer.');
+  if (version !== graph.diagram.version)
+    throw new StudioBridgeCommandError(
+      409,
+      'VERSION_CONFLICT',
+      'baseVersion',
+      'The diagram changed. Read the current version and review the commands again.',
+    );
+  if (!Array.isArray(body.actions) || !body.actions.length || body.actions.length > actionLimit)
+    invalid('actions', `Supply 1–${actionLimit} ordered Studio commands.`);
+
+  let next = studioProject(graph) ? graph : withStudioProject(graph, emptyStudioProject());
+  const results: StudioBridgeActionResult[] = [];
+  for (const [index, raw] of body.actions.entries()) {
+    const path = `actions.${index}`;
+    try {
+      const applied = applyAction(next, raw, path);
+      next = applied.graph;
+      results.push(applied.result);
+    } catch (error) {
+      if (error instanceof StorageError && !('code' in error))
+        throw new StudioBridgeCommandError(
+          error.status,
+          'STUDIO_INVALID_ACTION',
+          path,
+          error.message,
+        );
+      throw error;
+    }
+  }
+  return { graph: next, results };
+}

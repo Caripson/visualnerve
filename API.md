@@ -400,6 +400,8 @@ Send to `POST /diagrams/DIAGRAM_UUID/bulk`. `parentExternalId` resolves a node h
 
 Studio development project JSON and backups use the Studio editor's import and export controls. The bridge's native JSON and workspace transfer endpoints return 422 if the requested transfer contains Studio data. A generic diagram settings patch or graph replacement preserves the saved Studio extension. If it omits the Behavior library for a Studio project, the saved library is retained. [Studio development contract](docs/STUDIO_DEV_CONTRACT.md)
 
+For a connected Studio dev tab, the loopback `/diagrams/{diagramId}/studio` routes provide project inspection, atomic authoring batches and live Studio controls. The OpenAPI operations are marked dev-only and use the same permission and receipt flow in REST and MCP. [Studio development commands and examples](docs/STUDIO_DEV_MCP.md)
+
 `POST /export` accepts `{ "diagramId": "UUID", "format": "json" | "markdown" | "svg" }` with Read only access. JSON returns the canonical exchange document. Markdown and SVG return a JSON string; save SVG text as an `.svg` file with MIME `image/svg+xml`. SVG adds optional `scope: "complete" | "viewport" | "selected"` (default `complete`). Selected scope requires `nodeIds` with 1–20,000 unique existing node UUIDs; other scopes reject `nodeIds`, and area options are rejected for JSON/Markdown. Unknown formats/options return 422. Rendering never opens or changes the diagram.
 
 For `format: "svg"`, set `transparentBackground: true` to omit the canvas background and retain node fills and the chosen export area. Omission or `false` uses the opaque canvas background. The option requires a boolean and returns 422 for JSON or Markdown.

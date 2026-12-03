@@ -1,0 +1,71 @@
+# Fyra demoflöden för Visual Nerve Studio
+
+Starta Studio från en lokal checkout. Skapa ett tillfälligt krypterat workspace om Studio visar startguiden. Spara återställningsnyckeln och godkänn lokal lagring. Studioläget använder ett eget lokalt workspace.
+
+```sh
+cd frontend
+npm ci
+VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
+```
+
+Öppna Studio och importera exempelfilerna via **Import** i vänsterspalten. Filerna innehåller syntetiska data. [Studio lokalt](http://127.0.0.1:5183/?studio=1)
+
+## 1. Från skiss till Normaldag och Rusning
+
+1. Importera köexemplet. Öppna **Cast**, välj **Add image** och lägg till kassaskissen. Använd **Place on Stage** eller dra bilden till Stage och markera **Lock geometry**. Välj **Fit view** i Stage om en nod hamnar utanför arbetsytan. [Köexemplet](../frontend/tests/fixtures/studio/queue-score.json) · [Kassaskissen](../frontend/tests/fixtures/studio/checkout-whiteboard.png)
+2. Välj noden **Work**. Använd **Add next** och **Insert work step** för att lägga in en ansluten arbetsnod. Upprepa från den nya noden. Öppna **Assumptions** och ge de två nya noderna namnen **Checkout** och **Receipt**. Ange behandlingstiderna `0.003` respektive `0.002` minuter. Sätt **Source start (minutes)** till `0.05` på **Arrivals** och byt namn på **Revenue** till **Exit**.
+3. I **Assumptions** väljer du den ursprungliga noden **Work** och klickar på **Delete process node**. Öppna **connections** och koppla **Arrivals** till **Checkout**. Sätt **Travel time** till `0` på **Checkout → Receipt** och **Receipt → Exit** så att hela flödet hinner köra inom åtta sekunder. Välj **Apply assumptions**. Den färdiga kedjan ska vara **Arrivals → Checkout → Receipt → Exit**.
+4. Välj **Fit view** på Stage så att hela kedjan ryms mellan panelerna. Välj **Play** och tryck **Hold Score** när **Normalday** visas. Över 20 väntande flyttar signalen Score till **Rush**, där kön och simuleringstiden fortsätter förändras medan Score hålls stilla. Under 10 väntande flyttar styrspåret tillbaka till **Normalday**. Både **Checkout** och **Receipt** visar 24 slutförda arbetsenheter när körningen är klar.
+5. Under en ny körning kan du välja **Pause**, förhandsvisa en annan frame med **Preview** och återgå med **Return to live Score**. Den pausade simuleringsklockan och kölängden ska vara desamma som före förhandsvisningen.
+
+Importera kön med Behaviors för att se en faktisk reservkassa. De två sprites som heter **Checkout staff A** och **Checkout staff B** delar samma definition och använder egna opacitetsvärden. Välj en av dem och välj **Checkout staff opacity** i listan **Saved Behavior** i Inspector. Under **Frame code**, sätt **Frame for code** till 60 och välj **Present the rush** i motsvarande lista. Använd **Review saved source** och **Allow saved source** för båda. [Kön med Behaviors](../frontend/tests/fixtures/studio/queue-behaviors.json)
+
+Öppna **Model Behaviors** i Score. Granska och godkänn **Watch checkout queue** och **Open reserve checkout**, markera **Run saved model Behaviors** och välj **Work** i **Close reserve below the return threshold**. Spåret **Model reserve trace** visar att den andra kassan öppnar, slutför den pågående kunden och stänger. **Behavior trace** visar frame-koden och varje sprites egna rader och kodpositioner. Följ kön och arbetsnodernas kapacitet på Stage för att hitta flaskhalsen.
+
+## 2. Nedräkning i Stage-helskärm
+
+1. Importera nedräkningsexemplet. [Nedräkning](../frontend/tests/fixtures/studio/countdown.json)
+2. Välj en frame under **Preview frame** och tryck **Preview**. Rutan ändrar position, storlek, färg och opacitet längs de sparade nyckelbilderna. Välj **Stage fullscreen** och använd **Exit fullscreen** eller Escape för att återställa fokus.
+3. Återgå till Score, tryck **Play** och sedan **Pause**. Siffran följer Score-klockan. **Reset** återställer startläget. För att prova redigering, välj ett sprite-intervall i Score och ändra en nyckelbild i Inspector. Spara, ångra och ladda om för att verifiera ändringen.
+4. Prova **Animate keyframes** i köexemplet. Växlingen styr vad som renderas på Stage. Samma seed och indata ger samma modellvärden.
+
+## 3. Bygg kövarianten via MCP
+
+Starta den lokala bryggan för samma webbläsarflik, lås upp och ge **Read + write** i Settings. Exemplet skapar scen, kanaler, Cast och sprites, markörer, nyckelbilder, Behavior och en fysisk kropp i ett ordnat skrivkommando. [Exakta anrop för REST och MCP](STUDIO_DEV_MCP.md)
+
+Öppna diagrammet i Studio, välj en av de skapade spritesen och ändra ett värde i Inspector. Ångra, spara och öppna igen. Granska de sparade källorna lokalt före Play. Läs `activeRunId` från Studio-projektionen för att jämföra UI-körningen med en ny MCP-körning vid samma revision, seed och indata. Följ spåren för Score, kroppar och modellhändelser.
+
+## 4. Rita och studsa en boll
+
+1. Skapa ett tomt diagram. Välj **Draw circle** och dra en cirkel på Stage. Välj **Enable physics** i Inspector och sätt **Mass (kg)** till 2.5 och **Restitution (bounce)** till 0.8.
+2. Välj **Draw rectangle** och dra ett golv under bollen som är bredare än bollen. Aktivera fysik även för golvet. Cirkeln är dynamisk och rektangeln statisk.
+3. Tryck **Play**. Bollen faller, kolliderar och får positiv Y-hastighet efter studsen. **Physics contacts** visar kontakten. **Hold Score** låter bollen fortsätta när Score står stilla. **Pause** fryser position och hastighet. **Reset** återställer läge, hastighet och kontaktspår.
+4. Välj **Stop run** före nästa redigering. Sätt bollens restitution till 0 och massan till 1 och starta om. Jämför studsen. Öppna sedan diagrammet igen och kontrollera att fysikvärdena sparats.
+
+För att prova ett kontaktbehavior, välj cirkeln och öppna **Sprite Behaviors** i Inspector. Skapa en Behavior med **New Behavior**, spara och granska källan, välj **Allow saved source** och **Attach Behavior**. Följ bollens opacitet och kodpositionen i **Behavior trace**.
+
+```text
+property hits as number = 0
+on spriteContact
+  set hits to hits + 1
+  set opacity of sprite to 60 + hits
+end
+```
+
+## Kontroller inför beslut
+
+Det lokala Chrome-provet körs med `npm exec playwright test -- -c playwright.studio.config.ts` från `frontend`. Installera Chromium för Playwright eller sätt `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` till en lokal Chrome-binär. Demosviten använder disponibla krypterade workspaces. För att inkludera REST- och MCP-provet, kör bryggan lokalt med `--bridge --dev --allowed-origin http://127.0.0.1:5183` och sätt `VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL` till bryggans HTTP-adress.
+
+| Kontroll | Observerat i dev |
+| --- | --- |
+| Skiss, processteg och kö | En låst originalbild och två nya körbara steg med sparade kopplingar. Båda steg slutförde 24 ärenden. Score stod kvar på frame 30 medan kön sjönk, och simuleringen avslutades vid 8,000 sekunder. |
+| Äldre projekt, Cast och layout | Ett bildoriginal återanvändes i flera sprites. Byte och ångra bevarade identiteterna. Chrome återställde spara/öppna, panelsättning, markering och fokus efter omladdning och helskärm. Vanlig nodredigering fungerade med Score stängt. |
+| Behaviors och nyckelbilder | Samma Behavior gav olika opaciteter för två sprites. Frame- och reservspår gick att spela om i samma ordning. Felaktiga driveranspråk och en signalstorm stoppades och spårades. Nedräkningen återgav position, skala, färg och opacitet vid förhandsvisning och paus. |
+| REST och MCP | En riktig Go-brygga körde mot Chrome med krypterad lagring. Samma kvitto kunde hämtas via REST efter MCP-skrivning. Gammal revision och ogiltig batch avvisades. Hela batchen gick att ångra och göra om. UI- och MCP-körningen gav samma kö-, Score-, Behavior- och fysikresultat för samma underlag. Byte till Read only stoppade den fjärrstartade körningen. |
+| Ritad fysik | Chrome visade fall, positiv Y-hastighet efter kontakt, ändrad opacitet från kontaktbehavior och ett nollställt kroppstillstånd efter Reset. Riktade tester jämförde massa, restitution och resultat vid 15, 30, 60 och 120 renderade bilder per sekund. |
+
+En oberoende granskare hittade flaskhalsen på noden **Work** i det färdiga köexemplet. Noden visade **Congested**, kapacitet 1, fullt utnyttjande och 23 väntande. När Score höll frame 30 sjönk kön till 18. Med båda dockorna öppna låg en del av noden först utanför Stage vid 1440 × 900. **Fit view** visade hela flödet.
+
+Studio i denna sprint stöder dynamiska cirklar, statiska rektanglar och kontaktstart. Position och storlek för fysiksprites ägs av kroppen. Behaviors kräver granskning per källa. Körningar och spår finns i den aktiva webbläsarens minne. Utökade kroppstyper, fler kontakthändelser, delningsflöden och arkiverad Studio-replay tillhör senare etapper. [Modell- och klockkontrakt](STUDIO_DEV_CONTRACT.md)
+
+Sprintbeslutet dokumenteras i Linear efter genomgång av demorna. [CAR-320](https://linear.app/caripson/issue/CAR-320)

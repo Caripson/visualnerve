@@ -43,6 +43,7 @@ import type {
 } from './protocol';
 import { getStudioProject } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
+import { studioBridgeGrant } from '../studio/bridge-authority';
 import { createEmptySimulationModel } from './starter';
 
 export type SimulationStartOptions = RunOptions & {
@@ -80,18 +81,23 @@ export interface StudioSimulationView {
   error?: string;
 }
 
-type StudioSimulationStart = Pick<StudioRunCapture, 'start' | 'queueSignals'> & {
+export type StudioSimulationStart = Pick<StudioRunCapture, 'start' | 'queueSignals'> & {
+  baseVersion?: number;
   seed?: number;
   durationSeconds?: number;
   useModelBehaviors?: boolean;
+  origin?: 'ui' | 'api';
+  beforeWrite?: (scope: WorkspaceStorage) => Promise<void>;
 };
 type StudioControl = Exclude<StudioWorkerCommand, { kind: 'studio-start' }>;
 interface LiveStudioRun {
   view: StudioSimulationView;
+  origin: 'ui' | 'api';
   operation: WorkspaceOperation;
   client?: ReturnType<typeof createStudioSimulationClient>;
   ownership?: RunOwnership;
   behaviorAuthority?: BehaviorAuthority;
+  bridgeGrant?: AbortSignal;
   abort: () => void;
 }
 interface LiveRun {
@@ -357,6 +363,7 @@ export class SimulationService {
     });
     const releaseWorker = this.reserveWorker();
     const generation = this.generation;
+    const bridgeGrant = input.origin === 'api' ? studioBridgeGrant() : undefined;
     const start = Symbol(diagramId);
     this.studioStarts.set(diagramId, start);
     let operation: WorkspaceOperation | undefined;
@@ -374,15 +381,27 @@ export class SimulationService {
               403,
               'Accept local browser storage before starting Studio playback.',
             );
+          if (input.origin === 'api' && (await scope.settings.get('mcp-access'))?.value !== 'write')
+            throw new StorageError(
+              403,
+              'Studio playback through MCP requires Read + write access.',
+            );
+          await input.beforeWrite?.(scope);
           return scope.graph(diagramId);
         },
       );
       await operation.check();
+      bridgeGrant?.throwIfAborted();
       if (generation !== this.generation || this.studioStarts.get(diagramId) !== start)
         throw new StorageError(409, 'Studio playback was cancelled.');
       if (collaborationPermissions.role(diagramId))
         throw new StorageError(403, 'Studio playback requires a local project.');
       if (!current) throw new StorageError(404, 'Studio project does not exist.');
+      if (input.baseVersion !== undefined && current.diagram.version !== input.baseVersion)
+        throw new StorageError(
+          409,
+          'The saved Studio revision changed. Read the current project again.',
+        );
       if (
         JSON.stringify(current.diagram.settings.studio) !== JSON.stringify(capture.project) ||
         JSON.stringify(current.simulation ?? createEmptySimulationModel()) !==
@@ -423,14 +442,17 @@ export class SimulationService {
           model: capture.model,
           options: capture.options,
         },
+        origin: input.origin ?? 'ui',
         operation,
         ownership,
         behaviorAuthority,
+        bridgeGrant,
         abort: () => this.stopStudio(diagramId, id),
       };
       live = entry;
       this.studioRuns.set(diagramId, entry);
       operation.signal.addEventListener('abort', entry.abort, { once: true });
+      bridgeGrant?.addEventListener('abort', entry.abort, { once: true });
       entry.client = createStudioSimulationClient(capture, (update) => {
         if (this.studioRuns.get(diagramId) !== entry || entry.operation.signal.aborted) return;
         if (update.kind === 'error') {
@@ -457,15 +479,28 @@ export class SimulationService {
     }
   }
 
-  async controlStudio(diagramId: string, id: string, command: StudioControl) {
+  async controlStudio(
+    diagramId: string,
+    id: string,
+    command: StudioControl | { kind: 'studio-stop' },
+    beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+    requestGrant?: AbortSignal,
+  ) {
     const live = this.studioRuns.get(diagramId);
     if (!live || live.view.id !== id || !live.client)
       throw new StorageError(409, 'The Studio runtime ended. Play the current project again.');
     await live.operation.check();
+    if (beforeWrite) {
+      await live.operation.storage.atomic('r', ['settings'], beforeWrite);
+      await live.operation.check();
+    }
     if (this.studioRuns.get(diagramId) !== live || collaborationPermissions.role(diagramId))
       throw new StorageError(403, 'Studio playback is no longer available for this project.');
+    requestGrant?.throwIfAborted();
+    live.bridgeGrant?.throwIfAborted();
     if (live.behaviorAuthority) assertBehaviorAuthority(diagramId, live.behaviorAuthority);
-    live.client.send(command);
+    if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
+    else live.client.send(command);
   }
 
   stopStudio(diagramId: string, id?: string) {
@@ -474,6 +509,7 @@ export class SimulationService {
     if (!live || (id && live.view.id !== id)) return;
     this.studioRuns.delete(diagramId);
     live.operation.signal.removeEventListener('abort', live.abort);
+    live.bridgeGrant?.removeEventListener('abort', live.abort);
     live.client?.dispose();
     live.ownership?.release();
     live.operation.dispose();
@@ -523,7 +559,8 @@ export class SimulationService {
         .then(({ consent, write, diagrams }) => {
           if (!this.observer || token !== this.permissionRefresh) return;
           for (const [diagramId, live] of this.studioRuns)
-            if (!consent || !diagrams.has(diagramId)) this.stopStudio(diagramId, live.view.id);
+            if (!consent || !diagrams.has(diagramId) || (live.origin === 'api' && !write))
+              this.stopStudio(diagramId, live.view.id);
           for (const live of this.runs.values()) {
             const unavailable = !consent || !diagrams.has(live.view.run.diagramId);
             if (unavailable || (live.replayOrigin === 'api' && !write))

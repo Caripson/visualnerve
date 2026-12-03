@@ -498,6 +498,8 @@ With current Read + write access, `{ "path": "/workspace/lock", "method": "POST"
 
 Explicit authorized AI/API requests and ordinary exports expose readable content. Browser encrypted backups are separate from semantic `GET /workspace/export`, retain their original credentials, and cannot be recalled by changing the live password or rotating its key. Keep passwords/recovery keys out of prompts, tool arguments and logs. Existing www/staging workspaces remain separate until the user performs and verifies full transfer in the browser. Studio development projects use the Studio editor for native JSON and workspace transfers. Generic graph and diagram updates preserve the saved Studio extension. An omitted Behavior library on a Studio project update retains that project's saved library. [Studio development contract](STUDIO_DEV_CONTRACT.md)
 
+The loopback Studio development workspace supports atomic authoring batches and live Studio run controls via the same two MCP tools. Each operation is marked dev-only in OpenAPI, and execution requires a connected Studio dev tab. [Studio MCP examples](STUDIO_DEV_MCP.md)
+
 ## Parallel cases and background exports
 
 Bridge 0.11.0 bundles discoverable fork/join and asynchronous SVG contracts. The live browser must also be current. Inspect `GET /simulation/capabilities` and `GET /exports/capabilities`; transport health lists software, not grants. All supported MCP clients use the same `visual_nerve_request` tool and semantic endpoints.

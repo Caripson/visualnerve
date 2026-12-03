@@ -11,6 +11,8 @@ import {
 import type { Graph } from '../model/types';
 import type { SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
+import { studioBodyTransform } from './physics-authoring';
+import type { StudioPhysicsSnapshot } from './physics-runtime';
 import './stage-sprites.css';
 
 type StagePosition = { xPx: number; yPx: number };
@@ -54,6 +56,7 @@ export function StudioStageSprites({
   move,
   animation,
   opacityOverrides,
+  physics,
 }: {
   graph: Graph;
   project: StudioProjectV1;
@@ -63,6 +66,7 @@ export function StudioStageSprites({
   move: (id: string, position: StagePosition) => void;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
+  physics?: StudioPhysicsSnapshot;
 }) {
   const flow = useReactFlow();
   const diagramId = graph.diagram.id;
@@ -80,6 +84,14 @@ export function StudioStageSprites({
   const behaviorOpacity = useMemo(
     () => new Map(opacityOverrides?.map((change) => [change.spriteId, change])),
     [opacityOverrides],
+  );
+  const bodyDefinitions = useMemo(
+    () => new Map(project.bodies?.map((body) => [body.id, body])),
+    [project.bodies],
+  );
+  const bodyStates = useMemo(
+    () => new Map(physics?.bodies.map((body) => [body.id, body])),
+    [physics],
   );
 
   const canContinue = useCallback(
@@ -227,14 +239,22 @@ export function StudioStageSprites({
           const node = sprite.nodeId ? nodes.get(sprite.nodeId) : undefined;
           const dragging = interactive && !sprite.locked && preview?.spriteId === sprite.id;
           const pose = animation?.get(sprite.id);
-          const { xPx, yPx } = dragging ? preview.position : (pose?.position ?? sprite.transform);
-          const { widthPx, heightPx, rotationRad } = sprite.transform;
+          const body = sprite.bodyId ? bodyDefinitions.get(sprite.bodyId) : undefined;
+          const bodyState = body && bodyStates.get(body.id);
+          const bodyTransform =
+            bodyState && project.physics
+              ? studioBodyTransform(body, bodyState.pose, project.physics.pixelsPerMetre)
+              : undefined;
+          const { xPx, yPx } = dragging
+            ? preview.position
+            : (bodyTransform ?? pose?.position ?? sprite.transform);
+          const { widthPx, heightPx, rotationRad } = bodyTransform ?? sprite.transform;
           const assetUrl = asset ? `data:${asset.mime};base64,${asset.data}` : undefined;
           const color = pose?.color;
-          const scale = pose?.scale ?? 1;
+          const scale = body ? 1 : (pose?.scale ?? 1);
           const effect = behaviorOpacity.get(sprite.id);
           const opacity =
-            effect && pose?.spanId === effect.spanId && !pose.drivers.opacity
+            effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
               ? effect.percent / 100
               : (pose?.opacity ?? sprite.opacity);
           return (
@@ -243,6 +263,7 @@ export function StudioStageSprites({
               className="studio-stage-sprite"
               data-sprite-id={sprite.id}
               data-span-id={pose?.spanId}
+              data-body-id={body?.id}
               data-locked={sprite.locked === true}
               data-selected={interactive && selection === sprite.id}
               data-dragging={dragging || undefined}

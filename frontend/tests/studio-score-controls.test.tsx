@@ -98,7 +98,9 @@ it('routes Pause and Reset independently of Hold, Resume, Next and Goto', () => 
 it('previews another scene without mutating clocks and returns without resuming live playback', () => {
   const props = controlsProps();
   const state = snapshot();
-  const { rerender } = render(<StudioScoreControls {...props} running snapshot={state} />);
+  const { rerender } = render(
+    <StudioScoreControls {...props} running snapshot={state} modelTick={1200} />,
+  );
   fireEvent.change(screen.getByRole('combobox', { name: 'Preview scene' }), {
     target: { value: 'later' },
   });
@@ -109,11 +111,16 @@ it('previews another scene without mutating clocks and returns without resuming 
   expect(props.onPreview).toHaveBeenCalledExactlyOnceWith({ sceneId: 'later', frame: 24 });
   expect(props.onIntent).not.toHaveBeenCalled();
   rerender(
-    <StudioScoreControls {...props} snapshot={state} preview={{ sceneId: 'later', frame: 24 }} />,
+    <StudioScoreControls
+      {...props}
+      snapshot={state}
+      modelTick={1200}
+      preview={{ sceneId: 'later', frame: 24 }}
+    />,
   );
   expect(screen.getByText('Previewing Later, frame 24')).toBeVisible();
   expect(screen.getByText('Live frame 11')).toBeVisible();
-  expect(screen.getByText('Simulation 0.200 s')).toHaveAttribute('title', 'Simulation tick 600');
+  expect(screen.getByText('Simulation 0.400 s')).toHaveAttribute('title', 'Simulation tick 1200');
   expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Next frame' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Return to live Score' }));

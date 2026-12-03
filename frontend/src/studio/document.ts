@@ -18,8 +18,15 @@ import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { jsonBytes } from '../security/vault-codec';
 import { VaultCryptoError } from '../security/vault-errors';
+import {
+  studioPhysicsBodyLimit,
+  studioPhysicsLimits,
+  type StudioPhysicsBody,
+  type StudioPhysicsSettings,
+} from './physics-definition';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 
+export type { StudioPhysicsBody, StudioPhysicsSettings } from './physics-definition';
 export type { StudioMarker, StudioScoreCue } from './score-runtime';
 
 type UUID = string;
@@ -125,6 +132,8 @@ export interface StudioProjectV1 {
   cues?: StudioScoreCue[];
   behaviorInstances?: StudioBehaviorInstance[];
   frameBehaviors?: StudioFrameBehaviorInstance[];
+  physics?: StudioPhysicsSettings;
+  bodies?: StudioPhysicsBody[];
 }
 
 export type StudioProjectExtension =
@@ -154,9 +163,10 @@ const optionalCollections = [
   'markers',
   'cues',
   'tracks',
+  'bodies',
 ] as const;
 const collections = [...requiredCollections, ...optionalCollections] as const;
-const identityCollections = [...collections, 'keyframes'] as const;
+const identityCollections = [...collections, 'keyframes', 'physics', 'colliders'] as const;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 export class StudioDocumentError extends StorageError {
@@ -351,7 +361,6 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       `${path}.nodeId`,
       'Expected a Chart node ID.',
     );
-  // The first slice reserves the identity. The physics catalog will own existence checks.
   if (item.bodyId !== undefined) identity(item.bodyId, `${path}.bodyId`);
   if (Object.hasOwn(item, 'locked'))
     requireValue(
@@ -376,6 +385,84 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       `${transformPath}.${key}`,
       'Sprite dimensions must be positive.',
     );
+}
+
+function physicalValue(value: unknown, path: string, [min, max]: readonly [number, number]) {
+  finite(value, path);
+  requireValue(value >= min && value <= max, path, `Expected a number from ${min} to ${max}.`);
+}
+
+function validatePhysicsSettings(value: unknown, path: string, fields: FieldCheck) {
+  const settings = fields(value, path, ['id', 'pixelsPerMetre', 'gravityMps2']);
+  identity(settings.id, `${path}.id`);
+  physicalValue(
+    settings.pixelsPerMetre,
+    `${path}.pixelsPerMetre`,
+    studioPhysicsLimits.pixelsPerMetre,
+  );
+  physicalValue(settings.gravityMps2, `${path}.gravityMps2`, studioPhysicsLimits.gravityMps2);
+}
+
+function physicsBody(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioPhysicsBody {
+  requireValue(record(value), path, 'Expected a physics body.');
+  const { type } = value;
+  requireValue(
+    type === 'dynamic' || type === 'static',
+    `${path}.type`,
+    'Choose a dynamic or static body.',
+  );
+  const base = ['id', 'type', 'pose', 'collider', 'restitution', 'friction'];
+  const item = fields(
+    value,
+    path,
+    type === 'dynamic' ? [...base, 'massKg', 'velocity', 'linearDamping', 'angularDamping'] : base,
+  );
+  identity(item.id, `${path}.id`);
+  const limits = studioPhysicsLimits;
+  const pose = fields(item.pose, `${path}.pose`, ['xM', 'yM', 'rotationRad']);
+  physicalValue(pose.xM, `${path}.pose.xM`, limits.positionM);
+  physicalValue(pose.yM, `${path}.pose.yM`, limits.positionM);
+  physicalValue(pose.rotationRad, `${path}.pose.rotationRad`, limits.rotationRad);
+  physicalValue(item.restitution, `${path}.restitution`, limits.restitution);
+  physicalValue(item.friction, `${path}.friction`, limits.friction);
+
+  const colliderPath = `${path}.collider`;
+  if (type === 'static') {
+    const collider = fields(item.collider, colliderPath, ['id', 'kind', 'widthM', 'heightM']);
+    identity(collider.id, `${colliderPath}.id`);
+    requireValue(
+      collider.kind === 'rectangle',
+      `${colliderPath}.kind`,
+      'Choose a rectangle for a static body.',
+    );
+    physicalValue(collider.widthM, `${colliderPath}.widthM`, limits.colliderM);
+    physicalValue(collider.heightM, `${colliderPath}.heightM`, limits.colliderM);
+    return;
+  }
+
+  const collider = fields(item.collider, colliderPath, ['id', 'kind', 'radiusM']);
+  identity(collider.id, `${colliderPath}.id`);
+  requireValue(
+    collider.kind === 'circle',
+    `${colliderPath}.kind`,
+    'Choose a circle for a dynamic body.',
+  );
+  physicalValue(collider.radiusM, `${colliderPath}.radiusM`, limits.colliderM);
+  physicalValue(item.massKg, `${path}.massKg`, limits.massKg);
+  physicalValue(item.linearDamping, `${path}.linearDamping`, limits.damping);
+  physicalValue(item.angularDamping, `${path}.angularDamping`, limits.damping);
+  const velocity = fields(item.velocity, `${path}.velocity`, ['xMps', 'yMps', 'angularRadps']);
+  physicalValue(velocity.xMps, `${path}.velocity.xMps`, limits.linearVelocityMps);
+  physicalValue(velocity.yMps, `${path}.velocity.yMps`, limits.linearVelocityMps);
+  physicalValue(
+    velocity.angularRadps,
+    `${path}.velocity.angularRadps`,
+    limits.angularVelocityRadps,
+  );
 }
 
 function scene(value: unknown, path: string, fields: FieldCheck): asserts value is Scene {
@@ -466,6 +553,7 @@ function track(value: unknown, path: string, fields: FieldCheck): asserts value 
 function validateKeyframeTracks(
   tracks: ReadonlyMap<UUID, StudioTrack>,
   spans: ReadonlyMap<UUID, ScoreSpan>,
+  physicalSprites: ReadonlySet<UUID>,
 ) {
   const spanProperties = new Set<string>();
   const keyframeIds = new Set<UUID>();
@@ -473,6 +561,12 @@ function validateKeyframeTracks(
     const path = `${projectPath}.tracks.${index}`;
     const span = spans.get(item.spanId);
     requireValue(span, `${path}.spanId`, 'Choose a Score span in this project.');
+    requireValue(
+      !physicalSprites.has(span.spriteId) ||
+        (item.property !== 'position' && item.property !== 'scale'),
+      `${path}.property`,
+      'Physics owns position and scale for a sprite with a body. Use an opacity or color track.',
+    );
     const spanProperty = `${item.spanId}:${item.property}`;
     requireValue(
       !spanProperties.has(spanProperty),
@@ -736,7 +830,7 @@ function validateProject(
     value,
     projectPath,
     ['schemaVersion', ...requiredCollections],
-    optionalCollections,
+    [...optionalCollections, 'physics'],
   );
   const assets = readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
   const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
@@ -746,6 +840,30 @@ function validateProject(
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
   validateScoreControls(project, scenes, fields);
   validateBehaviorInstances(project, sprites, scenes, graph, fields, nodeIds);
+  const hasPhysics = Object.hasOwn(project, 'physics');
+  const hasBodies = Object.hasOwn(project, 'bodies');
+  const opaqueBodies = hasBodies && !hasPhysics;
+  if (opaqueBodies) recognized = false;
+  if (hasPhysics) validatePhysicsSettings(project.physics, `${projectPath}.physics`, fields);
+  const bodies =
+    hasPhysics && hasBodies
+      ? readCollection(project.bodies, 'bodies', physicsBody, fields)
+      : undefined;
+  if (bodies && bodies.size > studioPhysicsBodyLimit)
+    limit(
+      `${projectPath}.bodies`,
+      `Studio supports up to ${studioPhysicsBodyLimit} physics bodies.`,
+    );
+  const colliderIds = new Set<UUID>();
+  for (const [index, body] of [...(bodies?.values() ?? [])].entries()) {
+    const id = body.collider.id;
+    requireValue(
+      !colliderIds.has(id),
+      `${projectPath}.bodies.${index}.collider.id`,
+      'Collider IDs must be unique in the project.',
+    );
+    colliderIds.add(id);
+  }
 
   let total = 0;
   for (const { byteLength } of assets.values()) total += byteLength;
@@ -759,14 +877,28 @@ function validateProject(
         `${projectPath}.cast.${index}.content.assetId`,
         'Choose an asset in this project.',
       );
+  const linkedBodies = new Set<UUID>();
   for (const [index, item] of [...sprites.values()].entries()) {
     const path = `${projectPath}.sprites.${index}`;
     const member = cast.get(item.castId);
-    requireValue(
-      item.bodyId === undefined || Object.hasOwn(project, 'bodies'),
-      `${path}.bodyId`,
-      'A sprite body reference requires a Studio physics catalog.',
-    );
+    if (item.bodyId !== undefined && !opaqueBodies) {
+      requireValue(
+        hasPhysics,
+        `${path}.bodyId`,
+        'A sprite body reference requires a Studio physics catalog.',
+      );
+      requireValue(
+        bodies?.has(item.bodyId),
+        `${path}.bodyId`,
+        'Choose a body in this Studio project.',
+      );
+      requireValue(
+        !linkedBodies.has(item.bodyId),
+        `${path}.bodyId`,
+        'Link a body to only one sprite.',
+      );
+      linkedBodies.add(item.bodyId);
+    }
     requireValue(member, `${path}.castId`, 'Choose a Cast member in this project.');
     requireValue(
       (member.content.kind !== 'chartNode' || item.nodeId !== undefined) &&
@@ -805,7 +937,15 @@ function validateProject(
   requireDisjoint(byChannel, 'Spans in one Score channel cannot overlap.');
   requireDisjoint(bySpriteAndScene, 'A sprite cannot occupy overlapping spans in one scene.');
   if (Object.hasOwn(project, 'tracks'))
-    validateKeyframeTracks(readCollection(project.tracks, 'tracks', track, fields), spans);
+    validateKeyframeTracks(
+      readCollection(project.tracks, 'tracks', track, fields),
+      spans,
+      new Set(
+        [...sprites.values()]
+          .filter(({ bodyId }) => bodyId !== undefined && !opaqueBodies)
+          .map(({ id }) => id),
+      ),
+    );
   return recognized ? (project as unknown as StudioProjectV1) : undefined;
 }
 
@@ -878,6 +1018,9 @@ export function createStudioIdMap(): StudioIdMap {
     cues: new Map(),
     tracks: new Map(),
     keyframes: new Map(),
+    physics: new Map(),
+    bodies: new Map(),
+    colliders: new Map(),
   };
 }
 
@@ -919,11 +1062,14 @@ export function remapStudioGraph(
   const studio = structuredClone(project);
   for (const key of collections)
     for (const item of studio[key] ?? []) item.id = remap(key, item.id);
+  if (studio.physics) studio.physics.id = remap('physics', studio.physics.id);
+  for (const body of studio.bodies ?? []) body.collider.id = remap('colliders', body.collider.id);
   for (const member of studio.cast)
     if (member.content.kind === 'asset')
       member.content.assetId = remap('assets', member.content.assetId);
   for (const instance of studio.sprites) {
     instance.castId = remap('cast', instance.castId);
+    if (instance.bodyId !== undefined) instance.bodyId = remap('bodies', instance.bodyId);
     if (instance.nodeId !== undefined)
       instance.nodeId = nodeIds.get(instance.nodeId) ?? instance.nodeId;
   }

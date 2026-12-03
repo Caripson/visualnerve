@@ -1,0 +1,262 @@
+package main
+
+const studioPath = "/diagrams/{diagramId}/studio"
+const studioDevPolicy = "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands."
+
+func studioUUID() object { return object{"type": "string", "format": "uuid"} }
+
+func studioNumber(minimum, maximum float64) object {
+	return object{"type": "number", "minimum": minimum, "maximum": maximum}
+}
+
+func studioShape(kind string, required []string, fields object) object {
+	fields["kind"] = behaviorChoice(kind)
+	return strictObject(append([]string{"kind"}, required...), fields)
+}
+
+func addStudioSchemas(schemas object) {
+	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
+	name := object{"type": "string", "minLength": 1}
+	id, revision, frame := studioUUID(), behaviorInteger(1), behaviorInteger(0)
+	signal := object{"type": "string", "minLength": 1, "maxLength": 80, "description": "Nonblank printable name, matched exactly."}
+	position := strictObject([]string{"sceneId", "frame"}, object{"sceneId": id, "frame": frame})
+	schemas["StudioPosition"] = position
+	schemas["StudioAssetMetadata"] = strictObject([]string{"id", "formatVersion", "mime", "encoding", "byteLength", "widthPx", "heightPx", "sha256"}, object{
+		"id": id, "formatVersion": object{"type": "integer", "enum": []int{1}}, "mime": behaviorChoice("image/png", "image/jpeg", "image/webp"),
+		"encoding": behaviorChoice("base64"), "byteLength": behaviorInteger(1), "widthPx": behaviorInteger(1), "heightPx": behaviorInteger(1),
+		"sha256": object{"type": "string", "pattern": "^[0-9a-f]{64}$"},
+	})
+	schemas["StudioCastMember"] = strictObject([]string{"id", "name", "content"}, object{
+		"id": id, "name": name, "content": object{"oneOf": []any{
+			studioShape("asset", []string{"assetId"}, object{"assetId": id}),
+			studioShape("shape", []string{"shape"}, object{"shape": behaviorChoice("rectangle", "ellipse")}),
+			studioShape("text", []string{"text"}, object{"text": text}),
+			studioShape("chartNode", nil, object{}),
+		}},
+	})
+	positive := object{"type": "number", "minimum": 0, "exclusiveMinimum": true}
+	dimensions := object{"xPx": number, "yPx": number, "widthPx": positive, "heightPx": positive}
+	schemas["StudioPlacement"] = strictObject([]string{"xPx", "yPx"}, dimensions)
+	transform := clone(dimensions)
+	transform["rotationRad"] = number
+	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
+		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean,
+		"transform": strictObject([]string{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}, transform), "opacity": studioNumber(0, 1),
+	})
+	schemas["StudioScene"] = strictObject([]string{"id", "name", "frameCount"}, object{"id": id, "name": name, "frameCount": behaviorInteger(1)})
+	schemas["StudioChannel"] = strictObject([]string{"id", "sceneId", "name"}, object{"id": id, "sceneId": id, "name": name})
+	schemas["StudioSpan"] = strictObject([]string{"id", "channelId", "spriteId", "firstFrame", "endFrame"}, object{
+		"id": id, "channelId": id, "spriteId": id, "firstFrame": frame, "endFrame": behaviorInteger(1),
+	})
+	schemas["StudioMarker"] = strictObject([]string{"id", "sceneId", "name", "frame"}, object{"id": id, "sceneId": id, "name": name, "frame": frame})
+	schemas["StudioCueAction"] = object{"oneOf": []any{
+		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
+		studioShape("loop", []string{"markerId"}, object{"markerId": id}),
+		studioShape("wait", []string{"signal"}, object{"signal": signal, "markerId": id}),
+	}}
+	schemas["StudioCue"] = strictObject([]string{"id", "sceneId", "frame", "action"}, object{"id": id, "sceneId": id, "frame": frame, "action": ref("StudioCueAction")})
+	property := behaviorChoice("position", "scale", "color", "opacity")
+	schemas["StudioKeyframe"] = strictObject([]string{"id", "frame", "value"}, object{
+		"id": id, "frame": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Frame offset relative to the span start."}, "value": object{"oneOf": []any{
+			number, text, strictObject([]string{"xPx", "yPx"}, object{"xPx": number, "yPx": number}),
+		}, "description": "Value type follows property: Stage position, positive scale, hex color or fractional opacity from 0 to 1."},
+	})
+	schemas["StudioTrack"] = strictObject([]string{"id", "spanId", "property", "keyframes"}, object{
+		"id": id, "spanId": id, "property": property, "keyframes": behaviorArray(ref("StudioKeyframe")),
+	})
+	schemas["StudioDefinitionInput"] = strictObject([]string{"id", "name", "version", "source"}, object{
+		"id": behaviorID(), "name": behaviorText(120), "version": object{"type": "integer", "enum": []int{4}}, "source": behaviorText(16384),
+	})
+	schemas["StudioDefinitionRecord"] = object{"allOf": []any{
+		ref("BehaviorDefinition"), object{"properties": object{"version": object{"type": "integer", "enum": []int{4}}}},
+	}}
+	parameters := object{"type": "object", "maxProperties": 32, "additionalProperties": object{"oneOf": []any{
+		behaviorText(4096), object{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, boolean,
+	}}}
+	binding := object{"id": id, "definitionId": behaviorID(), "enabled": boolean, "parameters": parameters}
+	bindingKeys := []string{"id", "definitionId", "enabled", "parameters"}
+	schemas["StudioBindingInput"] = strictObject(bindingKeys, binding)
+	spriteBinding, frameBinding := clone(binding), clone(binding)
+	spriteBinding["spriteId"] = id
+	frameBinding["sceneId"], frameBinding["frame"] = id, frame
+	schemas["StudioSpriteBinding"] = strictObject(append(append([]string{}, bindingKeys...), "spriteId"), spriteBinding)
+	schemas["StudioFrameBinding"] = strictObject(append(append([]string{}, bindingKeys...), "sceneId", "frame"), frameBinding)
+
+	addStudioPhysicsSchemas(schemas)
+	project := strictObject([]string{"schemaVersion", "assets", "cast", "sprites", "scenes", "channels", "spans"}, object{
+		"schemaVersion": object{"type": "integer", "enum": []int{1}}, "assets": behaviorArray(ref("StudioAssetMetadata")),
+		"cast": behaviorArray(ref("StudioCastMember")), "sprites": behaviorArray(ref("StudioSprite")),
+		"scenes": behaviorArray(ref("StudioScene")), "channels": behaviorArray(ref("StudioChannel")), "spans": behaviorArray(ref("StudioSpan")),
+		"markers": behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
+		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
+		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
+	})
+	project["nullable"] = true
+	project["description"] = "Saved Studio v1 project without original image bytes, or null until Studio is enabled on this diagram."
+	schemas["StudioProjectRecord"] = project
+	schemas["StudioDocument"] = strictObject([]string{"diagramId", "baseVersion", "project", "definitions"}, object{
+		"diagramId": id, "baseVersion": revision, "project": ref("StudioProjectRecord"), "definitions": behaviorArray(ref("StudioDefinitionRecord")), "activeRunId": id,
+	})
+	material := strictObject(nil, object{
+		"massKg": studioNumber(0.001, 10000), "restitution": studioNumber(0, 1), "friction": studioNumber(0, 10), "linearDamping": studioNumber(0, 100),
+	})
+	material["minProperties"] = 1
+	material["description"] = "Mass and linear damping apply only to dynamic circle bodies."
+	actions := []any{
+		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
+		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
+		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
+		behaviorAction("channel.upsert", []string{"channel"}, object{"channel": ref("StudioChannel")}),
+		behaviorAction("span.upsert", []string{"span"}, object{"span": ref("StudioSpan")}),
+		behaviorAction("marker.upsert", []string{"marker"}, object{"marker": ref("StudioMarker")}),
+		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
+		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
+		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame"), "definition": ref("StudioDefinitionInput")}),
+		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": object{"oneOf": []any{strictObject([]string{"spriteId"}, object{"spriteId": id}), position}}, "binding": ref("StudioBindingInput")}),
+		behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id}),
+		behaviorAction("physics.material.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": material}),
+		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
+	}
+	schemas["StudioAction"] = object{"oneOf": actions}
+	schemas["StudioCommandBatch"] = strictObject([]string{"baseVersion", "actions"}, object{
+		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": 32, "items": ref("StudioAction")},
+	})
+	schemas["StudioCommandResult"] = strictObject([]string{"diagramId", "baseVersion", "results"}, object{
+		"diagramId": id, "baseVersion": revision,
+		"results": behaviorArray(strictObject([]string{"type", "id"}, object{"type": text, "id": behaviorID(), "trackId": id})),
+	})
+	addStudioRunSchemas(schemas, signal)
+}
+
+func addStudioPhysicsSchemas(schemas object) {
+	id := studioUUID()
+	metres, rotation := studioNumber(-10000, 10000), studioNumber(-10000, 10000)
+	schemas["StudioPhysicsWorld"] = strictObject([]string{"id", "pixelsPerMetre", "gravityMps2"}, object{
+		"id": id, "pixelsPerMetre": studioNumber(1, 1000), "gravityMps2": studioNumber(0, 100),
+	})
+	schemas["StudioBodyPose"] = strictObject([]string{"xM", "yM", "rotationRad"}, object{"xM": metres, "yM": metres, "rotationRad": rotation})
+	velocity := studioNumber(-100, 100)
+	schemas["StudioBodyVelocity"] = strictObject([]string{"xMps", "yMps", "angularRadps"}, object{"xMps": velocity, "yMps": velocity, "angularRadps": velocity})
+	common := object{"id": id, "pose": ref("StudioBodyPose"), "restitution": studioNumber(0, 1), "friction": studioNumber(0, 10)}
+	dynamic, static := clone(common), clone(common)
+	dynamic["type"], static["type"] = behaviorChoice("dynamic"), behaviorChoice("static")
+	dynamic["massKg"], dynamic["velocity"] = studioNumber(0.001, 10000), ref("StudioBodyVelocity")
+	dynamic["linearDamping"], dynamic["angularDamping"] = studioNumber(0, 100), studioNumber(0, 100)
+	dynamic["collider"] = studioShape("circle", []string{"id", "radiusM"}, object{"id": id, "radiusM": studioNumber(0.01, 100)})
+	static["collider"] = studioShape("rectangle", []string{"id", "widthM", "heightM"}, object{"id": id, "widthM": studioNumber(0.01, 100), "heightM": studioNumber(0.01, 100)})
+	schemas["StudioPhysicsBody"] = object{"oneOf": []any{
+		strictObject([]string{"id", "type", "pose", "restitution", "friction", "collider", "massKg", "velocity", "linearDamping", "angularDamping"}, dynamic),
+		strictObject([]string{"id", "type", "pose", "restitution", "friction", "collider"}, static),
+	}}
+}
+
+func addStudioRunSchemas(schemas object, signal object) {
+	id, count, ordinal := studioUUID(), behaviorInteger(0), behaviorInteger(1)
+	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
+	status := behaviorChoice("paused", "running", "completed", "failed")
+	projection := object{"position": ref("StudioPosition"), "activeSpanIds": behaviorArray(id), "activeSpriteIds": behaviorArray(id)}
+	schemas["StudioScoreProjection"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds"}, projection)
+	schemas["StudioScoreFault"] = strictObject([]string{"code", "message"}, object{
+		"code": behaviorChoice("invalid-marker", "cue-hop-limit", "tick-overflow", "behavior-limit"), "message": text, "markerId": id, "cueId": id,
+	})
+	score := clone(projection)
+	score["tick"], score["arrivalOrdinal"], score["started"], score["held"] = count, count, boolean, boolean
+	score["waits"] = behaviorArray(strictObject([]string{"cueId", "signal", "arrivalOrdinal"}, object{"cueId": id, "signal": signal, "markerId": id, "arrivalOrdinal": ordinal}))
+	score["nextBoundaryTick"], score["fault"] = count, ref("StudioScoreFault")
+	schemas["StudioScoreState"] = strictObject([]string{"position", "activeSpanIds", "activeSpriteIds", "tick", "arrivalOrdinal", "started", "held", "waits"}, score)
+	schemas["StudioScoreTraceRow"] = strictObject([]string{"tick", "sequence", "position", "arrivalOrdinal", "kind"}, object{
+		"tick": count, "sequence": ordinal, "position": ref("StudioPosition"), "arrivalOrdinal": count,
+		"kind": behaviorChoice("arrival", "cue", "signal", "control", "error"),
+		"via":  behaviorChoice("start", "automatic", "next", "goto", "loop", "signal"), "markerId": id, "cueId": id,
+		"enteredSpanIds": behaviorArray(id), "exitedSpanIds": behaviorArray(id), "action": ref("StudioCueAction"),
+		"signal": signal, "outcome": behaviorChoice("matched", "ignored"), "control": behaviorChoice("hold", "resume"), "fault": ref("StudioScoreFault"),
+	})
+	schemas["StudioBehaviorEvent"] = strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
+		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteContact"),
+		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "spanId": id,
+		"bodyId": id, "colliderId": id, "otherBodyId": id, "otherColliderId": id,
+	})
+	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "trace"}, object{
+		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{
+			"spriteId": id, "spanId": id, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
+		})),
+		"trace": behaviorArray(strictObject([]string{"instanceId", "definitionId", "name", "event", "outcome", "line", "column"}, object{
+			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
+			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
+		})),
+	})
+	schemas["StudioPhysicsRunProjection"] = strictObject([]string{"tick", "bodies", "contacts"}, object{
+		"tick": count, "bodies": behaviorArray(strictObject([]string{"id", "pose", "velocity"}, object{
+			"id": id, "pose": strictObject([]string{"xM", "yM", "rotationRad"}, object{"xM": number, "yM": number, "rotationRad": number}),
+			"velocity": strictObject([]string{"xMps", "yMps", "angularRadps"}, object{"xMps": number, "yMps": number, "angularRadps": number}),
+		})),
+		"contacts": behaviorArray(strictObject([]string{"tick", "kind", "bodyAId", "colliderAId", "bodyBId", "colliderBId"}, object{
+			"tick": count, "kind": behaviorChoice("begin"), "bodyAId": id, "colliderAId": id, "bodyBId": id, "colliderBId": id,
+		})),
+	})
+	intent := object{"oneOf": []any{
+		strictObject([]string{"kind"}, object{"kind": behaviorChoice("hold", "resume", "next")}),
+		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
+		studioShape("signal", []string{"signal"}, object{"signal": signal, "arrivalOrdinal": ordinal}),
+	}}
+	inputs := object{"type": "array", "maxItems": 4096, "items": strictObject([]string{"tick", "sequence", "intent"}, object{
+		"tick": count, "sequence": ordinal, "intent": intent,
+	}), "description": "Ordered executed Score inputs. Pending input count is separate. Reset clears this journal."}
+	schemas["StudioRunState"] = strictObject([]string{"status", "tick", "horizonTick", "model", "score", "trace", "inputs", "pendingInputs"}, object{
+		"status": status, "tick": count, "horizonTick": count, "model": ref("SimulationState"), "score": ref("StudioScoreState"),
+		"trace": behaviorArray(ref("StudioScoreTraceRow")), "inputs": inputs, "pendingInputs": count, "preview": ref("StudioScoreProjection"), "message": text,
+		"behaviors": ref("StudioBehaviorRunProjection"), "physics": ref("StudioPhysicsRunProjection"),
+	})
+	duration := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 315360000}
+	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
+		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
+		"seed": count, "durationSeconds": duration, "state": ref("StudioRunState"), "error": text,
+	})
+	schemas["StudioRunInput"] = strictObject([]string{"baseVersion"}, object{
+		"baseVersion": ordinal, "seed": count,
+		"durationSeconds": duration,
+		"start":           object{"oneOf": []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")}},
+		"queueSignals": strictObject([]string{"upper", "lower", "upSignal", "downSignal"}, object{
+			"upper": ordinal, "lower": count, "upSignal": signal, "downSignal": signal, "closeReserveNodeId": id,
+		}),
+		"useModelBehaviors": boolean,
+	})
+	schemas["StudioRunControl"] = object{"oneOf": []any{
+		strictObject([]string{"kind"}, object{"kind": behaviorChoice("play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview")}),
+		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
+		studioShape("signal", []string{"signal"}, object{"signal": signal}),
+		studioShape("preview", []string{"position"}, object{"position": ref("StudioPosition")}),
+	}}
+}
+
+func addStudioPaths(add func(string, string, string, string, string, string), paths object) {
+	runs, run := studioPath+"/runs", studioPath+"/runs/{runId}"
+	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
+	add("POST", studioPath+"/commands", "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
+	add("POST", runs, "Start a paused Studio development worker at a saved revision", "StudioRunInput", "StudioRun", "201")
+	add("GET", run, "Inspect the current Studio development run projection", "", "StudioRun", "200")
+	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
+	for path, policy := range map[string]string{
+		studioPath:               "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions and the active run ID if present. Original image bytes are omitted from this projection.",
+		studioPath + "/commands": "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID. Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
+		runs:                     "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. The new worker starts paused.",
+		run:                      "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections.",
+		run + "/controls":        "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection.",
+	} {
+		for _, raw := range paths[path].(object) {
+			op := raw.(object)
+			op["description"] = studioDevPolicy + " " + policy
+			op["tags"] = []string{"Studio development"}
+			op["x-visual-nerve-dev-only"] = true
+			responses := op["responses"].(object)
+			for code, description := range map[string]string{
+				"403": "Local source review, workspace permission or private-project requirement not met",
+				"404": "Studio development endpoint unavailable, diagram missing or requested live run unavailable",
+				"405": "Method unsupported for this Studio endpoint",
+				"413": "Studio project or command limit exceeded",
+			} {
+				responses[code] = object{"description": description, "content": object{"application/json": object{"schema": ref("Error")}}}
+			}
+		}
+	}
+}

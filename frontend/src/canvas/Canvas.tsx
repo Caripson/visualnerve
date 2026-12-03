@@ -87,6 +87,7 @@ import {
   useProcessNavigation,
 } from '../simulation/process-navigation';
 import { useSimulation, type SimulationDisplayView } from '../simulation/useSimulation';
+import { SimulationSummaryContext } from '../simulation/summary-context';
 import {
   logicalNodeId,
   projectSimulationCapacityNodes,
@@ -177,6 +178,14 @@ export function Canvas({
       simulationView?.run.options.scenarioId,
       simulationView?.run.options.demandMultiplier,
     ],
+  );
+  const diagramId = graph?.diagram.id;
+  const summary = useMemo(
+    () =>
+      studioSimulation && diagramId
+        ? { diagramId, model: simulationProjection?.model, view: studioSimulation }
+        : undefined,
+    [diagramId, simulationProjection?.model, studioSimulation],
   );
   const capacityProjection =
     graph && simulationProjection && !spatial
@@ -477,7 +486,6 @@ export function Canvas({
   );
   useEffect(() => setNodes(projected.nodes), [projected.nodes]);
   useEffect(() => setEdges(projected.edges), [projected.edges]);
-  const diagramId = graph?.diagram.id;
   useEffect(() => {
     if (spatial) return;
     const surface = canvasShell.current?.querySelector<HTMLElement>('.react-flow__renderer');
@@ -993,7 +1001,7 @@ export function Canvas({
     if (node && node.backgroundColor !== state.toolColor)
       state.updateNode(id, { backgroundColor: state.toolColor });
   };
-  return (
+  const canvas = (
     <div
       ref={canvasShell}
       className={`canvas-shell ${graph.diagram.type === 'mindmap' ? 'mindmap-canvas' : ''} ${showProcessNavigation ? 'simulation-process-canvas' : ''} ${showRulers ? 'canvas-ruled' : ''}`}
@@ -1364,6 +1372,9 @@ export function Canvas({
           </div>
         )}
     </div>
+  );
+  return (
+    <SimulationSummaryContext.Provider value={summary}>{canvas}</SimulationSummaryContext.Provider>
   );
 }
 function BoxIcon() {
