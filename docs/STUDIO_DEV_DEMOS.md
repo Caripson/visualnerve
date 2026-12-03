@@ -62,6 +62,8 @@ Välj **Add media** i Cast och importera en WAV-fil och en MP4- eller WebM-video
 
 Starta köexemplet, pausa efter att Score har börjat och välj **Verify replay**. Tidpunkten visas när den fångade körningen har återskapats med samma klockor, köer, Score och behandlade indata. Välj **Play** för att fortsätta därifrån. Samma kontroll finns i fristående Player för en pausad eller avslutad körning i den aktuella sessionen.
 
+Markera en sprite och öppna **Rendered properties** i Inspector för att se aktuell position, rotation, skala, fyllningsfärg eller färgton och opacitet. **Source** visar om värdet kommer från **Static**, **Animation**, **Behavior** eller **Physics**. Gå över den första nyckelbilden för att se när **Animation** börjar leverera värdet. En Behavior-effekt som gäller den visade spriten syns även när spriten saknar ett Score-spann.
+
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.
 
 ## Guidad förklaring med Explain

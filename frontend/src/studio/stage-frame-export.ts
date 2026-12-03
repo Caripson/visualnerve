@@ -17,9 +17,12 @@ import {
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { studioMediaBlob, studioMediaLimits, type StudioMediaAssetV1 } from './media-definition';
 import type { StudioMediaPlayback } from './media-projection';
-import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
-import type { StudioSpriteColorOverride, StudioSpriteOpacityOverride } from './StudioStageSprites';
+import {
+  projectStudioSpriteProperties,
+  type StudioSpriteColorOverride,
+  type StudioSpriteOpacityOverride,
+} from './sprite-properties';
 import {
   stageButtonFontWeight,
   stageSpriteIntersectsFrame,
@@ -93,51 +96,24 @@ function* visibleArtwork(source: StudioStageFrameExportSource) {
   for (const sprite of project.sprites) {
     const member = casts.get(sprite.castId);
     if (!member) continue;
-    const pose = animation?.get(sprite.id);
     const body = sprite.bodyId ? bodies.get(sprite.bodyId) : undefined;
-    const liveBody = body && liveBodies.get(body.id);
-    if (physics && body && !liveBody) continue;
-    const bodyTransform =
-      body && liveBody && project.physics
-        ? projectStudioBodySprite(
-            sprite.transform,
-            body,
-            liveBody.pose,
-            project.physics.pixelsPerMetre,
-          )
-        : undefined;
-    const { xPx, yPx } = bodyTransform ?? pose?.position ?? sprite.transform;
-    const { widthPx: w, heightPx: h } = bodyTransform ?? sprite.transform;
-    const rotationRad = body
-      ? (bodyTransform ?? sprite.transform).rotationRad
-      : (pose?.rotationRad ?? sprite.transform.rotationRad);
-    const scale = body ? 1 : (pose?.scale ?? 1);
-    const effect = behaviorOpacity.get(sprite.id);
-    const opacity =
-      effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
-        ? effect.percent / 100
-        : (pose?.opacity ?? sprite.opacity);
+    const bodyPose = body && liveBodies.get(body.id)?.pose;
+    const rendered = projectStudioSpriteProperties(sprite, member.content, {
+      animation: animation?.get(sprite.id),
+      body,
+      physics: physics ? { bodyPose, pixelsPerMetre: project.physics?.pixelsPerMetre } : undefined,
+      opacityOverride: behaviorOpacity.get(sprite.id),
+      colorOverride: behaviorColor.get(sprite.id),
+    });
+    if (!rendered) continue;
+    const { transform: bounds, scale, opacity } = rendered;
+    if (opacity <= 0 || !stageSpriteIntersectsFrame(source.frame, bounds, scale)) continue;
 
-    if (
-      opacity <= 0 ||
-      !stageSpriteIntersectsFrame(
-        source.frame,
-        { xPx, yPx, widthPx: w, heightPx: h, rotationRad },
-        scale,
-      )
-    )
-      continue;
-
+    const { xPx, yPx, widthPx: w, heightPx: h, rotationRad } = bounds;
     const cx = xPx + w / 2;
     const cy = yPx + h / 2;
     const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
-    const colorEffect = behaviorColor.get(sprite.id);
-    const color = svgPaint(
-      colorEffect && (pose?.spanId ?? '') === colorEffect.spanId && !pose?.drivers.color
-        ? colorEffect.color
-        : pose?.color,
-      '',
-    );
+    const color = svgPaint(rendered.color, '');
     yield { sprite, content: member.content, w, h, opacity, transform, color };
   }
 }

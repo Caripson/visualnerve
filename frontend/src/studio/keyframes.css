@@ -32,15 +32,11 @@
 }
 
 .studio-keyframe-heading span,
-.studio-keyframe-source {
+.studio-keyframe-note {
   margin: 0;
   color: var(--muted);
   font-size: 0.73rem;
   font-variant-numeric: tabular-nums;
-}
-
-.studio-keyframe-source strong {
-  color: var(--text);
 }
 
 .studio-keyframes form,

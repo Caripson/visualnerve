@@ -1,0 +1,241 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { authored, exportStudio } from './fixtures';
+import {
+  approveScriptedStageSource,
+  decorative,
+  openScriptedStage,
+  scriptedStageFixture,
+} from './scripted-stage';
+
+function propertySourceFixture() {
+  const fixture = scriptedStageFixture();
+  const { envelope, sceneId, spriteId, decorativeId, futureId, offstageId } = fixture;
+  const project = authored(envelope);
+  const graph = envelope.graph;
+  const definition = {
+    ...fixture.definition,
+    name: 'Set Stage paint',
+    source: `on spriteEntered
+  set opacity of sprite to 35
+  set color of sprite to "#ee3344"
+end
+on spriteActivated
+  set opacity of sprite to 55
+  set color of sprite to "#338855"
+end`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  project.behaviorInstances = [spriteId, decorativeId].map((id) => ({
+    id: randomUUID(),
+    spriteId: id,
+    definitionId: definition.id,
+    enabled: true,
+    parameters: {},
+  }));
+  const actor = project.sprites.find(({ id }) => id === spriteId)!;
+  actor.opacity = 0.8;
+  const plain = project.sprites.find(({ id }) => id === futureId)!;
+  plain.name = 'Static artwork';
+  const body = project.sprites.find(({ id }) => id === offstageId)!;
+  body.name = 'Physics artwork';
+  body.bodyId = randomUUID();
+  body.transform = { xPx: 136, yPx: 96, widthPx: 88, heightPx: 44, rotationRad: 0 };
+  project.physics = { id: randomUUID(), pixelsPerMetre: 10, gravityMps2: 0 };
+  project.bodies = [
+    {
+      id: body.bodyId,
+      type: 'kinematic',
+      pose: { xM: 18, yM: -11.8, rotationRad: 0 },
+      velocity: { xMps: 0.4, yMps: 0, angularRadps: 0.2 },
+      collider: { id: randomUUID(), kind: 'rectangle', widthM: 8.8, heightM: 4.4 },
+      friction: 0,
+      restitution: 0,
+    },
+  ];
+
+  const channelId = project.channels[0].id;
+  project.spans = [
+    { id: randomUUID(), spriteId, channelId, firstFrame: 5, endFrame: 17 },
+    { id: randomUUID(), spriteId, channelId, firstFrame: 22, endFrame: 30 },
+  ];
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: project.spans[0].id,
+      property: 'opacity',
+      keyframes: [{ id: randomUUID(), frame: 5, value: 0.74 }],
+    },
+  ];
+  const frames = [0, 5, 10, 17, 22] as const;
+  project.markers = frames.map((frame) => ({
+    id: randomUUID(),
+    sceneId,
+    frame,
+    name: `At ${frame}`,
+  }));
+  project.cues = frames.map((frame) => ({
+    id: randomUUID(),
+    sceneId,
+    frame,
+    action: { kind: 'wait', signal: `at-${frame}` },
+  }));
+  return { ...fixture, definition, binding: project.behaviorInstances[0] };
+}
+
+test('reports the active rendered property sources across animation, Behaviors, preview and physics', async ({
+  page,
+}) => {
+  const fixture = propertySourceFixture();
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, fixture);
+  const saved = authored(await exportStudio(page));
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const rendered = inspector.getByRole('region', { name: 'Rendered properties', exact: true });
+  const table = rendered.getByRole('table', { name: 'Rendered properties', exact: true });
+  const select = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+  const stage = page.locator('.studio-stage');
+  const sprite = (id: string) => stage.locator(`[data-sprite-id="${id}"]`);
+  const actor = sprite(fixture.spriteId);
+  const unscheduled = sprite(fixture.decorativeId);
+  const color = (id: string) => sprite(id).locator('.studio-stage-shape');
+  const animations = page.getByRole('checkbox', { name: 'Animate keyframes', exact: true });
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const play = score.getByRole('button', { name: 'Play', exact: true });
+  const inactive = rendered.getByText('Inactive on Stage', { exact: true });
+
+  const property = (name: string) =>
+    table.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+  const source = (name: string) => property(name).getByRole('cell').last();
+  const expectProperty = async (name: string, value: string, source: string) => {
+    await expect(property(name).getByRole('cell')).toHaveText([value, source]);
+  };
+  const expectInactive = async () => {
+    await expect(actor).toHaveCount(0);
+    await expect(inactive).toBeVisible();
+    await expect(table).toHaveCount(0);
+  };
+  const goTo = async (frame: number) => {
+    await score.getByRole('combobox', { name: 'Score marker', exact: true }).selectOption({
+      label: `At ${frame} · frame ${frame}`,
+    });
+    await score.getByRole('button', { name: 'Go to marker', exact: true }).click();
+    await expect(score.getByText(`Waiting for at-${frame}`, { exact: true })).toBeVisible();
+    await expect(score.getByText(`Live frame ${frame}`, { exact: true })).toBeVisible();
+  };
+  const seek = async (frame: number) => {
+    await score.getByLabel('Preview frame', { exact: true }).fill(String(frame));
+    await score.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(score.getByText(`Previewing Activate a sprite, frame ${frame}`)).toBeVisible();
+  };
+
+  await expectProperty('Opacity', '80%', 'Static');
+  await expectProperty('Fill or tint', '#224499', 'Static');
+  await select.selectOption(fixture.futureId);
+  await expectProperty('Fill or tint', '#885533', 'Static');
+  await expectProperty('Opacity', '100%', 'Static');
+  await expect(color(fixture.futureId)).toHaveCSS('background-color', 'rgb(136, 85, 51)');
+  await select.selectOption(fixture.spriteId);
+
+  await play.click();
+  await expect(score.getByText('Waiting for at-0', { exact: true })).toBeVisible();
+  await expectInactive();
+  await animations.uncheck();
+  await expectInactive();
+  await animations.check();
+  const audience = page.getByRole('button', { name: 'Preview Stage', exact: true });
+  await audience.click();
+  await stage.getByRole('button', { name: `Activate ${decorative}`, exact: true }).click();
+  await expect(unscheduled).toHaveCSS('opacity', '0.55');
+  await audience.click();
+  await select.selectOption(fixture.decorativeId);
+  await expectProperty('Opacity', '55%', 'Behavior');
+  await expectProperty('Fill or tint', '#338855', 'Behavior');
+  const unscheduledBinding = saved.behaviorInstances!.find(
+    ({ spriteId }) => spriteId === fixture.decorativeId,
+  )!;
+  await expect(source('Opacity')).toHaveAttribute('title', unscheduledBinding.id);
+  await expect(color(fixture.decorativeId)).toHaveCSS('background-color', 'rgb(51, 136, 85)');
+  await select.selectOption(fixture.spriteId);
+
+  await goTo(5);
+  await expectProperty('Opacity', '80%', 'Static');
+  await expectProperty('Fill or tint', '#ee3344', 'Behavior');
+  await expect(actor).toHaveCSS('opacity', '0.8');
+  await expect(color(fixture.spriteId)).toHaveCSS('background-color', 'rgb(238, 51, 68)');
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+  const diagnostics = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
+  await expect(
+    diagnostics.getByRole('list', { name: 'Behavior trace rows', exact: true }),
+  ).toContainText('A Score keyframe track controls opacity in this span.');
+  await diagnostics
+    .getByRole('button', { name: 'Close Behavior diagnostics panel', exact: true })
+    .click();
+
+  await goTo(10);
+  await expectProperty('Opacity', '74%', 'Animation');
+  await expect(source('Opacity')).toHaveAttribute('title', saved.tracks![0].id);
+  await expectProperty('Fill or tint', '#ee3344', 'Behavior');
+  await expect(actor).toHaveCSS('opacity', '0.74');
+  await animations.uncheck();
+  await expectProperty('Opacity', '80%', 'Static');
+  await expectProperty('Fill or tint', '#ee3344', 'Behavior');
+  await expect(actor).toHaveCSS('opacity', '0.8');
+  await animations.check();
+  await expectProperty('Opacity', '74%', 'Animation');
+
+  await score.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+  const clock = score.getByText(/^Simulation /);
+  const frozen = await clock.textContent();
+  await seek(5);
+  await expectProperty('Opacity', '80%', 'Static');
+  await expectProperty('Fill or tint', '#224499', 'Static');
+  await expect(color(fixture.spriteId)).toHaveCSS('background-color', 'rgb(34, 68, 153)');
+  await select.selectOption(fixture.decorativeId);
+  await expectProperty('Opacity', '100%', 'Static');
+  await expectProperty('Fill or tint', '#23644d', 'Static');
+  await expect(unscheduled).toHaveCSS('opacity', '1');
+  await select.selectOption(fixture.spriteId);
+  await seek(10);
+  await expectProperty('Opacity', '74%', 'Animation');
+  await expectProperty('Fill or tint', '#224499', 'Static');
+  await expect(clock).toHaveText(frozen!);
+  await score.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+  await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+  await expectProperty('Fill or tint', '#ee3344', 'Behavior');
+  await expectProperty('Opacity', '74%', 'Animation');
+  await expect(clock).toHaveText(frozen!);
+
+  await play.click();
+  await goTo(17);
+  await expectInactive();
+  await animations.uncheck();
+  await expectInactive();
+  await goTo(22);
+  await expectProperty('Opacity', '35%', 'Behavior');
+  await expectProperty('Fill or tint', '#ee3344', 'Behavior');
+  await animations.check();
+  await expectProperty('Opacity', '35%', 'Behavior');
+  await expect(actor).toHaveCSS('opacity', '0.35');
+
+  await score.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+  await select.selectOption(fixture.offstageId);
+  await expect(source('Position')).toHaveText('Physics');
+  await expect(source('Position')).toHaveAttribute('title', saved.bodies![0].id);
+  await expect(source('Rotation')).toHaveText('Physics');
+  await expectProperty('Fill or tint', '#4e264a', 'Static');
+  await expectProperty('Opacity', '100%', 'Static');
+  const stageX = await sprite(fixture.offstageId).evaluate((element) =>
+    Number.parseFloat(getComputedStyle(element).left),
+  );
+  const position = await property('Position').getByRole('cell').first().textContent();
+  const inspectorX = Number(position?.match(/X (-?\d+(?:\.\d+)?) px/)?.[1]);
+  expect(stageX).toBeGreaterThan(136);
+  expect(inspectorX).toBeCloseTo(stageX, 2);
+  await score.getByRole('button', { name: 'Stop run', exact: true }).click();
+  await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});

@@ -279,12 +279,9 @@ it('adds a position key at the span-relative offset and leaves edits stable whil
   });
 });
 
-it('edits and removes stable keyframe IDs and displays the effective animation source', () => {
+it('edits and removes stable keyframe IDs', () => {
   const props = panelProps();
-  const { rerender } = render(
-    <StudioKeyframesPanel {...props} position={{ sceneId, frame: 15 }} />,
-  );
-  expect(screen.getByText('Animation')).toBeVisible();
+  render(<StudioKeyframesPanel {...props} position={{ sceneId, frame: 15 }} />);
   const choices = screen.getByRole('combobox', { name: 'Keyframe' });
   expect(
     within(choices)
@@ -307,10 +304,6 @@ it('edits and removes stable keyframe IDs and displays the effective animation s
     'position-track',
     'position-first',
   );
-  rerender(<StudioKeyframesPanel {...props} position={{ sceneId, frame: 15 }} enabled={false} />);
-  expect(screen.getByText('Static')).toBeVisible();
-  rerender(<StudioKeyframesPanel {...props} position={{ sceneId, frame: 11 }} />);
-  expect(screen.getByText('Static')).toBeVisible();
 });
 
 it('uses typed color and numeric inputs and rejects invalid offsets and scale factors', () => {
@@ -365,5 +358,7 @@ it('authors signed rotation and eases from the selected key, while protecting a 
   for (const name of ['Position', 'Scale', 'Rotation'])
     expect(within(property).getByRole('option', { name })).toBeDisabled();
   expect(property).toHaveValue('opacity');
-  expect(screen.getByText('Physics controls position, scale and rotation.')).toBeVisible();
+  expect(
+    screen.getByText('Sprites linked to a physics body can animate color and opacity.'),
+  ).toBeVisible();
 });

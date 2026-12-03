@@ -5,7 +5,13 @@ import { Field } from '../components/Field';
 import { useI18n } from '../i18n';
 import type { GraphNode } from '../model/types';
 import { statusLabel } from '../ui/editor-labels';
-import type { CastMember, SpriteInstance, StudioBehaviorInstance } from './document';
+import type {
+  CastMember,
+  SpriteInstance,
+  StudioBehaviorInstance,
+  StudioTrackProperty,
+} from './document';
+import type { StudioRenderedSpriteProperties } from './sprite-properties';
 import './sprite-inspector.css';
 
 type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
@@ -22,6 +28,102 @@ export interface StudioSpriteInspectorProps {
   definitions?: readonly BehaviorDefinition[];
   stageLayers?: ReactNode;
   behaviorEditor?: ReactNode;
+  renderedProperties?: StudioRenderedSpriteProperties | null;
+}
+
+const renderedPropertyLabels: readonly [StudioTrackProperty, string][] = [
+  ['position', 'Position'],
+  ['rotation', 'Rotation'],
+  ['scale', 'Scale'],
+  ['color', 'Fill or tint'],
+  ['opacity', 'Opacity'],
+];
+
+const sourceLabels: Record<
+  StudioRenderedSpriteProperties['sources'][StudioTrackProperty]['kind'],
+  string
+> = {
+  static: 'Static',
+  animation: 'Animation',
+  behavior: 'Behavior',
+  physics: 'Physics',
+};
+
+const renderedNumber = new Intl.NumberFormat('en', {
+  maximumFractionDigits: 3,
+  useGrouping: false,
+});
+
+function RenderedProperties({ properties }: { properties: StudioRenderedSpriteProperties | null }) {
+  const heading = useId();
+  return (
+    <section aria-labelledby={heading}>
+      <h3 id={heading}>Rendered properties</h3>
+      {properties ? (
+        <table className="studio-inspector-rendered" aria-labelledby={heading}>
+          <thead>
+            <tr>
+              <th scope="col">Property</th>
+              <th scope="col">Value</th>
+              <th scope="col">Source</th>
+            </tr>
+          </thead>
+          <tbody>
+            {renderedPropertyLabels.map(([property, label]) => {
+              const { kind, id } = properties.sources[property];
+              return (
+                <tr key={property}>
+                  <th scope="row">{label}</th>
+                  <td>{renderedValue(property, properties)}</td>
+                  <td title={id}>{sourceLabels[kind]}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <p>Inactive on Stage</p>
+      )}
+    </section>
+  );
+}
+
+function renderedValue(property: StudioTrackProperty, properties: StudioRenderedSpriteProperties) {
+  const { transform, scale, color, colorFallback, opacity } = properties;
+  switch (property) {
+    case 'position':
+      return (
+        <>
+          <span className="studio-inspector-coordinate">
+            X {renderedNumber.format(transform.xPx)} px
+          </span>{' '}
+          <span className="studio-inspector-coordinate">
+            Y {renderedNumber.format(transform.yPx)} px
+          </span>
+        </>
+      );
+    case 'rotation':
+      return `${renderedNumber.format(transform.rotationRad)} rad`;
+    case 'scale':
+      return `${renderedNumber.format(scale)}×`;
+    case 'color':
+      return color ? (
+        <>
+          <span
+            className="studio-inspector-color"
+            style={{ backgroundColor: color }}
+            aria-hidden="true"
+          />{' '}
+          {color}
+        </>
+      ) : colorFallback === 'original' ? (
+        'Original'
+      ) : (
+        'Theme default'
+      );
+    case 'opacity':
+      return `${renderedNumber.format(opacity * 100)}%`;
+  }
 }
 
 const geometry: readonly {
@@ -126,6 +228,7 @@ export function StudioSpriteInspector({
   definitions,
   stageLayers,
   behaviorEditor,
+  renderedProperties,
 }: StudioSpriteInspectorProps) {
   const { t } = useI18n();
   const heading = useId();
@@ -145,6 +248,7 @@ export function StudioSpriteInspector({
           </button>
         )}
       </header>
+      {renderedProperties !== undefined && <RenderedProperties properties={renderedProperties} />}
       <section>
         <h3>Shared Chart model</h3>
         {linked ? (

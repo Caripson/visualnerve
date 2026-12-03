@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { newNode } from '../src/model/types';
-import { StudioSpriteInspector } from '../src/studio/StudioSpriteInspector';
+import {
+  StudioSpriteInspector,
+  type StudioSpriteInspectorProps,
+} from '../src/studio/StudioSpriteInspector';
 import type { CastMember, SpriteInstance } from '../src/studio/document';
 
 const geometry = ['X (px)', 'Y (px)', 'Width (px)', 'Height (px)', 'Rotation (rad)'];
@@ -33,6 +36,66 @@ function fixture() {
     onAddToScore: vi.fn(),
   };
 }
+
+it('shows rendered values and sources independently of the authored Sprite fields and Score span', () => {
+  const props = fixture();
+  const renderedProperties: NonNullable<StudioSpriteInspectorProps['renderedProperties']> = {
+    transform: { ...props.sprite.transform, xPx: -10.125, yPx: 15.5, rotationRad: -0.5 },
+    scale: 1.5,
+    color: '#236fa8',
+    colorFallback: 'theme',
+    opacity: 0.425,
+    sources: {
+      position: { kind: 'physics', id: 'physics-body' },
+      rotation: { kind: 'physics', id: 'physics-body' },
+      scale: { kind: 'animation', id: 'scale-track' },
+      color: { kind: 'static' },
+      opacity: { kind: 'behavior', id: 'button-binding' },
+    },
+  };
+  const { rerender } = render(
+    <StudioSpriteInspector {...props} renderedProperties={renderedProperties} />,
+  );
+  const table = within(screen.getByRole('table', { name: 'Rendered properties' }));
+  const rows = [
+    { name: 'Position', value: 'X -10.125 px Y 15.5 px', source: 'Physics', id: 'physics-body' },
+    { name: 'Rotation', value: '-0.5 rad', source: 'Physics', id: 'physics-body' },
+    { name: 'Scale', value: '1.5×', source: 'Animation', id: 'scale-track' },
+    { name: 'Fill or tint', value: '#236fa8', source: 'Static' },
+    { name: 'Opacity', value: '42.5%', source: 'Behavior', id: 'button-binding' },
+  ];
+  for (const { name, value, source, id } of rows) {
+    const row = table.getByRole('rowheader', { name }).closest('tr');
+    const [valueCell, sourceCell] = within(row!).getAllByRole('cell');
+    expect(valueCell).toHaveTextContent(value);
+    expect(sourceCell).toHaveTextContent(source);
+    if (id) expect(sourceCell).toHaveAttribute('title', id);
+    else expect(sourceCell).not.toHaveAttribute('title');
+  }
+  expect(numberField('X (px)')).toHaveValue(40);
+  expect(numberField('Opacity')).toHaveValue(0.75);
+  expect(props.onUpdate).not.toHaveBeenCalled();
+
+  rerender(
+    <StudioSpriteInspector
+      {...props}
+      renderedProperties={{ ...renderedProperties, color: undefined }}
+    />,
+  );
+  expect(table.getByRole('cell', { name: 'Theme default' })).toBeVisible();
+  rerender(
+    <StudioSpriteInspector
+      {...props}
+      renderedProperties={{ ...renderedProperties, color: undefined, colorFallback: 'original' }}
+    />,
+  );
+  expect(table.getByRole('cell', { name: 'Original' })).toBeVisible();
+  rerender(<StudioSpriteInspector {...props} renderedProperties={null} />);
+  const inactive = within(screen.getByRole('region', { name: 'Rendered properties' }));
+  expect(inactive.getByText('Inactive on Stage', { exact: true })).toBeVisible();
+  expect(inactive.queryByRole('table')).toBeNull();
+  expect(numberField('Opacity')).toHaveValue(0.75);
+});
 
 it('shows shared Chart details and the selected sprite’s read-only saved Behaviors', () => {
   const props = fixture();

@@ -126,6 +126,8 @@ test('reviewed sprite and frame scripts replay the same queue presentation with 
   const first = score.getByRole('button', { name: /^Checkout staff A,/ });
   await first.focus();
   await first.press('Enter');
+  const spriteWide = page.getByRole('button', { name: 'Sprite-wide', exact: true });
+  await spriteWide.click();
   const firstEditor = page.getByRole('region', {
     name: 'Sprite Behaviors for Checkout staff A',
     exact: true,
@@ -136,6 +138,7 @@ test('reviewed sprite and frame scripts replay the same queue presentation with 
   const second = score.getByRole('button', { name: /^Checkout staff B,/ });
   await second.focus();
   await second.press('Enter');
+  await spriteWide.click();
   const secondEditor = page.getByRole('region', {
     name: 'Sprite Behaviors for Checkout staff B',
     exact: true,

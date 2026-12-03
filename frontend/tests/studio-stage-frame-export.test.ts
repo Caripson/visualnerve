@@ -96,8 +96,8 @@ it('exports vector text, transforms and local shared images inside the authored 
       pose('shown text', {
         position: { xPx: 20, yPx: 10 },
         rotationRad: Math.PI / 2,
-        opacity: 0.6,
         scale: 0.5,
+        drivers: { position: 'text-position', rotation: 'text-rotation', scale: 'text-scale' },
       }),
     ],
     [
@@ -105,10 +105,17 @@ it('exports vector text, transforms and local shared images inside the authored 
       pose('oval', {
         position: { xPx: 100, yPx: 20 },
         opacity: 0.7,
-        drivers: { opacity: 'track' },
+        drivers: { position: 'oval-position', opacity: 'oval-opacity' },
       }),
     ],
-    ['tinted', pose('tinted', { position: { xPx: 110, yPx: 10 }, color: '#335577' })],
+    [
+      'tinted',
+      pose('tinted', {
+        position: { xPx: 110, yPx: 10 },
+        color: '#335577',
+        drivers: { position: 'image-position', color: 'image-color' },
+      }),
+    ],
   ]);
   input.opacityOverrides = ['shown text', 'oval'].map((spriteId) => ({
     spriteId,
@@ -116,6 +123,9 @@ it('exports vector text, transforms and local shared images inside the authored 
     instanceId: 'effect',
     percent: 35,
   }));
+  input.colorOverrides = [
+    { spriteId: 'tinted', spanId: 'span', instanceId: 'effect', color: '#112233' },
+  ];
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 
   const svg = parse(input);
@@ -139,6 +149,39 @@ it('exports vector text, transforms and local shared images inside the authored 
   );
   expect(content.querySelectorAll('use[href="#asset-0"]')).toHaveLength(2);
   expect(svg.querySelector('filter feFlood')?.getAttribute('flood-color')).toBe('#335577');
+});
+
+it('projects untimed Behavior effects and rejects effects carried over from a different span', () => {
+  const input = source();
+  input.project.cast = [
+    {
+      id: 'shape',
+      name: 'Shape',
+      content: { kind: 'shape', shape: 'rectangle', style: { fill: '#ddeeff' } },
+    },
+  ];
+  input.project.sprites = [
+    { ...sprite('untimed', 'shape', 0), opacity: 0.7 },
+    { ...sprite('scheduled', 'shape', 50), opacity: 0.7 },
+  ];
+  input.animation = new Map([
+    [
+      'scheduled',
+      pose('scheduled', { spanId: 'current', position: { xPx: 50, yPx: 0 }, opacity: 0.7 }),
+    ],
+  ]);
+  const effects = [
+    { spriteId: 'untimed', spanId: '', instanceId: 'effect' },
+    { spriteId: 'scheduled', spanId: 'previous', instanceId: 'effect' },
+  ];
+  input.opacityOverrides = effects.map((effect) => ({ ...effect, percent: 25 }));
+  input.colorOverrides = effects.map((effect) => ({ ...effect, color: '#aabbcc' }));
+
+  const [untimed, scheduled] = Array.from(parse(input).querySelectorAll('g[opacity]'));
+  expect(untimed.getAttribute('opacity')).toBe('0.25');
+  expect(untimed.querySelector('rect')?.getAttribute('fill')).toBe('#aabbcc');
+  expect(scheduled.getAttribute('opacity')).toBe('0.7');
+  expect(scheduled.querySelector('rect')?.getAttribute('fill')).toBe('#ddeeff');
 });
 
 it('uses the captured body pose over Score motion while keeping the frame background', () => {
@@ -178,6 +221,13 @@ it('uses the captured body pose over Score motion while keeping the frame backgr
   expect(content.firstElementChild?.getAttribute('fill')).toBe('#203040');
   expect(content.lastElementChild?.getAttribute('transform')).toBe(
     'translate(40 20) rotate(-90) scale(1) translate(-15 -10)',
+  );
+
+  input.physics = { tick: 50, bodies: [] };
+  expect(parse(input).querySelector('g[opacity]')).toBeNull();
+  input.physics = undefined;
+  expect(parse(input).querySelector('g[opacity]')?.getAttribute('transform')).toBe(
+    'translate(15 10) rotate(0) scale(1) translate(-15 -10)',
   );
 });
 

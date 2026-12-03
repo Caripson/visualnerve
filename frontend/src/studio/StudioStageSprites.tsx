@@ -18,7 +18,6 @@ import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag
 import type { SpriteInstance, StudioProjectV1, StudioStageFrame } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import type { StudioMediaPlayback } from './media-projection';
-import { projectStudioBodySprite } from './physics-authoring';
 import {
   studioPhysicsLimits,
   type StudioPhysicsBody,
@@ -26,6 +25,11 @@ import {
   type StudioPhysicsPose,
 } from './physics-definition';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
+import {
+  projectStudioSpriteProperties,
+  type StudioSpriteColorOverride,
+  type StudioSpriteOpacityOverride,
+} from './sprite-properties';
 import { StudioStageVideo } from './StudioMediaPlayback';
 import {
   stageButtonFontWeight,
@@ -59,19 +63,6 @@ function StageVideoArtwork({ clip, color }: { clip: StudioMediaPlayback; color?:
       </div>
     </>
   );
-}
-
-export interface StudioSpriteOpacityOverride {
-  spriteId: string;
-  spanId: string;
-  instanceId: string;
-  percent: number;
-}
-
-export interface StudioSpriteColorOverride {
-  spriteId: string;
-  spanId: string;
-  color: string;
 }
 
 interface Drag {
@@ -422,29 +413,20 @@ export function StudioStageSprites({
           const pose = animation?.get(sprite.id);
           const body = sprite.bodyId ? bodyDefinitions.get(sprite.bodyId) : undefined;
           const bodyState = body && bodyStates.get(body.id);
-          if (physics && body && !bodyState) return null;
-          const bodyTransform =
-            bodyState && project.physics
-              ? projectStudioBodySprite(
-                  sprite.transform,
-                  body,
-                  bodyState.pose,
-                  project.physics.pixelsPerMetre,
-                )
-              : undefined;
-          const { xPx, yPx } = dragging
-            ? preview.position
-            : (bodyTransform ?? pose?.position ?? sprite.transform);
-          const { widthPx, heightPx } = bodyTransform ?? sprite.transform;
-          const rotationRad = body
-            ? (bodyTransform ?? sprite.transform).rotationRad
-            : (pose?.rotationRad ?? sprite.transform.rotationRad);
+          const rendered = projectStudioSpriteProperties(sprite, content, {
+            animation: pose,
+            body,
+            physics: physics
+              ? { bodyPose: bodyState?.pose, pixelsPerMetre: project.physics?.pixelsPerMetre }
+              : undefined,
+            opacityOverride: behaviorOpacity.get(sprite.id),
+            colorOverride: behaviorColor.get(sprite.id),
+          });
+          if (!rendered) return null;
+          const { transform, color, opacity, scale } = rendered;
+          const { xPx, yPx } = dragging ? preview.position : transform;
+          const { widthPx, heightPx, rotationRad } = transform;
           const assetUrl = asset ? `data:${asset.mime};base64,${asset.data}` : undefined;
-          const colorEffect = behaviorColor.get(sprite.id);
-          const color =
-            colorEffect && (pose?.spanId ?? '') === colorEffect.spanId && !pose?.drivers.color
-              ? colorEffect.color
-              : pose?.color;
           const paint = stageSpritePaint(content, widthPx, heightPx, color);
           const text = paint.textStyle;
           const button = content.kind === 'button';
@@ -452,7 +434,6 @@ export function StudioStageSprites({
             !interactive && (button || spriteActivationIds?.has(sprite.id))
               ? onActivateSprite
               : undefined;
-          const scale = body ? 1 : (pose?.scale ?? 1);
           const offFrame =
             activate && interactionFrame
               ? !stageSpriteIntersectsFrame(
@@ -475,11 +456,6 @@ export function StudioStageSprites({
             fontStyle: text?.fontStyle,
             textAlign: text?.textAlign,
           };
-          const effect = behaviorOpacity.get(sprite.id);
-          const opacity =
-            effect && (pose?.spanId ?? '') === effect.spanId && !pose?.drivers.opacity
-              ? effect.percent / 100
-              : (pose?.opacity ?? sprite.opacity);
           const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
           const available = buttonAvailable?.(sprite.id) !== false;
           return (

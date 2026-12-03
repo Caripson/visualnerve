@@ -143,6 +143,7 @@ import {
 import { useStudioFullscreen } from './useStudioFullscreen';
 import { projectStudioKeyframes } from './keyframes';
 import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
+import { projectStudioSpriteProperties } from './sprite-properties';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
 import {
@@ -737,6 +738,31 @@ function StudioWorkspaceView({
       ),
     [capture, pose, stageChannelView, stageSceneId],
   );
+  const stageBehavior = previewPosition ? undefined : live?.behaviors;
+  const stagePhysics = previewPosition ? undefined : live?.physics;
+  const renderedSprite = selected && stageProject?.sprites.find(({ id }) => id === selected.id);
+  const renderedContent =
+    renderedSprite && stageProject?.cast.find(({ id }) => id === renderedSprite.castId)?.content;
+  const renderedBody = renderedSprite?.bodyId
+    ? stageProject?.bodies?.find(({ id }) => id === renderedSprite.bodyId)
+    : undefined;
+  const renderedProperties =
+    renderedSprite && renderedContent
+      ? projectStudioSpriteProperties(renderedSprite, renderedContent, {
+          animation: pose?.get(renderedSprite.id),
+          colorOverride: stageBehavior?.spriteColor.find(
+            ({ spriteId }) => spriteId === renderedSprite.id,
+          ),
+          opacityOverride: stageBehavior?.spriteOpacity.find(
+            ({ spriteId }) => spriteId === renderedSprite.id,
+          ),
+          body: renderedBody,
+          physics: stagePhysics && {
+            bodyPose: stagePhysics.bodies.find(({ id }) => id === renderedBody?.id)?.pose,
+            pixelsPerMetre: stageProject?.physics?.pixelsPerMetre,
+          },
+        })
+      : undefined;
   const selectedSpans = project?.spans.filter((span) => span.spriteId === selected?.id) ?? [];
   const visibleSpan = selected ? pose?.get(selected.id)?.spanId : undefined;
   const selectedSpan =
@@ -1646,9 +1672,9 @@ function StudioWorkspaceView({
                 animation={pose}
                 media={media.videos}
                 transitionOpacity={transitionOpacity}
-                opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
-                colorOverrides={previewPosition ? undefined : live?.behaviors?.spriteColor}
-                physics={previewPosition ? undefined : live?.physics}
+                opacityOverrides={stageBehavior?.spriteOpacity}
+                colorOverrides={stageBehavior?.spriteColor}
+                physics={stagePhysics}
                 showCollider={
                   stageAudience ||
                   (inspectorTarget === 'physics' && visibleCollider !== savedPhysicsBody?.id)
@@ -1690,7 +1716,7 @@ function StudioWorkspaceView({
       {capture && graph.diagram.tags.includes('physics-example') && (
         <StudioPhysicsReadouts
           project={capture}
-          live={previewPosition ? undefined : live?.physics}
+          live={stagePhysics}
           properties={previewPosition ? undefined : live?.behaviors?.instanceProperties}
         />
       )}
@@ -1807,6 +1833,7 @@ function StudioWorkspaceView({
         <StudioSpriteInspector
           sprite={selected}
           member={selectedMember}
+          renderedProperties={renderedProperties ?? null}
           node={graph.nodes.find(({ id }) => id === selected.nodeId)}
           instances={project?.behaviorInstances?.filter(({ definitionId }) =>
             legacyBehaviorIds.has(definitionId),
@@ -1930,8 +1957,6 @@ function StudioWorkspaceView({
             project={project}
             spanId={selectedSpan.id}
             position={livePosition}
-            enabled={animationsEnabled}
-            drivers={visibleSpan === selectedSpan.id ? pose?.get(selected.id)?.drivers : undefined}
             onAddKeyframe={(spanId, property, input) =>
               editAndReport('Add keyframe', (current) => ({
                 graph: addStudioKeyframe(current, spanId, property, input),
@@ -3096,11 +3121,9 @@ function StudioWorkspaceView({
                         animation: pose,
                         transitionOpacity,
                         media: media.videos,
-                        opacityOverrides: previewPosition
-                          ? undefined
-                          : live?.behaviors?.spriteOpacity,
-                        colorOverrides: previewPosition ? undefined : live?.behaviors?.spriteColor,
-                        physics: previewPosition ? undefined : live?.physics,
+                        opacityOverrides: stageBehavior?.spriteOpacity,
+                        colorOverrides: stageBehavior?.spriteColor,
+                        physics: stagePhysics,
                         themeSource: surface.current ?? undefined,
                       })
                     }

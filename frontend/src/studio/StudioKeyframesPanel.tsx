@@ -11,11 +11,7 @@ import {
   type StudioProjectV1,
   type StudioTrack,
 } from './document';
-import {
-  evaluateStudioTrack,
-  type StudioKeyframeInput,
-  type StudioSpriteKeyframeProjection,
-} from './keyframes';
+import type { StudioKeyframeInput } from './keyframes';
 import type { StudioScorePosition } from './score-runtime';
 import './keyframes.css';
 
@@ -38,8 +34,6 @@ interface StudioKeyframesPanelProps {
   project: StudioProjectV1;
   spanId: string;
   position?: StudioScorePosition;
-  enabled?: boolean;
-  drivers?: StudioSpriteKeyframeProjection['drivers'];
   onAddKeyframe: (
     spanId: string,
     property: StudioTrack['property'],
@@ -225,8 +219,6 @@ export function StudioKeyframesPanel({
   project,
   spanId,
   position,
-  enabled = true,
-  drivers,
   onAddKeyframe,
   onUpdateKeyframe,
   onRemoveKeyframe,
@@ -256,11 +248,6 @@ export function StudioKeyframesPanel({
     position.frame < span.endFrame
       ? position.frame - span.firstFrame
       : undefined;
-  const animated =
-    enabled &&
-    (drivers
-      ? !!drivers[property]
-      : track && offset !== undefined && evaluateStudioTrack(track, offset) !== undefined);
   const key = selected
     ? `${selected.id}/${selected.frame}/${selected.easing ?? 'linear'}/${JSON.stringify(selected.value)}`
     : 'new';
@@ -290,11 +277,10 @@ export function StudioKeyframesPanel({
         </select>
       </label>
       {physical && (
-        <p className="studio-keyframe-source">Physics controls position, scale and rotation.</p>
+        <p className="studio-keyframe-note">
+          Sprites linked to a physics body can animate color and opacity.
+        </p>
       )}
-      <p className="studio-keyframe-source">
-        Source <strong>{animated ? 'Animation' : 'Static'}</strong>
-      </p>
       {keyframes.length > 0 && (
         <label>
           Keyframe
