@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { StudioBehaviorFault } from '../src/studio/behavior-runtime';
 import {
   StudioScoreRuntime,
   studioScoreFrameTicks,
@@ -235,24 +236,38 @@ describe('Studio Score runtime', () => {
     ).toThrow('Score cue "bad" points to unknown marker "missing".');
     const runtime = new StudioScoreRuntime(program());
     expect(() => runtime.step(100)).toThrow('Score boundary 0 is still due.');
-    runtime.step(0);
+    expect(runtime.step(0)).not.toHaveProperty('processedIntents');
     expect(() => runtime.step(101)).toThrow('Score boundary 100 is still due.');
     expect(() => runtime.step(0)).toThrow('integer boundary tick');
     expect(() => runtime.step(0.5)).toThrow('integer boundary tick');
     expect(() => runtime.seekPreview(normal(7))).toThrow('outside Score scene');
     expect(runtime.snapshot().tick).toBe(0);
-    const failed = runtime.step(20, [{ kind: 'goto', markerId: 'unknown' }]);
+    const failed = runtime.step(20, [
+      { kind: 'hold' },
+      { kind: 'goto', markerId: 'unknown' },
+      { kind: 'resume' },
+    ]);
     expect(failed.snapshot.position).toEqual(normal(0));
+    expect(failed.snapshot.held).toBe(true);
     expect(failed.snapshot.fault).toMatchObject({ code: 'invalid-marker', markerId: 'unknown' });
-    expect(failed.events).toMatchObject([{ kind: 'error', tick: 20 }]);
-    expect(runtime.step(1000)).toEqual({ snapshot: failed.snapshot, events: [] });
+    expect(failed.events).toMatchObject([
+      { kind: 'control', control: 'hold' },
+      { kind: 'error', tick: 20 },
+    ]);
+    expect(failed.processedIntents).toBe(2);
+    expect(runtime.step(1000, [{ kind: 'resume' }])).toEqual({
+      snapshot: failed.snapshot,
+      events: [],
+      processedIntents: 0,
+    });
   });
 
   it('bounds same-timestamp cue loops and retains a readable fault through the pause', () => {
     const runtime = new StudioScoreRuntime(
       program([{ ...normal(0), id: 'cycle', action: { kind: 'loop', markerId: 'start' } }]),
     );
-    const result = runtime.step(0);
+    const intents = [{ kind: 'hold' }] as const;
+    const result = runtime.step(0, intents);
     expect(arrivals(result.events)).toHaveLength(studioScoreLimits.cueHopsPerTick + 1);
     expect(result.events.at(-1)).toMatchObject({ kind: 'error', tick: 0 });
     expect(result.snapshot.fault).toMatchObject({
@@ -260,11 +275,63 @@ describe('Studio Score runtime', () => {
       markerId: 'start',
       cueId: 'cycle',
     });
+    expect(result.processedIntents).toBe(1);
     expect(runtime.nextBoundaryTick()).toBeUndefined();
     expect(runtime.step(1).events).toEqual([]);
     runtime.reset();
-    expect(runtime.step(0)).toEqual(result);
+    expect(runtime.step(0, intents)).toEqual(result);
   });
+
+  it.each(['frameEntered', 'spriteActivated'] as const)(
+    'retains the first typed %s fault and isolates it from observers',
+    (kind) => {
+      const position = { ...normal(0), tick: 0, arrivalOrdinal: 1 };
+      const behavior: StudioBehaviorFault = {
+        instanceId: 'binding',
+        definitionId: 'definition',
+        name: 'Example',
+        line: 3,
+        column: 7,
+        event:
+          kind === 'frameEntered'
+            ? { ...position, kind }
+            : { ...position, kind, spriteId: 'ground', spanId: 'always', bodyId: '', input: 'api' },
+        message: 'Example (3:7): Invalid Behavior value.',
+      };
+      const runtime = new StudioScoreRuntime(program(), {
+        onArrival: () =>
+          kind === 'frameEntered' ? { signals: ['ignored'], fault: behavior } : { signals: [] },
+        onSpriteActivation: () => ({
+          activated: true,
+          scoreIntents: [{ kind: 'goto', markerId: 'peak' }],
+          fault: behavior,
+        }),
+      });
+      const result = runtime.step(0, [
+        { kind: 'sprite-activate', spriteId: 'ground', input: 'api' },
+        { kind: 'goto', markerId: 'peak' },
+      ]);
+      const expected = {
+        code: 'behavior-limit',
+        message: behavior.message,
+        behavior: structuredClone(behavior),
+      };
+      expect(result.snapshot.fault).toEqual(expected);
+      expect(result.processedIntents).toBe(kind === 'frameEntered' ? 0 : 1);
+      expect(result.events.map((row) => row.kind)).toEqual(
+        kind === 'frameEntered' ? ['arrival', 'error'] : ['arrival', 'spriteActivation', 'error'],
+      );
+      expect(result.events.at(-1)).toMatchObject({ kind: 'error', fault: expected });
+      expect(result.snapshot.position).toEqual(normal(0));
+      expect(runtime.nextBoundaryTick()).toBeUndefined();
+
+      behavior.event.frame = 99;
+      result.snapshot.fault!.behavior!.event.frame = 98;
+      expect(runtime.snapshot().fault).toEqual(expected);
+      expect(runtime.trace().at(-1)).toMatchObject({ kind: 'error', fault: expected });
+      expect(runtime.reset().fault).toBeUndefined();
+    },
+  );
 
   it('bounds retained observations without resetting the event sequence', () => {
     const runtime = new StudioScoreRuntime(program(), { held: true });

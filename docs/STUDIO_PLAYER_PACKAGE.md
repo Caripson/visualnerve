@@ -60,6 +60,8 @@ The published selection supports up to 500 enabled Studio Behavior attachments a
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.
 
+A version 4 Behavior fault pauses the current run and shows the failing attachment and code location. Use **Reset** to rebuild the captured scene and scenario, or **Stop** to end that run.
+
 ## Version and integrity
 
 The manifest records the saved diagram revision, package, Studio schema and Player host versions, included language versions, and the identity and SHA-256 digests of the runtime, project content, and media. Packages with physics also pin the solver version and fixed step size. The Player checks compatibility, references, and assets before execution. Author edits and later app releases leave an existing ZIP unchanged. Export a new package to share an updated revision.

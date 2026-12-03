@@ -33,13 +33,15 @@ import type {
   SimulationResult,
   SimulationState,
 } from './types';
-import type {
-  ExecutionOptions,
-  SimulationSpeed,
-  StudioControlCommand,
-  StudioRunCapture,
-  StudioRunState,
-  WorkerUpdate,
+import {
+  blockedByStudioBehaviorFault,
+  studioBehaviorFaultPauseMessage,
+  type ExecutionOptions,
+  type SimulationSpeed,
+  type StudioControlCommand,
+  type StudioRunCapture,
+  type StudioRunState,
+  type WorkerUpdate,
 } from './protocol';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import {
@@ -539,6 +541,8 @@ export class SimulationService {
       await live.operation.check();
     }
     checkAuthority();
+    if (live.view.state?.behaviorFault && blockedByStudioBehaviorFault(command.kind))
+      throw new StorageError(409, studioBehaviorFaultPauseMessage);
     if (command.kind === 'studio-input' && command.intent.kind === 'chart-activate') {
       const { nodeId } = command.intent;
       if (!live.view.project.chartBindings?.some((binding) => binding.nodeId === nodeId))

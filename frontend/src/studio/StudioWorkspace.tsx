@@ -25,7 +25,11 @@ import {
   type StudioSimulationStart,
   type StudioSimulationView,
 } from '../simulation/service';
-import type { StudioControlCommand, StudioExploreIntent } from '../simulation/protocol';
+import {
+  blockedByStudioBehaviorFault,
+  type StudioControlCommand,
+  type StudioExploreIntent,
+} from '../simulation/protocol';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
@@ -356,6 +360,7 @@ export default function StudioWorkspace({
   );
   const run = simulationService.studioView(diagramId);
   const live = run?.state;
+  const behaviorFault = live?.behaviorFault;
   const player = usePresentation();
   const explainAudience =
     player.open && player.source === 'explain' && player.diagramId === diagramId;
@@ -569,8 +574,8 @@ export default function StudioWorkspace({
   const selectedChartNode = graph.nodes.find(({ id }) => id === selectedNodeId);
   const previewBindings = (reusableRun(run)?.project ?? project)?.chartBindings;
   const chartTargets = useMemo(
-    () => new Set(previewBindings?.map(({ nodeId }) => nodeId)),
-    [previewBindings],
+    () => new Set(behaviorFault ? [] : previewBindings?.map(({ nodeId }) => nodeId)),
+    [behaviorFault, previewBindings],
   );
   const linkedSprite = selectedNodeId
     ? project?.sprites.find((sprite) => sprite.nodeId === selectedNodeId)
@@ -625,6 +630,7 @@ export default function StudioWorkspace({
   const canSendPhysics =
     editable &&
     !!live?.physics &&
+    !behaviorFault &&
     !previewPosition &&
     (live.status === 'running' || live.status === 'paused');
   const behaviorDefinitions = useMemo(() => getBehaviorLibrary(graph).definitions, [graph]);
@@ -644,7 +650,7 @@ export default function StudioWorkspace({
     (!!stageFrame ||
       !!stageActivationIndex.bySprite.size ||
       !!capture?.cast.some(({ content }) => content.kind === 'button'));
-  const stageRunError = runError || run?.error || live?.message;
+  const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && !previewPosition;
   const canDraw = canEditStage && !run && !previewPosition;
   const legacyBehaviorIds = new Set(
@@ -1108,16 +1114,29 @@ export default function StudioWorkspace({
 
   function runControl(command: StudioControlCommand) {
     if (!run) return;
+    if (simulationService.studioView(diagramId)?.state?.behaviorFault) {
+      if (blockedByStudioBehaviorFault(command.kind)) return;
+      if (command.kind === 'studio-reset' && explainAudience) presentation.close();
+    }
     setRunError('');
     void simulationService
       .controlStudio(diagramId, run.id, command)
       .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
   }
 
+  function stopRun() {
+    if (!run) return;
+    if (behaviorFault && explainAudience) presentation.close();
+    simulationService.stopStudio(diagramId, run.id);
+  }
+
   function sendPhysicsCommand(command: StudioPhysicsCommand) {
     if (!run) return;
     const runId = run.id;
-    const current = () => simulationService.studioView(diagramId)?.id === runId;
+    const current = () => {
+      const active = simulationService.studioView(diagramId);
+      return active?.id === runId && !active.state?.behaviorFault;
+    };
     physicsQueue.current = physicsQueue.current
       .then(async () => {
         if (!current()) return;
@@ -1273,6 +1292,7 @@ export default function StudioWorkspace({
       if (!current()) return false;
       setRunError('');
       let active = simulationService.studioView(diagramId);
+      if (active?.state?.behaviorFault && blockedByStudioBehaviorFault(action.kind)) return false;
       if (!active && (action.kind === 'studio-play' || action.kind === 'studio-input')) {
         await workspace.settled();
         const saved = useEditor.getState().graph;
@@ -1325,6 +1345,7 @@ export default function StudioWorkspace({
       setRunError('');
       try {
         const existing = simulationService.studioView(diagramId);
+        if (existing?.state?.behaviorFault) return;
         let active = reusableRun(existing);
         if (!active) {
           if (existing) simulationService.stopStudio(diagramId, existing.id);
@@ -1410,13 +1431,14 @@ export default function StudioWorkspace({
   }
 
   const exploreRunEnded = !!run?.error || live?.status === 'completed' || live?.status === 'failed';
+  const exploreRunBlocked = !!behaviorFault || exploreRunEnded;
   const exploreRunning = live?.status === 'running';
   const exploreTransport = (
     <div className="studio-explore-actions" role="group" aria-label="Explore playback">
       <button
         type="button"
         aria-label="Play Explore"
-        disabled={!exploreControls.length || exploreRunning || exploreRunEnded}
+        disabled={!exploreControls.length || exploreRunning || exploreRunBlocked}
         onClick={() => runExploreAction('studio-play')}
       >
         Play
@@ -1522,7 +1544,7 @@ export default function StudioWorkspace({
                         playStudio(undefined, { kind: 'stage-sprite', spriteId, input })
                     : undefined
                 }
-                buttonAvailable={() => !previewPosition}
+                buttonAvailable={() => !previewPosition && !behaviorFault}
                 interactionFrame={stageAudience ? stageFrame : undefined}
               />
             )}
@@ -1556,7 +1578,7 @@ export default function StudioWorkspace({
               <button
                 type="button"
                 aria-label="Play Stage"
-                disabled={live?.status === 'running'}
+                disabled={live?.status === 'running' || !!behaviorFault}
                 onClick={() => {
                   setEditorPreview(undefined);
                   playStudio(undefined, undefined, true);
@@ -1807,17 +1829,19 @@ export default function StudioWorkspace({
     (inspectorTarget === 'explore' && !exploring)
       ? 'sprite'
       : inspectorTarget;
-  const exploreStatus = live?.preview
-    ? 'Play to return from the Score preview.'
-    : exploreRunEnded
-      ? 'Reset to start from the captured settings.'
-      : Object.keys(live?.explore?.pendingValues ?? {}).length
-        ? 'Applying change'
-        : exploreRunning
-          ? 'Playing'
-          : live
-            ? 'Paused'
-            : 'Ready to explore';
+  const exploreStatus = behaviorFault
+    ? 'Paused on Behavior fault'
+    : live?.preview
+      ? 'Play to return from the Score preview.'
+      : exploreRunEnded
+        ? 'Reset to start from the captured settings.'
+        : Object.keys(live?.explore?.pendingValues ?? {}).length
+          ? 'Applying change'
+          : exploreRunning
+            ? 'Playing'
+            : live
+              ? 'Paused'
+              : 'Ready to explore';
   const changes = live?.explore?.changes.slice(-12).reverse();
   const inspector = (
     <>
@@ -2011,7 +2035,7 @@ export default function StudioWorkspace({
             values={live?.explore?.values}
             status={exploreControls.length ? exploreStatus : undefined}
             error={stageRunError}
-            disabled={exploreRunEnded || !!live?.preview || creatingExploreExample}
+            disabled={exploreRunBlocked || !!live?.preview || creatingExploreExample}
             onChange={(controlId, value) =>
               updateExplore({
                 kind: 'studio-input',
@@ -2138,12 +2162,17 @@ export default function StudioWorkspace({
           modelTick={live?.tick}
           status={live?.status}
           running={live?.status === 'running'}
+          pausedOnBehaviorFault={!!behaviorFault}
           preview={previewPosition}
-          error={(!chartPreview && !stagePreview && runError) || run?.error || live?.message}
+          error={
+            behaviorFault
+              ? undefined
+              : (!chartPreview && !stagePreview && runError) || run?.error || live?.message
+          }
           onPlay={(markerId) => void playStudio(markerId)}
           onPause={() => runControl({ kind: 'studio-pause' })}
           onReset={() => runControl({ kind: 'studio-reset' })}
-          onStop={run ? () => simulationService.stopStudio(diagramId, run.id) : undefined}
+          onStop={run ? stopRun : undefined}
           onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
           onPreview={previewScore}
           onLeavePreview={() => {
@@ -2358,7 +2387,7 @@ export default function StudioWorkspace({
         {run && (
           <div className="studio-queue-controls" role="group" aria-label="Current Studio run">
             <p>The current run uses the scenes that were saved when it started.</p>
-            <button type="button" onClick={() => simulationService.stopStudio(diagramId, run.id)}>
+            <button type="button" onClick={stopRun}>
               Stop run
             </button>
           </div>
@@ -2580,12 +2609,25 @@ export default function StudioWorkspace({
           Update Visual Nerve to edit this Studio project version.
         </p>
       )}
+      {behaviorFault && (
+        <section className="notice error-notice" aria-label="Behavior fault">
+          <span role="alert">
+            <strong>Paused on Behavior fault.</strong> {behaviorFault.message}
+          </span>
+          <button type="button" onClick={() => runControl({ kind: 'studio-reset' })}>
+            Reset faulted run
+          </button>
+          <button type="button" onClick={stopRun}>
+            Stop faulted run
+          </button>
+        </section>
+      )}
       {!panelOpen && error && (
         <p className="notice" role="alert">
           {error}
         </p>
       )}
-      {!stageOnly && (chartPreview || stagePreview) && runError && (
+      {!behaviorFault && !stageOnly && (chartPreview || stagePreview) && runError && (
         <p className="notice" role="alert">
           {runError}
         </p>

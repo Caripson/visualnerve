@@ -31,6 +31,8 @@ Studio checks the source, scope and required parameter values for enabled versio
 
 In Studio, **Window → Behavior diagnostics** opens the execution trace independently of Score. Filter the rows, then open a captured source location or try a handler with a captured or explicit test event. Each trial starts from the source's initial properties and reports proposed actions in the panel. The test leaves the live run, project and saved source approvals intact.
 
+If a version 4 Behavior fails during playback, Studio pauses at the fault and shows the binding and code location. Inspect the error in **Behavior diagnostics**. Use **Reset** to start again from the reviewed inputs, or **Stop** to end the run.
+
 Use `on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` for typed contacts. A contact exposes `event.bodyId`, `event.otherBodyId`, their collider IDs, `event.contactId`, `event.contactKind` and `event.normalImpulseMilliNs`. In a sprite entry handler, `apply impulse 4 0 to body event.bodyId` gives the sprite's linked dynamic body one horizontal impulse of 4 N·s. `apply force X Y to body ID` applies force for one step. `set velocity X Y of body ID` drives a kinematic body. Commands run at a fixed solver step, and can be compared using the **Mass and impulse** example under **Window → Physics examples**.
 
 `remove body ID` removes an active body at the next fixed solver step. `add body ID` restores an absent body to its saved position and velocity. Both take the body UUID from the run's captured definitions.

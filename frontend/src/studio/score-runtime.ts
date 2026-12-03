@@ -1,5 +1,6 @@
 import { BoundedRing } from '../simulation/ring';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
+import type { StudioBehaviorFault } from './behavior-runtime';
 import type { Scene, ScoreChannel, ScoreSpan } from './document';
 
 export const studioScoreTicksPerSecond = 3_000;
@@ -72,6 +73,7 @@ export interface StudioScoreFault {
   message: string;
   markerId?: string;
   cueId?: string;
+  behavior?: StudioBehaviorFault;
 }
 
 export interface StudioScoreProjection {
@@ -119,6 +121,8 @@ export type StudioScoreTraceRow = TraceDetail & {
 export interface StudioScoreStep {
   snapshot: StudioScoreSnapshot;
   events: StudioScoreTraceRow[];
+  /** On fault, the number of supplied intents reached, including the triggering intent. */
+  processedIntents?: number;
 }
 
 export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' }>;
@@ -126,14 +130,14 @@ export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' 
 type ArrivalHandler = (
   arrival: StudioScoreArrival,
   depth: number,
-) => { signals: string[]; fault?: string };
+) => { signals: string[]; fault?: StudioBehaviorFault };
 type ActivationHandler = (
   intent: StudioSpriteActivationIntent,
   snapshot: StudioScoreSnapshot,
 ) => {
   activated: boolean;
   scoreIntents: (StudioScoreGoto | { kind: 'signal'; signal: string })[];
-  fault?: string;
+  fault?: StudioBehaviorFault;
 };
 
 type CueJump = {
@@ -255,7 +259,7 @@ export class StudioScoreRuntime {
       held: this.held,
       waits: structuredClone(this.liveWaits),
       ...(nextBoundaryTick === undefined ? {} : { nextBoundaryTick }),
-      ...(this.fault ? { fault: { ...this.fault } } : {}),
+      ...(this.fault ? { fault: structuredClone(this.fault) } : {}),
     };
   }
 
@@ -286,7 +290,7 @@ export class StudioScoreRuntime {
     intents: readonly StudioScoreBoundaryIntent[] = [],
     contactSignals: readonly string[] = [],
   ): StudioScoreStep {
-    if (this.fault) return { snapshot: this.snapshot(), events: [] };
+    if (this.fault) return { snapshot: this.snapshot(), events: [], processedIntents: 0 };
     if (!Number.isSafeInteger(tick) || tick < 0 || (this.arrivalOrdinal > 0 && tick <= this.tick)) {
       throw new RangeError('Score requires a new, nonnegative integer boundary tick.');
     }
@@ -323,7 +327,12 @@ export class StudioScoreRuntime {
       else if (this.automaticTick === tick) this.advance(boundary, 'automatic');
       else break;
     }
-    return { snapshot: this.snapshot(), events: structuredClone(boundary.events) };
+    const snapshot = this.snapshot();
+    return {
+      snapshot,
+      events: structuredClone(boundary.events),
+      ...(snapshot.fault ? { processedIntents: Math.min(cursor, intents.length) } : {}),
+    };
   }
 
   private checkedPosition(position: StudioScorePosition): StudioScorePosition {
@@ -370,6 +379,14 @@ export class StudioScoreRuntime {
     this.record(boundary, { kind: 'error', fault });
   }
 
+  private failBehavior(boundary: Boundary, behavior: StudioBehaviorFault) {
+    this.fail(boundary, {
+      code: 'behavior-limit',
+      message: behavior.message,
+      behavior: structuredClone(behavior),
+    });
+  }
+
   private schedule(boundary: Boundary) {
     const { sceneId, frame } = this.projection.position;
     this.automaticTick = undefined;
@@ -404,7 +421,7 @@ export class StudioScoreRuntime {
     });
     const effects = this.onArrival?.(arrival, depth);
     if (effects?.fault) {
-      this.fail(boundary, { code: 'behavior-limit', message: effects.fault });
+      this.failBehavior(boundary, effects.fault);
       return;
     }
 
@@ -502,7 +519,7 @@ export class StudioScoreRuntime {
           outcome: activation?.activated ? 'handled' : 'inactive',
         });
         if (activation?.fault) {
-          this.fail(boundary, { code: 'behavior-limit', message: activation.fault });
+          this.failBehavior(boundary, activation.fault);
           break;
         }
         for (const effect of activation?.scoreIntents ?? []) {

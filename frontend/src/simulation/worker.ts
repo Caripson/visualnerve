@@ -3,14 +3,15 @@ declare const __VISUAL_NERVE_PLAYER_RUNTIME__: boolean;
 import { StorageError } from '../model/errors';
 import { SimulationEngine } from './engine';
 import { studioScoreTicksPerSecond } from '../studio/score-runtime';
-import type {
-  WorkerCommand,
-  WorkerUpdate,
-  StudioInputResult,
-  StudioWorkerCommand,
-  StudioWorkerUpdate,
-  SimulationSpeed,
-  ExecutionOptions,
+import {
+  blockedByStudioBehaviorFault,
+  type WorkerCommand,
+  type WorkerUpdate,
+  type StudioInputResult,
+  type StudioWorkerCommand,
+  type StudioWorkerUpdate,
+  type SimulationSpeed,
+  type ExecutionOptions,
 } from './protocol';
 import { StudioWorkerRun } from './studio-worker';
 import type { StudioPhysicsRuntime } from '../studio/physics-runtime';
@@ -139,6 +140,17 @@ function handleStudioCommand(
       return;
     }
     if (!studio) throw new Error('Start a Studio run first.');
+    if (
+      command.kind !== 'studio-physics-command' &&
+      command.kind !== 'studio-activation-command' &&
+      studio.pausedOnBehaviorFault &&
+      blockedByStudioBehaviorFault(command.kind)
+    ) {
+      // This command was sent before the client observed the pause. Publish it without
+      // turning the preserved Behavior fault into a worker error.
+      publishStudio(studio);
+      return;
+    }
     switch (command.kind) {
       case 'studio-play': {
         const wasRunning = studio.running;

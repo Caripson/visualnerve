@@ -539,6 +539,160 @@ test('inspects exact captured source and trials a handler without mutating Studi
   }
 });
 
+test('pauses at a reviewed sprite Behavior fault until Reset', async ({ page, playwright }) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = scriptedStageFixture();
+  const graph = fixture.envelope.graph;
+  const project = getStudioProject(graph)!;
+  const definition = {
+    ...fixture.definition,
+    name: 'Change opacity on activation',
+    source:
+      'parameter amount as number\non spriteActivated\n  set opacity of sprite to amount + 1\nend',
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  for (const binding of project.behaviorInstances!) {
+    binding.parameters = { amount: binding.id === fixture.binding.id ? 100 : 44 };
+  }
+  const safeBinding = {
+    id: randomUUID(),
+    spriteId: fixture.decorativeId,
+    definitionId: definition.id,
+    enabled: true,
+    parameters: { amount: 44 },
+  };
+  project.behaviorInstances!.push(safeBinding);
+  const line = 3;
+  const column = 28;
+  const message = 'Sprite opacity percent must be an integer from 0 through 100.';
+
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, { ...fixture, definition });
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const readStudio = () => rest<StudioDocument>(studio);
+    expect((await readStudio()).capabilities.behaviorFaultPause).toBe(true);
+    const saved = await rest<Graph>(graphPath);
+    const stage = page.locator('.studio-stage-viewport');
+    await page.getByRole('button', { name: 'Preview Stage', exact: true }).click();
+    await stage.getByRole('button', { name: `Activate ${actor}`, exact: true }).click();
+    await expect.poll(async () => (await readStudio()).activeRunId).toBeDefined();
+    const runId = (await readStudio()).activeRunId!;
+    const runPath = `${studio}/runs/${runId}`;
+    const controls = `${runPath}/controls`;
+    const readRun = () => rest<Run>(runPath);
+    const expectedFault = {
+      instanceId: fixture.binding.id,
+      definitionId: definition.id,
+      name: definition.name,
+      event: {
+        kind: 'spriteActivated',
+        spriteId: fixture.spriteId,
+        sceneId: fixture.sceneId,
+        frame: 0,
+        input: 'pointer',
+      },
+      line,
+      column,
+      message: expect.stringContaining(message),
+    };
+    await expect.poll(readRun).toMatchObject({
+      status: 'paused',
+      state: { status: 'paused', behaviorFault: expectedFault },
+    });
+    const faulted = await mcp<Run>(runPath);
+    expect(faulted.state?.behaviorFault?.event.tick).toBe(faulted.state?.tick);
+    expect(faulted.state?.behaviors?.spriteOpacity).toEqual([]);
+    await expect(stage.locator(`[data-sprite-id="${fixture.spriteId}"]`)).toHaveCSS('opacity', '1');
+
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const play = score.getByRole('button', { name: 'Play', exact: true });
+    const reset = score.getByRole('button', { name: 'Reset', exact: true });
+    const warning = page.getByRole('region', { name: 'Behavior fault', exact: true });
+    await expect(score.getByText(/Paused on Behavior fault/)).toBeVisible();
+    await expect(warning.getByRole('alert')).toContainText(message);
+    await expect(play).toBeDisabled();
+    await expect(reset).toBeEnabled();
+    const safeInput = { kind: 'sprite-activate', spriteId: safeBinding.spriteId };
+    const resetRequired = {
+      error: 'Studio is paused on a Behavior fault. Reset or stop the run before continuing.',
+    };
+    expect(await rest(controls, 'POST', { kind: 'play' }, 409)).toMatchObject(resetRequired);
+    expect(await mcp(controls, 'POST', safeInput, 409)).toMatchObject(resetRequired);
+    await page.evaluate(
+      () =>
+        new Promise<void>((ready) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => ready())),
+        ),
+    );
+    expect(await readRun()).toEqual(faulted);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const diagnostics = page.getByRole('region', {
+      name: 'Behavior diagnostics panel',
+      exact: true,
+    });
+    const errorRow = diagnostics.locator(
+      `[data-binding-id="${fixture.binding.id}"][data-event="spriteActivated"][data-outcome="error"]`,
+    );
+    await expect(errorRow).toContainText(message);
+    await expect(errorRow).toHaveAttribute('data-tick', String(faulted.state!.tick));
+    await errorRow.getByRole('button', { name: 'Inspect source', exact: true }).click();
+    const captured = diagnostics.getByRole('region', {
+      name: 'Captured Behavior source',
+      exact: true,
+    });
+    await expect(
+      captured.getByText(`Line ${line}, column ${column}`, { exact: true }),
+    ).toBeVisible();
+    expect(await captured.locator('pre > code').textContent()).toBe(definition.source);
+    await diagnostics.getByRole('button', { name: 'Close Behavior diagnostics panel' }).click();
+
+    await reset.click();
+    await expect.poll(async () => (await readRun()).state?.behaviorFault).toBeUndefined();
+    await expect(warning).toBeHidden();
+    await expect(play).toBeEnabled();
+    const resetRun = await readRun();
+    expect(resetRun).toMatchObject({
+      status: 'paused',
+      state: { tick: 0, inputs: [], pendingInputs: 0 },
+    });
+    await mcp(controls, 'POST', { kind: 'play' });
+    const activation = await rest<Run>(controls, 'POST', safeInput);
+    await expect
+      .poll(async () => (await readRun()).state?.behaviors?.spriteOpacity)
+      .toContainEqual(
+        expect.objectContaining({
+          spriteId: safeBinding.spriteId,
+          instanceId: safeBinding.id,
+          percent: 45,
+        }),
+      );
+    const recovered = await readRun();
+    expect(recovered.state?.behaviorFault).toBeUndefined();
+    expect(recovered.state?.inputs).toEqual([
+      expect.objectContaining({
+        tick: activation.acceptedActivationTick,
+        intent: { ...safeInput, input: 'api' },
+      }),
+    ]);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('rejects imported invalid Behavior bindings before REST and MCP start a Studio run', async ({
   page,
   playwright,

@@ -1,5 +1,9 @@
 import type { StudioProjectV1 } from '../studio/document';
-import type { StudioBehaviorSnapshot, StudioBehaviorSource } from '../studio/behavior-runtime';
+import type {
+  StudioBehaviorFault,
+  StudioBehaviorSnapshot,
+  StudioBehaviorSource,
+} from '../studio/behavior-runtime';
 import type { StudioPhysicsContact, StudioPhysicsSnapshot } from '../studio/physics-runtime';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
 import type {
@@ -122,6 +126,7 @@ export interface StudioRunState {
     chartActivation?: StudioChartActivation & { markerId: string };
   }[];
   preview?: StudioScoreProjection;
+  behaviorFault?: StudioBehaviorFault;
   message?: string;
 }
 
@@ -130,6 +135,15 @@ export type StudioControlCommand =
   | { kind: 'studio-input'; intent: StudioRuntimeIntent }
   | { kind: 'studio-explain-marker'; markerId?: string; pause: boolean }
   | { kind: 'studio-preview'; position: StudioScorePosition };
+
+export const studioBehaviorFaultPauseMessage =
+  'Studio is paused on a Behavior fault. Reset or stop the run before continuing.';
+
+export function blockedByStudioBehaviorFault(
+  kind: StudioControlCommand['kind'] | 'studio-stop',
+): boolean {
+  return kind === 'studio-play' || kind === 'studio-input' || kind === 'studio-explain-marker';
+}
 
 export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }

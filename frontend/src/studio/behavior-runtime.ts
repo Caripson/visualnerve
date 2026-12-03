@@ -194,6 +194,14 @@ export interface StudioBehaviorProperties {
   values: BehaviorInstanceState;
 }
 
+export interface StudioBehaviorFault extends BehaviorLocation {
+  instanceId: string;
+  definitionId: string;
+  name: string;
+  event: BehaviorStudioEvent;
+  message: string;
+}
+
 export interface StudioBehaviorTrace extends BehaviorLocation {
   instanceId: string;
   definitionId: string;
@@ -353,7 +361,11 @@ export class StudioBehaviorRuntime {
     input: StudioSpriteActivationInput,
     tick: number,
     score: StudioScoreSnapshot,
-  ): { scoreIntents: StudioSpriteActivationScoreIntent[]; fault?: string; activated: boolean } {
+  ): {
+    scoreIntents: StudioSpriteActivationScoreIntent[];
+    fault?: StudioBehaviorFault;
+    activated: boolean;
+  } {
     const bindings = this.activations.get(spriteId);
     if (!bindings || this.spriteBodyAbsent(spriteId)) return { scoreIntents: [], activated: false };
     const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
@@ -384,7 +396,10 @@ export class StudioBehaviorRuntime {
     return fault ? { scoreIntents: [], fault, activated: true } : { scoreIntents, activated: true };
   }
 
-  arrive(arrival: StudioScoreArrival, depth: number): { signals: string[]; fault?: string } {
+  arrive(
+    arrival: StudioScoreArrival,
+    depth: number,
+  ): { signals: string[]; fault?: StudioBehaviorFault } {
     const { tick, arrivalOrdinal, position, enteredSpanIds, exitedSpanIds } = arrival;
     const context = { ...position, tick, arrivalOrdinal };
     const signals: string[] = [];
@@ -428,7 +443,10 @@ export class StudioBehaviorRuntime {
     return fault ? { signals: [], fault } : { signals };
   }
 
-  contacts(contacts: readonly StudioPhysicsContact[], score: StudioScoreSnapshot) {
+  contacts(
+    contacts: readonly StudioPhysicsContact[],
+    score: StudioScoreSnapshot,
+  ): { signals: string[]; fault?: StudioBehaviorFault } {
     const active = new Map(score.activeSpanIds.map((id) => [this.spans.get(id)!.spriteId, id]));
     const signals: string[] = [];
     for (const contact of contacts) {
@@ -489,7 +507,7 @@ export class StudioBehaviorRuntime {
     depth: number,
     signals: string[],
     activationIntents?: StudioSpriteActivationScoreIntent[],
-  ): string | undefined {
+  ): StudioBehaviorFault | undefined {
     for (const entry of bindings ?? []) {
       if (!matchesSpan(entry, 'spanId' in received ? received.spanId : undefined)) continue;
       const event: BehaviorStudioEvent =
@@ -499,37 +517,40 @@ export class StudioBehaviorRuntime {
           : received;
       const handler = behaviorHandlerLocation(entry.program, event);
       if (!handler) continue;
+      const { name, id: definitionId } = entry.source;
+      const identity = { instanceId: entry.binding.id, definitionId, name };
       const record = (
         outcome: StudioBehaviorTrace['outcome'],
         { line, column }: BehaviorLocation,
         detail?: string,
       ) =>
         this.trace.push({
-          instanceId: entry.binding.id,
-          definitionId: entry.source.id,
-          name: entry.source.name,
+          ...identity,
           event,
           outcome,
           line,
           column,
           ...(detail === undefined ? {} : { detail }),
         });
+      const fail = (
+        { line, column }: BehaviorLocation,
+        detail: string,
+        message = `${name} (${line}:${column}): ${detail}`,
+      ): StudioBehaviorFault => {
+        record('error', { line, column }, detail);
+        return { ...identity, event: { ...event }, line, column, message };
+      };
 
       if (++this.handlersAtTick > handlersPerTick) {
-        const fault = `Studio exceeded ${handlersPerTick} Behavior handlers at tick ${event.tick}.`;
-        record('error', handler, fault);
-        return fault;
+        const message = `Studio exceeded ${handlersPerTick} Behavior handlers at tick ${event.tick}.`;
+        return fail(handler, message, message);
       }
       const evaluation = runBehavior(entry.program, entry.parameters, event, {
         state: entry.state,
         budget: this.budget,
         depth,
       });
-      if (!evaluation.ok) {
-        const { error } = evaluation;
-        record('error', error, error.message);
-        return `${entry.source.name} (${error.line}:${error.column}): ${error.message}`;
-      }
+      if (!evaluation.ok) return fail(evaluation.error, evaluation.error.message);
       if (evaluation.state) entry.state = evaluation.state;
       record('handled', handler);
       for (const effect of evaluation.actions) {
@@ -564,8 +585,7 @@ export class StudioBehaviorRuntime {
             }
           } catch (cause) {
             const detail = cause instanceof Error ? cause.message : String(cause);
-            record('error', effect, detail);
-            return `${entry.source.name} (${effect.line}:${effect.column}): ${detail}`;
+            return fail(effect, detail);
           }
         } else if (
           (effect.kind === 'setSpriteOpacity' || effect.kind === 'setSpriteColor') &&

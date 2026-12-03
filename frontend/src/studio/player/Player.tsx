@@ -96,11 +96,15 @@ function PlayerSession({
   }, [canPlayFree, presentation, trustNeeded]);
 
   const live = state.live;
+  const behaviorFault = live?.behaviorFault;
   const explain = panel === 'explain';
   const moving = !!state.initializing || (explain && player.status === 'moving');
   const running = live ? live.status === 'running' : explain && player.status === 'playing';
   const errorText =
-    error || state.error || (explain && player.status === 'error' ? player.message : '');
+    behaviorFault?.message ||
+    error ||
+    state.error ||
+    (explain && player.status === 'error' ? player.message : '');
   const start = selection.start ?? options.start;
   const selectedPosition = selectedStart(runtime, start);
   const position = live?.score.position ?? selectedPosition;
@@ -115,17 +119,19 @@ function PlayerSession({
   const readout = studioExploreReadout(controls, runtime.currentModel(), live);
   const steps = project.explainSteps ?? [];
   const currentStep = steps.find(({ id }) => id === player.explainStepId);
-  const status = moving
-    ? 'Preparing'
-    : live
-      ? live.status === 'paused' && !live.score.started
-        ? 'Ready'
-        : statusNames[live.status]
-      : running
-        ? 'Playing'
-        : explain && player.status === 'paused'
-          ? 'Paused'
-          : 'Ready';
+  const status = behaviorFault
+    ? 'Paused on Behavior fault'
+    : moving
+      ? 'Preparing'
+      : live
+        ? live.status === 'paused' && !live.score.started
+          ? 'Ready'
+          : statusNames[live.status]
+        : running
+          ? 'Playing'
+          : explain && player.status === 'paused'
+            ? 'Paused'
+            : 'Ready';
 
   async function act(action: () => unknown) {
     setError('');
@@ -138,6 +144,7 @@ function PlayerSession({
   }
 
   function chooseMode(mode: typeof panel) {
+    if (runtime.getState().live?.behaviorFault) return;
     runtime.clear();
     presentation.close();
     setError('');
@@ -146,9 +153,22 @@ function PlayerSession({
   }
 
   function selectRun(pick: PlayerRunSelection) {
+    if (runtime.getState().live?.behaviorFault) return;
     runtime.clear();
     setError('');
     setSelection({ ...selection, ...pick });
+  }
+
+  function play() {
+    if (!explain) return runtime.play(selection);
+    if (!player.open) return presentation.open('explain');
+    return presentation.play();
+  }
+
+  async function reset() {
+    if (explain && !runtime.getState().live?.behaviorFault) return presentation.restart();
+    await runtime.reset();
+    if (explain) presentation.close();
   }
 
   const scene = project.scenes.find(({ id }) => id === position?.sceneId);
@@ -161,7 +181,7 @@ function PlayerSession({
             <button
               type="button"
               aria-pressed={!explain}
-              disabled={!explain}
+              disabled={!explain || !!behaviorFault}
               onClick={() => chooseMode('free')}
             >
               Free play
@@ -169,7 +189,7 @@ function PlayerSession({
             <button
               type="button"
               aria-pressed={explain}
-              disabled={explain || trustNeeded}
+              disabled={explain || trustNeeded || !!behaviorFault}
               onClick={() => void act(() => chooseMode('explain'))}
             >
               Explain
@@ -219,10 +239,8 @@ function PlayerSession({
         <div className="standalone-player-tools">
           <button
             type="button"
-            disabled={trustNeeded || moving || running}
-            onClick={() =>
-              void act(() => (explain ? presentation.play() : runtime.play(selection)))
-            }
+            disabled={trustNeeded || moving || running || !!behaviorFault}
+            onClick={() => void act(play)}
           >
             Play
           </button>
@@ -235,18 +253,32 @@ function PlayerSession({
           </button>
           <button
             type="button"
-            disabled={trustNeeded || moving || (!explain && !live)}
-            onClick={() => void act(() => (explain ? presentation.restart() : runtime.reset()))}
+            disabled={
+              trustNeeded || (!behaviorFault && (moving || (explain ? !player.open : !live)))
+            }
+            onClick={() => void act(reset)}
           >
             Reset
           </button>
+          {behaviorFault && (
+            <button
+              type="button"
+              onClick={() => {
+                presentation.close();
+                runtime.clear();
+                setError('');
+              }}
+            >
+              Stop
+            </button>
+          )}
         </div>
         <div className="standalone-player-tools">
           {explain ? (
             <>
               <button
                 type="button"
-                disabled={player.index <= 0}
+                disabled={!!behaviorFault || player.index <= 0}
                 onClick={() => void act(() => presentation.skip(-1))}
               >
                 Previous step
@@ -255,7 +287,7 @@ function PlayerSession({
                 Explain step
                 <select
                   value={player.explainStepId ?? ''}
-                  disabled={trustNeeded || !player.open}
+                  disabled={trustNeeded || !player.open || !!behaviorFault}
                   onChange={(event) =>
                     void act(() => presentation.seekStep(event.currentTarget.value))
                   }
@@ -269,7 +301,7 @@ function PlayerSession({
               </label>
               <button
                 type="button"
-                disabled={player.index + 1 >= player.total}
+                disabled={!!behaviorFault || player.index + 1 >= player.total}
                 onClick={() => void act(() => presentation.skip(1))}
               >
                 Next step
@@ -282,7 +314,7 @@ function PlayerSession({
                   Scene
                   <select
                     value={selectedPosition?.sceneId ?? ''}
-                    disabled={moving}
+                    disabled={moving || !!behaviorFault}
                     onChange={(event) =>
                       selectRun({ start: { sceneId: event.currentTarget.value, frame: 0 } })
                     }
@@ -300,7 +332,7 @@ function PlayerSession({
                   Scenario
                   <select
                     value={pickedScenario ?? ''}
-                    disabled={moving}
+                    disabled={moving || !!behaviorFault}
                     onChange={(event) =>
                       selectRun({ scenarioId: event.currentTarget.value || undefined })
                     }
@@ -336,7 +368,9 @@ function PlayerSession({
         <section className="standalone-explain-step" aria-label="Current Explain step">
           <h2>{currentStep.title}</h2>
           {!!currentStep.instruction && <p>{currentStep.instruction}</p>}
-          {currentStep.pauseForExperiment && player.status === 'paused' && <p>Experiment paused</p>}
+          {currentStep.pauseForExperiment && player.status === 'paused' && !behaviorFault && (
+            <p>Experiment paused</p>
+          )}
           {currentStep.view?.mode === '3d' && <p>Showing these Chart objects in 2D.</p>}
         </section>
       )}
@@ -354,6 +388,7 @@ function PlayerSession({
                 enabled={
                   !trustNeeded &&
                   !moving &&
+                  !behaviorFault &&
                   live?.status !== 'completed' &&
                   live?.status !== 'failed'
                 }
@@ -389,7 +424,11 @@ function PlayerSession({
             Object.keys(live?.explore?.pendingValues ?? {}).length ? 'Applying change' : undefined
           }
           disabled={
-            trustNeeded || moving || live?.status === 'completed' || live?.status === 'failed'
+            trustNeeded ||
+            moving ||
+            !!behaviorFault ||
+            live?.status === 'completed' ||
+            live?.status === 'failed'
           }
           onChange={async (id, value) => {
             try {

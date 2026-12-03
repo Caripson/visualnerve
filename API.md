@@ -412,6 +412,8 @@ Where `capabilities.spanBehaviorBindings` is available, a `{spanId}` target in `
 
 `POST /diagrams/{diagramId}/studio/runs` validates the enabled Studio v4 attachment scopes and parameters at the saved revision before reserving a worker. A capture supports up to 500 sprite, span and frame attachments. Invalid source, parameters or excess attachments return 422 with a structured issue. [Run start validation](docs/STUDIO_DEV_MCP.md#start-a-studio-run)
 
+With `capabilities.behaviorFaultPause`, a Studio v4 runtime fault returns `paused` status and `state.behaviorFault` on the run projection. Play and live inputs return 409 until Reset or Stop. Read-only Score preview remains available. [Inspect a Behavior fault](docs/STUDIO_DEV_MCP.md#inspect-a-behavior-fault)
+
 For running Studio captures, the `/studio/runs/{runId}/controls` endpoint accepts `sprite-activate` with a captured `spriteId`. The response reports `acceptedActivationTick`. The existing operation receipt preserves that acknowledgement on retry. `GET /studio` advertises `capabilities.spriteActivation`. [Stage activation and source review](docs/STUDIO_DEV_MCP.md#activate-a-stage-sprite)
 
 With **Read + write**, `POST /diagrams/{diagramId}/studio/player-packages/prepare` prepares a ZIP for a selected saved revision in the connected tab. REST and MCP receive a receipt and compact package summary. The workspace owner opens **Window → Review prepared Player package** to inspect and download that exact archive. [Player preparation and result fields](docs/STUDIO_DEV_MCP.md#prepare-a-player-package)

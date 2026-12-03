@@ -29,6 +29,7 @@ function waitForStudioState(
     const inspect = () => {
       const current = simulationService.studioView(diagramId);
       if (!current || current.id !== runId) finish(new Error('The Explain Score run ended.'));
+      else if (current.state?.behaviorFault) finish(new Error(current.state.behaviorFault.message));
       else if (current.error) finish(new Error(current.error));
       else if (current.state && ready(current.state)) finish();
       else if (current.state?.status === 'failed' || current.state?.status === 'completed')
@@ -73,6 +74,7 @@ export function useStudioExplainPlayback(
       enterStep: (step, signal, reason) =>
         enqueue(signal, async () => {
           const existing = simulationService.studioView(diagramId);
+          if (existing?.state?.behaviorFault) throw new Error(existing.state.behaviorFault.message);
           const score = step.score;
           if (!score) {
             if (existing && reason === 'restart') {
@@ -143,6 +145,8 @@ export function useStudioExplainPlayback(
             !graph.simulation?.scenarios.some(({ id }) => id === scenarioId)
           )
             throw new Error('The saved simulation scenario is missing.');
+          const behaviorFault = simulationService.studioView(diagramId)?.state?.behaviorFault;
+          if (behaviorFault) throw new Error(behaviorFault.message);
           if (existing) simulationService.stopStudio(diagramId, existing.id);
           const started = await simulationService.startStudio(graph, {
             ...options.current(graph),
@@ -167,6 +171,7 @@ export function useStudioExplainPlayback(
       setPaused: (_step, paused, signal) =>
         enqueue(signal, async () => {
           const existing = simulationService.studioView(diagramId);
+          if (existing?.state?.behaviorFault) throw new Error(existing.state.behaviorFault.message);
           if (
             !existing ||
             existing.error ||

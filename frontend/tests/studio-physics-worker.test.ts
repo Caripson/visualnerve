@@ -119,6 +119,54 @@ describe('Studio physics on the existing worker clock', () => {
     expect(run.state()).toEqual(initial);
   });
 
+  it('pauses on a contact Behavior fault and releases held forces before Score can resume', () => {
+    const config = capture();
+    const force = {
+      kind: 'physics-command',
+      command: { kind: 'force-start', bodyId: 'ball', forceId: crypto.randomUUID(), x: 1, y: 0 },
+    } as const;
+    const healthy = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    healthy.play();
+    healthy.input(force);
+    while (!healthy.advance(2_500)) {}
+    const contact = healthy.state().physics!.contacts.find(({ kind }) => kind === 'begin')!;
+
+    config.behaviorSources![0].source = `parameter amount as number
+on spriteContact
+  set opacity of sprite to amount + 1
+end`;
+    config.project.behaviorInstances![0].parameters.amount = 100;
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    const initial = run.state();
+    run.play();
+    run.input(force);
+    run.input({ kind: 'hold' });
+    while (!run.advance(contact.tick - 1)) {}
+    expect(run.state().physics?.heldForces).toHaveLength(1);
+    expect(run.input({ kind: 'resume' })).toBe(contact.tick);
+    while (!run.advance(2_500)) {}
+
+    const frozen = run.state();
+    expect(frozen).toMatchObject({
+      status: 'paused',
+      tick: contact.tick,
+      pendingInputs: 0,
+      score: { held: true, position: { frame: 0 } },
+      physics: { tick: contact.tick, heldForces: [] },
+      behaviorFault: {
+        instanceId: 'contact-instance',
+        definitionId: 'contact',
+        event: { kind: 'spriteContact', otherBodyId: 'floor', contactId: contact.id },
+        line: 3,
+      },
+    });
+    expect(frozen.inputs.map(({ intent }) => intent.kind)).toEqual(['hold', 'physics-command']);
+    expect(run.advance(3_000)).toBe(true);
+    expect(run.state()).toEqual(frozen);
+    run.reset();
+    expect(run.state()).toEqual(initial);
+  });
+
   it('journals a viewer impulse at the next solver boundary and replays it once', () => {
     const config = capture();
     config.project.physics!.gravityMps2 = 0;

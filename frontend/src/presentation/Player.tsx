@@ -130,6 +130,11 @@ export function PresentationPlayerView() {
   const { t } = useI18n();
   const graph = useEditor((state) => state.graph);
   const player = usePresentation();
+  const behaviorFault = useSyncExternalStore(simulationService.subscribe, () =>
+    player.source === 'explain' && graph
+      ? simulationService.studioView(graph.diagram.id)?.state?.behaviorFault
+      : undefined,
+  );
   const video = useVideoExport();
   const exporting = isVideoExporting();
   const [ordering, setOrdering] = useState(false);
@@ -207,7 +212,7 @@ export function PresentationPlayerView() {
       <section
         className="presentation-player"
         aria-label={t('presentation.playerRegion')}
-        data-status={player.status}
+        data-status={behaviorFault ? 'paused' : player.status}
         data-minimized={minimized}
       >
         <div className="presentation-heading">
@@ -301,7 +306,7 @@ export function PresentationPlayerView() {
             {current.narration}
           </div>
         )}
-        <fieldset className="presentation-control-fieldset" disabled={exporting}>
+        <fieldset className="presentation-control-fieldset" disabled={exporting || !!behaviorFault}>
           <div className="presentation-controls">
             <button
               aria-label={explain ? 'Previous Explain step' : t('presentation.rewindAction')}
@@ -393,6 +398,7 @@ export function PresentationPlayerView() {
             Jump to Explain step
             <select
               value={current.id}
+              disabled={!!behaviorFault}
               onChange={(event) => void run(() => presentation.seekStep(event.currentTarget.value))}
             >
               {steps.map(({ id, name }) => (
@@ -431,7 +437,12 @@ export function PresentationPlayerView() {
               />
             </div>
           )}
-        {(error || player.message) && (
+        {behaviorFault && (
+          <p className="presentation-message" role="status">
+            Paused on Behavior fault
+          </p>
+        )}
+        {!behaviorFault && (error || player.message) && (
           <p
             className="presentation-message"
             role={error || player.status === 'error' ? 'alert' : 'status'}

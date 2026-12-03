@@ -148,6 +148,7 @@ export interface StudioBridgeProjection {
     preparePlayerPackage: boolean;
     spriteActivation: boolean;
     spanBehaviorBindings: boolean;
+    behaviorFaultPause: boolean;
   };
   project:
     | (Omit<StudioProjectV1, 'assets'> & {
@@ -298,6 +299,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       preparePlayerPackage: true,
       spriteActivation: true,
       spanBehaviorBindings: true,
+      behaviorFaultPause: true,
     },
     project: project
       ? { ...project, assets: project.assets.map(({ data: _data, ...asset }) => asset) }

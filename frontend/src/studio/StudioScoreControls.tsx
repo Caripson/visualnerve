@@ -28,6 +28,7 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   modelTick?: number;
   status?: 'paused' | 'running' | 'completed' | 'failed';
   running: boolean;
+  pausedOnBehaviorFault?: boolean;
   preview?: StudioScorePosition;
   error?: string;
   onPlay: (markerId?: string) => void;
@@ -323,6 +324,7 @@ export function StudioScoreControls({
   modelTick = 0,
   status,
   running,
+  pausedOnBehaviorFault,
   preview,
   error,
   onPlay,
@@ -362,8 +364,9 @@ export function StudioScoreControls({
         ? livePosition.frame
         : 0;
   const previewFrame = activeDraft?.frame ?? String(currentFrame);
-  const runError = error || snapshot?.fault?.message;
-  const canControl = running && !!snapshot?.started && !snapshot.fault && !preview;
+  const runError = pausedOnBehaviorFault ? undefined : error || snapshot?.fault?.message;
+  const canControl =
+    running && !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
 
   return (
     <section className="studio-score-controls" aria-label="Score controls">
@@ -375,7 +378,7 @@ export function StudioScoreControls({
         >
           <button
             type="button"
-            disabled={running || !!preview || !!snapshot?.fault}
+            disabled={running || !!preview || !!snapshot?.fault || pausedOnBehaviorFault}
             onClick={() => onPlay(snapshot?.started ? undefined : markerId || undefined)}
           >
             <Play size={14} aria-hidden="true" />
@@ -416,6 +419,7 @@ export function StudioScoreControls({
         <div className="studio-score-marker-control">
           <select
             aria-label="Score marker"
+            disabled={pausedOnBehaviorFault}
             value={markerId}
             onChange={(event) => setSelectedMarker(event.target.value)}
           >
@@ -438,15 +442,17 @@ export function StudioScoreControls({
       <div className="studio-score-position-bar">
         <div className="studio-score-position">
           <span role="status">
-            {status === 'completed'
-              ? 'Completed'
-              : status === 'failed'
-                ? 'Failed'
-                : running
-                  ? 'Playing'
-                  : snapshot?.started
-                    ? 'Paused'
-                    : 'Ready'}
+            {pausedOnBehaviorFault
+              ? 'Paused on Behavior fault'
+              : status === 'completed'
+                ? 'Completed'
+                : status === 'failed'
+                  ? 'Failed'
+                  : running
+                    ? 'Playing'
+                    : snapshot?.started
+                      ? 'Paused'
+                      : 'Ready'}
             {snapshot?.held ? ' · Score held' : ''}
           </span>
           <span>

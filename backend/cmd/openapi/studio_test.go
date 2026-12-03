@@ -264,12 +264,20 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		!reflect.DeepEqual(capabilityFields["maxBatchActions"].(map[string]any)["enum"], []any{batchActions["maxItems"]}) ||
 		capabilityFields["validateBatch"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["preparePlayerPackage"].(map[string]any)["type"] != "boolean" ||
-		capabilityFields["spriteActivation"].(map[string]any)["type"] != "boolean" {
+		capabilityFields["spriteActivation"].(map[string]any)["type"] != "boolean" ||
+		capabilityFields["behaviorFaultPause"].(map[string]any)["type"] != "boolean" {
 		t.Fatal("Studio discovery must mirror the action and batch contract", capabilities)
 	}
 	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
 	if project["activeRunId"] == nil || state["inputs"].(map[string]any)["maxItems"] != float64(4096) || state["pendingInputs"] == nil {
 		t.Fatal("Studio inspection must expose its live run and a bounded executed input journal", project, state)
+	}
+	fault := schemas["StudioBehaviorFault"].(map[string]any)
+	scoreFault := schemas["StudioScoreFault"].(map[string]any)["properties"].(map[string]any)
+	if state["behaviorFault"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorFault" ||
+		scoreFault["behavior"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorFault" ||
+		!reflect.DeepEqual(fault["required"], []any{"instanceId", "definitionId", "name", "event", "line", "column", "message"}) {
+		t.Fatal("Studio must expose structured Behavior fault attribution in both run and Score", fault)
 	}
 	controls := schemas["StudioRunControl"].(map[string]any)["oneOf"].([]any)
 	for _, raw := range controls {

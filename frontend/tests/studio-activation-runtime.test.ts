@@ -132,7 +132,12 @@ it('diagnoses marker validation failures without returning partial Score effects
   expect(result).toEqual({
     activated: true,
     scoreIntents: [],
-    fault: expect.stringContaining('The saved marker is not in this run.'),
+    fault: expect.objectContaining({
+      message: expect.stringContaining('The saved marker is not in this run.'),
+      event: expect.objectContaining({ kind: 'spriteActivated', spriteId: 'unscheduled' }),
+      line: 7,
+      column: 3,
+    }),
   });
   expect(runtime.snapshot().trace.at(-1)).toMatchObject({
     outcome: 'error',
@@ -161,7 +166,10 @@ it('uses the same per-tick handler limit for activations', () => {
   expect(runtime.activate('unscheduled', 'pointer', 0, score)).toEqual({
     activated: true,
     scoreIntents: [],
-    fault: 'Studio exceeded 256 Behavior handlers at tick 0.',
+    fault: expect.objectContaining({
+      message: 'Studio exceeded 256 Behavior handlers at tick 0.',
+      event: expect.objectContaining({ spriteId: 'unscheduled', input: 'pointer' }),
+    }),
   });
   expect(runtime.snapshot().trace.at(-1)).toMatchObject({ outcome: 'error' });
 });

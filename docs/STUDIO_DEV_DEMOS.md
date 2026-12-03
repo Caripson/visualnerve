@@ -44,6 +44,8 @@ end
 
 Ange 39 i **Parameter level** och välj **Run isolated trial**. Resultatet visar en föreslagen opacitet på 40 procent. Prova samma källa och händelse med värdet 100. Diagnostiken pekar då på raden där opaciteten hamnar över 100 procent.
 
+För att prova samma fel i uppspelning fäster du källan på en Stage-sprite, anger 100, godkänner den sparade källan och aktiverar bindningen. Öppna **Preview Stage** och klicka på spriten. Studio visar **Paused on Behavior fault** och behåller den felande händelsen i diagnostiken. **Reset faulted run** börjar om från den granskade körningen. Välj **Stop faulted run** om du vill ändra det sparade parametervärdet och starta om med den nya revisionen.
+
 Slå på **Select multiple spans** i Score och välj de spann du vill redigera tillsammans. Du kan också växla markeringen för ett spann med Skift-klick. Dra i mitten av ett markerat spann för att flytta gruppen i tid eller mellan kanaler. Dra i en kant för att trimma samma kant på alla valda spann. Under **Selected Score spans** kan du också ange ändringen i bildrutor och kanaler. **Undo** återställer hela gruppen. En ändring som krockar med ett annat spann eller gör att en nyckelbild hamnar utanför sitt spann avvisas.
 
 Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappens etikett och målmarkör. I **Preview Stage** och Stage-helskärm går knappen till markören med mus, touch, Enter eller mellanslag. En bildexport visar knappens utseende.

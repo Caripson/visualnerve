@@ -94,6 +94,96 @@ function exploreCapture(): StudioRunCapture {
 }
 
 describe('Studio worker boundary adapter', () => {
+  it('delivers a delayed native Behavior message while Score is held', () => {
+    const value = capture([], 0.1);
+    const work = value.model.nodes.find((node) => node.type === 'work');
+    if (work?.type !== 'work') throw new Error('Missing fixture work node');
+    work.work.processingSeconds = 2;
+    work.work.resourceRequirements = [{ resourceId: 'staff', units: 1 }];
+    value.model.resources = [{ id: 'staff', name: 'Checkout staff', capacity: 2, unit: 'person' }];
+    value.options.durationSeconds = 2;
+    value.options.behaviors = {
+      definitions: [
+        {
+          id: 'queue-notice',
+          name: 'Watch checkout queue',
+          version: 2,
+          source: `parameter recipient as node
+on queueChanged
+  if queue.previousLength == 0 and queue.length == 1 then
+    send "add staff" to node recipient after 1
+  end if
+end`,
+        },
+        {
+          id: 'open-reserve',
+          name: 'Open reserve checkout',
+          version: 2,
+          source: `parameter staff as resource
+on "add staff"
+  open reserve slot using resource staff
+end`,
+        },
+      ],
+      bindings: [
+        {
+          id: 'queue-watcher',
+          definitionId: 'queue-notice',
+          nodeId: work.id,
+          parameters: { recipient: work.id },
+        },
+        {
+          id: 'reserve-operator',
+          definitionId: 'open-reserve',
+          nodeId: work.id,
+          parameters: { staff: 'staff' },
+        },
+      ],
+    };
+
+    const run = new StudioWorkerRun(value);
+    run.play();
+    expect(run.advance(200)).toBe(true);
+    expect(run.input({ kind: 'hold' })).toBe(201);
+    expect(run.advance(3299)).toBe(true);
+    const before = run.state();
+    expect(before.score).toMatchObject({ held: true, position: normal(2), arrivalOrdinal: 3 });
+    expect(before.score.nextBoundaryTick).toBeUndefined();
+    expect(before.model.reserveSlots?.[work.id]).toBeUndefined();
+    expect(before.model.behaviorTrace?.filter(({ kind }) => kind === 'message')).toEqual([]);
+    const queued = before.model.behaviorTrace?.find(({ kind }) => kind === 'send');
+    expect(queued).toMatchObject({
+      message: 'add staff',
+      bindingId: 'queue-watcher',
+      decision: 'queued',
+      sentAtSeconds: 0.1,
+      dueAtSeconds: 1.1,
+    });
+
+    expect(run.advance(3300)).toBe(true);
+    const after = run.state();
+    expect(after).toMatchObject({
+      status: 'running',
+      tick: 3300,
+      model: { timeSeconds: 1.1, reserveSlots: { [work.id]: { status: 'open' } } },
+    });
+    expect(after.model.timeSeconds).toBeGreaterThan(before.model.timeSeconds);
+    expect(after.model.behaviorTrace?.filter(({ kind }) => kind === 'message')).toMatchObject([
+      {
+        message: 'add staff',
+        messageId: queued?.messageId,
+        bindingId: 'reserve-operator',
+        definitionId: 'open-reserve',
+        sourceNodeId: work.id,
+        nodeId: work.id,
+        timeSeconds: 1.1,
+        decision: 'handled',
+      },
+    ]);
+    expect(after.score).toEqual(before.score);
+    expect(after.trace).toEqual(before.trace);
+  });
+
   it('replays a Stage activation at its assigned boundary and skips a sprite that has left the scene', () => {
     const config = capture();
     const spriteId = crypto.randomUUID();

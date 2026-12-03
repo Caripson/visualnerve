@@ -2,11 +2,12 @@ import { getBehaviorLibrary } from '../../behaviors/document';
 import type { StudioSpriteActivationInput } from '../../behaviors/language';
 import type { StudioExplainHost } from '../../presentation/runtime';
 import { createStudioSimulationClient } from '../../simulation/studio-client';
-import type {
-  StudioControlCommand,
-  StudioRunCapture,
-  StudioRunState,
-  StudioWorkerViewUpdate,
+import {
+  blockedByStudioBehaviorFault,
+  type StudioControlCommand,
+  type StudioRunCapture,
+  type StudioRunState,
+  type StudioWorkerViewUpdate,
 } from '../../simulation/protocol';
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
 import { indexStudioSpriteActivations, studioStageButtonMarker } from '../behavior-references';
@@ -131,6 +132,7 @@ export class StudioPlayerRuntime {
   }
 
   private start(selection?: PlayerRunSelection): Run {
+    if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
     if (this.sources.some(({ id }) => !this.view.approved.has(id))) throw new Error(reviewMessage);
     const capture = createStudioPlayerCapture(this.content, crypto.randomUUID(), selection);
     this.stopRun();
@@ -156,7 +158,12 @@ export class StudioPlayerRuntime {
     return run;
   }
 
-  private wait(run: Run, ready: (state: StudioRunState) => boolean, signal?: AbortSignal) {
+  private wait(
+    run: Run,
+    ready: (state: StudioRunState) => boolean,
+    signal?: AbortSignal,
+    beforeReset?: StudioRunState,
+  ) {
     return new Promise<void>((resolve, reject) => {
       const finish = (error?: unknown) => {
         clearTimeout(timeout);
@@ -170,6 +177,8 @@ export class StudioPlayerRuntime {
         const { live } = this.view;
         if (this.run !== run) finish(aborted());
         else if (run.workerError) finish(new Error(run.workerError));
+        else if (beforeReset && (live === beforeReset || live?.behaviorFault)) return;
+        else if (live?.behaviorFault) finish(new Error(live.behaviorFault.message));
         else if (live?.status === 'failed')
           finish(new Error(live.message || 'The presentation run failed.'));
         else if (live && ready(live)) finish();
@@ -189,6 +198,8 @@ export class StudioPlayerRuntime {
 
   private send(run: Run, message: StudioControlCommand) {
     if (this.run !== run || !run.client) throw aborted();
+    if (blockedByStudioBehaviorFault(message.kind) && this.view.live?.behaviorFault)
+      throw new Error(this.view.live.behaviorFault.message);
     if (this.view.error) this.publish({ error: undefined });
     run.client.send(message);
   }
@@ -221,12 +232,22 @@ export class StudioPlayerRuntime {
     });
   }
 
+  private resetRun(run: Run, signal?: AbortSignal) {
+    const beforeReset = this.view.live;
+    this.send(run, { kind: 'studio-reset' });
+    return this.wait(
+      run,
+      (state) => state.status === 'paused' && !state.score.started,
+      signal,
+      beforeReset,
+    );
+  }
+
   reset() {
     return this.enqueue(async () => {
       const run = this.run;
       if (!run) return;
-      this.send(run, { kind: 'studio-reset' });
-      await this.wait(run, (state) => state.status === 'paused' && !state.score.started);
+      await this.resetRun(run);
     });
   }
 
@@ -262,6 +283,7 @@ export class StudioPlayerRuntime {
       await this.wait(run, () => true);
       if (intent.kind === 'sprite-activate' && run.client?.sendActivation) {
         if (this.run !== run) throw aborted();
+        if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
         await run.client.sendActivation(intent);
       } else {
         this.send(run, { kind: 'studio-input', intent });
@@ -273,18 +295,12 @@ export class StudioPlayerRuntime {
   readonly explainHost: StudioExplainHost = {
     enterStep: (step, signal, reason) =>
       this.enqueue(async () => {
+        if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
         const current = this.run;
         const action = step.score;
         if (!action) {
-          if (current && reason === 'restart') {
-            this.send(current, { kind: 'studio-reset' });
-            await this.wait(
-              current,
-              (state) => state.status === 'paused' && !state.score.started,
-              signal,
-            );
-          } else if (current && step.pauseForExperiment)
-            await this.setPaused(current, true, signal);
+          if (current && reason === 'restart') await this.resetRun(current, signal);
+          else if (current && step.pauseForExperiment) await this.setPaused(current, true, signal);
           return;
         }
         if (current && action.mode === 'continue' && reason !== 'restart') {

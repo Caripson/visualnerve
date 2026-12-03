@@ -185,3 +185,85 @@ it('continues an Explain run at the next marker and uses a new run for a reset e
   expect(open).toHaveBeenCalledTimes(2);
   expect(dispose).toHaveBeenCalledOnce();
 });
+
+it('preserves a paused Behavior fault instead of entering the Explain experiment until Reset', async () => {
+  const graph = (JSON.parse(queueFile) as StudioEnvelope).graph;
+  const project = getStudioProject(graph)!;
+  const [normal] = project.markers!;
+  const [span] = project.spans;
+  const definition = {
+    id: crypto.randomUUID(),
+    name: 'Overflow on entrance',
+    version: 4,
+    source:
+      'parameter amount as number\non spriteEntered\n  set opacity of sprite to amount + 1\nend',
+  };
+  const binding = {
+    id: crypto.randomUUID(),
+    spriteId: span.spriteId,
+    spanId: span.id,
+    definitionId: definition.id,
+    enabled: true,
+    parameters: { amount: 100 },
+  };
+  const step: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Inspect the opening frame',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: normal.id, mode: 'reset' },
+    pauseForExperiment: true,
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  const { content } = projectStudioPlayer(
+    withStudioProject(graph, { ...project, behaviorInstances: [binding], explainSteps: [step] }),
+    { sceneIds: [], explainStepIds: [step.id], controlIds: [] },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const { open, commands, dispose } = workers();
+  const runtime: StudioPlayerRuntime = new StudioPlayerRuntime(content, (capture, update) => {
+    const client = open(capture, update);
+    return {
+      ...client,
+      send(command) {
+        if (command.kind === 'studio-reset') {
+          // A pending update can echo the latched fault before Reset confirms a fresh state.
+          const state = structuredClone(runtime.getState().live!);
+          update({ kind: 'studio-state', state });
+          queueMicrotask(() => client.send(command));
+        } else client.send(command);
+      },
+    };
+  });
+  runtime.approve(definition.id, definition.version, definition.source);
+  const signal = new AbortController().signal;
+  const message = 'Sprite opacity percent must be an integer from 0 through 100.';
+  await expect(runtime.explainHost.enterStep(step, signal, 'initial')).rejects.toThrow(message);
+  const paused = runtime.getState().live;
+  expect(paused).toMatchObject({
+    status: 'paused',
+    score: { started: true, position: { frame: normal.frame } },
+    behaviorFault: {
+      instanceId: binding.id,
+      definitionId: definition.id,
+      name: definition.name,
+      line: 3,
+      event: { kind: 'spriteEntered', spanId: span.id },
+    },
+  });
+
+  await expect(runtime.play()).rejects.toThrow(message);
+  await expect(runtime.explainHost.enterStep(step, signal, 'restart')).rejects.toThrow(message);
+  expect(runtime.getState().live).toBe(paused);
+  expect(open).toHaveBeenCalledOnce();
+  expect(commands).toHaveBeenCalledExactlyOnceWith({ kind: 'studio-explain-marker', pause: true });
+
+  await runtime.reset();
+  expect(runtime.getState().live).toMatchObject({ status: 'paused', score: { started: false } });
+  expect(runtime.getState().live?.behaviorFault).toBeUndefined();
+  expect(runtime.getState().live?.behaviors?.trace).toEqual([]);
+  expect(runtime.getState().approved.has(definition.id)).toBe(true);
+  expect(open).toHaveBeenCalledOnce();
+  expect(dispose).not.toHaveBeenCalled();
+});

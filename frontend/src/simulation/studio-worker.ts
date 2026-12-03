@@ -1,6 +1,6 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
-import { StudioBehaviorRuntime } from '../studio/behavior-runtime';
+import { StudioBehaviorRuntime, type StudioBehaviorFault } from '../studio/behavior-runtime';
 import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
   validateStudioExploreValue,
@@ -26,14 +26,15 @@ import {
   type StudioSpriteActivationIntent,
 } from '../studio/score-runtime';
 import { SimulationEngine, type SimulationQueueChange } from './engine';
-import type {
-  StudioQueueSignals,
-  StudioExploreChange,
-  StudioExploreIntent,
-  StudioPhysicsCommandChange,
-  StudioRunCapture,
-  StudioRunState,
-  StudioRuntimeIntent,
+import {
+  studioBehaviorFaultPauseMessage,
+  type StudioQueueSignals,
+  type StudioExploreChange,
+  type StudioExploreIntent,
+  type StudioPhysicsCommandChange,
+  type StudioRunCapture,
+  type StudioRunState,
+  type StudioRuntimeIntent,
 } from './protocol';
 import { BoundedRing } from './ring';
 
@@ -123,6 +124,7 @@ export class StudioWorkerRun {
   private pauseAfterTick: number | undefined;
   private preview: StudioScoreProjection | undefined;
   private pendingPreview: StudioScoreProjection | undefined;
+  private behaviorFault: StudioBehaviorFault | undefined;
   private message: string | undefined;
 
   constructor(
@@ -150,6 +152,10 @@ export class StudioWorkerRun {
 
   get running() {
     return this.status === 'running';
+  }
+
+  get pausedOnBehaviorFault() {
+    return this.behaviorFault !== undefined;
   }
 
   get canPublish() {
@@ -193,11 +199,13 @@ export class StudioWorkerRun {
       pendingInputs: this.pending.length,
       inputs: structuredClone(this.inputs),
       ...(this.preview ? { preview: structuredClone(this.preview) } : {}),
+      ...(this.behaviorFault ? { behaviorFault: structuredClone(this.behaviorFault) } : {}),
       ...(this.message ? { message: this.message } : {}),
     };
   }
 
   play() {
+    this.requireNoBehaviorFault();
     if (this.preview || this.pendingPreview)
       throw new Error('Leave Studio preview before playing.');
     if (this.status === 'paused') this.status = 'running';
@@ -213,6 +221,7 @@ export class StudioWorkerRun {
   }
 
   input(intent: StudioRuntimeIntent) {
+    this.requireNoBehaviorFault();
     if (this.status === 'completed' || this.status === 'failed') {
       throw new StorageError(409, 'Reset this Studio run before sending more inputs.');
     }
@@ -399,6 +408,7 @@ export class StudioWorkerRun {
   }
 
   enterExplainMarker(markerId: string | undefined, pause: boolean) {
+    this.requireNoBehaviorFault();
     if (markerId !== undefined && !this.capture.project.markers?.some(({ id }) => id === markerId))
       throw new Error('Choose a Score marker from the captured run.');
     const tick =
@@ -443,6 +453,7 @@ export class StudioWorkerRun {
     this.inputs = [];
     this.exploreChanges = new BoundedRing(limits.exploreChanges);
     this.exploreSequence = 0;
+    this.behaviorFault = undefined;
     this.message = undefined;
   }
 
@@ -671,10 +682,10 @@ export class StudioWorkerRun {
     if (boundary.closeReserve && reserveNode) this.engine.closeReserveSlot(reserveNode);
     if (this.engine.getStatus() === 'failed') {
       this.takeScoreInputs(boundary.tick, true);
-      this.fail(this.engine.state().message ?? 'The simulation model failed.');
+      this.halt(this.engine.state().message ?? 'The simulation model failed.');
     } else if (boundary.signalOverflow) {
       this.takeScoreInputs(boundary.tick, true);
-      this.fail(
+      this.halt(
         `Studio exceeded ${limits.signalsPerBoundary} queue signals at tick ${boundary.tick}.`,
       );
     } else {
@@ -724,6 +735,7 @@ export class StudioWorkerRun {
         ? [{ command: intent.command, source, pauseRelease }]
         : [],
     );
+    const journalStart = this.inputs.length;
     const inputs = this.takeScoreInputs(tick);
     let contactSignals: string[] = [];
     if (physics && this.physics) {
@@ -748,7 +760,8 @@ export class StudioWorkerRun {
         ? this.behaviors?.contacts(contacts, this.score.snapshot())
         : undefined;
       if (effects?.fault) {
-        this.fail(effects.fault);
+        this.keepAppliedInputs(journalStart, 0);
+        this.halt(effects.fault.message, effects.fault);
         return;
       }
       contactSignals = effects?.signals ?? [];
@@ -761,9 +774,14 @@ export class StudioWorkerRun {
       contactSignals.length ||
       this.score.nextBoundaryTick() === tick
     ) {
-      const { snapshot } = this.score.step(tick, [...signals, ...inputs], contactSignals);
+      const { snapshot, processedIntents } = this.score.step(
+        tick,
+        [...signals, ...inputs],
+        contactSignals,
+      );
       if (snapshot.fault) {
-        this.fail(snapshot.fault.message);
+        this.keepAppliedInputs(journalStart, Math.max(0, (processedIntents ?? 0) - signals.length));
+        this.halt(snapshot.fault.message, snapshot.fault.behavior);
         return;
       }
     }
@@ -776,8 +794,26 @@ export class StudioWorkerRun {
     }
   }
 
-  private fail(message: string) {
-    this.status = 'failed';
+  private keepAppliedInputs(start: number, processedScoreInputs: number) {
+    let scoreInputs = 0;
+    const applied = this.inputs
+      .slice(start)
+      .filter(({ intent }) => {
+        if (intent.kind === 'explore-set' || intent.kind === 'physics-command') return true;
+        scoreInputs++;
+        return scoreInputs <= processedScoreInputs;
+      })
+      .map((input, index) => ({ ...input, sequence: start + index + 1 }));
+    this.inputs.splice(start, this.inputs.length - start, ...applied);
+  }
+
+  private requireNoBehaviorFault() {
+    if (this.behaviorFault) throw new StorageError(409, studioBehaviorFaultPauseMessage);
+  }
+
+  private halt(message: string, behaviorFault?: StudioBehaviorFault) {
+    this.behaviorFault = behaviorFault;
+    this.status = behaviorFault ? 'paused' : 'failed';
     this.message = message;
     this.pending = [];
     this.physics?.releaseForces();

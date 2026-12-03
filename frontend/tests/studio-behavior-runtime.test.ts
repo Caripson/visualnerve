@@ -435,8 +435,14 @@ end`,
     run.play();
     expect(run.advance(0)).toBe(true);
     expect(run.state()).toMatchObject({
-      status: 'failed',
+      status: 'paused',
       score: { arrivalOrdinal: 17, fault: { code: 'behavior-limit' } },
+      behaviorFault: {
+        instanceId: 'announce-rush',
+        definitionId: frameSource.id,
+        line: 3,
+        column: 3,
+      },
       message: 'Announce frame (3:3): Score signal chain is too deep.',
     });
     expect(run.state().behaviors?.trace.at(-1)).toMatchObject({
@@ -444,6 +450,20 @@ end`,
       line: 3,
       column: 3,
     });
+    const frozen = run.state();
+    expect(() => run.play()).toThrow('Studio is paused on a Behavior fault.');
+    expect(() => run.input({ kind: 'hold' })).toThrow(expect.objectContaining({ status: 409 }));
+    expect(run.advance(300)).toBe(true);
+    expect(run.state()).toEqual(frozen);
+
+    run.seekPreview({ sceneId: 'checkout', frame: 1 });
+    expect(run.state()).toMatchObject({
+      tick: frozen.tick,
+      behaviorFault: frozen.behaviorFault,
+      preview: { position: { frame: 1 } },
+    });
+    run.leavePreview();
+    expect(run.state()).toEqual(frozen);
     run.reset();
     run.seekPreview({ sceneId: 'checkout', frame: 1 });
     expect(run.state()).toMatchObject({
@@ -451,5 +471,71 @@ end`,
       preview: { position: { frame: 1 } },
       behaviors: { spriteOpacity: [], trace: [] },
     });
+    expect(run.state()).not.toHaveProperty('behaviorFault');
+  });
+
+  it('pauses at a failing activation and journals only inputs that reached Score', () => {
+    const capture = fixture();
+    capture.behaviorSources = [
+      {
+        ...spriteSource,
+        source:
+          'parameter amount as number\non spriteActivated\n  set opacity of sprite to amount + 1\nend',
+      },
+    ];
+    capture.project.behaviorInstances![0].parameters.amount = 100;
+    const run = new StudioWorkerRun(capture);
+    run.input({ kind: 'hold' });
+    const activation = { kind: 'sprite-activate', spriteId: 'a', input: 'api' } as const;
+    run.input(activation);
+    run.input({ kind: 'next' });
+    run.play();
+    expect(run.advance(900)).toBe(true);
+
+    const frozen = run.state();
+    expect(frozen).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      pendingInputs: 0,
+      behaviorFault: {
+        instanceId: 'binding-0',
+        definitionId: spriteSource.id,
+        event: { kind: 'spriteActivated', spriteId: 'a', spanId: 'a-span', input: 'api' },
+        line: 3,
+      },
+      score: { held: true, position: { frame: 0 } },
+    });
+    expect(frozen.inputs).toEqual([
+      { tick: 0, sequence: 1, intent: { kind: 'hold' } },
+      { tick: 0, sequence: 2, intent: activation },
+    ]);
+    expect(frozen.score.fault?.behavior).toEqual(frozen.behaviorFault);
+    expect(() => run.enterExplainMarker('rush', false)).toThrow(
+      expect.objectContaining({ status: 409 }),
+    );
+    expect(run.state()).toEqual(frozen);
+    run.reset();
+    expect(run.state()).toEqual(new StudioWorkerRun(capture).state());
+  });
+
+  it('keeps an unrelated Score cue fault terminal', () => {
+    const capture = fixture();
+    capture.project.cues = [
+      {
+        id: 'loop',
+        sceneId: 'checkout',
+        frame: 0,
+        action: { kind: 'loop', markerId: 'normal' },
+      },
+    ];
+    capture.behaviorSources = [];
+    const run = new StudioWorkerRun(capture);
+    run.play();
+    expect(run.advance(0)).toBe(true);
+    expect(run.state()).toMatchObject({
+      status: 'failed',
+      score: { fault: { code: 'cue-hop-limit' } },
+    });
+    expect(run.state()).not.toHaveProperty('behaviorFault');
   });
 });
