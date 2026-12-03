@@ -13,7 +13,10 @@ import {
   Workflow,
 } from 'lucide-react';
 import { useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
+import { writeStudioBehaviorDrag } from './behavior-drag';
+import type { StudioBehaviorTarget } from './behavior-authoring';
 import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
 import type { SpriteInstance, StudioProjectV1 } from './document';
 import { isEditableStudioCastContent } from './StudioCastContentEditor';
@@ -35,6 +38,7 @@ const behaviorActions: Record<StudioCastBehaviorTarget['kind'], string> = {
   library: 'Open in Behavior library',
   model: 'Review in Score',
   sprite: 'Open in Inspector',
+  span: 'Open in Span Behaviors',
   frame: 'Open in Code',
 };
 const castTypes = {
@@ -92,6 +96,7 @@ interface StudioCastPanelProps {
   onDelete?: (id: string) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
   onOpenBehaviorLibrary?: () => void;
+  onAttachBehavior?: (id: string, scopes: readonly ('sprite' | 'frame')[]) => void;
   compact?: boolean;
   busy: boolean;
   error?: string;
@@ -110,6 +115,7 @@ export function StudioCastPanel({
   onDelete,
   onOpenBehavior,
   onOpenBehaviorLibrary,
+  onAttachBehavior,
   compact,
   busy,
   error,
@@ -475,6 +481,8 @@ export function StudioCastPanel({
           searching={!!search}
           onOpenBehavior={onOpenBehavior}
           onOpenBehaviorLibrary={onOpenBehaviorLibrary}
+          diagramId={graph?.diagram.id}
+          onAttachBehavior={onAttachBehavior}
         />
       )}
       {showMembers && members.length > 0 && (
@@ -572,10 +580,13 @@ function CastBehaviors({
   searching,
   onOpenBehavior,
   onOpenBehaviorLibrary,
-}: Pick<StudioCastPanelProps, 'onOpenBehavior' | 'onOpenBehaviorLibrary'> & {
+  onAttachBehavior,
+  diagramId,
+}: Pick<StudioCastPanelProps, 'onOpenBehavior' | 'onOpenBehaviorLibrary' | 'onAttachBehavior'> & {
   behaviors: readonly CastBehavior[];
   reveal: boolean;
   searching: boolean;
+  diagramId?: string;
 }) {
   return (
     <details
@@ -592,7 +603,7 @@ function CastBehaviors({
         )}
         {behaviors.length ? (
           <ul aria-label="Behavior definitions" className="studio-cast-behaviors-list">
-            {behaviors.map(({ definition, type, uses, target }) => (
+            {behaviors.map(({ definition, type, uses, target, attachScopes }) => (
               <li key={definition.id}>
                 <strong>{definition.name}</strong>
                 <small>
@@ -604,10 +615,19 @@ function CastBehaviors({
                       {uses.length} {uses.length === 1 ? 'use' : 'uses'}
                     </summary>
                     <ul aria-label={`Uses of ${definition.name}`}>
-                      {uses.map(({ id, label, enabled }) => (
+                      {uses.map(({ id, label, enabled, target: usageTarget }) => (
                         <li key={id}>
                           {label}
                           {!enabled && ' · Disabled'}
+                          {onOpenBehavior && usageTarget && usageTarget.kind !== 'library' && (
+                            <button
+                              type="button"
+                              aria-label={`Open ${label} · ${definition.name}`}
+                              onClick={() => onOpenBehavior(definition.id, usageTarget)}
+                            >
+                              Open
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -624,6 +644,22 @@ function CastBehaviors({
                     {behaviorActions[target.kind]}
                   </button>
                 )}
+                {diagramId && onAttachBehavior && attachScopes.length > 0 && (
+                  <button
+                    type="button"
+                    draggable
+                    data-behavior-definition-id={definition.id}
+                    className="studio-cast-behavior-attach"
+                    aria-label={`Attach Behavior · ${definition.name}`}
+                    onClick={() => onAttachBehavior(definition.id, attachScopes)}
+                    onDragStart={(event) => {
+                      event.stopPropagation();
+                      writeStudioBehaviorDrag(event.dataTransfer, diagramId, definition.id);
+                    }}
+                  >
+                    Attach Behavior
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -632,5 +668,189 @@ function CastBehaviors({
         )}
       </div>
     </details>
+  );
+}
+
+const attachmentKinds = [
+  { kind: 'sprite', scope: 'sprite', label: 'Stage sprite' },
+  { kind: 'span', scope: 'sprite', label: 'Score span' },
+  { kind: 'frame', scope: 'frame', label: 'Score frame' },
+] as const;
+type AttachmentKind = (typeof attachmentKinds)[number]['kind'];
+
+export function StudioCastBehaviorAttachment({
+  project,
+  name,
+  scopes,
+  selectedSpriteId,
+  selectedSpanId,
+  position,
+  onAttach,
+  close,
+}: {
+  project: StudioProjectV1;
+  name: string;
+  scopes: readonly ('sprite' | 'frame')[];
+  selectedSpriteId?: string;
+  selectedSpanId?: string;
+  position?: { sceneId: string; frame: number };
+  onAttach: (target: StudioBehaviorTarget) => void;
+  close: () => void;
+}) {
+  const targets = {
+    sprite: project.sprites,
+    span: project.spans,
+    frame: project.scenes,
+  };
+  const kinds = attachmentKinds.filter(({ scope }) => scopes.includes(scope));
+  const [kind, setKind] = useState<AttachmentKind | ''>(() => {
+    const preferred = selectedSpanId ? 'span' : selectedSpriteId ? 'sprite' : undefined;
+    return (
+      kinds.find(({ kind }) => kind === preferred && targets[kind].length)?.kind ??
+      kinds.find(({ kind }) => targets[kind].length)?.kind ??
+      ''
+    );
+  });
+  const [spriteId, setSpriteId] = useState(selectedSpriteId ?? '');
+  const [spanId, setSpanId] = useState(selectedSpanId ?? '');
+  const [sceneId, setSceneId] = useState(position?.sceneId ?? project.scenes[0]?.id ?? '');
+  const [frame, setFrame] = useState(String(position?.frame ?? 0));
+  const [error, setError] = useState('');
+  const sprites = new Map(project.sprites.map((sprite) => [sprite.id, sprite]));
+  const channels = new Map(project.channels.map((channel) => [channel.id, channel]));
+  const scenes = new Map(project.scenes.map((scene) => [scene.id, scene]));
+  const scene = scenes.get(sceneId);
+  const frameNumber = Number(frame);
+  const target: StudioBehaviorTarget | undefined =
+    kind === 'sprite' && sprites.has(spriteId)
+      ? { spriteId }
+      : kind === 'span' && project.spans.some(({ id }) => id === spanId)
+        ? { spanId }
+        : kind === 'frame' &&
+            scene &&
+            frame.trim() &&
+            Number.isSafeInteger(frameNumber) &&
+            frameNumber >= 0 &&
+            frameNumber < scene.frameCount
+          ? { sceneId, frame: frameNumber }
+          : undefined;
+
+  return (
+    <Modal title="Attach Behavior" close={close}>
+      <p>
+        <strong>{name}</strong>
+      </p>
+      <form
+        onChange={() => setError('')}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!target) return;
+          try {
+            onAttach(target);
+            close();
+          } catch (issue) {
+            setError(
+              issue instanceof Error ? issue.message : 'The Behavior could not be attached.',
+            );
+          }
+        }}
+      >
+        <label>
+          Attach target
+          <select
+            value={kind}
+            onChange={(event) => setKind(event.currentTarget.value as AttachmentKind)}
+          >
+            <option value="" disabled>
+              Choose a target type
+            </option>
+            {kinds.map(({ kind, label }) => (
+              <option key={kind} value={kind} disabled={!targets[kind].length}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!kinds.some(({ kind }) => targets[kind].length > 0) && (
+          <p>There are no compatible saved targets in this project.</p>
+        )}
+        {kind === 'sprite' && (
+          <label>
+            Stage sprite
+            <select value={spriteId} onChange={(event) => setSpriteId(event.currentTarget.value)}>
+              <option value="">Choose a Stage sprite</option>
+              {project.sprites.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {kind === 'span' && (
+          <label>
+            Score span
+            <select value={spanId} onChange={(event) => setSpanId(event.currentTarget.value)}>
+              <option value="">Choose a Score span</option>
+              {project.spans.map(({ id, spriteId, channelId, firstFrame, endFrame }) => {
+                const channel = channels.get(channelId);
+                const scene = scenes.get(channel?.sceneId ?? '');
+                return (
+                  <option key={id} value={id}>
+                    {sprites.get(spriteId)?.name} · {scene?.name} · {channel?.name} · frames{' '}
+                    {firstFrame} through {endFrame - 1}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+        )}
+        {kind === 'frame' && (
+          <>
+            <label>
+              Scene for attachment
+              <select
+                value={sceneId}
+                onChange={(event) => {
+                  setSceneId(event.currentTarget.value);
+                  setFrame('0');
+                }}
+              >
+                {project.scenes.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Frame for attachment
+              <input
+                type="number"
+                min={0}
+                max={scene ? scene.frameCount - 1 : undefined}
+                step={1}
+                value={frame}
+                onChange={(event) => setFrame(event.currentTarget.value)}
+                required
+              />
+            </label>
+          </>
+        )}
+        {error && (
+          <p className="notice" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!target}>
+            Attach Behavior
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

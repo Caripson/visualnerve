@@ -126,10 +126,14 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
   const scene = project.scenes.find(({ id }) => id === sceneId);
   if (!scene) return graph;
 
+  const channelIds = new Set(
+    project.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
+  );
+  const withoutSpans = filterStudioSpans(project, ({ channelId }) => !channelIds.has(channelId));
   const removedMarkers = new Set(
     (project.markers ?? []).filter((marker) => marker.sceneId === sceneId).map(({ id }) => id),
   );
-  const references = markerReferences(graph, project, removedMarkers, sceneId);
+  const references = markerReferences(graph, withoutSpans, removedMarkers, sceneId);
   if (references.length)
     throw new StudioDocumentError(
       422,
@@ -138,11 +142,8 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
       `Markers in “${scene.name}” are used by ${references.join(', ')}. Retarget or remove those references first.`,
     );
 
-  const channelIds = new Set(
-    project.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
-  );
   return withStudioProject(graph, {
-    ...filterStudioSpans(project, ({ channelId }) => !channelIds.has(channelId)),
+    ...withoutSpans,
     scenes: project.scenes.filter(({ id }) => id !== sceneId),
     channels: project.channels.filter((channel) => channel.sceneId !== sceneId),
     ...(project.markers

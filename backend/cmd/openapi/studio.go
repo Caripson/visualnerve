@@ -181,6 +181,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioBindingInput"] = strictObject(bindingKeys, binding)
 	spriteBinding, frameBinding := clone(binding), clone(binding)
 	spriteBinding["spriteId"] = id
+	spriteBinding["spanId"] = object{"type": "string", "format": "uuid", "description": "Optional saved span for sprite-scope execution. The span must belong to spriteId."}
 	frameBinding["sceneId"], frameBinding["frame"] = id, frame
 	schemas["StudioSpriteBinding"] = strictObject(append(append([]string{}, bindingKeys...), "spriteId"), spriteBinding)
 	schemas["StudioFrameBinding"] = strictObject(append(append([]string{}, bindingKeys...), "sceneId", "frame"), frameBinding)
@@ -212,9 +213,14 @@ func addStudioSchemas(schemas object) {
 	})
 	material["minProperties"] = 1
 	material["description"] = "Mass and linear damping apply only to dynamic circle bodies."
-	schemas["StudioBehaviorTarget"] = object{"oneOf": []any{
-		strictObject([]string{"spriteId"}, object{"spriteId": id}), ref("StudioPosition"),
-	}}
+	schemas["StudioBehaviorTarget"] = object{
+		"oneOf": []any{
+			strictObject([]string{"spriteId"}, object{"spriteId": id}),
+			strictObject([]string{"spanId"}, object{"spanId": id}),
+			ref("StudioPosition"),
+		},
+		"description": "Select one sprite, saved Score span or absolute scene frame. A span binding derives its sprite from the saved span and follows that span when moved.",
+	}
 	remove := func(kind, key, cleanup string) object {
 		action := behaviorAction(kind, []string{key}, object{key: id})
 		action["description"] = cleanup + " Returns the requested UUID as id, including when the target is already absent."
@@ -243,10 +249,10 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("scene.move", []string{"sceneId", "index"}, object{"sceneId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored scene order."}}),
 		behaviorAction("scene.remove", []string{"sceneId"}, object{"sceneId": id}),
 		behaviorAction("channel.upsert", []string{"channel"}, object{"channel": ref("StudioChannel")}),
-		remove("channel.remove", "channelId", "Remove the Score channel, its spans and their keyframes."),
+		remove("channel.remove", "channelId", "Remove the Score channel, its spans, their keyframes and span-scoped Behavior bindings."),
 		behaviorAction("span.upsert", []string{"span"}, object{"span": ref("StudioSpan")}),
 		updateSpanRanges,
-		remove("span.remove", "spanId", "Remove the Score span and its keyframes."),
+		remove("span.remove", "spanId", "Remove the Score span, its keyframes and span-scoped Behavior bindings."),
 		behaviorAction("stageFrame.set", []string{"frame"}, object{"frame": stageFrameInput}),
 		behaviorAction("marker.upsert", []string{"marker"}, object{"marker": ref("StudioMarker")}),
 		behaviorAction("marker.remove", []string{"markerId"}, object{"markerId": id}),
@@ -277,12 +283,13 @@ func addStudioSchemas(schemas object) {
 		properties := action.(object)["properties"].(object)
 		actionNames = append(actionNames, properties["type"].(object)["enum"].([]string)[0])
 	}
-	schemas["StudioAuthoringCapabilities"] = strictObject([]string{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage", "spriteActivation"}, object{
+	schemas["StudioAuthoringCapabilities"] = strictObject([]string{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage", "spriteActivation", "spanBehaviorBindings"}, object{
 		"authoringActions":     object{"type": "array", "uniqueItems": true, "items": behaviorChoice(actionNames...)},
 		"maxBatchActions":      object{"type": "integer", "enum": []int{studioActionLimit}},
 		"validateBatch":        object{"type": "boolean"},
 		"preparePlayerPackage": object{"type": "boolean"},
 		"spriteActivation":     object{"type": "boolean", "description": "The connected browser supports the sprite-activate run control."},
+		"spanBehaviorBindings": object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
 	})
 	schemas["StudioCommandBatch"] = strictObject([]string{"baseVersion", "actions"}, object{
 		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": studioActionLimit, "items": ref("StudioAction")},

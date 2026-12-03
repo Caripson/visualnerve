@@ -44,19 +44,52 @@ export function studioSpritePrograms(
   return programs;
 }
 
+export interface StudioSpriteActivationIndex {
+  readonly bySprite: ReadonlyMap<string, ReadonlySet<string | undefined>>;
+  readonly scheduledSprites: ReadonlySet<string>;
+}
+
+export function indexStudioSpriteActivations(
+  project: Pick<StudioProjectV1, 'behaviorInstances' | 'spans'> | undefined,
+  sources: readonly StudioSource[],
+): StudioSpriteActivationIndex {
+  const bySprite = new Map<string, Set<string | undefined>>();
+  const scheduledSprites = new Set(project?.spans.map(({ spriteId }) => spriteId));
+  if (!project?.behaviorInstances?.length) return { bySprite, scheduledSprites };
+  const programs = studioSpritePrograms(project, sources);
+  for (const { enabled, definitionId, spriteId, spanId } of project.behaviorInstances) {
+    if (
+      !enabled ||
+      !programs.get(definitionId)?.handlers.some(({ kind }) => kind === 'spriteActivated')
+    )
+      continue;
+    let scopes = bySprite.get(spriteId);
+    if (!scopes) {
+      scopes = new Set();
+      bySprite.set(spriteId, scopes);
+    }
+    scopes.add(spanId);
+  }
+  return { bySprite, scheduledSprites };
+}
+
 export function studioSpriteActivationIds(
-  project: Pick<StudioProjectV1, 'behaviorInstances'> | undefined,
+  project: Pick<StudioProjectV1, 'behaviorInstances' | 'spans'> | undefined,
   sources: readonly StudioSource[],
 ): ReadonlySet<string> {
+  return new Set(indexStudioSpriteActivations(project, sources).bySprite.keys());
+}
+
+export function studioSpriteActivationIdsAt(
+  index: StudioSpriteActivationIndex,
+  activeSpans?: ReadonlyMap<string, { spanId: string }>,
+): ReadonlySet<string> {
   const ids = new Set<string>();
-  if (!project?.behaviorInstances?.length) return ids;
-  const programs = studioSpritePrograms(project, sources);
-  for (const { enabled, definitionId, spriteId } of project.behaviorInstances)
-    if (
-      enabled &&
-      programs.get(definitionId)?.handlers.some(({ kind }) => kind === 'spriteActivated')
-    )
-      ids.add(spriteId);
+  for (const [spriteId, scopes] of index.bySprite) {
+    const activeSpan = activeSpans?.get(spriteId)?.spanId;
+    if (activeSpan === undefined && index.scheduledSprites.has(spriteId)) continue;
+    if (scopes.has(undefined) || scopes.has(activeSpan)) ids.add(spriteId);
+  }
   return ids;
 }
 

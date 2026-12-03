@@ -161,6 +161,7 @@ interface StudioBehaviorConfiguration {
 
 export interface StudioBehaviorInstance extends StudioBehaviorConfiguration {
   spriteId: UUID;
+  spanId?: UUID;
 }
 
 export interface StudioFrameBehaviorInstance extends StudioBehaviorConfiguration {
@@ -1308,9 +1309,10 @@ function behaviorInstance(
   path: string,
   fields: FieldCheck,
 ): asserts value is StudioBehaviorInstance {
-  const item = fields(value, path, [...behaviorConfigurationFields, 'spriteId']);
+  const item = fields(value, path, [...behaviorConfigurationFields, 'spriteId'], ['spanId']);
   identity(item.id, `${path}.id`);
   identity(item.spriteId, `${path}.spriteId`);
+  if (Object.hasOwn(item, 'spanId')) identity(item.spanId, `${path}.spanId`);
   validateBehaviorConfiguration(item, path);
 }
 
@@ -1329,6 +1331,7 @@ function frameBehaviorInstance(
 function validateBehaviorInstances(
   project: Record<string, unknown>,
   sprites: ReadonlyMap<UUID, SpriteInstance>,
+  spans: ReadonlyMap<UUID, ScoreSpan>,
   scenes: ReadonlyMap<UUID, Scene>,
   markers: ReadonlyMap<UUID, StudioMarker> | undefined,
   graph: Graph,
@@ -1398,6 +1401,12 @@ function validateBehaviorInstances(
       `${path}.spriteId`,
       'Choose a sprite in this project.',
     );
+    if (instance.spanId !== undefined)
+      requireValue(
+        spans.get(instance.spanId)?.spriteId === instance.spriteId,
+        `${path}.spanId`,
+        'Choose a saved Score span for this sprite.',
+      );
     validateDefinition(instance, path, 'sprite');
   }
   for (const [index, instance] of [...(frameInstances?.values() ?? [])].entries()) {
@@ -1458,7 +1467,7 @@ function validateProject(
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
   validateExplainSteps(project, graph, markers, fields);
   validateExploreControls(project, fields);
-  validateBehaviorInstances(project, sprites, scenes, markers, graph, fields, nodeIds);
+  validateBehaviorInstances(project, sprites, spans, scenes, markers, graph, fields, nodeIds);
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
   const opaqueBodies = hasBodies && !hasPhysics;
@@ -1738,8 +1747,10 @@ export function remapStudioGraph(
       target.edgeId = edgeIds?.get(target.edgeId) ?? target.edgeId;
     else target.nodeId = nodeIds.get(target.nodeId) ?? target.nodeId;
   }
-  for (const instance of studio.behaviorInstances ?? [])
+  for (const instance of studio.behaviorInstances ?? []) {
     instance.spriteId = remap('sprites', instance.spriteId);
+    if (instance.spanId !== undefined) instance.spanId = remap('spans', instance.spanId);
+  }
   for (const instance of studio.frameBehaviors ?? [])
     instance.sceneId = remap('scenes', instance.sceneId);
   const behaviorInstances = [...(studio.behaviorInstances ?? []), ...(studio.frameBehaviors ?? [])];

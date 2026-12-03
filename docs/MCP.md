@@ -506,6 +506,8 @@ Use `sprite.reorder` with `spriteId` and `order` to change the saved drawing ord
 
 Use `span.ranges.update` with `sceneId` and `edits` to move or trim several saved spans together. Each edit specifies `spanId`, `channelId`, `firstFrame` and `endFrame`. The bridge validates the final ranges as one action and preserves span-relative keyframes. [Score range fields and errors](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+If `capabilities.spanBehaviorBindings` is true, use `{spanId}` as the target of an authoring Behavior binding action to attach to a saved Score span. The binding is scoped to that span and retains its own parameters. [Behavior binding targets](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 Send `sprite-activate` with a saved `spriteId` to the existing Studio run's `/controls` endpoint. The worker returns `acceptedActivationTick` and records API activation in the input journal when executed. The capture still requires the source review performed in the browser. [Stage activation and source review](STUDIO_DEV_MCP.md#activate-a-stage-sprite)
 
 Use the same grant and operation receipt for `POST /diagrams/{diagramId}/studio/player-packages/prepare` to prepare a selected revision for review. The operation returns its package summary. Preview, download, source approval and publication remain deliberate actions by the workspace owner or the audience. [Player preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)

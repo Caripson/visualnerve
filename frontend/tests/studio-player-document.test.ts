@@ -240,6 +240,101 @@ it('retains scripted marker destinations in Player and remaps only the bound mar
   expect(validateStudioPlayerContent(content)).toEqual(content);
 });
 
+it('retains each span Behavior and its marker closure only when that exact span is published', () => {
+  const graph = blankGraph('Scoped package bindings');
+  const project = emptyStudioProject();
+  const [opening, outtake, destination, hidden] = [
+    'Opening',
+    'Outtake',
+    'Details',
+    'Private scene',
+  ].map((name) => ({ id: id(), name, frameCount: 6 }));
+  project.scenes = [opening, outtake, destination, hidden];
+  const member = { id: id(), name: 'Badge', content: { kind: 'text', text: 'Badge' } as const };
+  const sprite = {
+    id: id(),
+    name: 'Badge',
+    castId: member.id,
+    opacity: 1,
+    transform: { xPx: 0, yPx: 0, widthPx: 50, heightPx: 30, rotationRad: 0 },
+  };
+  project.cast = [member];
+  project.sprites = [sprite];
+  project.channels = [opening, outtake].map(({ id: sceneId }) => ({
+    id: id(),
+    sceneId,
+    name: 'Badge',
+  }));
+  project.spans = project.channels.map(({ id: channelId }) => ({
+    id: id(),
+    spriteId: sprite.id,
+    channelId,
+    firstFrame: 0,
+    endFrame: 6,
+  }));
+  const [openingSpan, outtakeSpan] = project.spans;
+  const [includedMarker, privateMarker] = [destination, hidden].map(({ id: sceneId, name }) => ({
+    id: id(),
+    sceneId,
+    name,
+    frame: 2,
+  }));
+  project.markers = [includedMarker, privateMarker];
+  graph.diagram.settings.studio = project;
+
+  const [includedSource, privateSource] = ['Open Details', 'Private Script'].map((name) => ({
+    id: id(),
+    name,
+    version: 4,
+    source: 'parameter target as text\non spriteActivated\n  go to marker target\nend',
+  }));
+  const withIncluded = setStudioBehaviorBinding(
+    saveStudioBehaviorDefinition(graph, 'sprite', includedSource),
+    { spanId: openingSpan.id },
+    {
+      id: id(),
+      definitionId: includedSource.id,
+      enabled: true,
+      parameters: { target: includedMarker.id },
+    },
+  );
+  const withBoth = setStudioBehaviorBinding(
+    saveStudioBehaviorDefinition(withIncluded, 'sprite', privateSource),
+    { spanId: outtakeSpan.id },
+    {
+      id: id(),
+      definitionId: privateSource.id,
+      enabled: true,
+      parameters: { target: privateMarker.id },
+    },
+  );
+
+  const publish = (sceneId: string) =>
+    projectStudioPlayer(
+      withBoth,
+      { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+      defaultRun,
+    );
+  const { content, dependencies } = publish(opening.id);
+  const captured = createStudioPlayerCapture(content, 'opening-only');
+  expect(dependencies.sceneIds).toEqual([opening.id, destination.id]);
+  expect(captured.project.sprites).toEqual([sprite]);
+  expect(captured.project.spans).toEqual([openingSpan]);
+  expect(captured.project.behaviorInstances).toMatchObject([
+    { spanId: openingSpan.id, spriteId: sprite.id, definitionId: includedSource.id },
+  ]);
+  expect(captured.behaviorSources).toEqual([includedSource]);
+  expect(captured.project.markers).toEqual([includedMarker]);
+  expect(JSON.stringify(content)).not.toContain('Private');
+  expect(validateStudioPlayerContent(JSON.parse(JSON.stringify(content)))).toEqual(content);
+
+  const other = publish(outtake.id);
+  expect(other.dependencies.sceneIds).toEqual([outtake.id, hidden.id]);
+  expect(createStudioPlayerCapture(other.content, 'outtake-only').behaviorSources).toEqual([
+    privateSource,
+  ]);
+});
+
 it('retains the complete cue, Stage button and Chart dependency chain without unpublished sprites or metadata', () => {
   const fixture = projectedFixture();
   const {

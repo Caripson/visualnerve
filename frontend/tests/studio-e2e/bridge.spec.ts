@@ -279,6 +279,65 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('authors an exact Score span Behavior target through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = scriptedStageFixture();
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${fixture.envelope.graph.diagram.id}/studio`;
+    const edits = `${studio}/commands`;
+    const validate = `${edits}/validate`;
+    const before = await rest<StudioDocument>(studio);
+    expect(before.capabilities.spanBehaviorBindings).toBe(true);
+    const span = before.project!.spans.find(({ spriteId }) => spriteId === fixture.futureId)!;
+    const target = { spanId: span.id };
+    const binding = {
+      id: randomUUID(),
+      definitionId: fixture.definition.id,
+      enabled: false,
+      parameters: { target: fixture.markerId },
+    };
+    const action = { type: 'behavior.binding.upsert', target, binding };
+    const change = { baseVersion: before.baseVersion, actions: [action] };
+    await rest(validate, 'POST', change);
+    expect(await mcp(studio)).toEqual(before);
+    const ambiguous = { ...action, target: { ...target, spriteId: span.spriteId } };
+    await mcp(validate, 'POST', { ...change, actions: [ambiguous] }, 422);
+    const applied = await mcp<AuthoringResult>(edits, 'POST', change);
+    expect(applied).toMatchObject({
+      baseVersion: before.baseVersion + 1,
+      results: [{ type: action.type, id: binding.id }],
+    });
+    const saved = await rest<StudioDocument>(studio);
+    expect(saved.project).toEqual({
+      ...before.project!,
+      behaviorInstances: [
+        ...before.project!.behaviorInstances!,
+        { ...binding, ...target, spriteId: span.spriteId },
+      ],
+    });
+
+    await rest(edits, 'POST', {
+      baseVersion: saved.baseVersion,
+      actions: [{ type: 'behavior.binding.remove', target, bindingId: binding.id }],
+    });
+    expect((await mcp<StudioDocument>(studio)).project).toEqual(before.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('shares physics authoring and ordered live commands through REST and MCP', async ({
   page,
   playwright,

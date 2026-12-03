@@ -9,7 +9,7 @@ import type {
   StudioWorkerViewUpdate,
 } from '../../simulation/protocol';
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
-import { studioSpriteActivationIds, studioStageButtonMarker } from '../behavior-references';
+import { indexStudioSpriteActivations, studioStageButtonMarker } from '../behavior-references';
 import { getStudioProject, validateStudioExploreValue } from '../document';
 import { createStudioPlayerCapture, type StudioPlayerContent } from './document';
 
@@ -45,6 +45,7 @@ export class StudioPlayerRuntime {
   readonly sources;
   readonly project;
   readonly spriteActivationIds;
+  readonly spriteActivationIndex;
   private readonly controls;
   private view: RuntimeView = { approved: new Set() };
   private readonly listeners = new Set<() => void>();
@@ -60,7 +61,8 @@ export class StudioPlayerRuntime {
     if (!project) throw new Error('This package has no supported Studio project.');
     this.project = project;
     this.sources = getBehaviorLibrary(content.graph).definitions;
-    this.spriteActivationIds = studioSpriteActivationIds(project, this.sources);
+    this.spriteActivationIndex = indexStudioSpriteActivations(project, this.sources);
+    this.spriteActivationIds = new Set(this.spriteActivationIndex.bySprite.keys());
     const exposed = new Set(content.exposedControlIds);
     this.controls = new Map(
       (project.exploreControls ?? [])

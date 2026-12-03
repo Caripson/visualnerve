@@ -13,6 +13,7 @@ import {
 } from 'react';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
+import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import type { SpriteInstance, StudioProjectV1, StudioStageFrame } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioBodySprite } from './physics-authoring';
@@ -156,6 +157,7 @@ export function StudioStageSprites({
   physics,
   showCollider,
   onPhysicsCommand,
+  onDropBehavior,
   spriteActivationIds,
   onActivateSprite,
   buttonAvailable,
@@ -173,6 +175,7 @@ export function StudioStageSprites({
   physics?: StudioPhysicsSnapshot;
   showCollider?: string;
   onPhysicsCommand?: (command: StudioPhysicsCommand) => void;
+  onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
   onActivateSprite?: (spriteId: string, input: StageActivationInput) => void;
   buttonAvailable?: (spriteId: string) => boolean;
@@ -182,6 +185,7 @@ export function StudioStageSprites({
   const diagramId = graph.diagram.id;
   const drag = useRef<Drag | undefined>(undefined);
   const [preview, setPreview] = useState<{ spriteId: string; position: StagePosition }>();
+  const [behaviorDrop, setBehaviorDrop] = useState<string>();
   const cast = useMemo(
     () => new Map(project.cast.map((member) => [member.id, member])),
     [project.cast],
@@ -451,6 +455,37 @@ export function StudioStageSprites({
               data-locked={sprite.locked === true}
               data-selected={interactive && selection === sprite.id}
               data-dragging={dragging || undefined}
+              data-behavior-drop={behaviorDrop === sprite.id || undefined}
+              data-behavior-drop-target={onDropBehavior ? '' : undefined}
+              onDragOver={
+                onDropBehavior
+                  ? (event) => {
+                      if (claimStudioBehaviorDrag(event, 'copy')) setBehaviorDrop(sprite.id);
+                    }
+                  : undefined
+              }
+              onDragLeave={
+                onDropBehavior
+                  ? (event) => {
+                      if (
+                        event.relatedTarget instanceof Node &&
+                        event.currentTarget.contains(event.relatedTarget)
+                      )
+                        return;
+                      setBehaviorDrop((current) => (current === sprite.id ? undefined : current));
+                    }
+                  : undefined
+              }
+              onDrop={
+                onDropBehavior
+                  ? (event) => {
+                      if (!claimStudioBehaviorDrag(event, 'copy')) return;
+                      setBehaviorDrop(undefined);
+                      const definitionId = readStudioBehaviorDrag(event.dataTransfer, diagramId);
+                      if (definitionId) onDropBehavior(definitionId, sprite.id);
+                    }
+                  : undefined
+              }
               style={{
                 left: xPx,
                 top: yPx,

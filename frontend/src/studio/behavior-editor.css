@@ -18,6 +18,11 @@
   gap: 6px;
 }
 
+.studio-behavior-actions[aria-label='Behavior scope'] button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
 .studio-behavior-source textarea {
   box-sizing: border-box;
   width: 100%;
@@ -36,6 +41,11 @@
 .studio-behavior-instance {
   margin: 0;
   border: 1px solid var(--border);
+}
+
+.studio-behavior-instance:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .studio-behavior-editor label:not(.studio-behavior-checkbox) {

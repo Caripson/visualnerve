@@ -18,6 +18,7 @@ import {
   type StudioSpanRangeEdit,
 } from './authoring';
 import type { ScoreChannel, ScoreSpan, StudioProjectV1 } from './document';
+import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastDragType } from './StudioCastPanel';
 import './score.css';
 
@@ -25,6 +26,7 @@ type DragMode = 'move' | 'start' | 'end';
 
 interface StudioScoreProps {
   project: StudioProjectV1;
+  diagramId?: string;
   sceneId: string;
   playheadFrame?: number;
   previewFrame?: number;
@@ -37,6 +39,10 @@ interface StudioScoreProps {
   onRemoveSpan?: (spanId: string) => void;
   onRemoveChannel?: (channelId: string) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
+  onDropBehavior?: (
+    definitionId: string,
+    target: { spanId: string } | { sceneId: string; frame: number },
+  ) => void;
   onPreviewFrame?: (frame: number) => void;
   onSelectFrameBehavior?: (frame: number) => void;
 }
@@ -74,6 +80,14 @@ const zoomLevels = [50, 100, 150, 200, 300];
 const pointSize = 24;
 
 type PointKind = 'markers' | 'cues' | 'frameCode';
+type BehaviorDropLane = 'ruler' | 'code';
+type BehaviorDropPreview = { spanId: string } | { lane: BehaviorDropLane; frame: number };
+interface FrameBehaviorDrop {
+  frame?: number;
+  over: (event: DragEvent<HTMLDivElement>) => void;
+  drop: (event: DragEvent<HTMLDivElement>) => void;
+  leave: (event: DragEvent<HTMLDivElement>) => void;
+}
 
 const pointLanes = {
   markers: { name: 'Markers', icon: Flag },
@@ -124,12 +138,14 @@ function ScorePointLane({
   pixelsPerFrame,
   selected,
   onSelect,
+  frameDrop,
 }: {
   kind: PointKind;
   points: ScorePoint[];
   pixelsPerFrame: number;
   selected: string | undefined;
   onSelect: (point: ScorePoint) => void;
+  frameDrop?: FrameBehaviorDrop;
 }) {
   const { name, icon: Icon } = pointLanes[kind];
   const { layout, height } = useMemo(() => {
@@ -153,7 +169,13 @@ function ScorePointLane({
       aria-label={`Score ${name.toLowerCase()}`}
     >
       <span className="studio-score-track-label">{name}</span>
-      <div className="studio-score-track" style={{ height }}>
+      <div
+        className="studio-score-track"
+        style={{ height }}
+        onDragOver={frameDrop?.over}
+        onDragLeave={frameDrop?.leave}
+        onDrop={frameDrop?.drop}
+      >
         {layout.map(({ point, left, top }) => (
           <button
             key={point.id}
@@ -169,6 +191,14 @@ function ScorePointLane({
             <Icon aria-hidden="true" size={14} />
           </button>
         ))}
+        {frameDrop?.frame !== undefined && (
+          <span
+            className="studio-score-behavior-frame"
+            data-behavior-drop-frame={frameDrop.frame}
+            style={{ left: frameDrop.frame * pixelsPerFrame }}
+            aria-hidden="true"
+          />
+        )}
       </div>
     </div>
   );
@@ -404,6 +434,7 @@ function ScoreGroupEditor({
 
 export function StudioScore({
   project,
+  diagramId,
   sceneId,
   playheadFrame,
   previewFrame,
@@ -416,6 +447,7 @@ export function StudioScore({
   onRemoveSpan,
   onRemoveChannel,
   onDropCast,
+  onDropBehavior,
   onPreviewFrame,
   onSelectFrameBehavior,
 }: StudioScoreProps) {
@@ -436,6 +468,7 @@ export function StudioScore({
   const [selectionError, setSelectionError] = useState('');
   const [preview, setPreview] = useState<StudioSpanRangeEdit[]>();
   const [castPreview, setCastPreview] = useState<{ channelId: string; firstFrame: number }>();
+  const [behaviorPreview, setBehaviorPreview] = useState<BehaviorDropPreview>();
   const lanePoints = useMemo(() => scorePoints(project, sceneId), [project, sceneId]);
   useLayoutEffect(() => {
     if (zoomScroll.current === undefined || !scrollport.current) return;
@@ -482,6 +515,7 @@ export function StudioScore({
   const hasTimeline =
     channels.length > 0 ||
     !!onPreviewFrame ||
+    !!onDropBehavior ||
     Object.values(lanePoints).some((points) => points.length);
 
   // Keep the ruler renderable for long imported scenes; the range fields retain frame precision.
@@ -776,6 +810,44 @@ export function StudioScore({
   };
 
   const dropFrame = (event: DragEvent) => frameAt(event.clientX, event.currentTarget);
+  const frameDrop = (lane: BehaviorDropLane): FrameBehaviorDrop | undefined => {
+    if (!diagramId || !onDropBehavior) return undefined;
+    const frameUnderPointer = (event: DragEvent<HTMLDivElement>) => {
+      const point =
+        lane === 'code' && event.target instanceof Element
+          ? event.target.closest<HTMLElement>('[data-score-frame]')
+          : undefined;
+      return point ? Number(point.dataset.scoreFrame) : dropFrame(event);
+    };
+    return {
+      frame:
+        behaviorPreview && 'lane' in behaviorPreview && behaviorPreview.lane === lane
+          ? behaviorPreview.frame
+          : undefined,
+      over: (event) => {
+        if (claimStudioBehaviorDrag(event, 'copy'))
+          setBehaviorPreview({ lane, frame: frameUnderPointer(event) });
+      },
+      drop: (event) => {
+        if (!claimStudioBehaviorDrag(event, 'copy')) return;
+        setBehaviorPreview(undefined);
+        const definitionId = readStudioBehaviorDrag(event.dataTransfer, diagramId);
+        if (definitionId)
+          onDropBehavior(definitionId, { sceneId, frame: frameUnderPointer(event) });
+      },
+      leave: (event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )
+          return;
+        setBehaviorPreview((current) =>
+          current && 'lane' in current && current.lane === lane ? undefined : current,
+        );
+      },
+    };
+  };
+  const rulerDrop = frameDrop('ruler');
 
   if (!scene) return null;
 
@@ -784,6 +856,12 @@ export function StudioScore({
       className="studio-score"
       aria-labelledby={heading}
       data-multiple-spans={selectedSpans.length > 1 || undefined}
+      onDragOver={(event) => {
+        if (claimStudioBehaviorDrag(event, 'none')) setBehaviorPreview(undefined);
+      }}
+      onDrop={(event) => {
+        if (claimStudioBehaviorDrag(event, 'none')) setBehaviorPreview(undefined);
+      }}
     >
       <header className="studio-score-header">
         <h2 id={heading}>Score</h2>
@@ -863,6 +941,9 @@ export function StudioScore({
                 onBlur={() => {
                   keyboardFrame.current = undefined;
                 }}
+                onDragOver={rulerDrop?.over}
+                onDragLeave={rulerDrop?.leave}
+                onDrop={rulerDrop?.drop}
               >
                 {ticks.map((frame) => (
                   <span key={frame} style={{ left: frame * pixelsPerFrame }}>
@@ -883,6 +964,14 @@ export function StudioScore({
                     style={{ left: previewFrame * pixelsPerFrame }}
                   />
                 )}
+                {rulerDrop?.frame !== undefined && (
+                  <i
+                    className="studio-score-behavior-frame"
+                    data-behavior-drop-frame={rulerDrop.frame}
+                    style={{ left: rulerDrop.frame * pixelsPerFrame }}
+                    aria-hidden="true"
+                  />
+                )}
               </div>
             </div>
             {(Object.keys(pointLanes) as PointKind[]).map((kind) => (
@@ -892,6 +981,7 @@ export function StudioScore({
                 points={lanePoints[kind]}
                 pixelsPerFrame={pixelsPerFrame}
                 selected={selectedPoint?.kind === kind ? selectedPoint.id : undefined}
+                frameDrop={kind === 'frameCode' ? frameDrop('code') : undefined}
                 onSelect={(point) => {
                   setSelectedPoint({ kind, id: point.id });
                   if (kind === 'frameCode' && onSelectFrameBehavior)
@@ -927,6 +1017,10 @@ export function StudioScore({
                       else tracks.current.delete(channel.id);
                     }}
                     onDragOver={(event) => {
+                      if (claimStudioBehaviorDrag(event, 'none')) {
+                        setBehaviorPreview(undefined);
+                        return;
+                      }
                       if (!event.dataTransfer.types.includes(studioCastDragType)) return;
                       event.preventDefault();
                       event.stopPropagation();
@@ -944,6 +1038,10 @@ export function StudioScore({
                       );
                     }}
                     onDrop={(event) => {
+                      if (claimStudioBehaviorDrag(event, 'none')) {
+                        setBehaviorPreview(undefined);
+                        return;
+                      }
                       if (!event.dataTransfer.types.includes(studioCastDragType)) return;
                       event.preventDefault();
                       event.stopPropagation();
@@ -963,11 +1061,55 @@ export function StudioScore({
                           data-same-sprite={span.spriteId === selectedSpriteId}
                           data-preview-origin={previewIds.has(span.id)}
                           data-primary-span={selectedSpan?.id === span.id || undefined}
+                          data-behavior-drop={
+                            (behaviorPreview &&
+                              'spanId' in behaviorPreview &&
+                              behaviorPreview.spanId === span.id) ||
+                            undefined
+                          }
                           style={spanStyle(span, pixelsPerFrame)}
                           onPointerMove={updateDrag}
                           onPointerUp={(event) => finishDrag(event, true)}
                           onPointerCancel={(event) => finishDrag(event, false)}
                           onLostPointerCapture={(event) => finishDrag(event, false)}
+                          onDragOver={
+                            onDropBehavior
+                              ? (event) => {
+                                  if (claimStudioBehaviorDrag(event, 'copy'))
+                                    setBehaviorPreview({ spanId: span.id });
+                                }
+                              : undefined
+                          }
+                          onDragLeave={
+                            onDropBehavior
+                              ? (event) => {
+                                  if (
+                                    event.relatedTarget instanceof Node &&
+                                    event.currentTarget.contains(event.relatedTarget)
+                                  )
+                                    return;
+                                  setBehaviorPreview((current) =>
+                                    current && 'spanId' in current && current.spanId === span.id
+                                      ? undefined
+                                      : current,
+                                  );
+                                }
+                              : undefined
+                          }
+                          onDrop={
+                            onDropBehavior && diagramId
+                              ? (event) => {
+                                  if (!claimStudioBehaviorDrag(event, 'copy')) return;
+                                  setBehaviorPreview(undefined);
+                                  const definitionId = readStudioBehaviorDrag(
+                                    event.dataTransfer,
+                                    diagramId,
+                                  );
+                                  if (definitionId)
+                                    onDropBehavior(definitionId, { spanId: span.id });
+                                }
+                              : undefined
+                          }
                         >
                           <button
                             type="button"

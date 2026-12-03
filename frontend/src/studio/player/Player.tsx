@@ -350,7 +350,7 @@ function PlayerSession({
                 project={project}
                 position={position}
                 state={live}
-                spriteActivationIds={runtime.spriteActivationIds}
+                spriteActivationIndex={runtime.spriteActivationIndex}
                 enabled={
                   !trustNeeded &&
                   !moving &&

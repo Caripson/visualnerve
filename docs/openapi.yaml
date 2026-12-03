@@ -38708,7 +38708,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the Score channel, its spans and their keyframes. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the Score channel, its spans, their keyframes and span-scoped Behavior bindings. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "channelId": {
                 "format": "uuid",
@@ -38779,7 +38779,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the Score span and its keyframes. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the Score span, its keyframes and span-scoped Behavior bindings. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "spanId": {
                 "format": "uuid",
@@ -39478,6 +39478,10 @@
           "preparePlayerPackage": {
             "type": "boolean"
           },
+          "spanBehaviorBindings": {
+            "description": "The connected browser supports the spanId target in Behavior binding commands.",
+            "type": "boolean"
+          },
           "spriteActivation": {
             "description": "The connected browser supports the sprite-activate run control.",
             "type": "boolean"
@@ -39491,7 +39495,8 @@
           "maxBatchActions",
           "validateBatch",
           "preparePlayerPackage",
-          "spriteActivation"
+          "spriteActivation",
+          "spanBehaviorBindings"
         ],
         "type": "object"
       },
@@ -39796,6 +39801,7 @@
         "type": "object"
       },
       "StudioBehaviorTarget": {
+        "description": "Select one sprite, saved Score span or absolute scene frame. A span binding derives its sprite from the saved span and follows that span when moved.",
         "oneOf": [
           {
             "additionalProperties": false,
@@ -39807,6 +39813,19 @@
             },
             "required": [
               "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "spanId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "spanId"
             ],
             "type": "object"
           },
@@ -43550,6 +43569,11 @@
             },
             "maxProperties": 32,
             "type": "object"
+          },
+          "spanId": {
+            "description": "Optional saved span for sprite-scope execution. The span must belong to spriteId.",
+            "format": "uuid",
+            "type": "string"
           },
           "spriteId": {
             "format": "uuid",

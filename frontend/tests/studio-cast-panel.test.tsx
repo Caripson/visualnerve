@@ -240,8 +240,8 @@ it('shows canonical Behavior types and attachments and opens the corresponding e
   fireEvent.click(list.getByRole('button', { name: 'Open in Behavior library · Set status' }));
   fireEvent.click(screen.getByRole('button', { name: 'Open Behavior library' }));
   expect(onOpenBehavior.mock.calls).toEqual([
-    ['dim', { kind: 'sprite', spriteId: first.id }],
-    ['notify', { kind: 'frame', sceneId: 'rush', frame: 4 }],
+    ['dim', { kind: 'sprite', spriteId: first.id, bindingId: 'sprite-binding-0' }],
+    ['notify', { kind: 'frame', sceneId: 'rush', frame: 4, bindingId: 'frame-binding' }],
     ['status', { kind: 'library' }],
   ]);
   expect(onOpenBehaviorLibrary).toHaveBeenCalledOnce();

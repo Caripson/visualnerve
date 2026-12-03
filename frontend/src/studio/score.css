@@ -289,6 +289,20 @@ button.studio-score-track-label:focus-visible {
   outline-offset: 0;
 }
 
+.studio-score-span[data-behavior-drop='true'] > button {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.studio-score-behavior-frame {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  width: 3px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 .studio-score-grip {
   position: absolute;
   top: 0;

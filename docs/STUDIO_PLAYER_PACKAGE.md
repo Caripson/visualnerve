@@ -54,6 +54,8 @@ Open **Behavior sources** when scripts are included. Expand a Behavior to inspec
 
 An active sprite with a saved activation can receive a click, tap, Enter or Space inside the presentation frame. A timed sprite must be in its active span. The package includes Score scenes reached through marker targets bound to published sprite Behaviors. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
 
+A span-scoped attachment travels with that exact retained span. A sprite reused in more than one scene can carry different Behavior parameters in each. The export includes marker dependencies for the scoped bindings that participate in the publication.
+
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.
 
 ## Version and integrity

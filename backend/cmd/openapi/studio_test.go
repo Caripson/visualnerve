@@ -69,8 +69,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	}
 	cleanup := map[string][]string{
 		"sprite.remove":  {"Score spans", "keyframes", "Behavior bindings", "Cast member", "assets", "Chart node", "physics body"},
-		"channel.remove": {"spans", "keyframes"},
-		"span.remove":    {"keyframes"},
+		"channel.remove": {"spans", "keyframes", "span-scoped Behavior bindings"},
+		"span.remove":    {"keyframes", "span-scoped Behavior bindings"},
 	}
 	explainActions := map[string][]any{
 		"explainStep.upsert": {"type", "step"},
@@ -259,7 +259,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	capabilityFields := capabilities["properties"].(map[string]any)
 	authoringActions := capabilityFields["authoringActions"].(map[string]any)
 	if project["capabilities"].(map[string]any)["$ref"] != "#/components/schemas/StudioAuthoringCapabilities" ||
-		!reflect.DeepEqual(capabilities["required"], []any{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage", "spriteActivation"}) ||
+		!reflect.DeepEqual(capabilities["required"], []any{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage", "spriteActivation", "spanBehaviorBindings"}) ||
 		!reflect.DeepEqual(authoringActions["items"].(map[string]any)["enum"], actionNames) ||
 		!reflect.DeepEqual(capabilityFields["maxBatchActions"].(map[string]any)["enum"], []any{batchActions["maxItems"]}) ||
 		capabilityFields["validateBatch"].(map[string]any)["type"] != "boolean" ||
@@ -293,6 +293,32 @@ func TestStudioGroupedSpanRangeContract(t *testing.T) {
 		if !reflect.DeepEqual(fields[key], saved[key]) {
 			t.Fatal("Grouped range frame bounds must match a saved Score span", key, fields[key], saved[key])
 		}
+	}
+}
+
+func TestStudioBehaviorTargetDistinguishesSpanAndSprite(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	targets := schemas["StudioBehaviorTarget"].(map[string]any)["oneOf"].([]any)
+	if len(targets) != 3 {
+		t.Fatal("expected independent sprite, span and frame targets", targets)
+	}
+	span := targets[1].(map[string]any)
+	fields := span["properties"].(map[string]any)
+	if span["additionalProperties"] != false || len(fields) != 1 || fields["spanId"].(map[string]any)["format"] != "uuid" {
+		t.Fatal("span target must contain only a span UUID", span)
+	}
+	saved := schemas["StudioSpriteBinding"].(map[string]any)
+	if saved["properties"].(map[string]any)["spanId"].(map[string]any)["format"] != "uuid" ||
+		slices.Contains(saved["required"].([]any), "spanId") {
+		t.Fatal("saved sprite binding has an optional span UUID", saved)
+	}
+	input := schemas["StudioBindingInput"].(map[string]any)["properties"].(map[string]any)
+	if input["spanId"] != nil || input["spriteId"] != nil {
+		t.Fatal("binding payload must derive its context from the separate target", input)
+	}
+	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)["properties"].(map[string]any)
+	if capabilities["spanBehaviorBindings"].(map[string]any)["type"] != "boolean" {
+		t.Fatal("the connected host must advertise span binding support", capabilities)
 	}
 }
 

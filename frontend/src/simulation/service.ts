@@ -42,7 +42,10 @@ import type {
   WorkerUpdate,
 } from './protocol';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
-import { studioSpriteActivationIds } from '../studio/behavior-references';
+import {
+  indexStudioSpriteActivations,
+  type StudioSpriteActivationIndex,
+} from '../studio/behavior-references';
 import { studioDevEnabled } from '../studio/feature';
 import { studioBridgeGrant } from '../studio/bridge-authority';
 import { getStudioExploreTargetIssue } from '../studio/explore-controls';
@@ -81,6 +84,7 @@ export interface StudioSimulationView {
   model: SimulationModel;
   options: ExecutionOptions;
   spriteActivationIds?: ReadonlySet<string>;
+  spriteActivationIndex?: StudioSpriteActivationIndex;
   state?: StudioRunState;
   error?: string;
 }
@@ -455,6 +459,7 @@ export class SimulationService {
         assertBehaviorAuthority(diagramId, behaviorAuthority);
         this.watchBehaviorAuthority();
       }
+      const spriteActivationIndex = indexStudioSpriteActivations(capture.project, behaviorSources);
       const entry: LiveStudioRun = {
         view: {
           id,
@@ -463,7 +468,8 @@ export class SimulationService {
           project: capture.project,
           model: capture.model,
           options: capture.options,
-          spriteActivationIds: studioSpriteActivationIds(capture.project, behaviorSources),
+          spriteActivationIds: new Set(spriteActivationIndex.bySprite.keys()),
+          spriteActivationIndex,
         },
         origin: input.origin ?? 'ui',
         operation,

@@ -38,10 +38,11 @@ export interface StudioBehaviorBindingInput {
 export interface StudioBehaviorEditorProps {
   graph: Graph;
   scope: BehaviorStudioScope;
+  spanScope?: boolean;
   targetLabel: string;
   bindings: readonly StudioBehaviorBindingInput[];
   disabled?: boolean;
-  selectionRequest?: { definitionId: string };
+  selectionRequest?: { definitionId: string; bindingId?: string };
   onSaveDefinition: (definition: BehaviorDefinition) => void | Promise<void>;
   onSetBinding: (binding: StudioBehaviorBindingInput) => void | Promise<void>;
   onRemoveBinding: (id: string) => void | Promise<void>;
@@ -198,6 +199,7 @@ export async function reviewSavedStudioSource(
 export function StudioBehaviorEditor({
   graph,
   scope,
+  spanScope,
   targetLabel,
   bindings,
   disabled = false,
@@ -236,10 +238,14 @@ export function StudioBehaviorEditor({
   const [error, setError] = useState('');
   const [activationMarkerId, setActivationMarkerId] = useState('');
   const savedBehavior = useRef<HTMLSelectElement>(null);
+  const requestedBindingField = useRef<HTMLFieldSetElement>(null);
   const handledSelection = useRef<StudioBehaviorEditorProps['selectionRequest']>(undefined);
   const requestedId = choices.find(
     ({ definition }) => definition.id === selectionRequest?.definitionId,
   )?.definition.id;
+  const requestedBindingId = bindings.find(
+    ({ id, definitionId }) => id === selectionRequest?.bindingId && definitionId === requestedId,
+  )?.id;
   const selected = choices.find(({ definition }) => definition.id === selectedId);
   const selectedDefinition = selected?.definition;
   const approved = !!selectedDefinition && canRunBehavior(diagramId, selectedDefinition);
@@ -271,9 +277,23 @@ export function StudioBehaviorEditor({
     setDraft(undefined);
     setReview(undefined);
     setError('');
+    if (requestedBindingId) {
+      const request = selectionRequest;
+      const frame = requestAnimationFrame(() => {
+        const target = requestedBindingField.current;
+        if (
+          handledSelection.current === request &&
+          target &&
+          !target.disabled &&
+          !target.closest('[hidden], [inert]')
+        )
+          target.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
     const target = savedBehavior.current;
     if (target && !target.disabled && !target.closest('[hidden], [inert]')) target.focus();
-  }, [pending, requestedId, selectionRequest]);
+  }, [pending, requestedBindingId, requestedId, selectionRequest]);
 
   function perform(action: () => void | Promise<void>) {
     if (busy) return;
@@ -356,17 +376,16 @@ export function StudioBehaviorEditor({
     });
   }
 
+  const editorLabel =
+    scope === 'frame' ? 'Frame Behaviors' : spanScope ? 'Span Behaviors' : 'Sprite Behaviors';
   return (
-    <section
-      className="studio-behavior-editor"
-      aria-label={`${scope === 'frame' ? 'Frame' : 'Sprite'} Behaviors for ${targetLabel}`}
-    >
-      <h3>{scope === 'frame' ? 'Frame Behaviors' : 'Sprite Behaviors'}</h3>
+    <section className="studio-behavior-editor" aria-label={`${editorLabel} for ${targetLabel}`}>
+      <h3>{editorLabel}</h3>
       <label>
         Saved Behavior
         <select
           ref={savedBehavior}
-          data-studio-request-focus={requestedId ? '' : undefined}
+          data-studio-request-focus={requestedId && !requestedBindingId ? '' : undefined}
           value={selectedDefinition?.id ?? ''}
           disabled={busy}
           onChange={(event) => {
@@ -565,7 +584,15 @@ export function StudioBehaviorEditor({
           validateBehaviorBindings(definition.compiled.program, binding.parameters);
         const reviewed = !!definition && canRunBehavior(diagramId, definition.definition);
         return (
-          <fieldset className="studio-behavior-instance" key={binding.id} disabled={busy}>
+          <fieldset
+            ref={binding.id === requestedBindingId ? requestedBindingField : undefined}
+            className="studio-behavior-instance"
+            key={binding.id}
+            disabled={busy}
+            tabIndex={binding.id === requestedBindingId ? -1 : undefined}
+            data-behavior-binding-id={binding.id}
+            data-studio-request-focus={binding.id === requestedBindingId ? '' : undefined}
+          >
             <legend>{definition?.definition.name ?? 'Unavailable Behavior'}</legend>
             <label className="studio-behavior-checkbox">
               <input

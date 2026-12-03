@@ -1,10 +1,32 @@
 import { expect, it } from 'vitest';
 import { blankGraph } from '../src/model/types';
-import { addStudioKeyframe, removeStudioSprite, withStudioProject } from '../src/studio/authoring';
+import {
+  addStudioKeyframe,
+  removeStudioSprite,
+  updateStudioSpan,
+  withStudioProject,
+} from '../src/studio/authoring';
+import {
+  attachStudioBehavior,
+  removeStudioBehaviorBinding,
+  saveStudioBehaviorDefinition,
+  setStudioBehaviorBinding,
+} from '../src/studio/behavior-authoring';
 import { applyStudioBridgeCommands } from '../src/studio/bridge-commands';
-import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
+import {
+  createStudioIdMap,
+  getStudioProject,
+  remapStudioGraph,
+  type StudioEnvelope,
+} from '../src/studio/document';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
-import { removeStudioChannel, removeStudioSpan } from '../src/studio/score-authoring';
+import {
+  removeStudioChannel,
+  removeStudioMarker,
+  removeStudioScene,
+  removeStudioSpan,
+  upsertStudioMarker,
+} from '../src/studio/score-authoring';
 import fixture from './fixtures/studio/project.json?raw';
 
 function stagedProject() {
@@ -101,4 +123,81 @@ it('uses the same removal commands in an ordered batch and can repeat absence wi
   expect(
     applyStudioBridgeCommands(ordinary, { baseVersion: ordinary.diagram.version, actions }).graph,
   ).toBe(ordinary);
+});
+
+it('derives span ownership, remaps it on copy, and removes only span-scoped Behaviors on cascade', () => {
+  const { graph, project } = stagedProject();
+  const span = project.spans[0];
+  const otherSpan = project.spans[1];
+  const sceneId = project.scenes[0].id;
+  const marker = { id: crypto.randomUUID(), sceneId, frame: 15, name: 'Detail' };
+  const definition = {
+    id: crypto.randomUUID(),
+    version: 4,
+    name: 'Open details',
+    source: 'parameter destination as text\non spriteActivated\n  go to marker destination\nend',
+  };
+  const prepared = saveStudioBehaviorDefinition(
+    upsertStudioMarker(graph, marker),
+    'sprite',
+    definition,
+  );
+  const spriteTarget = { spriteId: span.spriteId };
+  const spanTarget = { spanId: span.id };
+  const sprite = attachStudioBehavior(prepared, spriteTarget, definition.id);
+  const spanBinding = attachStudioBehavior(sprite.graph, spanTarget, definition.id);
+  expect(getStudioProject(spanBinding.graph)?.behaviorInstances?.at(-1)).toMatchObject({
+    id: spanBinding.bindingId,
+    definitionId: definition.id,
+    spriteId: span.spriteId,
+    spanId: span.id,
+    enabled: false,
+    parameters: {},
+  });
+  const changes = {
+    id: spanBinding.bindingId,
+    definitionId: definition.id,
+    enabled: true,
+    parameters: { destination: marker.id },
+  };
+  const actions = [{ type: 'behavior.binding.upsert', target: spanTarget, binding: changes }];
+  const enabled = applyStudioBridgeCommands(spanBinding.graph, {
+    baseVersion: spanBinding.graph.diagram.version,
+    actions,
+  }).graph;
+  expect(() => setStudioBehaviorBinding(enabled, { spanId: otherSpan.id }, changes)).toThrow(
+    expect.objectContaining({ status: 409 }),
+  );
+  expect(() => setStudioBehaviorBinding(enabled, { spanId: crypto.randomUUID() }, changes)).toThrow(
+    expect.objectContaining({ status: 422 }),
+  );
+  expect(removeStudioBehaviorBinding(enabled, spriteTarget, changes.id)).toBe(enabled);
+  expect(() => removeStudioMarker(enabled, marker.id)).toThrow(
+    expect.objectContaining({ code: 'STUDIO_MARKER_IN_USE' }),
+  );
+
+  const moved = updateStudioSpan(enabled, span.id, { ...span, firstFrame: span.firstFrame + 1 });
+  expect(getStudioProject(moved)?.behaviorInstances).toEqual(
+    getStudioProject(enabled)?.behaviorInstances,
+  );
+  const idMap = createStudioIdMap();
+  const cloned = remapStudioGraph(moved, new Map(), { clone: true, idMap });
+  expect(getStudioProject(cloned)?.behaviorInstances?.at(-1)).toMatchObject({
+    spanId: idMap.spans.get(span.id),
+    spriteId: idMap.sprites.get(span.spriteId),
+    parameters: { destination: idMap.markers.get(marker.id) },
+  });
+  expect(idMap.spans.get(span.id)).not.toBe(span.id);
+
+  for (const graphAfter of [
+    removeStudioBehaviorBinding(moved, spanTarget, changes.id),
+    removeStudioSpan(moved, span.id),
+    removeStudioChannel(moved, span.channelId),
+    removeStudioScene(moved, sceneId),
+  ]) {
+    const remaining = getStudioProject(graphAfter)?.behaviorInstances;
+    expect(remaining?.some(({ id }) => id === sprite.bindingId)).toBe(true);
+    expect(remaining?.some(({ id }) => id === changes.id)).toBe(false);
+    expect(graphAfter.diagram.settings.behaviors).toEqual(enabled.diagram.settings.behaviors);
+  }
 });

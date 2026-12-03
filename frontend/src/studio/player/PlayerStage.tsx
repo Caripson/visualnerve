@@ -3,6 +3,10 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Graph, GraphNode } from '../../model/types';
 import type { StoryboardView } from '../../presentation/storyboard';
 import type { StudioRunState } from '../../simulation/protocol';
+import {
+  studioSpriteActivationIdsAt,
+  type StudioSpriteActivationIndex,
+} from '../behavior-references';
 import type { StudioProjectV1 } from '../document';
 import { projectStudioKeyframes } from '../keyframes';
 import type { StudioScorePosition } from '../score-runtime';
@@ -19,7 +23,7 @@ export function PlayerStage({
   project,
   position,
   state,
-  spriteActivationIds,
+  spriteActivationIndex,
   onActivate,
   enabled,
 }: {
@@ -27,7 +31,7 @@ export function PlayerStage({
   project: StudioProjectV1;
   position?: StudioScorePosition;
   state?: StudioRunState;
-  spriteActivationIds: ReadonlySet<string>;
+  spriteActivationIndex: StudioSpriteActivationIndex;
   onActivate: (spriteId: string, input: StageActivationInput) => void;
   enabled: boolean;
 }) {
@@ -49,6 +53,10 @@ export function PlayerStage({
       sprites: project.sprites.filter(({ id }) => !scheduled.has(id) || pose.has(id)),
     };
   }, [project, pose]);
+  const spriteActivationIds = useMemo(
+    () => studioSpriteActivationIdsAt(spriteActivationIndex, pose),
+    [pose, spriteActivationIndex],
+  );
   return (
     <>
       <div className="standalone-stage-surface">

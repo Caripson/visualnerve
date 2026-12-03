@@ -25,6 +25,8 @@ In Studio development, use `set control ID to VALUE` in a reviewed frame or spri
 
 Use `on spriteActivated` to handle a click, tap or keyboard activation of a sprite in Preview or Player. `event.input` gives the input type. For example, declare `parameter destination as text` and use `go to marker destination` inside the handler. Bind that parameter to a saved Score marker in **Sprite Behaviors**. **Activation preset** can set up a reusable marker jump or opacity change. Review and allow the saved source before playing.
 
+Attach a saved Behavior from Cast to the whole Stage sprite, an exact Score span, or an absolute Score frame. Use a sprite handler for a sprite or span and a frame handler for frame code. Every attachment keeps its own parameters. A span binding runs during its authored span and follows that span when it moves. Choose **Attach Behavior** in Cast to select a target without dragging.
+
 Use `on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` for typed contacts. A contact exposes `event.bodyId`, `event.otherBodyId`, their collider IDs, `event.contactId`, `event.contactKind` and `event.normalImpulseMilliNs`. In a sprite entry handler, `apply impulse 4 0 to body event.bodyId` gives the sprite's linked dynamic body one horizontal impulse of 4 N·s. `apply force X Y to body ID` applies force for one step. `set velocity X Y of body ID` drives a kinematic body. Commands run at a fixed solver step, and can be compared using the **Mass and impulse** example under **Window → Physics examples**.
 
 `remove body ID` removes an active body at the next fixed solver step. `add body ID` restores an absent body to its saved position and velocity. Both take the body UUID from the run's captured definitions.

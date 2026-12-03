@@ -30,7 +30,7 @@ func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 	run := studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
 	remove := `{"baseVersion":3,"actions":[{"type":"sprite.remove","spriteId":"00000000-0000-4000-8000-000000000031"},{"type":"span.remove","spanId":"00000000-0000-4000-8000-000000000032"},{"type":"channel.remove","channelId":"00000000-0000-4000-8000-000000000033"}]}`
 	assertSemanticTransportParity(t, []semanticTransportCase{
-		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true,"spriteActivation":true},"preparedPlayerPackage":` + studioFixturePrepareSummary + `}`, 200},
+		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true,"spriteActivation":true,"spanBehaviorBindings":true},"preparedPlayerPackage":` + studioFixturePrepareSummary + `}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
 		{studioFixturePath + "/commands", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"scene.upsert","id":"00000000-0000-4000-8000-000000000033"}]}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":3}`, 200},
@@ -47,6 +47,16 @@ func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 		{studioFixturePreparePath, "POST", studioFixturePrepareInput, `{"error":"Wait for the current Player package preparation to finish.","code":"STUDIO_PLAYER_PREPARATION_BUSY"}`, 409},
 		{studioFixturePreparePath, "POST", `{}`, `{"error":"Read the saved Studio revision before preparing a Player package.","code":"VERSION_REQUIRED","issues":[{"path":"baseVersion","code":"VERSION_REQUIRED"}]}`, 428},
 		{studioFixturePath + "/commands", "POST", `{"baseVersion":4,"actions":[{"type":"physics.enable","spriteId":"00000000-0000-4000-8000-000000000055"}]}`, `{"error":"Choose a sprite in this project."}`, 422},
+	})
+}
+
+func TestStudioSpanBehaviorTargetsForwardUnchanged(t *testing.T) {
+	attach := `{"baseVersion":3,"actions":[{"type":"behavior.binding.upsert","target":{"spanId":"00000000-0000-4000-8000-000000000032"},"binding":{"id":"00000000-0000-4000-8000-000000000045","definitionId":"reviewed-color","enabled":false,"parameters":{}}}]}`
+	detach := `{"baseVersion":4,"actions":[{"type":"behavior.binding.remove","target":{"spanId":"00000000-0000-4000-8000-000000000032"},"bindingId":"00000000-0000-4000-8000-000000000045"}]}`
+	assertSemanticTransportParity(t, []semanticTransportCase{
+		{studioFixturePath + "/commands/validate", "POST", attach, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
+		{studioFixturePath + "/commands", "POST", attach, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"behavior.binding.upsert","id":"00000000-0000-4000-8000-000000000045"}]}`, 200},
+		{studioFixturePath + "/commands", "POST", detach, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":5,"results":[{"type":"behavior.binding.remove","id":"00000000-0000-4000-8000-000000000045"}]}`, 200},
 	})
 }
 
@@ -171,8 +181,8 @@ func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, required := range map[string][]string{
-		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
-		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
+		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
+		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit"},
 		"/diagrams/{diagramId}/studio/player-packages/prepare": {"StudioPlayerPackageInput", "StudioPlayerSelection", "StudioPlayerRunOptions", "StudioPreparedPlayerPackage"},
 		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"},
 	} {

@@ -108,7 +108,7 @@ export function reorderStudioSprite(
   return withStudioProject(graph, { ...project, sprites });
 }
 
-/** Score tracks belong to spans, even when a span is removed through another authored object. */
+/** Remove span-owned tracks and Behaviors even when a containing object is removed. */
 export function filterStudioSpans(
   project: StudioProjectV1,
   keep: (span: ScoreSpan) => boolean,
@@ -121,6 +121,13 @@ export function filterStudioSpans(
     spans,
     ...(project.tracks
       ? { tracks: project.tracks.filter(({ spanId }) => retained.has(spanId)) }
+      : {}),
+    ...(project.behaviorInstances
+      ? {
+          behaviorInstances: project.behaviorInstances.filter(
+            ({ spanId }) => spanId === undefined || retained.has(spanId),
+          ),
+        }
       : {}),
   };
 }

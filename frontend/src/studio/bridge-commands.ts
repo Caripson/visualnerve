@@ -24,6 +24,7 @@ import {
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
   setStudioBehaviorBinding,
+  type StudioBehaviorTarget,
 } from './behavior-authoring';
 import { deleteStudioCastMember, upsertStudioCastMember } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
@@ -146,6 +147,7 @@ export interface StudioBridgeProjection {
     validateBatch: boolean;
     preparePlayerPackage: boolean;
     spriteActivation: boolean;
+    spanBehaviorBindings: boolean;
   };
   project:
     | (Omit<StudioProjectV1, 'assets'> & {
@@ -242,10 +244,12 @@ function number(value: unknown, path: string): number {
   return value;
 }
 
-function behaviorTarget(value: unknown, path: string) {
+function behaviorTarget(value: unknown, path: string): StudioBehaviorTarget {
   const raw = object(value, path);
   if (Object.hasOwn(raw, 'spriteId'))
     return { spriteId: stableId(fields(raw, path, ['spriteId']).spriteId, `${path}.spriteId`) };
+  if (Object.hasOwn(raw, 'spanId'))
+    return { spanId: stableId(fields(raw, path, ['spanId']).spanId, `${path}.spanId`) };
   const target = fields(raw, path, ['sceneId', 'frame']);
   const frame = number(target.frame, `${path}.frame`);
   if (!Number.isSafeInteger(frame) || frame < 0)
@@ -293,6 +297,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       validateBatch: true,
       preparePlayerPackage: true,
       spriteActivation: true,
+      spanBehaviorBindings: true,
     },
     project: project
       ? { ...project, assets: project.assets.map(({ data: _data, ...asset }) => asset) }
@@ -647,7 +652,7 @@ function applyAction(graph: Graph, value: unknown, path: string, image?: Prepare
     }
     case 'behavior.binding.upsert': {
       const target = behaviorTarget(input.target, `${path}.target`);
-      const binding = entity<Omit<StudioBehaviorInstance, 'spriteId'>>(
+      const binding = entity<Omit<StudioBehaviorInstance, 'spriteId' | 'spanId'>>(
         input.binding,
         `${path}.binding`,
         ['definitionId', 'enabled', 'parameters'],

@@ -38,6 +38,7 @@ import {
 } from './document';
 import { importStudioImage, prepareStudioImage, replaceStudioCastImage } from './images';
 import {
+  StudioCastBehaviorAttachment,
   StudioCastPanel,
   studioCastDragType,
   type StudioCastBehaviorTarget,
@@ -106,11 +107,19 @@ import {
 } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsCommand } from './physics-definition';
 import {
+  attachStudioBehavior,
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
   setStudioBehaviorBinding,
+  type StudioBehaviorTarget,
 } from './behavior-authoring';
-import { studioSpriteActivationIds, studioStageButtonMarker } from './behavior-references';
+import { claimStudioBehaviorDrag } from './behavior-drag';
+import {
+  indexStudioSpriteActivations,
+  studioSpriteActivationIds,
+  studioSpriteActivationIdsAt,
+  studioStageButtonMarker,
+} from './behavior-references';
 import {
   defaultStudioPanelLayout,
   parseStudioPanelLayout,
@@ -290,9 +299,9 @@ function removalConsequences(project: StudioProjectV1, { kind, id }: StudioRemov
     0,
   );
   const attachments =
-    kind === 'sprite'
-      ? (project.behaviorInstances?.filter(({ spriteId }) => spriteId === id).length ?? 0)
-      : 0;
+    project.behaviorInstances?.filter(({ spriteId, spanId }) =>
+      kind === 'sprite' ? spriteId === id : spanId !== undefined && spans.has(spanId),
+    ).length ?? 0;
   const counts = [
     { count: kind === 'span' ? 0 : spans.size, label: 'Score span' },
     { count: keyframes, label: 'keyframe' },
@@ -416,6 +425,11 @@ export default function StudioWorkspace({
   const [behaviorRequest, setBehaviorRequest] = useState<
     { definitionId: string } & StudioCastBehaviorTarget
   >();
+  const [behaviorScope, setBehaviorScope] = useState<'sprite' | 'span'>('sprite');
+  const [behaviorAttachment, setBehaviorAttachment] = useState<{
+    definitionId: string;
+    scopes: readonly ('sprite' | 'frame')[];
+  }>();
   const [scoreEditError, setScoreEditError] = useState('');
   const [removalTarget, setRemovalTarget] = useState<StudioRemoval>();
   const [removalError, setRemovalError] = useState('');
@@ -613,28 +627,21 @@ export default function StudioWorkspace({
     !previewPosition &&
     (live.status === 'running' || live.status === 'paused');
   const behaviorDefinitions = useMemo(() => getBehaviorLibrary(graph).definitions, [graph]);
-  const authoredActivationIds = useMemo(
-    () => studioSpriteActivationIds(stageAudience ? project : undefined, behaviorDefinitions),
+  const attachingDefinition = behaviorDefinitions.find(
+    ({ id }) => id === behaviorAttachment?.definitionId,
+  );
+  useEffect(() => {
+    if (behaviorAttachment && (!attachingDefinition || !editable)) setBehaviorAttachment(undefined);
+  }, [attachingDefinition, behaviorAttachment, editable]);
+  const authoredActivationIndex = useMemo(
+    () => indexStudioSpriteActivations(stageAudience ? project : undefined, behaviorDefinitions),
     [behaviorDefinitions, project, stageAudience],
   );
-  const stageActivationIds = run?.spriteActivationIds ?? authoredActivationIds;
-  const visibleActivationIds = useMemo(() => {
-    const first = capture?.scenes[0];
-    if (!first || livePosition || !stageActivationIds.size) return stageActivationIds;
-    const scheduled = new Set(capture.spans.map(({ spriteId }) => spriteId));
-    const openingPose = projectStudioKeyframes(
-      capture,
-      { sceneId: first.id, frame: 0 },
-      animationsEnabled,
-    );
-    return new Set(
-      [...stageActivationIds].filter((id) => !scheduled.has(id) || openingPose.has(id)),
-    );
-  }, [animationsEnabled, capture, livePosition, stageActivationIds]);
+  const stageActivationIndex = run?.spriteActivationIndex ?? authoredActivationIndex;
   const stageTransport =
     stageOnly &&
     (!!stageFrame ||
-      !!stageActivationIds.size ||
+      !!stageActivationIndex.bySprite.size ||
       !!capture?.cast.some(({ content }) => content.kind === 'button'));
   const stageRunError = runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && !previewPosition;
@@ -661,6 +668,14 @@ export default function StudioWorkspace({
         : undefined,
     [capture, frameScene, frame, animationsEnabled],
   );
+  const visibleActivationIds = useMemo(() => {
+    if (!stageActivationIndex.bySprite.size || pose)
+      return studioSpriteActivationIdsAt(stageActivationIndex, pose);
+    const first = capture?.scenes[0];
+    const openingPose =
+      first && projectStudioKeyframes(capture, { sceneId: first.id, frame: 0 }, animationsEnabled);
+    return studioSpriteActivationIdsAt(stageActivationIndex, openingPose);
+  }, [animationsEnabled, capture, pose, stageActivationIndex]);
   const stageProject = useMemo(() => {
     if (!capture || !pose) return capture;
     const scheduled = new Set(capture.spans.map(({ spriteId }) => spriteId));
@@ -699,6 +714,7 @@ export default function StudioWorkspace({
 
   function chooseSprite(spriteId: string, spanId?: string) {
     setInspectorTarget('sprite');
+    setBehaviorScope(spanId ? 'span' : 'sprite');
     rememberSelection({ spriteId, ...(spanId ? { spanId } : {}) });
     const active = useEditor.getState().graph;
     const sprite = active && getStudioProject(active)?.sprites.find(({ id }) => id === spriteId);
@@ -987,6 +1003,16 @@ export default function StudioWorkspace({
         chooseSprite(target.spriteId);
         revealPanel('inspector');
         break;
+      case 'span': {
+        const active = useEditor.getState().graph;
+        const authored = active && getStudioProject(active);
+        const span = authored?.spans.find(({ id }) => id === target.spanId);
+        const channel = authored?.channels.find(({ id }) => id === span?.channelId);
+        if (channel) chooseScoreScene(channel.sceneId);
+        chooseSprite(target.spriteId, target.spanId);
+        revealPanel('inspector');
+        break;
+      }
       case 'frame':
         setCodeSceneId(target.sceneId);
         setCodeFrame(String(target.frame));
@@ -995,6 +1021,44 @@ export default function StudioWorkspace({
       case 'model':
         revealPanel('score');
         break;
+    }
+  }
+
+  function attachCastBehavior(definitionId: string, target: StudioBehaviorTarget) {
+    let bindingId: string | undefined;
+    edit('Attach Studio Behavior', (current) => {
+      const attachment = attachStudioBehavior(current, target, definitionId);
+      bindingId = attachment.bindingId;
+      return attachment;
+    });
+    if ('spanId' in target) {
+      const active = useEditor.getState().graph;
+      const authored = active && getStudioProject(active);
+      const span = authored?.spans.find(({ id }) => id === target.spanId);
+      if (span)
+        openCastBehavior(definitionId, {
+          kind: 'span',
+          ...target,
+          spriteId: span.spriteId,
+          bindingId,
+        });
+    } else if ('spriteId' in target) {
+      openCastBehavior(definitionId, { kind: 'sprite', ...target, bindingId });
+    } else {
+      openCastBehavior(definitionId, { kind: 'frame', ...target, bindingId });
+    }
+  }
+
+  function attachDroppedBehavior(definitionId: string, target: StudioBehaviorTarget) {
+    setError('');
+    setScoreEditError('');
+    try {
+      attachCastBehavior(definitionId, target);
+    } catch (issue) {
+      const message =
+        issue instanceof Error ? issue.message : 'The Behavior could not be attached.';
+      if ('spriteId' in target) setError(message);
+      else setScoreEditError(message);
     }
   }
 
@@ -1329,6 +1393,7 @@ export default function StudioWorkspace({
   }
 
   function stageDrop(event: DragEvent<HTMLDivElement>) {
+    if (claimStudioBehaviorDrag(event, 'none')) return;
     if (!canEditStage) return;
     const { dataTransfer } = event;
     const isCast = dataTransfer.types.includes(studioCastDragType);
@@ -1390,6 +1455,7 @@ export default function StudioWorkspace({
       aria-label="Stage canvas"
       onKeyDown={stageShortcut}
       onDragOver={(event) => {
+        if (claimStudioBehaviorDrag(event, 'none')) return;
         if (
           canEditStage &&
           (event.dataTransfer.types.includes('Files') ||
@@ -1427,6 +1493,11 @@ export default function StudioWorkspace({
                 selection={selection.spriteId}
                 choose={chooseSprite}
                 interactive={canEditStage && !livePosition}
+                onDropBehavior={
+                  canEditStage && !livePosition
+                    ? (definitionId, spriteId) => attachDroppedBehavior(definitionId, { spriteId })
+                    : undefined
+                }
                 move={moveSprite}
                 animation={pose}
                 opacityOverrides={previewPosition ? undefined : live?.behaviors?.spriteOpacity}
@@ -1450,9 +1521,7 @@ export default function StudioWorkspace({
                         playStudio(undefined, { kind: 'stage-sprite', spriteId, input })
                     : undefined
                 }
-                buttonAvailable={(id) =>
-                  !previewPosition && (!stageActivationIds.has(id) || visibleActivationIds.has(id))
-                }
+                buttonAvailable={() => !previewPosition}
                 interactionFrame={stageAudience ? stageFrame : undefined}
               />
             )}
@@ -1531,6 +1600,11 @@ export default function StudioWorkspace({
       onEditContent={editable && !run ? editCastContent : undefined}
       onOpenBehavior={openCastBehavior}
       onOpenBehaviorLibrary={openBehaviorLibrary}
+      onAttachBehavior={
+        editable && project
+          ? (definitionId, scopes) => setBehaviorAttachment({ definitionId, scopes })
+          : undefined
+      }
       onRename={(id, name) =>
         editAndReport('Rename Cast member', (current) => ({
           graph: renameStudioCastMember(current, id, name),
@@ -1546,6 +1620,17 @@ export default function StudioWorkspace({
     />
   );
 
+  const behaviorSpan = behaviorScope === 'span' ? selectedSpan : undefined;
+  const spriteBehaviorTarget = behaviorSpan
+    ? { spanId: behaviorSpan.id }
+    : { spriteId: selected?.id ?? '' };
+  const spriteBehaviorRequest = behaviorSpan
+    ? behaviorRequest?.kind === 'span' && behaviorRequest.spanId === behaviorSpan.id
+      ? behaviorRequest
+      : undefined
+    : behaviorRequest?.kind === 'sprite' && behaviorRequest.spriteId === selected?.id
+      ? behaviorRequest
+      : undefined;
   const spriteInspector =
     selected && selectedMember && project ? (
       <>
@@ -1582,50 +1667,76 @@ export default function StudioWorkspace({
             />
           }
           behaviorEditor={
-            <StudioBehaviorEditor
-              key={selected.id}
-              graph={graph}
-              scope="sprite"
-              targetLabel={selected.name}
-              selectionRequest={
-                behaviorRequest?.kind === 'sprite' && behaviorRequest.spriteId === selected.id
-                  ? behaviorRequest
-                  : undefined
-              }
-              bindings={
-                project?.behaviorInstances?.filter(
-                  ({ spriteId, definitionId }) =>
-                    spriteId === selected.id && !legacyBehaviorIds.has(definitionId),
-                ) ?? []
-              }
-              activationPreset={{
-                markers: project.markers ?? [],
-                onCreate: (definition, binding) =>
-                  edit('Add marker activation Behavior', (current) => ({
-                    graph: setStudioBehaviorBinding(
-                      saveStudioBehaviorDefinition(current, 'sprite', definition),
-                      { spriteId: selected.id },
-                      binding,
-                    ),
-                  })),
-              }}
-              disabled={!editable}
-              onSaveDefinition={(definition) =>
-                edit('Save Studio Behavior source', (current) => ({
-                  graph: saveStudioBehaviorDefinition(current, 'sprite', definition),
-                }))
-              }
-              onSetBinding={(binding) =>
-                edit('Set sprite Behavior', (current) => ({
-                  graph: setStudioBehaviorBinding(current, { spriteId: selected.id }, binding),
-                }))
-              }
-              onRemoveBinding={(id) =>
-                edit('Remove sprite Behavior', (current) => ({
-                  graph: removeStudioBehaviorBinding(current, { spriteId: selected.id }, id),
-                }))
-              }
-            />
+            <>
+              {selectedSpan && (
+                <div className="studio-behavior-actions" role="group" aria-label="Behavior scope">
+                  <button
+                    type="button"
+                    aria-pressed={!behaviorSpan}
+                    onClick={() => setBehaviorScope('sprite')}
+                  >
+                    Sprite-wide
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!!behaviorSpan}
+                    onClick={() => setBehaviorScope('span')}
+                  >
+                    Selected span
+                  </button>
+                </div>
+              )}
+              <StudioBehaviorEditor
+                key={behaviorSpan?.id ?? selected.id}
+                graph={graph}
+                scope="sprite"
+                spanScope={!!behaviorSpan}
+                targetLabel={
+                  behaviorSpan
+                    ? `${selected.name} · frames ${behaviorSpan.firstFrame} through ${behaviorSpan.endFrame - 1}`
+                    : selected.name
+                }
+                selectionRequest={spriteBehaviorRequest}
+                bindings={
+                  project?.behaviorInstances?.filter(
+                    ({ spriteId, spanId, definitionId }) =>
+                      spriteId === selected.id &&
+                      spanId === behaviorSpan?.id &&
+                      !legacyBehaviorIds.has(definitionId),
+                  ) ?? []
+                }
+                activationPreset={{
+                  markers: project.markers ?? [],
+                  onCreate: (definition, binding) =>
+                    edit('Add marker activation Behavior', (current) => ({
+                      graph: setStudioBehaviorBinding(
+                        saveStudioBehaviorDefinition(current, 'sprite', definition),
+                        spriteBehaviorTarget,
+                        binding,
+                      ),
+                    })),
+                }}
+                disabled={!editable}
+                onSaveDefinition={(definition) =>
+                  edit('Save Studio Behavior source', (current) => ({
+                    graph: saveStudioBehaviorDefinition(current, 'sprite', definition),
+                  }))
+                }
+                onSetBinding={(binding) =>
+                  edit(behaviorSpan ? 'Set span Behavior' : 'Set sprite Behavior', (current) => ({
+                    graph: setStudioBehaviorBinding(current, spriteBehaviorTarget, binding),
+                  }))
+                }
+                onRemoveBinding={(id) =>
+                  edit(
+                    behaviorSpan ? 'Remove span Behavior' : 'Remove sprite Behavior',
+                    (current) => ({
+                      graph: removeStudioBehaviorBinding(current, spriteBehaviorTarget, id),
+                    }),
+                  )
+                }
+              />
+            </>
           }
           onUpdate={(changes) => changeSprite(selected.id, changes)}
           onRevealNode={revealChartNode}
@@ -2101,7 +2212,9 @@ export default function StudioWorkspace({
         />
         <StudioScore
           project={project}
+          diagramId={diagramId}
           sceneId={scene.id}
+          onDropBehavior={editable ? attachDroppedBehavior : undefined}
           playheadFrame={
             live?.score.position.sceneId === scene.id ? live.score.position.frame : undefined
           }
@@ -2503,6 +2616,19 @@ export default function StudioWorkspace({
       )}
       {stageExport && (
         <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />
+      )}
+      {behaviorAttachment && attachingDefinition && editable && project && (
+        <StudioCastBehaviorAttachment
+          key={attachingDefinition.id}
+          project={project}
+          name={attachingDefinition.name}
+          scopes={behaviorAttachment.scopes}
+          selectedSpriteId={selected?.id}
+          selectedSpanId={selection.spanId}
+          position={livePosition ?? (scene && { sceneId: scene.id, frame: 0 })}
+          onAttach={(target) => attachCastBehavior(attachingDefinition.id, target)}
+          close={() => setBehaviorAttachment(undefined)}
+        />
       )}
       {editable && (reviewedPlayerPreparation || (playerExport?.kind === 'manual' && project)) && (
         <StudioPlayerExportDialog

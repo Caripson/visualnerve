@@ -70,6 +70,7 @@ interface Binding {
   definitionId: string;
   enabled: boolean;
   parameters: BehaviorParameters;
+  spanId?: string;
 }
 
 interface ActiveBinding {
@@ -78,6 +79,10 @@ interface ActiveBinding {
   program: BehaviorProgram;
   state: BehaviorInstanceState;
   spriteId?: string;
+}
+
+function matchesSpan({ binding }: ActiveBinding, spanId: string | undefined) {
+  return binding.spanId === undefined || binding.spanId === spanId;
 }
 
 const traceRows = 1_024;
@@ -189,9 +194,11 @@ export class StudioBehaviorRuntime {
     return {
       spriteOpacity: structuredClone([...this.opacity.values()]),
       spriteColor: structuredClone([...this.color.values()]),
-      instanceProperties: this.propertyBindings.flatMap(({ binding, spriteId, state }) => {
+      instanceProperties: this.propertyBindings.flatMap((entry) => {
+        const { binding, spriteId, state } = entry;
         if (spriteId && this.spriteBodyAbsent(spriteId)) return [];
         const spanId = spriteId ? this.activeSpans.get(spriteId) : undefined;
+        if (!matchesSpan(entry, spanId)) return [];
         return [
           {
             instanceId: binding.id,
@@ -237,7 +244,10 @@ export class StudioBehaviorRuntime {
     const bindings = this.activations.get(spriteId);
     if (!bindings || this.spriteBodyAbsent(spriteId)) return { scoreIntents: [], activated: false };
     const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
-    if (spanId === undefined && this.scheduledSprites.has(spriteId))
+    if (
+      (spanId === undefined && this.scheduledSprites.has(spriteId)) ||
+      !bindings.some((entry) => matchesSpan(entry, spanId))
+    )
       return { scoreIntents: [], activated: false };
 
     const scoreIntents: StudioSpriteActivationScoreIntent[] = [];
@@ -368,6 +378,7 @@ export class StudioBehaviorRuntime {
     activationIntents?: StudioSpriteActivationScoreIntent[],
   ): string | undefined {
     for (const entry of bindings ?? []) {
+      if (!matchesSpan(entry, 'spanId' in received ? received.spanId : undefined)) continue;
       const event: BehaviorStudioEvent =
         received.kind === 'spriteContactBegin' &&
         entry.program.handlers.some(({ kind }) => kind === 'spriteContact')
