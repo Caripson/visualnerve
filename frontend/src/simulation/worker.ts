@@ -138,6 +138,10 @@ function handleStudioCommand(
         break;
       case 'studio-input':
         studio.input(command.intent);
+        if (studio.pausedExploreTarget !== undefined) {
+          studioTarget = studio.pausedExploreTarget;
+          studioCatchup = true;
+        }
         break;
       case 'studio-explain-marker': {
         const wasRunning = studio.running;

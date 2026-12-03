@@ -7,7 +7,11 @@ import type {
   StudioWorkerUpdate,
 } from '../src/simulation/protocol';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
-import { emptyStudioProject, type StudioChartBinding } from '../src/studio/document';
+import {
+  emptyStudioProject,
+  type StudioChartBinding,
+  type StudioExploreControl,
+} from '../src/studio/document';
 import type { StudioScoreCue } from '../src/studio/score-runtime';
 import { parallelModel } from './helpers/parallel-model';
 
@@ -50,7 +54,190 @@ function bindChart(value: StudioRunCapture): StudioChartBinding {
   return binding;
 }
 
+const edgeControl = {
+  id: '98cb0c37-32df-4777-a2d0-41d92ec693da',
+  label: 'Preferred route',
+  help: '',
+  unit: '',
+  target: { kind: 'edge-enabled', edgeId: 'preferred' },
+  input: { kind: 'boolean', initial: true },
+} satisfies StudioExploreControl;
+
+const rateControl = {
+  id: '7df80beb-6337-4916-ad5d-96c038b3e446',
+  label: 'Demand',
+  help: '',
+  unit: 'items per hour',
+  target: { kind: 'source-rate', nodeId: 'source' },
+  input: { kind: 'number', initial: 90_000, min: 0, max: 180_000, step: 90_000 },
+} satisfies StudioExploreControl;
+
+function exploreCapture(): StudioRunCapture {
+  const value = capture([], 0);
+  const source = value.model.nodes[0];
+  if (source.type !== 'source') throw new Error('Missing fixture source');
+  source.source = { particleTypeId: source.source.particleTypeId, ratePerHour: 1 };
+  value.model.nodes.push({
+    id: 'router',
+    name: 'Router',
+    type: 'router',
+    router: { mode: 'first-match', rules: [{ edgeId: 'preferred' }], fallbackEdgeId: 'fallback' },
+  });
+  value.model.edges = [
+    { id: 'arrive', sourceNodeId: 'source', targetNodeId: 'router' },
+    { id: 'preferred', sourceNodeId: 'router', targetNodeId: 'work', travelSeconds: 0.06 },
+    { id: 'fallback', sourceNodeId: 'router', targetNodeId: 'outcome' },
+    ...value.model.edges.filter(({ id }) => id === 'work-outcome'),
+  ];
+  value.project.exploreControls = [edgeControl, rateControl];
+  return value;
+}
+
 describe('Studio worker boundary adapter', () => {
+  it('uses eligible native routes, retains in-flight work, and replays committed input order', () => {
+    const value = exploreCapture();
+    const run = new StudioWorkerRun(value);
+    run.play();
+    run.advance(28);
+    const close = { kind: 'explore-set', controlId: edgeControl.id, value: false } as const;
+    expect(run.input(close)).toBe(30);
+    expect(run.state().explore).toMatchObject({
+      values: { [edgeControl.id]: true },
+      pendingValues: { [edgeControl.id]: false },
+    });
+    const hold = { kind: 'hold' } as const;
+    expect(run.input(hold)).toBe(30);
+    run.advance(190);
+    const opened = { ...close, value: true } as const;
+    expect(run.input(opened)).toBe(192);
+    run.advance(300);
+    const state = run.state();
+    expect(
+      state.model.events.filter(
+        ({ nodeId, type }) => nodeId === 'router' && type === 'PARTICLE_ROUTED',
+      ),
+    ).toMatchObject([
+      { edgeId: 'preferred', timeSeconds: 0, particleId: 1 },
+      { edgeId: 'fallback', timeSeconds: 0.04, particleId: 2 },
+      { edgeId: 'preferred', timeSeconds: 0.08, particleId: 3 },
+    ]);
+    expect(state.model.nodes.work.completed).toBe(1);
+    expect(state.inputs).toEqual([
+      { tick: 30, sequence: 1, intent: close },
+      { tick: 30, sequence: 2, intent: hold },
+      { tick: 192, sequence: 3, intent: opened },
+    ]);
+    expect(state.explore).toEqual({
+      values: { [edgeControl.id]: true, [rateControl.id]: 90_000 },
+      pendingValues: {},
+      edgeEnabled: { preferred: true },
+      changes: [
+        { tick: 30, sequence: 1, controlId: edgeControl.id, value: false, source: 'user' },
+        { tick: 192, sequence: 2, controlId: edgeControl.id, value: true, source: 'user' },
+      ],
+    });
+    const replay = new StudioWorkerRun(value);
+    replay.play();
+    replay.advance(29);
+    replay.input(close);
+    replay.input(hold);
+    replay.advance(191);
+    replay.input(opened);
+    replay.advance(300);
+    expect(replay.state()).toEqual(state);
+  });
+
+  it('changes capacity without interrupting occupied slots or losing queued work', () => {
+    const value = capture([], 0);
+    const work = value.model.nodes.find((node) => node.type === 'work')!;
+    if (work.type !== 'work') throw new Error('Missing fixture work');
+    work.work.scaling = { maxCapacity: 7, queueAbove: 0, cooldownSeconds: 0 };
+    const control: StudioExploreControl = {
+      id: rateControl.id,
+      label: 'Staff',
+      help: '',
+      unit: 'slots',
+      target: { kind: 'work-capacity', nodeId: work.id },
+      input: {
+        kind: 'choice',
+        initial: 2,
+        options: [
+          { label: 'Closed', value: 0 },
+          { label: 'One', value: 1 },
+          { label: 'Two', value: 2 },
+        ],
+      },
+    };
+    value.project.exploreControls = [control];
+    const run = new StudioWorkerRun(value);
+    run.play();
+    run.advance(3);
+    run.pause();
+    expect(run.state().model.nodes.work).toMatchObject({ capacity: 2, busy: 2, started: 2 });
+    run.input({ kind: 'explore-set', controlId: control.id, value: 0 });
+    expect(run.state()).toMatchObject({
+      status: 'paused',
+      tick: 6,
+      model: { nodes: { work: { capacity: 0, busy: 2 } } },
+      explore: { values: { [control.id]: 0 } },
+    });
+    run.play();
+    run.advance(60);
+    run.pause();
+    expect(run.state().model.nodes.work).toMatchObject({
+      capacity: 0,
+      busy: 0,
+      completed: 2,
+      started: 2,
+    });
+    run.input({ kind: 'explore-set', controlId: control.id, value: 1 });
+    expect(run.state().model.nodes.work).toMatchObject({ capacity: 1, busy: 1, started: 3 });
+    run.play();
+    run.advance(180);
+    expect(run.state().model.nodes.work).toMatchObject({ capacity: 1, busy: 0, completed: 4 });
+    expect(work.work.capacity).toBe(1);
+  });
+
+  it('schedules a deterministic Behavior control on the native boundary without duplicating user input', () => {
+    const value = exploreCapture();
+    value.project.frameBehaviors = [
+      { id: 'close', ...normal(1), definitionId: 'close', enabled: true, parameters: {} },
+    ];
+    value.behaviorSources = [
+      {
+        id: 'close',
+        name: 'Close preferred route',
+        version: 4,
+        source: `on frameEntered\n  set control "${edgeControl.id}" to false\nend`,
+      },
+    ];
+    const run = new StudioWorkerRun(value);
+    run.play();
+    run.advance(100);
+    expect(run.state()).toMatchObject({
+      status: 'running',
+      inputs: [],
+      explore: { values: { [edgeControl.id]: true }, pendingValues: { [edgeControl.id]: false } },
+    });
+    run.advance(120);
+    expect(run.state()).toMatchObject({
+      inputs: [],
+      explore: {
+        edgeEnabled: { preferred: false },
+        changes: [
+          { tick: 102, sequence: 1, controlId: edgeControl.id, value: false, source: 'behavior' },
+        ],
+      },
+    });
+    expect(
+      run
+        .state()
+        .model.events.filter(
+          ({ nodeId, type }) => nodeId === 'router' && type === 'PARTICLE_ROUTED',
+        ),
+    ).toMatchObject([{ edgeId: 'preferred' }, { edgeId: 'fallback' }]);
+  });
+
   it('enters an Explain marker and pauses the same model at the exact input boundary', () => {
     const run = new StudioWorkerRun(capture([], 0.1));
     run.play();
@@ -327,6 +514,105 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     if (update?.kind !== 'studio-state') throw new Error('The Studio worker did not publish state');
     return update.state;
   };
+
+  it('commits paused experiment edits without authored Score, rejecting invalid values and restoring defaults', async () => {
+    const value = exploreCapture();
+    value.project.scenes = [];
+    value.project.markers = [];
+    value.project.exploreControls = [
+      { ...rateControl, input: { ...rateControl.input, initial: 0 } },
+    ];
+    value.options.untilComplete = true;
+    send({ kind: 'studio-start', capture: value });
+    const initial = state();
+    expect(initial.explore?.values[rateControl.id]).toBe(0);
+    const edit = (value: number) =>
+      send({
+        kind: 'studio-input',
+        intent: { kind: 'explore-set', controlId: rateControl.id, value },
+      });
+    edit(1);
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'error',
+      message: expect.stringContaining('increments'),
+    });
+    expect(state()).toEqual(initial);
+    edit(90_000);
+    expect(state()).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      model: { metrics: { created: 1 } },
+      explore: { values: { [rateControl.id]: 90_000 }, pendingValues: {} },
+    });
+    edit(0);
+    const paused = state();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(state()).toEqual(paused);
+    expect(paused).toMatchObject({ status: 'paused', tick: 3, model: { metrics: { created: 1 } } });
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    expect(state()).toMatchObject({
+      status: 'completed',
+      model: { metrics: { created: 1, completed: 1 } },
+    });
+    send({ kind: 'studio-reset' });
+    expect(state()).toEqual(initial);
+    expect(value.project.scenes).toEqual([]);
+  });
+
+  it('drains queued paused experiments across a sliced native boundary and stops at the last edit', async () => {
+    const value = capture([], 0);
+    value.model = createBasicModel({ particles: 800, processingSeconds: 0.01 });
+    value.project.exploreControls = [rateControl];
+    send({ kind: 'studio-start', capture: value });
+    for (const value of [0, 180_000]) {
+      send({
+        kind: 'studio-input',
+        intent: { kind: 'explore-set', controlId: rateControl.id, value },
+      });
+    }
+    expect(state()).toMatchObject({ status: 'paused', model: { metrics: { created: 0 } } });
+    await vi.runAllTimersAsync();
+    expect(state()).toMatchObject({
+      status: 'paused',
+      tick: 3,
+      pendingInputs: 0,
+      model: { timeSeconds: 0.001, metrics: { created: 800 } },
+      explore: {
+        values: { [rateControl.id]: 180_000 },
+        changes: [
+          { tick: 0, value: 0 },
+          { tick: 3, value: 180_000 },
+        ],
+      },
+    });
+  });
+
+  it('keeps Chart activation queued in a paused scrub preview while applying an experiment', async () => {
+    const value = exploreCapture();
+    const binding = bindChart(value);
+    send({ kind: 'studio-start', capture: value });
+    send({ kind: 'studio-preview', position: normal(5) });
+    send({ kind: 'studio-input', intent: { kind: 'chart-activate', nodeId: binding.nodeId } });
+    send({
+      kind: 'studio-input',
+      intent: { kind: 'explore-set', controlId: edgeControl.id, value: false },
+    });
+    expect(state()).toMatchObject({
+      status: 'paused',
+      pendingInputs: 1,
+      preview: { position: normal(5) },
+      score: { position: normal(0) },
+      inputs: [{ intent: { kind: 'explore-set' } }],
+    });
+    send({ kind: 'studio-leave-preview' });
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    expect(state().inputs).toMatchObject([
+      { tick: 0, intent: { kind: 'explore-set' } },
+      { tick: 1, intent: { kind: 'chart-activate' } },
+    ]);
+  });
 
   it('starts paused, keeps model and Score frozen during preview, and queues Chart activation for Play', async () => {
     const value = capture();

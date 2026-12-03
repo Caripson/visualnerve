@@ -62,7 +62,23 @@ export interface StudioRunCapture {
   behaviorSources?: StudioBehaviorSource[];
 }
 
-export type StudioRuntimeIntent = StudioScoreIntent | { kind: 'chart-activate'; nodeId: string };
+export type StudioExploreIntent = {
+  kind: 'explore-set';
+  controlId: string;
+  value: boolean | number;
+};
+export type StudioRuntimeIntent =
+  | StudioScoreIntent
+  | { kind: 'chart-activate'; nodeId: string }
+  | StudioExploreIntent;
+
+export interface StudioExploreChange {
+  tick: number;
+  sequence: number;
+  controlId: string;
+  value: boolean | number;
+  source: 'user' | 'behavior';
+}
 
 export interface StudioRunState {
   status: 'paused' | 'running' | 'completed' | 'failed';
@@ -73,6 +89,12 @@ export interface StudioRunState {
   trace: StudioScoreTraceRow[];
   behaviors?: StudioBehaviorSnapshot;
   physics?: StudioPhysicsSnapshot & { contacts: StudioPhysicsContact[] };
+  explore?: {
+    values: Record<string, boolean | number>;
+    pendingValues: Record<string, boolean | number>;
+    edgeEnabled: Record<string, boolean>;
+    changes: StudioExploreChange[];
+  };
   pendingInputs: number;
   inputs: {
     tick: number;

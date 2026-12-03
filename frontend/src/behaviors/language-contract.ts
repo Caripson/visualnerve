@@ -46,6 +46,7 @@ export type BehaviorActionKind =
   | 'drawRectangle'
   | 'exportVideo'
   | 'setSpriteOpacity'
+  | 'setExploreControl'
   | 'signalScore';
 
 export const behaviorDiagramSettings = {
@@ -81,6 +82,7 @@ interface ActionArguments {
   drawRectangle: ActionArguments['drawLine'];
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
+  setExploreControl: 'control';
   signalScore: 'name';
 }
 
@@ -340,6 +342,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: ['spriteEntered', 'spriteExited', 'spriteContact'],
       arguments: { percent: 'number' },
       unavailable: 'Sprite opacity can only be changed during a sprite event.',
+    },
+    setExploreControl: {
+      syntax: 'set control id to value',
+      events: ['spriteEntered', 'spriteExited', 'spriteContact', 'frameEntered'],
+      arguments: { control: 'text' },
+      unavailable: 'Explore controls are only available during a Studio event.',
     },
     signalScore: {
       syntax: 'signal score name',

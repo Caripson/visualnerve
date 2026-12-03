@@ -15,10 +15,13 @@ For setup, troubleshooting and editable templates, see the [Behaviors guide](/he
 | 1 | Typed parameters, event handlers, conditions, target renaming, immediate messages and reserve requests | The local 2D editor and Process Simulator. |
 | 2 | Version 1 features, plus `else`, typed locals, addition, instance properties, counted repeats, status changes and delayed messages | The local 2D editor and Process Simulator. |
 | 3 | Version 2 features, plus manual workflows, diagram settings, node creation, connections, drawing and presentation video | The same version 2 hosts. Workflow actions require a local editable 2D diagram without a simulation model. |
+| 4 | Sprite and frame events, Score signals, sprite opacity and live Explore inputs | The Studio development workspace. |
 
 The production workspace enables the Behavior library by default. Staging and development use `?behaviors=1`. Every saved source requires approval in the current open diagram before execution.
 
 Every definition keeps its stored version. A version 1 definition continues to use version 1 syntax and behavior. You can inspect source saved under a version the current app cannot execute. Such a definition reports an unsupported-version diagnostic at line 1, column 1. The language version is independent of the native diagram or workspace backup format version.
+
+In Studio development, use `set control ID to VALUE` in a reviewed frame or sprite Behavior to update a control in the running model. The first expression supplies the saved Explore control UUID as text. The second supplies an allowed boolean or numeric value. The runtime applies the change at a model boundary and records it in Explore. Reset restores the captured initial values.
 
 ## Source and identifiers
 

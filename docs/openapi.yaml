@@ -38771,6 +38771,45 @@
           {
             "additionalProperties": false,
             "properties": {
+              "control": {
+                "$ref": "#/components/schemas/StudioExploreControl"
+              },
+              "type": {
+                "enum": [
+                  "exploreControl.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "control"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "controlId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "exploreControl.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "controlId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "cue": {
                 "$ref": "#/components/schemas/StudioCue"
               },
@@ -39909,6 +39948,436 @@
         ],
         "type": "object"
       },
+      "StudioExploreControl": {
+        "description": "One control per typed simulation target. Number values use increments measured from min. Choice values are distinct and initial must equal a saved option. Deleting a target retains its control for author repair.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "help": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "input": {
+                "additionalProperties": false,
+                "properties": {
+                  "initial": {
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "enum": [
+                      "boolean"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "initial"
+                ],
+                "type": "object"
+              },
+              "label": {
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "edgeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "edge-enabled"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "edgeId"
+                ],
+                "type": "object"
+              },
+              "unit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "help",
+              "unit",
+              "target",
+              "input"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "help": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "input": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "initial": {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "number"
+                        ],
+                        "type": "string"
+                      },
+                      "max": {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "min": {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "step": {
+                        "exclusiveMinimum": true,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "initial",
+                      "min",
+                      "max",
+                      "step"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "initial": {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "kind": {
+                        "enum": [
+                          "choice"
+                        ],
+                        "type": "string"
+                      },
+                      "options": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": {
+                              "minLength": 1,
+                              "pattern": "\\S",
+                              "type": "string"
+                            },
+                            "value": {
+                              "minimum": 0,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "initial",
+                      "options"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "label": {
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "source-rate"
+                    ],
+                    "type": "string"
+                  },
+                  "nodeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "nodeId"
+                ],
+                "type": "object"
+              },
+              "unit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "help",
+              "unit",
+              "target",
+              "input"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "help": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "input": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "initial": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "kind": {
+                        "enum": [
+                          "number"
+                        ],
+                        "type": "string"
+                      },
+                      "max": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "min": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "step": {
+                        "maximum": 9007199254740991,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "initial",
+                      "min",
+                      "max",
+                      "step"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "initial": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "kind": {
+                        "enum": [
+                          "choice"
+                        ],
+                        "type": "string"
+                      },
+                      "options": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": {
+                              "minLength": 1,
+                              "pattern": "\\S",
+                              "type": "string"
+                            },
+                            "value": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "initial",
+                      "options"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "label": {
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "work-capacity"
+                    ],
+                    "type": "string"
+                  },
+                  "nodeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "nodeId"
+                ],
+                "type": "object"
+              },
+              "unit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "help",
+              "unit",
+              "target",
+              "input"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudioExploreRunState": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "controlId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "sequence": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "source": {
+                  "enum": [
+                    "user",
+                    "behavior"
+                  ],
+                  "type": "string"
+                },
+                "tick": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "value": {
+                  "$ref": "#/components/schemas/StudioExploreValue"
+                }
+              },
+              "required": [
+                "tick",
+                "sequence",
+                "controlId",
+                "value",
+                "source"
+              ],
+              "type": "object"
+            },
+            "maxItems": 512,
+            "type": "array"
+          },
+          "edgeEnabled": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Enabled state keyed by canonical simulation connection UUID.",
+            "type": "object"
+          },
+          "pendingValues": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StudioExploreValue"
+            },
+            "description": "Accepted values queued for a model boundary, keyed by control UUID.",
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StudioExploreValue"
+            },
+            "description": "Current values keyed by saved Explore control UUID.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values",
+          "pendingValues",
+          "edgeEnabled",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "StudioExploreValue": {
+        "description": "The saved Explore control further determines the value type, bounds, increments and choices.",
+        "oneOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "minimum": 0,
+            "type": "number"
+          }
+        ]
+      },
       "StudioFrameBinding": {
         "additionalProperties": false,
         "properties": {
@@ -40453,6 +40922,12 @@
             "maxItems": 1000,
             "type": "array"
           },
+          "exploreControls": {
+            "items": {
+              "$ref": "#/components/schemas/StudioExploreControl"
+            },
+            "type": "array"
+          },
           "frameBehaviors": {
             "items": {
               "$ref": "#/components/schemas/StudioFrameBinding"
@@ -40657,6 +41132,30 @@
               "position"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "controlId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "explore-set"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/StudioExploreValue"
+              }
+            },
+            "required": [
+              "kind",
+              "controlId",
+              "value"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -40758,16 +41257,42 @@
           "behaviors": {
             "$ref": "#/components/schemas/StudioBehaviorRunProjection"
           },
+          "explore": {
+            "$ref": "#/components/schemas/StudioExploreRunState"
+          },
           "horizonTick": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
           "inputs": {
-            "description": "Ordered executed Score inputs. Pending input count is separate. Reset clears this journal.",
+            "description": "Ordered executed viewer and Score inputs. Pending input count is separate. Reset clears this journal.",
             "items": {
               "additionalProperties": false,
               "properties": {
+                "chartActivation": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bindingId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "markerId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "nodeId": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "nodeId",
+                    "bindingId",
+                    "markerId"
+                  ],
+                  "type": "object"
+                },
                 "intent": {
                   "oneOf": [
                     {
@@ -40831,6 +41356,50 @@
                       "required": [
                         "kind",
                         "signal"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "chart-activate"
+                          ],
+                          "type": "string"
+                        },
+                        "nodeId": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "nodeId"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "controlId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "explore-set"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "$ref": "#/components/schemas/StudioExploreValue"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "controlId",
+                        "value"
                       ],
                       "type": "object"
                     }

@@ -107,6 +107,7 @@ export type BehaviorWorkflowAction = BehaviorLocation &
 export type BehaviorStudioAction = BehaviorLocation &
   (
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
+    | { kind: 'setExploreControl'; controlId: string; value: boolean | number }
     | { kind: 'signalScore'; signal: string }
   );
 export type BehaviorAction =
@@ -187,6 +188,7 @@ type Statement = BehaviorLocation &
       }
     | { kind: 'exportVideo'; source: Expression }
     | { kind: 'setSpriteOpacity'; percent: Expression }
+    | { kind: 'setExploreControl'; control: Expression; value: Expression }
     | { kind: 'signalScore'; name: Expression }
   );
 
@@ -743,6 +745,21 @@ class Parser {
 
   private parseAssignment(line: SourceLine, start: Token, event: BehaviorEvent['kind']): Statement {
     const opacityLimit = this.contract.studioOpacityPercent;
+    if (
+      this.contract.version === BEHAVIOR_STUDIO_VERSION &&
+      line.peek().text === 'control' &&
+      line.peek(1).text !== 'to'
+    ) {
+      const args = this.actionArguments('setExploreControl', event, start);
+      line.take();
+      const control = this.parseExpression(line, event, args.control);
+      line.expect('to');
+      const value = this.parseExpression(line, event);
+      if (value.type !== 'boolean' && value.type !== 'number')
+        fail('type', value, 'An Explore control value must be boolean or numeric.');
+      line.finish();
+      return { ...location(start), kind: 'setExploreControl', control, value };
+    }
     if (
       opacityLimit !== undefined &&
       line.peek().text === 'opacity' &&
@@ -1340,6 +1357,14 @@ export function runBehavior(
           actions.push({ ...where, kind: 'setSpriteOpacity', spriteId: event.spriteId, percent });
           break;
         }
+        case 'setExploreControl':
+          actions.push({
+            ...where,
+            kind: 'setExploreControl',
+            controlId: read(statement.control) as string,
+            value: read(statement.value) as boolean | number,
+          });
+          break;
         case 'signalScore':
           actions.push({
             ...where,

@@ -183,6 +183,21 @@ export interface StudioExplainStep {
   pauseForExperiment: boolean;
 }
 
+export interface StudioExploreControl {
+  id: UUID;
+  label: string;
+  help: string;
+  unit: string;
+  target:
+    | { kind: 'edge-enabled'; edgeId: UUID }
+    | { kind: 'source-rate'; nodeId: UUID }
+    | { kind: 'work-capacity'; nodeId: UUID };
+  input:
+    | { kind: 'boolean'; initial: boolean }
+    | { kind: 'number'; initial: number; min: number; max: number; step: number }
+    | { kind: 'choice'; initial: number; options: { label: string; value: number }[] };
+}
+
 export interface StudioStageFrame {
   widthPx: number;
   heightPx: number;
@@ -206,6 +221,7 @@ export interface StudioProjectV1 {
   cues?: StudioScoreCue[];
   chartBindings?: StudioChartBinding[];
   explainSteps?: StudioExplainStep[];
+  exploreControls?: StudioExploreControl[];
   behaviorInstances?: StudioBehaviorInstance[];
   frameBehaviors?: StudioFrameBehaviorInstance[];
   physics?: StudioPhysicsSettings;
@@ -240,6 +256,7 @@ const optionalCollections = [
   'cues',
   'chartBindings',
   'explainSteps',
+  'exploreControls',
   'tracks',
   'bodies',
 ] as const;
@@ -992,6 +1009,176 @@ function validateExplainSteps(
     );
 }
 
+function nativeExploreNumber(
+  value: unknown,
+  capacity: boolean,
+  path: string,
+): asserts value is number {
+  requireValue(
+    typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      (!capacity || Number.isSafeInteger(value)),
+    path,
+    capacity
+      ? 'Enter a nonnegative safe integer for work capacity.'
+      : 'Enter a finite nonnegative arrival rate.',
+  );
+}
+
+/** Range increments are measured from min using decimal values, with room for arithmetic rounding. */
+function matchesExploreIncrement(value: number, min: number, step: number): boolean {
+  if ([value, min, step].every(Number.isSafeInteger)) return (value - min) % step === 0;
+  const precision = value * Number.EPSILON;
+  if (precision <= step * 1e-8) {
+    const increments = Math.round((value - min) / step);
+    const rounded = min + increments * step;
+    if (Math.abs(rounded - value) <= precision * 2) return true;
+  }
+  const decimals = [value, min, step].map((number) => {
+    const [significand, exponent = '0'] = String(number).split('e');
+    const [whole, fraction = ''] = significand.split('.');
+    return { digits: BigInt(whole + fraction), scale: Number(exponent) - fraction.length };
+  });
+  const commonScale = Math.min(...decimals.map(({ scale }) => scale));
+  const [amount, origin, increment] = decimals.map(
+    ({ digits, scale }) => digits * 10n ** BigInt(scale - commonScale),
+  );
+  return (amount - origin) % increment === 0n;
+}
+
+export function validateStudioExploreValue(
+  control: StudioExploreControl,
+  value: unknown,
+  path = 'value',
+): boolean | number {
+  const { input, target } = control;
+  if (input.kind === 'boolean') {
+    requireValue(typeof value === 'boolean', path, 'Choose on or off.');
+    return value;
+  }
+  nativeExploreNumber(value, target.kind === 'work-capacity', path);
+  if (input.kind === 'choice') {
+    requireValue(
+      input.options.some((option) => option.value === value),
+      path,
+      'Choose a saved option.',
+    );
+    return value;
+  }
+  requireValue(
+    value >= input.min && value <= input.max,
+    path,
+    `Choose a value from ${input.min} to ${input.max}.`,
+  );
+  requireValue(
+    matchesExploreIncrement(value, input.min, input.step),
+    path,
+    `Choose increments of ${input.step} from ${input.min}.`,
+  );
+  return value;
+}
+
+export function validateStudioExploreControl(
+  value: unknown,
+  path: string,
+  fields: FieldCheck = strictStudioFields,
+): asserts value is StudioExploreControl {
+  const control = fields(value, path, ['id', 'label', 'help', 'unit', 'target', 'input']);
+  identity(control.id, `${path}.id`);
+  name(control.label, `${path}.label`);
+  for (const key of ['help', 'unit'] as const)
+    requireValue(typeof control[key] === 'string', `${path}.${key}`, 'Enter text.');
+
+  const targetPath = `${path}.target`;
+  const target = control.target;
+  requireValue(record(target), targetPath, 'Choose an Explore model target.');
+  if (target.kind === 'edge-enabled') {
+    fields(target, targetPath, ['kind', 'edgeId']);
+    identity(target.edgeId, `${targetPath}.edgeId`);
+  } else {
+    requireValue(
+      target.kind === 'source-rate' || target.kind === 'work-capacity',
+      `${targetPath}.kind`,
+      'Choose a simulation connection, source rate or work capacity.',
+    );
+    fields(target, targetPath, ['kind', 'nodeId']);
+    identity(target.nodeId, `${targetPath}.nodeId`);
+  }
+
+  const inputPath = `${path}.input`;
+  const input = control.input;
+  requireValue(record(input), inputPath, 'Choose an Explore input type.');
+  const capacity = target.kind === 'work-capacity';
+  if (target.kind === 'edge-enabled') {
+    requireValue(
+      input.kind === 'boolean',
+      `${inputPath}.kind`,
+      'Simulation connections require an on/off input.',
+    );
+    fields(input, inputPath, ['kind', 'initial']);
+  } else if (input.kind === 'number') {
+    fields(input, inputPath, ['kind', 'initial', 'min', 'max', 'step']);
+    const { min, max, step } = input;
+    nativeExploreNumber(min, capacity, `${inputPath}.min`);
+    nativeExploreNumber(max, capacity, `${inputPath}.max`);
+    nativeExploreNumber(step, capacity, `${inputPath}.step`);
+    requireValue(max >= min, `${inputPath}.max`, 'Maximum must be at least the minimum.');
+    requireValue(step > 0, `${inputPath}.step`, 'Enter an increment greater than zero.');
+  } else {
+    requireValue(
+      input.kind === 'choice',
+      `${inputPath}.kind`,
+      'Rates and capacities require a number or a choice.',
+    );
+    fields(input, inputPath, ['kind', 'initial', 'options']);
+    requireValue(
+      Array.isArray(input.options) && input.options.length > 0,
+      `${inputPath}.options`,
+      'Add at least one choice.',
+    );
+    const values = new Set<number>();
+    for (const [index, raw] of input.options.entries()) {
+      const optionPath = `${inputPath}.options.${index}`;
+      const { label, value } = fields(raw, optionPath, ['label', 'value']);
+      name(label, `${optionPath}.label`);
+      nativeExploreNumber(value, capacity, `${optionPath}.value`);
+      requireValue(
+        !values.has(value),
+        `${optionPath}.value`,
+        'Each choice needs a distinct value.',
+      );
+      values.add(value);
+    }
+  }
+  validateStudioExploreValue(
+    control as unknown as StudioExploreControl,
+    input.initial,
+    `${inputPath}.initial`,
+  );
+}
+
+function validateExploreControls(project: Record<string, unknown>, fields: FieldCheck) {
+  if (!Object.hasOwn(project, 'exploreControls')) return;
+  const controls = readCollection(
+    project.exploreControls,
+    'exploreControls',
+    validateStudioExploreControl,
+    fields,
+  );
+  const targets = new Set<string>();
+  for (const [index, { target }] of [...controls.values()].entries()) {
+    const id = target.kind === 'edge-enabled' ? target.edgeId : target.nodeId;
+    const key = `${target.kind}:${id}`;
+    requireValue(
+      !targets.has(key),
+      `${projectPath}.exploreControls.${index}.target`,
+      'A model target can have only one Explore control.',
+    );
+    targets.add(key);
+  }
+}
+
 function requireScoreFrame(
   item: Pick<StudioMarker, 'sceneId' | 'frame'>,
   scenes: ReadonlyMap<UUID, Scene>,
@@ -1212,6 +1399,7 @@ function validateProject(
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
   validateExplainSteps(project, graph, markers, fields);
+  validateExploreControls(project, fields);
   validateBehaviorInstances(project, sprites, scenes, graph, fields, nodeIds);
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
@@ -1391,6 +1579,7 @@ export function createStudioIdMap(): StudioIdMap {
     cues: new Map(),
     chartBindings: new Map(),
     explainSteps: new Map(),
+    exploreControls: new Map(),
     tracks: new Map(),
     keyframes: new Map(),
     physics: new Map(),
@@ -1485,6 +1674,11 @@ export function remapStudioGraph(
     step.nodeIds = step.nodeIds.map((id) => nodeIds.get(id) ?? id);
     step.edgeIds = step.edgeIds.map((id) => edgeIds?.get(id) ?? id);
     if (step.score) step.score.markerId = remap('markers', step.score.markerId);
+  }
+  for (const { target } of studio.exploreControls ?? []) {
+    if (target.kind === 'edge-enabled')
+      target.edgeId = edgeIds?.get(target.edgeId) ?? target.edgeId;
+    else target.nodeId = nodeIds.get(target.nodeId) ?? target.nodeId;
   }
   for (const instance of studio.behaviorInstances ?? [])
     instance.spriteId = remap('sprites', instance.spriteId);

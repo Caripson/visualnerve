@@ -1,4 +1,4 @@
-# Fyra demoflöden för Visual Nerve Studio
+# Demoflöden för Visual Nerve Studio
 
 Starta Studio från en lokal checkout. Skapa ett tillfälligt krypterat workspace om Studio visar startguiden. Spara återställningsnyckeln och godkänn lokal lagring. Studioläget använder ett eget lokalt workspace.
 
@@ -33,6 +33,14 @@ Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappe
 Öppna ett sparat steg med **Preview saved step**. Gå framåt, bakåt eller hoppa till ett namngivet steg i spelaren. Ett steg som fortsätter samma körning bevarar modellens värden även vid ett bakåtsteg. **Restart Explain** går till första steget och återställer körningen. Spelaren visar aktuell Score-bildruta och, när en modell körs, scenario och värden för valda objekt.
 
 I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.
+
+## Prova vägval och köer i Explore
+
+Välj **Explore** och **Open redundancy example** för att skapa ett lokalt exempeldiagram. Tryck **Play** i Explore. Låt båda vägarna vara öppna tills **Last route** visar **Primary route** i Charts och Stage. Stäng primärvägen och följ nästa trafik till **Reserve route**. Stäng även reservvägen och följ **Failed deliveries**. Öppna reservvägen för att återuppta leveranserna. Trafik som redan har lämnat routern fortsätter längs sitt valda spår. Demot använder ett abstrakt flöde med prioriterat vägval och en ankomst per sekund vid start.
+
+Välj **Open queue example** för att prova bemanning och inflöde. Spela med **1 worker** tills kön börjar växa. Välj **3 workers** och följ **Waiting** och **In service** i båda vyerna. Du kan ändra **Offered load** med skjutreglaget eller genom att skriva ett värde och trycka **Apply Offered load**. **Reset** återställer körningens startvärden och tömmer historiken. **Recent Explore changes** visar tillämpade ändringar och deras tid.
+
+Öppna **Edit Explore controls** för att välja en modellanslutning, ett inflöde eller kapaciteten hos en arbetsnod. Ange publikens etikett, hjälptext, enhet och tillåtna värden. Av/på gäller anslutningar. Välj intervall eller namngivna alternativ för inflöde och kapacitet. Stoppa körningen innan du redigerar sparade reglage. Ändringar som publiken gör under körning lämnar projektets sparade startvärden kvar.
 
 ## 1. Från skiss till Normaldag och Rusning
 

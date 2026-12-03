@@ -41,6 +41,7 @@ import { ParticleRoute } from './particle-route';
 import { Distribution } from './statistics';
 import { BoundedRing } from './ring';
 import { StorageError } from '../model/errors';
+import type { StudioExploreControl } from '../studio/document';
 import { InfrastructureRuntime, infrastructureResourceIds } from './infrastructure/runtime';
 import {
   SimulationBehaviors,
@@ -133,7 +134,12 @@ export class SimulationEngine {
   private outgoing = new Map<string, SimulationModel['edges']>();
   private edges = new Map<string, SimulationModel['edges'][number]>();
   private nodeFeatures = new Map<string, SimulationModel['improvements']>();
-  private sources = new Map<string, { count: number; random: SeededRandom }>();
+  private sources = new Map<
+    string,
+    { count: number; random: SeededRandom; pending?: EngineEvent; rate?: number }
+  >();
+  private disabledEdges = new Set<string>();
+  private controlledWork = new Map<string, number>();
   private random = new Map<string, SeededRandom>();
   private dirty = new Set<string>();
   private dispatchScheduled = false;
@@ -177,6 +183,7 @@ export class SimulationEngine {
     options: RunOptions = {},
     private readonly replayReserveCloses: readonly SimulationReserveClose[] = [],
     private readonly observeQueueChange?: (change: SimulationQueueChange) => void,
+    exploreControls: readonly StudioExploreControl[] = [],
   ) {
     validateSimulationModel(model);
     this.model = resolveScenario(model, options.scenarioId, options.demandMultiplier);
@@ -318,8 +325,15 @@ export class SimulationEngine {
           count: 0,
           random: new SeededRandom(this.options.seed, `source:${node.id}`),
         });
+      }
+    for (const { target, input } of exploreControls)
+      this.applyExploreValue(target, input.initial, true);
+    for (const node of this.model.nodes)
+      if (node.type === 'source') {
+        const state = this.sources.get(node.id)!;
+        if (state.rate === 0 && !node.source.burst) continue;
         const first = nextOpening(node.source.schedule, ms(node.source.startSeconds ?? 0));
-        if (first !== undefined) this.schedule('source', node.id, first, 2);
+        if (first !== undefined) this.scheduleSource(node.id, first);
       }
     for (const [id, w] of this.work) this.scheduleWindows(id, w.node.work.schedule, false);
     for (const [id, r] of this.resources) this.scheduleWindows(id, r.resource.schedule, true);
@@ -443,8 +457,7 @@ export class SimulationEngine {
     token?: number,
     value?: number,
   ) {
-    if (kind === 'source') this.scheduledSources++;
-    this.queue.push({
+    const event = {
       kind,
       id,
       at: Math.max(this.clock, at),
@@ -453,7 +466,21 @@ export class SimulationEngine {
       particle,
       token,
       value,
-    });
+    };
+    this.queue.push(event);
+    return event;
+  }
+  private scheduleSource(id: string, at: number) {
+    this.sources.get(id)!.pending = this.schedule('source', id, at, 2);
+    this.scheduledSources++;
+  }
+  private nextQueuedEvent(): EngineEvent | undefined {
+    let next = this.queue.peek();
+    while (next?.kind === 'source' && this.sources.get(next.id)?.pending !== next) {
+      this.queue.pop();
+      next = this.queue.peek();
+    }
+    return next;
   }
   private scheduleWindows(id: string, schedule: ScheduleWindow[] | undefined, resource: boolean) {
     for (const [index, w] of (schedule ?? []).entries())
@@ -588,19 +615,18 @@ export class SimulationEngine {
     const node = this.nodes.get(event.id);
     if (node?.type !== 'source') return;
     const config = node.source,
-      state = this.sources.get(node.id)!;
+      state = this.sources.get(node.id)!,
+      rate = state.rate ?? config.ratePerHour ?? 0;
     if (event.at >= ms(this.options.durationSeconds) && event.at !== 0) return;
-    const maximum =
-      config.maxCount ??
-      (config.burst !== undefined && !(config.ratePerHour ?? 0) ? config.burst : Infinity);
+    const maximum = config.maxCount ?? Infinity;
     if (state.count >= maximum) return;
     if (!isOpen(config.schedule, this.clock)) {
       const at = nextOpening(config.schedule, this.clock);
       if (at !== undefined && at < ms(this.options.durationSeconds))
-        this.schedule('source', node.id, at, 2);
+        this.scheduleSource(node.id, at);
       return;
     }
-    if (state.count >= (config.burst ?? 0) && !(config.ratePerHour ?? 0)) return;
+    if (state.count >= (config.burst ?? 0) && !rate) return;
     if (this.active.size >= simulationExecutionLimits.activeParticles) {
       this.status = 'failed';
       this.message = `Active particle limit (${simulationExecutionLimits.activeParticles.toLocaleString('en-US')}) reached. Reduce the burst/arrival rate or add capacity.`;
@@ -647,25 +673,86 @@ export class SimulationEngine {
       particleTypeId: particle.typeId,
     });
     this.route(particle, node);
-    if (state.count < maximum) {
-      let at: number;
-      if (state.count < (config.burst ?? 0)) at = this.clock;
-      else if ((config.ratePerHour ?? 0) > 0) {
-        const interval = 3600000 / config.ratePerHour!;
-        at =
-          this.clock +
-          Math.max(
-            1,
-            Math.round(
-              config.distribution === 'poisson'
-                ? -Math.log(1 - state.random.next()) * interval
-                : interval,
-            ),
-          );
-      } else return;
-      const opening = nextOpening(config.schedule, at);
-      if (opening !== undefined && opening < ms(this.options.durationSeconds))
-        this.schedule('source', node.id, opening, 2);
+    this.scheduleNextSource(node);
+  }
+  private scheduleNextSource(node: Extract<SimulationNode, { type: 'source' }>) {
+    const config = node.source;
+    const state = this.sources.get(node.id)!;
+    if (state.count >= (config.maxCount ?? Infinity)) return;
+    const rate = state.rate ?? config.ratePerHour ?? 0;
+    let at = Math.max(this.clock, ms(config.startSeconds ?? 0));
+    if (state.count >= (config.burst ?? 0)) {
+      if (!rate) return;
+      if (state.count) {
+        const interval = 3600000 / rate;
+        const factor = config.distribution === 'poisson' ? -Math.log(1 - state.random.next()) : 1;
+        at += Math.max(1, Math.round(factor * interval));
+      }
+    }
+    if (!Number.isFinite(at)) return;
+    const opening = nextOpening(config.schedule, at);
+    if (opening !== undefined && opening < ms(this.options.durationSeconds))
+      this.scheduleSource(node.id, opening);
+  }
+
+  exploreValue(target: StudioExploreControl['target']): boolean | number {
+    if (target.kind === 'edge-enabled' && this.edges.has(target.edgeId))
+      return !this.disabledEdges.has(target.edgeId);
+    if (target.kind === 'source-rate') {
+      const source = this.nodes.get(target.nodeId);
+      if (source?.type === 'source')
+        return this.sources.get(source.id)!.rate ?? source.source.ratePerHour ?? 0;
+    }
+    if (target.kind === 'work-capacity') {
+      const work = this.work.get(target.nodeId);
+      if (work)
+        return this.controlledWork.get(target.nodeId) ?? work.capacity - (work.reserve ? 1 : 0);
+    }
+    throw new Error('The Explore target does not exist in this captured simulation.');
+  }
+
+  setExploreValue(
+    target: StudioExploreControl['target'],
+    value: boolean | number,
+    timeSeconds: number,
+  ) {
+    this.moveTime(ms(timeSeconds));
+    this.applyExploreValue(target, value, false);
+  }
+
+  private applyExploreValue(
+    target: StudioExploreControl['target'],
+    value: boolean | number,
+    initialize: boolean,
+  ) {
+    const previous = this.exploreValue(target);
+    if (typeof value !== typeof previous)
+      throw new Error('The Explore value does not match its captured simulation target.');
+    if (target.kind === 'edge-enabled') {
+      if (value) this.disabledEdges.delete(target.edgeId);
+      else this.disabledEdges.add(target.edgeId);
+    } else if (target.kind === 'source-rate') {
+      const source = this.nodes.get(target.nodeId) as Extract<SimulationNode, { type: 'source' }>;
+      const state = this.sources.get(source.id)!;
+      state.rate = value as number;
+      if (initialize || previous === value) return;
+      if (state.pending) {
+        state.pending = undefined;
+        this.scheduledSources--;
+      }
+      this.scheduleNextSource(source);
+    } else {
+      const work = this.work.get(target.nodeId)!;
+      const base = value as number;
+      this.controlledWork.set(target.nodeId, base);
+      if (initialize) {
+        const priorRate = this.rate(work);
+        work.capacity = work.initial = base;
+        this.workRate += this.rate(work) - priorRate;
+      } else if (previous !== value) {
+        const capacity = Math.min(Number.MAX_SAFE_INTEGER, base + (work.reserve ? 1 : 0));
+        if (capacity !== work.capacity) this.changeCapacity(work, target.nodeId, false, capacity);
+      }
     }
   }
   private stream(key: string) {
@@ -716,12 +803,13 @@ export class SimulationEngine {
       return;
     }
     p.history[p.history.length - 1].leftAtSeconds = sec(this.clock);
+    const eligible = (this.outgoing.get(node.id) ?? []).filter(
+      (e) =>
+        !this.disabledEdges.has(e.id) &&
+        (!e.particleTypeIds?.length || e.particleTypeIds.includes(p.typeId)),
+    );
     if (forcedNodeId) {
-      const edge = (this.outgoing.get(node.id) ?? []).find(
-        (e) =>
-          e.targetNodeId === forcedNodeId &&
-          (!e.particleTypeIds?.length || e.particleTypeIds.includes(p.typeId)),
-      );
+      const edge = eligible.find((e) => e.targetNodeId === forcedNodeId);
       if (!edge) {
         this.fail(p, node.id, 'Overflow/failure routing needs a valid model edge.');
         return;
@@ -729,9 +817,6 @@ export class SimulationEngine {
       this.travel(p, node, edge);
       return;
     }
-    const eligible = (this.outgoing.get(node.id) ?? []).filter(
-      (e) => !e.particleTypeIds?.length || e.particleTypeIds.includes(p.typeId),
-    );
     let edges = eligible;
     const fallback =
       node.type === 'router'
@@ -896,6 +981,10 @@ export class SimulationEngine {
         };
   }
   private fork(p: Particle, node: Extract<SimulationNode, { type: 'fork' }>) {
+    if (node.fork.branchEdgeIds.some((id) => this.disabledEdges.has(id))) {
+      this.fail(p, node.id, 'A required parallel branch is closed.');
+      return;
+    }
     if (
       this.active.size + node.fork.branchEdgeIds.length >
       simulationExecutionLimits.activeParticles
@@ -1568,6 +1657,7 @@ export class SimulationEngine {
     );
   }
   private checkScale(s: WorkState | ResourceState, id: string, resource: boolean) {
+    if (!resource && this.controlledWork.has(id)) return;
     const rule = this.scalingRule(s, resource);
     if (!rule) return;
     if (s.scaling) {
@@ -1704,7 +1794,8 @@ export class SimulationEngine {
   ) {
     const resourceId = work.reserve!.resourceId;
     delete work.reserve;
-    this.changeCapacity(work, work.node.id, false, work.capacity - 1, false);
+    const capacity = this.controlledWork.get(work.node.id) ?? work.capacity - 1;
+    if (capacity !== work.capacity) this.changeCapacity(work, work.node.id, false, capacity, false);
     this.behaviors?.recordReserveLifecycle(
       { nodeId: work.node.id, timeSeconds: sec(this.clock), phase, eventSequence },
       'closed',
@@ -1759,7 +1850,7 @@ export class SimulationEngine {
     if (!close || close.processedEvents !== this.processedEvents || ms(close.timeSeconds) > target)
       return false;
     const at = ms(close.timeSeconds);
-    const next = this.queue.peek();
+    const next = this.nextQueuedEvent();
     if (next?.kind === 'source' && next.at < at && next.at >= ms(this.options.durationSeconds))
       return false; // Discard the out-of-horizon arrival before applying the recorded command.
     if (at < this.clock || (next && next.at < at))
@@ -1898,7 +1989,7 @@ export class SimulationEngine {
     }
   }
   nextEventTime(): number | undefined {
-    const next = this.queue.peek();
+    const next = this.nextQueuedEvent();
     return next ? sec(next.at) : undefined;
   }
   getStatus(): SimulationState['status'] {
@@ -1928,10 +2019,13 @@ export class SimulationEngine {
       target = exactTime ? requested : drain ? Infinity : Math.min(requested, duration);
     while (true) {
       if (this.replayReserveClose(target)) continue;
-      const next = this.queue.peek();
+      const next = this.nextQueuedEvent();
       if (this.processedEvents === stopAfterEvents || !next || next.at > target) break;
       const event = this.queue.pop()!;
-      if (event.kind === 'source') this.scheduledSources--;
+      if (event.kind === 'source') {
+        this.sources.get(event.id)!.pending = undefined;
+        this.scheduledSources--;
+      }
       if (event.kind === 'source' && event.at >= duration && event.at !== 0) continue;
       this.moveTime(event.at);
       this.handle(event);
@@ -2085,7 +2179,9 @@ export class SimulationEngine {
       name: w.node.name,
       type: 'work',
       capacity: w.capacity,
-      maximumCapacity: w.node.work.scaling?.maxCapacity ?? w.capacity,
+      maximumCapacity: this.controlledWork.has(w.node.id)
+        ? w.capacity
+        : (w.node.work.scaling?.maxCapacity ?? w.capacity),
       busy: w.busy,
       utilization: this.utilization(w),
       currentUtilization: w.capacity ? w.busy / w.capacity : 0,

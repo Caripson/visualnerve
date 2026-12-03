@@ -25,6 +25,7 @@ import {
   studioStageFrameFields,
   validateStudioCastContent,
   validateStudioExplainStep,
+  validateStudioExploreControl,
   type CastMember,
   type Scene,
   type ScoreChannel,
@@ -41,6 +42,7 @@ import {
   removeStudioExplainStep,
   upsertStudioExplainStep,
 } from './explain-step-authoring';
+import { removeStudioExploreControl, upsertStudioExploreControl } from './explore-controls';
 import { studioDevEnabled } from './feature';
 import {
   enableStudioSpritePhysics,
@@ -74,6 +76,8 @@ const actionFields = {
   'explainStep.upsert': ['step'],
   'explainStep.move': ['stepId', 'index'],
   'explainStep.remove': ['stepId'],
+  'exploreControl.upsert': ['control'],
+  'exploreControl.remove': ['controlId'],
   'cue.upsert': ['cue'],
   'cue.remove': ['cueId'],
   'keyframe.upsert': ['spanId', 'property', 'keyframe'],
@@ -404,6 +408,15 @@ function applyAction(graph: Graph, value: unknown, path: string) {
     case 'explainStep.remove': {
       const stepId = stableId(input.stepId, `${path}.stepId`);
       return done(removeStudioExplainStep(graph, stepId), stepId);
+    }
+    case 'exploreControl.upsert': {
+      const control = input.control;
+      validateStudioExploreControl(control, `${path}.control`, fields);
+      return done(upsertStudioExploreControl(graph, control), control.id);
+    }
+    case 'exploreControl.remove': {
+      const controlId = stableId(input.controlId, `${path}.controlId`);
+      return done(removeStudioExploreControl(graph, controlId), controlId);
     }
     case 'cue.upsert': {
       const cue = entity<StudioScoreCue>(input.cue, `${path}.cue`, ['sceneId', 'frame', 'action']);

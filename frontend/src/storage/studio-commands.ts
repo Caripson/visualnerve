@@ -12,7 +12,7 @@ import {
   assertStudioBridgeAccess,
   readStudioBridgeProjection,
 } from '../studio/bridge-commands';
-import { getStudioProject } from '../studio/document';
+import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import { studioBridgeGrant } from '../studio/bridge-authority';
 import type { WorkspaceStorage } from './contracts';
 import type { CommandOptions } from './repository';
@@ -88,8 +88,8 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
       'The saved Studio revision changed. Read the current project again.',
     );
   const project = getStudioProject(graph);
-  if (!project?.scenes.length)
-    throw new StorageError(422, 'Create a Score scene before starting Studio playback.');
+  if (!project || (!project.scenes.length && !project.exploreControls?.length))
+    throw new StorageError(422, 'Create a Score scene or Explore control before starting Studio.');
   const { durationSeconds, scenarioId, useModelBehaviors } = input;
   if (
     durationSeconds !== undefined &&
@@ -168,7 +168,11 @@ type RuntimeCommand =
   | { kind: 'studio-stop' };
 
 function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
-  const input = fields(payload, ['kind', 'markerId', 'signal', 'position'], 'a Studio control');
+  const input = fields(
+    payload,
+    ['kind', 'markerId', 'signal', 'position', 'controlId', 'value'],
+    'a Studio control',
+  );
   switch (input.kind) {
     case 'play':
     case 'pause':
@@ -192,6 +196,14 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
     case 'signal':
       fields(payload, ['kind', 'signal'], 'a signal control');
       return { kind: 'studio-input', intent: { kind: 'signal', signal: signalName(input.signal) } };
+    case 'explore-set': {
+      fields(payload, ['kind', 'controlId', 'value'], 'an Explore control');
+      const controlId = entityId(input.controlId, 'controlId');
+      const target = live.project.exploreControls?.find(({ id }) => id === controlId);
+      if (!target) throw new StorageError(422, 'Choose an Explore control captured by this run.');
+      const value = validateStudioExploreValue(target, input.value, 'Explore value');
+      return { kind: 'studio-input', intent: { kind: 'explore-set', controlId, value } };
+    }
     case 'preview': {
       fields(payload, ['kind', 'position'], 'a preview control');
       const position = positionOf(input.position);

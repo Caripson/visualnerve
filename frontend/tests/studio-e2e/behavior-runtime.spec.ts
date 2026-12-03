@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator } from '@playwright/test';
+import type { StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/queue-behaviors.json', import.meta.url));
+const queue = new URL('../fixtures/studio/queue-score.json', import.meta.url);
 
 test.use({ actionTimeout: 10_000 });
 
@@ -18,6 +22,84 @@ async function review(editor: Locator, name: string, sourceExcerpt: string) {
     editor.getByRole('button', { name: 'Revoke execution trust', exact: true }),
   ).toBeVisible();
 }
+
+test('a reviewed Behavior updates one Explore value in Inspector, Charts and Stage', async ({
+  page,
+}) => {
+  const demo = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const project = authored(demo);
+  const model = demo.graph.simulation!;
+  const work = model.nodes.find(({ type }) => type === 'work')!;
+  const scene = project.scenes[0];
+  const controlId = randomUUID();
+  const definitionId = randomUUID();
+  const name = 'Open extra capacity';
+  const statement = `set control "${controlId}" to 3`;
+  demo.graph.diagram.settings.behaviors = {
+    definitions: [
+      { id: definitionId, name, version: 4, source: `on frameEntered\n  ${statement}\nend` },
+    ],
+    bindings: [],
+  };
+  project.exploreControls = [
+    {
+      id: controlId,
+      label: 'Checkout staffing',
+      help: 'Choose the active service slots.',
+      unit: 'slots',
+      target: { kind: 'work-capacity', nodeId: work.id },
+      input: { kind: 'number', initial: 1, min: 1, max: 3, step: 1 },
+    },
+  ];
+  project.frameBehaviors = [
+    {
+      id: randomUUID(),
+      sceneId: scene.id,
+      frame: 0,
+      definitionId,
+      enabled: true,
+      parameters: {},
+    },
+  ];
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explore-script.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(demo)),
+  });
+  await expect(
+    page.getByRole('heading', { name: demo.graph.diagram.name, exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+  await review(
+    page.getByRole('region', { name: `Frame Behaviors for ${scene.name} · Frame 0` }),
+    name,
+    statement,
+  );
+  await page
+    .getByRole('region', { name: 'Code panel' })
+    .getByRole('button', { name: 'Close Code panel' })
+    .click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  const controls = page.getByRole('region', { name: 'Explore controls', exact: true });
+  await expect(controls.getByText('1 slots', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Play Explore', exact: true }).click();
+  await expect(controls.getByText('3 slots', { exact: true })).toBeVisible();
+  for (const surface of ['Charts', 'Stage']) {
+    await expect(
+      page
+        .getByRole('region', { name: `${surface} Explore readout`, exact: true })
+        .getByText('Checkout staffing: 3 slots', { exact: true }),
+    ).toBeVisible();
+  }
+  await page.getByText('Recent Explore changes', { exact: true }).click();
+  await expect(page.getByText(/Checkout staffing: 3 slots.*Behavior/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Reset Explore', exact: true }).click();
+  await expect(controls.getByText('1 slots', { exact: true })).toBeVisible();
+  expect(authored(await exportStudio(page)).exploreControls).toEqual(project.exploreControls);
+});
 
 test('reviewed sprite and frame scripts replay the same queue presentation with independent parameters', async ({
   page,

@@ -37,7 +37,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 23 {
+	if len(actions) != 25 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -168,6 +168,65 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			t.Fatal("Studio runtime controls are scoped to a run ID and take no source or authored revision", props)
 		}
 	}
+}
+
+func TestStudioExploreContractBindsNativeValueTypesAndSeparatesRunChanges(t *testing.T) {
+	doc := generatedCollaborationDocument(t)
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	project := schemas["StudioProjectRecord"].(map[string]any)["properties"].(map[string]any)
+	if project["exploreControls"].(map[string]any)["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioExploreControl" {
+		t.Fatal("Studio inspection must expose saved Explore controls", project)
+	}
+	variants := schemas["StudioExploreControl"].(map[string]any)["oneOf"].([]any)
+	if len(variants) != 3 {
+		t.Fatal("Explore must distinguish simulation edge, source and work targets", variants)
+	}
+	for index, expected := range []struct{ kind, id, initial string }{
+		{"edge-enabled", "edgeId", "boolean"}, {"source-rate", "nodeId", "number"}, {"work-capacity", "nodeId", "integer"},
+	} {
+		item := variants[index].(map[string]any)
+		props := item["properties"].(map[string]any)
+		target := props["target"].(map[string]any)["properties"].(map[string]any)
+		if target["kind"].(map[string]any)["enum"].([]any)[0] != expected.kind || target[expected.id].(map[string]any)["format"] != "uuid" {
+			t.Fatal("Explore variant must address its canonical model target", item)
+		}
+		input := props["input"].(map[string]any)
+		if expected.initial != "boolean" {
+			input = input["oneOf"].([]any)[0].(map[string]any)
+		}
+		if input["properties"].(map[string]any)["initial"].(map[string]any)["type"] != expected.initial {
+			t.Fatal("Explore variant must take a value matching its model target", input)
+		}
+	}
+	actions := map[string][]any{"exploreControl.upsert": {"type", "control"}, "exploreControl.remove": {"type", "controlId"}}
+	for _, value := range schemas["StudioAction"].(map[string]any)["oneOf"].([]any) {
+		action := value.(map[string]any)
+		kind := action["properties"].(map[string]any)["type"].(map[string]any)["enum"].([]any)[0].(string)
+		if expected, ok := actions[kind]; ok {
+			if !reflect.DeepEqual(action["required"], expected) {
+				t.Fatal("Explore authoring must use a saved control or control ID", action)
+			}
+			delete(actions, kind)
+		}
+	}
+	if len(actions) != 0 {
+		t.Fatal("Explore authoring actions missing", actions)
+	}
+	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
+	if state["explore"].(map[string]any)["$ref"] != "#/components/schemas/StudioExploreRunState" {
+		t.Fatal("Studio run projection must expose live Explore values separately from authored controls", state)
+	}
+	for _, value := range schemas["StudioRunControl"].(map[string]any)["oneOf"].([]any) {
+		control := value.(map[string]any)
+		kind := control["properties"].(map[string]any)["kind"].(map[string]any)["enum"].([]any)[0]
+		if kind == "explore-set" {
+			if !reflect.DeepEqual(control["required"], []any{"kind", "controlId", "value"}) {
+				t.Fatal("Explore runtime edits must be limited to a control UUID and value", control)
+			}
+			return
+		}
+	}
+	t.Fatal("Explore runtime control missing")
 }
 
 func TestStudioKeyframeContractDescribesRotationAndOutgoingEasing(t *testing.T) {

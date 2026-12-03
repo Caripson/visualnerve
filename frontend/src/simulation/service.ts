@@ -41,9 +41,10 @@ import type {
   StudioWorkerCommand,
   WorkerUpdate,
 } from './protocol';
-import { getStudioProject } from '../studio/document';
+import { getStudioProject, validateStudioExploreValue } from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
 import { studioBridgeGrant } from '../studio/bridge-authority';
+import { getStudioExploreTargetIssue } from '../studio/explore-controls';
 import { createEmptySimulationModel } from './starter';
 
 export type SimulationStartOptions = RunOptions & {
@@ -303,10 +304,17 @@ export class SimulationService {
     if (this.studioRuns.has(diagramId) || this.studioStarts.has(diagramId))
       throw new StorageError(409, 'This Studio project already has a live runtime.');
     const project = getStudioProject(graph);
-    if (!project?.scenes.length)
-      throw new StorageError(422, 'Create a Score scene before starting Studio playback.');
+    if (!project || (!project.scenes.length && !project.exploreControls?.length))
+      throw new StorageError(
+        422,
+        'Create a Score scene or Explore control before starting Studio.',
+      );
     const model = graph.simulation ?? createEmptySimulationModel();
     assertSimulationModel(model);
+    for (const control of project.exploreControls ?? []) {
+      const issue = getStudioExploreTargetIssue(graph, control);
+      if (issue) throw new StorageError(422, issue);
+    }
     if (
       input.scenarioId !== undefined &&
       !model.scenarios.some(({ id }) => id === input.scenarioId)
@@ -513,6 +521,16 @@ export class SimulationService {
           422,
           'This Chart node has no Score activation binding in the captured run.',
         );
+    }
+    if (command.kind === 'studio-input' && command.intent.kind === 'explore-set') {
+      const { controlId, value } = command.intent;
+      const control = live.view.project.exploreControls?.find(({ id }) => id === controlId);
+      if (!control) throw new StorageError(422, 'Choose an Explore control captured by this run.');
+      validateStudioExploreValue(control, value, 'Explore value');
+      if (live.view.error || ['completed', 'failed'].includes(live.view.state?.status ?? ''))
+        throw new StorageError(409, 'Reset this Studio run before changing Explore controls.');
+      if (live.view.state?.preview)
+        throw new StorageError(409, 'Leave the Score preview before changing Explore controls.');
     }
     if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
     else live.client.send(command);

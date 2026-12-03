@@ -20,6 +20,20 @@ An authorized simulator run keeps its captured source for replay while its appro
 
 The template library stores built-in and workspace-local source revisions. Copying a template creates an editable draft with a fresh definition ID. Applying a later template revision in the same language version replaces the draft and keeps the approved active source in place until activation.
 
+## Studio version 4 Explore input
+
+In the Studio development host, a reviewed sprite or frame Behavior can use `set control ID to VALUE`. Supply the saved Explore control UUID as a text expression and a boolean or number expression that satisfies the control's type, choices or range and increment.
+
+```text
+parameter primaryRoute as text
+
+on frameEntered
+  set control primaryRoute to false
+end
+```
+
+The host validates the value against the control captured by the run, then queues it for the next eligible model boundary. The change appears in the live Explore journal with source `behavior`. The saved diagram and the control's initial value remain intact. Reset reinitializes the model from the capture. [Studio host contract](STUDIO_DEV_CONTRACT.md)
+
 ## Syntax and types
 
 Source is case-sensitive and line-based. LF, CRLF and CR delimit lines. The parser ignores blank lines and `#` comments. Parameter names start with a Unicode letter or underscore and continue with letters, numbers or underscores. Reserved names and dots are excluded from parameter names. Double-quoted strings use JSON escapes. `number` is a signed safe integer, and `boolean` uses `true` or `false`.

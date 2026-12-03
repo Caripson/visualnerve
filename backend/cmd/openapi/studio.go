@@ -18,6 +18,36 @@ func studioShape(kind string, required []string, fields object) object {
 	return strictObject(append([]string{"kind"}, required...), fields)
 }
 
+func addStudioExploreSchemas(schemas object) {
+	label := object{"type": "string", "pattern": `\S`, "minLength": 1}
+	text := object{"type": "string"}
+	boolean := object{"type": "boolean"}
+	quantityInputs := func(value, step object) object {
+		return object{"oneOf": []any{
+			studioShape("number", []string{"initial", "min", "max", "step"}, object{
+				"initial": value, "min": value, "max": value, "step": step,
+			}),
+			studioShape("choice", []string{"initial", "options"}, object{
+				"initial": value, "options": object{"type": "array", "minItems": 1, "items": strictObject([]string{"label", "value"}, object{"label": label, "value": value})},
+			}),
+		}}
+	}
+	control := func(kind, targetId string, input object) object {
+		return strictObject([]string{"id", "label", "help", "unit", "target", "input"}, object{
+			"id": studioUUID(), "label": label, "help": text, "unit": text,
+			"target": studioShape(kind, []string{targetId}, object{targetId: studioUUID()}), "input": input,
+		})
+	}
+	rate := object{"type": "number", "minimum": 0}
+	rateStep := object{"type": "number", "minimum": 0, "exclusiveMinimum": true}
+	schemas["StudioExploreControl"] = object{"oneOf": []any{
+		control("edge-enabled", "edgeId", studioShape("boolean", []string{"initial"}, object{"initial": boolean})),
+		control("source-rate", "nodeId", quantityInputs(rate, rateStep)),
+		control("work-capacity", "nodeId", quantityInputs(behaviorInteger(0), behaviorInteger(1))),
+	}, "description": "One control per typed simulation target. Number values use increments measured from min. Choice values are distinct and initial must equal a saved option. Deleting a target retains its control for author repair."}
+	schemas["StudioExploreValue"] = object{"oneOf": []any{boolean, rate}, "description": "The saved Explore control further determines the value type, bounds, increments and choices."}
+}
+
 func addStudioSchemas(schemas object) {
 	text, number, boolean := object{"type": "string"}, object{"type": "number"}, object{"type": "boolean"}
 	name := object{"type": "string", "minLength": 1}
@@ -96,6 +126,7 @@ func addStudioSchemas(schemas object) {
 	})
 	explainStep["description"] = "Authored Explain step. Both object lists may be empty for Stage-only content. Missing Chart references are retained for repair. A Score target must reference a saved marker."
 	schemas["StudioExplainStep"] = explainStep
+	addStudioExploreSchemas(schemas)
 	schemas["StudioCueAction"] = object{"oneOf": []any{
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("loop", []string{"markerId"}, object{"markerId": id}),
@@ -141,6 +172,7 @@ func addStudioSchemas(schemas object) {
 		"markers":    behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
 		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
 		"explainSteps":      object{"type": "array", "maxItems": 1000, "items": ref("StudioExplainStep"), "description": "Authored step order with at most 100,000 total object references."},
+		"exploreControls":   behaviorArray(ref("StudioExploreControl")),
 		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
 		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
 	})
@@ -171,6 +203,8 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("explainStep.upsert", []string{"step"}, object{"step": ref("StudioExplainStep")}),
 		behaviorAction("explainStep.move", []string{"stepId", "index"}, object{"stepId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored Explain order."}}),
 		behaviorAction("explainStep.remove", []string{"stepId"}, object{"stepId": id}),
+		behaviorAction("exploreControl.upsert", []string{"control"}, object{"control": ref("StudioExploreControl")}),
+		behaviorAction("exploreControl.remove", []string{"controlId"}, object{"controlId": id}),
 		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
 		behaviorAction("cue.remove", []string{"cueId"}, object{"cueId": id}),
 		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
@@ -261,14 +295,28 @@ func addStudioRunSchemas(schemas object, signal object) {
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("hold", "resume", "next")}),
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("signal", []string{"signal"}, object{"signal": signal, "arrivalOrdinal": ordinal}),
+		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
+		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
 	}}
 	inputs := object{"type": "array", "maxItems": 4096, "items": strictObject([]string{"tick", "sequence", "intent"}, object{
 		"tick": count, "sequence": ordinal, "intent": intent,
-	}), "description": "Ordered executed Score inputs. Pending input count is separate. Reset clears this journal."}
+		"chartActivation": strictObject([]string{"nodeId", "bindingId", "markerId"}, object{"nodeId": id, "bindingId": id, "markerId": id}),
+	}), "description": "Ordered executed viewer and Score inputs. Pending input count is separate. Reset clears this journal."}
+	exploreChanges := behaviorArray(strictObject([]string{"tick", "sequence", "controlId", "value", "source"}, object{
+		"tick": count, "sequence": ordinal, "controlId": id, "value": ref("StudioExploreValue"), "source": behaviorChoice("user", "behavior"),
+	}))
+	exploreChanges["maxItems"] = 512
+	schemas["StudioExploreRunState"] = strictObject([]string{"values", "pendingValues", "edgeEnabled", "changes"}, object{
+		"values":        object{"type": "object", "additionalProperties": ref("StudioExploreValue"), "description": "Current values keyed by saved Explore control UUID."},
+		"pendingValues": object{"type": "object", "additionalProperties": ref("StudioExploreValue"), "description": "Accepted values queued for a model boundary, keyed by control UUID."},
+		"edgeEnabled":   object{"type": "object", "additionalProperties": object{"type": "boolean"}, "description": "Enabled state keyed by canonical simulation connection UUID."},
+		"changes":       exploreChanges,
+	})
 	schemas["StudioRunState"] = strictObject([]string{"status", "tick", "horizonTick", "model", "score", "trace", "inputs", "pendingInputs"}, object{
 		"status": status, "tick": count, "horizonTick": count, "model": ref("SimulationState"), "score": ref("StudioScoreState"),
 		"trace": behaviorArray(ref("StudioScoreTraceRow")), "inputs": inputs, "pendingInputs": count, "preview": ref("StudioScoreProjection"), "message": text,
 		"behaviors": ref("StudioBehaviorRunProjection"), "physics": ref("StudioPhysicsRunProjection"),
+		"explore": ref("StudioExploreRunState"),
 	})
 	duration := object{"type": "number", "minimum": 0, "exclusiveMinimum": true, "maximum": 315360000}
 	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
@@ -289,6 +337,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 		studioShape("signal", []string{"signal"}, object{"signal": signal}),
 		studioShape("preview", []string{"position"}, object{"position": ref("StudioPosition")}),
+		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
 	}}
 }
 

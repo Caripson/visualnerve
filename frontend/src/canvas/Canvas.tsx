@@ -141,10 +141,12 @@ function toggleRulers() {
 
 export function Canvas({
   studioSimulation,
+  studioExploreEdges,
   chartPreview,
   studioDocked = false,
 }: {
   studioSimulation?: SimulationDisplayView;
+  studioExploreEdges?: Readonly<Record<string, boolean>>;
   chartPreview?: { targets: ReadonlySet<string>; activate: (nodeId: string) => void };
   studioDocked?: boolean;
 } = {}) {
@@ -196,15 +198,27 @@ export function Canvas({
     graph && simulationProjection && !spatial
       ? projectSimulationCapacityNodes(graph, simulationProjection, simulationView?.state)
       : undefined;
-  const capacityGraph = useMemo(
-    () =>
-      graph && capacityProjection
-        ? { ...graph, nodes: capacityProjection.nodes, edges: capacityProjection.edges }
-        : graph && simulationProjection
-          ? { ...graph, edges: simulationProjection.edges }
-          : graph,
-    [graph, simulationProjection, capacityProjection],
-  );
+  const capacityGraph = useMemo(() => {
+    const edges = capacityProjection?.edges ?? simulationProjection?.edges;
+    if (!graph || !edges) return graph;
+    return {
+      ...graph,
+      nodes: capacityProjection?.nodes ?? graph.nodes,
+      edges: studioExploreEdges
+        ? edges.map((edge) => {
+            const logicalId = edge.metadata.simulationLogicalEdgeId;
+            const enabled = studioExploreEdges[typeof logicalId === 'string' ? logicalId : edge.id];
+            if (enabled === undefined) return edge;
+            const status = enabled ? 'Open' : 'Closed';
+            return {
+              ...edge,
+              style: enabled ? edge.style : ('dashed' as const),
+              label: edge.label ? `${edge.label} · ${status}` : status,
+            };
+          })
+        : edges,
+    };
+  }, [graph, simulationProjection, capacityProjection, studioExploreEdges]);
   const processView = useProcessNavigation((state) =>
     graph ? (state.views[graph.diagram.id] ?? processOverview) : processOverview,
   );
@@ -434,7 +448,7 @@ export function Canvas({
     [renderGraph, baseProjected, preview, zoomLevel],
   );
   const projected = overview ?? baseProjected;
-  const previewingChart = chartPreview !== undefined;
+  const previewingChart = chartPreview !== undefined || studioExploreEdges !== undefined;
   const activationTargets = chartPreview?.targets;
   const editingToolsAvailable =
     !spatial &&
@@ -1061,7 +1075,7 @@ export function Canvas({
       style={showRulers ? { ['--canvas-ruler-size' as string]: `${canvasRulerSize}px` } : undefined}
       data-testid="canvas"
       data-canvas-editing-shortcuts={editingToolsAvailable ? 'true' : undefined}
-      data-studio-chart-preview={previewingChart ? '' : undefined}
+      data-studio-chart-preview={chartPreview ? '' : undefined}
       tabIndex={filling ? -1 : undefined}
       onDragOver={
         behaviorsEnabled && !previewingChart

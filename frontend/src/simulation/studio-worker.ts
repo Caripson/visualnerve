@@ -1,6 +1,10 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StudioBehaviorRuntime } from '../studio/behavior-runtime';
-import type { StudioChartBinding } from '../studio/document';
+import {
+  validateStudioExploreValue,
+  type StudioChartBinding,
+  type StudioExploreControl,
+} from '../studio/document';
 import { studioPhysicsStepTicks } from '../studio/physics-definition';
 import type { StudioPhysicsRuntime, StudioPhysicsContact } from '../studio/physics-runtime';
 import {
@@ -14,6 +18,8 @@ import {
 import { SimulationEngine, type SimulationQueueChange } from './engine';
 import type {
   StudioQueueSignals,
+  StudioExploreChange,
+  StudioExploreIntent,
   StudioRunCapture,
   StudioRunState,
   StudioRuntimeIntent,
@@ -29,6 +35,13 @@ const limits = {
   runInputs: 4_096,
   signalsPerBoundary: 256,
   physicsContacts: 512,
+  exploreChanges: 512,
+};
+const exploreScene = { id: '00000000-0000-4000-8000-000000000348', name: 'Explore', frameCount: 1 };
+type QueuedInput = {
+  tick: number;
+  intent: StudioRuntimeIntent;
+  source: StudioExploreChange['source'];
 };
 
 interface Boundary {
@@ -70,6 +83,7 @@ export class StudioWorkerRun {
   readonly horizonTick: number;
   private readonly capture: StudioRunCapture;
   private readonly chartActivations: ReadonlyMap<string, StudioChartBinding>;
+  private readonly exploreControls: ReadonlyMap<string, StudioExploreControl>;
   private score: StudioScoreRuntime;
   private behaviors: StudioBehaviorRuntime | undefined;
   private physics: StudioPhysicsRuntime | undefined;
@@ -80,8 +94,11 @@ export class StudioWorkerRun {
   private completedThrough = -1;
   private boundary: Boundary | undefined;
   private pressureHigh = false;
-  private pending: { tick: number; intent: StudioRuntimeIntent }[] = [];
+  private pending: QueuedInput[] = [];
   private inputs: StudioRunState['inputs'] = [];
+  private exploreChanges = new BoundedRing<StudioExploreChange>(limits.exploreChanges);
+  private exploreSequence = 0;
+  private pauseAfterExplore: number | undefined;
   private pauseRequested = false;
   private pauseAfterTick: number | undefined;
   private preview: StudioScoreProjection | undefined;
@@ -97,6 +114,9 @@ export class StudioWorkerRun {
       throw new Error('Unsupported Studio project version.');
     this.chartActivations = new Map(
       this.capture.project.chartBindings?.map((binding) => [binding.nodeId, binding]),
+    );
+    this.exploreControls = new Map(
+      this.capture.project.exploreControls?.map((control) => [control.id, control]),
     );
     if (this.capture.queueSignals) validateQueueSignals(this.capture.queueSignals);
     this.behaviors = this.createBehaviors();
@@ -118,6 +138,10 @@ export class StudioWorkerRun {
     return Math.max(0, this.completedThrough);
   }
 
+  get pausedExploreTarget() {
+    return this.pauseAfterExplore;
+  }
+
   state(): StudioRunState {
     if (!this.canPublish) throw new Error('Studio is still finishing its current boundary.');
     return {
@@ -136,6 +160,7 @@ export class StudioWorkerRun {
             },
           }
         : {}),
+      ...(this.exploreControls.size ? { explore: this.exploreState() } : {}),
       pendingInputs: this.pending.length,
       inputs: structuredClone(this.inputs),
       ...(this.preview ? { preview: structuredClone(this.preview) } : {}),
@@ -148,9 +173,11 @@ export class StudioWorkerRun {
       throw new Error('Leave Studio preview before playing.');
     if (this.status === 'paused') this.status = 'running';
     this.pauseRequested = false;
+    this.pauseAfterExplore = undefined;
   }
 
   pause() {
+    if (this.pauseAfterExplore !== undefined) return;
     if (!this.running) return;
     if (this.boundary) this.pauseRequested = true;
     else this.status = 'paused';
@@ -163,14 +190,49 @@ export class StudioWorkerRun {
     if (intent.kind === 'chart-activate' && !this.chartActivations.has(intent.nodeId)) {
       throw new Error('This Chart node has no Score activation binding in the captured run.');
     }
-    const tick = (this.boundary?.tick ?? this.completedThrough) + 1;
+    const tick = this.queueInput(intent, 'user');
+    if (intent.kind === 'explore-set' && (!this.running || this.pauseAfterExplore !== undefined)) {
+      this.pauseAfterExplore = tick;
+      this.deferPreviewInputs(tick);
+      this.status = 'running';
+      this.advance(tick);
+    } else if (this.pauseAfterExplore !== undefined) {
+      this.deferPreviewInputs(this.pauseAfterExplore);
+    }
+    return tick;
+  }
+
+  private deferPreviewInputs(through: number) {
+    if (!this.preview && !this.pendingPreview) return;
+    for (const queued of this.pending)
+      if (queued.intent.kind !== 'explore-set' && queued.tick <= through) queued.tick = through + 1;
+    this.pending.sort((left, right) => left.tick - right.tick);
+  }
+
+  private queueInput(intent: StudioRuntimeIntent, source: QueuedInput['source']) {
+    let tick = Math.max(
+      (this.boundary?.tick ?? this.completedThrough) + 1,
+      this.pending.at(-1)?.tick ?? 0,
+    );
+    if (intent.kind === 'explore-set') {
+      validateStudioExploreValue(
+        this.exploreControl(intent.controlId),
+        intent.value,
+        'Explore value',
+      );
+      tick = Math.ceil(tick / ticksPerMillisecond) * ticksPerMillisecond;
+    }
     if (tick > this.horizonTick) throw new Error('Studio has no remaining input boundaries.');
     if (this.pending.length >= limits.pendingInputs) throw new Error('Studio input queue is full.');
-    if (this.inputs.length + this.pending.length >= limits.runInputs)
+    if (
+      source === 'user' &&
+      this.inputs.length + this.pending.filter(({ source }) => source === 'user').length >=
+        limits.runInputs
+    )
       throw new Error(
         `Studio reached the ${limits.runInputs} input limit. Reset before adding input.`,
       );
-    this.pending.push({ tick, intent: structuredClone(intent) });
+    this.pending.push({ tick, intent: structuredClone(intent), source });
     return tick;
   }
 
@@ -214,6 +276,8 @@ export class StudioWorkerRun {
     this.completedThrough = -1;
     this.pressureHigh = false;
     this.inputs = [];
+    this.exploreChanges = new BoundedRing(limits.exploreChanges);
+    this.exploreSequence = 0;
     this.message = undefined;
   }
 
@@ -224,6 +288,7 @@ export class StudioWorkerRun {
     this.pending = [];
     this.pauseRequested = false;
     this.pauseAfterTick = undefined;
+    this.pauseAfterExplore = undefined;
     this.leavePreview();
   }
 
@@ -247,20 +312,24 @@ export class StudioWorkerRun {
           this.score.nextBoundaryTick() ?? Infinity,
           this.pending[0]?.tick ?? Infinity,
           this.pauseAfterTick ?? Infinity,
+          this.pauseAfterExplore ?? Infinity,
           this.horizonTick,
         );
       if (tick > target) {
         this.completedThrough = target;
         return true;
       }
-      this.boundary ??= {
-        tick,
-        native: tick === delegate,
-        physics: tick === physics,
-        signals: [],
-        signalOverflow: false,
-        closeReserve: false,
-      };
+      if (!this.boundary) {
+        this.boundary = {
+          tick,
+          native: tick === delegate,
+          physics: tick === physics,
+          signals: [],
+          signalOverflow: false,
+          closeReserve: false,
+        };
+        this.applyExploreInputs(this.boundary);
+      }
       if (
         this.boundary.native &&
         !this.engine.advance(
@@ -278,7 +347,12 @@ export class StudioWorkerRun {
   }
 
   private createScore(behaviors?: StudioBehaviorRuntime) {
-    return new StudioScoreRuntime(this.capture.project, {
+    const { project } = this.capture;
+    const program =
+      !project.scenes.length && this.exploreControls.size
+        ? { ...project, scenes: [exploreScene] }
+        : project;
+    return new StudioScoreRuntime(program, {
       start: this.capture.start,
       onArrival: behaviors ? (arrival, depth) => behaviors.arrive(arrival, depth) : undefined,
     });
@@ -286,7 +360,11 @@ export class StudioWorkerRun {
 
   private createBehaviors() {
     const sources = this.capture.behaviorSources;
-    return sources?.length ? new StudioBehaviorRuntime(this.capture.project, sources) : undefined;
+    return sources?.length
+      ? new StudioBehaviorRuntime(this.capture.project, sources, (controlId, value) =>
+          this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
+        )
+      : undefined;
   }
 
   private createPhysics() {
@@ -297,12 +375,62 @@ export class StudioWorkerRun {
   }
 
   private createEngine() {
+    // An idle experiment can be restarted by re-opening demand or capacity.
+    const options = this.exploreControls.size
+      ? { ...this.capture.options, untilComplete: false }
+      : this.capture.options;
     return new SimulationEngine(
       this.capture.model,
-      this.capture.options,
+      options,
       [],
       this.capture.queueSignals ? (change) => this.observeQueueChange(change) : undefined,
+      [...this.exploreControls.values()],
     );
+  }
+
+  private exploreControl(id: string) {
+    const control = this.exploreControls.get(id);
+    if (!control) throw new Error('This Explore control does not exist in the captured run.');
+    return control;
+  }
+
+  private exploreState(): NonNullable<StudioRunState['explore']> {
+    const values: Record<string, boolean | number> = {};
+    const edgeEnabled: Record<string, boolean> = {};
+    for (const { id, target } of this.exploreControls.values()) {
+      const value = this.engine.exploreValue(target);
+      values[id] = value;
+      if (target.kind === 'edge-enabled') edgeEnabled[target.edgeId] = value as boolean;
+    }
+    const pendingValues = Object.fromEntries(
+      this.pending.flatMap(({ intent }) =>
+        intent.kind === 'explore-set' ? [[intent.controlId, intent.value]] : [],
+      ),
+    );
+    return {
+      values,
+      pendingValues,
+      edgeEnabled,
+      changes: structuredClone(this.exploreChanges.values()),
+    };
+  }
+
+  private applyExploreInputs(boundary: Boundary) {
+    for (const queued of this.pending) {
+      if (queued.tick !== boundary.tick) break;
+      const { intent, source } = queued;
+      if (intent.kind !== 'explore-set') continue;
+      const { target } = this.exploreControl(intent.controlId);
+      this.engine.setExploreValue(target, intent.value, boundary.tick / studioScoreTicksPerSecond);
+      boundary.native = true;
+      this.exploreChanges.push({
+        tick: boundary.tick,
+        sequence: ++this.exploreSequence,
+        controlId: intent.controlId,
+        value: intent.value,
+        source,
+      });
+    }
   }
 
   private nextNativeTick(): number | undefined {
@@ -337,8 +465,10 @@ export class StudioWorkerRun {
     const reserveNode = this.capture.queueSignals?.closeReserveNodeId;
     if (boundary.closeReserve && reserveNode) this.engine.closeReserveSlot(reserveNode);
     if (this.engine.getStatus() === 'failed') {
+      this.takeScoreInputs(boundary.tick, true);
       this.fail(this.engine.state().message ?? 'The simulation model failed.');
     } else if (boundary.signalOverflow) {
+      this.takeScoreInputs(boundary.tick, true);
       this.fail(
         `Studio exceeded ${limits.signalsPerBoundary} queue signals at tick ${boundary.tick}.`,
       );
@@ -349,19 +479,28 @@ export class StudioWorkerRun {
     if (this.pendingPreview) this.preview = this.pendingPreview;
     this.pendingPreview = undefined;
     const pauseAtMarker = this.pauseAfterTick !== undefined && boundary.tick >= this.pauseAfterTick;
-    if ((this.pauseRequested || pauseAtMarker) && this.running) this.status = 'paused';
+    const pauseAtExplore =
+      this.pauseAfterExplore !== undefined && boundary.tick >= this.pauseAfterExplore;
+    if ((this.pauseRequested || pauseAtMarker || pauseAtExplore) && this.running)
+      this.status = 'paused';
     if (pauseAtMarker) this.pauseAfterTick = undefined;
+    if (pauseAtExplore) this.pauseAfterExplore = undefined;
     this.pauseRequested = false;
   }
 
-  private takeScoreInputs(tick: number): StudioScoreBoundaryIntent[] {
+  private takeScoreInputs(tick: number, exploreOnly = false): StudioScoreBoundaryIntent[] {
     let inputCount = 0;
     while (this.pending[inputCount]?.tick === tick) inputCount++;
-    return this.pending.splice(0, inputCount).map(({ intent }) => {
+    return this.pending.splice(0, inputCount).flatMap(({ intent, source }) => {
+      if (source === 'behavior' || (exploreOnly && intent.kind !== 'explore-set')) return [];
       const entry = { tick, sequence: this.inputs.length + 1, intent };
+      if (intent.kind === 'explore-set') {
+        this.inputs.push(entry);
+        return [];
+      }
       if (intent.kind !== 'chart-activate') {
         this.inputs.push(entry);
-        return intent;
+        return [intent];
       }
       // Input admission already checked against this immutable binding index.
       const { id: bindingId, action } = this.chartActivations.get(intent.nodeId)!;
@@ -370,7 +509,7 @@ export class StudioWorkerRun {
         ...entry,
         chartActivation: { ...chartActivation, markerId: action.markerId },
       });
-      return { ...action, chartActivation };
+      return [{ ...action, chartActivation }];
     });
   }
 
@@ -415,5 +554,6 @@ export class StudioWorkerRun {
     this.status = 'failed';
     this.message = message;
     this.pending = [];
+    this.pauseAfterExplore = undefined;
   }
 }

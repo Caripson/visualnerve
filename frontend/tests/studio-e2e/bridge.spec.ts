@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { Diagram, Graph } from '../../src/model/types';
 import type { StudioRunState } from '../../src/simulation/protocol';
-import type { StudioEnvelope } from '../../src/studio/document';
+import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import type {
   StudioBridgeActionResult,
   StudioBridgeProjection,
@@ -109,6 +109,156 @@ async function bridgeAccess(
     .toBe(access);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 }
+
+test('REST and MCP share live Explore values, reject invalid inputs, and reset authored defaults without Score', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const { graph } = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+    graph.diagram.name = 'Explore bridge without Score';
+    delete graph.diagram.settings.studio;
+    const seedSource = graph.simulation!.nodes.find((node) => node.type === 'source')!;
+    Object.assign(seedSource.source, { startSeconds: 0.2, burst: 1, maxCount: 1 });
+    const imported = await rest<Graph>('/import', 'POST', { format: 'json', data: graph }, 201);
+    const source = imported.simulation!.nodes.find((node) => node.type === 'source')!;
+    const work = imported.simulation!.nodes.find((node) => node.type === 'work')!;
+    const edge = imported.simulation!.edges.find(({ sourceNodeId }) => sourceNodeId === source.id)!;
+    const graphPath = `/diagrams/${imported.diagram.id}`;
+    const path = `${graphPath}/studio`;
+    const original = await mcp<StudioDocument>(path);
+    expect(original.project).toBeNull();
+    const connection: StudioExploreControl = {
+      id: randomUUID(),
+      label: 'Use primary connection',
+      help: 'Allow arrivals to reach Work.',
+      unit: '',
+      target: { kind: 'edge-enabled', edgeId: edge.id },
+      input: { kind: 'boolean', initial: true },
+    };
+    const staffing = {
+      id: randomUUID(),
+      label: 'Checkout staffing',
+      help: 'Choose the number of open slots.',
+      unit: 'workers',
+      target: { kind: 'work-capacity', nodeId: work.id },
+      input: { kind: 'number', initial: 2, min: 0, max: 4, step: 2 },
+    } satisfies StudioExploreControl;
+    const author = (control: StudioExploreControl) => ({ type: 'exploreControl.upsert', control });
+    const edits = `${path}/commands`;
+    await mcp(
+      edits,
+      'POST',
+      {
+        baseVersion: original.baseVersion,
+        actions: [
+          author(connection),
+          author({ ...staffing, input: { ...staffing.input, initial: 3 } }),
+        ],
+      },
+      422,
+    );
+    expect(await rest<StudioDocument>(path)).toEqual(original);
+    const authored = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: original.baseVersion,
+      actions: [author(connection), author(staffing)],
+    });
+    expect(authored.results.map(({ id }) => id)).toEqual([connection.id, staffing.id]);
+    expect(await mcp<StudioDocument>(path)).toMatchObject({
+      baseVersion: authored.baseVersion,
+      project: { scenes: [], exploreControls: [connection, staffing] },
+    });
+    const saved = await rest<Graph>(graphPath);
+
+    const started = await mcp<Run>(
+      `${path}/runs`,
+      'POST',
+      {
+        baseVersion: authored.baseVersion,
+        durationSeconds: 0.6,
+        seed: 42,
+      },
+      201,
+    );
+    const run = `${path}/runs/${started.id}`;
+    const controls = `${run}/controls`;
+    const values = { [connection.id]: true, [staffing.id]: 2 };
+    const restored = {
+      status: 'paused',
+      state: {
+        tick: 0,
+        model: { nodes: { [work.id]: { capacity: 2 } } },
+        explore: { values, pendingValues: {}, edgeEnabled: { [edge.id]: true }, changes: [] },
+      },
+    };
+    await expect.poll(() => rest<Run>(run)).toMatchObject(restored);
+    const set = (controlId: string, value: number | boolean) => ({
+      kind: 'explore-set',
+      controlId,
+      value,
+    });
+    await rest(controls, 'POST', set(staffing.id, 3), 422);
+    await mcp(controls, 'POST', set(connection.id, 1), 422);
+    expect(await mcp<Run>(run)).toMatchObject(restored);
+
+    await rest(controls, 'POST', set(connection.id, false));
+    await expect
+      .poll(async () => (await mcp<Run>(run)).state?.explore?.edgeEnabled[edge.id])
+      .toBe(false);
+    await mcp(controls, 'POST', set(staffing.id, 4));
+    await expect
+      .poll(() => rest<Run>(run))
+      .toMatchObject({
+        status: 'paused',
+        state: {
+          model: { nodes: { [work.id]: { capacity: 4 } } },
+          explore: {
+            values: { [connection.id]: false, [staffing.id]: 4 },
+            pendingValues: {},
+            changes: [
+              { sequence: 1, controlId: connection.id, value: false, source: 'user' },
+              { sequence: 2, controlId: staffing.id, value: 4, source: 'user' },
+            ],
+          },
+        },
+      });
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await mcp<Run>(run)).status).toBe('completed');
+    const closedEvents = (await rest<Run>(run)).state!.model.events;
+    expect(closedEvents).toContainEqual(
+      expect.objectContaining({ type: 'PARTICLE_CREATED', nodeId: source.id }),
+    );
+    expect(closedEvents).toContainEqual(
+      expect.objectContaining({ type: 'PARTICLE_FAILED', nodeId: source.id }),
+    );
+    expect(
+      closedEvents.some(({ type, edgeId }) => type === 'PARTICLE_ROUTED' && edgeId === edge.id),
+    ).toBe(false);
+
+    await mcp(controls, 'POST', { kind: 'reset' });
+    await expect.poll(() => rest<Run>(run)).toMatchObject(restored);
+    expect(await mcp<Graph>(graphPath)).toEqual(saved);
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await rest<Run>(run)).status).toBe('completed');
+    expect((await mcp<Run>(run)).state!.model.events).toContainEqual(
+      expect.objectContaining({ type: 'PARTICLE_ROUTED', edgeId: edge.id }),
+    );
+    await rest(controls, 'POST', { kind: 'stop' });
+    await mcp(run, 'GET', undefined, 404);
+  } finally {
+    await request.dispose();
+  }
+});
 
 test('REST and MCP author one editable queue project and share reviewed Studio runtime state', async ({
   page,

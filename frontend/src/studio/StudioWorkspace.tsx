@@ -25,7 +25,7 @@ import {
   type StudioSimulationStart,
   type StudioSimulationView,
 } from '../simulation/service';
-import type { StudioWorkerCommand } from '../simulation/protocol';
+import type { StudioExploreIntent, StudioWorkerCommand } from '../simulation/protocol';
 import { getBehaviorLibrary } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
@@ -65,6 +65,15 @@ import {
   upsertStudioExplainStep,
 } from './explain-step-authoring';
 import { useStudioExplainPlayback } from './useStudioExplainPlayback';
+import { StudioExploreControls } from './StudioExploreControls';
+import { StudioExploreEditor } from './StudioExploreEditor';
+import { StudioExploreReadout, studioExploreReadout } from './StudioExploreReadout';
+import {
+  formatStudioExploreValue,
+  removeStudioExploreControl,
+  upsertStudioExploreControl,
+} from './explore-controls';
+import { createStudioExploreExample } from './explore-examples';
 import { StudioKeyframesPanel } from './StudioKeyframesPanel';
 import { StudioStageSprites } from './StudioStageSprites';
 import { StudioStageExportDialog } from './StudioStageExportDialog';
@@ -107,7 +116,7 @@ import {
 } from './layout-sets';
 import { useStudioFullscreen } from './useStudioFullscreen';
 import { projectStudioKeyframes } from './keyframes';
-import type { StudioScorePosition } from './score-runtime';
+import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
 import {
   moveStudioScene,
   removeStudioCue,
@@ -148,8 +157,12 @@ type StudioEdit = {
 };
 type StudioSelection = { spriteId: string; spanId?: string };
 type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
+type ExploreAction =
+  | { kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-stop' }
+  | { kind: 'studio-input'; intent: StudioExploreIntent };
 
 const layoutPreference = 'studio-panel-layout';
+let openingExploreDiagram: string | undefined;
 
 function stageButtonAction(project: StudioProjectV1 | undefined, spriteId: string) {
   const castId = project?.sprites.find(({ id }) => id === spriteId)?.castId;
@@ -216,6 +229,10 @@ export default function StudioWorkspace({
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
   const [chartPreview, setChartPreview] = useState(false);
   const [stagePreview, setStagePreview] = useState(false);
+  const [openedFromExplore] = useState(() => openingExploreDiagram === diagramId);
+  const [exploreMode, setExploreMode] = useState(openedFromExplore);
+  const [exploreReset, setExploreReset] = useState(0);
+  const [creatingExploreExample, setCreatingExploreExample] = useState(false);
   const [stageExport, setStageExport] = useState<StudioStageFrameExportSource>();
   const [frameError, setFrameError] = useState('');
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
@@ -247,9 +264,11 @@ export default function StudioWorkspace({
   const [castId, setCastId] = useState<string>();
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [inspectorTarget, setInspectorTarget] = useState<
-    'chart' | 'sprite' | 'stage' | 'cast' | 'explain'
-  >('sprite');
-  const [panelRequest, setPanelRequest] = useState<{ id: 'inspector' | 'score' | 'code' }>();
+    'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore'
+  >(openedFromExplore ? 'explore' : 'sprite');
+  const [panelRequest, setPanelRequest] = useState<
+    { id: 'inspector' | 'score' | 'code' } | undefined
+  >(() => (openedFromExplore ? { id: 'inspector' } : undefined));
   const [behaviorRequest, setBehaviorRequest] = useState<
     { definitionId: string } & StudioCastBehaviorTarget
   >();
@@ -271,7 +290,7 @@ export default function StudioWorkspace({
   const layoutWrite = useRef(Promise.resolve());
   const layoutRevision = useRef(0);
   const hasScene = !!project?.scenes.length;
-  const scoreAvailable = hasScene || !!run;
+  const scoreAvailable = hasScene || !!run?.project.scenes.length;
   const hasProject = !!project;
   const selectionKey = `studio-selection:${diagramId}`;
   const selectedNodes = useEditor((state) => state.selectedNodes);
@@ -280,8 +299,13 @@ export default function StudioWorkspace({
   const selectedEdgeId = selectedEdges[0];
   useEffect(() => {
     if (selectedNodeId || selectedEdgeId)
-      setInspectorTarget((target) => (target === 'explain' ? target : 'chart'));
+      setInspectorTarget((target) =>
+        target === 'explain' || target === 'explore' ? target : 'chart',
+      );
   }, [selectedNodeId, selectedEdgeId]);
+  useEffect(() => {
+    if (openingExploreDiagram === diagramId) openingExploreDiagram = undefined;
+  }, [diagramId]);
   useEffect(
     () => () => {
       pending.current?.abort();
@@ -308,6 +332,11 @@ export default function StudioWorkspace({
           saved.panels.inspector.open = false;
           if (!scoreAvailable) saved.panels.score.open = false;
         }
+        if (openedFromExplore) {
+          saved.chartsOpen = true;
+          saved.stageOpen = true;
+          saved.panels.inspector.open = true;
+        }
         currentLayout.current = saved;
         setLayout(saved);
       })
@@ -315,7 +344,7 @@ export default function StudioWorkspace({
     return () => {
       active = false;
     };
-  }, [hasProject, scoreAvailable]);
+  }, [hasProject, openedFromExplore, scoreAvailable]);
   useEffect(() => {
     const { db } = workspace.repo;
     let revision = 0;
@@ -392,7 +421,13 @@ export default function StudioWorkspace({
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
   const capture = live && run ? run.project : project;
   const stageFrame = capture?.stageFrame;
-  const stageAudience = stageOnly || stagePreview || chartPreview || explainAudience;
+  const exploring = editable && exploreMode && !chartPreview && !stagePreview && !explainAudience;
+  const exploreControls = (run?.project ?? project)?.exploreControls ?? [];
+  const exploreModel = run?.model ?? graph.simulation;
+  const exploreReadout = exploring
+    ? studioExploreReadout(exploreControls, exploreModel, live)
+    : undefined;
+  const stageAudience = stageOnly || stagePreview || chartPreview || explainAudience || exploring;
   const stageTransport =
     stageOnly && (!!stageFrame || !!capture?.cast.some(({ content }) => content.kind === 'button'));
   const stageRunError = runError || run?.error || live?.message;
@@ -759,12 +794,14 @@ export default function StudioWorkspace({
   function chooseChartPreview(enabled: boolean) {
     previewRevision.current++;
     setChartPreview(enabled);
+    if (enabled) setExploreMode(false);
     setRunError('');
   }
 
   function chooseStagePreview(enabled: boolean) {
     previewRevision.current++;
     setStagePreview(enabled);
+    if (enabled) setExploreMode(false);
     setRunError('');
   }
 
@@ -783,6 +820,81 @@ export default function StudioWorkspace({
           }
         : {}),
     };
+  }
+
+  function openExplore() {
+    if (explainAudience) presentation.close();
+    chooseChartPreview(false);
+    setStagePreview(false);
+    setEditorPreview(undefined);
+    chooseStageTool();
+    setExploreMode(true);
+    setInspectorTarget('explore');
+    revealPanel('inspector');
+  }
+
+  async function openExploreExample(kind: 'queue' | 'redundancy') {
+    if (creatingExploreExample) return;
+    setCreatingExploreExample(true);
+    setRunError('');
+    let example: Graph | undefined;
+    try {
+      example = createStudioExploreExample(kind);
+      openingExploreDiagram = example.diagram.id;
+      await workspace.create(example);
+    } catch (cause) {
+      if (openingExploreDiagram === example?.diagram.id) openingExploreDiagram = undefined;
+      setRunError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setCreatingExploreExample(false);
+    }
+  }
+
+  function updateExplore(action: ExploreAction) {
+    const session = playbackSession.current;
+    const revision = previewRevision.current;
+    const current = () =>
+      session === playbackSession.current &&
+      revision === previewRevision.current &&
+      useEditor.getState().graph?.diagram.id === diagramId;
+    const work = playbackQueue.current.then(async () => {
+      if (!current()) return false;
+      setRunError('');
+      let active = simulationService.studioView(diagramId);
+      if (!active && (action.kind === 'studio-play' || action.kind === 'studio-input')) {
+        await workspace.settled();
+        const saved = useEditor.getState().graph;
+        if (!saved || !current()) return false;
+        active = await simulationService.startStudio(
+          saved,
+          getStudioProject(saved)?.scenes.length ? studioStartOptions(saved) : undefined,
+        );
+        if (!current()) {
+          simulationService.stopStudio(diagramId, active.id);
+          return false;
+        }
+      }
+      if (!active) return false;
+      if (action.kind === 'studio-play' && active.state?.preview)
+        await simulationService.controlStudio(diagramId, active.id, {
+          kind: 'studio-leave-preview',
+        });
+      if (!current()) return false;
+      await simulationService.controlStudio(diagramId, active.id, action);
+      if (action.kind === 'studio-reset') setExploreReset((before) => before + 1);
+      return true;
+    });
+    playbackQueue.current = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    return work;
+  }
+
+  function runExploreAction(kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-stop') {
+    void updateExplore({ kind }).catch((cause) =>
+      setRunError(cause instanceof Error ? cause.message : String(cause)),
+    );
   }
 
   function playStudio(
@@ -872,6 +984,44 @@ export default function StudioWorkspace({
     else setError('Drop one image at a time.');
   }
 
+  const exploreRunEnded = !!run?.error || live?.status === 'completed' || live?.status === 'failed';
+  const exploreRunning = live?.status === 'running';
+  const exploreTransport = (
+    <div className="studio-explore-actions" role="group" aria-label="Explore playback">
+      <button
+        type="button"
+        aria-label="Play Explore"
+        disabled={!exploreControls.length || exploreRunning || exploreRunEnded}
+        onClick={() => runExploreAction('studio-play')}
+      >
+        Play
+      </button>
+      <button
+        type="button"
+        aria-label="Pause Explore"
+        disabled={!exploreRunning}
+        onClick={() => runExploreAction('studio-pause')}
+      >
+        Pause
+      </button>
+      <button
+        type="button"
+        aria-label="Reset Explore"
+        disabled={!run}
+        onClick={() => runExploreAction('studio-reset')}
+      >
+        Reset
+      </button>
+      <button
+        type="button"
+        aria-label="Stop Explore"
+        disabled={!run}
+        onClick={() => runExploreAction('studio-stop')}
+      >
+        Stop
+      </button>
+    </div>
+  );
   const stage = (
     <div
       className="studio-stage"
@@ -940,7 +1090,13 @@ export default function StudioWorkspace({
           />
         )}
       </div>
-      {stageTransport && (scoreAvailable || stageRunError) && (
+      {stageOnly && exploring && (
+        <div className="studio-stage-playback">
+          {exploreTransport}
+          {stageRunError && <span role="alert">{stageRunError}</span>}
+        </div>
+      )}
+      {!exploring && stageTransport && (scoreAvailable || stageRunError) && (
         <div className="studio-stage-playback" role="group" aria-label="Stage playback">
           {scoreAvailable && (
             <>
@@ -1141,9 +1297,22 @@ export default function StudioWorkspace({
       : undefined;
   const target =
     (inspectorTarget === 'chart' && !chartInspectorAvailable) ||
-    (inspectorTarget === 'cast' && !editableCastMember)
+    (inspectorTarget === 'cast' && !editableCastMember) ||
+    (inspectorTarget === 'explore' && !exploring)
       ? 'sprite'
       : inspectorTarget;
+  const exploreStatus = live?.preview
+    ? 'Play to return from the Score preview.'
+    : exploreRunEnded
+      ? 'Reset to start from the captured settings.'
+      : Object.keys(live?.explore?.pendingValues ?? {}).length
+        ? 'Applying change'
+        : exploreRunning
+          ? 'Playing'
+          : live
+            ? 'Paused'
+            : 'Ready to explore';
+  const changes = live?.explore?.changes.slice(-12).reverse();
   const inspector = (
     <>
       <div className="studio-inspector-targets" role="group" aria-label="Inspector target">
@@ -1177,6 +1346,15 @@ export default function StudioWorkspace({
             onClick={() => setInspectorTarget('cast')}
           >
             Cast
+          </button>
+        )}
+        {exploring && (
+          <button
+            type="button"
+            aria-pressed={target === 'explore'}
+            onClick={() => setInspectorTarget('explore')}
+          >
+            Explore controls
           </button>
         )}
       </div>
@@ -1265,6 +1443,84 @@ export default function StudioWorkspace({
           }}
         />
       </div>
+      {target === 'explore' && (
+        <div className="studio-explore-panel">
+          {exploreTransport}
+          {exploreModel?.description && (
+            <details className="studio-explore-disclosure">
+              <summary>Model assumptions</summary>
+              <p>{exploreModel.description}</p>
+            </details>
+          )}
+          <StudioExploreControls
+            key={`${run?.id ?? 'draft'}:${exploreReset}`}
+            controls={exploreControls}
+            values={live?.explore?.values}
+            status={exploreControls.length ? exploreStatus : undefined}
+            error={stageRunError}
+            disabled={exploreRunEnded || !!live?.preview || creatingExploreExample}
+            onChange={(controlId, value) =>
+              updateExplore({
+                kind: 'studio-input',
+                intent: { kind: 'explore-set', controlId, value },
+              })
+            }
+          />
+          {changes && changes.length > 0 && (
+            <details className="studio-explore-disclosure">
+              <summary>Recent Explore changes</summary>
+              <ol>
+                {changes.map(({ tick, sequence, controlId, value, source }) => {
+                  const control = exploreControls.find(({ id }) => id === controlId);
+                  if (!control) return null;
+                  return (
+                    <li key={sequence}>
+                      {control.label}: {formatStudioExploreValue(control, value)} ·{' '}
+                      {(tick / studioScoreTicksPerSecond).toFixed(3)} s ·{' '}
+                      {source === 'behavior' ? 'Behavior' : 'Viewer'}
+                    </li>
+                  );
+                })}
+              </ol>
+            </details>
+          )}
+          <details className="studio-explore-disclosure">
+            <summary>Edit Explore controls</summary>
+            {run && <p>Stop Explore to edit the saved controls.</p>}
+            <StudioExploreEditor
+              graph={graph}
+              controls={project?.exploreControls ?? []}
+              disabled={!!run || creatingExploreExample}
+              onSave={(control) =>
+                edit('Save Explore control', (current) => ({
+                  graph: upsertStudioExploreControl(current, control),
+                }))
+              }
+              onRemove={(id) =>
+                edit('Remove Explore control', (current) => ({
+                  graph: removeStudioExploreControl(current, id),
+                }))
+              }
+            />
+          </details>
+          <div className="studio-explore-actions">
+            <button
+              type="button"
+              disabled={creatingExploreExample}
+              onClick={() => void openExploreExample('redundancy')}
+            >
+              Open redundancy example
+            </button>
+            <button
+              type="button"
+              disabled={creatingExploreExample}
+              onClick={() => void openExploreExample('queue')}
+            >
+              Open queue example
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 
@@ -1618,13 +1874,18 @@ export default function StudioWorkspace({
           <button
             type="button"
             aria-pressed={
-              !chartPreview && !stagePreview && target !== 'explain' && !explainAudience
+              !chartPreview &&
+              !stagePreview &&
+              target !== 'explain' &&
+              !explainAudience &&
+              !exploring
             }
             onClick={() => {
               if (explainAudience) presentation.close();
               chooseChartPreview(false);
               setStagePreview(false);
-              if (target === 'explain') setInspectorTarget('sprite');
+              setExploreMode(false);
+              if (target === 'explain' || target === 'explore') setInspectorTarget('sprite');
             }}
           >
             Build
@@ -1637,11 +1898,15 @@ export default function StudioWorkspace({
             onClick={() => {
               chooseChartPreview(false);
               setStagePreview(false);
+              setExploreMode(false);
               setInspectorTarget('explain');
               revealPanel('inspector');
             }}
           >
             Explain
+          </button>
+          <button type="button" aria-pressed={exploring} onClick={openExplore}>
+            Explore
           </button>
           {hasScene && (
             <button
@@ -1813,22 +2078,35 @@ export default function StudioWorkspace({
         panelRequest={panelRequest}
         onChange={rearrangePanels}
         charts={
-          <div className="studio-charts">
-            <Canvas
-              studioDocked
-              studioSimulation={studioSimulation}
-              chartPreview={
-                chartPreview && !spatial
-                  ? {
-                      targets: chartTargets,
-                      activate: (nodeId) => playStudio(undefined, { kind: 'chart', nodeId }),
-                    }
-                  : undefined
-              }
-            />
-          </div>
+          <>
+            {exploreReadout && (
+              <StudioExploreReadout surface="Charts" facts={exploreReadout.facts} />
+            )}
+            <div className="studio-charts">
+              <Canvas
+                studioDocked
+                studioSimulation={studioSimulation}
+                studioExploreEdges={exploreReadout?.edgeEnabled}
+                chartPreview={
+                  chartPreview && !spatial
+                    ? {
+                        targets: chartTargets,
+                        activate: (nodeId) => playStudio(undefined, { kind: 'chart', nodeId }),
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          </>
         }
-        stage={stage}
+        stage={
+          <>
+            {exploreReadout && (
+              <StudioExploreReadout surface="Stage" facts={exploreReadout.facts} />
+            )}
+            {stage}
+          </>
+        }
         compactAudienceSurface={
           audienceStep
             ? audienceStep.view || player.nodeIds.length || player.edgeIds.length

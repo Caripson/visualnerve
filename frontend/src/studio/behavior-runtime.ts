@@ -79,7 +79,11 @@ export class StudioBehaviorRuntime {
   private previousTick = -1;
   private handlersAtTick = 0;
 
-  constructor(project: StudioProjectV1, sources: readonly StudioBehaviorSource[]) {
+  constructor(
+    project: StudioProjectV1,
+    sources: readonly StudioBehaviorSource[],
+    private readonly applyExplore?: (id: string, value: boolean | number) => void,
+  ) {
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     for (const { id, bodyId } of project.sprites)
       if (bodyId) register(this.spritesByBody, bodyId, id);
@@ -256,6 +260,16 @@ export class StudioBehaviorRuntime {
         if (effect.kind === 'signalScore') {
           signals.push(effect.signal);
           record('applied', effect, `Score signal: ${effect.signal}`);
+        } else if (effect.kind === 'setExploreControl') {
+          try {
+            if (!this.applyExplore) throw new Error('The active run has no Explore host.');
+            this.applyExplore(effect.controlId, effect.value);
+            record('applied', effect, `Explore control: ${effect.controlId} = ${effect.value}`);
+          } catch (cause) {
+            const detail = cause instanceof Error ? cause.message : String(cause);
+            record('error', effect, detail);
+            return `${entry.source.name} (${effect.line}:${effect.column}): ${detail}`;
+          }
         } else if (effect.kind === 'setSpriteOpacity' && event.kind !== 'frameEntered') {
           const driver = this.opacity.get(effect.spriteId);
           if (event.kind === 'spriteExited') {
