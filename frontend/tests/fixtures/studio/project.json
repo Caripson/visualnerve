@@ -17,6 +17,17 @@
       "settings": {
         "grid": true,
         "snap": false,
+        "behaviors": {
+          "definitions": [
+            {
+              "id": "studio-intake-label",
+              "name": "Label intake review",
+              "version": 1,
+              "source": "parameter recipient as node\nparameter label as text\non connectionAdded\n  rename recipient to label\nend"
+            }
+          ],
+          "bindings": []
+        },
         "studio": {
           "schemaVersion": 1,
           "assets": [],
@@ -87,6 +98,28 @@
               "spriteId": "dad10000-0000-4000-8000-000000000003",
               "firstFrame": 30,
               "endFrame": 60
+            }
+          ],
+          "behaviorInstances": [
+            {
+              "id": "dad10000-0000-4000-8000-000000000008",
+              "spriteId": "dad10000-0000-4000-8000-000000000002",
+              "definitionId": "studio-intake-label",
+              "enabled": true,
+              "parameters": {
+                "recipient": "dad00001-0000-4000-8000-000000000002",
+                "label": "Ready for review"
+              }
+            },
+            {
+              "id": "dad10000-0000-4000-8000-000000000009",
+              "spriteId": "dad10000-0000-4000-8000-000000000003",
+              "definitionId": "studio-intake-label",
+              "enabled": false,
+              "parameters": {
+                "recipient": "dad00001-0000-4000-8000-000000000001",
+                "label": "Ready for intake"
+              }
             }
           ]
         }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { getBehaviorLibrary } from '../src/behaviors/document';
 import { blankGraph, newNode, type Graph } from '../src/model/types';
+import { backupGraphIdentity } from '../src/storage/backup-identity';
 import {
   createStudioIdMap,
   emptyStudioProject,
@@ -11,6 +13,7 @@ import {
   type StudioEnvelope,
   type StudioProjectV1,
 } from '../src/studio/document';
+import studioFile from './fixtures/studio/project.json?raw';
 
 const id = () => crypto.randomUUID();
 const path = 'diagram.settings.studio';
@@ -200,6 +203,96 @@ describe('Studio document', () => {
       }),
     );
     expect(idMap).toEqual(createStudioIdMap());
+  });
+
+  it('keeps independent saved Behavior values for same-Cast sprites and remaps them across copies and history', () => {
+    const { graph }: StudioEnvelope = JSON.parse(studioFile);
+    const project = getStudioProject(graph)!;
+    const [front, detail] = project.behaviorInstances!;
+    const library = getBehaviorLibrary(graph);
+    expect(library.bindings).toEqual([]);
+    expect(front.spriteId).toBe(project.sprites[0].id);
+    expect(detail.spriteId).toBe(project.sprites[1].id);
+    expect(front.definitionId).toBe(library.definitions[0].id);
+    expect(detail.definitionId).toBe(front.definitionId);
+    expect(front.parameters).not.toEqual(detail.parameters);
+    expect(front.enabled).toBe(true);
+    expect(detail.enabled).toBe(false);
+
+    const destination = {
+      ...graph,
+      nodes: graph.nodes.map((node) => ({ ...node, id: id() })),
+    };
+    const nodeIds = new Map(
+      graph.nodes.map((node, index) => [node.id, destination.nodes[index].id]),
+    );
+    const copy = remapStudioGraph(destination, nodeIds, { clone: true });
+    const copied = getStudioProject(copy)!;
+    expect(getBehaviorLibrary(copy)).toEqual(library);
+    expect(copied.behaviorInstances).toEqual([
+      {
+        ...front,
+        id: expect.any(String),
+        spriteId: copied.sprites[0].id,
+        parameters: { recipient: destination.nodes[1].id, label: front.parameters.label },
+      },
+      {
+        ...detail,
+        id: expect.any(String),
+        spriteId: copied.sprites[1].id,
+        parameters: { recipient: destination.nodes[0].id, label: detail.parameters.label },
+      },
+    ]);
+    expect(copied.behaviorInstances!.map(({ id }) => id)).not.toEqual([front.id, detail.id]);
+
+    const archiveOnly = {
+      ...detail,
+      id: id(),
+      parameters: { ...detail.parameters, label: graph.nodes[0].id },
+    };
+    const history = withStudio(destination, {
+      ...project,
+      behaviorInstances: [front, detail, archiveOnly],
+    });
+    const identity = backupGraphIdentity(graph, copy);
+    const remapHistory = () =>
+      getStudioProject(
+        remapStudioGraph(history, identity.nodes, { clone: true, idMap: identity.studio }),
+      )!.behaviorInstances!;
+    const first = remapHistory();
+    expect(first.slice(0, 2)).toEqual(copied.behaviorInstances);
+    expect(first[2]).toEqual({
+      ...archiveOnly,
+      id: identity.studio!.behaviorInstances.get(archiveOnly.id),
+      spriteId: copied.sprites[1].id,
+      parameters: { recipient: destination.nodes[0].id, label: graph.nodes[0].id },
+    });
+    expect(first[2].id).not.toBe(archiveOnly.id);
+    expect(remapHistory()).toEqual(first);
+    expect(getStudioProject(graph)?.behaviorInstances).toEqual([front, detail]);
+  });
+
+  it('rejects duplicate instance identities and invalid saved sprite, definition and parameter references', () => {
+    const { graph }: StudioEnvelope = JSON.parse(studioFile);
+    const project = getStudioProject(graph)!;
+    const [front] = project.behaviorInstances!;
+    const validate = (instance: unknown) =>
+      validateStudioGraph(withStudio(graph, { ...project, behaviorInstances: [front, instance] }));
+    expect(() => validate(front)).toThrow('Studio IDs must be unique');
+    for (const [invalid, message] of [
+      [{ spriteId: id() }, 'Choose a sprite in this project'],
+      [{ definitionId: 'missing-definition' }, 'Choose a Behavior definition in this diagram'],
+      [{ enabled: 'true' }, 'Expected a boolean'],
+      [{ parameters: { label: { not: 'a primitive' } } }, 'Expected valid Behavior parameters'],
+      [{ parameters: { recipient: id() } }, 'The node for "recipient" is unavailable'],
+      [{ parameters: { label: 4 } }, 'Parameter "label" requires text'],
+    ] as const)
+      expect(() => validate({ ...front, id: id(), ...invalid })).toThrow(message);
+
+    // Omitted values remain editable and an unknown source version remains saved as data.
+    validate({ ...front, id: id(), enabled: false, parameters: {} });
+    getBehaviorLibrary(graph).definitions[0].version = 999;
+    expect(getStudioProject(graph)?.behaviorInstances).toEqual(project.behaviorInstances);
   });
 
   it('allows end-to-start adjacency and reuse across scenes, and rejects both forms of overlap', () => {

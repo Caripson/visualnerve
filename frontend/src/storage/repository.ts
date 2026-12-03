@@ -167,8 +167,18 @@ function preserveExternalStudio(current: Diagram, next: Diagram): Diagram {
   const incoming = next.settings.studio;
   if (incoming !== undefined && JSON.stringify(incoming) !== JSON.stringify(saved))
     throw new StorageError(422, 'Use Studio commands to change the Studio project.');
-  if (saved === undefined || incoming === saved) return next;
-  return { ...next, settings: { ...next.settings, studio: saved } };
+  if (saved === undefined) return next;
+  const behaviors =
+    next.settings.behaviors === undefined ? current.settings.behaviors : next.settings.behaviors;
+  if (incoming === saved && behaviors === next.settings.behaviors) return next;
+  return {
+    ...next,
+    settings: {
+      ...next.settings,
+      studio: saved,
+      ...(behaviors === undefined ? {} : { behaviors }),
+    },
+  };
 }
 function requireVersion(actual: number, expected: unknown) {
   if (expected === undefined) throw new StorageError(428, 'The current version is required.');

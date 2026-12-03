@@ -339,10 +339,11 @@ func main() {
 	add("PUT", "/settings/project-source-file-limit", "Set this browser's ZIP source-file limit from 500 to 10000; write access required", "ProjectFileLimitSettingInput", "", "200")
 	add("GET", "/diagrams/{diagramId}", "Get complete canonical graph", "", "Graph", "200")
 	add("PATCH", "/diagrams/{diagramId}", "Update diagram using its version", "DiagramPatch", "Diagram", "200")
-	paths["/diagrams/{diagramId}"].(object)["patch"].(object)["description"] = "Update a diagram at its current version with Read + write access. A supplied settings object replaces the ordinary stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin. The saved Studio extension is preserved and cannot be changed through this endpoint."
+	studioSettingsPolicy := " The saved Studio extension is preserved and cannot be changed through this endpoint. For Studio projects, omitting the Behavior library retains the saved library."
+	paths["/diagrams/{diagramId}"].(object)["patch"].(object)["description"] = "Update a diagram at its current version with Read + write access. A supplied settings object replaces the ordinary stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin." + studioSettingsPolicy
 	add("DELETE", "/diagrams/{diagramId}", "Delete diagram and graph; retain owners", "", "", "204")
 	add("PUT", "/diagrams/{diagramId}/graph", "Replace graph transactionally at baseVersion", "Replacement", "Graph", "200")
-	paths["/diagrams/{diagramId}/graph"].(object)["put"].(object)["description"] = "Replace the graph at its current version. The saved Studio extension is preserved and cannot be changed through this endpoint. Node references in that extension must remain valid."
+	paths["/diagrams/{diagramId}/graph"].(object)["put"].(object)["description"] = "Replace the graph at its current version. Studio node references must remain valid." + studioSettingsPolicy
 	add("POST", "/diagrams/{diagramId}/bulk", "Populate or upsert nodes, edges and owners atomically", "Bulk", "Graph", "200")
 	add("GET", "/diagrams/{diagramId}/nodes", "List nodes", "", "Node[]", "200")
 	add("POST", "/diagrams/{diagramId}/nodes", "Create a node with sensible default position", "NodeInput", "Node", "201")

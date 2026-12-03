@@ -1,3 +1,12 @@
+import {
+  behaviorReferenceParameters,
+  getBehaviorLibrary,
+  isBehaviorParameters,
+  remapBehaviorParameters,
+  validateBehaviorLibrary,
+  type BehaviorParameters,
+} from '../behaviors/document';
+import { compileBehavior, validateBehaviorBindings } from '../behaviors/language';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { jsonBytes } from '../security/vault-codec';
@@ -60,6 +69,14 @@ export interface ScoreSpan {
   endFrame: number;
 }
 
+export interface StudioBehaviorInstance {
+  id: UUID;
+  spriteId: UUID;
+  definitionId: string;
+  enabled: boolean;
+  parameters: BehaviorParameters;
+}
+
 export interface StudioProjectV1 {
   schemaVersion: 1;
   assets: StudioAssetV1[];
@@ -68,6 +85,7 @@ export interface StudioProjectV1 {
   scenes: Scene[];
   channels: ScoreChannel[];
   spans: ScoreSpan[];
+  behaviorInstances?: StudioBehaviorInstance[];
 }
 
 export type StudioProjectExtension =
@@ -90,7 +108,8 @@ export const studioAssetLimits = {
 } as const;
 
 const projectPath = 'diagram.settings.studio';
-const collections = ['assets', 'cast', 'sprites', 'scenes', 'channels', 'spans'] as const;
+const requiredCollections = ['assets', 'cast', 'sprites', 'scenes', 'channels', 'spans'] as const;
+const collections = [...requiredCollections, 'behaviorInstances'] as const;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 export class StudioDocumentError extends StorageError {
@@ -288,7 +307,11 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
   // The first slice reserves the identity. The physics catalog will own existence checks.
   if (item.bodyId !== undefined) identity(item.bodyId, `${path}.bodyId`);
   if (Object.hasOwn(item, 'locked'))
-    requireValue(typeof item.locked === 'boolean', `${path}.locked`, 'Sprite lock must be a boolean.');
+    requireValue(
+      typeof item.locked === 'boolean',
+      `${path}.locked`,
+      'Sprite lock must be a boolean.',
+    );
   finite(item.opacity, `${path}.opacity`);
   requireValue(
     item.opacity >= 0 && item.opacity <= 1,
@@ -336,6 +359,69 @@ function span(value: unknown, path: string, fields: FieldCheck): asserts value i
   );
 }
 
+function behaviorInstance(
+  value: unknown,
+  path: string,
+  fields: FieldCheck,
+): asserts value is StudioBehaviorInstance {
+  const item = fields(value, path, ['id', 'spriteId', 'definitionId', 'enabled', 'parameters']);
+  identity(item.id, `${path}.id`);
+  identity(item.spriteId, `${path}.spriteId`);
+  requireValue(
+    typeof item.definitionId === 'string' && item.definitionId.length > 0,
+    `${path}.definitionId`,
+    'Expected a Behavior definition ID.',
+  );
+  requireValue(typeof item.enabled === 'boolean', `${path}.enabled`, 'Expected a boolean.');
+  requireValue(
+    isBehaviorParameters(item.parameters),
+    `${path}.parameters`,
+    'Expected valid Behavior parameters.',
+  );
+}
+
+function validateBehaviorInstances(
+  instances: ReadonlyMap<UUID, StudioBehaviorInstance>,
+  sprites: ReadonlyMap<UUID, SpriteInstance>,
+  graph: Graph,
+  nodeIds?: ReadonlySet<string>,
+) {
+  if (!instances.size) return;
+  const library = getBehaviorLibrary(graph);
+  validateBehaviorLibrary(library);
+  const definitions = new Map(library.definitions.map((definition) => [definition.id, definition]));
+  const programs = new Map<string, ReturnType<typeof compileBehavior>>();
+  for (const [index, instance] of [...instances.values()].entries()) {
+    const path = `${projectPath}.behaviorInstances.${index}`;
+    requireValue(
+      sprites.has(instance.spriteId),
+      `${path}.spriteId`,
+      'Choose a sprite in this project.',
+    );
+    const definition = definitions.get(instance.definitionId);
+    requireValue(
+      definition,
+      `${path}.definitionId`,
+      'Choose a Behavior definition in this diagram.',
+    );
+    const compiled =
+      programs.get(definition.id) ?? compileBehavior(definition.source, definition.version);
+    programs.set(definition.id, compiled);
+    // Keep saved instances portable when their source is a draft or uses an unknown version.
+    if (!compiled.ok) continue;
+    const program = {
+      ...compiled.program,
+      parameters: compiled.program.parameters.filter(({ name }) =>
+        Object.hasOwn(instance.parameters, name),
+      ),
+    };
+    const result = validateBehaviorBindings(program, instance.parameters, {
+      nodeExists: (id) => nodeIds?.has(id) ?? true,
+    });
+    if (!result.ok) requireValue(false, `${path}.parameters`, result.error.message);
+  }
+}
+
 type Interval = { span: ScoreSpan; path: string };
 
 function addInterval(groups: Map<string, Interval[]>, key: string, interval: Interval) {
@@ -357,8 +443,10 @@ function requireDisjoint(groups: Map<string, Interval[]>, message: string) {
 
 function validateProject(
   value: unknown,
-  nodeIds?: ReadonlySet<string>,
+  graph: Graph,
+  verifyChartNodes = true,
 ): StudioProjectV1 | undefined {
+  const nodeIds = verifyChartNodes ? new Set(graph.nodes.map(({ id }) => id)) : undefined;
   let recognized = true;
   const fields: FieldCheck = (input, path, required, optional = []) => {
     requireValue(record(input), path, 'Expected a Studio object.');
@@ -371,13 +459,25 @@ function validateProject(
       recognized = false;
     return input;
   };
-  const project = fields(value, projectPath, ['schemaVersion', ...collections]);
+  const project = fields(
+    value,
+    projectPath,
+    ['schemaVersion', ...requiredCollections],
+    ['behaviorInstances'],
+  );
   const assets = readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
   const cast = readCollection<CastMember>(project.cast, 'cast', castMember, fields);
   const sprites = readCollection<SpriteInstance>(project.sprites, 'sprites', sprite, fields);
   const scenes = readCollection<Scene>(project.scenes, 'scenes', scene, fields);
   const channels = readCollection<ScoreChannel>(project.channels, 'channels', channel, fields);
   const spans = readCollection<ScoreSpan>(project.spans, 'spans', span, fields);
+  if (Object.hasOwn(project, 'behaviorInstances'))
+    validateBehaviorInstances(
+      readCollection(project.behaviorInstances, 'behaviorInstances', behaviorInstance, fields),
+      sprites,
+      graph,
+      nodeIds,
+    );
 
   let total = 0;
   for (const { byteLength } of assets.values()) total += byteLength;
@@ -481,7 +581,7 @@ export function getStudioProject(graph: Graph): StudioProjectV1 | undefined {
   const value = graph.diagram.settings.studio;
   if (!record(value) || value.schemaVersion !== 1) return;
   try {
-    return validateProject(value, new Set(graph.nodes.map(({ id }) => id)));
+    return validateProject(value, graph);
   } catch (error) {
     if (!(error instanceof StudioDocumentError)) throw error;
   }
@@ -489,7 +589,7 @@ export function getStudioProject(graph: Graph): StudioProjectV1 | undefined {
 
 export function validateStudioGraph(graph: Graph): void {
   const value = readExtension(graph);
-  if (value?.schemaVersion === 1) validateProject(value, new Set(graph.nodes.map(({ id }) => id)));
+  if (value?.schemaVersion === 1) validateProject(value, graph);
 }
 
 export type StudioIdMap = Record<(typeof collections)[number], Map<UUID, UUID>>;
@@ -502,6 +602,7 @@ export function createStudioIdMap(): StudioIdMap {
     scenes: new Map(),
     channels: new Map(),
     spans: new Map(),
+    behaviorInstances: new Map(),
   };
 }
 
@@ -516,11 +617,7 @@ export function remapStudioGraph(
   const changes = (ids: ReadonlyMap<string, string>) => [...ids].some(([from, to]) => from !== to);
   const remapping =
     clone || changes(nodeIds) || (!!idMap && collections.some((key) => changes(idMap[key])));
-  const chartNodes = new Set(graph.nodes.map(({ id }) => id));
-  const project =
-    value.schemaVersion === 1
-      ? validateProject(value, remapping ? undefined : chartNodes)
-      : undefined;
+  const project = value.schemaVersion === 1 ? validateProject(value, graph, !remapping) : undefined;
   if (!project) {
     if (remapping)
       throw new StudioDocumentError(
@@ -543,7 +640,8 @@ export function remapStudioGraph(
   };
 
   const studio = structuredClone(project);
-  for (const key of collections) for (const item of studio[key]) item.id = remap(key, item.id);
+  for (const key of collections)
+    for (const item of studio[key] ?? []) item.id = remap(key, item.id);
   for (const member of studio.cast)
     if (member.content.kind === 'asset')
       member.content.assetId = remap('assets', member.content.assetId);
@@ -557,7 +655,23 @@ export function remapStudioGraph(
     item.channelId = remap('channels', item.channelId);
     item.spriteId = remap('sprites', item.spriteId);
   }
-  validateProject(studio, chartNodes);
+  if (studio.behaviorInstances?.length) {
+    const references = new Map(
+      getBehaviorLibrary(graph).definitions.map((definition) => [
+        definition.id,
+        behaviorReferenceParameters(definition),
+      ]),
+    );
+    for (const instance of studio.behaviorInstances) {
+      instance.spriteId = remap('sprites', instance.spriteId);
+      instance.parameters = remapBehaviorParameters(
+        instance.parameters,
+        references.get(instance.definitionId) ?? [],
+        nodeIds,
+      );
+    }
+  }
+  validateProject(studio, graph);
   if (idMap)
     for (const key of collections) for (const [from, to] of maps[key]) idMap[key].set(from, to);
 

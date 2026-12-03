@@ -27,8 +27,8 @@ export function backupGraphIdentity(source: Graph, imported: Graph): BackupGraph
   const after = getStudioProject(imported);
   if (before && after) {
     const studio = createStudioIdMap();
-    for (const key of ['assets', 'cast', 'sprites', 'scenes', 'channels', 'spans'] as const)
-      for (const [from, to] of pair(before[key], after[key])) studio[key].set(from, to);
+    for (const key of Object.keys(studio) as (keyof StudioIdMap)[])
+      for (const [from, to] of pair(before[key] ?? [], after[key] ?? [])) studio[key].set(from, to);
     identity.studio = studio;
   }
   return identity;

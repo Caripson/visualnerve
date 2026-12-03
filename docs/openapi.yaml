@@ -41633,7 +41633,7 @@
         "summary": "Get complete canonical graph"
       },
       "patch": {
-        "description": "Update a diagram at its current version with Read + write access. A supplied settings object replaces the ordinary stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin. The saved Studio extension is preserved and cannot be changed through this endpoint.",
+        "description": "Update a diagram at its current version with Read + write access. A supplied settings object replaces the ordinary stored settings. Read the current graph and include the other existing keys when changing canvasGuides, showRulers or rulerOrigin. The saved Studio extension is preserved and cannot be changed through this endpoint. For Studio projects, omitting the Behavior library retains the saved library.",
         "operationId": "patch_diagrams_diagramId",
         "parameters": [
           {
@@ -56970,7 +56970,7 @@
     },
     "/diagrams/{diagramId}/graph": {
       "put": {
-        "description": "Replace the graph at its current version. The saved Studio extension is preserved and cannot be changed through this endpoint. Node references in that extension must remain valid.",
+        "description": "Replace the graph at its current version. Studio node references must remain valid. The saved Studio extension is preserved and cannot be changed through this endpoint. For Studio projects, omitting the Behavior library retains the saved library.",
         "operationId": "put_diagrams_diagramId_graph",
         "parameters": [
           {
