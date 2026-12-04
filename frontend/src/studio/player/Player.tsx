@@ -147,7 +147,9 @@ function PlayerSession({
     : moving
       ? 'Preparing'
       : live
-        ? live.status === 'paused' && !live.score.started
+        ? live.status === 'paused' &&
+          !live.score.started &&
+          !(explain && player.status === 'paused')
           ? 'Ready'
           : statusNames[live.status]
         : running

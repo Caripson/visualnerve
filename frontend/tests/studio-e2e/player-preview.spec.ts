@@ -228,12 +228,25 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   await expect(headings).toHaveText([load.label, primary.label]);
   await button(player, 'Explain').click();
   const currentStep = player.getByRole('region', { name: 'Current Explain step', exact: true });
+  const status = player.getByLabel('Playback status', { exact: true });
+  const clock = player.getByText(/^Simulation /);
   await expect(currentStep.getByRole('heading')).toHaveText(steps[0].title);
+  await expect(currentStep.getByText('Experiment paused', { exact: true })).toBeVisible();
   await expect(headings).toHaveText([primary.label, load.label]);
   await expect(readout).toContainText('Primary route: On');
   await expect(readout).not.toContainText('Reserve route:');
+  await expect(status).toHaveText('Paused');
+  await expect(clock).toHaveText('Simulation 0.000 s');
+  await button(player, 'Play').click();
+  await expect(status).toHaveText('Playing');
+  await expect(clock).not.toHaveText('Simulation 0.000 s');
+  await button(player, 'Pause').click();
+  await expect(status).toHaveText('Paused');
   await controls.getByRole('checkbox', { name: primary.label, exact: true }).click();
   await expect(readout).toContainText('Primary route: Off');
+  await button(player, 'Play').click();
+  await expect(readout).toContainText('Last route: Route arrivals → Reserve path');
+  await button(player, 'Pause').click();
 
   await button(player, 'Next step').click();
   await expect(currentStep.getByRole('heading')).toHaveText(steps[1].title);
@@ -246,6 +259,12 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   await expect(headings).toHaveText([load.label, primary.label]);
   await expect(readout).toContainText('Primary route: Off');
   await expect(readout).not.toContainText('Reserve route:');
+  await button(player, 'Reset').click();
+  await expect(currentStep.getByRole('heading')).toHaveText(steps[0].title);
+  await expect(currentStep.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(status).toHaveText('Paused');
+  await expect(clock).toHaveText('Simulation 0.000 s');
+  await expect(readout).toContainText('Primary route: On');
 
   const downloading = page.waitForEvent('download');
   await button(dialog, 'Download Player package').click();
@@ -254,6 +273,7 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     new TextDecoder().decode(files['content.json']),
   ) as StudioPlayerContent;
   const packed = getStudioProject(content.graph)!;
+  expect(packed.scenes).toEqual([]);
   const [packedLoad, packedPrimary, packedReserve] = packed.exploreControls!;
   expect(content.exposedControlIds).toEqual([packedLoad.id, packedPrimary.id]);
   expect(packed.explainSteps?.map(({ exploreControlIds }) => exploreControlIds)).toEqual([

@@ -98,6 +98,40 @@ describe('canonical Studio Explore examples', () => {
     });
   });
 
+  it('displays a traversed reserve route after its audience control is removed', () => {
+    const { graph, model, project } = example('redundancy');
+    const reserve = graph.edges.find(({ externalId }) => externalId === 'reserve-route')!;
+    const controls = project.exploreControls!.filter(
+      ({ target }) => target.kind !== 'edge-enabled' || target.edgeId !== reserve.id,
+    );
+    const primary = controls.find(({ label }) => label === 'Primary route')!;
+    const run = new StudioWorkerRun({
+      project: { ...project, exploreControls: controls },
+      model,
+      options: model.defaults,
+    });
+    run.play();
+    run.advance(9_375);
+    expect(studioExploreReadout(controls, model, run.state()).facts).toContainEqual({
+      id: 'route',
+      label: 'Last route',
+      value: 'Primary route',
+    });
+
+    run.input({ kind: 'explore-set', controlId: primary.id, value: false });
+    run.advance(15_375);
+    const state = run.state();
+    expect(state.model.metrics).toMatchObject({ completed: 5, failed: 0 });
+    expect(state.model.events).toContainEqual(
+      expect.objectContaining({ type: 'PARTICLE_ROUTED', edgeId: reserve.id }),
+    );
+    expect(studioExploreReadout(controls, model, state).facts).toContainEqual({
+      id: 'route',
+      label: 'Last route',
+      value: 'Route arrivals → Reserve path',
+    });
+  });
+
   it('reduces actual queue pressure when staffing rises and stops new arrivals at zero load', () => {
     const { run, nodeId, advance, set } = example('queue');
     const desk = nodeId('desk');

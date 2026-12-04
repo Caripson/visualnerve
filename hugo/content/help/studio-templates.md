@@ -42,6 +42,8 @@ Select **Play** in Score. The 30-frame-per-second scene counts **3**, **2**, **1
 
 Open **Explore** and select **Play**. The abstract model offers one item per second at the start and sends each new item to the first open route. Turn off **Primary route** and look for **Last route: Reserve route** in the readout. Turn off the reserve too and watch **Failed deliveries** increase. Open either route to resume new deliveries. Change **Offered load** to test a different input rate. **Reset** clears the run and restores the original routes and input rate.
 
+If you share a route control, the readout can also show traffic using another connection from the same source. A connection without its own control is shown by the names of its endpoints.
+
 ### Bouncing ball
 
 Select **Ball** and open **Sprite Behaviors** in Inspector. Select **Floor contact**, choose **Review saved source**, then **Allow saved source**. Play the example in Score. The ball falls under gravity of 9.81 m/s². Its mass is 1 kg and its restitution is 0.75. Its first floor contact changes its color, increments **Hits** and releases the Score wait. **Reset** restores the ball's pose and the counter.

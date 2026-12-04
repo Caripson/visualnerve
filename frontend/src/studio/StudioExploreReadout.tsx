@@ -13,7 +13,7 @@ export function studioExploreReadout(
   live: StudioRunState | undefined,
 ) {
   const explore = live?.explore;
-  const links = new Map<string, StudioExploreControl>();
+  const links = new Map<string, string>();
   const edgeEnabled = { ...explore?.edgeEnabled };
   const facts: ExploreFact[] = [];
   for (const control of controls) {
@@ -24,7 +24,7 @@ export function studioExploreReadout(
       value: formatStudioExploreValue(control, value),
     });
     if (control.target.kind === 'edge-enabled' && typeof value === 'boolean') {
-      links.set(control.target.edgeId, control);
+      links.set(control.target.edgeId, control.label);
       edgeEnabled[control.target.edgeId] = value;
     }
     if (control.target.kind === 'work-capacity') {
@@ -38,15 +38,19 @@ export function studioExploreReadout(
     }
   }
   if (links.size) {
+    const edges = model?.edges ?? [];
     const controlledSources = new Set(
-      model?.edges.filter(({ id }) => links.has(id)).map(({ sourceNodeId }) => sourceNodeId),
+      edges.filter(({ id }) => links.has(id)).map(({ sourceNodeId }) => sourceNodeId),
     );
-    const sourcesWithOpenLinks = new Set(
-      model?.edges
-        .filter(({ id }) => edgeEnabled[id] !== false)
-        .map(({ sourceNodeId }) => sourceNodeId),
+    const openRoutes = new Map(
+      edges
+        .filter(
+          ({ id, sourceNodeId }) =>
+            controlledSources.has(sourceNodeId) && edgeEnabled[id] !== false,
+        )
+        .map((edge) => [edge.id, edge]),
     );
-    const closedRoutes = [...controlledSources].some((id) => !sourcesWithOpenLinks.has(id));
+    const closedRoutes = controlledSources.size > 0 && openRoutes.size === 0;
     const lastLinkChange =
       explore?.changes.reduce(
         (tick, change) => (typeof change.value === 'boolean' ? change.tick : tick),
@@ -58,10 +62,16 @@ export function studioExploreReadout(
     for (let index = events.length - 1; index >= 0; index--) {
       const { type, edgeId, timeSeconds } = events[index];
       if (timeSeconds < after) break;
-      if (type === 'PARTICLE_ROUTED' && edgeId && edgeEnabled[edgeId] !== false) {
-        lastRoute = links.get(edgeId)?.label;
-        if (lastRoute) break;
+      if (type !== 'PARTICLE_ROUTED' || !edgeId) continue;
+      const edge = openRoutes.get(edgeId);
+      if (!edge) continue;
+      lastRoute = links.get(edgeId);
+      if (lastRoute === undefined) {
+        const source = model?.nodes.find(({ id }) => id === edge.sourceNodeId)?.name;
+        const target = model?.nodes.find(({ id }) => id === edge.targetNodeId)?.name;
+        lastRoute = `${source ?? 'Source'} → ${target ?? 'Destination'}`;
       }
+      break;
     }
     facts.unshift({
       id: 'route',

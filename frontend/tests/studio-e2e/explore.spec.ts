@@ -121,6 +121,35 @@ test('switches real deliveries to reserve, measures a total outage, then recover
   await expectBothReadouts(page, 'Failed deliveries: 0');
 });
 
+test('shows actual reserve deliveries when only the primary route has an Explore control', async ({
+  page,
+}) => {
+  await openExample(page, 'Redundancy');
+  const editing = inspector(page).getByText('Edit Explore controls', { exact: true });
+  await editing.click();
+  const editor = inspector(page).getByRole('region', { name: 'Explore authoring', exact: true });
+  await editor.getByRole('combobox', { name: 'Explore control', exact: true }).selectOption({
+    label: 'Reserve route',
+  });
+  await editor.getByRole('button', { name: 'Remove control', exact: true }).click();
+  await editor.getByRole('button', { name: 'Confirm control removal', exact: true }).click();
+
+  const controls = exploreControls(page);
+  const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
+  await expect(controls.getByRole('checkbox', { name: 'Reserve route', exact: true })).toHaveCount(
+    0,
+  );
+  await editing.click();
+  await runAction(page, 'Play').click();
+  await expectBothReadouts(page, 'Last route: Primary route');
+  await primary.click();
+  await expect(primary).not.toBeChecked();
+  await expectBothReadouts(page, 'Last route: Route arrivals → Reserve path');
+  const delivered = await metric(readout(page), 'Delivered');
+  await expect.poll(() => metric(readout(page), 'Delivered')).toBeGreaterThan(delivered);
+  await expectBothReadouts(page, 'Failed deliveries: 0');
+});
+
 test.describe('Explore on a touch device', () => {
   test.use({ hasTouch: true });
 

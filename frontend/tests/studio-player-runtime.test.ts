@@ -198,6 +198,72 @@ it('admits only a published Explore control with its authored value bounds', asy
   expect(runtime.getState().live?.explore?.values[load.id]).toBe(3600);
 });
 
+it('plays and resets markerless Explain experiments on the same captured worker', async () => {
+  const graph = createStudioExploreExample('redundancy');
+  const project = getStudioProject(graph)!;
+  const [, primary, reserve] = project.exploreControls!;
+  const step = (
+    title: string,
+    controlId: string,
+    pauseForExperiment: boolean,
+  ): StudioExplainStep => ({
+    id: crypto.randomUUID(),
+    title,
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    exploreControlIds: [controlId],
+    pauseForExperiment,
+  });
+  const hidden = step('Internal route', reserve.id, false);
+  const experiment = step('Try the open route', primary.id, true);
+  const continuing = step('Run with the new route', primary.id, false);
+  const steps = [hidden, experiment, continuing];
+  const { content } = projectStudioPlayer(
+    withStudioProject(graph, { ...project, explainSteps: steps }),
+    {
+      sceneIds: [],
+      explainStepIds: steps.map(({ id }) => id),
+      controlIds: [primary.id],
+    },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const { open, commands } = workers();
+  const runtime = new StudioPlayerRuntime(content, open);
+  const host = runtime.explainHost;
+  const signal = new AbortController().signal;
+  expect(runtime.project.scenes).toEqual([]);
+  await host.enterStep(hidden, signal, 'initial');
+  expect(open).not.toHaveBeenCalled();
+
+  await host.enterStep(experiment, signal, 'next');
+  expect(runtime.getState().live).toMatchObject({ status: 'paused', tick: 0 });
+  expect(commands).not.toHaveBeenCalled();
+  await host.setPaused!(experiment, false, signal);
+  expect(runtime.getState().live?.status).toBe('running');
+  expect(runtime.getState().live!.tick).toBeGreaterThan(0);
+  await host.setPaused!(experiment, true, signal);
+  await runtime.setControl(primary.id, false, undefined, { explainStepId: experiment.id, signal });
+  const tick = runtime.getState().live!.tick;
+
+  await host.enterStep(continuing, signal, 'next');
+  expect(runtime.getState().live).toMatchObject({
+    status: 'running',
+    explore: { values: { [primary.id]: false } },
+  });
+  expect(runtime.getState().live!.tick).toBeGreaterThan(tick);
+  expect(open).toHaveBeenCalledOnce();
+
+  await host.enterStep(experiment, signal, 'restart');
+  expect(runtime.getState().live).toMatchObject({
+    status: 'paused',
+    tick: 0,
+    explore: { values: { [primary.id]: true } },
+  });
+  expect(open).toHaveBeenCalledOnce();
+  runtime.clear();
+});
+
 it('enforces Explain step scopes within the package and aborts a stale edit before dispatch', async () => {
   const graph = createStudioExploreExample('redundancy');
   const project = getStudioProject(graph)!;

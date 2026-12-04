@@ -384,8 +384,22 @@ export class StudioPlayerRuntime {
         const current = this.run;
         const action = step.score;
         if (!action) {
-          if (current && reason === 'restart') await this.resetRun(current, signal);
-          else if (current && step.pauseForExperiment) await this.setPaused(current, true, signal);
+          const hasControls = this.controlsForStep(step.id).length > 0;
+          if (!current && !hasControls) return;
+          const run = current ?? this.start();
+          try {
+            if (!current) await this.wait(run, () => true, signal);
+            else if (reason === 'restart') await this.resetRun(run, signal);
+            signal.throwIfAborted();
+            const status = this.view.live?.status;
+            if (step.pauseForExperiment && status === 'running')
+              await this.setPaused(run, true, signal);
+            else if (!step.pauseForExperiment && hasControls && status === 'paused')
+              await this.setPaused(run, false, signal);
+          } catch (issue) {
+            if (!current && signal.aborted && this.run === run) this.stopRun();
+            throw issue;
+          }
           return;
         }
         if (current && action.mode === 'continue' && reason !== 'restart') {
