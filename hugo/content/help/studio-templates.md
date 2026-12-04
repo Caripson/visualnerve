@@ -20,7 +20,7 @@ With Hugo 0.140 or later on your PATH, **Guide** in the local editor opens Help 
 
 ## Arrange the workspace
 
-Open the panels you need from **Window**. Drag a panel's title bar to an edge to dock it, or drop it in the workspace to float it. To group utility panels as tabs, drop one panel on another's title bar. Drag the free area of a grouped header to move the whole group. Use the grip to move only the active tab.
+Open the panels you need from **Window**. Drag a panel's title bar to an edge to dock it, or drop it in the workspace where the outline appears to float it. To swap Stage and Charts, drop one on the other's docked title bar. To group utility panels as tabs, drop one panel on another's title bar. Drag the free area of a grouped header to move the whole group. Use the grip to move only the active tab.
 
 Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to float it. Add **Shift** to move the entire tab group. Choose a panel's **Maximize** button for more room. Press **Escape** or choose **Restore** to return to the saved arrangement with focus on the **Maximize** button.
 

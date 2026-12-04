@@ -1344,14 +1344,32 @@ export function StudioDock({
       const overHeader = hit?.closest('.studio-dock-surface-header');
       const swap = otherDocked && otherPane?.contains(hit) && (overHeader || !edge);
       const placement = swap ? otherPlacement : edge;
+      const floating =
+        canFloatSurfaces &&
+        zone &&
+        !placement &&
+        hit &&
+        body.current?.contains(hit) &&
+        !hit.closest('.studio-dock-panel, .studio-dock-cast-slot')
+          ? fitFloating(
+              {
+                ...(floatingSurfaces?.[active.id] ?? defaultFloatingSurface(active.id, dimensions)),
+                x: clientX - bounds.left - 20,
+                y: clientY - bounds.top - 16,
+              },
+              dimensions,
+            )
+          : undefined;
       if (done) {
         if (placement) arrangeSurface(active.id, placement);
+        else if (floating) floatSurface(active.id, floating);
       } else
         setDrop({
           surfaceOnly: true,
           placement: swap ? undefined : placement,
           swapTarget: swap ? other : undefined,
           floatTarget: canFloatSurfaces ? false : undefined,
+          floating,
         });
       return;
     }
@@ -1469,7 +1487,7 @@ export function StudioDock({
         floating
           ? 'Drag or use arrow keys to move. Drop at an edge or use Alt+arrow to dock.'
           : canFloatSurfaces
-            ? 'Drag to dock, swap or float. Alt+arrow docks and Alt+F floats.'
+            ? 'Drop at an edge to dock, on the other docked surface to swap, or in your workspace to float. Alt+arrow docks and Alt+F floats.'
             : chartsOpen && stageOpen
               ? 'Drag to an edge to dock, onto the other panel’s title bar to swap, or use Alt+arrow.'
               : 'Drag to an edge or use Alt+arrow to show both views.'

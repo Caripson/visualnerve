@@ -454,6 +454,53 @@ test('floats, moves, resizes and docks Stage and Charts without replacing their 
     await expect(canvas).toHaveAttribute('data-dock-probe', 'original');
 });
 
+test('floats either surface at a free drop point inside its own canvas', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const body = page.locator('.studio-dock-body');
+  const bounds = (await body.boundingBox())!;
+  const stage = body.locator('.studio-dock-stage');
+  const charts = body.locator('.studio-dock-charts');
+  await stage.getByRole('button', { name: 'Move Stage panel', exact: true }).press('Alt+ArrowLeft');
+  await expectBefore(stage, charts, 'x');
+
+  for (const [pane, name, side] of [
+    [stage, 'Stage', 'Left'],
+    [charts, 'Charts', 'Right'],
+  ] as const) {
+    const title = pane
+      .getByRole('heading', { name, exact: true })
+      .locator('.studio-dock-surface-title');
+    const header = (await title.boundingBox())!;
+    const area = (await pane.boundingBox())!;
+    const point = { x: area.x + area.width / 2, y: area.y + area.height * 0.6 };
+    await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+    await page.mouse.down();
+    let previewRect;
+    try {
+      await page.mouse.move(point.x, point.y, { steps: 8 });
+      const preview = body.locator('.studio-dock-float-preview');
+      await expect(preview).toBeVisible({ timeout: 2000 });
+      previewRect = await floatingRect(preview);
+      const [x, y, width, height] = previewRect;
+      expect(Math.abs(x - Math.min(point.x - bounds.x - 20, bounds.width - width))).toBeLessThan(2);
+      expect(Math.abs(y - Math.min(point.y - bounds.y - 16, bounds.height - height))).toBeLessThan(
+        2,
+      );
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(pane).toHaveAttribute('data-surface-placement', 'floating');
+    await expect.poll(() => floatingRect(pane)).toEqual(previewRect);
+    await pane
+      .getByRole('button', { name: `Move ${name} panel`, exact: true })
+      .press(`Alt+Arrow${side}`);
+    await expectBefore(stage, charts, 'x');
+  }
+});
+
 test('recovers both floating surfaces from a saved layout after unlock and a compact viewport', async ({
   page,
 }) => {
