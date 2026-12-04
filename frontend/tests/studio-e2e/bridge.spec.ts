@@ -6,6 +6,7 @@ import { unzipSync } from 'fflate';
 import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
 import type { StudioReplayVerification, StudioRunState } from '../../src/simulation/protocol';
 import type { TemplateRecord } from '../../src/storage/database';
+import { withStudioProject } from '../../src/studio/authoring';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import { getStudioProject } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
@@ -3458,6 +3459,165 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
     await expect.poll(async () => (await read()).state?.tick).toBe(0);
     expect(await read()).not.toHaveProperty('lastReplay');
     await rest(controls, 'POST', { kind: 'stop' });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('seeks across scenes and spans without advancing live physics or the model', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const envelope = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const project = getStudioProject(createStudioPhysicsExample('bounce'))!;
+  const [liveScene] = project.scenes;
+  const previewScene = { id: randomUUID(), name: 'Inspect the scene', frameCount: 30 };
+  const channel = { id: randomUUID(), sceneId: previewScene.id, name: 'Inspection labels' };
+  const [early, late] = project.sprites
+    .slice(0, 2)
+    .map((sprite) => ({ ...sprite, id: randomUUID() }));
+  const ball = project.sprites.find(({ name }) => name === 'Ball')!;
+  const body = project.bodies!.find(({ type }) => type === 'dynamic')!;
+  body.restitution = 0;
+  delete project.behaviorInstances;
+  project.scenes.push(previewScene);
+  project.channels.push(channel);
+  project.sprites.push(early, late);
+  project.spans.push(
+    { id: randomUUID(), spriteId: early.id, channelId: channel.id, firstFrame: 0, endFrame: 10 },
+    { id: randomUUID(), spriteId: late.id, channelId: channel.id, firstFrame: 10, endFrame: 30 },
+  );
+  const marker = {
+    id: randomUUID(),
+    sceneId: previewScene.id,
+    frame: 12,
+    name: 'Inspect the second span',
+  };
+  project.markers = [marker];
+  project.cues = [
+    {
+      id: randomUUID(),
+      sceneId: liveScene.id,
+      frame: 12,
+      action: { kind: 'wait', signal: 'live' },
+    },
+    ...[2, marker.frame].map((frame) => ({
+      id: randomUUID(),
+      sceneId: previewScene.id,
+      frame,
+      action: { kind: 'wait' as const, signal: `inspection-${frame}` },
+    })),
+  ];
+  envelope.graph.diagram.name = 'Studio · Physics seek';
+  envelope.graph = withStudioProject(envelope.graph, project);
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'physics-seek.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${envelope.graph.diagram.id}/studio`;
+    const saved = await rest<StudioDocument>(studio);
+    const start = { baseVersion: saved.baseVersion, seed: 42, durationSeconds: 8 };
+    const started = await rest<Run>(`${studio}/runs`, 'POST', start, 201);
+    const path = `${studio}/runs/${started.id}`;
+    const controls = `${path}/controls`;
+    const read = () => mcp<Run>(path);
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const play = score.getByRole('button', { name: 'Play', exact: true });
+    const stage = page.locator('.studio-dock-stage .studio-stage');
+    const sprite = (id: string) => stage.locator(`[data-sprite-id="${id}"]`);
+    const livePosition = { sceneId: liveScene.id, frame: 12 };
+
+    await play.click();
+    await expect
+      .poll(async () => (await read()).state)
+      .toMatchObject({
+        status: 'running',
+        score: { position: livePosition, waits: [expect.objectContaining({ signal: 'live' })] },
+        physics: { contacts: expect.arrayContaining([expect.objectContaining({ kind: 'begin' })]) },
+      });
+    await expect(sprite(ball.id)).toBeVisible();
+
+    const seek = async (frame: number) => {
+      await score.getByLabel('Preview frame', { exact: true }).fill(String(frame));
+      await score.getByRole('button', { name: 'Preview', exact: true }).click();
+      await expect(
+        score.getByText(`Previewing ${previewScene.name}, frame ${frame}`),
+      ).toBeVisible();
+      const { preview, ...live } = (await read()).state!;
+      expect(preview?.position).toEqual({ sceneId: previewScene.id, frame });
+      return live;
+    };
+    await score.getByLabel('Preview scene', { exact: true }).selectOption(previewScene.id);
+    const frozen = await seek(2);
+    expect(frozen).toMatchObject({
+      status: 'paused',
+      score: { position: livePosition },
+      inputs: [],
+    });
+    expect(frozen.tick).toBeGreaterThan(0);
+    expect(frozen.model.metrics.completed).toBeGreaterThan(0);
+    expect(frozen.physics!.contacts.map(({ kind }) => kind)).toContain('begin');
+    expect(frozen.physics!.contacts.map(({ kind }) => kind)).not.toContain('end');
+    expect(frozen.trace.every(({ position }) => position.sceneId === liveScene.id)).toBe(true);
+    await expect(sprite(early.id)).toBeVisible();
+    await expect(sprite(late.id)).toHaveCount(0);
+    await expect(sprite(ball.id)).toHaveCount(0);
+
+    expect(await seek(marker.frame)).toEqual(frozen);
+    await expect(sprite(early.id)).toHaveCount(0);
+    await expect(sprite(late.id)).toBeVisible();
+    await expect(play).toBeDisabled();
+
+    await score.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+    await expect.poll(async () => (await rest<Run>(path)).state).toEqual(frozen);
+    await expect(sprite(ball.id)).toBeVisible();
+    await expect(sprite(late.id)).toHaveCount(0);
+    await play.click();
+    await expect
+      .poll(async () => (await read()).state?.model.metrics.completed)
+      .toBeGreaterThan(frozen.model.metrics.completed);
+    const resumed = (await read()).state!;
+    expect(resumed.physics!.tick).toBeGreaterThan(frozen.physics!.tick);
+    expect(resumed.physics!.contacts).toEqual(frozen.physics!.contacts);
+    expect(resumed.score).toEqual(frozen.score);
+    expect(resumed.trace).toEqual(frozen.trace);
+    expect(resumed.inputs).toEqual(frozen.inputs);
+    expect((await rest<StudioDocument>(studio)).project).toEqual(saved.project);
+
+    await rest(controls, 'POST', { kind: 'stop' });
+    const explicit = await mcp<Run>(
+      `${studio}/runs`,
+      'POST',
+      { ...start, start: { markerId: marker.id } },
+      201,
+    );
+    const explicitPath = `${studio}/runs/${explicit.id}`;
+    await expect
+      .poll(() => rest<Run>(explicitPath))
+      .toMatchObject({
+        status: 'paused',
+        state: {
+          tick: 0,
+          score: { started: false, position: { sceneId: previewScene.id, frame: marker.frame } },
+        },
+      });
+    await mcp(`${explicitPath}/controls`, 'POST', { kind: 'stop' });
   } finally {
     await request.dispose();
   }
