@@ -751,6 +751,40 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     return update.state;
   };
 
+  it('starts on an exact Score frame with an explicitly empty saved physics scenario', async () => {
+    const config = capture([cueAtNormal(0), { ...cueAtNormal(5), id: 'target' }]);
+    config.start = normal(5);
+    config.project.physics = { id: 'world', pixelsPerMetre: 100, gravityMps2: 0 };
+    config.project.bodies = [];
+    config.initialBodyIds = [];
+    send({ kind: 'studio-start', capture: config });
+    await vi.waitFor(() => expect(messages).not.toHaveLength(0));
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-state' });
+    expect(state()).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      trace: [],
+      score: { position: normal(5), started: false },
+      physics: { tick: 0, bodies: [] },
+    });
+
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    expect(state().trace.filter(({ kind }) => kind === 'arrival' || kind === 'cue')).toMatchObject([
+      { kind: 'arrival', tick: 0, position: normal(5), via: 'start' },
+      { kind: 'cue', tick: 0, cueId: 'target' },
+    ]);
+
+    send({ kind: 'studio-reset' });
+    expect(state()).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      trace: [],
+      score: { position: normal(5), started: false },
+      physics: { tick: 0, bodies: [] },
+    });
+  });
+
   it('commits paused experiment edits without authored Score, rejecting invalid values and restoring defaults', async () => {
     const value = exploreCapture();
     value.project.scenes = [];

@@ -418,7 +418,7 @@ scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => 
     (import.meta.env.DEV || __VISUAL_NERVE_PLAYER_RUNTIME__) &&
     command.kind === 'studio-start' &&
     command.capture.project.physics &&
-    command.capture.project.bodies?.length
+    (command.capture.project.bodies?.length || command.capture.initialBodyIds !== undefined)
   ) {
     loadingStudio = import('../studio/physics-runtime').then(
       ({ StudioPhysicsRuntime: PhysicsRuntime }) => {

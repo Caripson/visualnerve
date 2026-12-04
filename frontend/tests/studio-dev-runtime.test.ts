@@ -104,6 +104,345 @@ it('links the MCP setup instructions to the opted-in Studio workspace on the sam
   expect(instructions).toContain('Required bridge origin: --allowed-origin http://127.0.0.1:5183');
 });
 
+async function studioPreviewFixture() {
+  configure(true, '1', studioUrl);
+  const { blankGraph } = await import('../src/model/types');
+  const { WorkspaceDatabase } = await import('../src/storage/database');
+  const { SimulationService } = await import('../src/simulation/service');
+  const { StudioWorkerRun } = await import('../src/simulation/studio-worker');
+  const { emptyStudioProject, getStudioProject } = await import('../src/studio/document');
+  const { StudioPhysicsRuntime } = await import('../src/studio/physics-runtime');
+  const workers: PreviewWorker[] = [];
+  class PreviewWorker {
+    onmessage?: (event: MessageEvent<StudioWorkerUpdate>) => void;
+    run?: InstanceType<typeof StudioWorkerRun>;
+    terminated = false;
+    constructor() {
+      workers.push(this);
+    }
+    postMessage(command: StudioWorkerCommand) {
+      if (command.kind === 'studio-start')
+        this.run = new StudioWorkerRun(command.capture, StudioPhysicsRuntime);
+      else if (command.kind === 'studio-preview') {
+        this.run!.seekPreview(command.position);
+        this.ack();
+      } else if (command.kind === 'studio-leave-preview') {
+        this.run!.leavePreview();
+        this.ack();
+      }
+    }
+    emit(data: StudioWorkerUpdate) {
+      this.onmessage?.(new MessageEvent('message', { data }));
+    }
+    ack() {
+      this.emit({ kind: 'studio-state', state: this.run!.state() });
+    }
+    terminate() {
+      this.terminated = true;
+      this.run?.dispose();
+    }
+  }
+  vi.stubGlobal('Worker', PreviewWorker);
+  const held = new Set<string>();
+  const requests: string[] = [];
+  vi.stubGlobal('navigator', {
+    locks: {
+      async request<T>(name: string, options: LockOptions, callback: (lock: object | null) => T) {
+        if (!options.ifAvailable) throw new Error('Expected a nonblocking lock.');
+        requests.push(name);
+        if (held.has(name)) return callback(null);
+        held.add(name);
+        try {
+          await Promise.resolve();
+          return await callback({ name });
+        } finally {
+          held.delete(name);
+        }
+      },
+      async query() {
+        return { held: [...held].map((name) => ({ name })) };
+      },
+    },
+  });
+  const db = new WorkspaceDatabase(`studio-preview-start-${crypto.randomUUID()}`);
+  const service = new SimulationService(db);
+  await db.initialize();
+  await db.settings.put({ key: 'storage-consent', value: true });
+  const sceneId = crypto.randomUUID();
+  async function saveDiagram(name: string) {
+    const graph = blankGraph(name, 'flowchart');
+    graph.diagram.settings.studio = {
+      ...emptyStudioProject(),
+      scenes: [{ id: sceneId, name: 'Intro', frameCount: 20 }],
+    };
+    await db.diagrams.put(graph.diagram);
+    return graph;
+  }
+  const graph = await saveDiagram('Preview to run');
+  const diagramId = graph.diagram.id;
+  const position = { sceneId, frame: 7 };
+  async function pausedPreview() {
+    const run = await service.startStudio(graph);
+    await service.controlStudio(diagramId, run.id, { kind: 'studio-preview', position });
+    return service.studioView(diagramId)!;
+  }
+  async function cleanup() {
+    service.dispose();
+    await db.delete();
+  }
+  return {
+    db,
+    service,
+    workers,
+    graph,
+    diagramId,
+    position,
+    pausedPreview,
+    cleanup,
+    requests,
+    held,
+    saveDiagram,
+    projectOf: getStudioProject,
+  };
+}
+
+it('keeps the original Score preview through worker failure and transfers its lease after a confirmed start', async () => {
+  const {
+    db,
+    service,
+    workers,
+    graph,
+    diagramId,
+    position,
+    pausedPreview,
+    cleanup,
+    requests,
+    held,
+    projectOf,
+  } = await studioPreviewFixture();
+  try {
+    const project = projectOf(graph)!;
+    project.physics = { id: crypto.randomUUID(), gravityMps2: 0, pixelsPerMetre: 100 };
+    project.bodies = [];
+    await db.diagrams.put(graph.diagram);
+    const old = await pausedPreview();
+    const previousWorker = workers[0];
+    expect(old.state?.preview?.position).toEqual(position);
+    expect(requests).toHaveLength(2); // The run lock and its paused marker.
+    const originalLocks = [...held];
+    const saved = structuredClone(graph);
+    saved.diagram.version++;
+    // Viewport and new scenario choices leave the captured Stage and Score preview equivalent.
+    saved.diagram.settings.viewport = { x: 90, y: 120, zoom: 2 };
+    const physicsScenario = { id: crypto.randomUUID(), name: 'Empty world', initialBodyIds: [] };
+    projectOf(saved)!.physicsScenarios = [physicsScenario];
+    await db.diagrams.put(saved.diagram);
+    const request = { runId: old.id, snapshotId: old.snapshotId };
+    const options = {
+      baseVersion: saved.diagram.version,
+      start: position,
+      physicsScenarioId: physicsScenario.id,
+    };
+    const first = service.startStudioFromPreview(saved, options, request);
+    const failed = expect(first).rejects.toMatchObject({ status: 500, message: 'Worker failed.' });
+    await vi.waitFor(() => expect(workers).toHaveLength(2));
+    expect(service.studioView(diagramId)).toBe(old);
+    workers[1].emit({ kind: 'error', message: 'Worker failed.' });
+    await failed;
+    expect(workers[1].terminated).toBe(true);
+    expect(previousWorker.terminated).toBe(false);
+    expect(service.studioView(diagramId)).toBe(old);
+    expect([...held]).toEqual(originalLocks);
+
+    const observed: string[] = [];
+    const unsubscribe = service.subscribe(() =>
+      observed.push(service.studioView(diagramId)?.id ?? 'none'),
+    );
+    const second = service.startStudioFromPreview(saved, options, request);
+    await vi.waitFor(() => expect(workers).toHaveLength(3));
+    expect(observed).toEqual([]);
+    expect(service.studioView(diagramId)).toBe(old);
+    workers[2].ack();
+    const replacement = await second;
+    unsubscribe();
+    expect(replacement.id).not.toBe(old.id);
+    expect(replacement.diagramVersion).toBe(saved.diagram.version);
+    expect(replacement.physicsScenarioId).toBe(physicsScenario.id);
+    expect(replacement.state).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      score: { position, started: false },
+      physics: { tick: 0, bodies: [] },
+    });
+    expect(replacement.state?.preview).toBeUndefined();
+    expect(observed).toEqual([replacement.id]);
+    expect(previousWorker.terminated).toBe(true);
+    expect(workers[2].terminated).toBe(false);
+    expect(requests).toHaveLength(2);
+    expect([...held]).toEqual(originalLocks);
+    expect(await db.graph(diagramId)).toEqual(saved);
+  } finally {
+    await cleanup();
+  }
+});
+
+it('never publishes an idle preview candidate that is cancelled before worker confirmation', async () => {
+  const { service, workers, graph, diagramId, position, cleanup, held } =
+    await studioPreviewFixture();
+  try {
+    const abort = new AbortController();
+    const options = { baseVersion: graph.diagram.version, start: position };
+    const start = service.startStudioFromPreview(graph, options, { signal: abort.signal });
+    const cancelled = expect(start).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(workers).toHaveLength(1));
+    expect(service.studioView(diagramId)).toBeUndefined();
+    await expect(service.settleBeforeAppUpdate()).rejects.toThrow();
+    abort.abort();
+    await cancelled;
+    workers[0].ack();
+    expect(workers[0].terminated).toBe(true);
+    expect(service.studioView(diagramId)).toBeUndefined();
+    await vi.waitFor(() => expect(held.size).toBe(0));
+    await expect(service.settleBeforeAppUpdate()).resolves.toBeUndefined();
+
+    const retry = service.startStudioFromPreview(graph, options, {});
+    await vi.waitFor(() => expect(workers).toHaveLength(2));
+    expect(service.studioView(diagramId)).toBeUndefined();
+    workers[1].ack();
+    await expect(retry).resolves.toMatchObject({
+      state: { status: 'paused', score: { position } },
+    });
+  } finally {
+    await cleanup();
+  }
+});
+
+it('rejects stale captured sources and rechecks the saved revision after candidate acknowledgement', async () => {
+  const { db, service, workers, graph, diagramId, position, pausedPreview, cleanup } =
+    await studioPreviewFixture();
+  try {
+    const old = await pausedPreview();
+    const request = { runId: old.id, snapshotId: old.snapshotId };
+    const renamed = structuredClone(graph);
+    renamed.diagram.name = 'Different Stage title';
+    renamed.diagram.version++;
+    await db.diagrams.put(renamed.diagram);
+    await expect(
+      service.startStudioFromPreview(
+        renamed,
+        { baseVersion: renamed.diagram.version, start: position },
+        request,
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('Studio or Stage content changed'),
+    });
+    expect(workers).toHaveLength(1);
+
+    const saved = structuredClone(graph);
+    saved.diagram.version = renamed.diagram.version + 1;
+    await db.diagrams.put(saved.diagram);
+    const start = service.startStudioFromPreview(
+      saved,
+      { baseVersion: saved.diagram.version, start: position },
+      request,
+    );
+    const stale = expect(start).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('saved Studio revision changed'),
+    });
+    await vi.waitFor(() => expect(workers).toHaveLength(2));
+    const latest = structuredClone(saved);
+    latest.diagram.version++;
+    await db.diagrams.put(latest.diagram);
+    workers[1].ack();
+    await stale;
+    expect(service.studioView(diagramId)).toBe(old);
+    expect(workers[0].terminated).toBe(false);
+    expect(workers[1].terminated).toBe(true);
+
+    let current = true;
+    const superseded = service.startStudioFromPreview(
+      latest,
+      { baseVersion: latest.diagram.version, start: position },
+      { ...request, isCurrent: () => current },
+    );
+    const cancelled = expect(superseded).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('cancelled'),
+    });
+    await vi.waitFor(() => expect(workers).toHaveLength(3));
+    workers[2].ack();
+    current = false;
+    await cancelled;
+    expect(service.studioView(diagramId)).toBe(old);
+    expect(workers[2].terminated).toBe(true);
+  } finally {
+    await cleanup();
+  }
+});
+
+it('disposes a worker missing its startup acknowledgement and keeps the old preview', async () => {
+  const { service, workers, graph, diagramId, position, pausedPreview, cleanup } =
+    await studioPreviewFixture();
+  try {
+    const old = await pausedPreview();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const start = service.startStudioFromPreview(
+      graph,
+      { baseVersion: graph.diagram.version, start: position },
+      { runId: old.id, snapshotId: old.snapshotId },
+    );
+    const timedOut = expect(start).rejects.toMatchObject({ status: 504 });
+    await vi.waitFor(() => expect(workers).toHaveLength(2));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await timedOut;
+    workers[1].ack();
+    expect(workers[1].terminated).toBe(true);
+    expect(workers[0].terminated).toBe(false);
+    expect(service.studioView(diagramId)).toBe(old);
+  } finally {
+    vi.useRealTimers();
+    await cleanup();
+  }
+});
+
+it('counts a hidden preview startup against the worker limit and cancels it when the old preview is changed', async () => {
+  const { service, workers, graph, diagramId, position, pausedPreview, cleanup, saveDiagram } =
+    await studioPreviewFixture();
+  try {
+    const old = await pausedPreview();
+    await service.startStudio(await saveDiagram('Second'));
+    await service.startStudio(await saveDiagram('Third'));
+    const fourth = await saveDiagram('Fourth');
+    const options = { baseVersion: graph.diagram.version, start: position };
+    const start = service.startStudioFromPreview(graph, options, {
+      runId: old.id,
+      snapshotId: old.snapshotId,
+    });
+    const cancelled = expect(start).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('cancelled'),
+    });
+    await vi.waitFor(() => expect(workers).toHaveLength(4));
+    await expect(service.startStudio(fourth)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('At most 4'),
+    });
+    await service.controlStudio(diagramId, old.id, { kind: 'studio-leave-preview' });
+    await cancelled;
+    expect(service.studioView(diagramId)?.id).toBe(old.id);
+    expect(service.studioView(diagramId)?.state?.preview).toBeUndefined();
+    expect(workers[0].terminated).toBe(false);
+    expect(workers[3].terminated).toBe(true);
+    await expect(service.startStudio(fourth)).resolves.toMatchObject({
+      diagramId: fourth.diagram.id,
+    });
+  } finally {
+    await cleanup();
+  }
+});
+
 it('admits only captured Chart activations without writing the diagram', async () => {
   configure(true, '1', studioUrl);
   const { blankGraph, newNode } = await import('../src/model/types');

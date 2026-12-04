@@ -250,6 +250,7 @@ Review and allow both sources. Start playback and activate the sender. The recip
 | **Hold Score** | Holds automatic frame advances. Queues and bodies keep moving, and matching signals can still arrive. |
 | **Goto** and **Loop** | Move the Score cursor. Skipped frames run no cues. Entering the destination runs its cues and leaves the current model, body state and instance counters in place. |
 | **Preview frame** | Samples the chosen authored frame with a frozen live snapshot, when one exists. Scrubbing skips handler dispatch. **Return to live Score** restores the paused live cursor. |
+| **Start from preview** | Starts a new run at the confirmed Score frame. Model and physics initialize at tick zero using the chosen scenarios. The destination arrival dispatches on Play. |
 | **Verify replay** | Rebuilds the paused or completed boundary from the exact capture and recorded inputs. A successful verification preserves that boundary for a later Play. |
 | **Reset** | Returns to the captured inputs, initial model and body state, and initial Score position. Use **Stop run** followed by **Play** to capture a newer saved revision. |
 

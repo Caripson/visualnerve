@@ -442,6 +442,8 @@ Where `capabilities.spanBehaviorBindings` is available, a `{spanId}` target in `
 
 `POST /diagrams/{diagramId}/studio/runs` validates enabled Studio v4 attachment scopes, parameters and statically known physics and Explore arguments at the saved revision before reserving a worker. A capture supports up to 500 sprite, span and frame attachments. An invalid known host argument returns `422 STUDIO_BEHAVIOR_INVALID_PARAMETERS` with the attachment path and source position. Player preparation runs the same checks on its published selection. [Run start validation](docs/STUDIO_DEV_MCP.md#start-a-studio-run)
 
+To initialize a new capture at an exact presentation position, send `start: {sceneId, frame}` with the saved `baseVersion`. Choose `scenarioId` and `physicsScenarioId` independently. The model and physics start at tick zero, and Reset returns to the captured Score position. Stop an existing run via its controls before creating another through the API. [Studio run inputs](docs/STUDIO_DEV_MCP.md#start-a-studio-run)
+
 With `capabilities.behaviorFaultPause`, a Studio v4 runtime fault returns `paused` status and `state.behaviorFault` on the run projection. Play and live inputs return 409 until Reset or Stop. Read-only Score preview remains available. [Inspect a Behavior fault](docs/STUDIO_DEV_MCP.md#inspect-a-behavior-fault)
 
 For running Studio captures, the `/studio/runs/{runId}/controls` endpoint accepts `sprite-activate` with a captured `spriteId`. The response reports `acceptedActivationTick`. The existing operation receipt preserves that acknowledgement on retry. `GET /studio` advertises `capabilities.spriteActivation`. [Stage activation and source review](docs/STUDIO_DEV_MCP.md#activate-a-stage-sprite)

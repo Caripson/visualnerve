@@ -643,7 +643,10 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"baseVersion": ordinal, "seed": count,
 		"durationSeconds": duration, "scenarioId": studioScenarioID(),
 		"physicsScenarioId": object{"type": "string", "format": "uuid", "description": "Saved physics scenario. Omit to start every saved body. The simulation scenario can be selected independently."},
-		"start":             object{"oneOf": []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")}},
+		"start": object{
+			"oneOf":       []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")},
+			"description": "Saved starting marker or exact scene and frame. The new model and physics start at tick zero. Reset returns to this Score position.",
+		},
 		"queueSignals":      studioQueueSignals(signal, id),
 		"useModelBehaviors": boolean,
 	})

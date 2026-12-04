@@ -73,6 +73,10 @@ import { removeStudioChartBinding, setStudioChartBinding } from './chart-authori
 import { StudioChartInteractions } from './StudioChartInteractions';
 import { StudioScore } from './StudioScore';
 import { StudioScoreControls } from './StudioScoreControls';
+import {
+  StudioPreviewStartDialog,
+  type StudioPreviewScenarioSelection,
+} from './StudioPreviewStartDialog';
 import { StudioScenePicker } from './StudioScenePicker';
 import { StudioExplainPanel } from './StudioExplainPanel';
 import {
@@ -222,6 +226,20 @@ type StageMemberDraft = {
 type StudioPreviewActivation =
   | { kind: 'chart'; nodeId: string }
   | { kind: 'stage-sprite'; spriteId: string; input: StageActivationInput };
+type StudioPreviewStartRequest = {
+  diagramId: string;
+  position: StudioScorePosition;
+  sceneName: string;
+  editRevision: number;
+  previewRevision: number;
+  session: symbol;
+  run?: Pick<StudioSimulationView, 'id' | 'snapshotId'>;
+  modelScenarios: readonly { id: string; name: string }[];
+  physicsScenarios: readonly { id: string; name: string }[];
+  initial: StudioPreviewScenarioSelection;
+  controller: AbortController;
+  submitting: boolean;
+};
 type StudioEdit = {
   graph: Graph;
   castId?: string;
@@ -466,6 +484,10 @@ function StudioWorkspaceView({
     [graph.simulation, live, run],
   );
   const [editorPreview, setEditorPreview] = useState<StudioScorePosition>();
+  const [previewStart, setPreviewStart] = useState<{
+    request: StudioPreviewStartRequest;
+    error?: string;
+  }>();
   const [replayRun, setReplayRun] = useState<string>();
   const [editingSceneId, setEditingSceneId] = useState<string>();
   const [channelViews, setChannelViews] = useState<ReadonlyMap<string, StudioChannelVisibility>>(
@@ -556,6 +578,8 @@ function StudioWorkspaceView({
   useStudioExplainPlayback(diagramId, playbackQueue, studioStartOptions, prepareExplainView);
   const playbackSession = useRef(Symbol());
   const previewRevision = useRef(0);
+  const scorePreviewRevision = useRef(0);
+  const previewStartRequest = useRef<StudioPreviewStartRequest>(undefined);
   const userSelected = useRef(false);
   const userArrangedPanels = useRef(false);
   const layoutWrite = useRef(Promise.resolve());
@@ -587,6 +611,8 @@ function StudioWorkspaceView({
   useEffect(
     () => () => {
       playbackSession.current = Symbol();
+      previewStartRequest.current?.controller.abort();
+      previewStartRequest.current = undefined;
       simulationService.stopStudio(diagramId);
     },
     [diagramId],
@@ -1494,10 +1520,15 @@ function StudioWorkspaceView({
     setEditingSceneId(id);
   }
 
+  function changeEditorPreview(position?: StudioScorePosition) {
+    scorePreviewRevision.current++;
+    setEditorPreview(position);
+  }
+
   function previewScore(position: StudioScorePosition) {
     setScoreEditError('');
     if (!run) {
-      setEditorPreview(position);
+      changeEditorPreview(position);
       return;
     }
     const capturedScene = run.project.scenes.find(({ id }) => id === position.sceneId);
@@ -1505,7 +1536,127 @@ function StudioWorkspaceView({
       setScoreEditError('Stop the current run to preview a scene or frame added after it started.');
       return;
     }
+    scorePreviewRevision.current++;
     runControl({ kind: 'studio-preview', position });
+  }
+
+  function openPreviewStart() {
+    if (!previewPosition || previewStartRequest.current) return;
+    const editor = useEditor.getState();
+    if (editor.graph?.diagram.id !== diagramId) return;
+    const active = simulationService.studioView(diagramId);
+    if (
+      active?.id !== run?.id ||
+      active?.snapshotId !== run?.snapshotId ||
+      (active && (active.error || !active.state?.preview || active.state.status === 'running'))
+    ) {
+      setRunError(active?.error ?? 'The Score preview changed. Preview the frame again.');
+      return;
+    }
+    const scene = (active?.project ?? project)?.scenes.find(
+      ({ id }) => id === previewPosition.sceneId,
+    );
+    if (!scene) return;
+    const modelScenarios = (editor.graph.simulation?.scenarios ?? []).map(({ id, name }) => ({
+      id,
+      name,
+    }));
+    const physicsScenarios = (getStudioProject(editor.graph)?.physicsScenarios ?? []).map(
+      ({ id, name }) => ({ id, name }),
+    );
+    const scenarioId = active ? active.options.scenarioId : requestedScenarioId;
+    const physicsScenarioId = active ? active.physicsScenarioId : requestedPhysicsScenarioId;
+    const request = {
+      diagramId,
+      position: { ...previewPosition },
+      sceneName: scene.name,
+      editRevision: editor.editRevision,
+      previewRevision: scorePreviewRevision.current,
+      session: playbackSession.current,
+      run: active && { id: active.id, snapshotId: active.snapshotId },
+      modelScenarios,
+      physicsScenarios,
+      initial: {
+        scenarioId: modelScenarios.find(({ id }) => id === scenarioId)?.id ?? '',
+        physicsScenarioId: physicsScenarios.find(({ id }) => id === physicsScenarioId)?.id ?? '',
+      },
+      controller: new AbortController(),
+      submitting: false,
+    };
+    previewStartRequest.current = request;
+    setPreviewStart({ request });
+  }
+
+  function cancelPreviewStart() {
+    const request = previewStartRequest.current;
+    previewStartRequest.current = undefined;
+    request?.controller.abort();
+    setPreviewStart(undefined);
+  }
+
+  function startPreviewRun(selection: StudioPreviewScenarioSelection) {
+    const request = previewStartRequest.current;
+    if (!request || request.submitting) return;
+    request.submitting = true;
+    setPreviewStart({ request });
+    const signal = request.controller.signal;
+    const isOpenRequest = () =>
+      previewStartRequest.current === request &&
+      !signal.aborted &&
+      playbackSession.current === request.session &&
+      useEditor.getState().graph?.diagram.id === request.diagramId;
+    const isCurrent = () =>
+      isOpenRequest() &&
+      scorePreviewRevision.current === request.previewRevision &&
+      useEditor.getState().editRevision === request.editRevision;
+    playbackQueue.current = playbackQueue.current.then(async () => {
+      let started: StudioSimulationView | undefined;
+      try {
+        if (signal.aborted) return;
+        await workspace.settled();
+        const saved = useEditor.getState().graph;
+        if (!saved || !isCurrent())
+          throw new StorageError(
+            409,
+            'The Score preview changed. Close this dialog and preview the frame again.',
+          );
+        started = await simulationService.startStudioFromPreview(
+          saved,
+          {
+            ...studioStartOptions(saved),
+            baseVersion: saved.diagram.version,
+            start: request.position,
+            scenarioId: selection.scenarioId || undefined,
+            physicsScenarioId: selection.physicsScenarioId || undefined,
+          },
+          { runId: request.run?.id, snapshotId: request.run?.snapshotId, signal, isCurrent },
+        );
+        if (!isOpenRequest()) return;
+
+        previewStartRequest.current = undefined;
+        setPreviewStart(undefined);
+        changeEditorPreview(undefined);
+        setRunError('');
+        const audience = presentation.getState();
+        if (audience.open && audience.source === 'explain' && audience.diagramId === diagramId)
+          presentation.close();
+        requestAnimationFrame(() => {
+          if (playbackSession.current === request.session && !previewStartRequest.current)
+            scoreRegion.current?.focus({ preventScroll: true });
+        });
+        await simulationService.controlStudio(diagramId, started.id, { kind: 'studio-play' });
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        const active = simulationService.studioView(diagramId);
+        if (previewStartRequest.current === request) {
+          request.submitting = false;
+          setPreviewStart({
+            request,
+            error: active?.id === request.run?.id ? (active?.error ?? message) : message,
+          });
+        } else if (started && active?.id === started.id) setRunError(message);
+      }
+    });
   }
 
   function runControl(command: StudioControlCommand) {
@@ -1751,7 +1902,7 @@ function StudioWorkspaceView({
     if (explainAudience) presentation.close();
     chooseChartPreview(false);
     setStagePreview(false);
-    setEditorPreview(undefined);
+    changeEditorPreview(undefined);
     chooseStageTool();
     setExploreMode(true);
     setInspectorTarget('explore');
@@ -2119,7 +2270,7 @@ function StudioWorkspaceView({
                 aria-label="Play Stage"
                 disabled={live?.status === 'running' || !!behaviorFault}
                 onClick={() => {
-                  setEditorPreview(undefined);
+                  changeEditorPreview(undefined);
                   playStudio(undefined, undefined, true);
                 }}
               >
@@ -2843,9 +2994,16 @@ function StudioWorkspaceView({
           onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
           onPreview={previewScore}
           onLeavePreview={() => {
-            if (run) runControl({ kind: 'studio-leave-preview' });
-            else setEditorPreview(undefined);
+            if (run) {
+              scorePreviewRevision.current++;
+              runControl({ kind: 'studio-leave-preview' });
+            } else changeEditorPreview(undefined);
           }}
+          onStartFromPreview={
+            !run || (live && live.status !== 'running' && !run.error && !replaying)
+              ? openPreviewStart
+              : undefined
+          }
           onAddMarker={(name, frame) =>
             saveScoreMarker({ id: crypto.randomUUID(), sceneId: scene.id, name, frame })
           }
@@ -3409,6 +3567,20 @@ function StudioWorkspaceView({
       {stageExport && (
         <StudioStageExportDialog source={stageExport} close={() => setStageExport(undefined)} />
       )}
+      {previewStart?.request.diagramId === diagramId && (
+        <StudioPreviewStartDialog
+          sceneName={previewStart.request.sceneName}
+          frame={previewStart.request.position.frame}
+          replacesRun={!!previewStart.request.run}
+          modelScenarios={previewStart.request.modelScenarios}
+          physicsScenarios={previewStart.request.physicsScenarios}
+          initial={previewStart.request.initial}
+          busy={previewStart.request.submitting}
+          error={previewStart.error}
+          onCancel={cancelPreviewStart}
+          onStart={startPreviewRun}
+        />
+      )}
       {behaviorAttachment && attachingDefinition && editable && project && (
         <StudioCastBehaviorAttachment
           key={attachingDefinition.id}
@@ -3505,7 +3677,7 @@ function StudioWorkspaceView({
               ? () => {
                   setError('');
                   if (!run && !livePosition)
-                    setEditorPreview({
+                    changeEditorPreview({
                       sceneId: stageKeyframeRequest.sceneId,
                       frame: stageKeyframeRequest.sceneFrame,
                     });

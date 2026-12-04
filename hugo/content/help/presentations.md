@@ -150,6 +150,8 @@ To edit at the current playhead from Stage, select **Edit Stage keyframes** in t
 
 Move the Score playhead to the frame you want and add a marker or cue from its track. Select a saved marker or cue on the timeline to preview its frame and open its editor. Use the editor to change or remove it. To delete a marker that another item uses, update or remove that reference first.
 
+To play from a previewed frame, choose **Start from preview** in Score. Select **Model scenario** and **Physics scenario** when available, then choose **Start new run**. The simulation starts at tick zero and Score starts at the displayed frame. **Reset** restores those starting conditions. Cancel closes the dialog and keeps the previous preview.
+
 Drag a saved marker or cue along its track, or focus it and press Left or Right Arrow. Hold Shift with an arrow key to move ten frames. One **Undo** restores the previous frame. Start a new run to play the saved timing. Select a point on the frame code track to open that frame in **Code**.
 
 ## Add an experiment to an Explain step

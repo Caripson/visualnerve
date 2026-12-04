@@ -44363,6 +44363,7 @@
             "type": "integer"
           },
           "start": {
+            "description": "Saved starting marker or exact scene and frame. The new model and physics start at tick zero. Reset returns to this Score position.",
             "oneOf": [
               {
                 "additionalProperties": false,

@@ -56,6 +56,7 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   onIntent: (intent: StudioScoreIntent) => void;
   onPreview: (position: StudioScorePosition) => void;
   onLeavePreview: () => void;
+  onStartFromPreview?: () => void;
 }
 
 function ScoreScenarioSelect({
@@ -236,6 +237,7 @@ export function StudioScoreControls({
   onIntent,
   onPreview,
   onLeavePreview,
+  onStartFromPreview,
   onAddMarker,
   onAddCue,
   onUpdateMarker,
@@ -437,6 +439,11 @@ export function StudioScoreControls({
             />
           </label>
           <button type="submit">Preview</button>
+          {preview && onStartFromPreview && (
+            <button type="button" onClick={onStartFromPreview}>
+              Start from preview
+            </button>
+          )}
           {preview && (
             <button
               type="button"

@@ -42,6 +42,7 @@ import {
   type StudioReplayVerification,
   type StudioRunCapture,
   type StudioRunState,
+  type StudioWorkerViewUpdate,
   type WorkerUpdate,
 } from './protocol';
 import { getStudioProject, validateStudioExploreValue } from '../studio/document';
@@ -61,6 +62,7 @@ import {
   validateStudioPhysicsCommand,
 } from '../studio/physics-definition';
 import { suggestedStudioScoreDurationSeconds } from '../studio/score-tempo';
+import type { StudioScorePosition } from '../studio/score-runtime';
 import { captureStudioStageChart, type StudioStageChart } from '../studio/stage-projection';
 import { createEmptySimulationModel } from './starter';
 
@@ -116,6 +118,16 @@ export type StudioSimulationStart = Pick<StudioRunCapture, 'start' | 'queueSigna
   origin?: 'ui' | 'api';
   beforeWrite?: (scope: WorkspaceStorage) => Promise<void>;
 };
+type StudioPreviewStart = StudioSimulationStart & {
+  baseVersion: number;
+  start: StudioScorePosition;
+};
+interface StudioPreviewRequest {
+  runId?: string;
+  snapshotId?: number;
+  signal?: AbortSignal;
+  isCurrent?: () => boolean;
+}
 interface LiveStudioRun {
   view: StudioSimulationView;
   origin: 'ui' | 'api';
@@ -147,8 +159,51 @@ interface LiveRun {
   unsavedArchive?: { run: SimulationRunInfo; state?: SimulationState; requireExisting?: boolean };
 }
 export const simulationRuntimeLimits = { cachedRuns: 60, activeRuns: 4 };
+const studioPreviewStartupTimeoutMs = 10_000;
 
 type BehaviorAuthority = () => boolean;
+
+function studioStartCancelled() {
+  return new StorageError(409, 'Studio playback was cancelled. Use the current Score preview.');
+}
+
+function sameScorePosition(left: StudioScorePosition | undefined, right: StudioScorePosition) {
+  return !!left && left.sceneId === right.sceneId && left.frame === right.frame;
+}
+
+function sameStageChart(left: StudioStageChart, right: StudioStageChart) {
+  return (
+    left.diagramName === right.diagramName &&
+    left.nodeTitles.size === right.nodeTitles.size &&
+    [...left.nodeTitles].every(([id, title]) => right.nodeTitles.get(id) === title)
+  );
+}
+
+function sameScorePreviewProject(
+  left: StudioRunCapture['project'],
+  right: StudioRunCapture['project'],
+) {
+  // The dialog reads scenario choices from the saved project for the new run.
+  const { physicsScenarios: _leftScenarios, ...leftContent } = left;
+  const { physicsScenarios: _rightScenarios, ...rightContent } = right;
+  return JSON.stringify(leftContent) === JSON.stringify(rightContent);
+}
+
+function requirePreviewStartup(view: StudioSimulationView, position: StudioScorePosition) {
+  const { state, error } = view;
+  const failure = error ?? state?.behaviorFault?.message;
+  if (failure !== undefined) throw new StorageError(500, failure);
+  if (
+    state?.status !== 'paused' ||
+    state.preview ||
+    state.tick !== 0 ||
+    !state.score ||
+    state.score.started !== false ||
+    state.score.fault ||
+    !sameScorePosition(state.score.position, position)
+  )
+    throw new StorageError(500, 'Studio worker did not initialize at the selected preview frame.');
+}
 
 function behaviorAuthorityError(diagramId: string, authority?: BehaviorAuthority) {
   if (collaborationPermissions.role(diagramId))
@@ -223,7 +278,7 @@ class SimulationCurrencyError extends StorageError {
 export class SimulationService {
   private runs = new Map<string, LiveRun>();
   private studioRuns = new Map<string, LiveStudioRun>();
-  private studioStarts = new Map<string, symbol>();
+  private studioStarts = new Map<string, AbortController>();
   private activeRuns = new Map<string, string>();
   private listeners = new Set<() => void>();
   private revision = 0;
@@ -315,9 +370,22 @@ export class SimulationService {
     return this.studioRuns.get(diagramId)?.view;
   }
 
-  async startStudio(
+  startStudio(graph: Graph, input: StudioSimulationStart = {}): Promise<StudioSimulationView> {
+    return this.startStudioRun(graph, input);
+  }
+
+  startStudioFromPreview(
     graph: Graph,
-    input: StudioSimulationStart = {},
+    input: StudioPreviewStart,
+    request: StudioPreviewRequest,
+  ): Promise<StudioSimulationView> {
+    return this.startStudioRun(graph, { ...input }, { ...request, position: { ...input.start } });
+  }
+
+  private async startStudioRun(
+    graph: Graph,
+    input: StudioSimulationStart,
+    preview?: StudioPreviewRequest & { position: StudioScorePosition },
   ): Promise<StudioSimulationView> {
     const { id: diagramId, version: diagramVersion } = graph.diagram;
     if (!studioDevEnabled || collaborationPermissions.role(diagramId))
@@ -325,7 +393,7 @@ export class SimulationService {
         403,
         'Studio playback requires the local Studio development workspace.',
       );
-    if (this.studioRuns.has(diagramId) || this.studioStarts.has(diagramId))
+    if (this.studioStarts.has(diagramId) || (!preview && this.studioRuns.has(diagramId)))
       throw new StorageError(409, 'This Studio project already has a live runtime.');
     if (input.baseVersion !== undefined && diagramVersion !== input.baseVersion)
       throw new StorageError(
@@ -337,6 +405,47 @@ export class SimulationService {
       throw new StorageError(
         422,
         'Create a Score scene or Explore control before starting Studio.',
+      );
+    const previous = this.studioRuns.get(diagramId);
+    function checkPreviewRequest(active: LiveStudioRun | undefined) {
+      if (!preview) return;
+      preview.signal?.throwIfAborted();
+      if (preview.isCurrent && !preview.isCurrent()) throw studioStartCancelled();
+      if (
+        active !== previous ||
+        (active
+          ? active.view.id !== preview.runId ||
+            active.view.snapshotId !== preview.snapshotId ||
+            !active.client ||
+            !active.view.state ||
+            active.view.state.status === 'running' ||
+            !sameScorePosition(active.view.state.preview?.position, preview.position)
+          : preview.runId !== undefined || preview.snapshotId !== undefined)
+      )
+        throw new StorageError(409, 'The paused Score preview changed. Preview the frame again.');
+    }
+    checkPreviewRequest(previous);
+    if (preview) {
+      if (input.baseVersion === undefined)
+        throw new StorageError(428, 'Save the Studio project before starting from its preview.');
+      const { sceneId, frame } = preview.position;
+      if (
+        !Number.isSafeInteger(frame) ||
+        frame < 0 ||
+        !project.scenes.some(({ id, frameCount }) => id === sceneId && frame < frameCount)
+      )
+        throw new StorageError(422, 'Choose a preview frame within a saved Studio scene.');
+    }
+    const stageChart = captureStudioStageChart(graph, project);
+    if (
+      preview &&
+      previous &&
+      (!sameScorePreviewProject(project, previous.view.project) ||
+        !sameStageChart(stageChart, previous.view.stageChart))
+    )
+      throw new StorageError(
+        409,
+        'The saved Studio or Stage content changed. Stop the captured run and preview the saved frame again.',
       );
     const model = graph.simulation ?? createEmptySimulationModel();
     assertSimulationModel(model);
@@ -413,56 +522,72 @@ export class SimulationService {
         physicsScenarioId: physicsScenario.id,
         initialBodyIds: physicsScenario.initialBodyIds,
       }),
-      start: input.start,
+      start: preview?.position ?? input.start,
       queueSignals: input.queueSignals,
       ...(behaviorSources.length ? { behaviorSources } : {}),
     });
     const releaseWorker = this.reserveWorker();
     const generation = this.generation;
     const bridgeGrant = input.origin === 'api' ? studioBridgeGrant() : undefined;
-    const start = Symbol(diagramId);
+    const start = new AbortController();
     this.studioStarts.set(diagramId, start);
     let operation: WorkspaceOperation | undefined;
     let ownership: RunOwnership | undefined;
     let live: LiveStudioRun | undefined;
+    const checkStart = () => {
+      start.signal.throwIfAborted();
+      operation?.signal.throwIfAborted();
+      bridgeGrant?.throwIfAborted();
+      if (generation !== this.generation || this.studioStarts.get(diagramId) !== start)
+        throw studioStartCancelled();
+      if (collaborationPermissions.role(diagramId))
+        throw new StorageError(403, 'Studio playback requires a local project.');
+      checkPreviewRequest(this.studioRuns.get(diagramId));
+      previous?.operation.signal.throwIfAborted();
+      previous?.bridgeGrant?.throwIfAborted();
+      if (previous?.behaviorAuthority)
+        assertBehaviorAuthority(diagramId, previous.behaviorAuthority);
+    };
+    const checkSettings = async (scope: WorkspaceStorage) => {
+      if ((await scope.settings.get('storage-consent'))?.value !== true)
+        throw new StorageError(
+          403,
+          'Accept local browser storage before starting Studio playback.',
+        );
+      if (input.origin === 'api' && (await scope.settings.get('mcp-access'))?.value !== 'write')
+        throw new StorageError(403, 'Studio playback through MCP requires Read + write access.');
+    };
+    const checkRevision = (current: Graph['diagram'] | undefined) => {
+      if (!current) throw new StorageError(404, 'Studio project does not exist.');
+      if (input.baseVersion !== undefined && current.version !== input.baseVersion)
+        throw new StorageError(
+          409,
+          'The saved Studio revision changed. Read the current project again.',
+        );
+    };
     try {
       operation = await this.db.captureOperation();
-      ownership = await ownRun(`studio:${diagramId}`, true);
+      checkStart();
+      if (!previous) ownership = await ownRun(`studio:${diagramId}`, true);
       const current = await operation.storage.atomic(
         'r',
         ['settings', 'diagrams', 'nodes', 'edges', 'owners', 'datasets', 'simulationModels'],
         async (scope) => {
-          if ((await scope.settings.get('storage-consent'))?.value !== true)
-            throw new StorageError(
-              403,
-              'Accept local browser storage before starting Studio playback.',
-            );
-          if (input.origin === 'api' && (await scope.settings.get('mcp-access'))?.value !== 'write')
-            throw new StorageError(
-              403,
-              'Studio playback through MCP requires Read + write access.',
-            );
+          await checkSettings(scope);
           await input.beforeWrite?.(scope);
           return scope.graph(diagramId);
         },
       );
       await operation.check();
-      bridgeGrant?.throwIfAborted();
-      if (generation !== this.generation || this.studioStarts.get(diagramId) !== start)
-        throw new StorageError(409, 'Studio playback was cancelled.');
-      if (collaborationPermissions.role(diagramId))
-        throw new StorageError(403, 'Studio playback requires a local project.');
+      checkStart();
       if (!current) throw new StorageError(404, 'Studio project does not exist.');
-      if (input.baseVersion !== undefined && current.diagram.version !== input.baseVersion)
-        throw new StorageError(
-          409,
-          'The saved Studio revision changed. Read the current project again.',
-        );
+      checkRevision(current.diagram);
       // Local playback can retain its inputs across saves that do not alter the capture.
       if (
         JSON.stringify(current.diagram.settings.studio) !== JSON.stringify(capture.project) ||
         JSON.stringify(current.simulation ?? createEmptySimulationModel()) !==
-          JSON.stringify(capture.model)
+          JSON.stringify(capture.model) ||
+        (preview && !sameStageChart(stageChart, captureStudioStageChart(current, capture.project)))
       )
         throw new StorageError(
           409,
@@ -500,7 +625,7 @@ export class SimulationService {
           diagramVersion,
           snapshotId: 0,
           project: capture.project,
-          stageChart: captureStudioStageChart(graph, capture.project),
+          stageChart,
           behaviorSources: capture.behaviorSources,
           model: capture.model,
           options: capture.options,
@@ -518,26 +643,51 @@ export class SimulationService {
         abort: () => this.stopStudio(diagramId, id),
       };
       live = entry;
+      if (preview) {
+        const signal = AbortSignal.any([
+          start.signal,
+          operation.signal,
+          ...[
+            preview.signal,
+            bridgeGrant,
+            previous?.operation.signal,
+            previous?.bridgeGrant,
+          ].filter((signal): signal is AbortSignal => signal !== undefined),
+        ]);
+        await this.awaitStudioPreviewStartup(entry, capture, preview.position, signal);
+        await operation.check();
+        await operation.storage.atomic('r', ['settings', 'diagrams'], async (scope) => {
+          await checkSettings(scope);
+          checkRevision(await scope.diagrams.get(diagramId));
+        });
+        checkStart();
+        if (behaviorAuthority) {
+          assertBehaviorAuthority(diagramId, behaviorAuthority);
+          assertBehaviorAuthority(diagramId, captureBehaviorAuthority(diagramId, reviewedSources));
+        }
+        requirePreviewStartup(entry.view, preview.position);
+        // Keep the existing cross-tab lease held until the replacement owns it.
+        if (previous) {
+          entry.ownership = previous.ownership;
+          previous.ownership = undefined;
+        }
+      }
       this.studioRuns.set(diagramId, entry);
       operation.signal.addEventListener('abort', entry.abort, { once: true });
       bridgeGrant?.addEventListener('abort', entry.abort, { once: true });
-      entry.client = createStudioSimulationClient(capture, (update) => {
-        if (this.studioRuns.get(diagramId) !== entry || entry.operation.signal.aborted) return;
-        const snapshotId = entry.view.snapshotId + 1;
-        if (update.kind === 'error') {
-          entry.view = { ...entry.view, snapshotId, error: update.message };
-        } else {
-          entry.view = { ...entry.view, snapshotId, state: update.state, error: undefined };
-          void entry.ownership?.setPaused(update.state.status !== 'running').catch(() => undefined);
-        }
-        this.emit();
-      });
+      if (previous) this.disposeStudioRun(previous);
+      if (!preview)
+        entry.client = createStudioSimulationClient(capture, (update) =>
+          this.publishStudioUpdate(entry, update),
+        );
       this.watchPermissions();
       this.emit();
       return entry.view;
     } catch (error) {
-      if (live) this.stopStudio(diagramId, id);
-      else {
+      if (live) {
+        if (this.studioRuns.get(diagramId) === live) this.stopStudio(diagramId, id);
+        else this.disposeStudioRun(live);
+      } else {
         ownership?.release();
         operation?.dispose();
       }
@@ -546,6 +696,67 @@ export class SimulationService {
       if (this.studioStarts.get(diagramId) === start) this.studioStarts.delete(diagramId);
       releaseWorker();
     }
+  }
+
+  private updateStudioView(entry: LiveStudioRun, update: StudioWorkerViewUpdate) {
+    const snapshotId = entry.view.snapshotId + 1;
+    entry.view =
+      update.kind === 'error'
+        ? { ...entry.view, snapshotId, error: update.message }
+        : { ...entry.view, snapshotId, state: update.state, error: undefined };
+  }
+
+  private publishStudioUpdate(entry: LiveStudioRun, update: StudioWorkerViewUpdate) {
+    if (this.studioRuns.get(entry.view.diagramId) !== entry || entry.operation.signal.aborted)
+      return;
+    this.updateStudioView(entry, update);
+    if (update.kind === 'studio-state')
+      void entry.ownership?.setPaused(update.state.status !== 'running').catch(() => undefined);
+    this.emit();
+  }
+
+  private awaitStudioPreviewStartup(
+    entry: LiveStudioRun,
+    capture: StudioRunCapture,
+    position: StudioScorePosition,
+    signal: AbortSignal,
+  ) {
+    return new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+      };
+      const fail = (error: unknown) => {
+        cleanup();
+        reject(error);
+      };
+      const abort = () => fail(signal.reason);
+      const timer = setTimeout(
+        () => fail(new StorageError(504, 'Studio worker did not confirm the preview start.')),
+        studioPreviewStartupTimeoutMs,
+      );
+      if (signal.aborted) return abort();
+      signal.addEventListener('abort', abort, { once: true });
+      try {
+        entry.client = createStudioSimulationClient(capture, (update) => {
+          if (this.studioRuns.get(entry.view.diagramId) === entry) {
+            this.publishStudioUpdate(entry, update);
+            return;
+          }
+          if (signal.aborted || (update.kind === 'studio-state' && update.periodic)) return;
+          this.updateStudioView(entry, update);
+          try {
+            requirePreviewStartup(entry.view, position);
+            cleanup();
+            resolve();
+          } catch (error) {
+            fail(error);
+          }
+        });
+      } catch (error) {
+        fail(error);
+      }
+    });
   }
 
   async controlStudio(
@@ -580,6 +791,7 @@ export class SimulationService {
         ...(requestGrant ? [requestGrant] : []),
         ...(live.bridgeGrant ? [live.bridgeGrant] : []),
       ]);
+      this.cancelStudioStart(diagramId);
       const verification = await client.verifyReplay(signal);
       signal.throwIfAborted();
       checkAuthority();
@@ -629,6 +841,7 @@ export class SimulationService {
         ...(requestGrant ? [requestGrant] : []),
         ...(live.bridgeGrant ? [live.bridgeGrant] : []),
       ]);
+      this.cancelStudioStart(diagramId);
       const tick = await (intent.kind === 'physics-command'
         ? client.sendPhysics(intent.command, signal)
         : client.sendActivation(intent, signal));
@@ -638,23 +851,32 @@ export class SimulationService {
     }
     if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
     else {
+      this.cancelStudioStart(diagramId);
       client.send(command);
       if (command.kind === 'studio-reset' && live.view.lastReplay)
         live.view = { ...live.view, lastReplay: undefined };
     }
   }
 
+  private cancelStudioStart(diagramId: string) {
+    this.studioStarts.get(diagramId)?.abort(studioStartCancelled());
+  }
+
   stopStudio(diagramId: string, id?: string) {
-    if (!id) this.studioStarts.delete(diagramId);
     const live = this.studioRuns.get(diagramId);
+    if (!id || live?.view.id === id) this.cancelStudioStart(diagramId);
     if (!live || (id && live.view.id !== id)) return;
     this.studioRuns.delete(diagramId);
+    this.disposeStudioRun(live);
+    this.emit();
+  }
+
+  private disposeStudioRun(live: LiveStudioRun) {
     live.operation.signal.removeEventListener('abort', live.abort);
     live.bridgeGrant?.removeEventListener('abort', live.abort);
     live.client?.dispose(live.operation.signal.reason ?? live.bridgeGrant?.reason);
     live.ownership?.release();
     live.operation.dispose();
-    this.emit();
   }
   async selectRun(id: string) {
     const run = await this.get(id);
@@ -1596,6 +1818,7 @@ export class SimulationService {
   dispose() {
     this.generation++;
     this.permissionRefresh++;
+    for (const diagramId of this.studioStarts.keys()) this.cancelStudioStart(diagramId);
     this.studioStarts.clear();
     for (const [diagramId, live] of this.studioRuns) this.stopStudio(diagramId, live.view.id);
     for (const [id, live] of this.runs) this.removeLive(id, live);
