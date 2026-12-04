@@ -865,7 +865,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     const paused = state();
     expect(paused).toMatchObject({
       status: 'paused',
-      tick: 75,
+      tick: 0,
       score: { position: normal(0), started: true },
     });
     send({ kind: 'studio-preview', position: rush(8) });
@@ -885,7 +885,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     expect(state().status).toBe('completed');
     expect(state().trace).toContainEqual(
       expect.objectContaining({
-        tick: 76,
+        tick: paused.tick + 1,
         position: rush(4),
         kind: 'arrival',
         via: 'goto',
@@ -894,7 +894,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     );
     expect(state().inputs).toEqual([
       {
-        tick: 76,
+        tick: paused.tick + 1,
         sequence: 1,
         intent,
         chartActivation: { nodeId: binding.nodeId, bindingId: binding.id, markerId: 'rush' },

@@ -124,7 +124,7 @@ it('keeps canonical Player state and one clock through 100 play, pause and reset
   const notice = vi.fn();
   const unsubscribe = runtime.subscribe(notice);
   let initial: StudioRunState | undefined;
-  let expectedPause: StudioRunState | undefined;
+  const expectedPauses = new Map<number, StudioRunState>();
   try {
     for (let cycle = 1; cycle <= 100; cycle++) {
       await runtime.play();
@@ -134,6 +134,9 @@ it('keeps canonical Player state and one clock through 100 play, pause and reset
       await runtime.pause();
       const paused = runtime.getState().live!;
 
+      // The timer can stop on either side of a logical boundary at the end of one wall second.
+      // Compare canonical state against an independent run at the same tick.
+      let expectedPause = expectedPauses.get(paused.tick);
       if (!expectedPause) {
         const capture = host.captured();
         expect(capture.options).toMatchObject({ scenarioId, seed, durationSeconds: 4 });
@@ -149,6 +152,7 @@ it('keeps canonical Player state and one clock through 100 play, pause and reset
         independentlyStarted.pause();
         expectedPause = structuredClone(independentlyStarted.state());
         independentlyStarted.dispose();
+        expectedPauses.set(paused.tick, expectedPause);
 
         expect(expectedPause).toMatchObject({ status: 'paused', pendingInputs: 0 });
         expect(expectedPause.tick).toBeGreaterThan(2_000);

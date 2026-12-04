@@ -15,10 +15,15 @@ type AcknowledgedCommand =
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>
   | { kind: 'studio-replay' };
 
+const delayedDisplayMs = 45;
+const reducedDisplayIntervalMs = 64;
+const displayRecoveryProbeMs = 1200;
+
 export function createStudioSimulationClient(
   capture: StudioRunCapture,
   update: (value: StudioWorkerViewUpdate) => void,
   createWorker: () => Worker,
+  sampleOnDisplay = false,
 ) {
   const pending = new Map<
     string,
@@ -27,6 +32,50 @@ export function createStudioSimulationClient(
   let closed: { reason: unknown } | undefined;
   let runtimeError: StorageError | undefined;
   let sequence = 0;
+  let latestFrame: StudioWorkerViewUpdate | undefined;
+  let displayBehind = false;
+  let displayRequest: number | undefined;
+  let hiddenTabFallback: ReturnType<typeof setTimeout> | undefined;
+  let lastDisplayAt: number | undefined;
+  let nextDisplayAt = 0;
+  let reducedDisplayUntil = 0;
+  function clearDisplayRequest() {
+    if (displayRequest !== undefined) cancelAnimationFrame(displayRequest);
+    if (hiddenTabFallback !== undefined) clearTimeout(hiddenTabFallback);
+    displayRequest = undefined;
+    hiddenTabFallback = undefined;
+    latestFrame = undefined;
+    displayBehind = false;
+  }
+  function flushFrame(frameAt?: number) {
+    if (frameAt !== undefined && frameAt < nextDisplayAt) {
+      displayRequest = requestAnimationFrame(flushFrame);
+      return;
+    }
+    const snapshot = latestFrame;
+    const skippedFrame = displayBehind;
+    clearDisplayRequest();
+    if (!snapshot || closed) return;
+    if (frameAt !== undefined) {
+      // When updates pile up, reserve room for input and paint. Retry full cadence periodically.
+      if (reducedDisplayUntil) {
+        if (frameAt >= reducedDisplayUntil) reducedDisplayUntil = 0;
+      } else if (
+        skippedFrame &&
+        lastDisplayAt !== undefined &&
+        frameAt - lastDisplayAt > delayedDisplayMs
+      ) {
+        reducedDisplayUntil = frameAt + displayRecoveryProbeMs;
+      }
+      lastDisplayAt = frameAt;
+      nextDisplayAt = reducedDisplayUntil ? frameAt + reducedDisplayIntervalMs : 0;
+    }
+    update(snapshot);
+  }
+  function requestDisplay() {
+    displayRequest ??= requestAnimationFrame(flushFrame);
+    hiddenTabFallback ??= setTimeout(flushFrame, 100);
+  }
   const rejectPending = (reason: unknown) => {
     for (const request of pending.values()) request.reject(reason);
   };
@@ -40,6 +89,23 @@ export function createStudioSimulationClient(
       else request?.resolve(event);
       return;
     }
+    if (
+      event.kind === 'studio-state' &&
+      event.periodic &&
+      sampleOnDisplay &&
+      typeof requestAnimationFrame === 'function'
+    ) {
+      displayBehind ||= latestFrame !== undefined;
+      latestFrame = event;
+      requestDisplay();
+      return;
+    }
+
+    // Transport commands, faults, and terminal states supersede queued display-only updates.
+    clearDisplayRequest();
+    lastDisplayAt = undefined;
+    nextDisplayAt = 0;
+    reducedDisplayUntil = 0;
     if (event.kind === 'error') {
       runtimeError = new StorageError(500, event.message);
       rejectPending(runtimeError);
@@ -57,6 +123,7 @@ export function createStudioSimulationClient(
   ) {
     if (closed) return;
     closed = { reason };
+    clearDisplayRequest();
     worker.terminate();
     rejectPending(reason);
   }

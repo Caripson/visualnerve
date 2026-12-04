@@ -9,6 +9,7 @@ VN_PERF_PROFILES=reference,large VN_PERF_OUTPUT=/tmp/studio-browser.json npm run
 node perf/compare-browser.mjs /tmp/studio-baseline.json /tmp/studio-browser.json
 node --expose-gc perf/studio-runtime.mjs > /tmp/studio-runtime.json
 npx playwright test --config perf/player-matrix.config.ts
+VN_SOAK_OUTPUT_DIR=/tmp/studio-soak npx playwright test --config perf/soak.config.ts
 ```
 
 | Profil | Noder | Kopplingar | Sprites |
@@ -20,6 +21,8 @@ npx playwright test --config perf/player-matrix.config.ts
 Projekten använder seed 42 och samma 30 sekunders Score-sekvens med ett positionsspår per sprite. Varje mätning passar in hela Charts-vyn och kontrollerar att alla noder, kopplingar och sprites finns i DOM. Varje försök använder en ny webbläsarkontext efter att provprojektet och Player-paketet har förberetts. Filhash, revision, värd, versioner, storlek och inställningar finns i JSON.
 
 Playwright kör normalt fem försök per profil och yta. `VN_PERF_ATTEMPTS`, `VN_PERF_PLAYBACK_MS`, `VN_PERF_CYCLES` och `VN_PERF_CPU_THROTTLE` ändrar repetition, mätfönster, antal Play/Pause/Reset och Chromiums CPU-emulering. `VN_PERF_CPU_PROFILE_DIR` tar separata huvudtrådsprofiler under uppspelning. Kör mätningarna utan andra aktiva webbläsartester. Jämförelseverktyget parar försök i samma ordning för samma projekt och inställningar. Det flaggar en försämring större än 20 procent i minst tre av fem jämförbara försök. Felaktiga och ofullständiga försök lämnas kvar i rapporten.
+
+Långprovet kör editorn och den paketerade Playern i var sin Chromium-process under 30 minuters väggtid. Vite-servern på port 5294 kör utan filbevakning och liveomladdning. Rapporterna `editor.json` och `player.json` uppdateras varje minut med klockor, heap efter GC och det aktiva antalet Workers. Provet kontrollerar att körningen håller takt och att workern stängs när redigeraren väljer **Stop run** eller Player byter paket. Använd en ny rapportkatalog för varje körning. `VN_SOAK_SECONDS=7 VN_SOAK_SAMPLE_SECONDS=2` ger ett kort prov med samma kontroller.
 
 ## Tolka mätvärdena
 

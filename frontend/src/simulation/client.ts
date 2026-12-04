@@ -41,5 +41,5 @@ export function createStudioSimulationClient(
   update: (value: StudioWorkerViewUpdate) => void,
   createWorker = openWorker,
 ) {
-  return createStudioTransport(capture, update, createWorker);
+  return createStudioTransport(capture, update, createWorker, true);
 }

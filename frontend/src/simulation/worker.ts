@@ -2,7 +2,7 @@
 declare const __VISUAL_NERVE_PLAYER_RUNTIME__: boolean;
 import { StorageError } from '../model/errors';
 import { SimulationEngine } from './engine';
-import { studioScoreTicksPerSecond } from '../studio/score-runtime';
+import { studioScoreFrameTicks, studioScoreTicksPerSecond } from '../studio/score-runtime';
 import {
   blockedByStudioBehaviorFault,
   type WorkerCommand,
@@ -32,6 +32,11 @@ let lastPublish = 0;
 let target = 0;
 let studioTarget = 0;
 let studioCatchup = false;
+const studioFrameIntervalMs = (1000 * studioScoreFrameTicks) / studioScoreTicksPerSecond;
+const studioMaxWakeGapMs = 100;
+let studioPacing:
+  | { anchorAt: number; anchorTick: number; lastWakeAt: number; deadlineAt: number }
+  | undefined;
 let studioHistory = new StudioReplayHistory();
 let activeReplay:
   | {
@@ -86,25 +91,48 @@ function tick() {
   }
 }
 
-function publishStudio(run: StudioWorkerRun) {
+function publishStudio(run: StudioWorkerRun, periodic = false) {
   if (!run.canPublish) return;
-  post({ kind: 'studio-state', state: run.state() });
+  post({ kind: 'studio-state', state: run.state(), ...(periodic ? { periodic: true } : {}) });
   lastPublish = performance.now();
+}
+
+function startStudioPacing(run: StudioWorkerRun, exploreTarget?: number) {
+  const now = performance.now();
+  studioTarget = exploreTarget ?? run.tick;
+  studioCatchup = exploreTarget !== undefined;
+  studioPacing = { anchorAt: now, anchorTick: studioTarget, lastWakeAt: now, deadlineAt: now };
 }
 
 function tickStudio(run: StudioWorkerRun) {
   if (!run.running) return;
   try {
+    const pacing = studioPacing;
     if (!studioCatchup) {
-      studioTarget =
-        speed === 'max'
-          ? run.horizonTick
-          : Math.min(run.horizonTick, studioTarget + (studioScoreTicksPerSecond / 40) * speed);
+      if (speed === 'max') studioTarget = run.horizonTick;
+      else if (pacing) {
+        const now = performance.now();
+        // A late wake may advance several boundaries. A suspended tab never creates unbounded debt.
+        pacing.anchorAt += Math.max(0, now - pacing.lastWakeAt - studioMaxWakeGapMs);
+        pacing.lastWakeAt = now;
+        const elapsedTicks = ((now - pacing.anchorAt) * studioScoreTicksPerSecond * speed) / 1000;
+        studioTarget = Math.min(run.horizonTick, pacing.anchorTick + Math.floor(elapsedTicks));
+      }
     }
     const reached = run.advance(studioTarget);
     studioCatchup = !reached;
-    if (!run.running || performance.now() - lastPublish >= 50) publishStudio(run);
-    if (run.running) timer = setTimeout(tick, speed === 'max' || !reached ? 0 : 25);
+    if (!run.running || (speed === 'max' ? performance.now() - lastPublish >= 50 : reached))
+      publishStudio(run, run.running);
+    if (!run.running) return;
+    if (speed === 'max' || !reached || !pacing) {
+      timer = setTimeout(tick, 0);
+    } else {
+      const now = performance.now();
+      // Keep cadence relative to the deadline so timer delays and projection cost do not accumulate.
+      const missed = Math.floor(Math.max(0, now - pacing.deadlineAt) / studioFrameIntervalMs);
+      pacing.deadlineAt += (missed + 1) * studioFrameIntervalMs;
+      timer = setTimeout(tick, Math.max(1, Math.ceil(pacing.deadlineAt - now)));
+    }
   } catch (error) {
     run.dispose();
     studio = undefined;
@@ -168,6 +196,7 @@ function verifyStudioReplay(requestId: string) {
     studio = replay.candidate;
     studioTarget = studio.tick;
     studioCatchup = false;
+    studioPacing = undefined;
     publishStudio(studio);
     post({ kind: 'studio-replay-result', requestId, verification: replay.verification });
   };
@@ -193,6 +222,7 @@ function handleStudioCommand(
     studioHistory = new StudioReplayHistory();
     studioTarget = 0;
     studioCatchup = false;
+    studioPacing = undefined;
     speed = execution.animated === false ? 'max' : (execution.speed ?? 1);
   } else {
     if (
@@ -223,9 +253,10 @@ function handleStudioCommand(
     }
     switch (command.kind) {
       case 'studio-play': {
-        const wasRunning = studio.running;
+        const exploreTarget = studio.pausedExploreTarget;
+        const wasPlaying = studio.running && exploreTarget === undefined;
         studioHistory.apply(studio, command);
-        if (!wasRunning && studio.running) studioTarget = studio.tick;
+        if (!wasPlaying && studio.running) startStudioPacing(studio, exploreTarget);
         break;
       }
       case 'studio-pause':
@@ -236,6 +267,7 @@ function handleStudioCommand(
         studioHistory = new StudioReplayHistory();
         studioTarget = 0;
         studioCatchup = false;
+        studioPacing = undefined;
         break;
       case 'studio-input':
         studioHistory.apply(studio, command);
@@ -269,9 +301,10 @@ function handleStudioCommand(
         break;
       }
       case 'studio-explain-marker': {
-        const wasRunning = studio.running;
+        const exploreTarget = studio.pausedExploreTarget;
+        const wasPlaying = studio.running && exploreTarget === undefined;
         studioHistory.apply(studio, command);
-        if (!wasRunning) studioTarget = studio.tick;
+        if (!wasPlaying && studio.running) startStudioPacing(studio, exploreTarget);
         break;
       }
       case 'studio-preview':
