@@ -1,9 +1,11 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import type { ReviewedStudioPlayerPackage } from '../../src/studio/player/review';
@@ -19,6 +21,7 @@ import {
 
 const publicationPath = '/workshops/queue/';
 const title = 'Studio · Normalday and Rush';
+const runCommand = promisify(execFile);
 type Manifest = ReviewedStudioPlayerPackage['manifest'];
 const contentTypes: Record<string, string> = {
   '.html': 'text/html',
@@ -27,11 +30,34 @@ const contentTypes: Record<string, string> = {
   '.json': 'application/json',
 };
 
-async function openPublicationHost() {
-  const root = await mkdtemp(join(tmpdir(), 'visual-nerve-player-publication-'));
+async function openPublicationHost(root: string) {
+  const keyPath = join(root, 'key.pem');
+  const certPath = join(root, 'cert.pem');
+  await runCommand('openssl', [
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-days',
+    '1',
+    '-keyout',
+    keyPath,
+    '-out',
+    certPath,
+    '-subj',
+    '/CN=127.0.0.1',
+    '-addext',
+    'subjectAltName=IP:127.0.0.1',
+  ]);
+  const [key, cert] = await Promise.all([readFile(keyPath), readFile(certPath)]);
   let release: { directory: string; files: Record<string, Uint8Array> } | undefined;
-  const server = createServer(async (request, response) => {
-    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+  const server = createServer({ key, cert }, async (request, response) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      response.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    const pathname = new URL(request.url ?? '/', 'https://127.0.0.1').pathname;
     const current = release;
     const path = pathname.slice(publicationPath.length) || 'index.html';
     if (!pathname.startsWith(publicationPath) || !current || !Object.hasOwn(current.files, path)) {
@@ -57,7 +83,7 @@ async function openPublicationHost() {
   });
   const { port } = server.address() as AddressInfo;
   return {
-    url: new URL(publicationPath, `http://127.0.0.1:${port}`),
+    url: new URL(publicationPath, `https://127.0.0.1:${port}`),
     async publish(archive: Buffer) {
       const files = unzipSync(archive);
       const directory = await mkdtemp(join(root, 'edition-'));
@@ -77,9 +103,34 @@ async function openPublicationHost() {
         server.close((error) => (error ? reject(error) : resolve()));
         server.closeAllConnections();
       });
-      await rm(root, { recursive: true, force: true });
     },
   };
+}
+
+async function restrictTraffic(
+  context: BrowserContext,
+  origin: string,
+  blocked: string[],
+  allowEditorSocket = false,
+) {
+  await context.route(/^https?:\/\//i, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === origin && ['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      await route.continue();
+      return;
+    }
+    blocked.push(`${request.method()} ${url.href}`);
+    await route.abort();
+  });
+  await context.routeWebSocket(/^wss?:\/\//i, async (socket) => {
+    if (allowEditorSocket && new URL(socket.url().replace(/^ws/i, 'http')).origin === origin) {
+      socket.connectToServer();
+      return;
+    }
+    blocked.push(`WebSocket ${socket.url()}`);
+    await socket.close();
+  });
 }
 
 async function reviewAndDownload(page: Page, scene: string) {
@@ -118,6 +169,7 @@ async function reviewAndDownload(page: Page, scene: string) {
 
 async function expectHostedRevision(page: Page, url: URL, manifest: Manifest, scene: string) {
   expect((await page.goto(url.href))?.status()).toBe(200);
+  expect(await page.evaluate(() => [location.origin, isSecureContext])).toEqual([url.origin, true]);
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await expect(page.getByLabel('Live scene', { exact: true })).toHaveText(scene);
   expect(await (await page.request.get(new URL('manifest.json', url).href)).json()).toEqual(
@@ -135,32 +187,43 @@ async function expectHostedRevision(page: Page, url: URL, manifest: Manifest, sc
   }
 }
 
-test('manually publishes, replaces, and removes reviewed Player downloads while the first stays playable', async ({
+test.use({ serviceWorkers: 'block' });
+
+test('manually publishes, replaces, and removes reviewed Player downloads on a separate HTTPS host', async ({
+  baseURL,
   browser,
   context,
   page,
 }, testInfo) => {
   const { writes } = await auditAudienceTraffic(context, page);
+  const blocked: string[] = [];
+  await restrictTraffic(context, new URL(baseURL!).origin, blocked, true);
   await openStudio(page);
-  const host = await openPublicationHost();
+  const root = await mkdtemp(join(tmpdir(), 'visual-nerve-player-publication-'));
+  let host: Awaited<ReturnType<typeof openPublicationHost>> | undefined;
   const viewers: BrowserContext[] = [];
-  const freshViewer = async () => {
-    const context = await browser.newContext({ serviceWorkers: 'block' });
+  const freshViewer = async (origin: string) => {
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      serviceWorkers: 'block',
+    });
     viewers.push(context);
+    await restrictTraffic(context, origin, blocked);
     const page = await context.newPage();
     return { context, page };
   };
-  const manifestUrl = new URL('manifest.json', host.url).href;
   const initialScene = 'Checkout';
   const replacementScene = 'Checkout workshop, revised';
-  testInfo.annotations.push({ type: 'Publication test URL', description: host.url.href });
   try {
+    host = await openPublicationHost(root);
+    const manifestUrl = new URL('manifest.json', host.url).href;
+    testInfo.annotations.push({ type: 'Publication test URL', description: host.url.href });
     expect(host.url.origin).not.toBe(new URL(page.url()).origin);
     const firstArchive = await reviewAndDownload(page, initialScene);
-    expect((await fetch(host.url)).status).toBe(404);
+    const first = await freshViewer(host.url.origin);
+    expect((await first.page.request.get(host.url.href)).status()).toBe(404);
     await host.publish(firstArchive.bytes);
 
-    const first = await freshViewer();
     await expectHostedRevision(first.page, host.url, firstArchive.manifest, initialScene);
     const firstScene = first.page.getByLabel('Live scene', { exact: true });
 
@@ -179,15 +242,15 @@ test('manually publishes, replaces, and removes reviewed Player downloads while 
       firstArchive.manifest.revision.version,
     );
     expect(replacement.manifest.content.sha256).not.toBe(firstArchive.manifest.content.sha256);
-    expect(await (await fetch(manifestUrl)).json()).toEqual(firstArchive.manifest);
+    expect(await (await first.page.request.get(manifestUrl)).json()).toEqual(firstArchive.manifest);
     await host.publish(replacement.bytes);
 
-    const updated = await freshViewer();
+    const updated = await freshViewer(host.url.origin);
     await expectHostedRevision(updated.page, host.url, replacement.manifest, replacementScene);
     await expect(firstScene).toHaveText(initialScene);
 
     await host.remove();
-    const removed = await freshViewer();
+    const removed = await freshViewer(host.url.origin);
     expect((await removed.page.goto(host.url.href))?.status()).toBe(404);
     await expect(removed.page.getByText('Publication not found')).toBeVisible();
     for (const path of [
@@ -196,12 +259,16 @@ test('manually publishes, replaces, and removes reviewed Player downloads while 
       ...firstArchive.manifest.runtime.files.map(({ path }) => path),
     ])
       expect((await removed.page.request.get(new URL(path, host.url).href)).status()).toBe(404);
+    await host.close();
+    host = undefined;
 
     const offlineRequests: string[] = [];
     first.context.on('request', (request) => {
       if (/^https?:/i.test(request.url())) offlineRequests.push(request.url());
     });
-    await first.context.setOffline(true);
+    // Block network access without disabling local Blob workers in WebKit.
+    await first.context.route(/^https?:\/\//i, (route) => route.abort());
+    await first.page.bringToFront();
     await first.page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(first.page.getByLabel('Playback status')).toHaveText('Playing');
     await first.page.getByLabel('Open Player package', { exact: true }).setInputFiles({
@@ -214,8 +281,13 @@ test('manually publishes, replaces, and removes reviewed Player downloads while 
     await expect(first.page.getByLabel('Playback status')).toHaveText('Playing');
     expect(offlineRequests).toEqual([]);
     expect(writes).toEqual([]);
+    expect(blocked).toEqual([]);
   } finally {
     await Promise.allSettled(viewers.map((viewer) => viewer.close()));
-    await host.close();
+    try {
+      await host?.close();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   }
 });

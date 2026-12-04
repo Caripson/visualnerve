@@ -58,7 +58,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory player-test
 
 Open `http://127.0.0.1:8765/queue/` in a fresh browser profile. Keep the first view open while you replace the directory with a second extracted ZIP, then check the URL in a fresh profile. Move the hosted directory out of `player-test/` and check that a new visit returns 404. The first tab and its original ZIP remain usable.
 
-The automated rehearsal exports both ZIPs through the editor, compares each download with its audience preview, and serves the extracted files on a separate loopback origin. It checks the hosted revision and file digests, replacement, removal, and playback in the previously opened tab and from its downloaded ZIP. [Publication browser test](../frontend/tests/studio-e2e/player-publication.spec.ts)
+The automated rehearsal exports two ZIPs through the editor, compares each download with its audience preview, and serves the extracted files on a separate HTTPS loopback origin. The test viewer contexts accept its temporary self-signed OpenSSL certificate. The test checks the hosted revision and file digests, replacement, removal, and continued playback in the previously opened tab and from the original ZIP. [Publication browser test](../frontend/tests/studio-e2e/player-publication.spec.ts)
 
 ## Play and inspect
 
