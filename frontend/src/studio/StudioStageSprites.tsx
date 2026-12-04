@@ -87,6 +87,7 @@ interface Drag {
   moving: boolean;
   bodyId?: string;
   positionKey?: string;
+  spanId?: string;
 }
 
 const dragThresholdPx = 4;
@@ -287,7 +288,7 @@ export function StudioStageSprites({
   transitionOpacity = 1,
   physics,
   colliderOutline,
-  onPhysicsCommand,
+  physicsInput,
   onOpenScript,
   onDropBehavior,
   spriteActivationIds,
@@ -312,7 +313,7 @@ export function StudioStageSprites({
   transitionOpacity?: number;
   physics?: StudioPhysicsSnapshot;
   colliderOutline?: StudioStageCollider;
-  onPhysicsCommand?: (command: StudioPhysicsCommand) => void;
+  physicsInput?: { scope: string; send: (command: StudioPhysicsCommand) => void };
   onOpenScript?: (spriteId: string) => void;
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
@@ -386,24 +387,30 @@ export function StudioStageSprites({
     [animation, recordingSprite],
   );
 
+  const physicsScope = physicsInput?.scope;
   const canContinue = useCallback(
     (active: Drag) => {
       if (!hasVisibleArtwork || active.diagramId !== diagramId) return false;
       const sprite = project.sprites.find(({ id }) => id === active.spriteId);
       if (!sprite || sprite.locked) return false;
       return active.bodyId
-        ? !!onPhysicsCommand && sprite.bodyId === active.bodyId && bodyStates.has(active.bodyId)
+        ? physicsScope !== undefined &&
+            physicsScope === active.positionKey &&
+            animation?.get(sprite.id)?.spanId === active.spanId &&
+            sprite.bodyId === active.bodyId &&
+            bodyStates.has(active.bodyId)
         : interactive &&
             recordingKey === active.positionKey &&
             samePosition(movementOrigin(sprite), active.origin);
     },
     [
+      animation,
       bodyStates,
       diagramId,
       hasVisibleArtwork,
       interactive,
       movementOrigin,
-      onPhysicsCommand,
+      physicsScope,
       project.sprites,
       recordingKey,
     ],
@@ -418,10 +425,13 @@ export function StudioStageSprites({
       active.button.releasePointerCapture(active.pointerId);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (drag.current && !canContinue(drag.current)) stop();
+  }, [canContinue, stop]);
+
+  useEffect(() => {
     if (!hasVisibleArtwork) setBehaviorDrop(undefined);
-  }, [canContinue, hasVisibleArtwork, stop]);
+  }, [hasVisibleArtwork]);
 
   useEffect(() => {
     const cancel = () => stop();
@@ -442,7 +452,7 @@ export function StudioStageSprites({
       (event.ctrlKey && openScript) ||
       event.isPrimary === false ||
       drag.current ||
-      !(bodyId ? onPhysicsCommand : interactive) ||
+      !(bodyId ? physicsInput : interactive) ||
       sprite.locked
     )
       return;
@@ -468,7 +478,8 @@ export function StudioStageSprites({
       origin: { xPx, yPx },
       moving: false,
       bodyId,
-      positionKey: recordingKey,
+      positionKey: bodyId ? physicsScope : recordingKey,
+      spanId: bodyId ? animation?.get(sprite.id)?.spanId : undefined,
     };
   }
 
@@ -513,10 +524,10 @@ export function StudioStageSprites({
       move(active.spriteId, position);
       return;
     }
-    if (project.physics && onPhysicsCommand) {
+    if (project.physics && physicsInput) {
       const { pixelsPerMetre } = project.physics;
       const [min, max] = studioPhysicsLimits.impulseNs;
-      onPhysicsCommand({
+      physicsInput.send({
         kind: 'impulse',
         bodyId: active.bodyId,
         x: Math.max(min, Math.min(max, (2 * (position.xPx - active.origin.xPx)) / pixelsPerMetre)),
@@ -754,7 +765,7 @@ export function StudioStageSprites({
                 body?.type === 'dynamic' &&
                 bodyState &&
                 !sprite.locked &&
-                onPhysicsCommand && (
+                physicsInput && (
                   <button
                     type="button"
                     className="studio-stage-impulse nodrag nopan"

@@ -1,4 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { blankGraph } from '../../src/model/types';
+import { withStudioProject } from '../../src/studio/authoring';
+import { getStudioProject, type StudioEnvelope } from '../../src/studio/document';
+import { drawStudioShape, enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 import {
   openPresentationBindingFixture,
@@ -276,6 +281,69 @@ test('authors a platform, changes its velocity, and applies one uncancelled Stag
   await expect.poll(() => readNumber(velocity)).toBeCloseTo(expected, 2);
   await action(player, 'Stop run').click();
   expect(authored(await exportStudio(page))).toEqual(before);
+});
+
+test('cancels a Stage impulse drag when Score changes scene while its body stays active', async ({
+  page,
+}) => {
+  const name = 'Physics drag across two scenes';
+  const { graph: sketch, spriteId } = drawStudioShape(blankGraph(name), 'circle', {
+    xPx: 80,
+    yPx: 85,
+    widthPx: 44,
+    heightPx: 44,
+  });
+  const graph = enableStudioSpritePhysics(sketch, spriteId);
+  const project = getStudioProject(graph)!;
+  project.physics!.gravityMps2 = 0;
+  project.scenes[0].frameCount = 300;
+  const next = { id: randomUUID(), name: 'Next scene', frameCount: 300 };
+  const marker = { id: randomUUID(), name: 'End of the drag', sceneId: next.id, frame: 7 };
+  project.scenes.push(next);
+  project.markers = [marker];
+  const file: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, project),
+  };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'two-physics-scenes.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await openPanel(page, 'Score');
+  await page.getByRole('combobox', { name: 'Stage sprite' }).selectOption(spriteId);
+  const player = score(page);
+  await action(player, 'Play').click();
+  await action(player, 'Hold Score').click();
+  await expect(player.getByText('Playing · Score held', { exact: true })).toBeVisible();
+  await player.getByRole('combobox', { name: 'Score marker', exact: true }).selectOption(marker.id);
+  const handle = stage(page).getByRole('button', { name: 'Drag to apply impulse to Circle' });
+  const velocity = physics(page).getByLabel('Body X velocity (m/s)', { exact: true });
+  await expect(handle).toBeVisible();
+  const { x, y, width, height } = (await handle.boundingBox())!;
+  const pointer = { x: x + width / 2, y: y + height / 2 };
+
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.mouse.down();
+  await page.mouse.move(pointer.x + 24, pointer.y, { steps: 4 });
+  await action(player, 'Go to marker').press('Enter');
+  await expect(player.getByText(/^Live frame 7(?: · Next scene)?$/)).toBeVisible();
+  await expect(handle).toBeVisible();
+  await page.mouse.up();
+  const releasedAt = await studioSeconds(player);
+  await expect.poll(() => studioSeconds(player)).toBeGreaterThan(releasedAt + 0.1);
+  await expect(velocity).toHaveText('0');
+
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.mouse.down();
+  await page.mouse.move(pointer.x + 24, pointer.y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => readNumber(velocity)).toBeGreaterThan(0);
 });
 
 test('links two drawn sprites to one saved body and retains both visual offsets', async ({

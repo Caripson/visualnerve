@@ -1738,12 +1738,18 @@ function StudioWorkspaceView({
     simulationService.stopStudio(diagramId, run.id);
   }
 
-  function sendPhysicsCommand(command: StudioPhysicsCommand) {
+  function sendPhysicsCommand(command: StudioPhysicsCommand, stageSceneId?: string) {
     if (!run) return;
     const runId = run.id;
     const current = () => {
       const active = simulationService.studioView(diagramId);
-      return active?.id === runId && !active.state?.behaviorFault;
+      return (
+        active?.id === runId &&
+        !active.state?.behaviorFault &&
+        (stageSceneId === undefined ||
+          (active.state?.status === 'running' &&
+            active.state.score.position.sceneId === stageSceneId))
+      );
     };
     physicsQueue.current = physicsQueue.current
       .then(async () => {
@@ -2284,9 +2290,12 @@ function StudioWorkspaceView({
                 spriteHighlights={stageBehavior?.spriteHighlights}
                 physics={stagePhysics}
                 colliderOutline={stageCollider}
-                onPhysicsCommand={
-                  canSendPhysics && !stageAudience && live.status === 'running'
-                    ? sendPhysicsCommand
+                physicsInput={
+                  run && canSendPhysics && !stageAudience && live.status === 'running'
+                    ? {
+                        scope: `${run.id}/${live.score.position.sceneId}`,
+                        send: (command) => sendPhysicsCommand(command, live.score.position.sceneId),
+                      }
                     : undefined
                 }
                 spriteActivationIds={visibleActivationIds}
