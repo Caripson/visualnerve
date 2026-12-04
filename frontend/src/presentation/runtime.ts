@@ -414,7 +414,7 @@ export class PresentationPlayer {
       if (!this.sequence.length) throw new StorageError(422, 'Add an Explain step before playing.');
       if (this.enteredExplain && this.enteredExplain.id === this.state.explainStepId)
         await this.setExplainPaused(this.enteredExplain, false, '', this.needsFocus, command);
-      else await this.enterExplain(this.explainReason, command);
+      else await this.enterExplain(this.explainReason, command, this.state.status === 'paused');
       return this.state;
     }
     if (!this.sequence.length)
@@ -522,7 +522,11 @@ export class PresentationPlayer {
     return false;
   }
 
-  private async enterExplain(reason: StudioExplainEntryReason, command?: ExplainCommand) {
+  private async enterExplain(
+    reason: StudioExplainEntryReason,
+    command?: ExplainCommand,
+    resumeAfterEntry = false,
+  ) {
     this.cancel(false);
     this.enteredExplain = undefined;
     this.explainReason = reason;
@@ -547,6 +551,8 @@ export class PresentationPlayer {
       await host?.enterStep(step.explain, signal, reason, ...(command ? [command] : []));
       if (this.explainInterrupted(epoch, signal, command)) return this.state;
       this.enteredExplain = step.explain;
+      if (resumeAfterEntry && step.explain.pauseForExperiment)
+        return this.setExplainPaused(step.explain, false, '', false, command);
       this.update({ status: step.explain.pauseForExperiment ? 'paused' : 'playing' });
     } catch (error) {
       if (command && epoch === this.epoch && command.signal.aborted)

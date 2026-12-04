@@ -205,6 +205,35 @@ it('aborts stale host work on rapid entry changes and on close', async () => {
   expect(player.getState().explainStepId).toBeNull();
 });
 
+it('resumes playback on the first Play after an experiment entry is interrupted', async () => {
+  const { player, host, steps } = explainFixture();
+  const experiment = steps[1];
+  const pending = deferred();
+  host.enterStep.mockReturnValueOnce(pending.promise);
+  player.open('explain', experiment.id);
+  await settle();
+  expect(player.getState().status).toBe('moving');
+  const interrupted = host.enterStep.mock.calls[0][1];
+  player.pause('Camera taken over. Press Play to continue.', true);
+  expect(interrupted.aborted).toBe(true);
+  expect(player.getState().status).toBe('paused');
+  pending.resolve();
+
+  await player.play();
+  expect(host.enterStep).toHaveBeenCalledTimes(2);
+  expect(host.setPaused).toHaveBeenCalledExactlyOnceWith(
+    experiment,
+    false,
+    expect.any(AbortSignal),
+  );
+  expect(player.getState()).toMatchObject({
+    explainStepId: experiment.id,
+    status: 'playing',
+    message: '',
+  });
+  player.close();
+});
+
 it('allows selected controls from the active Explain entry and cancels work across re-entry', async () => {
   const { player, host, steps, controls } = explainFixture(true);
   const [, experiment, review] = steps;
