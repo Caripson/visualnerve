@@ -14,7 +14,7 @@ npm ci
 VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
 ```
 
-Open Studio, complete its encrypted workspace setup, and accept local storage. All five templates use synthetic examples. [Open local Studio](http://127.0.0.1:5183/?studio=1)
+Open Studio, complete its encrypted workspace setup, and accept local storage. The Studio templates use synthetic examples. [Open local Studio](http://127.0.0.1:5183/?studio=1)
 
 With Hugo 0.140 or later on your PATH, **Guide** in the local editor opens Help built from the same checkout.
 
@@ -51,6 +51,10 @@ If you share a route control, the readout can also show traffic using another co
 Select **Ball** and open **Sprite Behaviors** in Inspector. Select **Floor contact**, choose **Review saved source**, then **Allow saved source**. Play the example in Score. The ball falls under gravity of 9.81 m/s². Its mass is 1 kg and its restitution is 0.75. Its first floor contact changes its color, increments **Hits** and releases the Score wait. **Reset** restores the ball's pose and the counter.
 
 To draw another ball, stop the run, select **Draw circle** in Stage and draw above the floor. Choose **Enable physics** in Inspector. Try **Mass (kg)** 2.5 and **Restitution (bounce)** 0.8. The saved floor is a static body. Play to compare the bounces. When you pause, both the model and Score stop. **Hold Score** keeps the physics running while Score is held.
+
+### Mass and impulse
+
+Select **Light ball** on Stage. Open **Sprite Behaviors** in Inspector, select **Same impulse**, then choose **Review saved source** and **Allow saved source**. Select **Play** in Score. Both balls receive 4 N·s to the right in a world with zero gravity and damping. **Physics values** shows 4.00 m/s for the 1 kg ball and 1.00 m/s for the 4 kg ball. Choose **Reset** to return both balls to rest. To compare a different mass, choose **Stop run**, edit **Mass (kg)** in Inspector, and play again.
 
 ## From a sketch to an interactive explanation
 

@@ -11722,7 +11722,8 @@
                         "studio-queue",
                         "studio-countdown",
                         "studio-redundancy",
-                        "studio-bouncing-ball"
+                        "studio-bouncing-ball",
+                        "studio-mass-and-impulse"
                       ]
                     }
                   },
@@ -11830,7 +11831,8 @@
                   },
                   "template": {
                     "enum": [
-                      "studio-bouncing-ball"
+                      "studio-bouncing-ball",
+                      "studio-mass-and-impulse"
                     ],
                     "type": "string"
                   },
@@ -11948,7 +11950,7 @@
             "type": "array"
           },
           "template": {
-            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. The five Studio templates are available only in a connected, enabled loopback Studio development workspace. POST /diagrams with name and template creates an independent copy. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
+            "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. The Studio templates are available only in a connected, enabled loopback Studio development workspace. POST /diagrams with name and template creates an independent copy. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram. GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here.",
             "enum": [
               "time-series-analysis",
               "ibm-flowcharting",
@@ -11981,7 +11983,8 @@
               "studio-queue",
               "studio-countdown",
               "studio-redundancy",
-              "studio-bouncing-ball"
+              "studio-bouncing-ball",
+              "studio-mass-and-impulse"
             ],
             "type": "string"
           },
@@ -83658,7 +83661,7 @@
     },
     "/templates": {
       "get": {
-        "description": "An enabled Studio development workspace also lists read-only previews for its five built-in templates. The five Studio templates are available only in a connected, enabled loopback Studio development workspace. POST /diagrams with name and template creates an independent copy. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram.",
+        "description": "An enabled Studio development workspace also lists read-only previews for its built-in templates. The Studio templates are available only in a connected, enabled loopback Studio development workspace. POST /diagrams with name and template creates an independent copy. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram.",
         "operationId": "get_templates",
         "responses": {
           "200": {

@@ -15,7 +15,8 @@ export type StudioTemplateKey =
   | 'studio-queue'
   | 'studio-countdown'
   | 'studio-redundancy'
-  | 'studio-bouncing-ball';
+  | 'studio-bouncing-ball'
+  | 'studio-mass-and-impulse';
 
 export const studioTemplates: readonly StudioTemplateInfo[] = [
   {
@@ -92,6 +93,21 @@ export const studioTemplates: readonly StudioTemplateInfo[] = [
     result:
       'The ball bounces on the floor. The reviewed contact Behavior changes its color, counts hits and releases the Score wait.',
     edit: 'Select a circle in Stage, enable physics if needed, and change Mass or Bounce in Inspector.',
+  },
+  {
+    key: 'studio-mass-and-impulse',
+    name: 'Mass and impulse',
+    type: 'blank',
+    nodes: 0,
+    summary: 'Give two balls the same impulse and compare their speeds.',
+    assumptions:
+      'Two equal-sized balls start at rest in separate lanes. Both receive a 4 N·s impulse with gravity, friction and damping set to zero.',
+    steps: [
+      'Select Light ball on Stage and review its Same impulse Behavior in Inspector. Choose Play in Score.',
+      'Compare both speeds in Physics values, then choose Reset to return the balls to rest.',
+    ],
+    result: 'Light ball (1 kg) reaches 4.00 m/s. Heavy ball (4 kg) reaches 1.00 m/s.',
+    edit: 'Choose Stop run, change either ball’s Mass (kg) in Inspector, and play again.',
   },
 ];
 

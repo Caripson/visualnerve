@@ -156,6 +156,7 @@ import {
   captureStudioStageChart,
   captureStudioStageFrameExport,
   projectStudioStage,
+  projectStudioStageCollider,
   projectStudioStageEffects,
   type StudioChannelVisibility,
 } from './stage-projection';
@@ -875,6 +876,13 @@ function StudioWorkspaceView({
     media,
     transitionOpacity,
   } = stageEffects;
+  const stageCollider = projectStudioStageCollider(
+    stageProject,
+    stagePhysics,
+    stageAudience || (inspectorTarget === 'physics' && visibleCollider !== savedPhysicsBody?.id)
+      ? undefined
+      : visibleCollider,
+  );
   const renderedSprite = selected && stageProject?.sprites.find(({ id }) => id === selected.id);
   const renderedContent =
     renderedSprite && stageProject?.cast.find(({ id }) => id === renderedSprite.castId)?.content;
@@ -1981,6 +1989,7 @@ function StudioWorkspaceView({
             sprites={project?.sprites}
             stageOnly={stageOnly}
             frame={stageFrame}
+            collider={stageCollider}
             presentation={stageAudience || (!!previewPosition && !recording)}
             drawing={!!shapeTool && canDraw}
           >
@@ -2013,12 +2022,7 @@ function StudioWorkspaceView({
                 opacityOverrides={stageBehavior?.spriteOpacity}
                 colorOverrides={stageBehavior?.spriteColor}
                 physics={stagePhysics}
-                showCollider={
-                  stageAudience ||
-                  (inspectorTarget === 'physics' && visibleCollider !== savedPhysicsBody?.id)
-                    ? undefined
-                    : visibleCollider
-                }
+                colliderOutline={stageCollider}
                 onPhysicsCommand={
                   canSendPhysics && !stageAudience && live.status === 'running'
                     ? sendPhysicsCommand

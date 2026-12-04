@@ -5446,6 +5446,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
     ).toEqual([
       'studio-bouncing-ball',
       'studio-countdown',
+      'studio-mass-and-impulse',
       'studio-queue',
       'studio-redundancy',
       'studio-whiteboard',
@@ -5454,6 +5455,9 @@ test('REST and MCP discover Studio templates and make independent editable copie
     const template = await mcp<TemplateRecord>(templatePath);
     expect(template).toMatchObject({ id: key, builtin: true });
     expect(template.graph.nodes).toHaveLength(2);
+    const mass = await mcp<TemplateRecord>('/templates/studio-mass-and-impulse');
+    expect(mass).toMatchObject({ id: 'studio-mass-and-impulse', builtin: true });
+    expect(getStudioProject(mass.graph)?.bodies).toMatchObject([{ massKg: 1 }, { massKg: 4 }]);
     const before = await rest<Diagram[]>('/diagrams');
     await mcp('/diagrams', 'POST', data, 403);
     await bridgeAccess(page, request, 'write');
@@ -5517,6 +5521,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       ['studio-countdown', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
       ['studio-bouncing-ball', 'blank'],
+      ['studio-mass-and-impulse', 'blank'],
     ] as const) {
       const created = await mcp<Diagram>(
         '/diagrams',

@@ -7,6 +7,7 @@ import type { StudioSimulationView } from '../simulation/service';
 import { getStudioProject, type StudioProjectV1, type StudioStageFrame } from './document';
 import { projectStudioKeyframes, type StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioMedia } from './media-projection';
+import type { StudioPhysicsSnapshot } from './physics-runtime';
 import { projectStudioPropertyBindings } from './property-bindings';
 import type { StudioScorePosition } from './score-runtime';
 import { studioTransitionOpacity } from './score-transitions';
@@ -15,6 +16,41 @@ import type { StudioStageFrameExportSource } from './stage-frame-export';
 export interface StudioStageChart {
   diagramName: string;
   nodeTitles: ReadonlyMap<string, string>;
+}
+
+export interface StudioStageCollider {
+  bodyId: string;
+  kind: 'circle' | 'rectangle';
+  sensor: boolean;
+  centerX: number;
+  centerY: number;
+  width: number;
+  height: number;
+  rotationRad: number;
+}
+
+export function projectStudioStageCollider(
+  project: StudioProjectV1 | undefined,
+  physics: StudioPhysicsSnapshot | undefined,
+  bodyId: string | undefined,
+): StudioStageCollider | undefined {
+  if (!project?.physics || !bodyId) return;
+  const body = project.bodies?.find(({ id }) => id === bodyId);
+  if (!body) return;
+  const pose = physics ? physics.bodies.find(({ id }) => id === bodyId)?.pose : body.pose;
+  if (!pose) return;
+  const { pixelsPerMetre } = project.physics;
+  const { collider, collision } = body;
+  return {
+    bodyId,
+    kind: collider.kind,
+    sensor: collision?.sensor === true,
+    centerX: pixelsPerMetre * pose.xM,
+    centerY: -pixelsPerMetre * pose.yM,
+    width: pixelsPerMetre * (collider.kind === 'circle' ? 2 * collider.radiusM : collider.widthM),
+    height: pixelsPerMetre * (collider.kind === 'circle' ? 2 * collider.radiusM : collider.heightM),
+    rotationRad: -pose.rotationRad,
+  };
 }
 
 export function captureStudioStageChart(graph: Graph, project: StudioProjectV1): StudioStageChart {

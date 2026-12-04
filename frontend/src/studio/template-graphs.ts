@@ -176,6 +176,7 @@ const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
   'studio-countdown': countdownGraph,
   'studio-redundancy': () => createStudioExploreExample('redundancy'),
   'studio-bouncing-ball': () => createStudioPhysicsExample('bounce'),
+  'studio-mass-and-impulse': () => createStudioPhysicsExample('impulse'),
 };
 
 export function createStudioTemplateGraph(key: StudioTemplateKey, name: string): Graph {

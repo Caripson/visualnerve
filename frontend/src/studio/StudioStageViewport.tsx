@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { resizedCanvasViewport } from '../canvas/navigation';
 import type { SpriteInstance, StudioStageFrame } from './document';
+import type { StudioStageCollider } from './stage-projection';
 import './stage-viewport.css';
 
 export type StudioStageCoordinates = (point: { x: number; y: number }) => {
@@ -37,26 +38,41 @@ type StageCamera = {
 const emptySprites: readonly SpriteInstance[] = [];
 const stageMinZoom = 0.02;
 const framedStageMinZoom = 0.001;
+const colliderStageMinZoom = 1e-8;
 
-function spriteBounds(sprites: readonly SpriteInstance[]) {
-  if (!sprites.length) return undefined;
+function editingBounds(
+  sprites: readonly SpriteInstance[],
+  frame?: StageSize,
+  collider?: StudioStageCollider,
+) {
+  if (!sprites.length && !frame && !collider) return undefined;
   let left = Infinity;
   let top = Infinity;
   let right = -Infinity;
   let bottom = -Infinity;
-  for (const { transform } of sprites) {
-    const { xPx, yPx, widthPx, heightPx, rotationRad } = transform;
+  const include = (x: number, y: number, width: number, height: number, rotationRad = 0) => {
     const cos = Math.abs(Math.cos(rotationRad));
     const sin = Math.abs(Math.sin(rotationRad));
-    const x = xPx + widthPx / 2;
-    const y = yPx + heightPx / 2;
-    const halfWidth = (widthPx * cos + heightPx * sin) / 2;
-    const halfHeight = (heightPx * cos + widthPx * sin) / 2;
+    const halfWidth = (width * cos + height * sin) / 2;
+    const halfHeight = (height * cos + width * sin) / 2;
     left = Math.min(left, x - halfWidth);
     top = Math.min(top, y - halfHeight);
     right = Math.max(right, x + halfWidth);
     bottom = Math.max(bottom, y + halfHeight);
+  };
+  for (const { transform } of sprites) {
+    const { xPx, yPx, widthPx, heightPx, rotationRad } = transform;
+    include(xPx + widthPx / 2, yPx + heightPx / 2, widthPx, heightPx, rotationRad);
   }
+  if (frame) include(frame.width / 2, frame.height / 2, frame.width, frame.height);
+  if (collider)
+    include(
+      collider.centerX,
+      collider.centerY,
+      collider.width,
+      collider.height,
+      collider.kind === 'circle' ? 0 : collider.rotationRad,
+    );
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
@@ -64,24 +80,15 @@ function fittedStageViewport(
   sprites: readonly SpriteInstance[],
   size: StageSize,
   frame?: StageSize,
+  collider?: StudioStageCollider,
 ): Viewport {
-  let bounds = spriteBounds(sprites);
-  if (frame) {
-    const x = Math.min(0, bounds?.x ?? 0);
-    const y = Math.min(0, bounds?.y ?? 0);
-    bounds = {
-      x,
-      y,
-      width: Math.max(frame.width, bounds ? bounds.x + bounds.width : 0) - x,
-      height: Math.max(frame.height, bounds ? bounds.y + bounds.height : 0) - y,
-    };
-  }
+  const bounds = editingBounds(sprites, frame, collider);
   return bounds
     ? getViewportForBounds(
         bounds,
         size.width,
         size.height,
-        frame ? framedStageMinZoom : stageMinZoom,
+        collider ? colliderStageMinZoom : frame ? framedStageMinZoom : stageMinZoom,
         1,
         0.12,
       )
@@ -117,6 +124,7 @@ export function StudioStageViewport({
   stageOnly,
   drawing,
   frame,
+  collider,
   presentation = false,
   children,
 }: {
@@ -125,6 +133,7 @@ export function StudioStageViewport({
   stageOnly: boolean;
   drawing: boolean;
   frame?: StudioStageFrame;
+  collider?: StudioStageCollider;
   presentation?: boolean;
   children?: ReactNode;
 }) {
@@ -132,7 +141,7 @@ export function StudioStageViewport({
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const camera = useRef<StageCamera>({ automatic: true });
-  const authoredSprites = useRef(sprites);
+  const fitTargets = useRef({ sprites, collider });
   const frameWidth = frame?.widthPx;
   const frameHeight = frame?.heightPx;
   const audience = !!frame && (presentation || stageOnly);
@@ -145,13 +154,14 @@ export function StudioStageViewport({
   );
 
   useLayoutEffect(() => {
-    authoredSprites.current = sprites;
-  }, [sprites]);
+    fitTargets.current = { sprites, collider };
+  }, [sprites, collider]);
 
   useLayoutEffect(() => {
     if (!width || !height || !flow.viewportInitialized) return;
     const state = camera.current;
     const nextSize = { width, height };
+    const targets = fitTargets.current;
     const frameSize =
       frameWidth && frameHeight ? { width: frameWidth, height: frameHeight } : undefined;
     if (fixedCamera) {
@@ -159,7 +169,7 @@ export function StudioStageViewport({
       void flow.setViewport(
         audience && frameSize
           ? containedStageViewport(frameSize, nextSize)
-          : fittedStageViewport(authoredSprites.current, nextSize),
+          : fittedStageViewport(targets.sprites, nextSize),
       );
       return;
     }
@@ -180,7 +190,7 @@ export function StudioStageViewport({
     let viewport: Viewport;
     if (restored && !resized && !refit) viewport = restored;
     else if (state.automatic || !previousSize)
-      viewport = fittedStageViewport(authoredSprites.current, nextSize, frameSize);
+      viewport = fittedStageViewport(targets.sprites, nextSize, frameSize, targets.collider);
     else viewport = resizedCanvasViewport(restored ?? flow.getViewport(), previousSize, nextSize);
 
     state.size = nextSize;
@@ -194,7 +204,7 @@ export function StudioStageViewport({
     camera.current.automatic = true;
     camera.current.size = size;
     camera.current.frame = frameSize;
-    void flow.setViewport(fittedStageViewport(sprites, size, frameSize));
+    void flow.setViewport(fittedStageViewport(sprites, size, frameSize, collider));
   };
 
   const useManualCamera = () => {
@@ -212,7 +222,9 @@ export function StudioStageViewport({
           '--studio-stage-frame-height': `${frame.heightPx}px`,
         } as CSSProperties)
       }
-      minZoom={frame ? framedStageMinZoom : stageMinZoom}
+      minZoom={
+        collider && !fixedCamera ? colliderStageMinZoom : frame ? framedStageMinZoom : stageMinZoom
+      }
       maxZoom={4}
       onMove={(event) => {
         if (event && !fixedCamera) useManualCamera();

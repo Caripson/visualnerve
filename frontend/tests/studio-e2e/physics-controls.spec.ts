@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { authored, exportStudio, openWorkspace } from './fixtures';
+import {
+  openPresentationBindingFixture,
+  presentationBindingFixture,
+} from './presentation-binding-fixture';
 
 test.use({ hasTouch: true, actionTimeout: 10_000 });
 
@@ -112,7 +116,66 @@ function stagePhysicsRow(page: Page, body: string) {
     .filter({ hasText: body });
 }
 
+test('fits a selected unlinked collider in Build and keeps the authored audience frame', async ({
+  page,
+}) => {
+  const fixture = await presentationBindingFixture();
+  await openPresentationBindingFixture(page, fixture);
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await openPanel(page, 'Score');
+  await page.getByRole('button', { name: 'Physics world', exact: true }).click();
+  const world = page.getByRole('region', { name: 'Physics world', exact: true });
+  await expect(
+    world.getByRole('combobox', { name: 'Saved physics body', exact: true }),
+  ).toHaveValue(fixture.bodyId);
+  const outlineToggle = world.getByRole('checkbox', { name: 'Show collider', exact: true });
+  const viewport = stage(page).locator('.studio-stage-viewport');
+  const outline = viewport.locator(`[data-collider="rectangle"][data-body-id="${fixture.bodyId}"]`);
+  const frame = viewport.locator('[data-stage-frame]');
+  const fit = action(viewport, 'Fit Stage');
+  const preview = action(page.locator('.studio-dock-stage'), 'Preview Stage');
+
+  await setNumber(world, 'Start X (m)', '60');
+  await setNumber(world, 'Start rotation (rad)', '0.6');
+  await outlineToggle.check();
+  await expect(outline).toHaveCSS('left', '1200px');
+  await expect(outline).not.toBeInViewport();
+  await fit.click();
+  await expect(outline).toBeInViewport({ ratio: 0.96 });
+  await expect(frame).toBeInViewport({ ratio: 0.96 });
+  const wideFrame = (await frame.boundingBox())!.width;
+
+  await preview.click();
+  await expect(viewport).toHaveAttribute('data-stage-frame-mode', 'presentation');
+  await expect(frame).toBeInViewport({ ratio: 0.96 });
+  await expect(outline).toHaveCount(0);
+  await expect(fit).toHaveCount(0);
+  await preview.click();
+  await expect(outline).toBeInViewport({ ratio: 0.96 });
+
+  await outlineToggle.uncheck();
+  await fit.click();
+  await expect(outline).toHaveCount(0);
+  await expect.poll(async () => (await frame.boundingBox())!.width).toBeGreaterThan(wideFrame);
+  await outlineToggle.check();
+  await expect(outline).not.toBeInViewport();
+
+  const play = score(page);
+  await action(play, 'Play').click();
+  await expect(play.getByText('Completed', { exact: true })).toBeVisible();
+  const capturedPosition = await world.getByLabel('Body X (m)', { exact: true }).textContent();
+  expect(Number(capturedPosition)).toBeGreaterThan(60);
+  await setNumber(world, 'Start X (m)', '-60');
+  await expect(world.getByLabel('Body X (m)', { exact: true })).toHaveText(capturedPosition!);
+  await expect(outline).not.toBeInViewport();
+  await fit.click();
+  await expect(outline).toBeInViewport({ ratio: 0.96 });
+  await expect(frame).toBeInViewport({ ratio: 0.96 });
+});
+
 test('authors a platform, changes its velocity, and applies one uncancelled Stage impulse', async ({
+  browserName,
   context,
   page,
 }) => {
@@ -177,17 +240,22 @@ test('authors a platform, changes its velocity, and applies one uncancelled Stag
     x: Math.round(area.x + area.width / 2),
     y: Math.round(area.y + area.height / 2),
   };
-  const client = await context.newCDPSession(page);
-  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [origin] });
-  await client.send('Input.dispatchTouchEvent', {
-    type: 'touchMove',
-    touchPoints: [{ x: origin.x + 28, y: origin.y }],
-  });
-  await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-  await client.detach();
-  const atCancel = await studioSeconds(player);
-  await expect.poll(() => studioSeconds(player)).toBeGreaterThan(atCancel + 0.1);
-  await expect(velocity).toHaveText('0');
+  if (browserName === 'chromium') {
+    const client = await context.newCDPSession(page);
+    try {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [origin] });
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: origin.x + 28, y: origin.y }],
+      });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    } finally {
+      await client.detach();
+    }
+    const atCancel = await studioSeconds(player);
+    await expect.poll(() => studioSeconds(player)).toBeGreaterThan(atCancel + 0.1);
+    await expect(velocity).toHaveText('0');
+  }
 
   const delta = 24;
   const zoom = await handle.evaluate((element) => {

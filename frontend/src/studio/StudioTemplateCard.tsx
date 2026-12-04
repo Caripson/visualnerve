@@ -39,6 +39,12 @@ export function StudioTemplateCard({
           </div>
         )}
         {template.key === 'studio-bouncing-ball' && <div className="studio-template-ball" />}
+        {template.key === 'studio-mass-and-impulse' && (
+          <div className="studio-template-mass">
+            <div className="studio-template-ball" />
+            <div className="studio-template-ball" />
+          </div>
+        )}
       </div>
       <b>{template.name}</b>
       <small>{template.summary}</small>

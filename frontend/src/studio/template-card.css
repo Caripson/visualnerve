@@ -114,3 +114,21 @@
   border-radius: 50%;
   background: radial-gradient(circle at 34% 30%, #ffcc72, #e9863b 60%, #a84318);
 }
+
+.studio-template-mass {
+  display: grid;
+  gap: 0.3rem;
+  width: 3.75rem;
+}
+
+.studio-template-mass .studio-template-ball {
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: 0;
+  background: #e05d32;
+}
+
+.studio-template-mass .studio-template-ball:first-child {
+  justify-self: end;
+  background: #3568dc;
+}

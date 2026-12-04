@@ -8,7 +8,8 @@ type Template =
   | 'Checkout queue'
   | 'Countdown'
   | 'Network redundancy'
-  | 'Bouncing ball';
+  | 'Bouncing ball'
+  | 'Mass and impulse';
 
 const markerName = 'Review step';
 const sketchName = 'Walkthrough sketch.png';
@@ -298,4 +299,40 @@ test('reviews, runs and resets a contact Behavior in the Bouncing ball example',
   await score.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(score.getByText('Ready', { exact: true })).toBeVisible();
   await expect(physics.getByText('Hits 0', { exact: true })).toBeVisible();
+});
+
+test('creates an editable Mass and impulse example and compares both bodies', async ({ page }) => {
+  await openWorkspace(page);
+  await createExample(page, 'Mass and impulse', 'My impulse study');
+  const saved = await exportStudio(page);
+  expect(saved.graph.diagram.metadata.studioTemplate).toBe('studio-mass-and-impulse');
+  const ball = authored(saved).sprites.find(({ name }) => name === 'Light ball')!;
+  const editor = await stageBehavior(page, 'Light ball');
+  await editor
+    .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+    .selectOption({ label: 'Same impulse' });
+  await approveBehavior(editor);
+
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const play = score.getByRole('button', { name: 'Play', exact: true });
+  const physics = page.getByRole('region', { name: 'Physics values', exact: true });
+  const light = physics.locator(':scope > div').filter({ hasText: 'Light ball' });
+  const heavy = physics.locator(':scope > div').filter({ hasText: 'Heavy ball' });
+  await play.click();
+  await expect(light).toContainText('Speed 4.00 m/s');
+  await expect(heavy).toContainText('Speed 1.00 m/s');
+  await score.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(light).toContainText('Speed 0.00 m/s');
+  await expect(heavy).toContainText('Speed 0.00 m/s');
+
+  await score.getByRole('button', { name: 'Stop run', exact: true }).click();
+  const mass = page.getByRole('spinbutton', { name: 'Mass (kg)', exact: true });
+  await mass.fill('2');
+  await mass.press('Enter');
+  expect(authored(await exportStudio(page)).bodies).toContainEqual(
+    expect.objectContaining({ id: ball.bodyId, massKg: 2 }),
+  );
+  await play.click();
+  await expect(light).toContainText('Speed 2.00 m/s');
+  await expect(heavy).toContainText('Speed 1.00 m/s');
 });

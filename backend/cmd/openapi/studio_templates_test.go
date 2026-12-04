@@ -31,7 +31,7 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactDevelopmentCreationInpu
 	enum := properties["template"].(object)["enum"].([]any)
 	want := map[string]string{
 		"studio-whiteboard": "flowchart", "studio-queue": "process-simulator", "studio-countdown": "freeform",
-		"studio-redundancy": "process-simulator", "studio-bouncing-ball": "blank",
+		"studio-redundancy": "process-simulator", "studio-bouncing-ball": "blank", "studio-mass-and-impulse": "blank",
 	}
 	for key := range want {
 		if !slices.Contains(enum, any(key)) {

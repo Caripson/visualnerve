@@ -25,12 +25,7 @@ import type {
 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import type { StudioMediaPlayback } from './media-projection';
-import {
-  studioPhysicsLimits,
-  type StudioPhysicsBody,
-  type StudioPhysicsCommand,
-  type StudioPhysicsPose,
-} from './physics-definition';
+import { studioPhysicsLimits, type StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import type { StudioBoundSpriteProperties } from './property-bindings';
 import {
@@ -39,6 +34,7 @@ import {
   type StudioSpriteOpacityOverride,
 } from './sprite-properties';
 import { StudioStageVideo } from './StudioMediaPlayback';
+import type { StudioStageCollider } from './stage-projection';
 import {
   stageButtonFontWeight,
   stageSpriteIntersectsFrame,
@@ -277,7 +273,7 @@ export function StudioStageSprites({
   colorOverrides,
   transitionOpacity = 1,
   physics,
-  showCollider,
+  colliderOutline,
   onPhysicsCommand,
   onDropBehavior,
   spriteActivationIds,
@@ -300,7 +296,7 @@ export function StudioStageSprites({
   colorOverrides?: readonly StudioSpriteColorOverride[];
   transitionOpacity?: number;
   physics?: StudioPhysicsSnapshot;
-  showCollider?: string;
+  colliderOutline?: StudioStageCollider;
   onPhysicsCommand?: (command: StudioPhysicsCommand) => void;
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
@@ -343,9 +339,6 @@ export function StudioStageSprites({
     () => new Map(physics?.bodies.map((body) => [body.id, body])),
     [physics],
   );
-  const outlinedBody = showCollider ? bodyDefinitions.get(showCollider) : undefined;
-  const outlinedPose =
-    outlinedBody && (physics ? bodyStates.get(outlinedBody.id)?.pose : outlinedBody.pose);
   const recordingSprite = positionRecording?.spriteId;
   const recordingKey = positionRecording?.key;
   const recordingControl = useRef<HTMLButtonElement>(null);
@@ -699,43 +692,29 @@ export function StudioStageSprites({
           );
         })}
       </div>
-      {outlinedBody && outlinedPose && project.physics && (
+      {colliderOutline && (
         <div className="studio-stage-layer" aria-hidden="true">
-          <StudioCollider
-            body={outlinedBody}
-            pose={outlinedPose}
-            pixelsPerMetre={project.physics.pixelsPerMetre}
-          />
+          <StudioCollider outline={colliderOutline} />
         </div>
       )}
     </ViewportPortal>
   );
 }
 
-function StudioCollider({
-  body,
-  pose,
-  pixelsPerMetre,
-}: {
-  body: StudioPhysicsBody;
-  pose: StudioPhysicsPose;
-  pixelsPerMetre: number;
-}) {
-  const { collider, collision } = body;
-  const circle = collider.kind === 'circle';
+function StudioCollider({ outline }: { outline: StudioStageCollider }) {
   return (
     <span
       className="studio-stage-collider"
       aria-hidden="true"
-      data-collider={collider.kind}
-      data-body-id={body.id}
+      data-collider={outline.kind}
+      data-body-id={outline.bodyId}
       style={{
-        left: pixelsPerMetre * pose.xM,
-        top: -pixelsPerMetre * pose.yM,
-        width: pixelsPerMetre * (circle ? 2 * collider.radiusM : collider.widthM),
-        height: pixelsPerMetre * (circle ? 2 * collider.radiusM : collider.heightM),
-        transform: `translate(-50%, -50%) rotate(${-pose.rotationRad}rad)`,
-        borderStyle: collision?.sensor ? 'dotted' : 'dashed',
+        left: outline.centerX,
+        top: outline.centerY,
+        width: outline.width,
+        height: outline.height,
+        transform: `translate(-50%, -50%) rotate(${outline.rotationRad}rad)`,
+        borderStyle: outline.sensor ? 'dotted' : 'dashed',
       }}
     />
   );

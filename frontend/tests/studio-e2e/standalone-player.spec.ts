@@ -965,6 +965,7 @@ test('activates scripted Stage artwork from an offline ZIP after reviewing its e
 
 test('publishes the Stage bounce and runs the extracted player offline after exact source review', async ({
   browser,
+  browserName,
   page,
 }) => {
   await openStudio(page);
@@ -998,7 +999,7 @@ test('publishes the Stage bounce and runs the extracted player offline after exa
     await expect(art).toHaveCSS('background-color', 'rgb(53, 104, 220)');
     await expect(playerButton(player, 'Play')).toBeDisabled();
     await expect(verify).toBeDisabled();
-    const requests = await keepOffline(viewer);
+    const requests = await keepOffline(viewer, browserName === 'webkit');
 
     const definitions = player.getByRole('region', { name: 'Behavior sources', exact: true });
     await definitions.getByText(/^Floor contact · v\d+$/).tap();
@@ -1037,6 +1038,130 @@ test('publishes the Stage bounce and runs the extracted player offline after exa
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('plays the exported Mass and impulse comparison offline with desktop keys and mobile touch', async ({
+  browser,
+  page,
+}) => {
+  const title = 'Mass and impulse';
+  const source = 'on spriteEntered\n  apply impulse 4 0 to body event.bodyId\nend';
+  const balls = [
+    { name: 'Light ball', massKg: 1, speed: '4.00' },
+    { name: 'Heavy ball', massKg: 4, speed: '1.00' },
+  ];
+  await openStudio(page);
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByText('Physics examples', { exact: true }).click();
+  await page.getByRole('button', { name: 'Open mass and impulse example', exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const archive = await downloadPackage(page);
+  await page.close();
+
+  const decode = (file: string) => JSON.parse(new TextDecoder().decode(archive.files[file]));
+  const published = decode('content.json') as StudioPlayerContent;
+  const project = getStudioProject(published.graph)!;
+  expect(decode('manifest.json')).toMatchObject({
+    revision: { diagramId: published.graph.diagram.id, version: published.graph.diagram.version },
+    physics: { engine: 'planck@1.4.2', stepTicks: 50 },
+    languageVersions: [4],
+  });
+  const sprites = balls.map(({ name, massKg }) => {
+    const sprite = project.sprites.find((item) => item.name === name)!;
+    expect(project.bodies?.find(({ id }) => id === sprite.bodyId)).toMatchObject({
+      type: 'dynamic',
+      massKg,
+      velocity: { xMps: 0, yMps: 0, angularRadps: 0 },
+    });
+    return sprite;
+  });
+
+  const hosting = await servePackage(archive.files, true);
+  const packageOrigin = new URL(hosting.url).origin;
+  try {
+    for (const { name, viewport, touch } of [
+      { name: 'Desktop keyboard', viewport: { width: 1440, height: 900 }, touch: false },
+      { name: 'Narrow touch', viewport: { width: 390, height: 844 }, touch: true },
+    ]) {
+      await test.step(name, async () => {
+        const viewer = await browser.newContext({
+          viewport,
+          hasTouch: touch,
+          serviceWorkers: 'block',
+        });
+        try {
+          const offHostRequests: string[] = [];
+          await viewer.route(
+            (url) => /^https?:$/.test(url.protocol) && url.origin !== packageOrigin,
+            (route) => {
+              offHostRequests.push(route.request().url());
+              return route.abort();
+            },
+          );
+          const standalone = await viewer.newPage();
+          await standalone.goto(hosting.url);
+          const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+          await expect(player.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+          const requests = await keepOffline(viewer, true);
+          const play = playerButton(player, 'Play');
+          const status = player.getByLabel('Playback status', { exact: true });
+          const stage = player.getByRole('region', { name: 'Stage', exact: true });
+          const results = stage.getByRole('region', { name: 'Physics values', exact: true });
+          const readout = (label: string) =>
+            results.getByText(label, { exact: true }).locator('..');
+          const pose = () =>
+            Promise.all(
+              sprites.map(({ id }) =>
+                stage.locator(`[data-sprite-id="${id}"]`).evaluate((element: HTMLElement) => ({
+                  x: Number.parseFloat(element.style.left),
+                  y: Number.parseFloat(element.style.top),
+                })),
+              ),
+            );
+          const activate = (control: Locator) => (touch ? control.tap() : control.press('Enter'));
+          const initial = await pose();
+          expect(standalone.workers()).toHaveLength(0);
+          await expect(play).toBeDisabled();
+          for (const { name, massKg } of balls) {
+            await expect(readout(name)).toContainText(`${massKg} kg`);
+            await expect(readout(name)).toContainText('Speed 0.00 m/s');
+          }
+
+          const definitions = player.getByRole('region', { name: 'Behavior sources', exact: true });
+          await activate(definitions.getByText('Same impulse · v4', { exact: true }));
+          const code = definitions.getByLabel('Source for Same impulse', { exact: true });
+          await expect(code).toBeVisible();
+          expect(await code.textContent()).toBe(source);
+          await activate(playerButton(definitions, 'Allow Same impulse'));
+          await expect(play).toBeEnabled();
+          expect(standalone.workers()).toHaveLength(0);
+          const startingWorker = standalone.waitForEvent('worker');
+          await activate(play);
+          expect((await startingWorker).url()).toMatch(/^(blob|data):/);
+          for (const { name, speed } of balls)
+            await expect(readout(name)).toContainText(`Speed ${speed} m/s`);
+          await expect.poll(async () => (await pose())[1].x - initial[1].x).toBeGreaterThan(1);
+          await activate(playerButton(player, 'Pause'));
+          await expect(status).toHaveText('Paused');
+          const moved = await pose();
+          expect(moved.map(({ y }) => y)).toEqual(initial.map(({ y }) => y));
+          expect((moved[0].x - initial[0].x) / (moved[1].x - initial[1].x)).toBeCloseTo(4, 2);
+
+          await activate(playerButton(player, 'Reset'));
+          await expect(status).toHaveText('Ready');
+          await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
+          expect(await pose()).toEqual(initial);
+          for (const { name } of balls) await expect(readout(name)).toContainText('Speed 0.00 m/s');
+          expect(offHostRequests).toEqual([]);
+          await expectOfflineAudience(standalone, requests);
+        } finally {
+          await viewer.close();
+        }
+      });
+    }
+  } finally {
     await hosting.close();
   }
 });

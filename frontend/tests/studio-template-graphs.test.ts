@@ -16,6 +16,7 @@ const keys = [
   'studio-countdown',
   'studio-redundancy',
   'studio-bouncing-ball',
+  'studio-mass-and-impulse',
 ] as const;
 
 function templateIds(graph: Graph) {

@@ -313,7 +313,7 @@ func main() {
 	lockOperation["description"] = workspaceSecurityPolicyDescription + workspaceSecurityReauthorizationDescription
 	lockOperation["requestBody"].(object)["required"] = false
 	add("GET", "/templates", "Discover browser-local templates and complete graphs, including Classic Flowcharting, guided Process Simulator and kiosk example", "", "TemplateRecord[]", "200")
-	paths["/templates"].(object)["get"].(object)["description"] = "An enabled Studio development workspace also lists read-only previews for its five built-in templates. " + studioTemplatePolicy
+	paths["/templates"].(object)["get"].(object)["description"] = "An enabled Studio development workspace also lists read-only previews for its built-in templates. " + studioTemplatePolicy
 	add("GET", "/flowchart/symbols", "Discover the complete IBM Flowcharting symbol catalog; read-only access allowed", "", "FlowchartSymbolRecord[]", "200")
 	paths["/flowchart/symbols"].(object)["get"].(object)["description"] = flowchartPolicy
 	add("GET", "/flowchart/stencils", "Discover the exact original and revised IBM stencil cutout memberships; read-only access allowed", "", "FlowchartStencilRecord[]", "200")

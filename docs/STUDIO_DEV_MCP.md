@@ -34,7 +34,7 @@ GET and the exact Stage frame export start and cancellation routes permit Read o
 
 ## Create a Studio template copy
 
-In the connected local Studio workspace, call `GET /templates` to find the same five examples as **New diagram → Studio examples**. Use **Read + write** to create a named copy through `POST /diagrams`. Send this request through MCP to create a Checkout queue copy.
+In the connected local Studio workspace, call `GET /templates` to find the same examples as **New diagram → Studio examples**. Use **Read + write** to create a named copy through `POST /diagrams`. Send this request through MCP to create a Checkout queue copy.
 
 ```json
 {
@@ -53,6 +53,7 @@ In the connected local Studio workspace, call `GET /templates` to find the same 
 | `studio-countdown` | Start a run in the **Countdown** scene. Send Play and read the Score position. Use a frame preview to inspect the animation at a specific time. |
 | `studio-redundancy` | Start a run and read the saved Explore controls. After Play, send an `explore-set` input against the **Primary route** control ID and inspect the reserve route in the run projection. |
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
+| `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
 
 Use the copied project's IDs and current `baseVersion` from `GET /studio` for subsequent authoring or run commands. For the queue, set `options.scenarioId` with the selected scenario ID and `options.queueSignals` with `upper: 20`, `lower: 10`, `upSignal: "rush"` and `downSignal: "normal"` to move Score as the live queue crosses the thresholds. For a downloaded presentation, use **Review prepared Player package** in the connected browser after the [package preparation request](#prepare-a-player-package).
 
