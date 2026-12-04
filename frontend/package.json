@@ -10,8 +10,9 @@
     "build:player": "vite build --config vite.player.config.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "format": "prettier --write src tests build player vite.config.ts vite.player.config.ts playwright.config.ts",
-    "format:check": "prettier --check src tests build player vite.config.ts vite.player.config.ts playwright.config.ts"
+    "perf:studio": "playwright test --config perf/playwright.config.ts",
+    "format": "prettier --write src tests build player perf vite.config.ts vite.player.config.ts playwright.config.ts",
+    "format:check": "prettier --check src tests build player perf vite.config.ts vite.player.config.ts playwright.config.ts"
   },
   "dependencies": {
     "@diffusionstudio/piper-wasm": "1.0.0",
