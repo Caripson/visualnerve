@@ -9,7 +9,8 @@ import type { StudioSimulationStart } from '../simulation/service';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { workspace } from '../storage/workspace';
 import { useEditor } from '../state/editor';
-import { getStudioProject } from './document';
+import { getStudioProject, type StudioProjectV1 } from './document';
+import type { StudioMediaMime } from './media-definition';
 import {
   studioPlayerExposedControls,
   studioPlayerStepControls,
@@ -102,6 +103,80 @@ function PackageData({ reviewed }: { reviewed: ReviewedStudioPlayerPackage }) {
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Inspect package data and manifest</summary>
       {data && <pre>{data}</pre>}
+    </details>
+  );
+}
+
+function PackagePhysics({
+  project,
+  contract,
+}: {
+  project: StudioProjectV1;
+  contract: ReviewedStudioPlayerPackage['manifest']['physics'];
+}) {
+  const { physics, bodies } = project;
+  if (!physics || !contract || !bodies?.length) return null;
+  const namesByBody = new Map<string, string[]>();
+  for (const { bodyId, name } of project.sprites) {
+    if (!bodyId) continue;
+    const names = namesByBody.get(bodyId);
+    if (names) names.push(name);
+    else namesByBody.set(bodyId, [name]);
+  }
+  return (
+    <details>
+      <summary>Included physics bodies ({bodies.length})</summary>
+      <p>
+        {contract.engine} · {contract.stepTicks} ticks per physics step · {physics.pixelsPerMetre}{' '}
+        px/m · Gravity {physics.gravityMps2} m/s² downward
+      </p>
+      <ul>
+        {bodies.map((body) => (
+          <li key={body.id}>
+            <strong>
+              {namesByBody.get(body.id)?.join(', ') ?? 'Body without a published sprite'}
+            </strong>
+            <p>
+              {body.type} · {body.collider.kind}
+              {body.collision?.sensor ? ' sensor' : ''}
+              {body.type === 'dynamic' ? ` · ${body.massKg} kg` : ''} · <code>{body.id}</code>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+const mediaFormats: Record<StudioMediaMime, string> = {
+  'audio/wav': 'WAV audio',
+  'video/mp4': 'MP4 video',
+  'video/webm': 'WebM video',
+};
+
+function PackageMedia({ project }: { project: StudioProjectV1 }) {
+  const originals = project.mediaAssets;
+  if (!originals?.length) return null;
+  const namesByAsset = new Map<string, string[]>();
+  for (const { content, name } of project.cast) {
+    if (content.kind !== 'media') continue;
+    const names = namesByAsset.get(content.assetId);
+    if (names) names.push(name);
+    else namesByAsset.set(content.assetId, [name]);
+  }
+  return (
+    <details>
+      <summary>Included audio and video originals ({originals.length})</summary>
+      <ul>
+        {originals.map((asset) => (
+          <li key={asset.id}>
+            <strong>{namesByAsset.get(asset.id)?.join(', ')}</strong>
+            {' · '}
+            {mediaFormats[asset.mime]} · {asset.durationMs / 1000} s
+            {asset.kind === 'video' && ` · ${asset.widthPx} × ${asset.heightPx} px`}
+          </li>
+        ))}
+      </ul>
     </details>
   );
 }
@@ -388,6 +463,8 @@ export function StudioPlayerExportDialog({
                   .join(', ')}
               </p>
             )}
+            <PackageMedia project={prepared} />
+            <PackagePhysics project={prepared} contract={reviewed.manifest.physics} />
             <p>
               Seed {reviewed.content.options.seed} · {reviewed.content.options.durationSeconds} s
               {' · '}

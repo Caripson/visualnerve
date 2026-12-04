@@ -24,6 +24,7 @@
 
 .studio-player-export details {
   min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .studio-player-export pre {

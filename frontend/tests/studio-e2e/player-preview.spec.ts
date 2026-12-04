@@ -8,8 +8,10 @@ import {
   type StudioExplainStep,
 } from '../../src/studio/document';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
+import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import { openWorkspace } from './fixtures';
+import { toneWav } from './media-clip-fixtures';
 import {
   auditAudienceTraffic,
   button,
@@ -37,6 +39,89 @@ async function allowEditorSource(page: Page) {
   await button(sources, 'Allow saved source').click();
   await expect(button(sources, 'Revoke execution trust')).toBeVisible();
 }
+
+test('discloses a body without a sprite and deduplicated audio originals in Player review', async ({
+  page,
+}) => {
+  const graph = createStudioPhysicsExample('bounce');
+  const project = getStudioProject(graph)!;
+  const floor = project.bodies!.find(({ type }) => type === 'static')!;
+  const extra = {
+    ...floor,
+    id: crypto.randomUUID(),
+    pose: { ...floor.pose, xM: 50 },
+    collider: { ...floor.collider, id: crypto.randomUUID() },
+  };
+  project.bodies!.push(extra);
+  const sources = [toneWav(), toneWav(20)];
+  project.mediaAssets = sources.map(({ buffer }) => ({
+    id: crypto.randomUUID(),
+    kind: 'audio',
+    mime: 'audio/wav',
+    durationMs: 1000,
+    formatVersion: 1,
+    encoding: 'base64',
+    byteLength: buffer.length,
+    data: buffer.toString('base64'),
+    sha256: createHash('sha256').update(buffer).digest('hex'),
+  }));
+  const members = ['Opening tone', 'Repeated tone', 'Unpublished take'].map((name, index) => ({
+    id: crypto.randomUUID(),
+    name,
+    content: { kind: 'media' as const, assetId: project.mediaAssets![index === 2 ? 1 : 0].id },
+  }));
+  project.cast.push(...members);
+  project.audioClips = members.slice(0, 2).map(({ id: castId, name }, index) => ({
+    id: crypto.randomUUID(),
+    sceneId: project.scenes[0].id,
+    castId,
+    name,
+    firstFrame: index * 30,
+    endFrame: (index + 1) * 30,
+    volume: 0.5,
+  }));
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'review-bodies-and-audio.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  await included.getByText('Included physics bodies (3)', { exact: true }).click();
+  await expect(included.getByText(/planck@1\.4\.2 · 50 ticks per physics step/)).toContainText(
+    '80 px/m · Gravity 9.81 m/s² downward',
+  );
+  const hidden = included
+    .getByRole('listitem')
+    .filter({ hasText: 'Body without a published sprite' });
+  await expect(hidden).toContainText(`static · rectangle · ${extra.id}`);
+  await expect(
+    included.getByRole('listitem').filter({ has: page.getByText('Ball', { exact: true }) }),
+  ).toContainText('dynamic · circle · 1 kg');
+  await expect(
+    included.getByRole('listitem').filter({ has: page.getByText('Floor', { exact: true }) }),
+  ).toContainText('static · rectangle');
+  await included.getByText('Included audio and video originals (1)', { exact: true }).click();
+  await expect(included.getByText('Opening tone, Repeated tone', { exact: true })).toBeVisible();
+  await expect(included.getByRole('listitem').filter({ hasText: 'WAV audio' })).toHaveText(
+    'Opening tone, Repeated tone · WAV audio · 1 s',
+  );
+  await expect(included.getByText('Unpublished take', { exact: true })).toHaveCount(0);
+
+  const download = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const files = unzipSync(await readFile((await (await download).path())!));
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const published = getStudioProject(content.graph)!;
+  expect(published.bodies).toContainEqual(extra);
+  expect(published.sprites.some(({ bodyId }) => bodyId === extra.id)).toBe(false);
+  expect(published.mediaAssets?.map(({ id }) => id)).toEqual([project.mediaAssets[0].id]);
+});
 
 test('previews the reviewed Player ZIP in a detached tab and downloads the same bytes', async ({
   context,

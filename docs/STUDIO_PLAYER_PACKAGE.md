@@ -8,7 +8,7 @@ Package authoring is available in the local Studio development preview. Start th
 
 1. Open **Window → Export Player package**.
 2. Select the Score scenes, Explain steps, and Explore controls to publish. Choose the run seed, duration, and optional start marker or scenario. Select **Include saved model Behaviors** if the model should run its scripts.
-3. Choose **Review package**. Check the saved revision, included and referenced scenes, Explain steps, audience controls, images, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
+3. Choose **Review package**. Check the saved revision, included and referenced scenes, Explain steps, audience controls, media, physics, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
 4. Choose **Open audience preview** to open the reviewed package in a separate Player tab. The tab receives the exact ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
 5. Choose **Download Player package** to save the same reviewed ZIP as `<project>-player.zip`.
 
@@ -17,6 +17,8 @@ The export follows saved links from cues, buttons, Charts actions, and Explain s
 An Explain step can choose its own controls. Player shows the controls selected on that step that you also selected for export. The package review shows the controls available for each step. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.
 
 A published sprite carries its saved presentation property bindings. A Work metric reads the packaged simulation model, and a body binding keeps the physics world and its bodies even when no published sprite is linked to a body. A retained binding with a missing Work node or body stops package preparation. Retarget or remove that binding in Studio before reviewing the package. [Binding sources and fallback](STUDIO_DEV_CONTRACT.md#presentation-property-bindings)
+
+Expand **Included physics bodies** to see the solver, step size, scale and gravity, plus each included body's identifier, type and collider. The review names the published sprites attached to each body and identifies any body without a published sprite. **Included audio and video originals** lists each included original once with its Cast names, format and duration.
 
 The archive contains readable project data and any included script source. Workspace keys, permissions, sessions, revision history, and other projects are excluded. Saving the project, reviewing it, opening the audience preview, and downloading the ZIP all keep package content on the author’s device. A hosted URL exists once you publish the extracted files yourself.
 
