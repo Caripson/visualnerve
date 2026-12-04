@@ -1,0 +1,355 @@
+{
+  "runInput": {
+    "baseVersion": 3,
+    "seed": 70,
+    "durationSeconds": 30,
+    "scenarioId": "two-checkout-staff",
+    "physicsScenarioId": "ba7fdcb9-02b9-40e6-a1c7-f37a277705ad",
+    "start": {
+      "sceneId": "0462e3b7-e03b-4b1c-a180-ae5c10aaa526",
+      "frame": 13
+    },
+    "replacePreview": {
+      "runId": "d38d051b-9ea4-407c-a8f3-0f4f36cab372",
+      "snapshotId": 26
+    }
+  },
+  "run": {
+    "id": "38385a21-c6ac-404e-bcb4-523aa39d908a",
+    "diagramId": "daa00000-0000-4000-8000-000000000002",
+    "baseVersion": 3,
+    "seed": 70,
+    "durationSeconds": 30,
+    "scenarioId": "two-checkout-staff",
+    "physicsScenarioId": "ba7fdcb9-02b9-40e6-a1c7-f37a277705ad",
+    "status": "paused",
+    "state": {
+      "status": "paused",
+      "tick": 0,
+      "horizonTick": 90000,
+      "model": {
+        "timeSeconds": 0,
+        "status": "ready",
+        "metrics": {
+          "expectedRevenue": 0,
+          "realizedRevenue": 0,
+          "operatingCost": 0,
+          "resourceCost": 0,
+          "scalingCost": 0,
+          "investmentCost": 0,
+          "cost": 0,
+          "contribution": 0,
+          "cumulativeCashImpact": 0,
+          "lostRevenue": 0,
+          "created": 0,
+          "completed": 0,
+          "abandoned": 0,
+          "failed": 0,
+          "inSystem": 0,
+          "throughputPerHour": 0,
+          "queue": {
+            "current": 0,
+            "average": 0,
+            "maximum": 0,
+            "wait": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            }
+          },
+          "ttr": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "cycleTime": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "processing": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "currentBottleneck": null
+        },
+        "nodes": {
+          "daa00001-0000-4000-8000-000000000007": {
+            "expectedRevenue": 0,
+            "realizedRevenue": 0,
+            "operatingCost": 0,
+            "resourceCost": 0,
+            "scalingCost": 0,
+            "investmentCost": 0,
+            "cost": 0,
+            "contribution": 0,
+            "cumulativeCashImpact": 0,
+            "lostRevenue": 0,
+            "id": "daa00001-0000-4000-8000-000000000007",
+            "name": "Arrivals",
+            "type": "source",
+            "capacity": 0,
+            "maximumCapacity": 0,
+            "busy": 0,
+            "utilization": 0,
+            "currentUtilization": 0,
+            "queue": {
+              "current": 0,
+              "average": 0,
+              "maximum": 0,
+              "wait": {
+                "count": 0,
+                "average": 0,
+                "median": 0,
+                "p50": 0,
+                "p95": null,
+                "p99": null,
+                "maximum": 0,
+                "approximate": false,
+                "resolutionSeconds": 0
+              }
+            },
+            "started": 0,
+            "completed": 0,
+            "abandoned": 0,
+            "throughputPerHour": 0,
+            "status": "idle",
+            "resourceUsage": {}
+          },
+          "daa00001-0000-4000-8000-000000000008": {
+            "expectedRevenue": 0,
+            "realizedRevenue": 0,
+            "operatingCost": 0,
+            "resourceCost": 0,
+            "scalingCost": 0,
+            "investmentCost": 0,
+            "cost": 0,
+            "contribution": 0,
+            "cumulativeCashImpact": 0,
+            "lostRevenue": 0,
+            "id": "daa00001-0000-4000-8000-000000000008",
+            "name": "Work",
+            "type": "work",
+            "capacity": 2,
+            "maximumCapacity": 2,
+            "busy": 0,
+            "utilization": 0,
+            "currentUtilization": 0,
+            "queue": {
+              "current": 0,
+              "average": 0,
+              "maximum": 0,
+              "wait": {
+                "count": 0,
+                "average": 0,
+                "median": 0,
+                "p50": 0,
+                "p95": null,
+                "p99": null,
+                "maximum": 0,
+                "approximate": false,
+                "resolutionSeconds": 0
+              }
+            },
+            "started": 0,
+            "completed": 0,
+            "abandoned": 0,
+            "throughputPerHour": 0,
+            "status": "idle",
+            "resourceUsage": {}
+          },
+          "daa00001-0000-4000-8000-000000000009": {
+            "expectedRevenue": 0,
+            "realizedRevenue": 0,
+            "operatingCost": 0,
+            "resourceCost": 0,
+            "scalingCost": 0,
+            "investmentCost": 0,
+            "cost": 0,
+            "contribution": 0,
+            "cumulativeCashImpact": 0,
+            "lostRevenue": 0,
+            "id": "daa00001-0000-4000-8000-000000000009",
+            "name": "Revenue",
+            "type": "outcome",
+            "capacity": 0,
+            "maximumCapacity": 0,
+            "busy": 0,
+            "utilization": 0,
+            "currentUtilization": 0,
+            "queue": {
+              "current": 0,
+              "average": 0,
+              "maximum": 0,
+              "wait": {
+                "count": 0,
+                "average": 0,
+                "median": 0,
+                "p50": 0,
+                "p95": null,
+                "p99": null,
+                "maximum": 0,
+                "approximate": false,
+                "resolutionSeconds": 0
+              }
+            },
+            "started": 0,
+            "completed": 0,
+            "abandoned": 0,
+            "throughputPerHour": 0,
+            "status": "idle",
+            "resourceUsage": {}
+          }
+        },
+        "resources": {},
+        "particleTypes": {
+          "work-item": {
+            "expectedRevenue": 0,
+            "realizedRevenue": 0,
+            "operatingCost": 0,
+            "resourceCost": 0,
+            "scalingCost": 0,
+            "investmentCost": 0,
+            "cost": 0,
+            "contribution": 0,
+            "cumulativeCashImpact": 0,
+            "lostRevenue": 0,
+            "id": "work-item",
+            "name": "Work item",
+            "created": 0,
+            "completed": 0,
+            "abandoned": 0,
+            "failed": 0,
+            "inSystem": 0,
+            "wait": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            },
+            "ttr": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            },
+            "cycleTime": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            }
+          }
+        },
+        "processes": {},
+        "parallel": {
+          "activeGroups": 0,
+          "activeBranches": 0,
+          "waitingParents": 0,
+          "createdBranches": 0,
+          "joinedBranches": 0,
+          "cancelledBranches": 0,
+          "groups": [],
+          "droppedGroups": 0
+        },
+        "particles": [],
+        "events": [],
+        "bottlenecks": [],
+        "retained": {
+          "activeParticles": 0,
+          "completedParticles": 0,
+          "events": 0,
+          "droppedEvents": 0
+        }
+      },
+      "score": {
+        "position": {
+          "sceneId": "0462e3b7-e03b-4b1c-a180-ae5c10aaa526",
+          "frame": 13
+        },
+        "activeSpanIds": [],
+        "activeSpriteIds": [],
+        "tick": 0,
+        "arrivalOrdinal": 0,
+        "started": false,
+        "held": false,
+        "waits": [],
+        "nextBoundaryTick": 0
+      },
+      "trace": [],
+      "physics": {
+        "tick": 0,
+        "bodies": [
+          {
+            "id": "775b30dc-00ef-4710-91ab-3c2e24f570f6",
+            "pose": {
+              "xM": 12,
+              "yM": -12.9,
+              "rotationRad": 0
+            },
+            "velocity": {
+              "xMps": 0,
+              "yMps": 0,
+              "angularRadps": 0
+            }
+          }
+        ],
+        "engine": "planck@1.4.2",
+        "stepTicks": 50,
+        "impactThresholdNs": 0.1,
+        "heldForces": [],
+        "contacts": [],
+        "commands": []
+      },
+      "pendingInputs": 0,
+      "inputs": []
+    },
+    "snapshotId": 1
+  },
+  "operationError": {
+    "code": "OPERATION_OUTCOME_UNKNOWN",
+    "error": "The browser disconnected after dispatch. Reconcile this operation before sending another write.",
+    "operationId": "vnop1.e5ff390c5e9ef40e3d13a9322cd5a653.c9e0c6b66fbd0bf02578de0807888c1b",
+    "state": "unknown"
+  }
+}

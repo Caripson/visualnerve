@@ -9,8 +9,8 @@ import (
 	"hash/crc32"
 	"image/png"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -195,48 +195,149 @@ func TestStudioSpriteActivationForwardsWorkerAcknowledgmentAndOutcomes(t *testin
 }
 
 func TestStudioEndpointDiscoveryResolvesBundledContract(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for path, required := range map[string][]string{
-		"/diagrams/{diagramId}/studio":                         {"StudioDocument", "StudioProjectRecord", "StudioPropertyBinding", "StudioPropertyBindingSource", "StudioPropertyBindingTarget"},
-		"/diagrams/{diagramId}/studio/commands":                {"StudioCommandBatch", "StudioCommandResult", "StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"},
-		"/diagrams/{diagramId}/studio/commands/validate":       {"StudioCommandBatch", "StudioCommandValidation", "StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"},
-		"/diagrams/{diagramId}/studio/player-packages/prepare": {"StudioPlayerPackageInput", "StudioPlayerSelection", "StudioPlayerRunOptions", "StudioPreparedPlayerPackage"},
-		"/diagrams/{diagramId}/studio/runs/{runId}/controls":   {"StudioRunControl", "StudioRun", "StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"},
+	handler, full := bundledMCPServer(t)
+	bundle := decodeEndpointDocument(t, []byte(full))
+	const studio = "/diagrams/{diagramId}/studio"
+	const frameJob = studio + "/frame-exports/{jobId}"
+	for _, endpoint := range []struct {
+		method, path, request, status, response string
+		dependencies                            []string
+	}{
+		{"GET", studio, "", "200", "StudioDocument", []string{"StudioAuthoringCapabilities", "StudioProjectRecord", "StudioPropertyBindingSource", "StudioPropertyBindingTarget"}},
+		{"POST", studio + "/commands", "StudioCommandBatch", "200", "StudioCommandResult", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
+		{"POST", studio + "/commands/validate", "StudioCommandBatch", "200", "StudioCommandValidation", []string{"StudioAction", "StudioBehaviorTarget", "StudioImageData", "StudioBodyPoseChanges", "StudioSpanRangeEdit", "StudioPropertyBinding"}},
+		{"POST", studio + "/player-packages/prepare", "StudioPlayerPackageInput", "200", "StudioPreparedPlayerPackage", []string{"StudioPlayerSelection", "StudioPlayerRunOptions"}},
+		{"POST", studio + "/runs", "StudioRunInput", "201", "StudioRun", []string{"StudioPosition", "StudioPreviewReplacement", "StudioRunState"}},
+		{"GET", studio + "/runs/{runId}", "", "200", "StudioRun", []string{"StudioRunState", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
+		{"POST", studio + "/runs/{runId}/controls", "StudioRunControl", "200", "StudioRun", []string{"StudioRunState", "StudioPhysicsRunProjection", "SimulationState", "StudioSpriteActivationInput", "StudioScoreTraceRow", "StudioBehaviorEvent"}},
+		{"POST", studio + "/frame-exports", "StageFrameExportInput", "201", "StageFrameExportJob", []string{"StageFrameExportSource", "StudioPosition"}},
+		{"GET", frameJob, "", "200", "StageFrameExportJob", []string{"StageFrameExportSource"}},
+		{"DELETE", frameJob, "", "200", "StageFrameExportJob", []string{"StageFrameExportSource"}},
+		{"GET", frameJob + "/result", "", "200", "StageFrameExportResult", nil},
+		{"GET", "/presentation", "", "200", "PresentationRuntime", nil},
+		{"POST", "/presentation/open", "PresentationOpenInput", "200", "PresentationRuntime", nil},
+		{"POST", "/presentation/seek", "PresentationSeek", "200", "PresentationRuntime", nil},
+		{"POST", "/presentation/play", "PresentationEmptyInput", "200", "PresentationRuntime", nil},
+		{"POST", "/presentation/pause", "PresentationEmptyInput", "200", "PresentationRuntime", nil},
+		{"POST", "/presentation/rewind", "PresentationEmptyInput", "200", "PresentationRuntime", nil},
+		{"POST", "/presentation/forward", "PresentationEmptyInput", "200", "PresentationRuntime", nil},
+		{"POST", "/presentation/restart", "PresentationEmptyInput", "200", "PresentationRuntime", nil},
+		{"POST", "/presentation/close", "PresentationEmptyInput", "200", "PresentationRuntime", nil},
 	} {
-		method := "post"
-		if path == "/diagrams/{diagramId}/studio" {
-			method = "get"
-		}
-		output, err := endpointOpenAPI(data, path, method)
-		if err != nil {
-			t.Fatal(err)
-		}
-		doc := decodeEndpointDocument(t, output)
-		requireResolvedEndpointReferences(t, doc)
-		operation := doc["paths"].(map[string]any)[path].(map[string]any)[method].(map[string]any)
-		if operation["x-visual-nerve-dev-only"] != true {
-			t.Fatal("MCP endpoint discovery lost the Studio development gate", path)
-		}
-		schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
-		for _, name := range required {
-			if schemas[name] == nil {
-				t.Fatal("MCP endpoint discovery dropped", name)
+		t.Run(endpoint.method+" "+endpoint.path, func(t *testing.T) {
+			params, err := json.Marshal(map[string]any{
+				"name": "visual_nerve_api_docs",
+				"arguments": map[string]string{
+					"document": "endpoint", "path": endpoint.path, "method": endpoint.method,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		if action, ok := schemas["StudioAction"].(map[string]any); ok {
-			wanted := map[string]bool{"sprite.reorder": true, "span.ranges.update": true, "span.ranges.scale": true, "tempo.upsert": true, "tempo.remove": true, "transition.upsert": true, "transition.remove": true, "propertyBinding.upsert": true, "propertyBinding.remove": true}
-			for _, raw := range action["oneOf"].([]any) {
-				properties := raw.(map[string]any)["properties"].(map[string]any)
-				name := properties["type"].(map[string]any)["enum"].([]any)[0].(string)
-				delete(wanted, name)
+			result := resultMCP(t, callMCP(t, handler, "tools/call", params))
+			content := asAnySlice(result["content"])
+			if result["isError"] != false || len(content) != 1 {
+				t.Fatal(result)
 			}
-			if len(wanted) != 0 {
-				t.Fatal("MCP endpoint discovery dropped Studio authoring actions", path, wanted)
+			doc := decodeEndpointDocument(t, []byte(asAnyObject(content[0])["text"].(string)))
+			method := strings.ToLower(endpoint.method)
+			paths := asAnyObject(doc["paths"])
+			item := asAnyObject(paths[endpoint.path])
+			operation := asAnyObject(item[method])
+			original := asAnyObject(asAnyObject(bundle["paths"])[endpoint.path])
+			if len(paths) != 1 || operation == nil || !reflect.DeepEqual(operation, original[method]) {
+				t.Fatal("scoped operation differs from the bundled contract")
 			}
+			for _, other := range []string{"get", "post", "delete"} {
+				if other != method && item[other] != nil {
+					t.Fatal("endpoint slice exposed a second method", other)
+				}
+			}
+			devOnly := strings.HasPrefix(endpoint.path, studio) || endpoint.path == "/presentation/restart"
+			if (operation["x-visual-nerve-dev-only"] == true) != devOnly {
+				t.Fatal("MCP endpoint discovery changed the development gate")
+			}
+			request := asAnyObject(operation["requestBody"])
+			if endpoint.request == "" && request != nil ||
+				endpoint.request != "" && (request["required"] != true || studioDiscoveryJSONRef(request) != "#/components/schemas/"+endpoint.request) {
+				t.Fatal("unexpected request contract", request)
+			}
+			responses := asAnyObject(operation["responses"])
+			if studioDiscoveryJSONRef(asAnyObject(responses[endpoint.status])) != "#/components/schemas/"+endpoint.response {
+				t.Fatal("unexpected success contract", responses[endpoint.status])
+			}
+			for code, schema := range map[string]string{"401": "Error", "403": "Error", "404": "Error", "423": "WorkspaceLockedError"} {
+				if studioDiscoveryJSONRef(asAnyObject(responses[code])) != "#/components/schemas/"+schema {
+					t.Fatal("unexpected access error contract", code, responses[code])
+				}
+			}
+			receipt := endpoint.method != "GET" && endpoint.path != studio+"/commands/validate"
+			requireStudioDiscoveryParameters(t, operation, endpoint.path, receipt)
+			if receipt {
+				for code, name := range map[string]string{"409": "OperationConflict", "410": "OperationExpired", "422": "OperationValidation", "426": "OperationProtocolRequired", "429": "OperationLimit", "502": "OperationInvalidAcknowledgment", "503": "OperationUnavailable", "504": "OperationTimeout"} {
+					if asAnyObject(responses[code])["$ref"] != "#/components/responses/"+name {
+						t.Fatal("unexpected operation receipt error contract", code, responses[code])
+					}
+				}
+			}
+			if endpoint.path == studio+"/frame-exports" && !strings.Contains(operation["description"].(string), "429 STAGE_EXPORT_BUSY") {
+				t.Fatal("Stage export discovery omitted the browser job-limit error")
+			}
+			requireResolvedEndpointReferences(t, doc)
+			components := asAnyObject(doc["components"])
+			fromBundle := asAnyObject(bundle["components"])
+			for section, group := range components {
+				for name, definition := range asAnyObject(group) {
+					if !reflect.DeepEqual(definition, asAnyObject(fromBundle[section])[name]) {
+						t.Fatal("scoped component differs from the bundled contract", section, name)
+					}
+				}
+			}
+			schemas := asAnyObject(components["schemas"])
+			for _, name := range endpoint.dependencies {
+				if schemas[name] == nil {
+					t.Fatal("MCP endpoint discovery dropped a transitive component", name)
+				}
+			}
+		})
+	}
+	if len(handler.peers) != 0 {
+		t.Fatal("Studio and Explain endpoint contracts must be available offline")
+	}
+}
+
+func studioDiscoveryJSONRef(body map[string]any) any {
+	content := asAnyObject(body["content"])
+	media := asAnyObject(content["application/json"])
+	return asAnyObject(media["schema"])["$ref"]
+}
+
+func requireStudioDiscoveryParameters(t *testing.T, operation map[string]any, path string, receipt bool) {
+	t.Helper()
+	expected := map[string]string{}
+	for _, id := range []string{"diagramId", "runId", "jobId"} {
+		if strings.Contains(path, "{"+id+"}") {
+			expected[id] = "path"
 		}
+	}
+	if receipt {
+		expected["X-Visual-Nerve-Operation-Id"] = "header"
+	}
+	if strings.HasSuffix(path, "/frame-exports/{jobId}/result") {
+		expected["offset"] = "query"
+		expected["limit"] = "query"
+	}
+	for _, parameter := range asAnySlice(operation["parameters"]) {
+		field := asAnyObject(parameter)
+		name, _ := field["name"].(string)
+		location, ok := expected[name]
+		if !ok || field["in"] != location || field["required"] != (location == "path") {
+			t.Fatal("unexpected endpoint parameter", field)
+		}
+		delete(expected, name)
+	}
+	if len(expected) != 0 {
+		t.Fatal("missing endpoint parameters", expected)
 	}
 }
 

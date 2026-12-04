@@ -1,0 +1,1085 @@
+{
+  "batch": {
+    "baseVersion": 2,
+    "actions": [
+      {
+        "type": "cast.upsert",
+        "member": {
+          "id": "dbb10000-0000-4000-8000-00000000000a",
+          "name": "Normalday",
+          "content": {
+            "kind": "text",
+            "text": "Normalday"
+          }
+        }
+      },
+      {
+        "type": "cast.upsert",
+        "member": {
+          "id": "dbb10000-0000-4000-8000-00000000000b",
+          "name": "Rush",
+          "content": {
+            "kind": "text",
+            "text": "Rush"
+          }
+        }
+      },
+      {
+        "type": "cast.upsert",
+        "member": {
+          "id": "dbb10000-0000-4000-8000-000000000030",
+          "name": "Checkout staff",
+          "content": {
+            "kind": "text",
+            "text": "Checkout staff"
+          }
+        }
+      },
+      {
+        "type": "sprite.place",
+        "spriteId": "dbb10000-0000-4000-8000-000000000014",
+        "castId": "dbb10000-0000-4000-8000-00000000000a",
+        "name": "Normalday",
+        "position": {
+          "xPx": 80,
+          "yPx": 30,
+          "widthPx": 180,
+          "heightPx": 54
+        }
+      },
+      {
+        "type": "sprite.place",
+        "spriteId": "dbb10000-0000-4000-8000-000000000015",
+        "castId": "dbb10000-0000-4000-8000-00000000000b",
+        "name": "Rush",
+        "position": {
+          "xPx": 80,
+          "yPx": 30,
+          "widthPx": 180,
+          "heightPx": 54
+        }
+      },
+      {
+        "type": "sprite.place",
+        "spriteId": "dbb10000-0000-4000-8000-000000000031",
+        "castId": "dbb10000-0000-4000-8000-000000000030",
+        "name": "Checkout staff A",
+        "position": {
+          "xPx": 80,
+          "yPx": 110,
+          "widthPx": 170,
+          "heightPx": 54
+        }
+      },
+      {
+        "type": "sprite.place",
+        "spriteId": "dbb10000-0000-4000-8000-000000000032",
+        "castId": "dbb10000-0000-4000-8000-000000000030",
+        "name": "Checkout staff B",
+        "position": {
+          "xPx": 280,
+          "yPx": 110,
+          "widthPx": 170,
+          "heightPx": 54
+        }
+      },
+      {
+        "type": "scene.upsert",
+        "scene": {
+          "id": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Checkout",
+          "frameCount": 120
+        }
+      },
+      {
+        "type": "channel.upsert",
+        "channel": {
+          "id": "dbb10000-0000-4000-8000-000000000002",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Queue status"
+        }
+      },
+      {
+        "type": "channel.upsert",
+        "channel": {
+          "id": "dbb10000-0000-4000-8000-000000000033",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Checkout staff A"
+        }
+      },
+      {
+        "type": "channel.upsert",
+        "channel": {
+          "id": "dbb10000-0000-4000-8000-000000000034",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Checkout staff B"
+        }
+      },
+      {
+        "type": "span.upsert",
+        "span": {
+          "id": "dbb10000-0000-4000-8000-00000000001e",
+          "channelId": "dbb10000-0000-4000-8000-000000000002",
+          "spriteId": "dbb10000-0000-4000-8000-000000000014",
+          "firstFrame": 0,
+          "endFrame": 30
+        }
+      },
+      {
+        "type": "span.upsert",
+        "span": {
+          "id": "dbb10000-0000-4000-8000-00000000001f",
+          "channelId": "dbb10000-0000-4000-8000-000000000002",
+          "spriteId": "dbb10000-0000-4000-8000-000000000015",
+          "firstFrame": 30,
+          "endFrame": 120
+        }
+      },
+      {
+        "type": "span.upsert",
+        "span": {
+          "id": "dbb10000-0000-4000-8000-000000000035",
+          "channelId": "dbb10000-0000-4000-8000-000000000033",
+          "spriteId": "dbb10000-0000-4000-8000-000000000031",
+          "firstFrame": 30,
+          "endFrame": 60
+        }
+      },
+      {
+        "type": "span.upsert",
+        "span": {
+          "id": "dbb10000-0000-4000-8000-000000000036",
+          "channelId": "dbb10000-0000-4000-8000-000000000034",
+          "spriteId": "dbb10000-0000-4000-8000-000000000032",
+          "firstFrame": 30,
+          "endFrame": 60
+        }
+      },
+      {
+        "type": "marker.upsert",
+        "marker": {
+          "id": "dbb10000-0000-4000-8000-000000000003",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Normalday",
+          "frame": 0
+        }
+      },
+      {
+        "type": "marker.upsert",
+        "marker": {
+          "id": "dbb10000-0000-4000-8000-000000000004",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Rush",
+          "frame": 30
+        }
+      },
+      {
+        "type": "marker.upsert",
+        "marker": {
+          "id": "dbb10000-0000-4000-8000-000000000037",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Rush signal",
+          "frame": 60
+        }
+      },
+      {
+        "type": "cue.upsert",
+        "cue": {
+          "id": "dbb10000-0000-4000-8000-000000000028",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 0,
+          "action": {
+            "kind": "wait",
+            "signal": "rush",
+            "markerId": "dbb10000-0000-4000-8000-000000000037"
+          }
+        }
+      },
+      {
+        "type": "cue.upsert",
+        "cue": {
+          "id": "dbb10000-0000-4000-8000-000000000029",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 30,
+          "action": {
+            "kind": "wait",
+            "signal": "normal",
+            "markerId": "dbb10000-0000-4000-8000-000000000003"
+          }
+        }
+      },
+      {
+        "type": "cue.upsert",
+        "cue": {
+          "id": "dbb10000-0000-4000-8000-000000000038",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 60,
+          "action": {
+            "kind": "wait",
+            "signal": "present-rush",
+            "markerId": "dbb10000-0000-4000-8000-000000000004"
+          }
+        }
+      },
+      {
+        "type": "behavior.definition.upsert",
+        "scope": "sprite",
+        "definition": {
+          "id": "dbb10000-0000-4000-8000-000000000039",
+          "name": "Checkout staff opacity",
+          "version": 4,
+          "source": "parameter opacity as number\nproperty visits as number = 0\non spriteEntered\n  set visits to visits + 1\n  set opacity of sprite to opacity\nend"
+        }
+      },
+      {
+        "type": "behavior.definition.upsert",
+        "scope": "frame",
+        "definition": {
+          "id": "dbb10000-0000-4000-8000-00000000003a",
+          "name": "Present the rush",
+          "version": 4,
+          "source": "parameter presentation as text = \"present-rush\"\non frameEntered\n  signal score presentation\nend"
+        }
+      },
+      {
+        "type": "behavior.binding.upsert",
+        "target": {
+          "spriteId": "dbb10000-0000-4000-8000-000000000031"
+        },
+        "binding": {
+          "id": "dbb10000-0000-4000-8000-00000000003b",
+          "definitionId": "dbb10000-0000-4000-8000-000000000039",
+          "enabled": true,
+          "parameters": {
+            "opacity": 25
+          }
+        }
+      },
+      {
+        "type": "behavior.binding.upsert",
+        "target": {
+          "spriteId": "dbb10000-0000-4000-8000-000000000032"
+        },
+        "binding": {
+          "id": "dbb10000-0000-4000-8000-00000000003c",
+          "definitionId": "dbb10000-0000-4000-8000-000000000039",
+          "enabled": true,
+          "parameters": {
+            "opacity": 75
+          }
+        }
+      },
+      {
+        "type": "behavior.binding.upsert",
+        "target": {
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 60
+        },
+        "binding": {
+          "id": "dbb10000-0000-4000-8000-00000000003d",
+          "definitionId": "dbb10000-0000-4000-8000-00000000003a",
+          "enabled": true,
+          "parameters": {}
+        }
+      }
+    ]
+  },
+  "validation": {
+    "diagramId": "12b0604a-a8b3-4f20-bc51-f71f3acfd0b2",
+    "baseVersion": 2,
+    "actionCount": 26
+  },
+  "result": {
+    "diagramId": "12b0604a-a8b3-4f20-bc51-f71f3acfd0b2",
+    "baseVersion": 3,
+    "results": [
+      {
+        "type": "cast.upsert",
+        "id": "dbb10000-0000-4000-8000-00000000000a"
+      },
+      {
+        "type": "cast.upsert",
+        "id": "dbb10000-0000-4000-8000-00000000000b"
+      },
+      {
+        "type": "cast.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000030"
+      },
+      {
+        "type": "sprite.place",
+        "id": "dbb10000-0000-4000-8000-000000000014"
+      },
+      {
+        "type": "sprite.place",
+        "id": "dbb10000-0000-4000-8000-000000000015"
+      },
+      {
+        "type": "sprite.place",
+        "id": "dbb10000-0000-4000-8000-000000000031"
+      },
+      {
+        "type": "sprite.place",
+        "id": "dbb10000-0000-4000-8000-000000000032"
+      },
+      {
+        "type": "scene.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000001"
+      },
+      {
+        "type": "channel.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000002"
+      },
+      {
+        "type": "channel.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000033"
+      },
+      {
+        "type": "channel.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000034"
+      },
+      {
+        "type": "span.upsert",
+        "id": "dbb10000-0000-4000-8000-00000000001e"
+      },
+      {
+        "type": "span.upsert",
+        "id": "dbb10000-0000-4000-8000-00000000001f"
+      },
+      {
+        "type": "span.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000035"
+      },
+      {
+        "type": "span.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000036"
+      },
+      {
+        "type": "marker.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000003"
+      },
+      {
+        "type": "marker.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000004"
+      },
+      {
+        "type": "marker.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000037"
+      },
+      {
+        "type": "cue.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000028"
+      },
+      {
+        "type": "cue.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000029"
+      },
+      {
+        "type": "cue.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000038"
+      },
+      {
+        "type": "behavior.definition.upsert",
+        "id": "dbb10000-0000-4000-8000-000000000039"
+      },
+      {
+        "type": "behavior.definition.upsert",
+        "id": "dbb10000-0000-4000-8000-00000000003a"
+      },
+      {
+        "type": "behavior.binding.upsert",
+        "id": "dbb10000-0000-4000-8000-00000000003b"
+      },
+      {
+        "type": "behavior.binding.upsert",
+        "id": "dbb10000-0000-4000-8000-00000000003c"
+      },
+      {
+        "type": "behavior.binding.upsert",
+        "id": "dbb10000-0000-4000-8000-00000000003d"
+      }
+    ]
+  },
+  "document": {
+    "diagramId": "12b0604a-a8b3-4f20-bc51-f71f3acfd0b2",
+    "baseVersion": 6,
+    "capabilities": {
+      "authoringActions": [
+        "cast.upsert",
+        "cast.remove",
+        "cast.image.import",
+        "cast.image.replace",
+        "cast.media.import",
+        "cast.media.replace",
+        "sprite.place",
+        "sprite.update",
+        "sprite.reorder",
+        "sprite.remove",
+        "scene.upsert",
+        "scene.move",
+        "scene.remove",
+        "channel.upsert",
+        "channel.remove",
+        "span.upsert",
+        "span.ranges.update",
+        "span.ranges.scale",
+        "span.remove",
+        "audioClip.upsert",
+        "audioClip.remove",
+        "stageFrame.set",
+        "marker.upsert",
+        "marker.remove",
+        "chartBinding.set",
+        "chartBinding.remove",
+        "propertyBinding.upsert",
+        "propertyBinding.remove",
+        "explainStep.upsert",
+        "explainStep.move",
+        "explainStep.remove",
+        "exploreControl.upsert",
+        "exploreControl.remove",
+        "cue.upsert",
+        "cue.remove",
+        "tempo.upsert",
+        "tempo.remove",
+        "transition.upsert",
+        "transition.remove",
+        "keyframe.upsert",
+        "keyframe.remove",
+        "behavior.definition.upsert",
+        "behavior.binding.upsert",
+        "behavior.binding.remove",
+        "physics.enable",
+        "physics.body.update",
+        "physics.body.remove",
+        "physics.world.update",
+        "physics.scenario.upsert",
+        "physics.scenario.remove",
+        "physics.material.update",
+        "physics.gravity.update"
+      ],
+      "maxBatchActions": 32,
+      "validateBatch": true,
+      "preparePlayerPackage": true,
+      "stageFrameExport": true,
+      "explainPlayback": true,
+      "chartActivation": true,
+      "spriteActivation": true,
+      "spanBehaviorBindings": true,
+      "behaviorFaultPause": true,
+      "studioMessages": true,
+      "replacePreview": true
+    },
+    "project": {
+      "schemaVersion": 1,
+      "assets": [],
+      "cast": [
+        {
+          "id": "dbb10000-0000-4000-8000-00000000000a",
+          "name": "Normalday",
+          "content": {
+            "kind": "text",
+            "text": "Normalday"
+          }
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-00000000000b",
+          "name": "Rush",
+          "content": {
+            "kind": "text",
+            "text": "Rush"
+          }
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000030",
+          "name": "Checkout staff",
+          "content": {
+            "kind": "text",
+            "text": "Checkout staff"
+          }
+        }
+      ],
+      "sprites": [
+        {
+          "id": "dbb10000-0000-4000-8000-000000000014",
+          "castId": "dbb10000-0000-4000-8000-00000000000a",
+          "name": "Normalday",
+          "transform": {
+            "xPx": 80,
+            "yPx": 30,
+            "widthPx": 180,
+            "heightPx": 54,
+            "rotationRad": 0
+          },
+          "opacity": 1
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000015",
+          "castId": "dbb10000-0000-4000-8000-00000000000b",
+          "name": "Rush",
+          "transform": {
+            "xPx": 80,
+            "yPx": 30,
+            "widthPx": 180,
+            "heightPx": 54,
+            "rotationRad": 0
+          },
+          "opacity": 1
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000031",
+          "castId": "dbb10000-0000-4000-8000-000000000030",
+          "name": "Lead checkout cashier",
+          "transform": {
+            "xPx": 80,
+            "yPx": 110,
+            "widthPx": 170,
+            "heightPx": 54,
+            "rotationRad": 0
+          },
+          "opacity": 1
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000032",
+          "castId": "dbb10000-0000-4000-8000-000000000030",
+          "name": "Checkout staff B",
+          "transform": {
+            "xPx": 280,
+            "yPx": 110,
+            "widthPx": 170,
+            "heightPx": 54,
+            "rotationRad": 0
+          },
+          "opacity": 1
+        }
+      ],
+      "scenes": [
+        {
+          "id": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Checkout",
+          "frameCount": 120
+        }
+      ],
+      "channels": [
+        {
+          "id": "dbb10000-0000-4000-8000-000000000002",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Queue status"
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000033",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Checkout staff A"
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000034",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Checkout staff B"
+        }
+      ],
+      "spans": [
+        {
+          "id": "dbb10000-0000-4000-8000-00000000001e",
+          "channelId": "dbb10000-0000-4000-8000-000000000002",
+          "spriteId": "dbb10000-0000-4000-8000-000000000014",
+          "firstFrame": 0,
+          "endFrame": 30
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-00000000001f",
+          "channelId": "dbb10000-0000-4000-8000-000000000002",
+          "spriteId": "dbb10000-0000-4000-8000-000000000015",
+          "firstFrame": 30,
+          "endFrame": 120
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000035",
+          "channelId": "dbb10000-0000-4000-8000-000000000033",
+          "spriteId": "dbb10000-0000-4000-8000-000000000031",
+          "firstFrame": 30,
+          "endFrame": 60
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000036",
+          "channelId": "dbb10000-0000-4000-8000-000000000034",
+          "spriteId": "dbb10000-0000-4000-8000-000000000032",
+          "firstFrame": 30,
+          "endFrame": 60
+        }
+      ],
+      "markers": [
+        {
+          "id": "dbb10000-0000-4000-8000-000000000003",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Normalday",
+          "frame": 0
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000004",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Rush",
+          "frame": 30
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000037",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "name": "Rush signal",
+          "frame": 60
+        }
+      ],
+      "cues": [
+        {
+          "id": "dbb10000-0000-4000-8000-000000000028",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 0,
+          "action": {
+            "kind": "wait",
+            "signal": "rush",
+            "markerId": "dbb10000-0000-4000-8000-000000000037"
+          }
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000029",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 30,
+          "action": {
+            "kind": "wait",
+            "signal": "normal",
+            "markerId": "dbb10000-0000-4000-8000-000000000003"
+          }
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-000000000038",
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 60,
+          "action": {
+            "kind": "wait",
+            "signal": "present-rush",
+            "markerId": "dbb10000-0000-4000-8000-000000000004"
+          }
+        }
+      ],
+      "behaviorInstances": [
+        {
+          "id": "dbb10000-0000-4000-8000-00000000003b",
+          "definitionId": "dbb10000-0000-4000-8000-000000000039",
+          "enabled": true,
+          "parameters": {
+            "opacity": 25
+          },
+          "spriteId": "dbb10000-0000-4000-8000-000000000031"
+        },
+        {
+          "id": "dbb10000-0000-4000-8000-00000000003c",
+          "definitionId": "dbb10000-0000-4000-8000-000000000039",
+          "enabled": true,
+          "parameters": {
+            "opacity": 75
+          },
+          "spriteId": "dbb10000-0000-4000-8000-000000000032"
+        }
+      ],
+      "frameBehaviors": [
+        {
+          "id": "dbb10000-0000-4000-8000-00000000003d",
+          "definitionId": "dbb10000-0000-4000-8000-00000000003a",
+          "enabled": true,
+          "parameters": {},
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 60
+        }
+      ]
+    },
+    "definitions": [
+      {
+        "id": "dbb10000-0000-4000-8000-000000000039",
+        "version": 4,
+        "name": "Checkout staff opacity",
+        "source": "parameter opacity as number\nproperty visits as number = 0\non spriteEntered\n  set visits to visits + 1\n  set opacity of sprite to opacity\nend"
+      },
+      {
+        "id": "dbb10000-0000-4000-8000-00000000003a",
+        "version": 4,
+        "name": "Present the rush",
+        "source": "parameter presentation as text = \"present-rush\"\non frameEntered\n  signal score presentation\nend"
+      }
+    ]
+  },
+  "runInput": {
+    "baseVersion": 6,
+    "seed": 42,
+    "durationSeconds": 8,
+    "queueSignals": {
+      "upper": 20,
+      "lower": 10,
+      "upSignal": "rush",
+      "downSignal": "normal"
+    }
+  },
+  "run": {
+    "id": "23433d79-fe1b-4d10-bf1f-41c76429e2a1",
+    "diagramId": "12b0604a-a8b3-4f20-bc51-f71f3acfd0b2",
+    "baseVersion": 6,
+    "seed": 42,
+    "durationSeconds": 8,
+    "status": "paused",
+    "state": {
+      "status": "paused",
+      "tick": 0,
+      "horizonTick": 24000,
+      "model": {
+        "timeSeconds": 0,
+        "status": "ready",
+        "metrics": {
+          "expectedRevenue": 0,
+          "realizedRevenue": 0,
+          "operatingCost": 0,
+          "resourceCost": 0,
+          "scalingCost": 0,
+          "investmentCost": 0,
+          "cost": 0,
+          "contribution": 0,
+          "cumulativeCashImpact": 0,
+          "lostRevenue": 0,
+          "created": 0,
+          "completed": 0,
+          "abandoned": 0,
+          "failed": 0,
+          "inSystem": 0,
+          "throughputPerHour": 0,
+          "queue": {
+            "current": 0,
+            "average": 0,
+            "maximum": 0,
+            "wait": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            }
+          },
+          "ttr": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "cycleTime": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "processing": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "currentBottleneck": null
+        },
+        "nodes": {
+          "7dd04660-7e62-45e2-af43-e44225040890": {
+            "expectedRevenue": 0,
+            "realizedRevenue": 0,
+            "operatingCost": 0,
+            "resourceCost": 0,
+            "scalingCost": 0,
+            "investmentCost": 0,
+            "cost": 0,
+            "contribution": 0,
+            "cumulativeCashImpact": 0,
+            "lostRevenue": 0,
+            "id": "7dd04660-7e62-45e2-af43-e44225040890",
+            "name": "Arrivals",
+            "type": "source",
+            "capacity": 0,
+            "maximumCapacity": 0,
+            "busy": 0,
+            "utilization": 0,
+            "currentUtilization": 0,
+            "queue": {
+              "current": 0,
+              "average": 0,
+              "maximum": 0,
+              "wait": {
+                "count": 0,
+                "average": 0,
+                "median": 0,
+                "p50": 0,
+                "p95": null,
+                "p99": null,
+                "maximum": 0,
+                "approximate": false,
+                "resolutionSeconds": 0
+              }
+            },
+            "started": 0,
+            "completed": 0,
+            "abandoned": 0,
+            "throughputPerHour": 0,
+            "status": "idle",
+            "resourceUsage": {}
+          },
+          "74240ad0-5b68-4d80-be87-69b1ee258a46": {
+            "expectedRevenue": 0,
+            "realizedRevenue": 0,
+            "operatingCost": 0,
+            "resourceCost": 0,
+            "scalingCost": 0,
+            "investmentCost": 0,
+            "cost": 0,
+            "contribution": 0,
+            "cumulativeCashImpact": 0,
+            "lostRevenue": 0,
+            "id": "74240ad0-5b68-4d80-be87-69b1ee258a46",
+            "name": "Work",
+            "type": "work",
+            "capacity": 1,
+            "maximumCapacity": 1,
+            "busy": 0,
+            "utilization": 0,
+            "currentUtilization": 0,
+            "queue": {
+              "current": 0,
+              "average": 0,
+              "maximum": 0,
+              "wait": {
+                "count": 0,
+                "average": 0,
+                "median": 0,
+                "p50": 0,
+                "p95": null,
+                "p99": null,
+                "maximum": 0,
+                "approximate": false,
+                "resolutionSeconds": 0
+              }
+            },
+            "started": 0,
+            "completed": 0,
+            "abandoned": 0,
+            "throughputPerHour": 0,
+            "status": "idle",
+            "resourceUsage": {
+              "daa50000-0000-4000-8000-000000000001": 0
+            }
+          },
+          "f2d31e40-765c-425c-a74e-ffdd221bf445": {
+            "expectedRevenue": 0,
+            "realizedRevenue": 0,
+            "operatingCost": 0,
+            "resourceCost": 0,
+            "scalingCost": 0,
+            "investmentCost": 0,
+            "cost": 0,
+            "contribution": 0,
+            "cumulativeCashImpact": 0,
+            "lostRevenue": 0,
+            "id": "f2d31e40-765c-425c-a74e-ffdd221bf445",
+            "name": "Revenue",
+            "type": "outcome",
+            "capacity": 0,
+            "maximumCapacity": 0,
+            "busy": 0,
+            "utilization": 0,
+            "currentUtilization": 0,
+            "queue": {
+              "current": 0,
+              "average": 0,
+              "maximum": 0,
+              "wait": {
+                "count": 0,
+                "average": 0,
+                "median": 0,
+                "p50": 0,
+                "p95": null,
+                "p99": null,
+                "maximum": 0,
+                "approximate": false,
+                "resolutionSeconds": 0
+              }
+            },
+            "started": 0,
+            "completed": 0,
+            "abandoned": 0,
+            "throughputPerHour": 0,
+            "status": "idle",
+            "resourceUsage": {}
+          }
+        },
+        "resources": {
+          "daa50000-0000-4000-8000-000000000001": {
+            "id": "daa50000-0000-4000-8000-000000000001",
+            "name": "Checkout staffing",
+            "capacity": 2,
+            "maximumCapacity": 2,
+            "busy": 0,
+            "utilization": 0,
+            "currentUtilization": 0,
+            "queue": {
+              "current": 0,
+              "average": 0,
+              "maximum": 0,
+              "wait": {
+                "count": 0,
+                "average": 0,
+                "median": 0,
+                "p50": 0,
+                "p95": null,
+                "p99": null,
+                "maximum": 0,
+                "approximate": false,
+                "resolutionSeconds": 0
+              }
+            },
+            "cost": 0,
+            "scalingCost": 0,
+            "waitingNodeIds": []
+          }
+        },
+        "particleTypes": {
+          "work-item": {
+            "expectedRevenue": 0,
+            "realizedRevenue": 0,
+            "operatingCost": 0,
+            "resourceCost": 0,
+            "scalingCost": 0,
+            "investmentCost": 0,
+            "cost": 0,
+            "contribution": 0,
+            "cumulativeCashImpact": 0,
+            "lostRevenue": 0,
+            "id": "work-item",
+            "name": "Work item",
+            "created": 0,
+            "completed": 0,
+            "abandoned": 0,
+            "failed": 0,
+            "inSystem": 0,
+            "wait": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            },
+            "ttr": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            },
+            "cycleTime": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            }
+          }
+        },
+        "processes": {},
+        "parallel": {
+          "activeGroups": 0,
+          "activeBranches": 0,
+          "waitingParents": 0,
+          "createdBranches": 0,
+          "joinedBranches": 0,
+          "cancelledBranches": 0,
+          "groups": [],
+          "droppedGroups": 0
+        },
+        "particles": [],
+        "events": [],
+        "bottlenecks": [],
+        "retained": {
+          "activeParticles": 0,
+          "completedParticles": 0,
+          "events": 0,
+          "droppedEvents": 0
+        }
+      },
+      "score": {
+        "position": {
+          "sceneId": "dbb10000-0000-4000-8000-000000000001",
+          "frame": 0
+        },
+        "activeSpanIds": [
+          "dbb10000-0000-4000-8000-00000000001e"
+        ],
+        "activeSpriteIds": [
+          "dbb10000-0000-4000-8000-000000000014"
+        ],
+        "tick": 0,
+        "arrivalOrdinal": 0,
+        "started": false,
+        "held": false,
+        "waits": [],
+        "nextBoundaryTick": 0
+      },
+      "trace": [],
+      "behaviors": {
+        "spriteOpacity": [],
+        "spriteColor": [],
+        "instanceProperties": [
+          {
+            "instanceId": "dbb10000-0000-4000-8000-00000000003b",
+            "spriteId": "dbb10000-0000-4000-8000-000000000031",
+            "values": {
+              "visits": 0
+            }
+          },
+          {
+            "instanceId": "dbb10000-0000-4000-8000-00000000003c",
+            "spriteId": "dbb10000-0000-4000-8000-000000000032",
+            "values": {
+              "visits": 0
+            }
+          }
+        ],
+        "trace": []
+      },
+      "pendingInputs": 0,
+      "inputs": []
+    },
+    "snapshotId": 1
+  },
+  "guardedSignal": {
+    "kind": "signal",
+    "signal": "rush",
+    "arrivalOrdinal": 2
+  }
+}

@@ -400,10 +400,22 @@ func main() {
 	if len(os.Args) > 1 {
 		path = os.Args[1]
 	}
+	if path == "--studio-dto" {
+		if len(os.Args) != 3 {
+			panic("usage: openapi --studio-dto <output.go>")
+		}
+		path = os.Args[2]
+		raw, err = generateStudioDTO(raw)
+		if err != nil {
+			panic(err)
+		}
+	} else {
+		raw = append(raw, '\n')
+	}
 	if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		panic(err)
 	}
-	if err = os.WriteFile(path, append(raw, '\n'), 0644); err != nil {
+	if err = os.WriteFile(path, raw, 0644); err != nil {
 		panic(err)
 	}
 	fmt.Println(path)

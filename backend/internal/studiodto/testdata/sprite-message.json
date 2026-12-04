@@ -1,0 +1,313 @@
+{
+  "run": {
+    "id": "a21ae8e3-c25c-40d6-b8a3-3f7a255f63b8",
+    "diagramId": "d6350658-4c22-43f2-b631-fe51b0df12f1",
+    "baseVersion": 1,
+    "seed": 42,
+    "durationSeconds": 20,
+    "status": "paused",
+    "state": {
+      "status": "paused",
+      "tick": 2918,
+      "horizonTick": 60000,
+      "model": {
+        "timeSeconds": 0,
+        "status": "running",
+        "metrics": {
+          "expectedRevenue": 0,
+          "realizedRevenue": 0,
+          "operatingCost": 0,
+          "resourceCost": 0,
+          "scalingCost": 0,
+          "investmentCost": 0,
+          "cost": 0,
+          "contribution": 0,
+          "cumulativeCashImpact": 0,
+          "lostRevenue": 0,
+          "created": 0,
+          "completed": 0,
+          "abandoned": 0,
+          "failed": 0,
+          "inSystem": 0,
+          "throughputPerHour": 0,
+          "queue": {
+            "current": 0,
+            "average": 0,
+            "maximum": 0,
+            "wait": {
+              "count": 0,
+              "average": 0,
+              "median": 0,
+              "p50": 0,
+              "p95": null,
+              "p99": null,
+              "maximum": 0,
+              "approximate": false,
+              "resolutionSeconds": 0
+            }
+          },
+          "ttr": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "cycleTime": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "processing": {
+            "count": 0,
+            "average": 0,
+            "median": 0,
+            "p50": 0,
+            "p95": null,
+            "p99": null,
+            "maximum": 0,
+            "approximate": false,
+            "resolutionSeconds": 0
+          },
+          "currentBottleneck": null
+        },
+        "nodes": {},
+        "resources": {},
+        "particleTypes": {},
+        "processes": {},
+        "parallel": {
+          "activeGroups": 0,
+          "activeBranches": 0,
+          "waitingParents": 0,
+          "createdBranches": 0,
+          "joinedBranches": 0,
+          "cancelledBranches": 0,
+          "groups": [],
+          "droppedGroups": 0
+        },
+        "particles": [],
+        "events": [],
+        "bottlenecks": [],
+        "retained": {
+          "activeParticles": 0,
+          "completedParticles": 0,
+          "events": 0,
+          "droppedEvents": 0
+        }
+      },
+      "score": {
+        "position": {
+          "sceneId": "96102854-01bd-4225-aa91-17edbf758e89",
+          "frame": 0
+        },
+        "activeSpanIds": [
+          "89df57b5-31f8-4d79-8372-7ca87c63be1b"
+        ],
+        "activeSpriteIds": [
+          "73c0bda0-c6ae-4388-a39e-5155de1e564c"
+        ],
+        "tick": 403,
+        "arrivalOrdinal": 1,
+        "started": true,
+        "held": true,
+        "waits": []
+      },
+      "trace": [
+        {
+          "kind": "arrival",
+          "via": "start",
+          "exitedSpanIds": [],
+          "enteredSpanIds": [
+            "89df57b5-31f8-4d79-8372-7ca87c63be1b"
+          ],
+          "tick": 0,
+          "sequence": 1,
+          "position": {
+            "sceneId": "96102854-01bd-4225-aa91-17edbf758e89",
+            "frame": 0
+          },
+          "arrivalOrdinal": 1
+        },
+        {
+          "kind": "control",
+          "control": "hold",
+          "tick": 0,
+          "sequence": 2,
+          "position": {
+            "sceneId": "96102854-01bd-4225-aa91-17edbf758e89",
+            "frame": 0
+          },
+          "arrivalOrdinal": 1
+        },
+        {
+          "kind": "spriteActivation",
+          "spriteId": "121fefa4-64fc-42b3-8c92-dab20af374be",
+          "input": "api",
+          "outcome": "handled",
+          "tick": 403,
+          "sequence": 3,
+          "position": {
+            "sceneId": "96102854-01bd-4225-aa91-17edbf758e89",
+            "frame": 0
+          },
+          "arrivalOrdinal": 1
+        }
+      ],
+      "behaviors": {
+        "spriteOpacity": [
+          {
+            "spriteId": "73c0bda0-c6ae-4388-a39e-5155de1e564c",
+            "spanId": "89df57b5-31f8-4d79-8372-7ca87c63be1b",
+            "instanceId": "31112926-fbff-4ee5-b7dc-9c6018c76c8a",
+            "percent": 37
+          }
+        ],
+        "spriteColor": [],
+        "instanceProperties": [
+          {
+            "instanceId": "31112926-fbff-4ee5-b7dc-9c6018c76c8a",
+            "spriteId": "73c0bda0-c6ae-4388-a39e-5155de1e564c",
+            "spanId": "89df57b5-31f8-4d79-8372-7ca87c63be1b",
+            "values": {
+              "receivedFrom": "3b16a995-90d6-42d0-acb0-7c822505c516"
+            }
+          }
+        ],
+        "trace": [
+          {
+            "instanceId": "3b16a995-90d6-42d0-acb0-7c822505c516",
+            "definitionId": "726e2b44-713b-4813-a891-02e95a6184aa",
+            "name": "Send a Stage update",
+            "event": {
+              "sceneId": "96102854-01bd-4225-aa91-17edbf758e89",
+              "frame": 0,
+              "kind": "spriteActivated",
+              "tick": 403,
+              "arrivalOrdinal": 1,
+              "spriteId": "121fefa4-64fc-42b3-8c92-dab20af374be",
+              "spanId": "",
+              "bodyId": "",
+              "input": "api"
+            },
+            "outcome": "handled",
+            "line": 2,
+            "column": 1
+          },
+          {
+            "instanceId": "3b16a995-90d6-42d0-acb0-7c822505c516",
+            "definitionId": "726e2b44-713b-4813-a891-02e95a6184aa",
+            "name": "Send a Stage update",
+            "event": {
+              "sceneId": "96102854-01bd-4225-aa91-17edbf758e89",
+              "frame": 0,
+              "kind": "spriteActivated",
+              "tick": 403,
+              "arrivalOrdinal": 1,
+              "spriteId": "121fefa4-64fc-42b3-8c92-dab20af374be",
+              "spanId": "",
+              "bodyId": "",
+              "input": "api"
+            },
+            "outcome": "applied",
+            "line": 3,
+            "column": 3,
+            "detail": "Sprite message “stage-update”: queued.",
+            "message": {
+              "name": "stage-update",
+              "recipientSpriteId": "73c0bda0-c6ae-4388-a39e-5155de1e564c",
+              "senderSpriteId": "121fefa4-64fc-42b3-8c92-dab20af374be",
+              "senderBindingId": "3b16a995-90d6-42d0-acb0-7c822505c516",
+              "sequence": 1,
+              "sentTick": 403,
+              "dueTick": 1903,
+              "outcome": "queued"
+            }
+          },
+          {
+            "instanceId": "31112926-fbff-4ee5-b7dc-9c6018c76c8a",
+            "definitionId": "c93d54e2-37ae-44e5-9b17-0b631ea07e91",
+            "name": "Receive a Stage update",
+            "event": {
+              "sceneId": "96102854-01bd-4225-aa91-17edbf758e89",
+              "frame": 0,
+              "kind": "spriteMessage",
+              "tick": 1903,
+              "arrivalOrdinal": 1,
+              "spriteId": "73c0bda0-c6ae-4388-a39e-5155de1e564c",
+              "spanId": "89df57b5-31f8-4d79-8372-7ca87c63be1b",
+              "bodyId": "",
+              "message": "stage-update",
+              "senderSpriteId": "121fefa4-64fc-42b3-8c92-dab20af374be",
+              "senderBindingId": "3b16a995-90d6-42d0-acb0-7c822505c516"
+            },
+            "outcome": "handled",
+            "line": 2,
+            "column": 1,
+            "message": {
+              "name": "stage-update",
+              "recipientSpriteId": "73c0bda0-c6ae-4388-a39e-5155de1e564c",
+              "senderSpriteId": "121fefa4-64fc-42b3-8c92-dab20af374be",
+              "senderBindingId": "3b16a995-90d6-42d0-acb0-7c822505c516",
+              "sequence": 1,
+              "sentTick": 403,
+              "dueTick": 1903,
+              "outcome": "handled"
+            }
+          },
+          {
+            "instanceId": "31112926-fbff-4ee5-b7dc-9c6018c76c8a",
+            "definitionId": "c93d54e2-37ae-44e5-9b17-0b631ea07e91",
+            "name": "Receive a Stage update",
+            "event": {
+              "sceneId": "96102854-01bd-4225-aa91-17edbf758e89",
+              "frame": 0,
+              "kind": "spriteMessage",
+              "tick": 1903,
+              "arrivalOrdinal": 1,
+              "spriteId": "73c0bda0-c6ae-4388-a39e-5155de1e564c",
+              "spanId": "89df57b5-31f8-4d79-8372-7ca87c63be1b",
+              "bodyId": "",
+              "message": "stage-update",
+              "senderSpriteId": "121fefa4-64fc-42b3-8c92-dab20af374be",
+              "senderBindingId": "3b16a995-90d6-42d0-acb0-7c822505c516"
+            },
+            "outcome": "applied",
+            "line": 5,
+            "column": 5,
+            "detail": "Opacity: 37%"
+          }
+        ]
+      },
+      "pendingInputs": 0,
+      "inputs": [
+        {
+          "tick": 0,
+          "sequence": 1,
+          "intent": {
+            "kind": "hold"
+          }
+        },
+        {
+          "tick": 403,
+          "sequence": 2,
+          "intent": {
+            "kind": "sprite-activate",
+            "spriteId": "121fefa4-64fc-42b3-8c92-dab20af374be",
+            "input": "api"
+          }
+        }
+      ]
+    },
+    "snapshotId": 35
+  }
+}

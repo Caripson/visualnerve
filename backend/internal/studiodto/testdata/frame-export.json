@@ -1,0 +1,51 @@
+{
+  "savedInput": {
+    "format": "png",
+    "source": {
+      "kind": "saved",
+      "baseVersion": 2,
+      "position": {
+        "sceneId": "dad10000-0000-4000-8000-000000000004",
+        "frame": 8
+      }
+    },
+    "transparentBackground": true
+  },
+  "runInput": {
+    "format": "svg",
+    "source": {
+      "kind": "run",
+      "runId": "c0533f6d-1495-4ac8-a473-0bd0215fc76f",
+      "baseVersion": 2,
+      "snapshotId": 2
+    }
+  },
+  "job": {
+    "jobId": "10911af6-3ee6-4d6f-9a49-3e1b735ec7f8",
+    "diagramId": "dad00000-0000-4000-8000-000000000001",
+    "source": {
+      "kind": "run",
+      "baseVersion": 2,
+      "runId": "c0533f6d-1495-4ac8-a473-0bd0215fc76f",
+      "snapshotId": 2
+    },
+    "format": "svg",
+    "state": "succeeded",
+    "widthPx": 300,
+    "heightPx": 240,
+    "createdAt": "2026-12-04T08:45:17.381Z",
+    "updatedAt": "2026-12-04T08:45:17.404Z",
+    "bytes": 737
+  },
+  "result": {
+    "jobId": "10911af6-3ee6-4d6f-9a49-3e1b735ec7f8",
+    "format": "svg",
+    "mimeType": "image/svg+xml",
+    "encoding": "base64",
+    "offset": 0,
+    "nextOffset": 7,
+    "totalBytes": 737,
+    "data": "PHN2ZyB4bQ==",
+    "complete": false
+  }
+}

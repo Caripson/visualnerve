@@ -1,0 +1,103 @@
+{
+  "open": {
+    "diagramId": "daa00000-0000-4000-8000-000000000002",
+    "source": "explain",
+    "stepId": "c4f4f6a4-5bd3-4a66-bb8d-200e4ce0875f"
+  },
+  "opened": {
+    "open": true,
+    "diagramId": "daa00000-0000-4000-8000-000000000002",
+    "status": "paused",
+    "index": 1,
+    "total": 2,
+    "nodeId": "daa00001-0000-4000-8000-000000000008",
+    "source": "explain",
+    "sceneId": null,
+    "nodeIds": [
+      "daa00001-0000-4000-8000-000000000008"
+    ],
+    "edgeIds": [],
+    "title": "Inspect the queue",
+    "narration": "",
+    "audio": false,
+    "subtitles": true,
+    "preload": false,
+    "minimized": false,
+    "buffered": 0,
+    "progress": 0,
+    "message": "",
+    "explainStepId": "c4f4f6a4-5bd3-4a66-bb8d-200e4ce0875f"
+  },
+  "seekIndex": {
+    "index": 2
+  },
+  "seekStep": {
+    "stepId": "99c6c464-474d-4ff6-92f1-eb029b19f7c6"
+  },
+  "seekError": {
+    "open": true,
+    "diagramId": "daa00000-0000-4000-8000-000000000002",
+    "status": "error",
+    "index": 2,
+    "total": 4,
+    "nodeId": null,
+    "source": "explain",
+    "sceneId": null,
+    "nodeIds": [],
+    "edgeIds": [],
+    "title": "Continue to the newly saved marker",
+    "narration": "",
+    "audio": false,
+    "subtitles": true,
+    "preload": false,
+    "minimized": false,
+    "buffered": 0,
+    "progress": 0,
+    "message": "The marker was added after this run started. Choose a step that resets Score.",
+    "explainStepId": "5e0d9506-8d03-411b-b595-f0693cc5438d"
+  },
+  "seekFinished": {
+    "open": true,
+    "diagramId": "daa00000-0000-4000-8000-000000000002",
+    "status": "paused",
+    "index": 3,
+    "total": 4,
+    "nodeId": null,
+    "source": "explain",
+    "sceneId": null,
+    "nodeIds": [],
+    "edgeIds": [],
+    "title": "Reset with two cashiers",
+    "narration": "",
+    "audio": false,
+    "subtitles": true,
+    "preload": false,
+    "minimized": false,
+    "buffered": 0,
+    "progress": 0,
+    "message": "",
+    "explainStepId": "99c6c464-474d-4ff6-92f1-eb029b19f7c6"
+  },
+  "closed": {
+    "open": false,
+    "diagramId": null,
+    "status": "idle",
+    "index": -1,
+    "total": 0,
+    "nodeId": null,
+    "source": "explain",
+    "sceneId": null,
+    "nodeIds": [],
+    "edgeIds": [],
+    "title": "",
+    "narration": "",
+    "audio": false,
+    "subtitles": true,
+    "preload": false,
+    "minimized": false,
+    "buffered": 0,
+    "progress": 0,
+    "message": "",
+    "explainStepId": null
+  }
+}

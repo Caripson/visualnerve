@@ -1,0 +1,23 @@
+{
+  "input": {
+    "baseVersion": 2,
+    "selection": {
+      "sceneIds": [
+        "f2f229a7-ec39-4205-a9de-8c67159bdfd0"
+      ],
+      "explainStepIds": [],
+      "controlIds": []
+    },
+    "options": {
+      "seed": 981,
+      "durationSeconds": 2
+    }
+  },
+  "summary": {
+    "id": "f3403d56-1469-40d1-9367-3a3d6a37de70",
+    "diagramId": "d590b2ef-136d-48bb-a3d2-6a5729137455",
+    "baseVersion": 2,
+    "archiveBytes": 1246527,
+    "runtimeId": "8ad891607e161c3199c1fc3095074cbbb71ee141ee91ada62a9cb2a54b99a44a"
+  }
+}

@@ -1,0 +1,193 @@
+package studiodto
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestBrowserPayloadRoundTrips(t *testing.T) {
+	// Captured from bridge.spec.ts in Chrome against the Go loopback bridge.
+	// Each field is a REST body, MCP structuredContent body, or its named subpayload;
+	// the surrounding fixture object groups samples from the same browser scenario.
+	tests := []struct {
+		fixture string
+		fields  map[string]any
+	}{
+		{"checkout", map[string]any{
+			"batch":         &StudioCommandBatch{},
+			"validation":    &StudioCommandValidation{},
+			"result":        &StudioCommandResult{},
+			"document":      &StudioDocument{},
+			"runInput":      &StudioRunInput{},
+			"run":           &StudioRun{},
+			"guardedSignal": &StudioRunControl{},
+		}},
+		{"preview-replacement", map[string]any{
+			"runInput":       &StudioRunInput{},
+			"run":            &StudioRun{},
+			"operationError": &OperationError{},
+		}},
+		{"sprite-message", map[string]any{
+			"run": &StudioRun{},
+		}},
+		{"frame-export", map[string]any{
+			"savedInput": &StageFrameExportInput{},
+			"runInput":   &StageFrameExportInput{},
+			"job":        &StageFrameExportJob{},
+			"result":     &StageFrameExportResult{},
+		}},
+		{"behavior-error", map[string]any{
+			"error": &Error{},
+			"fault": &StudioBehaviorFault{},
+		}},
+		{"explain", map[string]any{
+			"open":         &PresentationOpenInput{},
+			"opened":       &PresentationRuntime{},
+			"seekIndex":    &PresentationSeek{},
+			"seekStep":     &PresentationSeek{},
+			"seekError":    &PresentationRuntime{},
+			"seekFinished": &PresentationRuntime{},
+			"closed":       &PresentationRuntime{},
+		}},
+		{"player-package", map[string]any{
+			"input":   &StudioPlayerPackageInput{},
+			"summary": &StudioPreparedPlayerPackage{},
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.fixture, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join("testdata", test.fixture+".json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if len(fields) != len(test.fields) {
+				t.Fatalf("fixture has %d payloads, want %d", len(fields), len(test.fields))
+			}
+			for name, target := range test.fields {
+				t.Run(name, func(t *testing.T) {
+					roundTrip(t, fields[name], target)
+				})
+			}
+		})
+	}
+}
+
+func TestOptionalRunScalarsDistinguishZeroFromOmission(t *testing.T) {
+	tests := []struct {
+		name        string
+		input       string
+		wantPresent bool
+	}{
+		{"omitted", `{"baseVersion":7}`, false},
+		{"explicit zero and false", `{"baseVersion":7,"seed":0,"useModelBehaviors":false}`, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var input StudioRunInput
+			roundTrip(t, []byte(test.input), &input)
+			if test.wantPresent {
+				if input.Seed == nil || *input.Seed != 0 || input.UseModelBehaviors == nil || *input.UseModelBehaviors {
+					t.Fatalf("explicit seed or useModelBehaviors lost: %#v", input)
+				}
+			} else if input.Seed != nil || input.UseModelBehaviors != nil {
+				t.Fatalf("omitted seed or useModelBehaviors populated: %#v", input)
+			}
+		})
+	}
+}
+
+func TestNullableStageFrameAndExplainReset(t *testing.T) {
+	// Clearing the frame is an action with a required null. The saved checkout
+	// document has no authored stageFrame and must round-trip with it omitted.
+	t.Run("clear Stage frame", func(t *testing.T) {
+		const input = `{"baseVersion":7,"actions":[{"type":"stageFrame.set","frame":null}]}`
+		var batch StudioCommandBatch
+		roundTrip(t, []byte(input), &batch)
+		action, ok := batch.Actions[0].Value.(*StudioActionStageFrameSet)
+		if !ok || action.Frame != nil {
+			t.Fatalf("want a Stage frame clear action, got %#v", batch.Actions[0].Value)
+		}
+	})
+	const reset = `{"mode":"reset","markerId":"145b8bca-65ba-4414-bcc3-6886947d2487"`
+	const scenarioID = "a6bfeebc-5fc0-477e-a9ce-836bfc75dbf8"
+	tests := []struct {
+		name  string
+		input string
+		want  Nullable[string]
+	}{
+		{"inherit playback selection", reset + `}`, Nullable[string]{}},
+		{"start all bodies", reset + `,"physicsScenarioId":null}`, NullableNull[string]()},
+		{"start named body set", reset + `,"physicsScenarioId":"` + scenarioID + `"}`, NullableValue(scenarioID)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var target StudioExplainScoreTarget
+			roundTrip(t, []byte(test.input), &target)
+			action, ok := target.Value.(*StudioExplainScoreTargetReset)
+			if !ok || !reflect.DeepEqual(action.PhysicsScenarioID, test.want) {
+				t.Fatalf("reset lost the decoded physics scenario choice: %#v", target.Value)
+			}
+		})
+	}
+}
+
+func TestRejectsUnknownWireVariants(t *testing.T) {
+	tests := []struct {
+		name   string
+		input  string
+		target any
+	}{
+		{"authoring action", `{"type":"chart.make-it-move"}`, &StudioAction{}},
+		{"run control", `{"kind":"skip-time"}`, &StudioRunControl{}},
+		{"frame export source", `{"kind":"current-editor"}`, &StageFrameExportSource{}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if err := json.Unmarshal([]byte(test.input), test.target); err == nil {
+				t.Fatal("decoded unknown discriminator")
+			}
+		})
+	}
+}
+
+func roundTrip(t *testing.T, data []byte, target any) {
+	t.Helper()
+	if err := json.Unmarshal(data, target); err != nil {
+		t.Fatalf("decode %T: %v", target, err)
+	}
+	encoded, err := json.Marshal(target)
+	if err != nil {
+		t.Fatalf("encode %T: %v", target, err)
+	}
+	if !reflect.DeepEqual(jsonValue(t, data), jsonValue(t, encoded)) {
+		t.Fatalf("%T changed wire JSON\nwant: %s\n got: %s", target, compactJSON(t, data), encoded)
+	}
+}
+
+func jsonValue(t *testing.T, data []byte) any {
+	t.Helper()
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func compactJSON(t *testing.T, data []byte) []byte {
+	t.Helper()
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, data); err != nil {
+		t.Fatal(err)
+	}
+	return compact.Bytes()
+}

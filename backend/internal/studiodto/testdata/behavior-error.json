@@ -1,0 +1,34 @@
+{
+  "error": {
+    "error": "Behavior “Apply an impulse and set staffing” (definition b3a66548-da3d-4ace-982d-c95cd9bc0fd5), binding c353acf6-1788-4b12-b85a-0e054c5978cf on sprite e1ac74f0-ddff-4e7e-8043-5d66dda55f59. Source 5:17. This Behavior references a missing Explore control “ce8dbc4e-a007-4546-96eb-cf8468ccd2d4”.",
+    "code": "STUDIO_BEHAVIOR_INVALID_PARAMETERS",
+    "issues": [
+      {
+        "path": "diagram.settings.studio.behaviorInstances.0.parameters.controlTarget",
+        "code": "STUDIO_BEHAVIOR_INVALID_PARAMETERS",
+        "message": "Behavior “Apply an impulse and set staffing” (definition b3a66548-da3d-4ace-982d-c95cd9bc0fd5), binding c353acf6-1788-4b12-b85a-0e054c5978cf on sprite e1ac74f0-ddff-4e7e-8043-5d66dda55f59. Source 5:17. This Behavior references a missing Explore control “ce8dbc4e-a007-4546-96eb-cf8468ccd2d4”.",
+        "line": 5,
+        "column": 17
+      }
+    ]
+  },
+  "fault": {
+    "instanceId": "c353acf6-1788-4b12-b85a-0e054c5978cf",
+    "definitionId": "b3a66548-da3d-4ace-982d-c95cd9bc0fd5",
+    "name": "Apply an impulse and set staffing",
+    "event": {
+      "sceneId": "5b7b1dd9-01d7-4a61-885a-e8a4e18aca56",
+      "frame": 0,
+      "kind": "spriteActivated",
+      "tick": 703,
+      "arrivalOrdinal": 1,
+      "spriteId": "e1ac74f0-ddff-4e7e-8043-5d66dda55f59",
+      "spanId": "",
+      "bodyId": "99d37ac8-c8db-4c7d-b929-da6feb1586fc",
+      "input": "api"
+    },
+    "line": 8,
+    "column": 5,
+    "message": "Apply an impulse and set staffing (8:5): An impulse or force command requires a dynamic body."
+  }
+}

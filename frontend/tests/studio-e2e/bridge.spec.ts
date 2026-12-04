@@ -6417,7 +6417,39 @@ test('builds the documented checkout from an empty vault and runs it identically
     expect(starter.simulation?.nodes.map(({ name }) => name)).toEqual(
       expect.arrayContaining(['Store customers', 'Store sales']),
     );
-    expect((await mcp<StudioDocument>(studio)).project).toBeNull();
+    const emptyStudio = await mcp<StudioDocument>(studio);
+    expect(emptyStudio.project).toBeNull();
+    expect((await rest<StudioDocument>(studio)).capabilities).toEqual(emptyStudio.capabilities);
+
+    const endpointDocs = await request.post('/mcp', {
+      data: {
+        jsonrpc: '2.0',
+        id: randomUUID(),
+        method: 'tools/call',
+        params: {
+          name: 'visual_nerve_api_docs',
+          arguments: {
+            document: 'endpoint',
+            path: '/diagrams/{diagramId}/studio/commands',
+            method: 'POST',
+          },
+        },
+      },
+    });
+    expect(endpointDocs.ok()).toBe(true);
+    const { error, result } = await endpointDocs.json();
+    expect(error).toBeUndefined();
+    expect(result.isError, result.isError ? result.content[0].text : undefined).toBe(false);
+    const commandContract = JSON.parse(result.content[0].text) as {
+      components: {
+        schemas: { StudioAction: { oneOf: { properties: { type: { enum: string[] } } }[] } };
+      };
+    };
+    const documentedActions = commandContract.components.schemas.StudioAction.oneOf.flatMap(
+      ({ properties }) => properties.type.enum,
+    );
+    expect([...emptyStudio.capabilities.authoringActions].sort()).toEqual(documentedActions.sort());
+
     const installModel = async (target: Graph) => {
       const { id, version } = target.diagram;
       const submitted = build('--model', String(version)) as {

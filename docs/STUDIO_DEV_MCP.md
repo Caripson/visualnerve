@@ -32,6 +32,24 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 
 GET and the exact Stage frame export start and cancellation routes permit Read only or Read + write. Studio authoring, run controls and Player package preparation require Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
 
+## Go payload types
+
+The backend package `visualnerve/internal/studiodto` contains generated request, result, and error types for the Studio endpoints and the presentation operations used for Explain playback. The same OpenAPI schema names appear in MCP endpoint discovery. Regenerate the types after a contract change by running `go generate -C backend ./internal/studiodto` from the repository root.
+
+Use the Go type for the JSON body. A union has a `Value` field that accepts a pointer to one of its generated variants. For example, this encodes a signal for the observed Score wait.
+
+```go
+ordinal := int64(3)
+signal := studiodto.StudioRunControl{
+    Value: &studiodto.StudioRunControlSignal{
+        Kind: "signal", Signal: "rush", ArrivalOrdinal: &ordinal,
+    },
+}
+data, err := json.Marshal(signal)
+```
+
+Set a pointer to send an optional scalar, including `false` or zero. For an optional nullable field such as the Explain reset's `physicsScenarioId`, leave its zero value to omit it, use `NullableNull[string]()` to send JSON `null`, or use `NullableValue(id)` to specify a value. The connected browser validates the saved revision, references, permissions and values before applying commands. [Generated types](../backend/internal/studiodto/contract_gen.go) · [OpenAPI](openapi.yaml)
+
 ## Create a Studio template copy
 
 In the connected local Studio workspace, call `GET /templates` to find the same examples as **New diagram → Studio examples**. Use **Read + write** to create a named copy through `POST /diagrams`. Send this request through MCP to create a Checkout queue copy.
