@@ -73,10 +73,12 @@ export type StudioExploreIntent = {
   controlId: string;
   value: boolean | number;
 };
+export type StudioActivationIntent =
+  | { kind: 'chart-activate'; nodeId: string }
+  | StudioSpriteActivationIntent;
 export type StudioRuntimeIntent =
   | StudioScoreIntent
-  | { kind: 'chart-activate'; nodeId: string }
-  | StudioSpriteActivationIntent
+  | StudioActivationIntent
   | { kind: 'physics-command'; command: StudioPhysicsCommand }
   | StudioExploreIntent;
 
@@ -151,7 +153,7 @@ export type StudioWorkerCommand =
   | StudioControlCommand
   | { kind: 'studio-replay'; requestId: string }
   | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
-  | { kind: 'studio-activation-command'; requestId: string; intent: StudioSpriteActivationIntent };
+  | { kind: 'studio-activation-command'; requestId: string; intent: StudioActivationIntent };
 
 export interface StudioReplayVerification {
   version: 1;

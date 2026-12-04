@@ -18,7 +18,7 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 
 | Method and suffix under `/diagrams/{diagramId}` | Result |
 | --- | --- |
-| `GET /studio` | Current `baseVersion`, v1 project and v4 definitions. `capabilities` lists the browser's `authoringActions`, `maxBatchActions` and `validateBatch` support. Assets expose their saved metadata and IDs. A diagram without Studio content returns `project: null`. `activeRunId` identifies the live Studio run if present. |
+| `GET /studio` | Current `baseVersion`, v1 project and v4 definitions. `capabilities` lists supported authoring actions, batch size, validation and live activation controls including `chartActivation`. Assets expose their saved metadata and IDs. A diagram without Studio content returns `project: null`. `activeRunId` identifies the live Studio run if present. |
 | `POST /studio/commands/validate` | Validate the same batch at the saved `baseVersion` and return `diagramId`, `baseVersion` and `actionCount`. The command runs without changing the saved project or undo history. Use the same `baseVersion` when submitting the batch. |
 | `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and ordered results with each action's `type` and `id`. Original import and replacement actions also return `assetId`. |
 | `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
@@ -281,6 +281,14 @@ The Studio projection reports `capabilities.spriteActivation` on hosts that supp
 The worker returns `acceptedActivationTick`. A globally paused run queues the activation until Play. `state.inputs` records the executed input with `input: "api"` and its actual tick. A sprite that becomes inactive before the assigned boundary records an `inactive` Score trace and produces no handler effect. For a handled activation, `state.behaviors.trace` reports the receiving sprite, binding, input and source location. The same journal uses `pointer`, `touch` and `keyboard` for direct Stage or Player interaction.
 
 An unknown sprite or a sprite without a captured activation returns 422. A terminal run or a seek preview returns 409. Use an ordinary reserved operation ID for retries, which recover the original acknowledgement. An activation changes the run and its journal. The authored revision and Undo history remain intact. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
+
+## Activate a Chart node
+
+When `GET /studio` reports `capabilities.chartActivation: true`, use **Read + write** to send `{"kind":"chart-activate","nodeId":"<saved UUID>"}` to the existing run's `/controls` endpoint. Use a Chart node with a binding saved when the run started. Read the current saved bindings in `project.chartBindings` to select a node for a new run. The worker uses the same captured binding as clicking the node in Studio's **Preview** mode. A later binding edit applies when you start a new capture.
+
+The worker returns `acceptedActivationTick`, the scheduled Score boundary. A paused run queues the activation until Play. When the input executes, `state.inputs[].chartActivation` records the captured `nodeId`, `bindingId` and `markerId`. The Score arrival trace carries the binding and destination marker. An identical retry with the same reserved operation ID returns the original tick for the same queued input. The saved project and Undo history remain intact.
+
+An invalid UUID, unknown node or node without a captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. The connected development browser checks the originating vault session and grant. [Run controls schema](openapi.yaml)
 
 ## Inspect and edit a physical sprite
 

@@ -564,6 +564,8 @@ export class SimulationService {
       throw new StorageError(409, studioBehaviorFaultPauseMessage);
     if (command.kind === 'studio-input' && command.intent.kind === 'chart-activate') {
       const { nodeId } = command.intent;
+      if (live.view.error)
+        throw new StorageError(409, 'Reset this Studio run before sending more inputs.');
       if (!live.view.project.chartBindings?.some((binding) => binding.nodeId === nodeId))
         throw new StorageError(
           422,
@@ -582,7 +584,9 @@ export class SimulationService {
     }
     if (
       command.kind === 'studio-input' &&
-      (command.intent.kind === 'physics-command' || command.intent.kind === 'sprite-activate')
+      (command.intent.kind === 'physics-command' ||
+        command.intent.kind === 'sprite-activate' ||
+        command.intent.kind === 'chart-activate')
     ) {
       const { intent } = command;
       if (intent.kind === 'physics-command')

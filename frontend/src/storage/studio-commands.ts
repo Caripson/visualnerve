@@ -192,7 +192,17 @@ type RuntimeCommand = StudioControlCommand | { kind: 'studio-stop' } | { kind: '
 function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
   const input = fields(
     payload,
-    ['kind', 'markerId', 'spriteId', 'signal', 'position', 'controlId', 'value', 'command'],
+    [
+      'kind',
+      'markerId',
+      'nodeId',
+      'spriteId',
+      'signal',
+      'position',
+      'controlId',
+      'value',
+      'command',
+    ],
     'a Studio control',
   );
   switch (input.kind) {
@@ -219,6 +229,11 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
     case 'signal':
       fields(payload, ['kind', 'signal'], 'a signal control');
       return { kind: 'studio-input', intent: { kind: 'signal', signal: signalName(input.signal) } };
+    case 'chart-activate': {
+      fields(payload, ['kind', 'nodeId'], 'a Chart activation');
+      const nodeId = entityId(input.nodeId, 'nodeId');
+      return { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId } };
+    }
     case 'sprite-activate': {
       fields(payload, ['kind', 'spriteId'], 'a Stage activation');
       const spriteId = entityId(input.spriteId, 'spriteId');
@@ -439,8 +454,8 @@ export async function studioCommand(
     ...runProjection(current?.id === live.id ? current : live, command.kind === 'studio-stop'),
     ...(typeof acceptedTick !== 'number'
       ? {}
-      : command.kind === 'studio-input' && command.intent.kind === 'sprite-activate'
-        ? { acceptedActivationTick: acceptedTick }
-        : { acceptedPhysicsTick: acceptedTick }),
+      : command.kind === 'studio-input' && command.intent.kind === 'physics-command'
+        ? { acceptedPhysicsTick: acceptedTick }
+        : { acceptedActivationTick: acceptedTick }),
   };
 }

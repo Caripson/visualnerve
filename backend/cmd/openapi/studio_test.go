@@ -308,6 +308,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		capabilityFields["validateBatch"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["preparePlayerPackage"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["spriteActivation"].(map[string]any)["type"] != "boolean" ||
+		capabilityFields["chartActivation"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["behaviorFaultPause"].(map[string]any)["type"] != "boolean" {
 		t.Fatal("Studio discovery must mirror the action and batch contract", capabilities)
 	}
@@ -671,24 +672,25 @@ func TestStudioPhysicsContractDistinguishesBodyTypesAndFixedStepRunCommands(t *t
 	}
 }
 
-func TestStudioSpriteActivationContractSeparatesRequestAndJournal(t *testing.T) {
+func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	properties := func(schema map[string]any) map[string]any {
 		return schema["properties"].(map[string]any)
 	}
-	findActivation := func(schema map[string]any) map[string]any {
+	findActivation := func(schema map[string]any, kind string) map[string]any {
 		t.Helper()
 		for _, raw := range schema["oneOf"].([]any) {
 			candidate := raw.(map[string]any)
-			if properties(candidate)["kind"].(map[string]any)["enum"].([]any)[0] == "sprite-activate" {
+			if properties(candidate)["kind"].(map[string]any)["enum"].([]any)[0] == kind {
 				return candidate
 			}
 		}
-		t.Fatal("Sprite activation variant missing", schema)
+		t.Fatal("Activation variant missing", kind, schema)
 		return nil
 	}
 	inputRef := "#/components/schemas/StudioSpriteActivationInput"
-	request := findActivation(schemas["StudioRunControl"].(map[string]any))
+	controls := schemas["StudioRunControl"].(map[string]any)
+	request := findActivation(controls, "sprite-activate")
 	requestFields := properties(request)
 	if request["additionalProperties"] != false || len(requestFields) != 2 || !reflect.DeepEqual(request["required"], []any{"kind", "spriteId"}) ||
 		requestFields["spriteId"].(map[string]any)["format"] != "uuid" {
@@ -696,7 +698,7 @@ func TestStudioSpriteActivationContractSeparatesRequestAndJournal(t *testing.T) 
 	}
 	state := properties(schemas["StudioRunState"].(map[string]any))
 	inputs := state["inputs"].(map[string]any)["items"].(map[string]any)
-	intent := findActivation(properties(inputs)["intent"].(map[string]any))
+	intent := findActivation(properties(inputs)["intent"].(map[string]any), "sprite-activate")
 	if intent["additionalProperties"] != false || !reflect.DeepEqual(intent["required"], []any{"kind", "spriteId", "input"}) ||
 		properties(intent)["input"].(map[string]any)["$ref"] != inputRef ||
 		!reflect.DeepEqual(schemas["StudioSpriteActivationInput"].(map[string]any)["enum"], []any{"pointer", "touch", "keyboard", "api"}) {
@@ -707,6 +709,30 @@ func TestStudioSpriteActivationContractSeparatesRequestAndJournal(t *testing.T) 
 		!reflect.DeepEqual(trace["outcome"].(map[string]any)["enum"], []any{"matched", "ignored", "handled", "inactive"}) ||
 		trace["input"].(map[string]any)["$ref"] != inputRef || trace["spriteId"].(map[string]any)["format"] != "uuid" {
 		t.Fatal("The Score trace must include handled and inactive sprite outcomes", trace)
+	}
+	chartRequest := findActivation(controls, "chart-activate")
+	if chartRequest["additionalProperties"] != false ||
+		!reflect.DeepEqual(chartRequest["required"], []any{"kind", "nodeId"}) ||
+		len(properties(chartRequest)) != 2 || properties(chartRequest)["nodeId"].(map[string]any)["format"] != "uuid" {
+		t.Fatal("Chart activation requests must take only the saved node UUID", chartRequest)
+	}
+	for _, entry := range []struct {
+		activation map[string]any
+		fields     []any
+	}{
+		{properties(inputs)["chartActivation"].(map[string]any), []any{"nodeId", "bindingId", "markerId"}},
+		{trace["chartActivation"].(map[string]any), []any{"nodeId", "bindingId"}},
+	} {
+		if entry.activation["additionalProperties"] != false ||
+			!reflect.DeepEqual(entry.activation["required"], entry.fields) ||
+			len(properties(entry.activation)) != len(entry.fields) {
+			t.Fatal("Chart activation must attribute the captured binding in the journal and Score trace", entry.activation)
+		}
+		for _, field := range entry.fields {
+			if properties(entry.activation)[field.(string)].(map[string]any)["format"] != "uuid" {
+				t.Fatal("The Chart activation IDs must be UUIDs", entry.activation)
+			}
+		}
 	}
 	event := properties(schemas["StudioBehaviorEvent"].(map[string]any))
 	for _, key := range []string{"spanId", "bodyId"} {
@@ -720,7 +746,7 @@ func TestStudioSpriteActivationContractSeparatesRequestAndJournal(t *testing.T) 
 	}
 	ack := properties(schemas["StudioRun"].(map[string]any))["acceptedActivationTick"].(map[string]any)
 	if ack["type"] != "integer" || ack["minimum"] != float64(0) {
-		t.Fatal("Sprite activation must acknowledge a nonnegative logical tick", ack)
+		t.Fatal("Stage sprite and Chart activations must acknowledge a nonnegative logical tick", ack)
 	}
 }
 

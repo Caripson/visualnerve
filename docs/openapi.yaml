@@ -39940,6 +39940,10 @@
             "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop.",
             "type": "boolean"
           },
+          "chartActivation": {
+            "description": "The connected browser supports the chart-activate run control.",
+            "type": "boolean"
+          },
           "maxBatchActions": {
             "enum": [
               32
@@ -43510,7 +43514,7 @@
         "additionalProperties": false,
         "properties": {
           "acceptedActivationTick": {
-            "description": "On an accepted sprite activation response, the scheduled Score boundary selected by the worker.",
+            "description": "On an accepted Stage sprite or Chart activation response, the scheduled Score boundary selected by the worker.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -43680,6 +43684,26 @@
             "required": [
               "kind",
               "spriteId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "chart-activate"
+                ],
+                "type": "string"
+              },
+              "nodeId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "nodeId"
             ],
             "type": "object"
           },
@@ -44298,6 +44322,24 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "chartActivation": {
+            "additionalProperties": false,
+            "properties": {
+              "bindingId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "nodeId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "nodeId",
+              "bindingId"
+            ],
+            "type": "object"
           },
           "control": {
             "enum": [
@@ -73141,7 +73183,7 @@
     },
     "/diagrams/{diagramId}/studio": {
       "get": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, the maximum batch size, validation, Player package preparation, sprite activation and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, the maximum batch size, validation, Player package preparation, Stage sprite and Chart activation, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
         "operationId": "get_diagrams_diagramId_studio",
         "parameters": [
           {
@@ -74225,7 +74267,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}/controls": {
       "post": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. An identical retry with the same retained operation ID returns the original response, including the accepted physics or activation tick when present, without dispatching the control again.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect. When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play. An identical retry with the same retained operation ID returns the original response, including the accepted physics or activation tick when present, without dispatching the control again.",
         "operationId": "post_diagrams_diagramId_studio_runs_runId_controls",
         "parameters": [
           {

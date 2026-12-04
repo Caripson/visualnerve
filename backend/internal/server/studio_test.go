@@ -24,13 +24,14 @@ const studioFixturePrepareSummary = `{"id":"00000000-0000-4000-8000-000000000066
 
 const studioFixtureActivationRun = studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
 const studioFixtureActivationInput = `{"kind":"sprite-activate","spriteId":"00000000-0000-4000-8000-000000000055"}`
+const studioFixtureChartActivationInput = `{"kind":"chart-activate","nodeId":"00000000-0000-4000-8000-000000000055"}`
 const studioFixtureActivationAck = `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused","acceptedActivationTick":0}`
 
 func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 	run := studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
 	remove := `{"baseVersion":3,"actions":[{"type":"sprite.remove","spriteId":"00000000-0000-4000-8000-000000000031"},{"type":"span.remove","spanId":"00000000-0000-4000-8000-000000000032"},{"type":"channel.remove","channelId":"00000000-0000-4000-8000-000000000033"}]}`
 	assertSemanticTransportParity(t, []semanticTransportCase{
-		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true,"spriteActivation":true,"spanBehaviorBindings":true},"preparedPlayerPackage":` + studioFixturePrepareSummary + `}`, 200},
+		{studioFixturePath, "GET", `null`, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"project":null,"definitions":[],"capabilities":{"authoringActions":["scene.upsert"],"maxBatchActions":32,"validateBatch":true,"preparePlayerPackage":true,"spriteActivation":true,"chartActivation":true,"spanBehaviorBindings":true},"preparedPlayerPackage":` + studioFixturePrepareSummary + `}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":1}`, 200},
 		{studioFixturePath + "/commands", "POST", studioSceneBatch, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"results":[{"type":"scene.upsert","id":"00000000-0000-4000-8000-000000000033"}]}`, 200},
 		{studioFixturePath + "/commands/validate", "POST", remove, `{"diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":3,"actionCount":3}`, 200},
@@ -254,6 +255,7 @@ func TestStudioWritesKeepOriginalBrowserReceiptIdentity(t *testing.T) {
 		{studioFixturePath + "/runs", `{"baseVersion":4,"seed":42}`, `{"baseVersion":4,"seed":43}`, `{"id":"00000000-0000-4000-8000-000000000044","status":"paused"}`, 201},
 		{studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044/controls", `{"kind":"physics-command","command":{"kind":"impulse","bodyId":"00000000-0000-4000-8000-000000000055","x":4,"y":0}}`, `{"kind":"reset"}`, `{"id":"00000000-0000-4000-8000-000000000044","acceptedPhysicsTick":50}`, 200},
 		{studioFixtureActivationRun + "/controls", studioFixtureActivationInput, `{"kind":"sprite-activate","spriteId":"00000000-0000-4000-8000-000000000077"}`, studioFixtureActivationAck, 200},
+		{studioFixtureActivationRun + "/controls", studioFixtureChartActivationInput, `{"kind":"chart-activate","nodeId":"00000000-0000-4000-8000-000000000077"}`, studioFixtureActivationAck, 200},
 	} {
 		started := startOperationForward(handler, ctx, entry.path, "POST", entry.input, "")
 		initial := readOperationCommand(t, conn)

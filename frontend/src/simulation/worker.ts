@@ -282,6 +282,8 @@ function handleStudioCommand(
         const physics = command.kind === 'studio-physics-command';
         const kind = physics ? 'studio-physics-result' : 'studio-activation-result';
         try {
+          if (!physics && command.intent.kind === 'chart-activate' && studio.previewing)
+            throw new StorageError(409, 'Leave the Score preview before activating a Chart node.');
           const tick = studioHistory.apply(studio, {
             kind: 'studio-input',
             intent: physics

@@ -296,6 +296,142 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('REST and MCP admit one bound Chart activation and retain its receipt and provenance', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
+  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  const { graph } = envelope;
+  const project = getStudioProject(graph)!;
+  const [unbound, bound] = graph.nodes;
+  const [scene] = project.scenes;
+  const marker = { id: randomUUID(), sceneId: scene.id, frame: 30, name: 'Review complete' };
+  const bindingId = randomUUID();
+  project.markers = [marker];
+  project.chartBindings = [
+    {
+      id: bindingId,
+      nodeId: bound.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: marker.id },
+    },
+  ];
+  project.cues = [
+    {
+      id: randomUUID(),
+      sceneId: scene.id,
+      frame: marker.frame,
+      action: { kind: 'wait', signal: 'reviewed' },
+    },
+  ];
+  envelope.graph = withStudioProject(graph, project);
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-activation.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const saved = await rest<Graph>(graphPath);
+    const projection = await mcp<StudioDocument>(studio);
+    expect(projection.capabilities).toMatchObject({ chartActivation: true });
+    const start = { baseVersion: projection.baseVersion, durationSeconds: 1, seed: 42 };
+    const started = await rest<Run>(`${studio}/runs`, 'POST', start, 201);
+    const run = `${studio}/runs/${started.id}`;
+    const controls = `${run}/controls`;
+    const read = () => mcp<Run>(run);
+    await expect.poll(read).toMatchObject({ status: 'paused', state: { tick: 0, inputs: [] } });
+    const initial = (await read()).state!;
+    const activation = { kind: 'chart-activate', nodeId: bound.id };
+    const unboundActivation = { ...activation, nodeId: unbound.id };
+    for (const send of [rest, mcp]) {
+      await send(controls, 'POST', unboundActivation, 422);
+      await send(controls, 'POST', { ...activation, nodeId: 'invalid' }, 422);
+    }
+
+    const position = { sceneId: scene.id, frame: 5 };
+    await rest(controls, 'POST', { kind: 'preview', position });
+    await expect.poll(async () => (await read()).state?.preview?.position).toEqual(position);
+    await rest(controls, 'POST', activation, 409);
+    await mcp(controls, 'POST', activation, 409);
+    await mcp(controls, 'POST', { kind: 'leave-preview' });
+    await expect.poll(async () => (await read()).state).toEqual(initial);
+
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const [accepted, retry] = await Promise.all([
+      rest<Run>(controls, 'POST', activation, 200, operationId),
+      mcp<Run>(controls, 'POST', activation, 200, operationId),
+    ]);
+    expect(retry).toEqual(accepted);
+    expect(accepted).toMatchObject({
+      id: started.id,
+      status: 'paused',
+      acceptedActivationTick: expect.any(Number),
+    });
+    expect(await mcp(`/operations/${operationId}`)).toMatchObject({
+      state: 'succeeded',
+      status: 200,
+      result: accepted,
+    });
+    expect(await mcp(controls, 'POST', unboundActivation, 409, operationId)).toMatchObject({
+      code: 'OPERATION_CONFLICT',
+    });
+    await expect.poll(async () => (await read()).state).toEqual({ ...initial, pendingInputs: 1 });
+
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const detail = project.spans.find(({ firstFrame }) => firstFrame === marker.frame)!;
+    await score.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(page.locator(`.studio-stage [data-sprite-id="${detail.spriteId}"]`)).toBeVisible();
+    await expect.poll(async () => (await read()).status).toBe('completed');
+    const completed = (await read()).state!;
+    const origin = { nodeId: bound.id, bindingId };
+    const tick = accepted.acceptedActivationTick;
+    expect(completed.inputs).toEqual([
+      {
+        tick,
+        sequence: 1,
+        intent: activation,
+        chartActivation: { ...origin, markerId: marker.id },
+      },
+    ]);
+    expect(completed.trace.filter((row) => row.kind === 'arrival' && row.via === 'goto')).toEqual([
+      expect.objectContaining({
+        kind: 'arrival',
+        via: 'goto',
+        tick,
+        position: { sceneId: scene.id, frame: marker.frame },
+        markerId: marker.id,
+        chartActivation: origin,
+      }),
+    ]);
+    expect(completed.pendingInputs).toBe(0);
+    expect(await mcp(controls, 'POST', activation, 200, operationId)).toEqual(accepted);
+    await rest(controls, 'POST', activation, 409);
+    await mcp(controls, 'POST', activation, 409);
+    expect((await rest<Run>(run)).state).toEqual(completed);
+    const replay = await mcp<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replay.lastReplay).toMatchObject({ tick: completed.tick, inputCount: 1 });
+    expect((await rest<Run>(run)).state).toEqual(completed);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('opens live targets, inspects exact captured source and trials a handler without mutating Studio', async ({
   page,
   playwright,
@@ -617,6 +753,16 @@ test('pauses at a reviewed sprite Behavior fault until Reset', async ({ page, pl
   const fixture = scriptedStageFixture();
   const graph = fixture.envelope.graph;
   const project = getStudioProject(graph)!;
+  const chart = newNode(graph.diagram.id, { title: 'Details' });
+  graph.nodes.push(chart);
+  project.chartBindings = [
+    {
+      id: randomUUID(),
+      nodeId: chart.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: fixture.markerId },
+    },
+  ];
   const definition = {
     ...fixture.definition,
     name: 'Change opacity on activation',
@@ -700,6 +846,9 @@ test('pauses at a reviewed sprite Behavior fault until Reset', async ({ page, pl
     };
     expect(await rest(controls, 'POST', { kind: 'play' }, 409)).toMatchObject(resetRequired);
     expect(await mcp(controls, 'POST', safeInput, 409)).toMatchObject(resetRequired);
+    const chartInput = { kind: 'chart-activate', nodeId: chart.id };
+    expect(await rest(controls, 'POST', chartInput, 409)).toMatchObject(resetRequired);
+    expect(await mcp(controls, 'POST', chartInput, 409)).toMatchObject(resetRequired);
     await page.evaluate(
       () =>
         new Promise<void>((ready) =>

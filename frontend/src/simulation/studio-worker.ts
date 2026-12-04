@@ -168,6 +168,10 @@ export class StudioWorkerRun {
     return !this.boundary;
   }
 
+  get previewing() {
+    return !!(this.preview || this.pendingPreview);
+  }
+
   get tick() {
     return Math.max(0, this.completedThrough);
   }
@@ -264,9 +268,11 @@ export class StudioWorkerRun {
       if (this.preview || this.pendingPreview)
         throw new StorageError(409, 'Leave the Score preview before sending physics commands.');
     }
-    if (intent.kind === 'chart-activate' && !this.chartActivations.has(intent.nodeId)) {
-      throw new Error('This Chart node has no Score activation binding in the captured run.');
-    }
+    if (intent.kind === 'chart-activate' && !this.chartActivations.has(intent.nodeId))
+      throw new StorageError(
+        422,
+        'This Chart node has no Score activation binding in the captured run.',
+      );
     if (intent.kind === 'sprite-activate') {
       if (this.preview || this.pendingPreview)
         throw new StorageError(409, 'Leave the Score preview before activating a sprite.');

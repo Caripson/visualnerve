@@ -1,5 +1,6 @@
 import type {
   StudioAcknowledgedResult,
+  StudioActivationIntent,
   StudioControlCommand,
   StudioRunCapture,
   StudioWorkerCommand,
@@ -8,7 +9,6 @@ import type {
 } from './protocol';
 import { StorageError } from '../model/errors';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
-import type { StudioSpriteActivationIntent } from '../studio/score-runtime';
 
 type AcknowledgedCommand =
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
@@ -193,7 +193,7 @@ export function createStudioSimulationClient(
     send,
     sendPhysics: (command: StudioPhysicsCommand, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-physics-command', command }, signal),
-    sendActivation: (intent: StudioSpriteActivationIntent, signal?: AbortSignal) =>
+    sendActivation: (intent: StudioActivationIntent, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-activation-command', intent }, signal),
     verifyReplay: async (signal?: AbortSignal) => {
       const result = await sendAcknowledged({ kind: 'studio-replay' }, signal);
