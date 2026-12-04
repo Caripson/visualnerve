@@ -302,7 +302,7 @@ test('moves both surfaces by their titles in a wide, short workspace', async ({ 
   await page.getByText('Arrange surfaces', { exact: true }).click();
   const placement = page.getByRole('combobox', { name: 'Stage placement', exact: true });
   await expect(placement).toHaveValue('left');
-  await expect(placement.locator('option')).toHaveText(['Left', 'Right']);
+  await expect(placement.locator('option')).toHaveText(['Left', 'Right', 'Floating']);
   await window.press('Escape');
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -454,50 +454,98 @@ test('floats, moves, resizes and docks Stage and Charts without replacing their 
     await expect(canvas).toHaveAttribute('data-dock-probe', 'original');
 });
 
-test('floats either surface at a free drop point inside its own canvas', async ({ page }) => {
+for (const target of ['its own canvas', 'Score', 'its canvas in a short workspace']) {
+  test(`floats either surface when dropped over ${target}`, async ({ page }) => {
+    await openWorkspace(page);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+    await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+    if (target === 'its canvas in a short workspace')
+      await page.setViewportSize({ width: 1440, height: 450 });
+
+    const body = page.locator('.studio-dock-body');
+    const bounds = (await body.boundingBox())!;
+    const stage = body.locator('.studio-dock-stage');
+    const charts = body.locator('.studio-dock-charts');
+    await stage
+      .getByRole('button', { name: 'Move Stage panel', exact: true })
+      .press('Alt+ArrowLeft');
+    await expectBefore(stage, charts, 'x');
+
+    for (const [pane, name, side] of [
+      [stage, 'Stage', 'Left'],
+      [charts, 'Charts', 'Right'],
+    ] as const) {
+      const title = pane
+        .getByRole('heading', { name, exact: true })
+        .locator('.studio-dock-surface-title');
+      const destination =
+        target === 'Score' ? body.getByRole('region', { name: 'Score panel', exact: true }) : pane;
+      const header = (await title.boundingBox())!;
+      const area = (await destination.boundingBox())!;
+      const point = { x: area.x + area.width / 2, y: area.y + area.height * 0.6 };
+      await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+      await page.mouse.down();
+      let previewRect;
+      try {
+        await page.mouse.move(point.x, point.y, { steps: 8 });
+        const preview = body.locator('.studio-dock-float-preview');
+        await expect(preview).toBeVisible({ timeout: 2000 });
+        previewRect = await floatingRect(preview);
+        const [x, y, width, height] = previewRect;
+        expect(Math.abs(x - Math.min(point.x - bounds.x - 20, bounds.width - width))).toBeLessThan(
+          2,
+        );
+        expect(
+          Math.abs(y - Math.min(point.y - bounds.y - 16, bounds.height - height)),
+        ).toBeLessThan(2);
+      } finally {
+        await page.mouse.up();
+      }
+      await expect(pane).toHaveAttribute('data-surface-placement', 'floating');
+      await expect.poll(() => floatingRect(pane)).toEqual(previewRect);
+      await pane
+        .getByRole('button', { name: `Move ${name} panel`, exact: true })
+        .press(`Alt+Arrow${side}`);
+      await expectBefore(stage, charts, 'x');
+    }
+  });
+}
+
+test('moves a floating surface along an edge and docks after re-entering that edge', async ({
+  page,
+}) => {
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
 
   const body = page.locator('.studio-dock-body');
-  const bounds = (await body.boundingBox())!;
-  const stage = body.locator('.studio-dock-stage');
-  const charts = body.locator('.studio-dock-charts');
-  await stage.getByRole('button', { name: 'Move Stage panel', exact: true }).press('Alt+ArrowLeft');
-  await expectBefore(stage, charts, 'x');
-
-  for (const [pane, name, side] of [
-    [stage, 'Stage', 'Left'],
-    [charts, 'Charts', 'Right'],
+  for (const [name, dx] of [
+    ['Stage', -100],
+    ['Charts', 100],
   ] as const) {
-    const title = pane
-      .getByRole('heading', { name, exact: true })
-      .locator('.studio-dock-surface-title');
-    const header = (await title.boundingBox())!;
-    const area = (await pane.boundingBox())!;
-    const point = { x: area.x + area.width / 2, y: area.y + area.height * 0.6 };
-    await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+    const pane = body.locator(`.studio-dock-${name.toLowerCase()}`);
+    const grip = pane.getByRole('button', { name: `Move ${name} panel`, exact: true });
+    const heading = pane.getByRole('heading', { name, exact: true });
+    await grip.press('Alt+F');
+    for (let step = 0; step < 5; step++) await grip.press('ArrowUp');
+    const [x, y, width, height] = await floatingRect(pane);
+    expect(y).toBe(0);
+
+    const header = (await heading.boundingBox())!;
+    const point = { x: header.x + header.width / 2, y: header.y + header.height / 2 };
+    await page.mouse.move(point.x, point.y);
     await page.mouse.down();
-    let previewRect;
-    try {
-      await page.mouse.move(point.x, point.y, { steps: 8 });
-      const preview = body.locator('.studio-dock-float-preview');
-      await expect(preview).toBeVisible({ timeout: 2000 });
-      previewRect = await floatingRect(preview);
-      const [x, y, width, height] = previewRect;
-      expect(Math.abs(x - Math.min(point.x - bounds.x - 20, bounds.width - width))).toBeLessThan(2);
-      expect(Math.abs(y - Math.min(point.y - bounds.y - 16, bounds.height - height))).toBeLessThan(
-        2,
-      );
-    } finally {
-      await page.mouse.up();
-    }
-    await expect(pane).toHaveAttribute('data-surface-placement', 'floating');
-    await expect.poll(() => floatingRect(pane)).toEqual(previewRect);
-    await pane
-      .getByRole('button', { name: `Move ${name} panel`, exact: true })
-      .press(`Alt+Arrow${side}`);
-    await expectBefore(stage, charts, 'x');
+    await page.mouse.move(point.x + dx, point.y, { steps: 8 });
+    await page.mouse.up();
+    await expect(pane).toHaveAttribute('data-surface-placement', 'floating', { timeout: 2000 });
+    await expect.poll(() => floatingRect(pane)).toEqual([x + dx, y, width, height]);
+
+    await page.mouse.down();
+    await page.mouse.move(point.x + dx, point.y + 110, { steps: 8 });
+    await page.mouse.move(point.x + dx, point.y + 8, { steps: 8 });
+    await expect(body.locator('[data-dock-zone="top"]')).toHaveAttribute('data-active', 'true');
+    await page.mouse.up();
+    await expect(pane).toHaveAttribute('data-surface-placement', 'top');
   }
 });
 

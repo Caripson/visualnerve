@@ -311,6 +311,7 @@ type SurfaceMove = SurfaceGesture & {
   id: SurfaceId;
   floatingSource?: FloatingSurfaces;
   origin?: FloatingRect;
+  startingZone?: StudioPanelPlacement;
 };
 type SurfaceFloatResize = SurfaceGesture & {
   kind: 'surface-float-size';
@@ -751,7 +752,7 @@ export function StudioDock({
   const deskColumns = desk && regular;
   const movableSurfaces = desk && !narrow && !surfaceOnly && !overlay && !surfaceOverlay;
   const canMaximizeSurfaces = desk && !audience && !surfaceOnly && !narrow;
-  const canFloatSurfaces = movableSurfaces && regular && !audience;
+  const canFloatSurfaces = movableSurfaces && dimensions.height >= minFloat.height && !audience;
   const floatingSurfaces = canFloatSurfaces ? layout.floatingSurfaces : undefined;
   const floatingRect = (id: SurfaceId) => {
     const saved = floatingSurfaces?.[id];
@@ -1176,13 +1177,16 @@ export function StudioDock({
       !capturePointer(event, grip)
     )
       return;
+    const origin = floatingRect(id);
+    const bounds = origin && body.current?.getBoundingClientRect();
     drag.current = {
       id,
       kind: 'surface-move',
       pointerId: event.pointerId,
       source: layout.surfaceLayout,
       floatingSource: layout.floatingSurfaces,
-      origin: floatingRect(id),
+      origin,
+      startingZone: bounds && dropPlacement(bounds, event.clientX, event.clientY),
       startX: event.clientX,
       startY: event.clientY,
     };
@@ -1304,8 +1308,15 @@ export function StudioDock({
       }
       const { clientX, clientY } = event;
       const zone = dropPlacement(bounds, clientX, clientY);
+      // Moving inside the edge where a floating window was grabbed should translate it.
+      if (zone !== active.startingZone) active.startingZone = undefined;
       const edge =
-        zone && zone !== 'floating' && availableSurfacePlacements.includes(zone) ? zone : undefined;
+        zone &&
+        zone !== 'floating' &&
+        zone !== active.startingZone &&
+        availableSurfacePlacements.includes(zone)
+          ? zone
+          : undefined;
       if (active.origin) {
         const rect =
           zone && !edge
@@ -1345,12 +1356,7 @@ export function StudioDock({
       const swap = otherDocked && otherPane?.contains(hit) && (overHeader || !edge);
       const placement = swap ? otherPlacement : edge;
       const floating =
-        canFloatSurfaces &&
-        zone &&
-        !placement &&
-        hit &&
-        body.current?.contains(hit) &&
-        !hit.closest('.studio-dock-panel, .studio-dock-cast-slot')
+        canFloatSurfaces && zone && !placement && hit && body.current?.contains(hit)
           ? fitFloating(
               {
                 ...(floatingSurfaces?.[active.id] ?? defaultFloatingSurface(active.id, dimensions)),
