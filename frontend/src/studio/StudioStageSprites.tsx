@@ -166,6 +166,7 @@ function StageActivationButton({
 
 export function StudioStageSprites({
   graph,
+  chartTitles,
   project,
   selection,
   choose,
@@ -188,6 +189,7 @@ export function StudioStageSprites({
   interactionFrame,
 }: {
   graph: Graph;
+  chartTitles?: ReadonlyMap<string, string>;
   project: StudioProjectV1;
   selection: string;
   choose: (id: string) => void;
@@ -224,7 +226,10 @@ export function StudioStageSprites({
     () => new Map(project.assets.map((asset) => [asset.id, asset])),
     [project.assets],
   );
-  const nodes = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
+  const nodeTitles = useMemo(
+    () => chartTitles ?? new Map(graph.nodes.map(({ id, title }) => [id, title])),
+    [chartTitles, graph.nodes],
+  );
   const behaviorOpacity = useMemo(
     () => new Map(opacityOverrides?.map((change) => [change.spriteId, change])),
     [opacityOverrides],
@@ -445,7 +450,7 @@ export function StudioStageSprites({
           const { content } = member;
           const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
           const video = content.kind === 'media' ? media?.get(sprite.id) : undefined;
-          const node = sprite.nodeId ? nodes.get(sprite.nodeId) : undefined;
+          const nodeTitle = sprite.nodeId ? nodeTitles.get(sprite.nodeId) : undefined;
           const dragging = interactive && !sprite.locked && preview?.spriteId === sprite.id;
           const pose = animation?.get(sprite.id);
           const body = sprite.bodyId ? bodyDefinitions.get(sprite.bodyId) : undefined;
@@ -480,7 +485,7 @@ export function StudioStageSprites({
                   scale,
                 )
               : false;
-          const label = content.kind === 'text' || button ? content.text : node?.title;
+          const label = content.kind === 'text' || button ? content.text : nodeTitle;
           const authoredTextStyle = content.kind === 'text' && content.style;
           const artwork =
             authoredTextStyle || button ? (

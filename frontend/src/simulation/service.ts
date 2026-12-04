@@ -58,6 +58,7 @@ import { studioBridgeGrant } from '../studio/bridge-authority';
 import { getStudioExploreTargetIssue } from '../studio/explore-controls';
 import { validateStudioPhysicsCommand } from '../studio/physics-definition';
 import { suggestedStudioScoreDurationSeconds } from '../studio/score-tempo';
+import { captureStudioStageChart, type StudioStageChart } from '../studio/stage-projection';
 import { createEmptySimulationModel } from './starter';
 
 export type SimulationStartOptions = RunOptions & {
@@ -89,6 +90,7 @@ export interface StudioSimulationView {
   diagramId: string;
   diagramVersion: number;
   project: StudioRunCapture['project'];
+  stageChart: StudioStageChart;
   behaviorSources?: readonly Readonly<StudioBehaviorSource>[];
   model: SimulationModel;
   options: ExecutionOptions;
@@ -478,6 +480,7 @@ export class SimulationService {
           diagramId,
           diagramVersion,
           project: capture.project,
+          stageChart: captureStudioStageChart(graph, capture.project),
           behaviorSources: capture.behaviorSources,
           model: capture.model,
           options: capture.options,

@@ -808,6 +808,7 @@ function StudioWorkspaceView({
   );
   const stagePose = recordingPose ?? pose;
   const stageSource = recording ? project : capture;
+  const capturedChart = live && !recording ? run?.stageChart : undefined;
   const transitionOpacity = recording
     ? 1
     : studioTransitionOpacity(capture?.transitionPoints, livePosition);
@@ -1862,6 +1863,7 @@ function StudioWorkspaceView({
             {stageProject && (
               <StudioStageSprites
                 graph={graph}
+                chartTitles={capturedChart?.nodeTitles}
                 project={stageProject}
                 selection={selection.spriteId}
                 choose={chooseSprite}
@@ -3489,6 +3491,7 @@ function StudioWorkspaceView({
                         frame: stageFrame,
                         project: projectStudioStage(stageSource, stagePose),
                         graph,
+                        capturedChart,
                         animation: stagePose,
                         boundProperties: displayedBindings,
                         transitionOpacity,

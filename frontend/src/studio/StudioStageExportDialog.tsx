@@ -47,7 +47,8 @@ export function StudioStageExportDialog({
         guard,
       );
       await checkExportActive(guard);
-      download(`${safeName(source.graph.diagram.name)}-stage.${format}`, blob);
+      const diagramName = source.capturedChart?.diagramName ?? source.graph.diagram.name;
+      download(`${safeName(diagramName)}-stage.${format}`, blob);
       close();
     } catch (cause) {
       if (!request.signal.aborted)

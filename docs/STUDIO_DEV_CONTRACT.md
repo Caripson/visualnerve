@@ -248,6 +248,8 @@ For each projected property, the authoring value supplies the static fallback. T
 
 The sprite Inspector shows **Rendered properties** for position, rotation, scale, fill or tint, and opacity. It reads the same projection as Stage, Stage frame export and Player. A live linked body supplies **Physics** for geometry. The **Source** column identifies the winning track, Behavior instance, body or presentation binding. Color keys, bindings and Behavior effects control fill on shapes and cards and tint on images and videos. Text foreground color remains a Cast text style. Selection, hover and scene-wide fades use their own rendering layers.
 
+Stage sprites that display Chart node titles use the titles from the run's saved revision. Stage frame exports use the same titles and captured project name. The authoring Stage reads the current diagram when the run is stopped. A new run captures any titles saved since the previous start.
+
 Physics owns a dynamic body's position and rotation, including when projected through multiple sprites. Score can drive visual properties such as color and opacity. Authoring scale changes the initial collider before the next start. Reject runtime scale tracks on a physical sprite and use a separate visual representation where visual scaling is needed. A kinematic-body controller writes an explicit target through the physics host.
 
 ### Presentation property bindings

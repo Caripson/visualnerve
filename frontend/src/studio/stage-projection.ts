@@ -1,5 +1,18 @@
+import type { Graph } from '../model/types';
 import type { StudioProjectV1 } from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
+
+export interface StudioStageChart {
+  diagramName: string;
+  nodeTitles: ReadonlyMap<string, string>;
+}
+
+export function captureStudioStageChart(graph: Graph, project: StudioProjectV1): StudioStageChart {
+  const linkedNodes = new Set(project.sprites.flatMap(({ nodeId }) => (nodeId ? [nodeId] : [])));
+  const nodeTitles = new Map<string, string>();
+  for (const { id, title } of graph.nodes) if (linkedNodes.has(id)) nodeTitles.set(id, title);
+  return { diagramName: graph.diagram.name, nodeTitles };
+}
 
 export interface StudioChannelVisibility {
   hiddenChannelIds: ReadonlySet<string>;

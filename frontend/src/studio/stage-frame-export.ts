@@ -29,12 +29,14 @@ import {
   stageSpriteIntersectsFrame,
   stageSpritePaint,
 } from './stage-sprite-rendering';
+import type { StudioStageChart } from './stage-projection';
 
 export interface StudioStageFrameExportSource {
   frame: StudioStageFrame;
   /** Stage projection whose sprites have already been filtered to the displayed frame. */
   project: StudioProjectV1;
   graph: Graph;
+  capturedChart?: StudioStageChart;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
@@ -131,7 +133,8 @@ export function studioStageFrameSVG(
   const theme = stageTheme(source.themeSource);
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
   const mediaAssets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
-  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const nodeTitles =
+    source.capturedChart?.nodeTitles ?? new Map(graph.nodes.map(({ id, title }) => [id, title]));
   const embedded = new Map<string, string>();
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
@@ -259,7 +262,7 @@ export function studioStageFrameSVG(
       if (content.kind === 'text' || button)
         drawText(content.text, w, h, appearance.textStyle, button);
       else if (content.kind === 'chartNode')
-        drawText(nodes.get(sprite.nodeId ?? '')?.title ?? '', w, h, appearance.textStyle);
+        drawText(nodeTitles.get(sprite.nodeId ?? '') ?? '', w, h, appearance.textStyle);
     }
     art.add('</svg></g>');
   }

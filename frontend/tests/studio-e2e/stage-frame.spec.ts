@@ -157,3 +157,48 @@ test('clips animated sprites in preview, Stage playback, SVG and PNG', async ({ 
   await previewStage.click();
   await expect(viewport).toHaveAttribute('data-stage-frame-mode', 'build');
 });
+
+test('keeps the captured Chart title in Stage and SVG until the run stops', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  await setStageFrame(page);
+
+  const stage = page.locator('.studio-stage-viewport');
+  const front = stage.locator('[data-sprite-id="dad10000-0000-4000-8000-000000000002"]');
+  await expect(front.getByText('Intake', { exact: true })).toBeVisible();
+
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await score.getByText('Markers and cues', { exact: true }).click();
+  const cue = score.getByRole('form', { name: 'Add Score cue', exact: true });
+  await cue.getByLabel('Cue frame').fill('0');
+  await cue.getByLabel('Signal name').fill('stage-title-check');
+  await cue.getByRole('button', { name: 'Add cue', exact: true }).click();
+  await score.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(score.getByText('Waiting for stage-title-check', { exact: true })).toBeVisible();
+  await score.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(score.getByRole('status')).toHaveText('Paused');
+
+  const charts = page.locator('.studio-dock-charts');
+  await charts.getByRole('button', { name: /^fit view$/i }).click();
+  const node = charts.locator('.react-flow__node[data-id="dad00001-0000-4000-8000-000000000001"]');
+  await node.click();
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  await inspector.getByRole('button', { name: 'Diagram', exact: true }).click();
+  await inspector.getByRole('textbox', { name: 'Node title', exact: true }).fill('New arrival');
+  await expect(node.getByText('New arrival', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+  await expect(score.getByRole('status')).toHaveText('Paused');
+  await expect(front.getByText('Intake', { exact: true })).toBeVisible();
+  const captured = (await exportFrame(page, 'svg')).toString('utf8');
+  expect(captured).toContain('>Intake</tspan>');
+  expect(captured).not.toContain('>New arrival</tspan>');
+
+  await score.getByRole('button', { name: 'Stop run', exact: true }).click();
+  await expect(score.getByRole('status')).toHaveText('Ready');
+  await expect(front.getByText('New arrival', { exact: true })).toBeVisible();
+  const afterStop = (await exportFrame(page, 'svg')).toString('utf8');
+  expect(afterStop).toContain('>New arrival</tspan>');
+  expect(afterStop).not.toContain('>Intake</tspan>');
+});
