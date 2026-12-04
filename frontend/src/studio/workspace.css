@@ -3,7 +3,8 @@
 }
 
 .application[data-studio-desk]:not(.map-focus) {
-  grid-template-columns: 236px minmax(0, 1fr);
+  /* Keep the same 720px minimum as StudioDock's two-surface layout. */
+  grid-template-columns: clamp(178px, calc(100% - 720px), 236px) minmax(0, 1fr);
 }
 
 .site-shell:has(> .studio-top-menu:not(:empty)) {

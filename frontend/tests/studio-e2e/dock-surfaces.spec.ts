@@ -277,6 +277,34 @@ test('moves both surfaces by their titles in a wide, short workspace', async ({ 
   await expectBefore(stage, charts, 'y');
 });
 
+test('swaps both surfaces by their titles at 950px with the sidebar open', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const charts = page.locator('.studio-dock-charts');
+  const stage = page.locator('.studio-dock-stage');
+  const chartsTitle = charts.locator('.studio-dock-surface-title');
+  const stageTitle = stage.locator('.studio-dock-surface-title');
+  const canvases = [charts.locator('.react-flow'), stage.locator('.studio-stage-viewport')];
+  for (const canvas of canvases) {
+    await canvas.evaluate((element) => {
+      (element as HTMLElement).dataset.dockProbe = 'original';
+    });
+  }
+
+  await page.setViewportSize({ width: 950, height: 900 });
+  await expect(page.locator('.sidebar')).toBeVisible();
+  await expectBefore(charts, stage, 'x');
+  await dragSurface(page, stageTitle, { surface: 'charts', pane: charts });
+  await expectBefore(stage, charts, 'x');
+  await dragSurface(page, chartsTitle, { surface: 'stage', pane: stage });
+  await expectBefore(charts, stage, 'x');
+
+  for (const canvas of canvases)
+    await expect(canvas).toHaveAttribute('data-dock-probe', 'original');
+});
+
 test.describe('Studio surface touch', () => {
   test.use({ hasTouch: true });
 
