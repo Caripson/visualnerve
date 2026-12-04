@@ -12,14 +12,11 @@ func addStoryboardSchemas(schemas object) {
 	schemas["StoryboardDefinition"] = strictObject([]string{"version", "scenes"}, object{"version": object{"type": "integer", "enum": []int{1}}, "scenes": object{"type": "array", "maxItems": 1000, "items": ref("StoryboardScene")}})
 	schemas["StoryboardDefinition"].(object)["description"] = "Up to 1,000 unique scene UUIDs and 100,000 total canonical object/relationship references. Scene narration is independent of node descriptions. Each referenced ID exists in this graph; edge endpoints also participate in framing/highlighting. Playback temporarily highlights selected content, auto-fits or uses saved views and preserves canonical graph layout. Storyboards coexist with legacy numbering."
 	schemas["StoryboardUpdate"] = versionedInput("storyboard", "StoryboardDefinition")
-	schemas["PresentationSeek"] = strictObject([]string{"index"}, object{"index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based existing step in the active presentation source."}})
-	source := object{"type": "string", "enum": []string{"nodes", "storyboard"}, "default": "nodes"}
-	schemas["PresentationOpenInput"].(object)["properties"].(object)["source"] = source
 	schemas["PresentationVideoInput"].(object)["properties"].(object)["source"] = object{"type": "string", "enum": []string{"nodes", "storyboard"}, "description": "Defaults to the current player source."}
 	schemas["PresentationVideoInput"].(object)["description"] = "Optional audio/subtitles booleans and nodes/storyboard source. Omitted values use current player options/source. Export starts at the first numbered step or scene. Uses per-scene narration/timing/view/highlights and the same local voices, subtitle paging, limits and cancellation rules."
 	runtime := schemas["PresentationRuntime"].(object)
 	properties := runtime["properties"].(object)
-	properties["source"] = object{"type": "string", "enum": []string{"nodes", "storyboard", "explain"}, "default": "nodes", "description": "Explain is opened in the Studio authoring workspace."}
+	properties["source"] = object{"type": "string", "enum": []string{"nodes", "storyboard", "explain"}, "default": "nodes", "description": "Explain uses the Studio player. The private development bridge supports opening Explain when capabilities.explainPlayback is available."}
 	properties["sceneId"] = object{"type": "string", "format": "uuid", "nullable": true}
 	properties["explainStepId"] = object{"type": "string", "format": "uuid", "nullable": true, "description": "Current Explain step when the local Explain player is open."}
 	properties["nodeIds"] = uuidList(20000)
@@ -28,6 +25,6 @@ func addStoryboardSchemas(schemas object) {
 	properties["narration"] = object{"type": "string"}
 	runtime["required"] = append(runtime["required"].([]string), "source", "sceneId", "nodeIds", "edgeIds", "title", "narration")
 	video := schemas["PresentationVideoState"].(object)
-	video["properties"].(object)["source"] = source
+	video["properties"].(object)["source"] = object{"type": "string", "enum": []string{"nodes", "storyboard"}, "default": "nodes"}
 	video["required"] = append(video["required"].([]string), "source")
 }

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPresentationValidationSharedByHTTPAndMCPTransport(t *testing.T) {
@@ -97,6 +98,7 @@ func TestPresentationVideoExactBodiesThroughHTTPAndMCP(t *testing.T) {
 		{"POST", `{"audio":true,"subtitles":false}`, 503},
 		{"POST", `{"source":"storyboard","audio":true,"subtitles":false}`, 503},
 		{"POST", `{"source":"nodes"}`, 503},
+		{"POST", `{"source":"explain"}`, 422},
 		{"POST", `{"source":"slides"}`, 422},
 		{"POST", `{"source":null}`, 422},
 		{"POST", `{"audio":null}`, 422},
@@ -144,7 +146,7 @@ func TestPresentationVideoExactBodiesThroughHTTPAndMCP(t *testing.T) {
 	}
 }
 
-func TestStoryboardOpenAndSeekThroughHTTPAndMCP(t *testing.T) {
+func TestPresentationNavigationThroughHTTPAndMCP(t *testing.T) {
 	handler := New(Config{Bridge: true})
 	defer handler.Close()
 	for _, test := range []struct {
@@ -154,6 +156,8 @@ func TestStoryboardOpenAndSeekThroughHTTPAndMCP(t *testing.T) {
 		{"/presentation/open", `{}`, 503},
 		{"/presentation/open", `{"source":"nodes"}`, 503},
 		{"/presentation/open", `{"source":"storyboard","diagramId":"00000000-0000-4000-8000-000000000001"}`, 503},
+		{"/presentation/open", `{"source":"explain","stepId":"00000000-0000-4000-8000-000000000001"}`, 503},
+		{"/presentation/open", `{"source":"nodes","stepId":"00000000-0000-4000-8000-000000000001"}`, 422},
 		{"/presentation/open", `{"source":"slides"}`, 422},
 		{"/presentation/open", `{"source":true}`, 422},
 		{"/presentation/open", `{"source":null}`, 422},
@@ -162,6 +166,8 @@ func TestStoryboardOpenAndSeekThroughHTTPAndMCP(t *testing.T) {
 		{"/presentation/seek", `{"index":5}`, 503},
 		{"/presentation/seek", `{"index":1.0}`, 503},
 		{"/presentation/seek", `{"index":1e2}`, 503},
+		{"/presentation/seek", `{"stepId":"00000000-0000-4000-8000-000000000001"}`, 503},
+		{"/presentation/seek", `{"index":0,"stepId":"00000000-0000-4000-8000-000000000001"}`, 422},
 		{"/presentation/seek", `{}`, 422},
 		{"/presentation/seek", `{"index":-1}`, 422},
 		{"/presentation/seek", `{"index":0.5}`, 422},
@@ -170,6 +176,8 @@ func TestStoryboardOpenAndSeekThroughHTTPAndMCP(t *testing.T) {
 		{"/presentation/seek", `{"index":null}`, 422},
 		{"/presentation/seek", `{"index":0,"source":"storyboard"}`, 422},
 		{"/presentation/seek", `[]`, 422},
+		{"/presentation/restart", `{}`, 503},
+		{"/presentation/restart", `{"index":0}`, 422},
 	} {
 		request := httptest.NewRequest("POST", "http://localhost/api/v1"+test.path, strings.NewReader(test.body))
 		request.RemoteAddr = "127.0.0.1:12345"
@@ -187,6 +195,21 @@ func TestStoryboardOpenAndSeekThroughHTTPAndMCP(t *testing.T) {
 		status := result["structuredContent"].(map[string]any)["status"]
 		if status != float64(test.status) {
 			t.Fatalf("MCP %s %s: got %v, want %d", test.path, test.body, status, test.status)
+		}
+	}
+}
+
+func TestExplainNavigationTimeoutAllowsCameraAndScoreTransition(t *testing.T) {
+	for _, action := range []string{"open", "seek", "forward", "rewind", "play", "pause", "restart"} {
+		for _, prefix := range []string{"/presentation/", "/api/v1/presentation/"} {
+			if path := prefix + action; commandTimeout(path) != 45*time.Second {
+				t.Errorf("unexpected Explain navigation timeout for %s: %v", path, commandTimeout(path))
+			}
+		}
+	}
+	for _, path := range []string{"/presentation", "/presentation/close", "/presentation/preload", "/presentation/restart/extra"} {
+		if commandTimeout(path) != 25*time.Second {
+			t.Errorf("expected ordinary timeout for %s: %v", path, commandTimeout(path))
 		}
 	}
 }

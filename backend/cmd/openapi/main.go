@@ -320,6 +320,7 @@ func main() {
 	paths["/templates/{templateId}"].(object)["get"].(object)["description"] = "A built-in Studio template preview is available only in the enabled Studio development workspace. Create an independent copy through POST /diagrams."
 	addPresentationPaths(add)
 	addUnderstandingPaths(add, paths)
+	addExplainPlaybackDescriptions(paths)
 	addSimulationPaths(add, paths)
 	addBehaviorPaths(add, paths)
 	addStudioSchemas(schemas)

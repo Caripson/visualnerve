@@ -44,7 +44,7 @@ func TestPresentationSchemasAndPaths(t *testing.T) {
 	if paths["PUT /diagrams/{diagramId}/presentation"] != "PresentationUpdate" || paths["PATCH /presentation"] != "PresentationOptions" || paths["POST /presentation/open"] != "PresentationOpenInput" {
 		t.Fatal("required presentation routes missing", paths)
 	}
-	for _, action := range []string{"play", "pause", "rewind", "forward", "close", "preload"} {
+	for _, action := range []string{"play", "pause", "rewind", "forward", "restart", "close", "preload"} {
 		if paths["POST /presentation/"+action] != "PresentationEmptyInput" {
 			t.Fatal("incorrect action body", action)
 		}

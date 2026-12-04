@@ -18,7 +18,7 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 
 | Method and suffix under `/diagrams/{diagramId}` | Result |
 | --- | --- |
-| `GET /studio` | Current `baseVersion`, v1 project and v4 definitions. `capabilities` lists supported authoring actions, batch size, validation and live activation controls including `chartActivation`. Assets expose their saved metadata and IDs. A diagram without Studio content returns `project: null`. `activeRunId` identifies the live Studio run if present. |
+| `GET /studio` | Current `baseVersion`, v1 project and v4 definitions. `capabilities` lists supported authoring actions, batch size, validation, `explainPlayback` and live activation controls including `chartActivation`. Assets expose their saved metadata and IDs. A diagram without Studio content returns `project: null`. `activeRunId` identifies the live Studio run if present. |
 | `POST /studio/commands/validate` | Validate the same batch at the saved `baseVersion` and return `diagramId`, `baseVersion` and `actionCount`. The command runs without changing the saved project or undo history. Use the same `baseVersion` when submitting the batch. |
 | `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and ordered results with each action's `type` and `id`. Original import and replacement actions also return `assetId`. |
 | `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
@@ -154,7 +154,7 @@ Use `chartBinding.set` with `nodeId` and `markerId` to set the saved action a Ch
 
 Save an Explain step with `explainStep.upsert` and a `step` object containing `id`, `title`, `instruction`, `nodeIds`, `edgeIds` and `pauseForExperiment`. Pass empty `nodeIds` and `edgeIds` arrays for a Stage-only step. An optional `view` saves a 2D viewport or 3D camera. An optional `score` selects a saved `markerId` with `mode` set to `continue` or `reset`. Only `reset` can carry `scenarioId`. Omit it to use the default simulation model. Reuse the step UUID to edit in place. Send `explainStep.move` with `stepId` and a zero-based `index` to change order, or `explainStep.remove` with `stepId` to remove it. `GET /studio` returns the authored sequence under `project.explainSteps`. These commands edit the saved sequence without starting playback.
 
-Open and navigate Explain in the Studio workspace. `GET /presentation` reports `source: "explain"` and the current `explainStepId` while the player is open. The bridge's `/presentation/open` and video export accept numbered nodes and storyboard as their playback sources.
+Use the saved step IDs to [play and navigate Explain](#play-and-navigate-explain).
 
 Save an Explore control with `exploreControl.upsert` and a `control` object containing `id`, `label`, `help`, `unit`, `target` and `input`. Use `{"kind":"edge-enabled","edgeId":"<edge UUID>"}` with `{"kind":"boolean","initial":true}` for a simulation connection. A `source-rate` or `work-capacity` target takes a canonical simulation `nodeId`. Its input can use `{"kind":"number","initial":1,"min":0,"max":5,"step":1}` or `{"kind":"choice","initial":1,"options":[{"label":"Single","value":1},{"label":"Double","value":2}]}`. Reuse the control UUID to edit in place and use `exploreControl.remove` with `controlId` to remove it. Read saved controls under `project.exploreControls`.
 
@@ -163,6 +163,25 @@ Create an Explore run with the saved `baseVersion` at `POST /diagrams/{diagramId
 Use `cast.upsert` with the member UUID to edit shared content. Text content can include `style` with `color`, `fontSizePx`, `fontWeight`, `fontStyle` and `textAlign`. Shape content can include `style` with `fill`, `stroke` and `strokeWidthPx`. For a button use `{"kind":"button","text":"Open details","action":{"kind":"goto","markerId":"<marker UUID>"}}` as the member's `content`. Save the target marker earlier in the batch or use a marker from `GET /studio`. Marker or scene removal reports any Cast buttons that still target its markers. Use `sprite.place` with this Cast UUID to add a first instance or reuse that content on Stage.
 
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
+
+## Play and navigate Explain
+
+Read `GET /diagrams/{diagramId}/studio` for `capabilities.explainPlayback` and the saved IDs in `project.explainSteps`. Playback requires the opted-in, connected private Studio development tab. For MCP, call `visual_nerve_request` with a reserved `operationId` and **Read + write**, for example with `path: "/presentation/open"`, `method: "POST"` and the following `data`.
+
+```json
+{
+  "source": "explain",
+  "stepId": "00000000-0000-4000-8000-000000000001"
+}
+```
+
+Omit `stepId` to start at the first saved step. Omit `diagramId` to use the current diagram, or supply the diagram’s UUID. After opening Explain, use `POST /presentation/seek` with exactly `{"stepId":"<saved UUID>"}` or `{"index":0}`. Indexes are zero-based. Seek, Rewind and Forward enter the chosen step with the same camera and Score behavior as Studio. A Continue step can reuse the active captured run, a Reset step starts fresh with the authored scenario or the default model, and `pauseForExperiment` holds the step for interaction. Exact source review remains in the browser when the run uses Behaviors.
+
+Opening Explain exits Studio fullscreen and closes interaction previews so the player remains visible. Show Charts in the workspace when the first step targets a Chart object or saved camera.
+
+Use exact `{}` with `POST /presentation/play`, `/pause`, `/rewind`, `/forward`, `/restart` and `/close`. Restart returns to the first step and starts its Score action fresh when present. Its Reset action uses the authored scenario when specified, and its Continue action starts from the default model. Each POST uses the ordinary operation receipt. Read `GET /presentation` with **Read only** to observe `source`, `explainStepId`, `index` and `status`. A transition that reaches the player and then fails, such as a Continue marker missing from the captured run, returns playback state with `status: "error"` and a `message`.
+
+An invalid or unknown step ID or an empty Explain sequence returns **422**. Named seek or restart requires an active Explain player. An inactive player, an unavailable matching Studio host or interrupted navigation returns **409**. An unavailable development surface returns **404 STUDIO_COMMAND_UNAVAILABLE**, and active collaboration returns **403 STUDIO_SHARED_UNSUPPORTED**. A revoked grant returns **403** while the connection remains open. If the browser disconnects before acknowledging the command, the bridge returns **503 OPERATION_OUTCOME_UNKNOWN**. Inspect the current state after reconnecting with a fresh grant. A locked vault returns **423**. Numbered and storyboard playback continue to offer player options, explicit preload and video export.
 
 ## Bind a sprite property to a run value
 

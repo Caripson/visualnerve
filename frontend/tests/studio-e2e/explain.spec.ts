@@ -190,6 +190,44 @@ test('authors three steps for the same queue and distinguishes continue, reset a
   await expect.poll(() => scoreSeconds(score)).toBe(0);
 });
 
+test('opening Explain clears preview modes and restores the workspace from Stage fullscreen', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+  const explain = await openExplain(page);
+  await addStep(explain, {
+    title: 'Follow arrivals',
+    instruction: 'Watch the selected Chart node.',
+    marker: 'Normalday',
+    node: 'Arrivals',
+  });
+
+  const chartPreview = page.getByRole('button', { name: 'Preview interactions', exact: true });
+  const stagePreview = page.getByRole('button', { name: 'Preview Stage', exact: true });
+  await chartPreview.click();
+  await stagePreview.click();
+  await expect(chartPreview).toHaveAttribute('aria-pressed', 'true');
+  await expect(stagePreview).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Diagram player', exact: true }).click();
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const explainSource = player.getByRole('button', { name: 'Explain', exact: true });
+  const studio = page.getByRole('region', { name: 'Studio', exact: true });
+  await page.getByRole('button', { name: 'Stage fullscreen', exact: true }).click();
+  await expect(studio).toHaveAttribute('data-studio-fullscreen', 'stage');
+  // The bridge can open Explain while Stage fullscreen covers the player controls.
+  await explainSource.evaluate((button: HTMLButtonElement) => button.click());
+
+  await expect(studio).not.toHaveAttribute('data-studio-fullscreen');
+  await expect(player).toBeVisible();
+  await expect(player.locator('.presentation-current')).toHaveText('Follow arrivals');
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(chartPreview).toHaveAttribute('aria-pressed', 'false');
+  await expect(stagePreview).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.studio-dock-charts')).toBeVisible();
+});
+
 test.describe('Explain on touch', () => {
   test.use({ hasTouch: true });
 

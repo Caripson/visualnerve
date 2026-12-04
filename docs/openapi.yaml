@@ -27777,23 +27777,53 @@
         "type": "object"
       },
       "PresentationOpenInput": {
-        "additionalProperties": false,
-        "properties": {
-          "diagramId": {
-            "description": "Defaults to the currently open diagram.",
-            "format": "uuid",
-            "type": "string"
+        "description": "Open a numbered or storyboard sequence, or use Explain playback when capabilities.explainPlayback is available in private Studio development.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "diagramId": {
+                "description": "Defaults to the currently open diagram.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "source": {
+                "default": "nodes",
+                "enum": [
+                  "nodes",
+                  "storyboard"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
           },
-          "source": {
-            "default": "nodes",
-            "enum": [
-              "nodes",
-              "storyboard"
+          {
+            "additionalProperties": false,
+            "properties": {
+              "diagramId": {
+                "description": "Defaults to the currently open diagram.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "explain"
+                ],
+                "type": "string"
+              },
+              "stepId": {
+                "description": "Saved Explain step UUID.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "source"
             ],
-            "type": "string"
+            "type": "object"
           }
-        },
-        "type": "object"
+        ]
       },
       "PresentationOptions": {
         "additionalProperties": false,
@@ -27820,7 +27850,7 @@
       },
       "PresentationRuntime": {
         "additionalProperties": false,
-        "description": "Transient connected-browser playback state; camera navigation works in the current 2D or 3D view. The player controls can be minimized independently of video-style canvas captions when subtitles are enabled. Does not rewrite the canonical presentation sequence.",
+        "description": "Transient connected-browser playback state in the current 2D or 3D view. The player controls can be minimized independently of video-style canvas captions when subtitles are enabled. Explain transitions that fail inside the player return status error and a message. The saved presentation sequence remains intact.",
         "properties": {
           "audio": {
             "type": "boolean"
@@ -27898,7 +27928,7 @@
           },
           "source": {
             "default": "nodes",
-            "description": "Explain is opened in the Studio authoring workspace.",
+            "description": "Explain uses the Studio player. The private development bridge supports opening Explain when capabilities.explainPlayback is available.",
             "enum": [
               "nodes",
               "storyboard",
@@ -27954,19 +27984,38 @@
         "type": "object"
       },
       "PresentationSeek": {
-        "additionalProperties": false,
-        "properties": {
-          "index": {
-            "description": "Zero-based existing step in the active presentation source.",
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
+        "description": "Use one selector. Numbered and storyboard seek previews paused. Explain seek follows the step's authored playback settings and accepts an index or step UUID.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "index": {
+                "description": "Zero-based existing step in the active presentation source.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "index"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "stepId": {
+                "description": "Saved Explain step UUID.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "stepId"
+            ],
+            "type": "object"
           }
-        },
-        "required": [
-          "index"
-        ],
-        "type": "object"
+        ]
       },
       "PresentationUpdate": {
         "additionalProperties": false,
@@ -40180,6 +40229,10 @@
           },
           "chartActivation": {
             "description": "The connected browser supports the chart-activate run control.",
+            "type": "boolean"
+          },
+          "explainPlayback": {
+            "description": "The connected browser supports opening and navigating Studio Explain through the presentation routes.",
             "type": "boolean"
           },
           "maxBatchActions": {
@@ -73431,7 +73484,7 @@
     },
     "/diagrams/{diagramId}/studio": {
       "get": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export, Stage sprite and Chart activation, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export, Explain playback, Stage sprite and Chart activation, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
         "operationId": "get_diagrams_diagramId_studio",
         "parameters": [
           {
@@ -80162,7 +80215,7 @@
           },
           {}
         ],
-        "summary": "Change audio/subtitles/preload or minimize/expand the player; write access required"
+        "summary": "Change numbered or storyboard player audio, subtitles, preload or panel state. Write access required."
       }
     },
     "/presentation/close": {
@@ -80469,6 +80522,7 @@
     },
     "/presentation/open": {
       "post": {
+        "description": "For source explain, omit stepId to start at the first saved step or pass its UUID. An empty Explain sequence or unknown step ID returns 422. Explain requires the opted-in private Studio development tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. The unavailable development surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409.",
         "operationId": "post_presentation_open",
         "parameters": [
           {
@@ -80615,7 +80669,7 @@
           },
           {}
         ],
-        "summary": "Open presentation for the current or requested diagram; write access required"
+        "summary": "Open presentation for the current or requested diagram. Explain playback requires private Studio development. Write access required."
       }
     },
     "/presentation/pause": {
@@ -81068,7 +81122,160 @@
           },
           {}
         ],
-        "summary": "Presentation preload; exact empty object body and write access required; returns 409 while video export or cancellation cleanup is active"
+        "summary": "Presentation preload; exact empty object body and write access required; returns 409 while video export or cancellation cleanup is active. Applies to numbered and storyboard sequences."
+      }
+    },
+    "/presentation/restart": {
+      "post": {
+        "description": "An inactive Explain player returns 409. Restart enters the first step and starts its Score action fresh when present. Its Reset action uses the saved scenario if specified, and its Continue action starts from the default model. Explain requires the opted-in private Studio development tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. The unavailable development surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409.",
+        "operationId": "post_presentation_restart",
+        "parameters": [
+          {
+            "description": "Optional reserved operation identity for this non-GET command. Reuse only for the same method, path and exact JSON data. Omit on initial POST /operations reservation.",
+            "in": "header",
+            "name": "X-Visual-Nerve-Operation-Id",
+            "required": false,
+            "schema": {
+              "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresentationEmptyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresentationRuntime"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "X-Visual-Nerve-Operation-Id": {
+                "description": "Server-issued identity for this operation when the current browser supports recoverable operations. Successful response bodies are unchanged.",
+                "schema": {
+                  "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Untrusted origin/host, storage not accepted or read-only mutation denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unknown entity"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/OperationExpired"
+          },
+          "422": {
+            "$ref": "#/components/responses/OperationValidation"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "426": {
+            "$ref": "#/components/responses/OperationProtocolRequired"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "429": {
+            "$ref": "#/components/responses/OperationLimit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "502": {
+            "$ref": "#/components/responses/OperationInvalidAcknowledgment"
+          },
+          "503": {
+            "$ref": "#/components/responses/OperationUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimeout"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Return the active Explain presentation to its first step and restart its Score playback. Exact empty object body and write access required.",
+        "x-visual-nerve-dev-only": true
       }
     },
     "/presentation/rewind": {
@@ -81224,6 +81431,7 @@
     },
     "/presentation/seek": {
       "post": {
+        "description": "The stepId selector requires an active Explain player (409 otherwise) and a known saved step (422 otherwise). Seeking an Explain step applies its own camera, Continue or Reset Score mode, and experiment pause. Explain requires the opted-in private Studio development tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. The unavailable development surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409.",
         "operationId": "post_presentation_seek",
         "parameters": [
           {
@@ -81370,7 +81578,7 @@
           },
           {}
         ],
-        "summary": "Preview a scene or numbered step paused; write access required"
+        "summary": "Enter an Explain step or preview a numbered or storyboard step paused. Write access required."
       }
     },
     "/presentation/video": {

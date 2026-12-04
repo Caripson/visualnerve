@@ -31,14 +31,14 @@ func presentationObject(data json.RawMessage, allowed ...string) (map[string]jso
 	return fields, nil
 }
 
-func presentationSource(fields map[string]json.RawMessage) error {
+func presentationSource(fields map[string]json.RawMessage, allowed ...string) (string, error) {
+	var source string
 	if raw, exists := fields["source"]; exists {
-		var source string
-		if json.Unmarshal(raw, &source) != nil || !Contains([]string{"nodes", "storyboard"}, source) {
-			return fmt.Errorf("presentation source must be nodes or storyboard")
+		if json.Unmarshal(raw, &source) != nil || !Contains(allowed, source) {
+			return "", fmt.Errorf("presentation source must be %s", strings.Join(allowed, " or "))
 		}
 	}
-	return nil
+	return source, nil
 }
 
 func ValidatePresentationDefinition(data json.RawMessage) (PresentationDefinition, error) {
@@ -114,15 +114,26 @@ func ValidatePresentationCommand(path, method string, data json.RawMessage) erro
 				return fmt.Errorf("%s must be a boolean", key)
 			}
 		}
-		return presentationSource(fields)
+		_, err = presentationSource(fields, "nodes", "storyboard")
+		return err
 	}
 	if path == "/presentation/seek" && method == "POST" {
-		fields, err := presentationObject(data, "index")
+		fields, err := presentationObject(data, "index", "stepId")
 		if err != nil {
 			return err
 		}
+		if len(fields) != 1 {
+			return fmt.Errorf("seek requires exactly one of index or stepId")
+		}
+		if raw, exists := fields["stepId"]; exists {
+			var id string
+			if json.Unmarshal(raw, &id) != nil || !ValidID(id) {
+				return fmt.Errorf("stepId must be a UUID")
+			}
+			return nil
+		}
 		var index float64
-		if len(fields) != 1 || json.Unmarshal(fields["index"], &index) != nil || math.IsNaN(index) || math.IsInf(index, 0) || index < 0 || index > 9007199254740991 || math.Trunc(index) != index {
+		if json.Unmarshal(fields["index"], &index) != nil || math.IsNaN(index) || math.IsInf(index, 0) || index < 0 || index > 9007199254740991 || math.Trunc(index) != index {
 			return fmt.Errorf("seek requires a non-negative safe integer index")
 		}
 		return nil
@@ -156,14 +167,20 @@ func ValidatePresentationCommand(path, method string, data json.RawMessage) erro
 	}
 	if strings.HasPrefix(path, "/presentation/") && method == "POST" {
 		action := strings.TrimPrefix(path, "/presentation/")
-		if !Contains([]string{"open", "play", "pause", "rewind", "forward", "close", "preload"}, action) {
+		switch action {
+		case "play", "pause", "rewind", "forward", "restart", "close", "preload":
+			_, err := presentationObject(data)
+			return err
+		case "open":
+			// Validate the open-source options below.
+		default:
 			return nil
 		}
-		allowed := []string{}
-		if action == "open" {
-			allowed = append(allowed, "diagramId", "source")
+		fields, err := presentationObject(data, "diagramId", "source", "stepId")
+		if err != nil {
+			return err
 		}
-		fields, err := presentationObject(data, allowed...)
+		source, err := presentationSource(fields, "nodes", "storyboard", "explain")
 		if err != nil {
 			return err
 		}
@@ -173,7 +190,16 @@ func ValidatePresentationCommand(path, method string, data json.RawMessage) erro
 				return fmt.Errorf("diagramId must be a UUID")
 			}
 		}
-		return presentationSource(fields)
+		if raw, exists := fields["stepId"]; exists {
+			if source != "explain" {
+				return fmt.Errorf("stepId requires the explain presentation source")
+			}
+			var id string
+			if json.Unmarshal(raw, &id) != nil || !ValidID(id) {
+				return fmt.Errorf("stepId must be a UUID")
+			}
+		}
+		return nil
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if len(parts) == 3 && parts[0] == "diagrams" && parts[2] == "presentation" && method == "PUT" {

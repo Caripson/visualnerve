@@ -1,7 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
+import type { StudioExplainAuthority } from '../presentation/runtime';
 import { setStudioExplainHost } from '../presentation/service';
-import type { StudioRunState } from '../simulation/protocol';
+import type { StudioControlCommand, StudioRunState } from '../simulation/protocol';
 import { simulationService, type StudioSimulationStart } from '../simulation/service';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
@@ -11,6 +13,7 @@ function waitForStudioState(
   diagramId: string,
   runId: string,
   signal: AbortSignal,
+  afterSnapshotId: number,
   ready: (state: StudioRunState) => boolean,
 ) {
   return new Promise<void>((resolve, reject) => {
@@ -28,17 +31,24 @@ function waitForStudioState(
       finish(signal.reason ?? new DOMException('Explain was cancelled.', 'AbortError'));
     const inspect = () => {
       const current = simulationService.studioView(diagramId);
-      if (!current || current.id !== runId) finish(new Error('The Explain Score run ended.'));
-      else if (current.state?.behaviorFault) finish(new Error(current.state.behaviorFault.message));
-      else if (current.error) finish(new Error(current.error));
-      else if (current.state && ready(current.state)) finish();
-      else if (current.state?.status === 'failed' || current.state?.status === 'completed')
-        finish(
-          new Error(current.state.message || 'The Score run ended before entering this step.'),
-        );
+      if (!current || current.id !== runId)
+        finish(new StorageError(409, 'The Explain Score run ended.'));
+      else if (current.snapshotId > afterSnapshotId) {
+        if (current.state?.behaviorFault)
+          finish(new StorageError(409, current.state.behaviorFault.message));
+        else if (current.error) finish(new StorageError(409, current.error));
+        else if (current.state && ready(current.state)) finish();
+        else if (current.state?.status === 'failed' || current.state?.status === 'completed')
+          finish(
+            new StorageError(
+              409,
+              current.state.message || 'The Score run ended before entering this step.',
+            ),
+          );
+      }
     };
     const timer = setTimeout(
-      () => finish(new Error('Score did not confirm the Explain step.')),
+      () => finish(new StorageError(409, 'Score did not confirm the Explain step.')),
       10000,
     );
     const unsubscribe = simulationService.subscribe(inspect);
@@ -52,38 +62,83 @@ export function useStudioExplainPlayback(
   diagramId: string,
   queue: RefObject<Promise<void>>,
   startOptions: (graph: Graph) => StudioSimulationStart,
+  prepareView: (signal: AbortSignal) => Promise<void>,
 ) {
   const options = useRef(startOptions);
   options.current = startOptions;
+  const preparation = useRef(prepareView);
+  preparation.current = prepareView;
 
   useEffect(() => {
-    const enqueue = (signal: AbortSignal, work: () => Promise<void>) => {
-      const next = queue.current.then(() => {
-        signal.throwIfAborted();
+    const mounted = new AbortController();
+    const explainOperation = (signal: AbortSignal, authority?: StudioExplainAuthority) => {
+      const combined = AbortSignal.any([
+        mounted.signal,
+        signal,
+        ...(authority ? [authority.signal] : []),
+      ]);
+      const active = () => {
+        combined.throwIfAborted();
         if (useEditor.getState().graph?.diagram.id !== diagramId)
-          throw new Error('Open the Explain diagram first.');
-        return work();
+          throw new StorageError(409, 'Open the Explain diagram first.');
+      };
+      const check = async () => {
+        active();
+        await authority?.check();
+        active();
+      };
+      const beforeWrite: StudioExplainAuthority['beforeWrite'] | undefined =
+        authority &&
+        (async (scope) => {
+          active();
+          await authority.beforeWrite(scope);
+          active();
+        });
+      return {
+        check,
+        beforeWrite,
+        signal: combined,
+        control: (runId: string, command: StudioControlCommand) =>
+          simulationService.controlStudio(diagramId, runId, command, beforeWrite, combined),
+        wait: (runId: string, afterSnapshotId: number, ready: (state: StudioRunState) => boolean) =>
+          waitForStudioState(diagramId, runId, combined, afterSnapshotId, ready),
+      };
+    };
+    const enqueue = (
+      signal: AbortSignal,
+      authority: StudioExplainAuthority | undefined,
+      work: (operation: ReturnType<typeof explainOperation>) => Promise<void>,
+    ) => {
+      const operation = explainOperation(signal, authority);
+      const next = queue.current.then(async () => {
+        await operation.check();
+        await work(operation);
+        await operation.check();
       });
       queue.current = next.catch(() => undefined);
       return next;
     };
-    const wait = (runId: string, signal: AbortSignal, ready: (state: StudioRunState) => boolean) =>
-      waitForStudioState(diagramId, runId, signal, ready);
-
-    return setStudioExplainHost({
-      enterStep: (step, signal, reason) =>
-        enqueue(signal, async () => {
+    const unregister = setStudioExplainHost(diagramId, {
+      prepareOpen: async (signal, authority) => {
+        const operation = explainOperation(signal, authority);
+        if (authority) await operation.check();
+        await preparation.current(operation.signal);
+        await operation.check();
+      },
+      enterStep: (step, signal, reason, authority) =>
+        enqueue(signal, authority, async ({ check, beforeWrite, control, wait }) => {
           const existing = simulationService.studioView(diagramId);
-          if (existing?.state?.behaviorFault) throw new Error(existing.state.behaviorFault.message);
+          if (existing?.state?.behaviorFault)
+            throw new StorageError(409, existing.state.behaviorFault.message);
           const score = step.score;
           if (!score) {
             if (existing && reason === 'restart') {
-              await simulationService.controlStudio(diagramId, existing.id, {
+              await control(existing.id, {
                 kind: 'studio-reset',
               });
               await wait(
                 existing.id,
-                signal,
+                existing.snapshotId,
                 (state) => state.status === 'paused' && !state.score.started,
               );
             } else if (
@@ -91,10 +146,8 @@ export function useStudioExplainPlayback(
               step.pauseForExperiment &&
               existing.state?.status === 'running'
             ) {
-              await simulationService.controlStudio(diagramId, existing.id, {
-                kind: 'studio-pause',
-              });
-              await wait(existing.id, signal, (state) => state.status === 'paused');
+              await control(existing.id, { kind: 'studio-pause' });
+              await wait(existing.id, existing.snapshotId, (state) => state.status === 'paused');
             }
             return;
           }
@@ -105,21 +158,25 @@ export function useStudioExplainPlayback(
               existing.state?.status === 'completed' ||
               existing.state?.status === 'failed'
             )
-              throw new Error('The Score run ended. Begin again or choose a step that resets it.');
+              throw new StorageError(
+                409,
+                'The Score run ended. Begin again or choose a step that resets it.',
+              );
             if (!existing.project.markers?.some(({ id }) => id === score.markerId))
-              throw new Error(
+              throw new StorageError(
+                409,
                 'The marker was added after this run started. Choose a step that resets Score.',
               );
             const sequence =
               (existing.state?.inputs.length ?? 0) + (existing.state?.pendingInputs ?? 0);
-            await simulationService.controlStudio(diagramId, existing.id, {
+            await control(existing.id, {
               kind: 'studio-explain-marker',
               markerId: score.markerId,
               pause: step.pauseForExperiment,
             });
             await wait(
               existing.id,
-              signal,
+              existing.snapshotId,
               (state) =>
                 (!step.pauseForExperiment || state.status === 'paused') &&
                 state.inputs.some(
@@ -133,45 +190,57 @@ export function useStudioExplainPlayback(
           }
 
           await workspace.settled();
-          signal.throwIfAborted();
+          await check();
           const graph = useEditor.getState().graph;
           if (!graph || graph.diagram.id !== diagramId)
-            throw new Error('Open the Explain diagram first.');
+            throw new StorageError(409, 'Open the Explain diagram first.');
           if (!getStudioProject(graph)?.markers?.some(({ id }) => id === score.markerId))
-            throw new Error('The saved Score marker is missing.');
+            throw new StorageError(409, 'The saved Score marker is missing.');
           const scenarioId = score.mode === 'reset' ? score.scenarioId : undefined;
           if (
             scenarioId !== undefined &&
             !graph.simulation?.scenarios.some(({ id }) => id === scenarioId)
           )
-            throw new Error('The saved simulation scenario is missing.');
-          const behaviorFault = simulationService.studioView(diagramId)?.state?.behaviorFault;
-          if (behaviorFault) throw new Error(behaviorFault.message);
-          if (existing) simulationService.stopStudio(diagramId, existing.id);
-          const started = await simulationService.startStudio(graph, {
+            throw new StorageError(409, 'The saved simulation scenario is missing.');
+          const current = simulationService.studioView(diagramId);
+          if (current?.id !== existing?.id)
+            throw new StorageError(409, 'The Score run changed while entering this Explain step.');
+          if (current?.state?.behaviorFault)
+            throw new StorageError(409, current.state.behaviorFault.message);
+          const input = {
             ...options.current(graph),
             scenarioId,
             start: { markerId: score.markerId },
-          });
-          if (signal.aborted) {
+          };
+          if (existing) simulationService.stopStudio(diagramId, existing.id);
+          const started = await simulationService.startStudio(
+            graph,
+            authority
+              ? { ...input, origin: 'api', baseVersion: graph.diagram.version, beforeWrite }
+              : input,
+          );
+          try {
+            await check();
+            await control(started.id, {
+              kind: 'studio-explain-marker',
+              pause: step.pauseForExperiment,
+            });
+          } catch (error) {
             simulationService.stopStudio(diagramId, started.id);
-            signal.throwIfAborted();
+            throw error;
           }
-          await simulationService.controlStudio(diagramId, started.id, {
-            kind: 'studio-explain-marker',
-            pause: step.pauseForExperiment,
-          });
           await wait(
             started.id,
-            signal,
+            started.snapshotId,
             (state) =>
               state.score.started && (!step.pauseForExperiment || state.status === 'paused'),
           );
         }),
-      setPaused: (_step, paused, signal) =>
-        enqueue(signal, async () => {
+      setPaused: (_step, paused, signal, authority) =>
+        enqueue(signal, authority, async ({ control, wait, signal }) => {
           const existing = simulationService.studioView(diagramId);
-          if (existing?.state?.behaviorFault) throw new Error(existing.state.behaviorFault.message);
+          if (existing?.state?.behaviorFault)
+            throw new StorageError(409, existing.state.behaviorFault.message);
           if (
             !existing ||
             existing.error ||
@@ -180,19 +249,23 @@ export function useStudioExplainPlayback(
           )
             return;
           if (!paused && existing.state?.preview)
-            await simulationService.controlStudio(diagramId, existing.id, {
+            await control(existing.id, {
               kind: 'studio-leave-preview',
             });
           signal.throwIfAborted();
-          await simulationService.controlStudio(diagramId, existing.id, {
+          await control(existing.id, {
             kind: paused ? 'studio-pause' : 'studio-play',
           });
           await wait(
             existing.id,
-            signal,
+            existing.snapshotId,
             (state) => state.status === (paused ? 'paused' : 'running'),
           );
         }),
     });
+    return () => {
+      mounted.abort();
+      unregister();
+    };
   }, [diagramId, queue]);
 }

@@ -443,6 +443,11 @@ func commandTimeout(path string) time.Duration {
 	if path == "/sql/preview" || path == "/sql/diagrams" || path == "/code/preview" || path == "/code/diagrams" || path == "/diagram-files/preview" || path == "/import" || strings.Contains(path, "/history") || strings.Contains(path, "/evidence?") {
 		return 45 * time.Second
 	}
+	switch path {
+	case "/presentation/open", "/presentation/seek", "/presentation/forward", "/presentation/rewind", "/presentation/play", "/presentation/pause", "/presentation/restart":
+		// Explain can settle the camera and then enter a Score position in the worker.
+		return 45 * time.Second
+	}
 	return 25 * time.Second
 }
 func (s *Server) forwardHTTP(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { matchesCompactLayout } from '../hooks/useCompactLayout';
+import { StorageError } from '../model/errors';
 import { useEditor } from '../state/editor';
 import { repository } from '../storage/repository';
 import { Narrator } from './narrator';
@@ -21,13 +22,61 @@ export type { StudioExplainEntryReason, StudioExplainHost } from './runtime';
 
 let requestId = 0;
 let selectionBefore: { diagramId: string; nodes: string[]; edges: string[] } | undefined;
-let studioExplainHost: StudioExplainHost | undefined;
+let studioExplainRegistration: { diagramId: string; host: StudioExplainHost } | undefined;
+const studioExplainListeners = new Set<() => void>();
 
-export function setStudioExplainHost(host: StudioExplainHost) {
-  studioExplainHost = host;
+function currentStudioExplainHost(diagramId: string | undefined) {
+  return studioExplainRegistration && studioExplainRegistration.diagramId === diagramId
+    ? studioExplainRegistration.host
+    : undefined;
+}
+
+export function setStudioExplainHost(diagramId: string, host: StudioExplainHost) {
+  const registration = { diagramId, host };
+  studioExplainRegistration = registration;
+  for (const listener of studioExplainListeners) listener();
   return () => {
-    if (studioExplainHost === host) studioExplainHost = undefined;
+    if (studioExplainRegistration === registration) studioExplainRegistration = undefined;
   };
+}
+
+/** A bridge navigation publishes its graph before React has mounted the Studio host. */
+export async function waitForStudioExplainHost(diagramId: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<StudioExplainHost>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      studioExplainListeners.delete(inspect);
+      signal.removeEventListener('abort', abort);
+    };
+    const fail = (error: unknown) => {
+      cleanup();
+      reject(error);
+    };
+    const abort = () => fail(signal.reason);
+    const inspect = () => {
+      if (signal.aborted) abort();
+      else if (useEditor.getState().graph?.diagram.id !== diagramId)
+        fail(new StorageError(409, 'Open the Explain diagram first.'));
+      else {
+        const host = currentStudioExplainHost(diagramId);
+        if (host) {
+          cleanup();
+          resolve(host);
+        }
+      }
+    };
+    const timer = setTimeout(
+      () =>
+        fail(new StorageError(409, 'The Studio workspace did not open for this Explain diagram.')),
+      2000,
+    );
+    const unsubscribe = useEditor.subscribe(inspect);
+    studioExplainListeners.add(inspect);
+    signal.addEventListener('abort', abort, { once: true });
+    inspect();
+  });
 }
 export function releasePresentationHighlight() {
   const state = useEditor.getState();
@@ -192,7 +241,7 @@ export const presentation = new PresentationPlayer({
     speechService.preload(normalizeVoiceId(voice), signal, progressAdapter(progress)),
   focus: focusPresentationCamera,
   focusStep: focusPresentationStepCamera,
-  explainHost: () => studioExplainHost,
+  explainHost: () => currentStudioExplainHost(useEditor.getState().graph?.diagram.id),
   releaseHighlight: releasePresentationHighlight,
   cancelCamera: () => window.dispatchEvent(new Event('visualnerve:presentation-camera-cancel')),
   narration: new Narrator(),

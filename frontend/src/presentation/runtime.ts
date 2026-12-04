@@ -7,6 +7,7 @@ import type { PresentationRuntimeState } from './types';
 import type { SpeechProgress } from './speech/protocol';
 import type { SpeechPriority } from './speech/service';
 import { NarrationClipStore } from './speech/clip-store';
+import type { WorkspaceStorage } from '../storage/contracts';
 type PreparationProgress = (
   value: number,
   message: string,
@@ -23,13 +24,28 @@ export interface Narration {
   remaining?(): number;
 }
 export type StudioExplainEntryReason = 'initial' | 'next' | 'back' | 'jump' | 'restart';
+export interface StudioExplainAuthority {
+  signal: AbortSignal;
+  check(): Promise<void>;
+  beforeWrite(scope: WorkspaceStorage): Promise<void>;
+}
+interface ExplainCommand extends StudioExplainAuthority {
+  waitFor(transition: Promise<PresentationRuntimeState>): void;
+}
 export interface StudioExplainHost {
+  prepareOpen?(signal: AbortSignal, authority?: StudioExplainAuthority): void | Promise<void>;
   enterStep(
     step: StudioExplainStep,
     signal: AbortSignal,
     reason: StudioExplainEntryReason,
+    authority?: StudioExplainAuthority,
   ): void | Promise<void>;
-  setPaused?(step: StudioExplainStep, paused: boolean, signal: AbortSignal): void | Promise<void>;
+  setPaused?(
+    step: StudioExplainStep,
+    paused: boolean,
+    signal: AbortSignal,
+    authority?: StudioExplainAuthority,
+  ): void | Promise<void>;
 }
 export interface PlayerDependencies {
   graph(): Graph | null;
@@ -196,7 +212,7 @@ export class PresentationPlayer {
     if (step.explain && !step.nodeIds.length) return Promise.resolve();
     return this.deps.focus(step.nodeIds[0], step.transitionMs, signal);
   }
-  open(source: PresentationSource = 'nodes', startStepId?: string) {
+  open(source: PresentationSource = 'nodes', startStepId?: string, command?: ExplainCommand) {
     const graph = this.deps.graph();
     if (!graph) throw new StorageError(409, 'Open a diagram first.');
     const steps = presentationSteps(graph, source);
@@ -227,8 +243,26 @@ export class PresentationPlayer {
       progress: 0,
       message: '',
     });
-    if (source === 'explain' && index >= 0) void this.enterExplain('initial');
+    if (source === 'explain' && index >= 0) this.beginExplain('initial', command);
     return this.state;
+  }
+  async explainCommand(
+    authority: StudioExplainAuthority,
+    run: (command: ExplainCommand) => PresentationRuntimeState | Promise<PresentationRuntimeState>,
+  ) {
+    await authority.check();
+    authority.signal.throwIfAborted();
+    let transition: Promise<PresentationRuntimeState> | undefined;
+    const started = run({
+      ...authority,
+      waitFor: (pending) => {
+        transition = pending;
+      },
+    });
+    const [state, confirmed] = await Promise.all([started, transition]);
+    await authority.check();
+    authority.signal.throwIfAborted();
+    return confirmed ?? state;
   }
   close() {
     this.cancel();
@@ -310,7 +344,7 @@ export class PresentationPlayer {
     this.holdElapsed = 0;
     this.holdStartedAt = 0;
   }
-  pause(message = '', refocus = false) {
+  pause(message = '', refocus = false, command?: ExplainCommand) {
     if (!this.state.open) return this.state;
     if (this.state.status === 'paused') {
       this.needsFocus ||= refocus;
@@ -318,9 +352,16 @@ export class PresentationPlayer {
       return this.state;
     }
     if (this.state.source === 'explain') {
-      if (this.enteredExplain)
-        void this.setExplainPaused(this.enteredExplain, true, message, refocus);
-      else {
+      if (this.enteredExplain) {
+        const transition = this.setExplainPaused(
+          this.enteredExplain,
+          true,
+          message,
+          refocus,
+          command,
+        );
+        command?.waitFor(transition);
+      } else {
         this.cancel(false);
         this.update({ status: 'paused', message });
       }
@@ -339,14 +380,14 @@ export class PresentationPlayer {
     this.update({ status: 'paused', ...(message || !this.preloadMessage() ? { message } : {}) });
     return this.state;
   }
-  async play() {
+  async play(command?: ExplainCommand) {
     if (!this.state.open) this.open();
     if (active.has(this.state.status)) return this.state;
     if (this.state.source === 'explain') {
       if (!this.sequence.length) throw new StorageError(422, 'Add an Explain step before playing.');
       if (this.enteredExplain && this.enteredExplain.id === this.state.explainStepId)
-        await this.setExplainPaused(this.enteredExplain, false, '', this.needsFocus);
-      else await this.enterExplain(this.explainReason);
+        await this.setExplainPaused(this.enteredExplain, false, '', this.needsFocus, command);
+      else await this.enterExplain(this.explainReason, command);
       return this.state;
     }
     if (!this.sequence.length)
@@ -441,13 +482,27 @@ export class PresentationPlayer {
     this.update({ buffered: this.clips.size });
     return blob;
   }
-  private async enterExplain(reason: StudioExplainEntryReason) {
+  private beginExplain(reason: StudioExplainEntryReason, command?: ExplainCommand) {
+    const transition = this.enterExplain(reason, command);
+    command?.waitFor(transition);
+  }
+
+  private explainInterrupted(epoch: number, signal: AbortSignal, command?: ExplainCommand) {
+    if (!command) return epoch !== this.epoch || signal.aborted;
+    command.signal.throwIfAborted();
+    if (epoch !== this.epoch || signal.aborted)
+      throw new StorageError(409, 'Explain navigation was interrupted. Read the current step.');
+    return false;
+  }
+
+  private async enterExplain(reason: StudioExplainEntryReason, command?: ExplainCommand) {
     this.cancel(false);
     this.enteredExplain = undefined;
     this.explainReason = reason;
     const epoch = this.epoch;
     const abort = new AbortController();
     this.abort = abort;
+    const signal = command ? AbortSignal.any([abort.signal, command.signal]) : abort.signal;
     try {
       const step = this.steps().find(({ id }) => id === this.sequence[this.state.index]);
       if (!step?.explain) throw new StorageError(409, 'This Explain step no longer exists.');
@@ -455,16 +510,23 @@ export class PresentationPlayer {
       if (step.explain.score && !host)
         throw new StorageError(409, 'Open Studio to run the Score action for this Explain step.');
       this.update({ ...this.fields(step), status: 'moving', message: '', progress: 0 });
-      abort.signal.throwIfAborted();
-      await this.focus(step, abort.signal);
-      abort.signal.throwIfAborted();
-      await host?.enterStep(step.explain, abort.signal, reason);
-      if (epoch !== this.epoch || abort.signal.aborted) return;
+      signal.throwIfAborted();
+      if (reason === 'initial' && host?.prepareOpen) {
+        await host.prepareOpen(signal, command);
+        signal.throwIfAborted();
+      }
+      await this.focus(step, signal);
+      signal.throwIfAborted();
+      await host?.enterStep(step.explain, signal, reason, ...(command ? [command] : []));
+      if (this.explainInterrupted(epoch, signal, command)) return this.state;
       this.enteredExplain = step.explain;
       this.update({ status: step.explain.pauseForExperiment ? 'paused' : 'playing' });
     } catch (error) {
-      if (epoch === this.epoch && !abort.signal.aborted) this.fail(error);
+      if (command && epoch === this.epoch && command.signal.aborted)
+        this.update({ status: 'paused', message: '' });
+      if (!this.explainInterrupted(epoch, signal, command)) this.fail(error);
     }
+    return this.state;
   }
 
   private async setExplainPaused(
@@ -472,33 +534,44 @@ export class PresentationPlayer {
     paused: boolean,
     message: string,
     refocus: boolean,
+    command?: ExplainCommand,
   ) {
     this.cancel(false);
     const epoch = this.epoch;
     const abort = new AbortController();
     this.abort = abort;
+    const signal = command ? AbortSignal.any([abort.signal, command.signal]) : abort.signal;
     this.needsFocus = refocus;
     this.update({ status: paused ? 'paused' : 'moving', message });
     try {
-      abort.signal.throwIfAborted();
+      signal.throwIfAborted();
       if (!paused && refocus) {
         const step = this.steps().find(({ id }) => id === entered.id);
-        if (step) await this.focus(step, abort.signal);
+        if (step) await this.focus(step, signal);
       }
-      abort.signal.throwIfAborted();
-      await this.deps.explainHost?.()?.setPaused?.(entered, paused, abort.signal);
-      if (!paused && epoch === this.epoch && !abort.signal.aborted) {
+      signal.throwIfAborted();
+      await this.deps
+        .explainHost?.()
+        ?.setPaused?.(entered, paused, signal, ...(command ? [command] : []));
+      if (!this.explainInterrupted(epoch, signal, command) && !paused) {
         this.needsFocus = false;
         this.update({ status: 'playing' });
       }
     } catch (error) {
-      if (epoch === this.epoch && !abort.signal.aborted) this.fail(error);
+      if (command && epoch === this.epoch && command.signal.aborted)
+        this.update({ status: 'paused', message: '' });
+      if (!this.explainInterrupted(epoch, signal, command)) this.fail(error);
     }
+    return this.state;
   }
 
-  private navigateExplain(index: number, reason: StudioExplainEntryReason) {
+  private navigateExplain(
+    index: number,
+    reason: StudioExplainEntryReason,
+    command?: ExplainCommand,
+  ) {
     this.update({ index });
-    void this.enterExplain(reason);
+    this.beginExplain(reason, command);
     return this.state;
   }
 
@@ -577,7 +650,7 @@ export class PresentationPlayer {
       }
     }, ms);
   }
-  skip(direction: -1 | 1) {
+  skip(direction: -1 | 1, command?: ExplainCommand) {
     if (!this.state.open) this.open();
     if (!this.sequence.length)
       throw new StorageError(422, 'Add a walkthrough node or storyboard scene first.');
@@ -585,29 +658,29 @@ export class PresentationPlayer {
     if (this.state.source === 'explain')
       return index === this.state.index
         ? this.state
-        : this.navigateExplain(index, direction < 0 ? 'back' : 'next');
+        : this.navigateExplain(index, direction < 0 ? 'back' : 'next', command);
     const running = active.has(this.state.status);
     this.update({ index });
     void this.step(running);
     return this.state;
   }
-  seek(index: number) {
+  seek(index: number, command?: ExplainCommand) {
     if (!this.state.open) this.open();
     if (!Number.isSafeInteger(index) || index < 0 || index >= this.sequence.length)
       throw new StorageError(422, 'Seek index must identify an existing walkthrough step.');
     if (this.state.source === 'explain')
-      return index === this.state.index ? this.state : this.navigateExplain(index, 'jump');
+      return index === this.state.index ? this.state : this.navigateExplain(index, 'jump', command);
     this.update({ index });
     void this.step(false);
     return this.state;
   }
-  seekStep(id: string) {
-    return this.seek(this.sequence.indexOf(id));
+  seekStep(id: string, command?: ExplainCommand) {
+    return this.seek(this.sequence.indexOf(id), command);
   }
-  restart() {
+  restart(command?: ExplainCommand) {
     if (!this.state.open || this.state.source !== 'explain' || !this.sequence.length)
       throw new StorageError(409, 'Open an Explain sequence before restarting it.');
-    return this.navigateExplain(0, 'restart');
+    return this.navigateExplain(0, 'restart', command);
   }
   options(value: unknown) {
     if (!value || typeof value !== 'object' || Array.isArray(value))

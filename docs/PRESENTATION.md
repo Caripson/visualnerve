@@ -30,3 +30,11 @@ The UI, local API and MCP share this panel state. `GET /presentation` returns
 GET permits Read only; PATCH requires accepted local storage and Read + write.
 See [API contracts](../API.md#numbered-diagram-presentations),
 [MCP requests](MCP.md) and [local speech](SPEECH.md) for details.
+
+## Studio Explain
+
+Explain presents saved steps with their authored camera, Score marker and pause
+for experiments. A connected private Studio development tab can expose the same
+playback, navigation and restart controls through the local API and MCP. Read
+the playback status and current step through `GET /presentation`.
+[Studio Explain commands and examples](STUDIO_DEV_MCP.md#play-and-navigate-explain)

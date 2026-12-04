@@ -6,7 +6,8 @@ import { useEditor } from '../src/state/editor';
 import { blankGraph, type Graph } from '../src/model/types';
 const request = vi.hoisted(() => vi.fn(async () => ({ open: false })));
 const videoBusy = vi.hoisted(() => vi.fn(() => false));
-vi.mock('../src/presentation/commands', () => ({
+vi.mock('../src/presentation/commands', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/presentation/commands')>()),
   presentationRequest: request,
   isVideoExporting: videoBusy,
 }));
@@ -38,9 +39,10 @@ it('opens a diagram and routes transient controls only with consent and write gr
   expect(request).toHaveBeenCalledWith(
     '/presentation/open',
     'POST',
-    {},
+    { diagramId: graph.diagram.id },
     expect.any(Function),
     expect.any(AbortSignal),
+    expect.any(Function),
   );
   useEditor.setState({ mcpAccess: 'read' });
   await db.settings.put({ key: 'mcp-access', value: 'read' });

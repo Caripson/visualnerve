@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
+import type { PresentationRuntimeState } from '../../src/presentation/types';
 import type { StudioReplayVerification, StudioRunState } from '../../src/simulation/protocol';
 import type { TemplateRecord } from '../../src/storage/database';
 import { withStudioProject } from '../../src/studio/authoring';
@@ -3975,6 +3976,370 @@ test('seeks across scenes and spans without advancing live physics or the model'
   }
 });
 
+async function importExplainFixture(page: Page) {
+  const envelope = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const { graph } = envelope;
+  const project = getStudioProject(graph)!;
+  const [normal, rush] = project.markers!;
+  delete project.cues;
+  const model = graph.simulation!;
+  const work = model.nodes.find(({ type }) => type === 'work')!;
+  const scenarioId = 'two-checkout-staff';
+  model.scenarios = [
+    {
+      id: scenarioId,
+      name: 'Two cashiers',
+      overrides: { nodes: { [work.id]: { work: { capacity: 2 } } } },
+    },
+  ];
+  const start = {
+    id: randomUUID(),
+    title: 'Follow arrivals',
+    instruction: 'Observe the current checkout.',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: normal.id, mode: 'continue' as const },
+    pauseForExperiment: true,
+  };
+  const compare = {
+    ...start,
+    id: randomUUID(),
+    title: 'Inspect the queue',
+    nodeIds: [work.id],
+    score: { markerId: rush.id, mode: 'continue' as const },
+  };
+  project.explainSteps = [start, compare];
+  envelope.graph = withStudioProject(graph, project);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explain-bridge.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  return { graph: envelope.graph, normal, rush, work, scenarioId, start, compare };
+}
+
+async function readGraphAfterGrant(request: APIRequestContext, path: string): Promise<Graph> {
+  let graph: Graph | undefined;
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(`/api/v1${path}`);
+        const body = await response.json();
+        if (response.status() === 409 && body.error === 'This workspace operation was cancelled.')
+          return 409;
+        expect(response.status()).toBe(200);
+        graph = body as Graph;
+        return 200;
+      },
+      { timeout: 5000 },
+    )
+    .toBe(200);
+  return graph!;
+}
+
+test('REST and MCP navigate the same Explain Player and respect the captured Score markers', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const { graph, normal, rush, work, scenarioId, start, compare } =
+    await importExplainFixture(page);
+  const other = blankGraph('Other workspace diagram');
+  other.nodes.push(newNode(other.diagram.id, { title: 'Unrelated Chart node' }));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'other-diagram.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(other)),
+  });
+  const otherHeading = page.getByRole('heading', { name: other.diagram.name, level: 1 });
+  await expect(otherHeading).toBeVisible();
+
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const diagramId = graph.diagram.id;
+    const graphPath = `/diagrams/${diagramId}`;
+    const studio = `${graphPath}/studio`;
+    const readStudio = () => rest<StudioDocument>(studio);
+    const readRun = async () => {
+      const { activeRunId } = await readStudio();
+      expect(activeRunId).toBeDefined();
+      return mcp<Run>(`${studio}/runs/${activeRunId}`);
+    };
+    const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+    const current = player.locator('.presentation-current');
+    const opening = { diagramId, source: 'explain', stepId: compare.id };
+
+    await bridgeAccess(page, request, 'read', bridge);
+    expect((await readStudio()).capabilities.explainPlayback).toBe(true);
+    expect(await mcp('/presentation')).toMatchObject({ open: false });
+    await rest('/presentation/open', 'POST', opening, 403);
+    expect(await mcp('/presentation')).toMatchObject({ open: false });
+    await bridgeAccess(page, request, 'write');
+    const saved = await readGraphAfterGrant(request, graphPath);
+    await mcp('/presentation/open', 'POST', { ...opening, stepId: randomUUID() }, 422);
+    await rest('/presentation/open', 'POST', { ...opening, source: 'nodes' }, 422);
+    await expect(otherHeading).toBeVisible();
+    expect(await mcp('/presentation')).toMatchObject({ open: false });
+
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const [opened, retry] = await Promise.all([
+      rest<PresentationRuntimeState>('/presentation/open', 'POST', opening, 200, operationId),
+      mcp<PresentationRuntimeState>('/presentation/open', 'POST', opening, 200, operationId),
+    ]);
+    expect(retry).toEqual(opened);
+    expect(opened).toMatchObject({
+      open: true,
+      source: 'explain',
+      diagramId,
+      explainStepId: compare.id,
+      status: 'paused',
+      index: 1,
+      total: 2,
+    });
+    await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+    await expect(otherHeading).toHaveCount(0);
+    await expect(current).toHaveText(compare.title);
+    await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+    const original = await readRun();
+    expect(original).toMatchObject({
+      baseVersion: saved.diagram.version,
+      status: 'paused',
+      state: {
+        tick: 0,
+        score: { started: true, position: { sceneId: rush.sceneId, frame: rush.frame } },
+      },
+    });
+    expect(original.scenarioId).toBeUndefined();
+
+    expect(await mcp('/presentation/play', 'POST', {})).toMatchObject({ status: 'playing' });
+    await expect.poll(async () => (await readRun()).state!.tick).toBeGreaterThan(300);
+    expect(await rest('/presentation/pause', 'POST', {})).toMatchObject({ status: 'paused' });
+    const paused = await readRun();
+    expect(paused.status).toBe('paused');
+    expect(await mcp('/presentation/rewind', 'POST', {})).toMatchObject({
+      explainStepId: start.id,
+      status: 'paused',
+    });
+    await expect(current).toHaveText(start.title);
+    const rewound = await readRun();
+    expect(rewound).toMatchObject({
+      id: original.id,
+      state: { score: { position: { sceneId: normal.sceneId, frame: normal.frame } } },
+    });
+    expect(rewound.state!.tick).toBeGreaterThan(paused.state!.tick);
+    expect(await mcp('/presentation/open', 'POST', opening, 200, operationId)).toEqual(opened);
+    expect(await rest('/presentation')).toMatchObject({
+      explainStepId: start.id,
+      status: 'paused',
+    });
+    expect((await readRun()).state).toEqual(rewound.state);
+
+    expect(await rest('/presentation/forward', 'POST', {})).toMatchObject({
+      explainStepId: compare.id,
+      status: 'paused',
+      nodeIds: [work.id],
+    });
+    await expect(current).toHaveText(compare.title);
+    const advanced = await readRun();
+    expect(advanced).toMatchObject({
+      id: original.id,
+      status: 'paused',
+      state: { score: { position: { sceneId: rush.sceneId, frame: rush.frame } } },
+    });
+    expect(advanced.state!.tick).toBeGreaterThan(rewound.state!.tick);
+    await rest('/presentation/seek', 'POST', { stepId: randomUUID() }, 422);
+    await mcp('/presentation/seek', 'POST', { index: 0, stepId: start.id }, 422);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+
+    const laterMarker = {
+      id: randomUUID(),
+      sceneId: normal.sceneId,
+      frame: 45,
+      name: 'Late checkpoint',
+    };
+    const late = {
+      ...start,
+      id: randomUUID(),
+      title: 'Continue to the newly saved marker',
+      score: { mode: 'continue' as const, markerId: laterMarker.id },
+    };
+    const reset = {
+      ...start,
+      id: randomUUID(),
+      title: 'Reset with two cashiers',
+      score: { mode: 'reset' as const, markerId: laterMarker.id, scenarioId },
+    };
+    const authored = await mcp<AuthoringResult>(`${studio}/commands`, 'POST', {
+      baseVersion: saved.diagram.version,
+      actions: [
+        { type: 'marker.upsert', marker: laterMarker },
+        { type: 'explainStep.upsert', step: late },
+        { type: 'explainStep.upsert', step: reset },
+      ],
+    });
+    const edited = await rest<Graph>(graphPath);
+    expect(edited.diagram.version).toBe(authored.baseVersion);
+    await expect.poll(() => rest('/presentation')).toMatchObject({ open: true, total: 4 });
+    expect(await rest('/presentation/seek', 'POST', { index: 2 })).toMatchObject({
+      explainStepId: late.id,
+      status: 'error',
+      message: expect.stringContaining('The marker was added after this run started.'),
+    });
+    expect((await readRun()).state).toEqual(advanced.state);
+
+    expect(await mcp('/presentation/seek', 'POST', { stepId: reset.id })).toMatchObject({
+      explainStepId: reset.id,
+      status: 'paused',
+    });
+    await expect(current).toHaveText(reset.title);
+    const fresh = await readRun();
+    expect(fresh).toMatchObject({
+      baseVersion: authored.baseVersion,
+      scenarioId,
+      status: 'paused',
+      state: {
+        tick: 0,
+        score: { position: { sceneId: laterMarker.sceneId, frame: laterMarker.frame } },
+        model: { nodes: { [work.id]: { capacity: 2 } } },
+      },
+    });
+    expect(fresh.id).not.toBe(original.id);
+    expect(await rest('/presentation/restart', 'POST', {})).toMatchObject({
+      explainStepId: start.id,
+      status: 'paused',
+    });
+    await expect(current).toHaveText(start.title);
+    const restarted = await readRun();
+    expect(restarted.id).not.toBe(fresh.id);
+    expect(restarted.scenarioId).toBeUndefined();
+    expect(restarted.state).toMatchObject({
+      tick: 0,
+      score: { position: { sceneId: normal.sceneId, frame: normal.frame } },
+    });
+    expect(await mcp('/presentation/close', 'POST', {})).toMatchObject({ open: false });
+    await expect(player).toBeHidden();
+    expect(await rest<Graph>(graphPath)).toEqual(edited);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('revoking the bridge grant during Explain camera movement prevents a run from starting', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const { graph, compare, work } = await importExplainFixture(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  let workersStarted = 0;
+  page.on('worker', (worker) => {
+    if (new URL(worker.url()).pathname === '/src/simulation/worker.ts') workersStarted++;
+  });
+  try {
+    const rest = client(request, 'rest');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const saved = await rest<Graph>(graphPath);
+    const open = { source: 'explain', stepId: compare.id };
+
+    for (const transport of ['rest', 'mcp'] as const) {
+      await test.step(`Revoke ${transport.toUpperCase()} while its camera request is pending`, async () => {
+        if (transport === 'mcp') {
+          await bridgeAccess(page, request, 'write');
+          await readGraphAfterGrant(request, graphPath);
+        }
+        const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+        const gate = await page.evaluateHandle(() => {
+          let focus: { nodeId: string; requestId: number } | undefined;
+          const hold = (event: Event) => {
+            focus = (event as CustomEvent<typeof focus>).detail;
+            event.stopImmediatePropagation();
+          };
+          window.addEventListener('visualnerve:presentation-focus', hold, true);
+          return {
+            target: () => focus?.nodeId,
+            release: () => {
+              window.removeEventListener('visualnerve:presentation-focus', hold, true);
+              if (focus)
+                window.dispatchEvent(
+                  new CustomEvent('visualnerve:presentation-arrived', {
+                    detail: { requestId: focus.requestId },
+                  }),
+                );
+            },
+          };
+        });
+        const pending = (async () => {
+          if (transport === 'rest') {
+            const response = await request.post('/api/v1/presentation/open', {
+              data: open,
+              headers: { [operationHeader]: operationId },
+            });
+            return { status: response.status(), body: await response.json() };
+          }
+          const response = await request.post('/mcp', {
+            data: {
+              jsonrpc: '2.0',
+              id: randomUUID(),
+              method: 'tools/call',
+              params: {
+                name: 'visual_nerve_request',
+                arguments: { path: '/presentation/open', method: 'POST', data: open, operationId },
+              },
+            },
+          });
+          expect(response.ok()).toBe(true);
+          const envelope = await response.json();
+          expect(envelope.error).toBeUndefined();
+          expect(envelope.result.isError).toBe(true);
+          const { status, body } = envelope.result.structuredContent;
+          return { status, body };
+        })();
+        void pending.catch(() => undefined);
+        try {
+          await expect.poll(() => gate.evaluate((control) => control.target())).toBe(work.id);
+          expect((await rest<StudioDocument>(studio)).activeRunId).toBeUndefined();
+          await bridgeAccess(page, request, 'read');
+          const reply = await pending;
+          if (reply.status === 403) expect(reply.body.error).toMatch(/grant was revoked/i);
+          else
+            expect(reply).toMatchObject({
+              status: 503,
+              body: {
+                code: 'OPERATION_OUTCOME_UNKNOWN',
+                operationId,
+                state: 'unknown',
+                error: expect.stringContaining('The browser disconnected after dispatch.'),
+              },
+            });
+        } finally {
+          await gate.evaluate((control) => control.release());
+          await gate.dispose();
+        }
+        expect(await readGraphAfterGrant(request, graphPath)).toEqual(saved);
+        await client(request, transport)('/presentation/open', 'POST', open, 403);
+        expect((await rest<StudioDocument>(studio)).activeRunId).toBeUndefined();
+        expect(workersStarted).toBe(0);
+      });
+    }
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP keep exact Score media originals and leave native run state unchanged', async ({
   page,
   playwright,
@@ -5187,7 +5552,11 @@ test('REST and MCP author one editable queue project and share reviewed Studio r
       source: 'explain',
       explainStepId: step.id,
     });
-    await rest('/presentation/forward', 'POST', {}, 409);
+    expect(await rest('/presentation/forward', 'POST', {})).toMatchObject({
+      source: 'explain',
+      explainStepId: step.id,
+      status: 'paused',
+    });
   } finally {
     await request.dispose();
   }

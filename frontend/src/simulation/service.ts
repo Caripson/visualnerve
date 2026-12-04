@@ -440,7 +440,12 @@ export class SimulationService {
       if (collaborationPermissions.role(diagramId))
         throw new StorageError(403, 'Studio playback requires a local project.');
       if (!current) throw new StorageError(404, 'Studio project does not exist.');
-      // Saves can advance the document version without changing the inputs to this capture.
+      if (input.baseVersion !== undefined && current.diagram.version !== input.baseVersion)
+        throw new StorageError(
+          409,
+          'The saved Studio revision changed. Read the current project again.',
+        );
+      // Local playback can retain its inputs across saves that do not alter the capture.
       if (
         JSON.stringify(current.diagram.settings.studio) !== JSON.stringify(capture.project) ||
         JSON.stringify(current.simulation ?? createEmptySimulationModel()) !==

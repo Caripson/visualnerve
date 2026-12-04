@@ -20,10 +20,26 @@ func TestUnderstandingContractsKeepLegacyPresentationAndExposeBoundedSources(t *
 			t.Fatalf("%s must reject extra fields and require current graph version", name)
 		}
 	}
-	for _, name := range []string{"PresentationOpenInput", "PresentationVideoInput"} {
+	for _, name := range []string{"PresentationVideoInput", "PresentationVideoState"} {
 		if !reflect.DeepEqual(schemas[name].(object)["properties"].(object)["source"].(object)["enum"], []string{"nodes", "storyboard"}) {
-			t.Fatalf("%s cannot select both presentation sources", name)
+			t.Fatalf("%s must restrict video to numbered and storyboard sources", name)
 		}
+	}
+	open := schemas["PresentationOpenInput"].(object)["oneOf"].([]any)
+	regular := open[0].(object)["properties"].(object)
+	explain := open[1].(object)["properties"].(object)
+	if len(open) != 2 || regular["stepId"] != nil || regular["source"].(object)["default"] != "nodes" ||
+		!reflect.DeepEqual(regular["source"].(object)["enum"], []string{"nodes", "storyboard"}) ||
+		!reflect.DeepEqual(open[1].(object)["required"], []string{"source"}) ||
+		!reflect.DeepEqual(explain["source"].(object)["enum"], []string{"explain"}) ||
+		explain["stepId"].(object)["format"] != "uuid" || open[0].(object)["additionalProperties"] != false || open[1].(object)["additionalProperties"] != false {
+		t.Fatal("opening requires an explicit Explain source before accepting a step ID", open)
+	}
+	seek := schemas["PresentationSeek"].(object)["oneOf"].([]any)
+	if len(seek) != 2 || !reflect.DeepEqual(seek[0].(object)["required"], []string{"index"}) ||
+		!reflect.DeepEqual(seek[1].(object)["required"], []string{"stepId"}) ||
+		seek[0].(object)["additionalProperties"] != false || seek[1].(object)["additionalProperties"] != false {
+		t.Fatal("seek must use exactly one selector", seek)
 	}
 	if !reflect.DeepEqual(schemas["PresentationRuntime"].(object)["properties"].(object)["source"].(object)["enum"], []string{"nodes", "storyboard", "explain"}) {
 		t.Fatal("runtime must report the Studio Explain source")

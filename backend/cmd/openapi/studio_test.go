@@ -309,6 +309,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		capabilityFields["preparePlayerPackage"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["spriteActivation"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["chartActivation"].(map[string]any)["type"] != "boolean" ||
+		capabilityFields["explainPlayback"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["behaviorFaultPause"].(map[string]any)["type"] != "boolean" {
 		t.Fatal("Studio discovery must mirror the action and batch contract", capabilities)
 	}

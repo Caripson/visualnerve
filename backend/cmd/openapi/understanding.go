@@ -67,7 +67,7 @@ func addUnderstandingPaths(add func(string, string, string, string, string, stri
 	add("POST", "/diagrams/{diagramId}/build-brief", "Read-only complete Lovable brief and generated app specification; does not send or publish", "BuildBriefInput", "BuildBrief", "200")
 	add("GET", "/diagrams/{diagramId}/storyboard", "Read saved multi-object scenes or an empty storyboard", "", "StoryboardDefinition", "200")
 	add("PUT", "/diagrams/{diagramId}/storyboard", "Save scene content, authored narration and camera views at baseVersion", "StoryboardUpdate", "Graph", "200")
-	add("POST", "/presentation/seek", "Preview a scene or numbered step paused; write access required", "PresentationSeek", "PresentationRuntime", "200")
+	add("POST", "/presentation/seek", "Enter an Explain step or preview a numbered or storyboard step paused. Write access required.", "PresentationSeek", "PresentationRuntime", "200")
 }
 func addQuery(paths object, path, name string, definition object, required bool) {
 	op := paths[path].(object)["get"].(object)

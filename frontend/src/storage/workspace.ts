@@ -40,6 +40,7 @@ import { clearChangedBehaviorTrust, resetBehaviorTrust } from '../behaviors/trus
 import { WORKSPACE_MIGRATION_SETTING } from './migration-settings';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
+import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
 export function flushSpatialCamera() {
@@ -816,7 +817,7 @@ export class Workspace {
     id: string,
     navigation: number,
     nodeId?: string,
-    beforeOpen?: () => Promise<void>,
+    beforeOpen?: (graph: Graph) => Promise<void>,
   ) {
     await this.requireStorageConsent(job.operation.storage);
     await job.check();
@@ -827,7 +828,7 @@ export class Workspace {
     await job.check();
     if (navigation !== this.navigation) return;
     const graph = await job.repo.getGraph(id);
-    await beforeOpen?.();
+    await beforeOpen?.(graph);
     await job.check();
     if (navigation !== this.navigation) return;
     await job.operation.storage.atomic('rw', ['settings'], async (scope) => {
@@ -1335,10 +1336,7 @@ export class Workspace {
     if (import.meta.env.DEV) {
       const trail = path.replace(/^\/api\/v1/, '').split(/[?#]/, 1)[0];
       const studio = /^\/diagrams\/([^/]+)\/studio(?:\/|$)/.exec(trail);
-      if (studio) {
-        const { assertStudioBridgeAccess } = await import('../studio/bridge-commands');
-        assertStudioBridgeAccess(studio[1]);
-      }
+      if (studio) assertStudioBridgeAccess(studio[1]);
     }
     await operation.check();
   }
@@ -1519,39 +1517,59 @@ export class Workspace {
       ).request(endpoint, method, data)) as T;
     }
     if (endpoint === '/presentation' || endpoint.startsWith('/presentation/')) {
+      const grant = studioBridgeGrant();
+      const explainAuthority = (diagramId: string) => {
+        const signal = AbortSignal.any([operation.signal, grant]);
+        const beforeWrite = async (scope?: WorkspaceStorage) => {
+          signal.throwIfAborted();
+          await authorize(scope);
+          signal.throwIfAborted();
+          assertStudioBridgeAccess(diagramId);
+          if (useEditor.getState().graph?.diagram.id !== diagramId)
+            throw new StorageError(409, 'Open the requested Explain diagram first.');
+        };
+        return { signal, beforeWrite, check: () => beforeWrite() };
+      };
       await authorize();
+      const { parsePresentationOpen, presentationRequest, isVideoExporting } =
+        await import('../presentation/commands');
       let payload = data;
       if (endpoint === '/presentation/open' && method === 'POST') {
-        if (
-          !payload ||
-          typeof payload !== 'object' ||
-          Array.isArray(payload) ||
-          Object.keys(payload).some((key) => !['diagramId', 'source'].includes(key)) ||
-          ('diagramId' in payload && typeof payload.diagramId !== 'string') ||
-          ('source' in payload && !['nodes', 'storyboard'].includes(String(payload.source)))
-        )
-          throw new StorageError(
-            422,
-            'Open expects an optional diagramId and nodes or storyboard source.',
-          );
-        const { isVideoExporting } = await import('../presentation/commands');
-        const authorizeOpen = async () => {
+        const input = parsePresentationOpen(data);
+        const { diagramId, source, stepId } = input;
+        const current = useEditor.getState().graph;
+        const explainId =
+          source === 'explain' ? (diagramId ?? current?.diagram.id ?? '') : undefined;
+        const authorizeOpen = async (graph?: Graph) => {
           await authorize();
           if (isVideoExporting())
             throw new StorageError(409, 'Cancel or finish video export before opening a diagram.');
+          if (explainId === undefined) return;
+          grant.throwIfAborted();
+          assertStudioBridgeAccess(explainId);
+          if (!explainId) throw new StorageError(409, 'Open a diagram before starting Explain.');
+          if (graph) {
+            const { explainSteps } = await import('../presentation/sequence');
+            const steps = explainSteps(graph);
+            if (!steps.length)
+              throw new StorageError(422, 'Add an Explain step before opening it.');
+            if (stepId !== undefined && !steps.some(({ id }) => id === stepId))
+              throw new StorageError(422, 'Choose an existing Explain step to open.');
+            grant.throwIfAborted();
+          }
         };
         await authorizeOpen();
-        if ('diagramId' in payload)
-          await this.openCaptured(
-            job,
-            payload.diagramId as string,
-            ++this.navigation,
-            undefined,
-            authorizeOpen,
-          );
-        payload = 'source' in payload ? { source: payload.source } : {};
+        if (diagramId && (explainId === undefined || diagramId !== current?.diagram.id))
+          await this.openCaptured(job, diagramId, ++this.navigation, undefined, authorizeOpen);
+        else if (explainId && current) await authorizeOpen(current);
+        if (explainId) {
+          const authority = explainAuthority(explainId);
+          await authority.check();
+          const { waitForStudioExplainHost } = await import('../presentation/service');
+          await waitForStudioExplainHost(explainId, authority.signal);
+          payload = { ...input, diagramId: explainId };
+        }
       }
-      const { presentationRequest } = await import('../presentation/commands');
       await authorize();
       return (await presentationRequest(
         endpoint,
@@ -1559,6 +1577,7 @@ export class Workspace {
         payload,
         authorize,
         operation.signal,
+        explainAuthority,
       )) as T;
     }
     const diagramFile =

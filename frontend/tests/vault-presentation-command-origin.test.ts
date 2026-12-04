@@ -58,7 +58,7 @@ describe('presentation command originating-session publication', () => {
     ).resolves.toEqual({ phase: 'started' });
     expect(fixture.video).toHaveBeenCalledWith(options, true);
   });
-  it('only publishes state for a locally opened Explain sequence over the bridge', async () => {
+  it('requires originating Studio authority to control a locally opened Explain sequence', async () => {
     const state = { open: true, source: 'explain' };
     fixture.state.mockReturnValue(state);
     await expect(presentationRequest('/presentation', 'GET')).resolves.toEqual(state);

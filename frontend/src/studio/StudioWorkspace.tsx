@@ -14,6 +14,7 @@ import {
 import { Canvas } from '../canvas/Canvas';
 import { collaborationPermissions } from '../collaboration/access';
 import { Modal } from '../components/Modal';
+import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { capturePresentationView } from '../presentation/camera';
 import { presentation, usePresentation } from '../presentation/service';
@@ -518,7 +519,7 @@ function StudioWorkspaceView({
   const pending = useRef<AbortController | undefined>(undefined);
   const playbackQueue = useRef(Promise.resolve());
   const physicsQueue = useRef(Promise.resolve());
-  useStudioExplainPlayback(diagramId, playbackQueue, studioStartOptions);
+  useStudioExplainPlayback(diagramId, playbackQueue, studioStartOptions, prepareExplainView);
   const playbackSession = useRef(Symbol());
   const previewRevision = useRef(0);
   const userSelected = useRef(false);
@@ -1573,6 +1574,67 @@ function StudioWorkspaceView({
     setRunError('');
   }
 
+  async function prepareExplainView(signal: AbortSignal) {
+    signal.throwIfAborted();
+    const workspaceElement = root.current;
+    if (!workspaceElement || useEditor.getState().graph?.diagram.id !== diagramId)
+      throw new StorageError(409, 'Open the Explain diagram first.');
+    if (document.fullscreenElement && document.fullscreenElement !== workspaceElement)
+      throw new StorageError(409, 'Exit fullscreen before opening Explain.');
+
+    const current = presentation.getState();
+    const step = project?.explainSteps?.find(({ id }) => id === current.explainStepId);
+    const needsCharts = !!step?.view || current.nodeIds.length > 0 || current.edgeIds.length > 0;
+    chooseChartPreview(false);
+    setStagePreview(false);
+    if (fullscreen.mode || document.fullscreenElement === workspaceElement) fullscreen.exit();
+
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: unknown) => {
+        clearTimeout(timer);
+        observer.disconnect();
+        signal.removeEventListener('abort', abort);
+        if (error === undefined) resolve();
+        else reject(error);
+      };
+      const abort = () => finish(signal.reason);
+      const fullscreenExited = () =>
+        !workspaceElement.hasAttribute('data-studio-fullscreen') &&
+        document.fullscreenElement !== workspaceElement;
+      const ready = () => {
+        if (signal.aborted) abort();
+        else if (
+          fullscreenExited() &&
+          !workspaceElement.querySelector('[data-studio-chart-preview]') &&
+          (!needsCharts ||
+            workspaceElement.querySelector('.studio-dock-charts[data-covered="false"]'))
+        )
+          finish();
+      };
+      const observer = new MutationObserver(ready);
+      observer.observe(workspaceElement, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-studio-fullscreen', 'data-studio-chart-preview', 'data-covered'],
+      });
+      const timer = setTimeout(
+        () =>
+          finish(
+            new StorageError(
+              409,
+              fullscreenExited()
+                ? 'Show Charts before opening this Explain step.'
+                : 'Exit fullscreen before opening Explain.',
+            ),
+          ),
+        2000,
+      );
+      signal.addEventListener('abort', abort, { once: true });
+      ready();
+    });
+  }
+
   function studioStartOptions(saved: Graph): StudioSimulationStart {
     const scenarioId = saved.simulation?.scenarios.find(({ id }) => id === requestedScenarioId)?.id;
     return {
@@ -2427,11 +2489,7 @@ function StudioWorkspaceView({
               graph: removeStudioExplainStep(current, id),
             }))
           }
-          onPreview={(id) => {
-            chooseChartPreview(false);
-            setStagePreview(false);
-            presentation.open('explain', id);
-          }}
+          onPreview={(id) => void presentation.open('explain', id)}
         />
       </div>
       {target === 'explore' && (
@@ -3414,7 +3472,7 @@ function StudioWorkspaceView({
                 studioSimulation={studioSimulation}
                 studioExploreEdges={exploreReadout?.edgeEnabled}
                 chartPreview={
-                  chartPreview && !spatial
+                  chartPreview && !explainAudience && !spatial
                     ? {
                         targets: chartTargets,
                         activate: (nodeId) => playStudio(undefined, { kind: 'chart', nodeId }),
