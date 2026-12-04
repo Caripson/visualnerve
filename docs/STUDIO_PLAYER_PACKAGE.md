@@ -76,6 +76,8 @@ Player also uses the saved property bindings to sample current Work and body val
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.
 
+A published Chart node with a saved **Go to marker** action is a playback control. Click or tap the node, or focus it and press Enter or Space. Stage jumps to the marker in the captured run. In **Explain**, the current step stays selected. Player replay includes the Chart input.
+
 A version 4 Behavior fault pauses the current run and shows the failing attachment and code location. Use **Reset** to rebuild the captured scene and scenario, or **Stop** to end that run.
 
 ## Version and integrity

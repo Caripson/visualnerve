@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -46,11 +46,23 @@ async function openStudio(page: Page, fixture = queue, title = 'Studio · Normal
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
 }
 
-async function downloadPackage(page: Page, controls: string[] = [], scenarioId?: string) {
+async function downloadPackage(
+  page: Page,
+  {
+    controls = [],
+    explainSteps = [],
+    scenarioId,
+  }: { controls?: string[]; explainSteps?: string[]; scenarioId?: string } = {},
+) {
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Export Player package', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export Player package', exact: true });
   for (const name of controls) await dialog.getByRole('checkbox', { name, exact: true }).check();
+  for (const title of explainSteps)
+    await dialog
+      .getByRole('group', { name: 'Explain steps', exact: true })
+      .getByRole('checkbox', { name: title, exact: true })
+      .check();
   if (scenarioId)
     await dialog
       .getByRole('combobox', { name: 'Start scenario', exact: true })
@@ -268,7 +280,7 @@ test('plays saved Score tempo from an offline Player ZIP without speeding up sim
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
   await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
-  const archive = await downloadPackage(page, [], scenarioId);
+  const archive = await downloadPackage(page, { scenarioId });
   const content = JSON.parse(
     new TextDecoder().decode(archive.files['content.json']),
   ) as StudioPlayerContent;
@@ -319,7 +331,7 @@ test('samples presentation bindings from the selected scenario and an unlinked b
   const project = authored(envelope);
   project.propertyBindings = [queueBinding, bodyBinding];
   await openPresentationBindingFixture(page, fixture);
-  const archive = await downloadPackage(page, [], scenarioId);
+  const archive = await downloadPackage(page, { scenarioId });
   const content = JSON.parse(
     new TextDecoder().decode(archive.files['content.json']),
   ) as StudioPlayerContent;
@@ -395,7 +407,7 @@ test('plays saved transition opacity from an offline Player ZIP over the frame b
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
   await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
-  const archive = await downloadPackage(page, [], scenarioId);
+  const archive = await downloadPackage(page, { scenarioId });
   const content = JSON.parse(
     new TextDecoder().decode(archive.files['content.json']),
   ) as StudioPlayerContent;
@@ -441,7 +453,7 @@ test('verifies Score WAV and video originals and plays them from an offline Play
 }) => {
   const fixture = await mediaScoreFixture();
   const { wav, video, saved } = await authorScoreMedia(page, fixture);
-  const archive = await downloadPackage(page, [], fixture.scenarioId);
+  const archive = await downloadPackage(page, { scenarioId: fixture.scenarioId });
   const decode = new TextDecoder();
   const content = JSON.parse(decode.decode(archive.files['content.json'])) as StudioPlayerContent;
   const manifest = JSON.parse(decode.decode(archive.files['manifest.json'])) as Awaited<
@@ -714,6 +726,169 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
   }
 });
 
+test('activates a published Chart binding by touch and keyboard in an offline Player ZIP', async ({
+  browser,
+  page,
+}, testInfo) => {
+  const envelope = JSON.parse(await readFile(framedStage, 'utf8')) as StudioEnvelope;
+  const title = 'Studio · Chart to Score marker';
+  const targetSceneName = 'Review details';
+  const stepTitle = 'Follow the review process';
+  envelope.graph.diagram.name = title;
+  const project = getStudioProject(envelope.graph)!;
+  const [intake, review] = envelope.graph.nodes;
+  delete project.behaviorInstances;
+  delete envelope.graph.diagram.settings.behaviors;
+  const [firstScene] = project.scenes;
+  const targetScene = { id: crypto.randomUUID(), name: targetSceneName, frameCount: 60 };
+  project.scenes.push(targetScene);
+  const start = { id: crypto.randomUUID(), sceneId: firstScene.id, frame: 0, name: 'Start' };
+  const target = { id: crypto.randomUUID(), sceneId: targetScene.id, frame: 35, name: 'Details' };
+  project.markers = [start, target];
+  project.cues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId: target.sceneId,
+      frame: target.frame,
+      action: { kind: 'wait', signal: 'stay' },
+    },
+  ];
+  const resultsLabel = 'Review result';
+  const detailsChannel = { id: crypto.randomUUID(), sceneId: target.sceneId, name: 'Results' };
+  project.channels.push(detailsChannel);
+  const castId = crypto.randomUUID();
+  const spriteId = crypto.randomUUID();
+  project.cast.push({
+    id: castId,
+    name: resultsLabel,
+    content: { kind: 'text', text: resultsLabel },
+  });
+  project.sprites.push({
+    id: spriteId,
+    castId,
+    name: resultsLabel,
+    opacity: 1,
+    transform: { xPx: 80, yPx: 120, widthPx: 200, heightPx: 80, rotationRad: 0 },
+  });
+  project.spans.push({
+    id: crypto.randomUUID(),
+    channelId: detailsChannel.id,
+    spriteId,
+    firstFrame: target.frame,
+    endFrame: targetScene.frameCount,
+  });
+  const binding = {
+    id: crypto.randomUUID(),
+    nodeId: intake.id,
+    trigger: 'activate' as const,
+    action: { kind: 'goto' as const, markerId: target.id },
+  };
+  project.chartBindings = [binding];
+  const stepId = crypto.randomUUID();
+  project.explainSteps = [
+    {
+      id: stepId,
+      title: stepTitle,
+      instruction: 'Open the marker from the Intake node.',
+      nodeIds: [intake.id, review.id],
+      edgeIds: [],
+      score: { markerId: start.id, mode: 'reset' },
+      pauseForExperiment: true,
+    },
+  ];
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-to-score-marker.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  const archive = await downloadPackage(page, { explainSteps: [stepTitle] });
+  const zipPath = testInfo.outputPath(archive.name);
+  await writeFile(zipPath, archive.bytes);
+  await page.close();
+  const published = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  const publishedProject = getStudioProject(published.graph)!;
+  expect(publishedProject.chartBindings).toEqual([binding]);
+  expect(publishedProject.scenes).toEqual([firstScene, targetScene]);
+  expect(publishedProject.markers).toContainEqual(target);
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    // Block network requests without blocking local File and Blob reads in WebKit.
+    const requests: string[] = [];
+    viewer.on('request', (request) => {
+      if (/^https?:/i.test(request.url())) requests.push(request.url());
+    });
+    await viewer.route(/^https?:/, (route) => route.abort());
+    await open.setInputFiles(zipPath);
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+    const charts = player.getByRole('region', { name: 'Charts', exact: true });
+    const activation = playerButton(charts, `Activate Chart node ${intake.title}`);
+    const decorative = charts.locator(`[data-node-id="${review.id}"]`);
+    const status = player.getByLabel('Playback status', { exact: true });
+    const liveScene = player.getByLabel('Live scene', { exact: true });
+    const detail = player.getByText('Live frame 35', { exact: true });
+    const artwork = player
+      .getByRole('region', { name: 'Stage', exact: true })
+      .getByText(resultsLabel, { exact: true });
+
+    await expect(decorative).toBeVisible();
+    await expect(playerButton(charts, `Activate Chart node ${review.title}`)).toHaveCount(0);
+    await decorative.tap();
+    await expect(status).toHaveText('Ready');
+    await expect(liveScene).toHaveText(firstScene.name);
+    await expect(artwork).toHaveCount(0);
+    await expect(activation).toBeEnabled();
+    await activation.tap();
+    await expect(liveScene).toHaveText(targetSceneName);
+    await expect(detail).toBeVisible();
+    await expect(artwork).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+
+    await playerButton(player, 'Pause').tap();
+    await expect(status).toHaveText('Paused');
+    await playerButton(player, 'Verify replay').tap();
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
+    await expect(liveScene).toHaveText(targetSceneName);
+    await expect(detail).toBeVisible();
+
+    await playerButton(player, 'Explain').click();
+    const step = player.getByRole('region', { name: 'Current Explain step', exact: true });
+    const selectedStep = player.getByRole('combobox', { name: 'Explain step', exact: true });
+    await expect(step.getByRole('heading', { name: stepTitle, exact: true })).toBeVisible();
+    await expect(step.getByText('Experiment paused', { exact: true })).toBeVisible();
+    await expect(liveScene).toHaveText(firstScene.name);
+    await expect(artwork).toHaveCount(0);
+    await expect(activation).toBeEnabled();
+    await activation.focus();
+    await expect(activation).toBeFocused();
+    await activation.press('Enter');
+    await expect(liveScene).toHaveText(targetSceneName);
+    await expect(detail).toBeVisible();
+    await expect(artwork).toBeVisible();
+    await expect(selectedStep).toHaveValue(stepId);
+    await expect(step.getByRole('heading', { name: stepTitle, exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('activates scripted Stage artwork from an offline ZIP after reviewing its exact source', async ({
   browser,
   page,
@@ -876,7 +1051,7 @@ test('opens a local ZIP offline and exposes only the published redundancy contro
     .click();
   await page.getByRole('button', { name: 'Open redundancy example', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Redundancy example', level: 1 })).toBeVisible();
-  const archive = await downloadPackage(page, ['Primary route', 'Reserve route']);
+  const archive = await downloadPackage(page, { controls: ['Primary route', 'Reserve route'] });
   await page.close();
   const hosting = await servePackage(archive.files, false);
   const viewer = await browser.newContext({

@@ -102,6 +102,13 @@ function PlayerSession({
   const explain = panel === 'explain';
   const moving = !!state.initializing || (explain && player.status === 'moving');
   const playbackBusy = moving || !!state.replaying;
+  const canActivate =
+    !trustNeeded &&
+    !playbackBusy &&
+    !behaviorFault &&
+    !live?.preview &&
+    live?.status !== 'completed' &&
+    live?.status !== 'failed';
   const running = live ? live.status === 'running' : explain && player.status === 'playing';
   const canVerifyReplay =
     !trustNeeded &&
@@ -187,7 +194,7 @@ function PlayerSession({
     if (explain) presentation.close();
   }
 
-  async function setExploreControl(id: string, value: boolean | number) {
+  async function inAudienceView(change: (signal: AbortSignal) => Promise<void>) {
     const isCurrent = () => {
       const active = presentation.getState();
       return explain
@@ -200,17 +207,32 @@ function PlayerSession({
       if (!isCurrent()) lifetime.abort();
     });
     try {
-      await runtime.setControl(id, value, selection, {
-        explainStepId: explain ? stepId : undefined,
-        signal: lifetime.signal,
-      });
-      return true;
+      await change(lifetime.signal);
+      return !lifetime.signal.aborted;
     } catch (issue) {
       if (issue instanceof DOMException && issue.name === 'AbortError') return false;
       throw issue;
     } finally {
       off();
     }
+  }
+
+  function setExploreControl(id: string, value: boolean | number) {
+    return inAudienceView((signal) =>
+      runtime.setControl(id, value, selection, {
+        explainStepId: explain ? stepId : undefined,
+        signal,
+      }),
+    );
+  }
+
+  async function activateChart(nodeId: string) {
+    const activated = await inAudienceView((signal) =>
+      runtime.activateChart(nodeId, selection, signal),
+    );
+    const active = presentation.getState();
+    if (activated && explain && active.explainStepId === stepId && active.status === 'paused')
+      await presentation.play();
   }
 
   const scene = project.scenes.find(({ id }) => id === position?.sceneId);
@@ -444,13 +466,7 @@ function PlayerSession({
                 state={live}
                 media={media.videos}
                 spriteActivationIndex={runtime.spriteActivationIndex}
-                enabled={
-                  !trustNeeded &&
-                  !playbackBusy &&
-                  !behaviorFault &&
-                  live?.status !== 'completed' &&
-                  live?.status !== 'failed'
-                }
+                enabled={canActivate}
                 onActivate={(id, input) =>
                   void act(async () => {
                     await runtime.activateSprite(id, input, selection);
@@ -470,6 +486,9 @@ function PlayerSession({
               focus={explain ? focus : undefined}
               state={live}
               edgeEnabled={readout.edgeEnabled}
+              chartActivationIds={runtime.chartActivationIds}
+              enabled={canActivate}
+              onActivate={(id) => void act(() => activateChart(id))}
             />
             <StudioExploreReadout surface="Charts" facts={exploreFacts} />
           </section>

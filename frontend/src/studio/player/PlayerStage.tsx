@@ -1,4 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
+import { MousePointerClick } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Graph, GraphNode } from '../../model/types';
 import type { StoryboardView } from '../../presentation/storyboard';
@@ -168,27 +169,65 @@ function safeColor(value?: string) {
   return value && /^#[\da-f]{6}$/i.test(value) ? value : undefined;
 }
 
+function chartNodeArea(
+  node: GraphNode,
+  bounds: Viewport,
+  size: Pick<Viewport, 'width' | 'height'>,
+) {
+  // Match the SVG's centered aspect-ratio fit, including the space around the viewBox.
+  const scale = Math.min(size.width / bounds.width, size.height / bounds.height);
+  const x = (size.width - bounds.width * scale) / 2 + (node.x - bounds.x) * scale;
+  const y = (size.height - bounds.height * scale) / 2 + (node.y - bounds.y) * scale;
+  const left = Math.max(0, x);
+  const top = Math.max(0, y);
+  const width = Math.min(size.width, x + node.width * scale) - left;
+  const height = Math.min(size.height, y + node.height * scale) - top;
+  if (width > 0 && height > 0) return { left, top, width, height };
+}
+
+function paintedChartNode(chart: SVGSVGElement | null, x: number, y: number) {
+  for (const element of document.elementsFromPoint(x, y)) {
+    const node = element.closest<SVGGElement>('.standalone-chart-node');
+    if (node && chart?.contains(node)) return node.dataset.nodeId;
+  }
+}
+
 export function PlayerCharts({
   graph,
   focus,
   state,
   edgeEnabled,
+  chartActivationIds,
+  enabled = true,
+  onActivate,
 }: {
   graph: Graph;
   focus?: ChartFocus;
   state?: StudioRunState;
   edgeEnabled?: Readonly<Record<string, boolean>>;
+  chartActivationIds?: ReadonlySet<string>;
+  enabled?: boolean;
+  onActivate?: (nodeId: string) => void;
 }) {
   const arrow = useId();
   const chart = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ width: 640, height: 380 });
   useLayoutEffect(() => {
     const element = chart.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      if (width > 0 && height > 0) setSize({ width, height });
-    });
+    if (!element) return;
+    const updateSize = ({ width, height }: Pick<Viewport, 'width' | 'height'>) => {
+      if (width > 0 && height > 0)
+        setSize((before) =>
+          before.width === width && before.height === height ? before : { width, height },
+        );
+    };
+    const measure = () => updateSize(element.getBoundingClientRect());
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(([entry]) => updateSize(entry.contentRect));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -219,113 +258,146 @@ export function PlayerCharts({
       : fitNodes(highlighted.length ? highlighted : graph.nodes);
   return (
     <>
-      <svg
-        ref={chart}
-        className="standalone-chart-surface"
-        viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
-        role="img"
-        aria-label="Chart diagram"
-      >
-        <defs>
-          <marker
-            id={arrow}
-            viewBox="0 0 8 8"
-            refX="8"
-            refY="4"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 0 L 8 4 L 0 8 z" fill="context-stroke" />
-          </marker>
-        </defs>
-        {graph.edges.map((edge) => {
-          const source = nodes.get(edge.sourceNodeId);
-          const target = nodes.get(edge.targetNodeId);
-          if (!source || !target) return null;
-          const geometry = edgeGeometry(source, target);
-          const closed = edgeEnabled?.[edge.id] === false;
-          const selected = focusEdges.has(edge.id);
-          return (
-            <g
-              key={edge.id}
-              data-edge-id={edge.id}
-              data-enabled={!closed}
-              data-highlighted={selected || undefined}
+      <div className="standalone-chart-frame">
+        <svg
+          ref={chart}
+          className="standalone-chart-surface"
+          viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
+          role="img"
+          aria-label="Chart diagram"
+        >
+          <defs>
+            <marker
+              id={arrow}
+              viewBox="0 0 8 8"
+              refX="8"
+              refY="4"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
             >
-              <path
-                d={geometry.path}
-                className="standalone-chart-edge"
-                data-dimmed={(focusEdges.size > 0 && !selected) || undefined}
-                strokeDasharray={
-                  closed || edge.style === 'dashed'
-                    ? '6 5'
-                    : edge.style === 'dotted'
-                      ? '2 4'
-                      : undefined
-                }
-                markerEnd={
-                  edge.direction === 'forward' || edge.direction === 'both'
-                    ? `url(#${arrow})`
-                    : undefined
-                }
-                markerStart={
-                  edge.direction === 'backward' || edge.direction === 'both'
-                    ? `url(#${arrow})`
-                    : undefined
-                }
-              />
-              {edge.label && (
-                <text x={geometry.x} y={geometry.y} className="standalone-chart-edge-label">
-                  {edge.label}
-                </text>
-              )}
-            </g>
-          );
-        })}
-        {graph.nodes.map((node) => {
-          const selected = focusNodes.has(node.id);
-          const model = state?.model.nodes[node.id];
-          const work = workNodes.has(node.id);
-          return (
-            <g
-              key={node.id}
-              data-node-id={node.id}
-              data-highlighted={selected || undefined}
-              className="standalone-chart-node"
-              data-dimmed={(focusNodes.size > 0 && !selected) || undefined}
-            >
-              <title>{node.title}</title>
-              <rect
-                x={node.x}
-                y={node.y}
-                width={node.width}
-                height={node.height}
-                rx={8}
-                style={{
-                  fill: safeColor(node.backgroundColor),
-                  stroke: selected ? undefined : safeColor(node.color),
-                }}
-              />
-              <svg
-                x={node.x + 5}
-                y={node.y}
-                width={Math.max(1, node.width - 10)}
-                height={node.height}
+              <path d="M 0 0 L 8 4 L 0 8 z" fill="context-stroke" />
+            </marker>
+          </defs>
+          {graph.edges.map((edge) => {
+            const source = nodes.get(edge.sourceNodeId);
+            const target = nodes.get(edge.targetNodeId);
+            if (!source || !target) return null;
+            const geometry = edgeGeometry(source, target);
+            const closed = edgeEnabled?.[edge.id] === false;
+            const selected = focusEdges.has(edge.id);
+            return (
+              <g
+                key={edge.id}
+                data-edge-id={edge.id}
+                data-enabled={!closed}
+                data-highlighted={selected || undefined}
               >
-                <text x="50%" y={model && work ? '40%' : '50%'}>
-                  {node.title}
-                </text>
-                {model && work && (
-                  <text x="50%" y="69%" className="standalone-chart-node-value">
-                    Queue {model.queue.current} · in service {model.busy}
+                <path
+                  d={geometry.path}
+                  className="standalone-chart-edge"
+                  data-dimmed={(focusEdges.size > 0 && !selected) || undefined}
+                  strokeDasharray={
+                    closed || edge.style === 'dashed'
+                      ? '6 5'
+                      : edge.style === 'dotted'
+                        ? '2 4'
+                        : undefined
+                  }
+                  markerEnd={
+                    edge.direction === 'forward' || edge.direction === 'both'
+                      ? `url(#${arrow})`
+                      : undefined
+                  }
+                  markerStart={
+                    edge.direction === 'backward' || edge.direction === 'both'
+                      ? `url(#${arrow})`
+                      : undefined
+                  }
+                />
+                {edge.label && (
+                  <text x={geometry.x} y={geometry.y} className="standalone-chart-edge-label">
+                    {edge.label}
                   </text>
                 )}
-              </svg>
-            </g>
-          );
-        })}
-      </svg>
+              </g>
+            );
+          })}
+          {graph.nodes.map((node) => {
+            const selected = focusNodes.has(node.id);
+            const model = state?.model.nodes[node.id];
+            const work = workNodes.has(node.id);
+            return (
+              <g
+                key={node.id}
+                data-node-id={node.id}
+                data-highlighted={selected || undefined}
+                className="standalone-chart-node"
+                data-dimmed={(focusNodes.size > 0 && !selected) || undefined}
+              >
+                <title>{node.title}</title>
+                <rect
+                  x={node.x}
+                  y={node.y}
+                  width={node.width}
+                  height={node.height}
+                  rx={8}
+                  style={{
+                    fill: safeColor(node.backgroundColor),
+                    stroke: selected ? undefined : safeColor(node.color),
+                  }}
+                />
+                <svg
+                  x={node.x + 5}
+                  y={node.y}
+                  width={Math.max(1, node.width - 10)}
+                  height={node.height}
+                >
+                  <text x="50%" y={model && work ? '40%' : '50%'}>
+                    {node.title}
+                  </text>
+                  {model && work && (
+                    <text x="50%" y="69%" className="standalone-chart-node-value">
+                      Queue {model.queue.current} · in service {model.busy}
+                    </text>
+                  )}
+                </svg>
+              </g>
+            );
+          })}
+        </svg>
+        {onActivate && !!chartActivationIds?.size && (
+          <div className="standalone-chart-actions">
+            {graph.nodes.map((node) => {
+              if (!chartActivationIds.has(node.id)) return null;
+              const area = chartNodeArea(node, bounds, size);
+              if (!area) return null;
+              return (
+                <button
+                  key={node.id}
+                  type="button"
+                  className="standalone-chart-action"
+                  data-chart-activation-id={node.id}
+                  aria-label={`Activate Chart node ${node.title}`}
+                  style={area}
+                  disabled={!enabled}
+                  onClick={(event) => {
+                    if (
+                      event.detail === 0 ||
+                      paintedChartNode(chart.current, event.clientX, event.clientY) === node.id
+                    )
+                      onActivate(node.id);
+                  }}
+                >
+                  {area.width >= 24 && area.height >= 24 && (
+                    <MousePointerClick aria-hidden="true" size={14} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
       {state && graph.simulation && (
         <dl className="standalone-player-metrics" aria-label="Live model values">
           <div>

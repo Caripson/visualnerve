@@ -170,7 +170,7 @@
 }
 
 .standalone-stage-surface,
-.standalone-chart-surface {
+.standalone-chart-frame {
   display: block;
   width: 100%;
   height: clamp(17rem, 42vh, 30rem);
@@ -179,8 +179,58 @@
 }
 
 .standalone-stage-surface,
+.standalone-chart-frame,
 .standalone-player-pane {
   overflow: hidden;
+}
+
+.standalone-chart-frame {
+  position: relative;
+}
+
+.standalone-chart-surface {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.standalone-chart-actions {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.standalone-player button.standalone-chart-action {
+  position: absolute;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  min-height: 0;
+  padding: 2px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent);
+}
+
+.standalone-player button.standalone-chart-action:not(:disabled) {
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.standalone-chart-action > svg {
+  box-sizing: content-box;
+  padding: 1px;
+  border-radius: 3px;
+  background: var(--surface);
+}
+
+.standalone-player button.standalone-chart-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
 }
 
 .standalone-player .studio-stage-layer {

@@ -4,6 +4,7 @@ import type { StudioExplainHost } from '../../presentation/runtime';
 import { createStudioSimulationClient } from '../../simulation/studio-client';
 import {
   blockedByStudioBehaviorFault,
+  type StudioActivationIntent,
   type StudioControlCommand,
   type StudioReplayVerification,
   type StudioRunCapture,
@@ -55,6 +56,7 @@ const aborted = () => new DOMException('The presentation changed.', 'AbortError'
 export class StudioPlayerRuntime {
   readonly sources;
   readonly project;
+  readonly chartActivationIds: ReadonlySet<string>;
   readonly spriteActivationIds;
   readonly spriteActivationIndex;
   private readonly controls;
@@ -73,6 +75,7 @@ export class StudioPlayerRuntime {
     if (!project) throw new Error('This package has no supported Studio project.');
     this.project = project;
     this.sources = getBehaviorLibrary(content.graph).definitions;
+    this.chartActivationIds = new Set(project.chartBindings?.map(({ nodeId }) => nodeId));
     this.spriteActivationIndex = indexStudioSpriteActivations(project, this.sources);
     this.spriteActivationIds = new Set(this.spriteActivationIndex.bySprite.keys());
     this.controls = studioPlayerExposedControls(project.exploreControls, content.exposedControlIds);
@@ -337,18 +340,41 @@ export class StudioPlayerRuntime {
           ? ({ kind: 'goto', markerId } as const)
           : undefined;
       if (!intent) throw new Error('Choose a saved Stage activation.');
-      const run = this.run ?? this.start(selection);
-      await this.wait(run, () => true);
-      if (intent.kind === 'sprite-activate' && run.client?.sendActivation) {
-        if (this.run !== run) throw aborted();
-        if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
-        if (this.view.lastReplay) this.publish({ lastReplay: undefined });
-        await run.client.sendActivation(intent);
-      } else {
-        this.send(run, { kind: 'studio-input', intent });
-      }
-      if (this.view.live?.status !== 'running') await this.setPaused(run, false);
+      await this.activate(intent, selection);
     });
+  }
+
+  activateChart(nodeId: string, selection?: PlayerRunSelection, signal?: AbortSignal) {
+    return this.enqueue(async () => {
+      if (!this.chartActivationIds.has(nodeId))
+        throw new Error('Choose a Chart node with a saved activation.');
+      await this.activate({ kind: 'chart-activate', nodeId }, selection, signal);
+    }, signal);
+  }
+
+  private async activate(
+    intent: StudioActivationIntent | { kind: 'goto'; markerId: string },
+    selection?: PlayerRunSelection,
+    requestSignal?: AbortSignal,
+  ) {
+    const run = this.run ?? this.start(selection);
+    const signal = requestSignal
+      ? AbortSignal.any([requestSignal, run.lifetime.signal])
+      : run.lifetime.signal;
+    await this.wait(run, () => true, signal);
+    signal.throwIfAborted();
+    if (this.run !== run) throw aborted();
+    const { live } = this.view;
+    if (live?.behaviorFault) throw new Error(live.behaviorFault.message);
+    if (ended(live)) throw new Error('Reset the presentation before activating an object.');
+    if (live?.preview) throw new Error('Return to live Score to use interactions.');
+    if (intent.kind !== 'goto' && run.client?.sendActivation) {
+      if (this.view.lastReplay) this.publish({ lastReplay: undefined });
+      await run.client.sendActivation(intent, signal);
+    } else {
+      this.send(run, { kind: 'studio-input', intent });
+    }
+    if (this.view.live?.status !== 'running') await this.setPaused(run, false, signal);
   }
 
   readonly explainHost: StudioExplainHost = {

@@ -150,6 +150,10 @@ To edit at the current playhead from Stage, select **Edit Stage keyframes** in t
 
 In the local Studio preview, create the controls you need under **Edit Explore controls**. In the Explain step settings, choose the saved controls for that step and select **Pause for experiment**. Preview the step and try the controls while the explanation is paused. The change applies to the captured run and leaves the saved starting values intact.
 
+## Link a Chart node to a Score marker
+
+In Studio, select a Chart node, then choose a saved marker under **Inspector → Behaviors → On click**. Test the link in **Preview**. If the Player package includes the node, it also includes the target scene. In Player, click or tap the node, or focus it and press Enter or Space, to jump Stage to that marker. If you're in Explain, the selected step stays open.
+
 ## Share a Studio presentation with Player
 
 1. In the local Studio preview, save the project. Open **Window → Export Player package**, choose which Score scenes, Explain steps and Explore controls to publish, and select **Review package**.

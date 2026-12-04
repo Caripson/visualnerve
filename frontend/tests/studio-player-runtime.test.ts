@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type {
+  StudioActivationIntent,
   StudioControlCommand,
   StudioReplayVerification,
   StudioRunCapture,
@@ -7,6 +8,7 @@ import type {
 } from '../src/simulation/protocol';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { withStudioProject } from '../src/studio/authoring';
+import { setStudioChartBinding } from '../src/studio/chart-authoring';
 import {
   getStudioProject,
   type StudioEnvelope,
@@ -268,6 +270,65 @@ it('enforces Explain step scopes within the package and aborts a stale edit befo
   expect(runtime.getState().live?.explore?.values[primary.id]).toBe(false);
   expect(open).toHaveBeenCalledOnce();
   expect(dispose).not.toHaveBeenCalled();
+  runtime.clear();
+});
+
+it('dispatches only packaged Chart activations and journals the bound marker on the same worker', async () => {
+  const graph = (JSON.parse(queueFile) as StudioEnvelope).graph;
+  const [unbound, node] = graph.nodes;
+  const project = getStudioProject(graph)!;
+  const [, marker] = project.markers!;
+  const { content } = projectStudioPlayer(
+    setStudioChartBinding(graph, node.id, marker.id),
+    {
+      sceneIds: project.scenes.map(({ id }) => id),
+      explainStepIds: [],
+      controlIds: [],
+    },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const [binding] = getStudioProject(content.graph)!.chartBindings!;
+  const { open, commands } = workers();
+  const acknowledge = vi.fn<(intent: StudioActivationIntent, signal?: AbortSignal) => void>();
+  const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+    const client = open(capture, update);
+    return {
+      ...client,
+      async sendActivation(intent: StudioActivationIntent, signal?: AbortSignal) {
+        signal?.throwIfAborted();
+        acknowledge(intent, signal);
+        client.send({ kind: 'studio-input', intent });
+        return 0;
+      },
+    };
+  });
+  expect([...runtime.chartActivationIds]).toEqual([node.id]);
+  await expect(runtime.activateChart(unbound.id)).rejects.toThrow('saved activation');
+  const cancelled = new AbortController();
+  const stale = runtime.activateChart(node.id, undefined, cancelled.signal);
+  cancelled.abort();
+  await expect(stale).rejects.toMatchObject({ name: 'AbortError' });
+  expect(open).not.toHaveBeenCalled();
+  expect(acknowledge).not.toHaveBeenCalled();
+
+  const intent = { kind: 'chart-activate', nodeId: node.id } as const;
+  await runtime.activateChart(node.id);
+  expect(acknowledge).toHaveBeenCalledExactlyOnceWith(intent, expect.any(AbortSignal));
+  expect(commands.mock.calls.map(([command]) => command)).toEqual([
+    { kind: 'studio-input', intent },
+    { kind: 'studio-play' },
+  ]);
+  expect(runtime.getState().live?.inputs).toEqual([
+    expect.objectContaining({
+      intent,
+      chartActivation: { nodeId: node.id, bindingId: binding.id, markerId: marker.id },
+    }),
+  ]);
+  expect(runtime.getState().live?.score.position).toMatchObject({ sceneId: marker.sceneId });
+  await runtime.pause();
+  await runtime.activateChart(node.id);
+  expect(open).toHaveBeenCalledOnce();
+  expect(runtime.getState().live?.inputs.filter((entry) => entry.chartActivation)).toHaveLength(2);
   runtime.clear();
 });
 
