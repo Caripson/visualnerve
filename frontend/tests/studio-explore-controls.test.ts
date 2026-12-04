@@ -1,13 +1,17 @@
 import { expect, it } from 'vitest';
-import { newNode } from '../src/model/types';
+import { newNode, type Graph } from '../src/model/types';
 import { createSimulationGraph } from '../src/simulation/document';
 import { createBasicModel } from '../src/simulation/examples';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { WorkspaceDatabase } from '../src/storage/database';
+import { Repository } from '../src/storage/repository';
 import { withStudioProject } from '../src/studio/authoring';
 import {
   applyStudioBridgeCommands,
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
 import {
+  createStudioIdMap,
   emptyStudioProject,
   getStudioProject,
   remapStudioGraph,
@@ -188,6 +192,116 @@ it('copies live targets by type and retains a diagnosed missing reference withou
     work,
   ]);
 });
+
+it.each(['template copy', 'explicit ID map', 'workspace merge'] as const)(
+  'remaps only captured Explore target parameters in a %s',
+  async (operation) => {
+    const { graph, edge } = fixture();
+    const sceneId = id();
+    const required = {
+      id: id(),
+      name: 'Close the selected route',
+      version: 4,
+      source: `parameter route as text
+parameter caption as text
+on frameEntered
+  signal score caption
+  local selected as text = route
+  set control selected to false
+end`,
+    };
+    const defaulted = {
+      id: id(),
+      name: 'Close the default route',
+      version: 4,
+      source: `parameter route as text = "${edge.id}"
+parameter caption as text
+on frameEntered
+  signal score caption
+  set control route to true
+end`,
+    };
+    const definitions = [required, defaulted];
+    graph.diagram.settings.behaviors = { definitions, bindings: [] };
+    const saved = withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [{ id: sceneId, name: 'Network', frameCount: 2 }],
+      exploreControls: [edge],
+      frameBehaviors: [
+        {
+          id: id(),
+          sceneId,
+          frame: 0,
+          definitionId: required.id,
+          enabled: true,
+          parameters: { route: edge.id, caption: edge.id },
+        },
+        {
+          id: id(),
+          sceneId,
+          frame: 1,
+          definitionId: defaulted.id,
+          enabled: true,
+          parameters: { caption: edge.id },
+        },
+      ],
+    });
+    let copy: Graph;
+    if (operation === 'template copy') {
+      copy = instantiate('explore-test', 'Copy of network', saved);
+    } else if (operation === 'explicit ID map') {
+      const assignedId = id();
+      const idMap = createStudioIdMap();
+      idMap.exploreControls.set(edge.id, assignedId);
+      copy = remapStudioGraph(saved, new Map(), { idMap });
+      expect(getStudioProject(copy)?.exploreControls?.[0].id).toBe(assignedId);
+    } else {
+      const db = new WorkspaceDatabase(`studio-explore-merge-${id()}`);
+      const repository = new Repository(db);
+      try {
+        await db.initialize();
+        const original = await repository.importGraph(saved);
+        await repository.history.create(original.diagram.id, {
+          name: 'Network before merge',
+          baseVersion: original.diagram.version,
+        });
+        const [merged] = await repository.restore(await db.backup(), 'merge');
+        copy = await repository.getGraph(merged.diagram.id);
+        expect(copy.diagram.id).not.toBe(original.diagram.id);
+        const [entry] = await repository.history.list(copy.diagram.id);
+        const archived = (await repository.history.read(copy.diagram.id, entry.id)).graph;
+        expect(getStudioProject(archived)).toEqual(getStudioProject(copy));
+      } finally {
+        await db.delete();
+      }
+    }
+    const project = getStudioProject(copy)!;
+    const [control] = project.exploreControls!;
+    expect(control.id).not.toBe(edge.id);
+    expect(project.frameBehaviors?.map(({ parameters }) => parameters)).toEqual([
+      { route: control.id, caption: edge.id },
+      { route: control.id, caption: edge.id },
+    ]);
+    expect(getStudioProject(saved)?.frameBehaviors?.[1].parameters).toEqual({ caption: edge.id });
+    expect(copy.diagram.settings.behaviors).toEqual({ definitions, bindings: [] });
+    const model = copy.simulation!;
+    const run = new StudioWorkerRun({
+      project,
+      model,
+      options: { ...model.defaults, seed: 42, runId: 'copied-explore' },
+      behaviorSources: definitions,
+    });
+    run.play();
+    run.advance(20);
+    expect(run.state().explore?.values[control.id]).toBe(false);
+    run.advance(120);
+    expect(run.state().explore?.values[control.id]).toBe(true);
+    expect(run.state().explore?.changes).toMatchObject([
+      { controlId: control.id, value: false, source: 'behavior' },
+      { controlId: control.id, value: true, source: 'behavior' },
+    ]);
+  },
+);
 
 it('uses the same model authoring in an atomic revisioned bridge batch', () => {
   const { graph, edge, arrival } = fixture();

@@ -8,7 +8,7 @@ import {
 import type { StudioProjectV1 } from './document';
 
 type StudioStatement = BehaviorProgram['handlers'][number]['body'][number];
-type BodyOperand = Extract<StudioStatement, { kind: 'physics' }>['bodyId'];
+type StudioOperand = Extract<StudioStatement, { kind: 'setExploreControl' }>['control'];
 
 export function* studioBehaviorStatements(
   body: readonly StudioStatement[],
@@ -166,10 +166,13 @@ export function studioStageButtonMarker(
   return content?.kind === 'button' ? content.action.markerId : undefined;
 }
 
-function* studioBodyOperands(program: BehaviorProgram): Generator<BodyOperand> {
+function* studioReferenceOperands(
+  program: BehaviorProgram,
+  targetOf: (statement: StudioStatement) => StudioOperand | undefined,
+): Generator<StudioOperand> {
   const handlers = program.handlers.map(({ body }) => [...studioBehaviorStatements(body)]);
-  const visited = new Set<BodyOperand>();
-  function* follow(value: BodyOperand, handler: number): Generator<BodyOperand> {
+  const visited = new Set<StudioOperand>();
+  function* follow(value: StudioOperand, handler: number): Generator<StudioOperand> {
     if (visited.has(value)) return;
     visited.add(value);
     yield value;
@@ -184,17 +187,39 @@ function* studioBodyOperands(program: BehaviorProgram): Generator<BodyOperand> {
             yield* follow(statement.value, index);
     }
   }
-  for (const [index, statements] of handlers.entries())
-    for (const statement of statements)
-      if (statement.kind === 'physics' || statement.kind === 'physicsMembership')
-        yield* follow(statement.bodyId, index);
+  for (const [index, statements] of handlers.entries()) {
+    for (const statement of statements) {
+      const target = targetOf(statement);
+      if (target) yield* follow(target, index);
+    }
+  }
+}
+
+function studioBodyOperands(program: BehaviorProgram) {
+  return studioReferenceOperands(program, (statement) =>
+    statement.kind === 'physics' || statement.kind === 'physicsMembership'
+      ? statement.bodyId
+      : undefined,
+  );
+}
+
+function studioReferenceParameters(program: BehaviorProgram, operands: Iterable<StudioOperand>) {
+  const names = new Set<string>();
+  for (const value of operands) if (value.kind === 'parameter') names.add(value.name);
+  return program.parameters.filter(({ name }) => names.has(name));
 }
 
 export function studioBodyParameters(program: BehaviorProgram) {
-  const names = new Set<string>();
-  for (const value of studioBodyOperands(program))
-    if (value.kind === 'parameter') names.add(value.name);
-  return program.parameters.filter(({ name }) => names.has(name));
+  return studioReferenceParameters(program, studioBodyOperands(program));
+}
+
+export function studioExploreParameters(program: BehaviorProgram) {
+  return studioReferenceParameters(
+    program,
+    studioReferenceOperands(program, (statement) =>
+      statement.kind === 'setExploreControl' ? statement.control : undefined,
+    ),
+  );
 }
 
 /** Follow known text operands and their saved values without executing handlers. */

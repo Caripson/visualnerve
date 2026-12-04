@@ -34,6 +34,8 @@ end
 
 The host validates the value against the control captured by the run, then queues it for the next eligible model boundary. The change appears in the live Explore journal with source `behavior`. The saved diagram and the control's initial value remain intact. Reset reinitializes the model from the capture. [Studio host contract](STUDIO_DEV_CONTRACT.md)
 
+Bind the saved UUID to a text parameter for a reusable attachment. Copies and imports that assign new Explore control IDs update the matching attachment values, including a target supplied by the parameter's default. Studio preserves the exact source text.
+
 ## Studio version 4 Stage activation
 
 `on spriteActivated` runs for a reviewed sprite attachment when the audience activates it in Stage or Player. `event.input` is `"pointer"`, `"touch"`, `"keyboard"` or `"api"`. The event also includes the sprite, current Score position and any active span or linked body. The worker processes activation at an ordered Score boundary and runs the attachment once per admitted input while it is active.

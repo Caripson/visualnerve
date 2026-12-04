@@ -47,6 +47,7 @@ import {
 } from './property-binding-definition';
 import {
   studioBodyParameters,
+  studioExploreParameters,
   studioMarkerParameters,
   studioMessageTargetParameters,
   studioScopedPrograms,
@@ -2308,18 +2309,25 @@ export function remapStudioGraph(
           const target = instance.parameters[name];
           if (typeof target === 'string') instance.parameters[name] = remap('sprites', target);
         }
-      if (maps.bodies.size || idMap?.bodies.size) {
-        const bodyParameters = new Map(
-          [...programs].map(([id, program]) => [id, studioBodyParameters(program)]),
+      for (const [collection, parameters] of [
+        ['bodies', studioBodyParameters],
+        ['exploreControls', studioExploreParameters],
+      ] as const) {
+        const newIds = maps[collection];
+        const importedIds = idMap?.[collection];
+        if (!newIds.size && !importedIds?.size) continue;
+        const attachmentParameters = new Map(
+          [...programs].map(([id, program]) => [id, parameters(program)]),
         );
         for (const instance of instances ?? [])
-          for (const { name, defaultValue } of bodyParameters.get(instance.definitionId) ?? []) {
+          for (const { name, defaultValue } of attachmentParameters.get(instance.definitionId) ??
+            []) {
             const target = Object.hasOwn(instance.parameters, name)
               ? instance.parameters[name]
               : defaultValue;
             if (typeof target !== 'string') continue;
-            const body = maps.bodies.get(target) ?? idMap?.bodies.get(target);
-            if (body !== undefined && body !== target) instance.parameters[name] = body;
+            const mapped = newIds.get(target) ?? importedIds?.get(target);
+            if (mapped !== undefined && mapped !== target) instance.parameters[name] = mapped;
           }
       }
     }
