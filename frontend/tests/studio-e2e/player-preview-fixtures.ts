@@ -1,0 +1,103 @@
+import { fileURLToPath } from 'node:url';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { openWorkspace } from './fixtures';
+
+const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
+export type AuditedWindow = Window & { previewArchives: Blob[]; previewDatabaseOpens: number };
+
+export async function auditAudienceTraffic(context: BrowserContext, creator: Page) {
+  const writes: string[] = [];
+  const runtimeRequests: string[] = [];
+  context.on('request', (request) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      writes.push(`${request.method()} ${request.url()}`);
+    }
+  });
+  creator.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/player-runtime/'))
+      runtimeRequests.push(request.url());
+  });
+  await context.addInitScript(() => {
+    const audit = window as unknown as AuditedWindow;
+    audit.previewArchives = [];
+    audit.previewDatabaseOpens = 0;
+    const send = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (message: unknown) {
+      if (
+        this.name.startsWith('visual-nerve-player-preview:') &&
+        message instanceof Blob &&
+        message.type === 'application/zip'
+      ) {
+        audit.previewArchives.push(message);
+      }
+      return send.call(this, message);
+    };
+    if (location.pathname.startsWith('/player-runtime/')) {
+      const open = indexedDB.open;
+      indexedDB.open = function (this: IDBFactory, ...args: Parameters<IDBFactory['open']>) {
+        audit.previewDatabaseOpens += 1;
+        return open.apply(this, args);
+      };
+    }
+  });
+  return { writes, runtimeRequests };
+}
+
+export async function openStudio(page: Page) {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Normalday and Rush', level: 1 }),
+  ).toBeVisible();
+}
+
+export function windowMenu(page: Page) {
+  return page.getByRole('button', { name: 'Window', exact: true });
+}
+
+export function button(parent: Locator, name: string) {
+  return parent.getByRole('button', { name, exact: true });
+}
+
+export async function openExport(page: Page) {
+  await windowMenu(page).click();
+  await page.getByRole('button', { name: 'Export Player package', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Export Player package', exact: true });
+}
+
+export async function review(dialog: Locator) {
+  await button(dialog, 'Review package').click();
+  const review = dialog.getByRole('region', { name: 'Package content', exact: true });
+  await expect(review).toBeVisible();
+  return review;
+}
+
+export async function preview(context: BrowserContext, dialog: Locator, title: string) {
+  const opened = context.waitForEvent('page');
+  await button(dialog, 'Open audience preview').click();
+  const tab = await opened;
+  const player = tab.getByRole('region', { name: 'Studio Player', exact: true });
+  await expect(player.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  expect(new URL(tab.url()).pathname).toBe('/player-runtime/index.html');
+  expect(
+    await tab.evaluate(() => ({
+      opener: window.opener,
+      hash: location.hash,
+      referrer: document.referrer,
+    })),
+  ).toEqual({ opener: null, hash: '', referrer: '' });
+  return { tab, player };
+}
+
+export async function reviewedDigest(page: Page) {
+  return page.evaluate(async () => {
+    const archive = (window as unknown as AuditedWindow).previewArchives.at(-1);
+    if (!archive) throw new Error('No Player preview ZIP was transferred.');
+    const bytes = await archive.arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return {
+      bytes: archive.size,
+      hash: Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+    };
+  });
+}

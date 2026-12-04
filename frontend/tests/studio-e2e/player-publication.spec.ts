@@ -1,16 +1,25 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
-import { expect, test, type BrowserContext } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { getStudioProject } from '../../src/studio/document';
-import { createStudioExploreExample } from '../../src/studio/explore-examples';
-import { projectStudioPlayer } from '../../src/studio/player/document';
-import { buildStudioPlayerPackage } from '../../src/studio/player/package';
+import type { ReviewedStudioPlayerPackage } from '../../src/studio/player/review';
+import {
+  auditAudienceTraffic,
+  button,
+  openExport,
+  openStudio,
+  preview,
+  review,
+  reviewedDigest,
+} from './player-preview-fixtures';
 
 const publicationPath = '/workshops/queue/';
+const title = 'Studio · Normalday and Rush';
+type Manifest = ReviewedStudioPlayerPackage['manifest'];
 const contentTypes: Record<string, string> = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -73,22 +82,66 @@ async function openPublicationHost() {
   };
 }
 
-test('manually replaces and removes a hosted revision while an earlier copy remains playable', async ({
-  baseURL,
+async function reviewAndDownload(page: Page, scene: string) {
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  await expect(included.getByText(`Scenes included · ${scene}`, { exact: true })).toBeVisible();
+  await included.getByText('Inspect package data and manifest', { exact: true }).click();
+  const inspection: { manifest: Manifest; archiveBytes: number } = JSON.parse(
+    (await included.locator('details[open] > pre').textContent())!,
+  );
+  await expect(
+    included.getByText(`Saved revision ${inspection.manifest.revision.version}`, { exact: true }),
+  ).toBeVisible();
+
+  const { tab, player } = await preview(page.context(), dialog, title);
+  await expect(player.getByLabel('Live scene', { exact: true })).toHaveText(scene);
+  const transferred = await reviewedDigest(page);
+  await tab.close();
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const download = await downloading;
+  const bytes = await readFile((await download.path())!);
+  const manifest: Manifest = JSON.parse(
+    new TextDecoder().decode(unzipSync(bytes)['manifest.json']),
+  );
+  expect(manifest).toEqual(inspection.manifest);
+  expect(bytes.byteLength).toBe(inspection.archiveBytes);
+  expect({
+    bytes: bytes.byteLength,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  }).toEqual(transferred);
+  await expect(dialog).toBeHidden();
+  return { bytes, manifest };
+}
+
+async function expectHostedRevision(page: Page, url: URL, manifest: Manifest, scene: string) {
+  expect((await page.goto(url.href))?.status()).toBe(200);
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await expect(page.getByLabel('Live scene', { exact: true })).toHaveText(scene);
+  expect(await (await page.request.get(new URL('manifest.json', url).href)).json()).toEqual(
+    manifest,
+  );
+  for (const { path, sha256 } of [manifest.content, ...manifest.runtime.files]) {
+    const file = await page.request.get(new URL(path, url).href);
+    expect(file.ok(), path).toBe(true);
+    expect(
+      createHash('sha256')
+        .update(await file.body())
+        .digest('hex'),
+      path,
+    ).toBe(sha256);
+  }
+}
+
+test('manually publishes, replaces, and removes reviewed Player downloads while the first stays playable', async ({
   browser,
+  context,
+  page,
 }, testInfo) => {
-  const graph = createStudioExploreExample('queue');
-  const [control] = getStudioProject(graph)!.exploreControls!;
-  const runtime = new URL('/player-runtime/', baseURL);
-  const packageRevision = async () => {
-    const { content } = projectStudioPlayer(
-      graph,
-      { sceneIds: [], explainStepIds: [], controlIds: [control.id] },
-      { seed: 42, durationSeconds: 30 },
-    );
-    const { archive, manifest } = await buildStudioPlayerPackage(content, runtime);
-    return { bytes: Buffer.from(await archive.arrayBuffer()), manifest };
-  };
+  const { writes } = await auditAudienceTraffic(context, page);
+  await openStudio(page);
   const host = await openPublicationHost();
   const viewers: BrowserContext[] = [];
   const freshViewer = async () => {
@@ -98,46 +151,50 @@ test('manually replaces and removes a hosted revision while an earlier copy rema
     return { context, page };
   };
   const manifestUrl = new URL('manifest.json', host.url).href;
-  const initialVersion = graph.diagram.version;
+  const initialScene = 'Checkout';
+  const replacementScene = 'Checkout workshop, revised';
   testInfo.annotations.push({ type: 'Publication test URL', description: host.url.href });
-  expect(host.url.origin).not.toBe(runtime.origin);
   try {
-    graph.diagram.name = 'Queue workshop, first edition';
-    const firstArchive = await packageRevision();
+    expect(host.url.origin).not.toBe(new URL(page.url()).origin);
+    const firstArchive = await reviewAndDownload(page, initialScene);
     expect((await fetch(host.url)).status).toBe(404);
     await host.publish(firstArchive.bytes);
 
     const first = await freshViewer();
-    expect((await first.page.goto(host.url.href))?.status()).toBe(200);
-    const firstHeading = first.page.getByRole('heading', { name: graph.diagram.name, exact: true });
-    await expect(firstHeading).toBeVisible();
-    const originalManifest = await (await first.page.request.get(manifestUrl)).json();
-    expect(originalManifest).toEqual(firstArchive.manifest);
-    expect(originalManifest.revision).toMatchObject({
-      diagramId: graph.diagram.id,
-      version: initialVersion,
-    });
+    await expectHostedRevision(first.page, host.url, firstArchive.manifest, initialScene);
+    const firstScene = first.page.getByLabel('Live scene', { exact: true });
 
-    graph.diagram.name = 'Queue workshop, second edition';
-    graph.diagram.version++;
-    const replacement = await packageRevision();
-    expect(await (await fetch(manifestUrl)).json()).toEqual(originalManifest);
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    await score.getByText('Scene settings', { exact: true }).click();
+    await score.getByLabel('Scene name', { exact: true }).fill(replacementScene);
+    await button(score, 'Save scene').click();
+    await expect(
+      score.getByRole('region', { name: 'Score', exact: true }).getByText(replacementScene, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const replacement = await reviewAndDownload(page, replacementScene);
+    expect(replacement.manifest.revision.diagramId).toBe(firstArchive.manifest.revision.diagramId);
+    expect(replacement.manifest.revision.version).toBeGreaterThan(
+      firstArchive.manifest.revision.version,
+    );
+    expect(replacement.manifest.content.sha256).not.toBe(firstArchive.manifest.content.sha256);
+    expect(await (await fetch(manifestUrl)).json()).toEqual(firstArchive.manifest);
     await host.publish(replacement.bytes);
 
     const updated = await freshViewer();
-    expect((await updated.page.goto(host.url.href))?.status()).toBe(200);
-    await expect(updated.page.getByRole('heading', { name: graph.diagram.name })).toBeVisible();
-    const newManifest = await (await updated.page.request.get(manifestUrl)).json();
-    expect(newManifest).toEqual(replacement.manifest);
-    expect(newManifest.revision.version).toBe(initialVersion + 1);
-    expect(newManifest.content.sha256).not.toBe(originalManifest.content.sha256);
-    await expect(firstHeading).toBeVisible();
+    await expectHostedRevision(updated.page, host.url, replacement.manifest, replacementScene);
+    await expect(firstScene).toHaveText(initialScene);
 
     await host.remove();
     const removed = await freshViewer();
     expect((await removed.page.goto(host.url.href))?.status()).toBe(404);
     await expect(removed.page.getByText('Publication not found')).toBeVisible();
-    for (const path of ['manifest.json', 'content.json', originalManifest.runtime.files[0].path])
+    for (const path of [
+      'manifest.json',
+      'content.json',
+      ...firstArchive.manifest.runtime.files.map(({ path }) => path),
+    ])
       expect((await removed.page.request.get(new URL(path, host.url).href)).status()).toBe(404);
 
     const offlineRequests: string[] = [];
@@ -152,10 +209,11 @@ test('manually replaces and removes a hosted revision while an earlier copy rema
       mimeType: 'application/zip',
       buffer: firstArchive.bytes,
     });
-    await expect(firstHeading).toBeVisible();
+    await expect(firstScene).toHaveText(initialScene);
     await first.page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(first.page.getByLabel('Playback status')).toHaveText('Playing');
     expect(offlineRequests).toEqual([]);
+    expect(writes).toEqual([]);
   } finally {
     await Promise.allSettled(viewers.map((viewer) => viewer.close()));
     await host.close();
