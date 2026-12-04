@@ -101,15 +101,31 @@ test('the help hub and guides render their content, local links and anchors', as
       await expect(page.locator('.help-toc summary')).toHaveText('On this page');
       if (guide.url === '/help/visual-nerve-script/') {
         const code = page.locator('.help-article pre code');
-        await expect(code).toHaveCount(7);
+        await expect(code).toHaveCount(10);
         await expect(code.filter({ hasText: /export video from "nodes"/ })).toBeVisible();
+        for (const statement of [
+          'highlight sprite with "#e59a28" for 1500 ticks',
+          'send "show-result" to sprite recipient after 1500 ticks',
+          'if event.message == "show-result" then',
+        ]) {
+          await expect(code.filter({ hasText: statement })).toBeVisible();
+        }
         await expect(page.getByRole('heading', { name: 'Run a manual workflow' })).toBeVisible();
         await expect(
           page.getByRole('heading', { name: 'Studio events', exact: true }),
         ).toBeVisible();
         expect(guide.text).toContain('Run workflow');
       } else if (guide.url === '/help/studio-recipes/') {
-        await expect(page.locator('.help-article pre code')).toHaveCount(4);
+        const code = page.locator('.help-article pre code');
+        await expect(code).toHaveCount(5);
+        await expect(
+          code.filter({
+            hasText: /on spriteActivated\s+highlight sprite with "#e59a28" for 1500 ticks\s+end/,
+          }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: 'Highlight an active sprite', exact: true }),
+        ).toHaveAttribute('id', 'highlight-an-active-sprite');
         await expect(
           page.getByRole('heading', { name: 'Physics for drawn objects' }),
         ).toBeVisible();

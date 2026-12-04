@@ -229,7 +229,7 @@ test('kiosk demo CTA waits for acceptance, creates the standard editable simulat
   const page = await context.newPage();
   try {
     await page.goto(publicURL);
-    await page.locator('a[href="/app/?demo=kiosk"]').click();
+    await page.getByRole('link', { name: 'Open the kiosk example', exact: true }).click();
     await expect(page).toHaveURL(`${publicApp}?demo=kiosk`);
     await expect(
       page.getByRole('dialog', { name: 'Your work stays in this browser' }),
