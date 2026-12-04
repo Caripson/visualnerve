@@ -1,5 +1,6 @@
 import { ChevronDown, GripHorizontal, Maximize2, Minimize2, RotateCcw, X } from 'lucide-react';
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -61,6 +62,8 @@ interface FloatingRect {
   height: number;
 }
 
+type FloatingSurfaces = Partial<Record<SurfaceId, FloatingRect>>;
+
 interface StudioPanelStateV1 {
   open: boolean;
   placement: StudioPanelPlacement;
@@ -83,6 +86,7 @@ export interface StudioPanelLayoutV1 {
   tabGroups?: StudioPanelTabGroup[];
   stageToolsVisible?: boolean;
   surfaceLayout?: SurfaceLayout;
+  floatingSurfaces?: FloatingSurfaces;
 }
 
 export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
@@ -129,6 +133,15 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function validFloatingRect(value: unknown): value is FloatingRect {
+  return (
+    record(value) &&
+    [value.x, value.y, value.width, value.height].every(Number.isFinite) &&
+    Number(value.width) > 0 &&
+    Number(value.height) > 0
+  );
+}
+
 function validPanel(value: unknown): value is StudioPanelStateV1 {
   return (
     record(value) &&
@@ -137,13 +150,18 @@ function validPanel(value: unknown): value is StudioPanelStateV1 {
     typeof value.size === 'number' &&
     Number.isFinite(value.size) &&
     value.size > 0 &&
-    record(value.floating) &&
-    [value.floating.x, value.floating.y, value.floating.width, value.floating.height].every(
-      Number.isFinite,
-    ) &&
-    Number(value.floating.width) > 0 &&
-    Number(value.floating.height) > 0
+    validFloatingRect(value.floating)
   );
+}
+
+function parseFloatingSurfaces(value: unknown): FloatingSurfaces | undefined {
+  if (!record(value)) return undefined;
+  const { stage, charts } = value;
+  const floatingSurfaces = {
+    ...(validFloatingRect(stage) ? { stage } : {}),
+    ...(validFloatingRect(charts) ? { charts } : {}),
+  };
+  return floatingSurfaces.stage || floatingSurfaces.charts ? floatingSurfaces : undefined;
 }
 
 function parseSurfaceLayout(value: unknown): SurfaceLayout | undefined {
@@ -221,6 +239,7 @@ export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   };
   const tabGroups = parseTabGroups(value.tabGroups);
   const surfaceLayout = parseSurfaceLayout(value.surfaceLayout);
+  const floatingSurfaces = parseFloatingSurfaces(value.floatingSurfaces);
   for (const group of tabGroups)
     for (const id of group.panels)
       panels[id] = panelWithGeometry(panels[id], panels[group.panels[0]]);
@@ -234,6 +253,7 @@ export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
       ? { stageToolsVisible: value.stageToolsVisible }
       : {}),
     ...(surfaceLayout ? { surfaceLayout } : {}),
+    ...(floatingSurfaces ? { floatingSurfaces } : {}),
     panels,
   };
 }
@@ -276,7 +296,18 @@ interface SurfaceGesture {
   startY: number;
 }
 
-type SurfaceMove = SurfaceGesture & { kind: 'surface-move'; id: SurfaceId };
+type SurfaceMove = SurfaceGesture & {
+  kind: 'surface-move';
+  id: SurfaceId;
+  floatingSource?: FloatingSurfaces;
+  origin?: FloatingRect;
+};
+type SurfaceFloatResize = SurfaceGesture & {
+  kind: 'surface-float-size';
+  id: SurfaceId;
+  floatingSource: FloatingSurfaces;
+  origin: FloatingRect;
+};
 type SurfaceResize = SurfaceGesture & {
   kind: 'surface-size';
   placement: SurfacePlacement;
@@ -345,6 +376,43 @@ function fitFloating(rect: FloatingRect, bounds: Bounds): FloatingRect {
   };
 }
 
+function defaultFloatingSurface(id: SurfaceId, bounds: Bounds): FloatingRect {
+  const width = Math.min(id === 'stage' ? 500 : 660, Math.round(bounds.width * 0.6));
+  const height = Math.min(480, Math.round(bounds.height * 0.72));
+  return fitFloating(
+    {
+      x: id === 'stage' ? bounds.width - width - 32 : 32,
+      y: id === 'stage' ? 48 : 24,
+      width,
+      height,
+    },
+    bounds,
+  );
+}
+
+function adjustFloating(
+  rect: FloatingRect,
+  bounds: Bounds,
+  x: number,
+  y: number,
+  resize: boolean,
+): FloatingRect {
+  return fitFloating(
+    resize
+      ? {
+          ...rect,
+          width: Math.min(rect.width + x, bounds.width - rect.x),
+          height: Math.min(rect.height + y, bounds.height - rect.y),
+        }
+      : { ...rect, x: rect.x + x, y: rect.y + y },
+    bounds,
+  );
+}
+
+function sameFloatingRect(a: FloatingRect, b: FloatingRect): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
 function sizesWithin(
   ids: StudioPanelId[],
   view: StudioPanelLayoutV1['panels'],
@@ -364,10 +432,7 @@ function samePanel(a: StudioPanelStateV1, b: StudioPanelStateV1): boolean {
     a.open === b.open &&
     a.placement === b.placement &&
     a.size === b.size &&
-    a.floating.x === b.floating.x &&
-    a.floating.y === b.floating.y &&
-    a.floating.width === b.floating.width &&
-    a.floating.height === b.floating.height
+    sameFloatingRect(a.floating, b.floating)
   );
 }
 
@@ -392,6 +457,7 @@ export function StudioDock({
   const body = useRef<HTMLDivElement>(null);
   const chartsPane = useRef<HTMLDivElement>(null);
   const stagePane = useRef<HTMLDivElement>(null);
+  const floatingTarget = useRef<HTMLDivElement>(null);
   const switchers = useRef(new Map<StudioPanelId, HTMLButtonElement>());
   const headers = useRef(new Map<Element, StudioPanelId>());
   const tabToFocus = useRef<StudioPanelId>(undefined);
@@ -412,23 +478,42 @@ export function StudioDock({
     mount.className = 'studio-dock-cast-slot';
     return mount;
   });
-  const drag = useRef<Gesture | SurfaceMove | SurfaceResize>(undefined);
+  const drag = useRef<Gesture | SurfaceMove | SurfaceResize | SurfaceFloatResize>(undefined);
+  const captureTarget = useRef<HTMLElement>(undefined);
   const [dimensions, setDimensions] = useState<Bounds>({ width: 1024, height: 640 });
   const [draft, setDraft] = useState<{ id: StudioPanelId; panel: StudioPanelStateV1 }>();
   const [surfaceSizeDraft, setSurfaceSizeDraft] = useState<number>();
+  const [surfaceFloatDraft, setSurfaceFloatDraft] = useState<{
+    id: SurfaceId;
+    rect: FloatingRect;
+  }>();
   const [drop, setDrop] = useState<{
     placement?: StudioPanelPlacement;
     floating?: FloatingRect;
     tabTarget?: StudioPanelId;
     surfaceOnly?: boolean;
     swapTarget?: SurfaceId;
+    floatTarget?: boolean;
   }>();
   const [arrangeId, setArrangeId] = useState<StudioPanelId>('cast');
   const [compactPanel, setCompactPanel] = useState<StudioPanelId>();
   const [compactSurface, setCompactSurface] = useState<'charts' | 'stage'>('charts');
   const [maximized, setMaximized] = useState<StudioPanelId>();
-  const [raised, setRaised] = useState<StudioPanelId>();
+  const [raised, setRaised] = useState<StudioPanelId | SurfaceId>();
   const [windowOpen, setWindowOpen] = useState(false);
+
+  const cancelDrag = useCallback(() => {
+    const active = drag.current;
+    const target = captureTarget.current;
+    drag.current = undefined;
+    captureTarget.current = undefined;
+    if (active && target?.hasPointerCapture?.(active.pointerId))
+      target.releasePointerCapture(active.pointerId);
+    setDraft(undefined);
+    setSurfaceSizeDraft(undefined);
+    setSurfaceFloatDraft(undefined);
+    setDrop(undefined);
+  }, []);
 
   useEffect(() => {
     if (!windowOpen) return;
@@ -614,6 +699,16 @@ export function StudioDock({
   const canvasColumn = left.length + 1;
   const deskColumns = desk && regular;
   const movableSurfaces = desk && !narrow && !surfaceOnly && !overlay;
+  const canFloatSurfaces = movableSurfaces && regular;
+  const floatingSurfaces = canFloatSurfaces ? layout.floatingSurfaces : undefined;
+  const floatingRect = (id: SurfaceId) => {
+    const saved = floatingSurfaces?.[id];
+    if (!saved) return undefined;
+    return fitFloating(surfaceFloatDraft?.id === id ? surfaceFloatDraft.rect : saved, dimensions);
+  };
+  const chartsFloat = chartsOpen ? floatingRect('charts') : undefined;
+  const stageFloat = stageOpen ? floatingRect('stage') : undefined;
+  const hasSurfaceFloat = !!(chartsFloat || stageFloat);
   const canStackSurfaces = dimensions.height >= 2 * minSplitSurface.height;
   const availableSurfacePlacements: readonly SurfacePlacement[] = canStackSurfaces
     ? surfacePlacements
@@ -626,7 +721,12 @@ export function StudioDock({
       : savedStagePlacement === 'top'
         ? 'left'
         : 'right';
-  const split = movableSurfaces && chartsOpen && stageOpen && (compact || !!layout.surfaceLayout);
+  const split =
+    movableSurfaces &&
+    !hasSurfaceFloat &&
+    chartsOpen &&
+    stageOpen &&
+    (compact || !!layout.surfaceLayout);
   const verticalSplit = split && stackDock(stagePlacement);
   const horizontalSplit = split && !verticalSplit;
   const stageFirst = stagePlacement === 'left' || stagePlacement === 'top';
@@ -636,7 +736,7 @@ export function StudioDock({
   const stageTrack = `minmax(${splitMinimum}px, ${visibleStageSize}fr)`;
   const chartsTrack = `minmax(${splitMinimum}px, ${100 - visibleStageSize}fr)`;
   const splitTracks = stageFirst ? [stageTrack, chartsTrack] : [chartsTrack, stageTrack];
-  const preview = deskColumns && chartsOpen && stageOpen && !split;
+  const preview = deskColumns && chartsOpen && stageOpen && !split && !hasSurfaceFloat;
   const inspectorSlot = activeAt('inspector') ? slotOf('inspector') : undefined;
   const inspectorColumn = inspectorSlot === undefined ? -1 : right.indexOf(inspectorSlot);
   const previewWidth =
@@ -699,13 +799,35 @@ export function StudioDock({
     ].join(' '),
   };
 
+  const floatSurface = (id: SurfaceId, rect?: FloatingRect) => {
+    if (!canFloatSurfaces) return;
+    setRaised(id);
+    const saved = layout.floatingSurfaces?.[id];
+    const open = id === 'stage' ? stageOpen : chartsOpen;
+    if (open && saved && (!rect || sameFloatingRect(rect, fitFloating(saved, dimensions)))) return;
+    onChange({
+      ...layout,
+      chartsOpen: chartsOpen || id === 'charts',
+      stageOpen: stageOpen || id === 'stage',
+      floatingSurfaces: {
+        ...layout.floatingSurfaces,
+        [id]: rect ?? saved ?? defaultFloatingSurface(id, dimensions),
+      },
+    });
+  };
+
   const arrangeSurface = (id: SurfaceId, placement: SurfacePlacement) => {
     const stagePlacement = id === 'stage' ? placement : oppositePlacement[placement];
     if (split && layout.surfaceLayout?.stagePlacement === stagePlacement) return;
+    const remaining = { ...layout.floatingSurfaces };
+    delete remaining[id];
     onChange({
       ...layout,
       chartsOpen: true,
       stageOpen: true,
+      ...(layout.floatingSurfaces?.[id]
+        ? { floatingSurfaces: remaining.stage || remaining.charts ? remaining : undefined }
+        : {}),
       surfaceLayout: { stagePlacement, stageSize },
     });
   };
@@ -936,6 +1058,7 @@ export function StudioDock({
     focus.focus({ preventScroll: true });
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
+      captureTarget.current = event.currentTarget;
       return true;
     } catch {
       return false;
@@ -985,6 +1108,30 @@ export function StudioDock({
       kind: 'surface-move',
       pointerId: event.pointerId,
       source: layout.surfaceLayout,
+      floatingSource: layout.floatingSurfaces,
+      origin: floatingRect(id),
+      startX: event.clientX,
+      startY: event.clientY,
+    };
+  };
+
+  const startSurfaceFloatResize = (event: PointerEvent<HTMLElement>, id: SurfaceId) => {
+    const origin = floatingRect(id);
+    if (
+      event.button !== 0 ||
+      event.isPrimary === false ||
+      drag.current ||
+      !floatingSurfaces ||
+      !origin ||
+      !capturePointer(event)
+    )
+      return;
+    drag.current = {
+      kind: 'surface-float-size',
+      id,
+      pointerId: event.pointerId,
+      floatingSource: floatingSurfaces,
+      origin,
       startX: event.clientX,
       startY: event.clientY,
     };
@@ -1031,16 +1178,10 @@ export function StudioDock({
       return { ...source, size: clamp(preferred, minimum, available) };
     }
     if (x === 0 && y === 0) return source;
-    const { floating } = origin;
-    const rect =
-      kind === 'panel-move'
-        ? { ...floating, x: floating.x + x, y: floating.y + y }
-        : {
-            ...floating,
-            width: Math.min(floating.width + x, dimensions.width - floating.x),
-            height: Math.min(floating.height + y, dimensions.height - floating.y),
-          };
-    return { ...source, floating: fitFloating(rect, dimensions) };
+    return {
+      ...source,
+      floating: adjustFloating(origin.floating, dimensions, x, y, kind === 'float-size'),
+    };
   };
 
   const pointer = (event: PointerEvent, done: boolean, apply = true) => {
@@ -1067,10 +1208,24 @@ export function StudioDock({
       else setSurfaceSizeDraft(visibleSize);
       return;
     }
+    if (active.kind === 'surface-float-size') {
+      if (active.floatingSource !== floatingSurfaces) return;
+      const rect = adjustFloating(active.origin, dimensions, deltaX, deltaY, true);
+      if (done) floatSurface(active.id, rect);
+      else setSurfaceFloatDraft({ id: active.id, rect });
+      return;
+    }
     if (active.kind === 'surface-move') {
-      if (!movableSurfaces || active.source !== layout.surfaceLayout) return;
+      if (
+        !movableSurfaces ||
+        active.source !== layout.surfaceLayout ||
+        active.floatingSource !== layout.floatingSurfaces ||
+        (active.origin && !canFloatSurfaces)
+      )
+        return;
       const bounds = body.current?.getBoundingClientRect();
       if (!bounds?.width || !bounds.height || Math.hypot(deltaX, deltaY) < 6) {
+        setSurfaceFloatDraft(undefined);
         setDrop(undefined);
         return;
       }
@@ -1078,14 +1233,43 @@ export function StudioDock({
       const zone = dropPlacement(bounds, clientX, clientY);
       const edge =
         zone && zone !== 'floating' && availableSurfacePlacements.includes(zone) ? zone : undefined;
+      if (active.origin) {
+        const rect =
+          zone && !edge
+            ? adjustFloating(active.origin, dimensions, deltaX, deltaY, false)
+            : undefined;
+        if (done) {
+          if (edge) arrangeSurface(active.id, edge);
+          else if (rect) floatSurface(active.id, rect);
+        } else {
+          setSurfaceFloatDraft(rect ? { id: active.id, rect } : undefined);
+          setDrop({ surfaceOnly: true, placement: edge });
+        }
+        return;
+      }
+
+      const target = floatingTarget.current?.getBoundingClientRect();
+      const overFloatTarget =
+        canFloatSurfaces &&
+        !!target &&
+        clientX >= target.left &&
+        clientX <= target.right &&
+        clientY >= target.top &&
+        clientY <= target.bottom;
+      if (overFloatTarget) {
+        if (done) floatSurface(active.id);
+        else setDrop({ surfaceOnly: true, floatTarget: true });
+        return;
+      }
       const other = active.id === 'stage' ? 'charts' : 'stage';
       const otherPane = other === 'charts' ? chartsPane.current : stagePane.current;
-      const otherVisible = other === 'charts' ? !chartsCovered : !stageCovered;
+      const otherDocked =
+        other === 'charts' ? !chartsCovered && !chartsFloat : !stageCovered && !stageFloat;
       const otherPlacement =
         other === 'charts' ? oppositePlacement[stagePlacement] : stagePlacement;
       const hit = document.elementFromPoint(clientX, clientY);
       const overHeader = hit?.closest('.studio-dock-surface-header');
-      const swap = otherVisible && otherPane?.contains(hit) && (overHeader || !edge);
+      const swap = otherDocked && otherPane?.contains(hit) && (overHeader || !edge);
       const placement = swap ? otherPlacement : edge;
       if (done) {
         if (placement) arrangeSurface(active.id, placement);
@@ -1094,6 +1278,7 @@ export function StudioDock({
           surfaceOnly: true,
           placement: swap ? undefined : placement,
           swapTarget: swap ? other : undefined,
+          floatTarget: canFloatSurfaces ? false : undefined,
         });
       return;
     }
@@ -1157,46 +1342,72 @@ export function StudioDock({
     else setDraft(samePanel(active.source, panel) ? undefined : { id: active.id, panel });
   };
 
-  const cancelDrag = () => {
-    drag.current = undefined;
-    setDraft(undefined);
-    setSurfaceSizeDraft(undefined);
-    setDrop(undefined);
+  const adjustSurfaceWithKey = (event: KeyboardEvent, id: SurfaceId, resize = false) => {
+    if (event.ctrlKey || event.metaKey || (resize && event.altKey)) return;
+    if (event.altKey) {
+      const placement =
+        event.code === 'KeyF' ? 'floating' : moveShortcuts[event.key === 'F' ? 'f' : event.key];
+      if (!placement) return;
+      if (
+        placement === 'floating'
+          ? !canFloatSurfaces
+          : !availableSurfacePlacements.includes(placement)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (placement === 'floating') floatSurface(id);
+      else arrangeSurface(id, placement);
+      return;
+    }
+    const rect = floatingRect(id);
+    if (!rect) return;
+    const delta = event.shiftKey ? 40 : 10;
+    const x = event.key === 'ArrowLeft' ? -delta : event.key === 'ArrowRight' ? delta : 0;
+    const y = event.key === 'ArrowUp' ? -delta : event.key === 'ArrowDown' ? delta : 0;
+    if (!x && !y) return;
+    event.preventDefault();
+    event.stopPropagation();
+    floatSurface(id, adjustFloating(rect, dimensions, x, y, resize));
   };
 
-  const surfaceGrip = (id: SurfaceId) => (
+  const surfaceGrip = (id: SurfaceId, floating?: FloatingRect) => (
     <button
       type="button"
       className="studio-dock-drag"
       aria-label={`Move ${surfaceNames[id]} panel`}
-      aria-keyshortcuts={
-        canStackSurfaces
-          ? 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown'
-          : 'Alt+ArrowLeft Alt+ArrowRight'
-      }
+      aria-keyshortcuts={[
+        'Alt+ArrowLeft Alt+ArrowRight',
+        canStackSurfaces && 'Alt+ArrowUp Alt+ArrowDown',
+        canFloatSurfaces && 'Alt+F',
+        floating && 'ArrowLeft ArrowRight ArrowUp ArrowDown',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       title={
-        chartsOpen && stageOpen
-          ? 'Drag to an edge to dock, onto the other panel’s title bar to swap, or use Alt+arrow.'
-          : 'Drag to an edge or use Alt+arrow to show both views.'
+        floating
+          ? 'Drag or use arrow keys to move. Drop at an edge or use Alt+arrow to dock.'
+          : canFloatSurfaces
+            ? 'Drag to dock, swap or float. Alt+arrow docks and Alt+F floats.'
+            : chartsOpen && stageOpen
+              ? 'Drag to an edge to dock, onto the other panel’s title bar to swap, or use Alt+arrow.'
+              : 'Drag to an edge or use Alt+arrow to show both views.'
       }
-      onKeyDown={(event) => {
-        const placement = moveShortcuts[event.key];
-        if (
-          !event.altKey ||
-          event.ctrlKey ||
-          event.metaKey ||
-          !placement ||
-          placement === 'floating' ||
-          !availableSurfacePlacements.includes(placement)
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        arrangeSurface(id, placement);
-      }}
+      onKeyDown={(event) => adjustSurfaceWithKey(event, id)}
     >
       <GripHorizontal size={16} aria-hidden="true" />
     </button>
+  );
+
+  const surfaceFloatResize = (id: SurfaceId) => (
+    <button
+      type="button"
+      className="studio-dock-surface-float-resize"
+      aria-label={`Resize floating ${surfaceNames[id]} panel`}
+      aria-description="Use arrow keys to change window width and height."
+      onPointerDown={(event) => startSurfaceFloatResize(event, id)}
+      onKeyDown={(event) => adjustSurfaceWithKey(event, id, true)}
+    />
   );
 
   const surfaceSwapTarget = (id: SurfaceId) =>
@@ -1334,6 +1545,27 @@ export function StudioDock({
   const stageCovered =
     fullCharts || !!overlay || (!stageOnly && (!stageOpen || (desk && narrow && !compactStage)));
   const chartsCovered = !fullCharts && (!!overlay || stageOnly || !chartsOpen || compactStage);
+  const stageFloating = !!stageFloat;
+  const chartsFloating = !!chartsFloat;
+  useLayoutEffect(() => {
+    const active = drag.current;
+    if (!active) return;
+    if (active.kind === 'surface-size' && !split) cancelDrag();
+    if (active.kind === 'surface-float-size' || active.kind === 'surface-move') {
+      const visible = active.id === 'stage' ? !stageCovered : !chartsCovered;
+      const floating = active.id === 'stage' ? stageFloating : chartsFloating;
+      if (!movableSurfaces || !visible || !!active.origin !== floating) cancelDrag();
+    }
+  }, [
+    cancelDrag,
+    chartsCovered,
+    chartsFloating,
+    movableSurfaces,
+    split,
+    stageCovered,
+    stageFloating,
+  ]);
+
   const stageStyle: CSSProperties =
     preview && inspectorColumn >= 0
       ? { gridColumn: stageColumn, gridRow: '1 / -1', alignSelf: 'start', height: previewHeight }
@@ -1378,9 +1610,17 @@ export function StudioDock({
     const nextChartsOpen = key === 'charts' ? opening : chartsOpen || !opening;
     const nextStageOpen = key === 'stage' ? opening : stageOpen || !opening;
     if (compact) showWorkspace(opening ? key : other);
+    if (opening && floatingSurfaces?.[key]) setRaised(key);
     if (chartsOpen !== nextChartsOpen || stageOpen !== nextStageOpen)
       onChange({ ...layout, chartsOpen: nextChartsOpen, stageOpen: nextStageOpen });
   };
+
+  const surfacePosition = ({ x, y, width, height }: FloatingRect): CSSProperties => ({
+    left: x,
+    top: y,
+    width,
+    height,
+  });
 
   return (
     <div
@@ -1469,7 +1709,9 @@ export function StudioDock({
             className="studio-dock-window"
             ref={windowPicker}
             onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setWindowOpen(false);
+              // Some browsers blur a select without focusing the menu button clicked next.
+              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+                setWindowOpen(false);
             }}
             onKeyDown={(event) => {
               if (windowOpen && event.key === 'Escape') {
@@ -1640,19 +1882,43 @@ export function StudioDock({
                     <label key={id}>
                       {surfaceNames[id]} placement
                       <select
-                        value={id === 'stage' ? stagePlacement : oppositePlacement[stagePlacement]}
-                        onChange={(event) =>
-                          arrangeSurface(id, event.target.value as SurfacePlacement)
+                        value={
+                          floatingSurfaces?.[id]
+                            ? 'floating'
+                            : id === 'stage'
+                              ? stagePlacement
+                              : oppositePlacement[stagePlacement]
                         }
+                        onChange={(event) => {
+                          const placement = event.target.value as StudioPanelPlacement;
+                          if (placement === 'floating') floatSurface(id);
+                          else arrangeSurface(id, placement);
+                        }}
                       >
                         {availableSurfacePlacements.map((placement) => (
                           <option key={placement} value={placement}>
                             {placementNames[placement]}
                           </option>
                         ))}
+                        {canFloatSurfaces && <option value="floating">Floating</option>}
                       </select>
                     </label>
                   ))}
+                  {hasSurfaceFloat && (
+                    <div className="studio-dock-order-actions">
+                      {(Object.keys(surfaceNames) as SurfaceId[])
+                        .filter((id) => (id === 'charts' ? chartsFloat : stageFloat))
+                        .map((id) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => runWindowAction(() => setRaised(id))}
+                          >
+                            Bring {surfaceNames[id]} to front
+                          </button>
+                        ))}
+                    </div>
+                  )}
                   <label>
                     Stage split percentage
                     <input
@@ -1661,6 +1927,7 @@ export function StudioDock({
                       max={stageSizeRange.max}
                       step={stageSizeRange.step}
                       value={stageSize}
+                      disabled={!!floatingSurfaces}
                       aria-valuetext={`${stageSize}%`}
                       onChange={(event) => resizeSurfaces(event.currentTarget.valueAsNumber)}
                     />
@@ -1680,6 +1947,7 @@ export function StudioDock({
       <div
         ref={body}
         className="studio-dock-body"
+        data-surface-floats={hasSurfaceFloat || undefined}
         style={bodyStyle}
         onPointerMove={(event) => pointer(event, false)}
         onPointerUp={(event) => pointer(event, true)}
@@ -1702,6 +1970,15 @@ export function StudioDock({
                 <span>{placementNames[placement]}</span>
               </div>
             ))}
+            {drop.floatTarget !== undefined && (
+              <div
+                ref={floatingTarget}
+                className="studio-dock-surface-float-target"
+                data-active={drop.floatTarget}
+              >
+                <span>Floating</span>
+              </div>
+            )}
             {drop.floating && (
               <div
                 className="studio-dock-float-preview"
@@ -1721,9 +1998,16 @@ export function StudioDock({
             id={`${idPrefix}-charts`}
             className="studio-dock-charts"
             data-covered={chartsCovered}
-            data-surface-placement={oppositePlacement[stagePlacement]}
+            data-surface-placement={chartsFloat ? 'floating' : oppositePlacement[stagePlacement]}
+            data-floating-raised={chartsFloat && raised === 'charts' ? true : undefined}
             inert={chartsCovered ? true : undefined}
-            style={{ gridColumn: chartsColumn, gridRow: chartsRow }}
+            style={
+              chartsFloat
+                ? surfacePosition(chartsFloat)
+                : { gridColumn: chartsColumn, gridRow: chartsRow }
+            }
+            onPointerDownCapture={() => chartsFloat && setRaised('charts')}
+            onFocusCapture={() => chartsFloat && setRaised('charts')}
           >
             <header
               className="studio-dock-panel-header studio-dock-surface-header"
@@ -1731,13 +2015,14 @@ export function StudioDock({
               hidden={surfaceOnly}
               onPointerDown={(event) => startSurface(event, 'charts')}
             >
-              {movableSurfaces && surfaceGrip('charts')}
+              {movableSurfaces && surfaceGrip('charts', chartsFloat)}
               <h2>
                 <span className="studio-dock-surface-title">Charts</span>
               </h2>
             </header>
             {charts}
             {surfaceSwapTarget('charts')}
+            {chartsFloat && surfaceFloatResize('charts')}
           </div>
         )}
         <div
@@ -1747,9 +2032,12 @@ export function StudioDock({
           data-covered={stageCovered}
           data-preview={preview}
           data-split={split}
-          data-surface-placement={stagePlacement}
+          data-surface-placement={stageFloat ? 'floating' : stagePlacement}
+          data-floating-raised={stageFloat && raised === 'stage' ? true : undefined}
           inert={stageCovered ? true : undefined}
-          style={stageStyle}
+          style={stageFloat ? surfacePosition(stageFloat) : stageStyle}
+          onPointerDownCapture={() => stageFloat && setRaised('stage')}
+          onFocusCapture={() => stageFloat && setRaised('stage')}
         >
           {desk && (
             <header
@@ -1758,7 +2046,7 @@ export function StudioDock({
               hidden={surfaceOnly}
               onPointerDown={(event) => startSurface(event, 'stage')}
             >
-              {movableSurfaces && surfaceGrip('stage')}
+              {movableSurfaces && surfaceGrip('stage', stageFloat)}
               <h2>
                 <span className="studio-dock-surface-title">Stage</span>
               </h2>
@@ -1777,6 +2065,7 @@ export function StudioDock({
           )}
           {stage}
           {surfaceSwapTarget('stage')}
+          {stageFloat && surfaceFloatResize('stage')}
           {split && (
             <div
               className="studio-dock-surface-resize"

@@ -76,6 +76,38 @@ async function expectBefore(first: Locator, second: Locator, axis: 'x' | 'y') {
     .toBeLessThanOrEqual(1);
 }
 
+async function openWindowSection(page: Page, name: string) {
+  const menu = page.getByRole('button', { name: 'Window', exact: true });
+  if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
+  const summary = page.getByText(name, { exact: true });
+  if (!(await summary.evaluate((element) => element.closest('details')?.open)))
+    await summary.click();
+  return menu;
+}
+
+async function floatingRect(surface: Locator) {
+  return surface.evaluate((element) => {
+    const body = element.closest('.studio-dock-body')!.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    return [rect.x - body.x, rect.y - body.y, rect.width, rect.height].map(Math.round);
+  });
+}
+
+function stageFraming(canvas: Locator) {
+  return canvas.evaluate((element) => {
+    const surface = element.querySelector('.react-flow__viewport')!;
+    const { width, height } = element.getBoundingClientRect();
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(surface).transform);
+    return {
+      center: [
+        Math.round((width / 2 - matrix.e) / matrix.a),
+        Math.round((height / 2 - matrix.f) / matrix.a),
+      ],
+      zoom: matrix.a,
+    };
+  });
+}
+
 test('docks Stage and Charts by their titles and resizes and restores the split', async ({
   page,
 }) => {
@@ -303,6 +335,230 @@ test('swaps both surfaces by their titles at 950px with the sidebar open', async
 
   for (const canvas of canvases)
     await expect(canvas).toHaveAttribute('data-dock-probe', 'original');
+});
+
+test('floats, moves, resizes and docks Stage and Charts without replacing their canvases', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const body = page.locator('.studio-dock-body');
+  const stage = body.locator('.studio-dock-stage');
+  const charts = body.locator('.studio-dock-charts');
+  const stageTitle = stage.getByRole('heading', { name: 'Stage', exact: true });
+  const stageGrip = stage.getByRole('button', { name: 'Move Stage panel', exact: true });
+  const chartsGrip = charts.getByRole('button', { name: 'Move Charts panel', exact: true });
+  const stageCanvas = stage.locator('.studio-stage-viewport');
+  const canvases = [stageCanvas, charts.locator('.react-flow')];
+  for (const canvas of canvases)
+    await canvas.evaluate((element) => ((element as HTMLElement).dataset.dockProbe = 'original'));
+
+  const sprite = stageCanvas.getByRole('button', {
+    name: 'Select sprite Intake front',
+    exact: true,
+  });
+  await sprite.press('Enter');
+  const spriteElement = sprite.locator('..');
+  await expect(spriteElement).toHaveAttribute('data-selected', 'true');
+  await stageGrip.press('Alt+ArrowLeft');
+  await expectBefore(stage, charts, 'x');
+  const splitWidth = (await charts.boundingBox())!.width;
+  await expect.poll(async () => (await stageFraming(stageCanvas)).center).toEqual([310, 160]);
+  const fitted = await stageFraming(stageCanvas);
+  await stageCanvas.getByRole('button', { name: /^zoom in$/i }).click();
+  await expect
+    .poll(async () => (await stageFraming(stageCanvas)).zoom)
+    .toBeGreaterThan(fitted.zoom);
+  const canvasArea = (await stageCanvas.boundingBox())!;
+  await page.mouse.move(canvasArea.x + 30, canvasArea.y + 24);
+  await page.mouse.down();
+  await page.mouse.move(canvasArea.x + 91, canvasArea.y + 46, { steps: 4 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await stageFraming(stageCanvas)).center)
+    .not.toEqual(fitted.center);
+  const manual = await stageFraming(stageCanvas);
+
+  const titleBar = (await stageTitle.boundingBox())!;
+  await page.mouse.move(titleBar.x + titleBar.width / 2, titleBar.y + titleBar.height / 2);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(titleBar.x + titleBar.width / 2, titleBar.y + titleBar.height / 2 + 20);
+    const target = body.locator('.studio-dock-surface-float-target');
+    await expect(target).toBeVisible();
+    const bounds = (await target.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { steps: 6 });
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect.poll(async () => (await charts.boundingBox())!.width).toBeGreaterThan(splitWidth);
+  await expect.poll(() => stageFraming(stageCanvas)).toEqual(manual);
+
+  const stageStart = await floatingRect(stage);
+  const floatingTitle = (await stageTitle.boundingBox())!;
+  const x = floatingTitle.x + floatingTitle.width / 2;
+  const y = floatingTitle.y + floatingTitle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 24, y + 32, { steps: 6 });
+  await page.mouse.up();
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect.poll(async () => (await floatingRect(stage))[0]).toBe(stageStart[0] - 24);
+
+  const movedStage = await floatingRect(stage);
+  await stageGrip.press('ArrowDown');
+  await expect.poll(async () => (await floatingRect(stage))[1]).toBeGreaterThan(movedStage[1]);
+  await expect(stageGrip).toBeFocused();
+  const stageResize = stage.getByRole('button', {
+    name: 'Resize floating Stage panel',
+    exact: true,
+  });
+  await stageResize.press('ArrowRight');
+  await expect.poll(async () => (await floatingRect(stage))[2]).toBeGreaterThan(stageStart[2]);
+  await expect.poll(() => stageFraming(stageCanvas)).toEqual(manual);
+
+  await openWindowSection(page, 'Arrange surfaces');
+  await page
+    .getByRole('combobox', { name: 'Charts placement', exact: true })
+    .selectOption('floating');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await page.getByRole('button', { name: 'Bring Stage to front', exact: true }).click();
+  await expect(stage).toHaveAttribute('data-floating-raised', 'true');
+  await openWindowSection(page, 'Arrange surfaces');
+  await page.getByRole('button', { name: 'Bring Charts to front', exact: true }).click();
+  await expect(charts).toHaveAttribute('data-floating-raised', 'true');
+  const chartsStart = await floatingRect(charts);
+  await chartsGrip.press('ArrowRight');
+  await expect.poll(async () => (await floatingRect(charts))[0]).toBeGreaterThan(chartsStart[0]);
+  const chartsResize = charts.getByRole('button', {
+    name: 'Resize floating Charts panel',
+    exact: true,
+  });
+  await chartsResize.press('ArrowDown');
+  await expect.poll(async () => (await floatingRect(charts))[3]).toBeGreaterThan(chartsStart[3]);
+
+  await stageGrip.press('Alt+ArrowLeft');
+  await expect(stage).toHaveAttribute('data-surface-placement', 'left');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'floating');
+  await chartsGrip.press('Alt+ArrowRight');
+  await expectBefore(stage, charts, 'x');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'right');
+  await expect.poll(() => stageFraming(stageCanvas)).toEqual(manual);
+  await expect(chartsGrip).toBeFocused();
+  await expect(spriteElement).toHaveAttribute('data-selected', 'true');
+  for (const canvas of canvases)
+    await expect(canvas).toHaveAttribute('data-dock-probe', 'original');
+});
+
+test('recovers both floating surfaces from a saved layout after unlock and a compact viewport', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  const heading = page.getByRole('heading', { name: title, level: 1 });
+  await expect(heading).toBeVisible();
+
+  const stage = page.locator('.studio-dock-stage');
+  const charts = page.locator('.studio-dock-charts');
+  const menu = await openWindowSection(page, 'Arrange surfaces');
+  await page
+    .getByRole('combobox', { name: 'Stage placement', exact: true })
+    .selectOption('floating');
+  await menu.press('Escape');
+  await charts.getByRole('button', { name: 'Move Charts panel', exact: true }).press('Alt+F');
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'floating');
+  const saved = [await floatingRect(stage), await floatingRect(charts)];
+
+  await openWindowSection(page, 'Layout sets');
+  await page.getByRole('button', { name: 'Save current layout', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Layout name', exact: true }).fill('Two floating views');
+  await page.getByRole('button', { name: 'Save layout', exact: true }).click();
+  const picker = page.getByRole('combobox', { name: 'Layout', exact: true });
+  await expect(picker).toContainText('Two floating views');
+  await page.getByRole('button', { name: 'Reset panels', exact: true }).click();
+  await expectBefore(charts, stage, 'x');
+
+  await openWindowSection(page, 'Layout sets');
+  await picker.selectOption({ label: 'Two floating views' });
+  await page.getByRole('button', { name: 'Apply layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'floating');
+  expect([await floatingRect(stage), await floatingRect(charts)]).toEqual(saved);
+
+  const stageResize = stage.getByRole('button', {
+    name: 'Resize floating Stage panel',
+    exact: true,
+  });
+  const resizeBox = (await stageResize.boundingBox())!;
+  const resizeX = resizeBox.x + resizeBox.width / 2;
+  const resizeY = resizeBox.y + resizeBox.height / 2;
+  await page.mouse.move(resizeX, resizeY);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(resizeX + 20, resizeY + 20, { steps: 4 });
+    await expect.poll(async () => (await floatingRect(stage))[2]).toBeGreaterThan(saved[0][2]);
+    await page.setViewportSize({ width: 650, height: 850 });
+    await expect(stageResize).toHaveCount(0);
+    await page.mouse.move(8, 3);
+  } finally {
+    await page.mouse.up();
+  }
+  const switcher = page.getByRole('navigation', { name: 'Studio panels', exact: true });
+  await switcher.getByRole('button', { name: 'Charts', exact: true }).click();
+  await expect(charts).toBeVisible();
+  await expect(stage).toBeHidden();
+  await expect(charts).not.toHaveAttribute('data-surface-placement', 'floating');
+  await switcher.getByRole('button', { name: 'Stage', exact: true }).click();
+  await expect(stage).toBeVisible();
+  await expect(charts).toBeHidden();
+  await expect(stage).not.toHaveAttribute('data-surface-placement', 'floating');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'floating');
+  expect([await floatingRect(stage), await floatingRect(charts)]).toEqual(saved);
+
+  const stageTitle = stage.getByRole('heading', { name: 'Stage', exact: true });
+  const titleBox = (await stageTitle.boundingBox())!;
+  const titleX = titleBox.x + titleBox.width / 2;
+  const titleY = titleBox.y + titleBox.height / 2;
+  await page.mouse.move(titleX, titleY);
+  await page.mouse.down();
+  await page.mouse.move(titleX - 24, titleY + 32, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await floatingRect(stage))[0]).toBe(saved[0][0] - 24);
+  const movedStage = await floatingRect(stage);
+
+  await charts
+    .getByRole('button', { name: 'Move Charts panel', exact: true })
+    .press('Alt+ArrowLeft');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'left');
+  await menu.click();
+  await page.getByRole('button', { name: 'Close Stage', exact: true }).click();
+  await expect(stage).toBeHidden();
+  await expect(charts).toBeVisible();
+  await openWindowSection(page, 'Arrange surfaces');
+  await expect(page.getByRole('combobox', { name: 'Stage placement', exact: true })).toHaveValue(
+    'floating',
+  );
+  await expect(
+    page.getByRole('slider', { name: 'Stage split percentage', exact: true }),
+  ).toBeDisabled();
+  await page.getByRole('button', { name: 'Open Stage', exact: true }).click();
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(stage).toBeVisible();
+  expect(await floatingRect(stage)).toEqual(movedStage);
 });
 
 test.describe('Studio surface touch', () => {

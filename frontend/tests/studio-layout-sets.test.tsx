@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { readStudioLayoutSets } from '../src/studio/layout-sets';
+import { defaultStudioPanelLayout } from '../src/studio/StudioDock';
 import { StudioLayoutSets, type StudioLayoutSetSummary } from '../src/studio/StudioLayoutSets';
 
 const sets: StudioLayoutSetSummary[] = [
@@ -10,6 +12,18 @@ const sets: StudioLayoutSetSummary[] = [
 function actions() {
   return { onSave: vi.fn(), onApply: vi.fn(), onRename: vi.fn(), onRemove: vi.fn() };
 }
+
+it('restores both floating surfaces when reading a saved named layout', () => {
+  const layout = {
+    ...defaultStudioPanelLayout(),
+    floatingSurfaces: {
+      charts: { x: 32, y: 64, width: 490, height: 380 },
+      stage: { x: 540, y: 100, width: 420, height: 315 },
+    },
+  };
+  const saved = [{ id: 'my-layout', name: 'Animation review', layout }];
+  expect(readStudioLayoutSets(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+});
 
 it('keeps focus within the menu when rejecting a duplicate name or cancelling with Escape', async () => {
   const callbacks = actions();

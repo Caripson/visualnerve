@@ -87,6 +87,49 @@ it('round trips Top and custom panel order alongside older layout preferences', 
   expect(parseStudioPanelLayout(defaultStudioPanelLayout()).order).toBeUndefined();
 });
 
+it('round trips independent floating positions and retains the existing dock layout', () => {
+  const docked: StudioPanelLayoutV1 = {
+    ...defaultStudioPanelLayout(),
+    surfaceLayout: { stagePlacement: 'bottom', stageSize: 45 },
+    stageToolsVisible: false,
+  };
+  const floating = {
+    ...docked,
+    floatingSurfaces: {
+      stage: { x: 26.5, y: 80, width: 420, height: 310 },
+      charts: { x: -18, y: 0, width: 610, height: 465 },
+    },
+  };
+  expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(docked)))).toEqual(docked);
+  expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(floating)))).toEqual(floating);
+});
+
+it.each([
+  ['infinite x', { x: Infinity }],
+  ['NaN y', { y: NaN }],
+  ['string y', { y: '40' }],
+  ['zero width', { width: 0 }],
+  ['infinite width', { width: Infinity }],
+  ['negative height', { height: -30 }],
+  ['missing height', { height: undefined }],
+] as const)('discards a floating rectangle with %s and retains the other surface', (_, invalid) => {
+  const layout = defaultStudioPanelLayout();
+  const stage = { x: 32, y: 40, width: 420, height: 310 };
+  const charts = { x: 500, y: 60, width: 610, height: 465 };
+  expect(
+    parseStudioPanelLayout({
+      ...layout,
+      floatingSurfaces: { stage: { ...stage, ...invalid }, charts, score: charts },
+    }),
+  ).toEqual({ ...layout, floatingSurfaces: { charts } });
+  expect(
+    parseStudioPanelLayout({
+      ...layout,
+      floatingSurfaces: { stage, charts: { ...charts, ...invalid }, score: stage },
+    }),
+  ).toEqual({ ...layout, floatingSurfaces: { stage } });
+});
+
 it('preserves panel order and grouping from before Behavior diagnostics was added', () => {
   const { cast, inspector, score, code } = defaultStudioPanelLayout().panels;
   const tabGroups = [{ panels: ['code', 'inspector'], active: 'code' }];

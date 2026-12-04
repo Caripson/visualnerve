@@ -218,6 +218,34 @@
   font-size: 0.8rem;
 }
 
+.studio-dock-surface-float-target {
+  position: absolute;
+  z-index: 1;
+  top: calc(min(56px, 20%) + 8px);
+  left: 50%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: min(144px, 44%);
+  height: 36px;
+  padding-inline: 0.25rem;
+  transform: translateX(-50%);
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.studio-dock-surface-float-target[data-active='true'] {
+  border-style: solid;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--accent-bg);
+}
+
 :is(.studio-dock-charts, .studio-dock-stage) {
   position: relative;
   isolation: isolate;
@@ -254,6 +282,26 @@
   border-block-start: 1px solid var(--border);
 }
 
+:is(.studio-dock-charts, .studio-dock-stage)[data-surface-placement='floating'] {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.studio-dock-body > [data-surface-placement='floating'][data-floating-raised='true'] {
+  z-index: 9;
+}
+
+:is(.studio-dock-charts, .studio-dock-stage)[data-surface-placement='floating']
+  .react-flow__panel.bottom.right {
+  margin-block-end: 1.75rem;
+}
+
 .studio-dock-cast-slot {
   display: contents;
 }
@@ -271,6 +319,11 @@
 
 .studio-dock-panel[hidden] {
   display: none;
+}
+
+.studio-dock-body[data-surface-floats='true']
+  .studio-dock-panel:not([data-dock='floating']):focus-within {
+  z-index: 10;
 }
 
 .studio-dock-panel[data-dock='left'][data-expanded='false'][data-inline='false'] {
@@ -444,7 +497,8 @@ button.studio-dock-drag:active {
 
 .studio-dock-resize,
 .studio-dock-surface-resize,
-button.studio-dock-float-resize {
+button.studio-dock-float-resize,
+button.studio-dock-surface-float-resize {
   position: absolute;
   z-index: 1;
   background: transparent;
@@ -559,4 +613,36 @@ button.studio-dock-float-resize {
 button.studio-dock-float-resize:hover,
 button.studio-dock-float-resize:focus-visible {
   background: var(--accent);
+}
+
+button.studio-dock-surface-float-resize {
+  z-index: 4;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: end;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  padding: 0.125rem;
+  border: 0;
+  border-radius: 5px 0 0;
+  cursor: nwse-resize;
+}
+
+button.studio-dock-surface-float-resize::before {
+  width: 0.875rem;
+  height: 0.875rem;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--muted) 3px 4px);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  content: '';
+}
+
+button.studio-dock-surface-float-resize:is(:hover, :focus-visible, :active) {
+  background: var(--accent-bg);
+}
+
+button.studio-dock-surface-float-resize:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
