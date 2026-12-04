@@ -104,15 +104,47 @@ async function hostPackage(files: Record<string, Uint8Array>) {
   };
 }
 
-async function unlockStudio(page: Page, baseURL: string, password: string) {
+async function unlockStudio(
+  page: Page,
+  baseURL: string,
+  password: string,
+  { title, sprites }: (typeof studioPerfProfiles)[StudioPerfProfile],
+) {
   await page.goto(new URL('/?studio=1', baseURL).href);
   await page.getByLabel('Workspace password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Unlock', exact: true }).evaluate((button) => {
-    button.addEventListener('click', () => performance.mark('benchmark-unlock'), {
-      capture: true,
-      once: true,
-    });
-  });
+  await page.getByRole('button', { name: 'Unlock', exact: true }).evaluate(
+    (button, expected) => {
+      button.addEventListener(
+        'click',
+        () => {
+          const unlock = performance.mark('benchmark-unlock');
+          const visible = (element: Element | null | undefined) => {
+            if (!element || getComputedStyle(element).visibility !== 'visible') return false;
+            const { width, height } = element.getBoundingClientRect();
+            return width > 0 && height > 0;
+          };
+          const observeFrame = () => {
+            const workspace = document.querySelector('.studio-workspace');
+            const stage = workspace?.querySelector('.studio-dock-stage');
+            if (stage?.querySelectorAll('[data-sprite-id]').length === expected.sprites) {
+              const charts = workspace?.querySelector('.studio-dock-charts');
+              const title = [...document.querySelectorAll('h1')].find(
+                (heading) => heading.textContent?.trim() === expected.title,
+              );
+              if (visible(title) && visible(stage) && visible(charts)) {
+                performance.measure('benchmark-editor-ready', 'benchmark-unlock');
+                return;
+              }
+            }
+            if (performance.now() - unlock.startTime < 30_000) requestAnimationFrame(observeFrame);
+          };
+          requestAnimationFrame(observeFrame);
+        },
+        { capture: true, once: true },
+      );
+    },
+    { title, sprites },
+  );
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 }
 
@@ -131,10 +163,14 @@ async function readyState(
   ).toBeVisible();
   await expect(stage.locator('[data-sprite-id]')).toHaveCount(load.sprites);
   await expect(charts).toBeVisible();
-  const ready = await page.evaluate(() => {
-    const unlock = performance.getEntriesByName('benchmark-unlock')[0];
-    return performance.now() - (unlock?.startTime ?? 0);
-  });
+  const ready =
+    surface === 'editor'
+      ? await (
+          await page.waitForFunction(
+            () => performance.getEntriesByName('benchmark-editor-ready')[0]?.duration,
+          )
+        ).jsonValue()
+      : await page.evaluate(() => performance.now());
   const chartNodes = charts.locator(surface === 'editor' ? '.react-flow__node' : '[data-node-id]');
   const chartEdges = charts.locator(surface === 'editor' ? '.react-flow__edge' : '[data-edge-id]');
   const startFit = performance.now();
@@ -189,7 +225,7 @@ async function browserSample(
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuThrottle });
-    if (surface === 'editor') await unlockStudio(page, baseURL, seeded.password);
+    if (surface === 'editor') await unlockStudio(page, baseURL, seeded.password, load);
     else await page.goto(playerUrl);
     const ready = await readyState(page, surface, load);
     const navigation = await readNavigation(page);
@@ -293,6 +329,8 @@ test('samples the real Studio editor and shipped Player with the same authored p
       cpuThrottle,
       cpuProfiling: !!cpuProfileDirectory,
       editorMode: 'loopback Vite with VITE_VISUAL_NERVE_STUDIO_DEV=1',
+      editorReadyMeasurement:
+        'first animation frame with visible diagram title, Stage and Charts after unlock',
       playerMode: 'production-built Player served from the verified ZIP on loopback',
       seed: studioPerfSeed,
       attempts,

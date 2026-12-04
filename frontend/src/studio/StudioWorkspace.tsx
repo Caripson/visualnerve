@@ -3,6 +3,7 @@ import { BookOpen, Diamond, Download, ScanLine, Settings2 } from 'lucide-react';
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -2319,6 +2320,40 @@ function StudioWorkspaceView({
               ? 'Paused'
               : 'Ready to explore';
   const changes = live?.explore?.changes.slice(-12).reverse();
+  const explainEdit = useRef(edit);
+  useLayoutEffect(() => {
+    explainEdit.current = edit;
+  });
+  const explainInspector = useMemo(
+    () => (
+      <StudioExplainPanel
+        graph={graph}
+        steps={project?.explainSteps ?? []}
+        markers={project?.markers}
+        scenes={project?.scenes}
+        selection={{ nodeIds: selectedNodes, edgeIds: selectedEdges }}
+        getView={capturePresentationView}
+        disabled={!editable || explainAudience}
+        onSave={(step) =>
+          explainEdit.current('Save Explain step', (current) => ({
+            graph: upsertStudioExplainStep(current, step),
+          }))
+        }
+        onMove={(id, index) =>
+          explainEdit.current('Move Explain step', (current) => ({
+            graph: moveStudioExplainStep(current, id, index),
+          }))
+        }
+        onRemove={(id) =>
+          explainEdit.current('Remove Explain step', (current) => ({
+            graph: removeStudioExplainStep(current, id),
+          }))
+        }
+        onPreview={(id) => void presentation.open('explain', id)}
+      />
+    ),
+    [editable, explainAudience, graph, project, selectedEdges, selectedNodes],
+  );
   const inspector = (
     <>
       <div className="studio-inspector-targets" role="group" aria-label="Inspector target">
@@ -2465,33 +2500,7 @@ function StudioWorkspaceView({
           }}
         />
       </div>
-      <div hidden={target !== 'explain'}>
-        <StudioExplainPanel
-          graph={graph}
-          steps={project?.explainSteps ?? []}
-          markers={project?.markers}
-          scenes={project?.scenes}
-          selection={{ nodeIds: selectedNodes, edgeIds: selectedEdges }}
-          getView={capturePresentationView}
-          disabled={!editable || explainAudience}
-          onSave={(step) =>
-            edit('Save Explain step', (current) => ({
-              graph: upsertStudioExplainStep(current, step),
-            }))
-          }
-          onMove={(id, index) =>
-            edit('Move Explain step', (current) => ({
-              graph: moveStudioExplainStep(current, id, index),
-            }))
-          }
-          onRemove={(id) =>
-            edit('Remove Explain step', (current) => ({
-              graph: removeStudioExplainStep(current, id),
-            }))
-          }
-          onPreview={(id) => void presentation.open('explain', id)}
-        />
-      </div>
+      <div hidden={target !== 'explain'}>{explainInspector}</div>
       {target === 'explore' && (
         <div className="studio-explore-panel">
           {exploreTransport}

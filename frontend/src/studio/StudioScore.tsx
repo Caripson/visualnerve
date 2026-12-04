@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
@@ -981,41 +982,49 @@ export function StudioScore({
     [scenes, projectChannels, projectSpans, sceneId],
   );
   const { scene, channels, spansByChannel, spans } = timeline;
-  const sprites = new Map(project.sprites.map((sprite) => [sprite.id, sprite]));
+  const { sprites: projectSprites, audioClips: projectAudioClips } = project;
+  const sprites = useMemo(
+    () => new Map(projectSprites.map((sprite) => [sprite.id, sprite])),
+    [projectSprites],
+  );
   const explicitSpan = selectedSpanId ? spans.get(selectedSpanId) : undefined;
   const selectedSpan =
     explicitSpan && (!selectedSpriteId || explicitSpan.spriteId === selectedSpriteId)
       ? explicitSpan
       : projectSpans.find((span) => span.spriteId === selectedSpriteId && spans.has(span.id));
-  const audioClips = project.audioClips?.filter((clip) => clip.sceneId === sceneId) ?? [];
+  const audioClips = useMemo(
+    () => projectAudioClips?.filter((clip) => clip.sceneId === sceneId) ?? [],
+    [projectAudioClips, sceneId],
+  );
   const selectedAudio = audioClips.find(({ id }) => id === selectedAudioId);
   const selectedSprite = selectedSpan && sprites.get(selectedSpan.spriteId);
-  const keyframeTracks = (projectTracks ?? []).filter(({ spanId }) => spanId === selectedSpan?.id);
+  const primarySpanId = selectedSpan?.id;
+  const keyframeTracks = useMemo(
+    () => projectTracks?.filter(({ spanId }) => spanId === primarySpanId) ?? [],
+    [projectTracks, primarySpanId],
+  );
   const selectedSpanCast =
     selectedSprite && project.cast.find(({ id }) => id === selectedSprite.castId);
-  const selectedSpans =
-    onUpdateSpans &&
-    spanSelection?.sceneId === sceneId &&
-    spanSelection.primaryId === selectedSpanId &&
-    selectedSpan?.id === selectedSpanId
-      ? spanSelection.ids.flatMap((id) => {
-          const span = spans.get(id);
-          return span ? [span] : [];
-        })
-      : selectedSpan
-        ? [selectedSpan]
-        : [];
-  const selectedIds = new Set(selectedSpans.map(({ id }) => id));
+  const canUpdateRanges = !!onUpdateSpans;
+  const selectedSpans = useMemo(
+    () =>
+      canUpdateRanges &&
+      spanSelection?.sceneId === sceneId &&
+      spanSelection.primaryId === selectedSpanId &&
+      selectedSpan?.id === selectedSpanId
+        ? spanSelection.ids.flatMap((id) => {
+            const span = spans.get(id);
+            return span ? [span] : [];
+          })
+        : selectedSpan
+          ? [selectedSpan]
+          : [],
+    [canUpdateRanges, sceneId, selectedSpan, selectedSpanId, spanSelection, spans],
+  );
+  const selectedIds = useMemo(() => new Set(selectedSpans.map(({ id }) => id)), [selectedSpans]);
   const canScaleSelection =
     !!onScaleSpans &&
     projectTracks?.some(({ spanId, keyframes }) => selectedIds.has(spanId) && keyframes.length > 0);
-  const previewIds = new Set(preview?.map(({ spanId }) => spanId));
-  const previewByChannel = new Map<string, StudioSpanRangeEdit[]>();
-  for (const edit of preview ?? []) {
-    const row = previewByChannel.get(edit.channelId);
-    if (row) row.push(edit);
-    else previewByChannel.set(edit.channelId, [edit]);
-  }
   const selectedChannel =
     channels.find(({ id }) => id === selectedChannelId) ??
     channels.find(({ id }) => id === selectedSpan?.channelId);
@@ -1409,6 +1418,277 @@ export function StudioScore({
     });
   };
 
+  const channelHandlers = {
+    begin,
+    updateDrag,
+    finishDrag,
+    moveOnKey,
+    dropFrame,
+    onDropCast,
+    onDropBehavior,
+    onToggleChannelHidden,
+    onToggleChannelSolo,
+    onMoveKeyframe,
+    openKeyframe,
+    clickSpan(event: ReactMouseEvent<HTMLButtonElement>, span: ScoreSpan) {
+      if (event.detail === 0 && !gesture.current)
+        spanTap(
+          span,
+          canUpdateRanges && (multiple || event.shiftKey || event.metaKey || event.ctrlKey),
+        );
+    },
+  };
+  const channelEvents = useRef(channelHandlers);
+  useLayoutEffect(() => {
+    // Reused rows must call handlers from the last committed Score render.
+    channelEvents.current = channelHandlers;
+  });
+  const activeChannelId = selectedChannel?.id;
+  const audioSelected = !!selectedAudio;
+  const spanBehaviorPreview =
+    behaviorPreview && 'spanId' in behaviorPreview ? behaviorPreview.spanId : undefined;
+  const canSelectChannel = !!onRemoveChannel;
+  const canToggleHidden = !!onToggleChannelHidden;
+  const canToggleSolo = !!onToggleChannelSolo;
+  const canDropBehavior = !!onDropBehavior;
+  const canRemoveSpan = !!onRemoveSpan;
+  const canEditKeyframe = !!onEditKeyframe;
+  const canMoveKeyframe = !!onMoveKeyframe;
+
+  // The playhead changes during playback while authored channels and their controls stay in place.
+  const channelRows = useMemo(() => {
+    const previewIds = new Set(preview?.map(({ spanId }) => spanId));
+    const previewByChannel = new Map<string, StudioSpanRangeEdit[]>();
+    for (const edit of preview ?? []) {
+      const row = previewByChannel.get(edit.channelId);
+      if (row) row.push(edit);
+      else previewByChannel.set(edit.channelId, [edit]);
+    }
+    return (
+      <ul className="studio-score-channels" aria-label="Channels">
+        {channels.flatMap((channel) => [
+          <li className="studio-score-row" key={channel.id}>
+            <ScoreChannelHeader
+              channel={channel}
+              selected={activeChannelId === channel.id}
+              hidden={hiddenChannelIds?.has(channel.id) ?? false}
+              soloChannelId={previewSolo}
+              onSelect={canSelectChannel ? setSelectedChannelId : undefined}
+              onToggleHidden={
+                canToggleHidden
+                  ? (id) => channelEvents.current.onToggleChannelHidden?.(id)
+                  : undefined
+              }
+              onToggleSolo={
+                canToggleSolo ? (id) => channelEvents.current.onToggleChannelSolo?.(id) : undefined
+              }
+            />
+            <div
+              className="studio-score-track"
+              data-channel-id={channel.id}
+              ref={(track) => {
+                if (track) tracks.current.set(channel.id, track);
+                else tracks.current.delete(channel.id);
+              }}
+              onDragOver={(event) => {
+                if (claimStudioBehaviorDrag(event, 'none')) {
+                  setBehaviorPreview(undefined);
+                  return;
+                }
+                if (!event.dataTransfer.types.includes(studioCastDragType)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.dataTransfer.dropEffect = 'copy';
+                setCastPreview({
+                  channelId: channel.id,
+                  firstFrame: channelEvents.current.dropFrame(event),
+                });
+              }}
+              onDragLeave={(event) => {
+                if (
+                  event.relatedTarget instanceof Node &&
+                  event.currentTarget.contains(event.relatedTarget)
+                )
+                  return;
+                setCastPreview((current) =>
+                  current?.channelId === channel.id ? undefined : current,
+                );
+              }}
+              onDrop={(event) => {
+                if (claimStudioBehaviorDrag(event, 'none')) {
+                  setBehaviorPreview(undefined);
+                  return;
+                }
+                if (!event.dataTransfer.types.includes(studioCastDragType)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setCastPreview(undefined);
+                const castId = event.dataTransfer.getData(studioCastDragType);
+                if (castId)
+                  channelEvents.current.onDropCast(castId, {
+                    channelId: channel.id,
+                    firstFrame: channelEvents.current.dropFrame(event),
+                  });
+              }}
+            >
+              {spansByChannel.get(channel.id)?.map((span) => {
+                const name = sprites.get(span.spriteId)?.name ?? 'Sprite';
+                return (
+                  <div
+                    key={span.id}
+                    className="studio-score-span"
+                    data-span-id={span.id}
+                    data-same-sprite={span.spriteId === selectedSpriteId}
+                    data-preview-origin={previewIds.has(span.id)}
+                    data-primary-span={selectedSpan?.id === span.id || undefined}
+                    data-behavior-drop={spanBehaviorPreview === span.id || undefined}
+                    style={spanStyle(span, pixelsPerFrame)}
+                    onPointerMove={(event) => channelEvents.current.updateDrag(event)}
+                    onPointerUp={(event) => channelEvents.current.finishDrag(event, true)}
+                    onPointerCancel={(event) => channelEvents.current.finishDrag(event, false)}
+                    onLostPointerCapture={(event) => channelEvents.current.finishDrag(event, false)}
+                    onDragOver={
+                      canDropBehavior
+                        ? (event) => {
+                            if (claimStudioBehaviorDrag(event, 'copy'))
+                              setBehaviorPreview({ spanId: span.id });
+                          }
+                        : undefined
+                    }
+                    onDragLeave={
+                      canDropBehavior
+                        ? (event) => {
+                            if (
+                              event.relatedTarget instanceof Node &&
+                              event.currentTarget.contains(event.relatedTarget)
+                            )
+                              return;
+                            setBehaviorPreview((current) =>
+                              current && 'spanId' in current && current.spanId === span.id
+                                ? undefined
+                                : current,
+                            );
+                          }
+                        : undefined
+                    }
+                    onDrop={
+                      canDropBehavior && diagramId
+                        ? (event) => {
+                            if (!claimStudioBehaviorDrag(event, 'copy')) return;
+                            setBehaviorPreview(undefined);
+                            const definitionId = readStudioBehaviorDrag(
+                              event.dataTransfer,
+                              diagramId,
+                            );
+                            if (definitionId)
+                              channelEvents.current.onDropBehavior?.(definitionId, {
+                                spanId: span.id,
+                              });
+                          }
+                        : undefined
+                    }
+                  >
+                    <button
+                      type="button"
+                      aria-label={`${name}, ${channel.name}, frames ${span.firstFrame} through ${span.endFrame - 1}`}
+                      aria-pressed={selectedIds.has(span.id)}
+                      aria-describedby={shortcuts}
+                      aria-keyshortcuts={canRemoveSpan ? 'Delete Backspace' : undefined}
+                      title={`${name} · [${span.firstFrame}, ${span.endFrame})`}
+                      onClick={(event) => channelEvents.current.clickSpan(event, span)}
+                      onPointerDown={(event) => channelEvents.current.begin(event, span, 'move')}
+                      onKeyDown={(event) => channelEvents.current.moveOnKey(event, span)}
+                    >
+                      <span>{name}</span>
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      className="studio-score-grip studio-score-grip-start"
+                      onPointerDown={(event) => channelEvents.current.begin(event, span, 'start')}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="studio-score-grip studio-score-grip-end"
+                      onPointerDown={(event) => channelEvents.current.begin(event, span, 'end')}
+                    />
+                  </div>
+                );
+              })}
+              {previewByChannel.get(channel.id)?.map((edit) => (
+                <span
+                  key={edit.spanId}
+                  className="studio-score-span-preview"
+                  aria-hidden="true"
+                  style={spanStyle(edit, pixelsPerFrame)}
+                />
+              ))}
+              {castPreview?.channelId === channel.id && (
+                <span
+                  className="studio-score-cast-target"
+                  aria-hidden="true"
+                  style={{ left: castPreview.firstFrame * pixelsPerFrame }}
+                />
+              )}
+            </div>
+          </li>,
+          ...(selectedSpan?.channelId === channel.id && selectedSprite && !audioSelected
+            ? keyframeTracks.map((track) => (
+                <StudioScoreKeyframeTrack
+                  key={`keyframes/${track.id}`}
+                  track={track}
+                  span={selectedSpan}
+                  spriteName={selectedSprite.name}
+                  pixelsPerFrame={pixelsPerFrame}
+                  editable={canEditKeyframe}
+                  selectedKeyframeId={selectedKeyframeId}
+                  onMove={
+                    canMoveKeyframe
+                      ? (...args) => channelEvents.current.onMoveKeyframe?.(...args)
+                      : undefined
+                  }
+                  onSelect={(keyframe) =>
+                    channelEvents.current.openKeyframe(
+                      selectedSpan.id,
+                      track.property,
+                      keyframe.id,
+                      selectedSpan.firstFrame + keyframe.frame,
+                    )
+                  }
+                />
+              ))
+            : []),
+        ])}
+      </ul>
+    );
+  }, [
+    activeChannelId,
+    audioSelected,
+    canDropBehavior,
+    canEditKeyframe,
+    canMoveKeyframe,
+    canRemoveSpan,
+    canSelectChannel,
+    canToggleHidden,
+    canToggleSolo,
+    castPreview,
+    channels,
+    diagramId,
+    hiddenChannelIds,
+    keyframeTracks,
+    pixelsPerFrame,
+    preview,
+    previewSolo,
+    selectedIds,
+    selectedKeyframeId,
+    selectedSpan,
+    selectedSprite,
+    selectedSpriteId,
+    shortcuts,
+    spanBehaviorPreview,
+    spansByChannel,
+    sprites,
+  ]);
+
   if (!scene) return null;
 
   return (
@@ -1604,194 +1884,7 @@ export function StudioScore({
                 </div>
               </div>
             ))}
-            <ul className="studio-score-channels" aria-label="Channels">
-              {channels.flatMap((channel) => [
-                <li className="studio-score-row" key={channel.id}>
-                  <ScoreChannelHeader
-                    channel={channel}
-                    selected={selectedChannel?.id === channel.id}
-                    hidden={hiddenChannelIds?.has(channel.id) ?? false}
-                    soloChannelId={previewSolo}
-                    onSelect={onRemoveChannel ? setSelectedChannelId : undefined}
-                    onToggleHidden={onToggleChannelHidden}
-                    onToggleSolo={onToggleChannelSolo}
-                  />
-                  <div
-                    className="studio-score-track"
-                    data-channel-id={channel.id}
-                    ref={(track) => {
-                      if (track) tracks.current.set(channel.id, track);
-                      else tracks.current.delete(channel.id);
-                    }}
-                    onDragOver={(event) => {
-                      if (claimStudioBehaviorDrag(event, 'none')) {
-                        setBehaviorPreview(undefined);
-                        return;
-                      }
-                      if (!event.dataTransfer.types.includes(studioCastDragType)) return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      event.dataTransfer.dropEffect = 'copy';
-                      setCastPreview({ channelId: channel.id, firstFrame: dropFrame(event) });
-                    }}
-                    onDragLeave={(event) => {
-                      if (
-                        event.relatedTarget instanceof Node &&
-                        event.currentTarget.contains(event.relatedTarget)
-                      )
-                        return;
-                      setCastPreview((current) =>
-                        current?.channelId === channel.id ? undefined : current,
-                      );
-                    }}
-                    onDrop={(event) => {
-                      if (claimStudioBehaviorDrag(event, 'none')) {
-                        setBehaviorPreview(undefined);
-                        return;
-                      }
-                      if (!event.dataTransfer.types.includes(studioCastDragType)) return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setCastPreview(undefined);
-                      const castId = event.dataTransfer.getData(studioCastDragType);
-                      if (castId)
-                        onDropCast(castId, { channelId: channel.id, firstFrame: dropFrame(event) });
-                    }}
-                  >
-                    {spansByChannel.get(channel.id)?.map((span) => {
-                      const name = sprites.get(span.spriteId)?.name ?? 'Sprite';
-                      return (
-                        <div
-                          key={span.id}
-                          className="studio-score-span"
-                          data-span-id={span.id}
-                          data-same-sprite={span.spriteId === selectedSpriteId}
-                          data-preview-origin={previewIds.has(span.id)}
-                          data-primary-span={selectedSpan?.id === span.id || undefined}
-                          data-behavior-drop={
-                            (behaviorPreview &&
-                              'spanId' in behaviorPreview &&
-                              behaviorPreview.spanId === span.id) ||
-                            undefined
-                          }
-                          style={spanStyle(span, pixelsPerFrame)}
-                          onPointerMove={updateDrag}
-                          onPointerUp={(event) => finishDrag(event, true)}
-                          onPointerCancel={(event) => finishDrag(event, false)}
-                          onLostPointerCapture={(event) => finishDrag(event, false)}
-                          onDragOver={
-                            onDropBehavior
-                              ? (event) => {
-                                  if (claimStudioBehaviorDrag(event, 'copy'))
-                                    setBehaviorPreview({ spanId: span.id });
-                                }
-                              : undefined
-                          }
-                          onDragLeave={
-                            onDropBehavior
-                              ? (event) => {
-                                  if (
-                                    event.relatedTarget instanceof Node &&
-                                    event.currentTarget.contains(event.relatedTarget)
-                                  )
-                                    return;
-                                  setBehaviorPreview((current) =>
-                                    current && 'spanId' in current && current.spanId === span.id
-                                      ? undefined
-                                      : current,
-                                  );
-                                }
-                              : undefined
-                          }
-                          onDrop={
-                            onDropBehavior && diagramId
-                              ? (event) => {
-                                  if (!claimStudioBehaviorDrag(event, 'copy')) return;
-                                  setBehaviorPreview(undefined);
-                                  const definitionId = readStudioBehaviorDrag(
-                                    event.dataTransfer,
-                                    diagramId,
-                                  );
-                                  if (definitionId)
-                                    onDropBehavior(definitionId, { spanId: span.id });
-                                }
-                              : undefined
-                          }
-                        >
-                          <button
-                            type="button"
-                            aria-label={`${name}, ${channel.name}, frames ${span.firstFrame} through ${span.endFrame - 1}`}
-                            aria-pressed={selectedIds.has(span.id)}
-                            aria-describedby={shortcuts}
-                            aria-keyshortcuts={onRemoveSpan ? 'Delete Backspace' : undefined}
-                            title={`${name} · [${span.firstFrame}, ${span.endFrame})`}
-                            onClick={(event) => {
-                              if (event.detail === 0 && !gesture.current)
-                                spanTap(
-                                  span,
-                                  !!onUpdateSpans &&
-                                    (multiple || event.shiftKey || event.metaKey || event.ctrlKey),
-                                );
-                            }}
-                            onPointerDown={(event) => begin(event, span, 'move')}
-                            onKeyDown={(event) => moveOnKey(event, span)}
-                          >
-                            <span>{name}</span>
-                          </button>
-                          <span
-                            aria-hidden="true"
-                            className="studio-score-grip studio-score-grip-start"
-                            onPointerDown={(event) => begin(event, span, 'start')}
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="studio-score-grip studio-score-grip-end"
-                            onPointerDown={(event) => begin(event, span, 'end')}
-                          />
-                        </div>
-                      );
-                    })}
-                    {previewByChannel.get(channel.id)?.map((edit) => (
-                      <span
-                        key={edit.spanId}
-                        className="studio-score-span-preview"
-                        aria-hidden="true"
-                        style={spanStyle(edit, pixelsPerFrame)}
-                      />
-                    ))}
-                    {castPreview?.channelId === channel.id && (
-                      <span
-                        className="studio-score-cast-target"
-                        aria-hidden="true"
-                        style={{ left: castPreview.firstFrame * pixelsPerFrame }}
-                      />
-                    )}
-                  </div>
-                </li>,
-                ...(selectedSpan?.channelId === channel.id && selectedSprite && !selectedAudio
-                  ? keyframeTracks.map((track) => (
-                      <StudioScoreKeyframeTrack
-                        key={`keyframes/${track.id}`}
-                        track={track}
-                        span={selectedSpan}
-                        spriteName={selectedSprite.name}
-                        pixelsPerFrame={pixelsPerFrame}
-                        editable={!!onEditKeyframe}
-                        selectedKeyframeId={selectedKeyframeId}
-                        onMove={onMoveKeyframe}
-                        onSelect={(keyframe) =>
-                          openKeyframe(
-                            selectedSpan.id,
-                            track.property,
-                            keyframe.id,
-                            selectedSpan.firstFrame + keyframe.frame,
-                          )
-                        }
-                      />
-                    ))
-                  : []),
-              ])}
-            </ul>
+            {channelRows}
           </div>
         </div>
       )}

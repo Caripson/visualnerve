@@ -2,9 +2,7 @@ import { useI18n } from '../i18n';
 import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { VaultSession, VaultSessionOperation } from './vault-session';
 
-const legacySnapshot = Object.freeze({ epoch: undefined, status: 'unlocked' });
 const noSubscription = () => () => {};
-const legacyState = () => legacySnapshot;
 
 /** A late module download never publishes UI under a replacement vault session. */
 export function WorkspaceLoader({
@@ -15,18 +13,18 @@ export function WorkspaceLoader({
   load: () => Promise<{ default: ComponentType }>;
 }) {
   const { t } = useI18n();
-  const snapshot = useSyncExternalStore(
-    session?.subscribe ?? noSubscription,
-    session?.getSnapshot ?? legacyState,
-  );
+  // Deadline updates do not change which session owns the loaded editor.
+  const epoch = useSyncExternalStore(session?.subscribe ?? noSubscription, () => {
+    const snapshot = session?.getSnapshot();
+    return snapshot && snapshot.status !== 'unlocked' ? null : snapshot?.epoch;
+  });
   const [ready, setReady] = useState<{
     epoch?: number;
     Surface?: ComponentType;
     failed?: boolean;
   }>();
   useEffect(() => {
-    if (snapshot.status !== 'unlocked') return;
-    const epoch = snapshot.epoch;
+    if (epoch === null) return;
     const controller = new AbortController();
     let operation: VaultSessionOperation | undefined;
     setReady(undefined);
@@ -48,15 +46,15 @@ export function WorkspaceLoader({
       controller.abort();
       operation?.dispose();
     };
-  }, [session, snapshot.status, snapshot.epoch, load]);
-  if (snapshot.status !== 'unlocked') return null;
-  if (ready?.epoch === snapshot.epoch && ready?.failed)
+  }, [session, epoch, load]);
+  if (epoch === null) return null;
+  if (ready?.epoch === epoch && ready?.failed)
     return (
       <div className="workspace-loading" role="alert">
         <p>{t('security.loader.failed')}</p>
         <button onClick={() => window.location.reload()}>{t('security.loader.reload')}</button>
       </div>
     );
-  const Surface = ready?.epoch === snapshot.epoch ? ready?.Surface : undefined;
+  const Surface = ready?.epoch === epoch ? ready?.Surface : undefined;
   return Surface ? <Surface /> : <p role="status">{t('security.loader.loading')}</p>;
 }

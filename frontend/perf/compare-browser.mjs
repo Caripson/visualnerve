@@ -16,6 +16,18 @@ const metrics = [
     higherIsBetter: true,
     optional: true,
   },
+  {
+    name: 'scoreFramesPerSecond',
+    read: (sample) => sample.playback?.scoreFramesPerSecond,
+    higherIsBetter: true,
+    optional: true,
+  },
+  {
+    name: 'callbackHz',
+    read: (sample) => sample.playback?.callbackHz,
+    higherIsBetter: true,
+    optional: true,
+  },
 ];
 
 function requireCondition(condition, message) {

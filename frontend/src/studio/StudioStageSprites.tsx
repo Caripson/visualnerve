@@ -1,5 +1,6 @@
 import { ViewportPortal, useReactFlow } from '@xyflow/react';
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -15,7 +16,13 @@ import {
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
-import type { SpriteInstance, StudioProjectV1, StudioStageFrame } from './document';
+import type {
+  CastMember,
+  SpriteInstance,
+  StudioAssetV1,
+  StudioProjectV1,
+  StudioStageFrame,
+} from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import type { StudioMediaPlayback } from './media-projection';
 import {
@@ -163,6 +170,96 @@ function StageActivationButton({
     </button>
   );
 }
+
+const StageSpriteArtwork = memo(function StageSpriteArtwork({
+  member,
+  asset,
+  video,
+  nodeTitle,
+  widthPx,
+  heightPx,
+  color,
+  onActivate,
+  hidden,
+  available = true,
+}: {
+  member: CastMember;
+  asset?: StudioAssetV1;
+  video?: StudioMediaPlayback;
+  nodeTitle?: string;
+  widthPx: number;
+  heightPx: number;
+  color?: string;
+  onActivate?: (input: StageActivationInput) => void;
+  hidden?: boolean;
+  available?: boolean;
+}) {
+  if (asset) {
+    const url = `data:${asset.mime};base64,${asset.data}`;
+    return (
+      <>
+        <img src={url} alt={member.name} draggable={false} />
+        {color && (
+          <span
+            className="studio-stage-asset-tint"
+            aria-hidden="true"
+            style={{ backgroundColor: color, maskImage: `url("${url}")` }}
+          />
+        )}
+      </>
+    );
+  }
+  if (video) return <StageVideoArtwork clip={video} color={color} />;
+
+  const { content } = member;
+  const button = content.kind === 'button';
+  const label = content.kind === 'text' || button ? content.text : nodeTitle;
+  const artwork =
+    (content.kind === 'text' && content.style) || button ? (
+      <span className="studio-stage-text-content">{label}</span>
+    ) : (
+      label
+    );
+  const paint = stageSpritePaint(content, widthPx, heightPx, color);
+  const text = paint.textStyle;
+  const appearance: CSSProperties = {
+    backgroundColor: paint.fill,
+    borderColor: paint.stroke,
+    borderWidth: paint.strokeWidthPx,
+    padding: paint.paddingPx,
+    color: text?.color,
+    fontSize: text?.fontSizePx,
+    fontWeight: button ? stageButtonFontWeight : text?.fontWeight,
+    fontStyle: text?.fontStyle,
+    textAlign: text?.textAlign,
+  };
+  if (button && onActivate)
+    return (
+      <StageActivationButton
+        castButton
+        style={appearance}
+        hidden={hidden}
+        available={available}
+        onActivate={onActivate}
+      >
+        {artwork}
+      </StageActivationButton>
+    );
+  return (
+    <span
+      className={
+        content.kind === 'shape'
+          ? `studio-stage-shape studio-stage-${content.shape}`
+          : button
+            ? 'studio-stage-shape studio-stage-button'
+            : 'studio-stage-shape'
+      }
+      style={appearance}
+    >
+      {artwork}
+    </span>
+  );
+});
 
 export function StudioStageSprites({
   graph,
@@ -469,9 +566,6 @@ export function StudioStageSprites({
           const { transform, color, opacity, scale } = rendered;
           const { xPx, yPx } = dragging ? preview.position : transform;
           const { widthPx, heightPx, rotationRad } = transform;
-          const assetUrl = asset ? `data:${asset.mime};base64,${asset.data}` : undefined;
-          const paint = stageSpritePaint(content, widthPx, heightPx, color);
-          const text = paint.textStyle;
           const button = content.kind === 'button';
           const activate =
             !interactive && (button || spriteActivationIds?.has(sprite.id))
@@ -485,25 +579,6 @@ export function StudioStageSprites({
                   scale,
                 )
               : false;
-          const label = content.kind === 'text' || button ? content.text : nodeTitle;
-          const authoredTextStyle = content.kind === 'text' && content.style;
-          const artwork =
-            authoredTextStyle || button ? (
-              <span className="studio-stage-text-content">{label}</span>
-            ) : (
-              label
-            );
-          const appearance: CSSProperties = {
-            backgroundColor: paint.fill,
-            borderColor: paint.stroke,
-            borderWidth: paint.strokeWidthPx,
-            padding: paint.paddingPx,
-            color: text?.color,
-            fontSize: text?.fontSizePx,
-            fontWeight: button ? stageButtonFontWeight : text?.fontWeight,
-            fontStyle: text?.fontStyle,
-            textAlign: text?.textAlign,
-          };
           const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
           const available = buttonAvailable?.(sprite.id) !== false;
           return (
@@ -556,43 +631,18 @@ export function StudioStageSprites({
                 transform: `rotate(${rotationRad}rad)${scale !== 1 ? ` scale(${scale})` : ''}`,
               }}
             >
-              {assetUrl ? (
-                <>
-                  <img src={assetUrl} alt={member.name} draggable={false} />
-                  {color && (
-                    <span
-                      className="studio-stage-asset-tint"
-                      aria-hidden="true"
-                      style={{ backgroundColor: color, maskImage: `url("${assetUrl}")` }}
-                    />
-                  )}
-                </>
-              ) : video ? (
-                <StageVideoArtwork clip={video} color={color} />
-              ) : button && activate ? (
-                <StageActivationButton
-                  castButton
-                  style={appearance}
-                  hidden={invisible}
-                  available={available}
-                  onActivate={(input) => activate(sprite.id, input)}
-                >
-                  {artwork}
-                </StageActivationButton>
-              ) : (
-                <span
-                  className={
-                    content.kind === 'shape'
-                      ? `studio-stage-shape studio-stage-${content.shape}`
-                      : button
-                        ? 'studio-stage-shape studio-stage-button'
-                        : 'studio-stage-shape'
-                  }
-                  style={appearance}
-                >
-                  {artwork}
-                </span>
-              )}
+              <StageSpriteArtwork
+                member={member}
+                asset={asset}
+                video={video}
+                nodeTitle={nodeTitle}
+                widthPx={widthPx}
+                heightPx={heightPx}
+                color={color}
+                onActivate={button && activate ? (input) => activate(sprite.id, input) : undefined}
+                hidden={button && invisible}
+                available={available}
+              />
               {activate && !button && !invisible && (
                 <StageActivationButton
                   label={`Activate ${sprite.name}`}

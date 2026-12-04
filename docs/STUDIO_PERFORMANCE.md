@@ -20,13 +20,13 @@ VN_SOAK_OUTPUT_DIR=/tmp/studio-soak npx playwright test --config perf/soak.confi
 
 Projekten använder seed 42 och samma 30 sekunders Score-sekvens med ett positionsspår per sprite. Varje mätning passar in hela Charts-vyn och kontrollerar att alla noder, kopplingar och sprites finns i DOM. Varje försök använder en ny webbläsarkontext efter att provprojektet och Player-paketet har förberetts. Filhash, revision, värd, versioner, storlek och inställningar finns i JSON.
 
-Playwright kör normalt fem försök per profil och yta. `VN_PERF_ATTEMPTS`, `VN_PERF_PLAYBACK_MS`, `VN_PERF_CYCLES` och `VN_PERF_CPU_THROTTLE` ändrar repetition, mätfönster, antal Play/Pause/Reset och Chromiums CPU-emulering. `VN_PERF_CPU_PROFILE_DIR` tar separata huvudtrådsprofiler under uppspelning. Kör mätningarna utan andra aktiva webbläsartester. Jämförelseverktyget parar försök i samma ordning för samma projekt och inställningar. Det flaggar en försämring större än 20 procent i minst tre av fem jämförbara försök. Felaktiga och ofullständiga försök lämnas kvar i rapporten.
+Playwright kör normalt fem försök per profil och yta. `VN_PERF_ATTEMPTS`, `VN_PERF_PLAYBACK_MS`, `VN_PERF_CYCLES` och `VN_PERF_CPU_THROTTLE` ändrar repetition, mätfönster, antal Play/Pause/Reset och Chromiums CPU-emulering. `VN_PERF_CPU_PROFILE_DIR` tar separata huvudtrådsprofiler under uppspelning. Kör mätningarna utan andra aktiva webbläsartester. Jämförelseverktyget parar försök i samma ordning för samma projekt och inställningar. Det flaggar en försämring större än 20 procent i minst tre av fem jämförbara försök, även för logisk Score-takt och bildrutecallbackar per sekund. Felaktiga och ofullständiga försök lämnas kvar i rapporten.
 
 Långprovet kör editorn och den paketerade Playern i var sin Chromium-process under 30 minuters väggtid. Vite-servern på port 5294 kör utan filbevakning och liveomladdning. Rapporterna `editor.json` och `player.json` uppdateras varje minut med klockor, heap efter GC och det aktiva antalet Workers. Provet kontrollerar att körningen håller takt och att workern stängs när redigeraren väljer **Stop run** eller Player byter paket. Använd en ny rapportkatalog för varje körning. `VN_SOAK_SECONDS=7 VN_SOAK_SAMPLE_SECONDS=2` ger ett kort prov med samma kontroller.
 
 ## Tolka mätvärdena
 
-- **Redo** i editor mäts från klicket på upplåsning till att arbetsytans innehåll har renderats. Player mäts från navigeringsstart. Player-testet använder den kompilerade fristående spelaren. Editortestet kör den Studio-kapabla utvecklingsversionen av React och Vite.
+- **Redo** i editor mäts från upplåsningsklicket till den första bildrutecallbacken där diagramtiteln, Stage med förväntat antal sprites och Charts syns. Äldre rapporter använde Playwrights avläsning efter att ytorna dök upp. Jämförelseverktyget kräver samma startmätning i båda rapporterna. Player mäts från navigeringsstart och använder den kompilerade fristående spelaren. Editortestet kör utvecklingsversionen av React och Vite med Studio aktiverat.
 - **Svarstid** mäts från klickhändelsen till första efterföljande observationsbildruta där transporten visar det nya läget. Playwright klickar de riktiga kontrollerna och rapporterar tidsgränser separat. Det första Play kan inkludera initiering av en Worker och det sparade projektets körning. Redan startade körningar har egna värden i serien.
 - **Bildrutecallbackar** och p95-avståndet mellan dem mäter hur regelbundet webbläsaren kan ge huvudtråden utrymme. **Observerade Score-uppdateringar** räknar separata bildrutor som faktiskt blev synliga under samplingen. Score-positionens framsteg per sekund mäts också. Dessa värden kan skilja sig när flera logiska bildrutor passeras mellan publicerade lägen.
 - **Kvarvarande JavaScript-heap** i Chrome mäts efter tvingad GC i renderingsprocessen. Node-provet mäter separat heap och RSS för den accelererade körningen. Den rapporterar även solver-tid, adaptertid och schemaläggarens övriga arbete. En låg bildrutetid säger ingenting om modellens determinism, som verifieras mot sparat tillstånd och simuleringsmotorn.
@@ -62,6 +62,23 @@ Fem försök per profil och yta jämförde `a3361cd` och `b714935` på samma M5 
 | Stor, Player | 59,7 → 59,7 | 16,8 → 16,8 | 15,1 → 29,9 | 32 → 33 | 32 → 33 |
 
 Jämförelsen flaggade p95 mellan bildrutecallbackar i den stora editorn i samtliga fem försökspar. Den stora editorns uppmätta pauser och återställningar ligger också över det provisoriska responsmålet på 100 ms p95. Kandidaten ligger kvar i dev för vidare renderingsarbete och prov på svagare fysisk hårdvara. [Baslinje](acceptance/studio-browser-pacing-baseline.json) · [Kandidat](acceptance/studio-browser-pacing.json) · [Jämförelse](acceptance/studio-browser-pacing-comparison.json)
+
+## Rendering under uppspelning
+
+Score återanvänder kanalraderna så länge innehåll, markering och dragläge är desamma. Stage återanvänder spriteinnehållet medan positioner och träffytor fortsätter att uppdateras. Explain-redigerarens utkast ligger kvar när Score avancerar. Editorn återanvänder sin vy när valvet uppdaterar tidsgränserna.
+
+Fem försök per profil och yta kördes på Apple M5 Pro med 24 GiB minne och Chrome 158.0.8127.108 vid 1 440×900. Baslinjen var det verifierade git-arkivet för `21fd827`. Kandidaten använde samma arkiv med renderingsändringarna och samma mätharness. Patchens SHA-256 och Player-paketens identiteter finns i råfilerna. Tabellen visar medianen över fem försök. Paus och Reset mäts som p95 inom varje försök.
+
+| Profil och yta | Redo, ms | p95 mellan callbackar, ms | Synliga Score-uppdateringar/s | Logiska Score-bildrutor/s | Pause p95, ms | Reset p95, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Referens, editor | 827 → 777 | 16,7 → 16,8 | 29,8 → 29,9 | 29,8 → 29,9 | 47 → 34 | 33 → 32 |
+| Stor, editor | 2 174 → 2 326 | 49,9 → 33,4 | 15,6 → 16,8 | 30,3 → 29,8 | 119 → 67 | 96 → 67 |
+| Referens, Player | 74 → 73 | 16,7 → 16,8 | 29,8 → 29,8 | 29,8 → 29,8 | 32 → 31 | 32 → 32 |
+| Stor, Player | 99 → 103 | 16,7 → 16,7 | 29,9 → 29,9 | 29,9 → 29,9 | 32 → 32 | 33 → 32 |
+
+I ett separat startprov blev Stage färdig omkring 60 ms tidigare med valvändringen, medan Playwrights avläsning kom omkring 250 ms senare. Den parade jämförelsen ovan använder webbläsarens markering för båda revisionerna. Jämförelsen flaggade inga försämringar över 20 procent i minst tre av fem par. I den stora editorns fem nya försök var Paus som högst 79,7 ms p95 och Reset som högst 75,4 ms p95. Bildrutetiden i den stora editorn ligger fortfarande över den äldre baslinjen på 16,8 ms. Prov på en svagare fysisk enhet återstår före stabil release. [Före](acceptance/studio-browser-rendering-before.json) · [Efter](acceptance/studio-browser-rendering-after.json) · [Jämförelse](acceptance/studio-browser-rendering-comparison.json)
+
+Efter tre Play/Pause/Reset-cykler var medianen för editorns JavaScript-heap efter GC 29,4 → 31,0 MB i referensprojektet och 87,9 → 86,6 MB i det stora projektet. Player låg på 6,4 → 6,4 MB respektive 9,5 → 9,6 MB. [Heap per cykel och försök](acceptance/studio-browser-rendering-after.json)
 
 ## Körningscykler och fysik
 

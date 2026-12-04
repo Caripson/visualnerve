@@ -24,6 +24,9 @@ const surface = { default: PrivateEditor };
 function sessionFixture(status: VaultSessionSnapshot['status'] = 'unlocked') {
   let snapshot: VaultSessionSnapshot = { status, epoch: 1 };
   const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
   const operations: (VaultSessionOperation & { dispose: ReturnType<typeof vi.fn> })[] = [];
   let validation = async () => {};
   let valid = true;
@@ -81,7 +84,11 @@ function sessionFixture(status: VaultSessionSnapshot['status'] = 'unlocked') {
     },
     publish: (status: VaultSessionSnapshot['status']) => {
       snapshot = { status, epoch: snapshot.epoch! + 1 };
-      for (const listener of listeners) listener();
+      notify();
+    },
+    refreshIdleDeadline: (idleExpiresAt: number) => {
+      snapshot = { ...snapshot, idleExpiresAt };
+      notify();
     },
   };
 }
@@ -131,6 +138,22 @@ describe('private workspace dynamic entry', () => {
     expect(screen.queryByText('Stale private editor')).toBeNull();
     expect(screen.getByText('Private editor mounted')).toBeInTheDocument();
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps vault clock refreshes from rendering the editor again', async () => {
+    const fixture = sessionFixture();
+    const editor = vi.fn(PrivateEditor);
+    const load = vi.fn(async () => ({ default: editor }));
+    render(<WorkspaceLoader session={fixture.session} load={load} />);
+    await screen.findByText('Private editor mounted');
+    expect(editor).toHaveBeenCalledOnce();
+
+    await act(async () => fixture.refreshIdleDeadline(30_000));
+    expect(editor).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledOnce();
+
+    await act(async () => fixture.publish('locked'));
+    expect(screen.queryByText('Private editor mounted')).toBeNull();
   });
 
   it('rejects a failed lease check and disposes without rendering any private content', async () => {
