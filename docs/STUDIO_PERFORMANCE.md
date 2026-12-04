@@ -1,0 +1,74 @@
+# Prestanda och tillgänglighet i Studio
+
+## Kör samma prov igen
+
+Kör från `frontend` med repots Node- och npm-version. Webbläsarprovet startar en separat Studio-server på port 5292 och skapar egna krypterade provytor. Det laddar varje exporterad Player från en statisk loopback-adress. Välj installationen av Chromium med `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` eller använd Playwrights installerade Chromium.
+
+```sh
+VN_PERF_PROFILES=reference,large VN_PERF_OUTPUT=/tmp/studio-browser.json npm run perf:studio
+node perf/compare-browser.mjs /tmp/studio-baseline.json /tmp/studio-browser.json
+node --expose-gc perf/studio-runtime.mjs > /tmp/studio-runtime.json
+npx playwright test --config perf/player-matrix.config.ts
+```
+
+| Profil | Noder | Kopplingar | Sprites |
+| --- | ---: | ---: | ---: |
+| `reference` | 50 | 75 | 25 |
+| `large` | 500 | 750 | 250 |
+| `stress` | 1 000 | 1 500 | 500 |
+
+Projekten använder seed 42 och samma 30 sekunders Score-sekvens med ett positionsspår per sprite. Varje mätning passar in hela Charts-vyn och kontrollerar att alla noder, kopplingar och sprites finns i DOM. Varje försök använder en ny webbläsarkontext efter att provprojektet och Player-paketet har förberetts. Filhash, revision, värd, versioner, storlek och inställningar finns i JSON.
+
+Playwright kör normalt fem försök per profil och yta. `VN_PERF_ATTEMPTS`, `VN_PERF_PLAYBACK_MS`, `VN_PERF_CYCLES` och `VN_PERF_CPU_THROTTLE` ändrar repetition, mätfönster, antal Play/Pause/Reset och Chromiums CPU-emulering. `VN_PERF_CPU_PROFILE_DIR` tar separata huvudtrådsprofiler under uppspelning. Kör mätningarna utan andra aktiva webbläsartester. Jämförelseverktyget parar försök i samma ordning för samma projekt och inställningar. Det flaggar en försämring större än 20 procent i minst tre av fem jämförbara försök. Felaktiga och ofullständiga försök lämnas kvar i rapporten.
+
+## Tolka mätvärdena
+
+- **Redo** i editor mäts från klicket på upplåsning till att arbetsytans innehåll har renderats. Player mäts från navigeringsstart. Player-testet använder den kompilerade fristående spelaren. Editortestet kör den Studio-kapabla utvecklingsversionen av React och Vite.
+- **Svarstid** mäts från klickhändelsen till första efterföljande observationsbildruta där transporten visar det nya läget. Playwright klickar de riktiga kontrollerna och rapporterar tidsgränser separat. Det första Play kan inkludera initiering av en Worker och det sparade projektets körning. Redan startade körningar har egna värden i serien.
+- **Bildrutecallbackar** och p95-avståndet mellan dem mäter hur regelbundet webbläsaren kan ge huvudtråden utrymme. **Observerade Score-uppdateringar** räknar separata bildrutor som faktiskt blev synliga under samplingen. Score-positionens framsteg per sekund mäts också. Dessa värden kan skilja sig när flera logiska bildrutor passeras mellan publicerade lägen.
+- **Kvarvarande JavaScript-heap** i Chrome mäts efter tvingad GC i renderingsprocessen. Node-provet mäter separat heap och RSS för den accelererade körningen. Den rapporterar även solver-tid, adaptertid och schemaläggarens övriga arbete. En låg bildrutetid säger ingenting om modellens determinism, som verifieras mot sparat tillstånd och simuleringsmotorn.
+
+## Referenstest inför release
+
+Fem försök per profil och yta kördes på samma Apple M5 Pro med 24 GiB minne och Chrome 158.0.8127.91 i headless-läge. Vyn var 1 440×900 och CPU kördes utan emulerad nedväxling. Här visar varje cell medianen över fem försök. Svarstiderna för Play, Pause och Reset rapporteras som p95 inom varje försök.
+
+| Profil och yta | Redo, ms | Callbackar/s | p95 mellan callbackar, ms | Observerade Score-uppdateringar/s | Play p95, ms | Pause p95, ms | Reset p95, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Referens, editor | 998 → 916 | 59,0 → 59,8 | 16,8 → 16,7 | 15,9 → 14,7 | 508 → 297 | 66 → 111 | 41 → 32 |
+| Stor, editor | 2 573 → 2 436 | 8,2 → 53,4 | 150,0 → 33,3 | 8,0 → 14,8 | 4 997 → 2 727 | 1 525 → 225 | 202 → 82 |
+| Referens, Player | 81 → 73 | 59,7 → 59,7 | 16,8 → 16,7 | 15,9 → 15,1 | 48 → 48 | 33 → 32 | 33 → 32 |
+| Stor, Player | 101 → 100 | 59,7 → 59,7 | 16,8 → 16,7 | 15,1 → 15,1 | 48 → 48 | 32 → 31 | 33 → 33 |
+
+Mätserierna jämför `a9e348e` och `a3361cd`. Profileraren visade React-arbete i Chart-noder, kopplingar och Score-rader under uppspelningen. Efter ändringen uppdateras den vanliga diagramvyn när dess diagramdata eller vy ändras. Stage och Score kan fortsätta spela utan att rita om oförändrade Charts. Chart-aktivering, dockning, Score-väntan, paus, förhandsvisning, återställning och den befintliga stora Overview-regressionen verifierades separat. [Före](acceptance/studio-browser-before.json) · [Efter](acceptance/studio-browser-after.json) · [Jämförelse](acceptance/studio-browser-comparison.json)
+
+Jämförelsen flaggade paus i referenseditorn i tre av fem försök. I de nya serierna tog den första pausen efter mätfönstret 83–115 ms. De följande pauserna under samma körning tog 30–34 ms. Tre separata spårningar av den nya revisionen visar att arbetsytans tillståndskontroll tog 57–69 ms när klicket samtidigt registrerade betrodd aktivitet. Efter att Worker fick kommandot tog det 4–11 ms tills statusen ändrades i DOM. Vid omedelbar upprepning tog tillståndskontrollen 22–23 ms. Pausfördröjningen och den synliga Score-frekvensen på omkring 15 uppdateringar per sekund är öppna releasefall. [Paustidens delsteg](acceptance/studio-pause-trace.jsonl)
+
+De provisoriska releasevärdena på en svagare fysisk enhet är 100 ms p95 för lokal respons och 30 bildrutor per sekund för referensuppspelningen. Mätningarna ovan avser utvecklingseditorn och den paketerade Playern på M5 Pro. Baslinjerna används för jämförelse medan de återstående provfallen körs.
+
+I ett separat stressförsök med 1 000 noder, 1 500 kopplingar och 500 sprites kunde både editor och Player starta, pausa och återställa. Editorn nådde 10,9 callbackar per sekund och pausen tog 366 ms. Player nådde 59,6 callbackar per sekund och pausen tog 27 ms. [Stressförsök](acceptance/studio-browser-stress.json)
+
+## Körningscykler och fysik
+
+Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. Heapförloppet följs vidare i en lång browserkörning med mätpunkter efter stängning. [Browsercykler](acceptance/studio-browser-lifecycle.json)
+
+Node 22.23.5 körde 100 separata start-, paus-, återställnings- och stängningscykler genom den riktiga Studio-schemaläggaren. Fysikprovet använde tre fasta hinder och fem försök per belastning. Solvertid anges som medianen av p95 per fysiksteg. Schematiden avser arbetet som krävdes för att avancera 20 logiska sekunder, inklusive solvern.
+
+| Dynamiska cirklar | Totalt antal kroppar | Schematid, ms | Solversteg p95, ms |
+| ---: | ---: | ---: | ---: |
+| 10 | 13 | 29,5 | 0,026 |
+| 32 | 35 | 124,2 | 0,113 |
+| 61 | 64 | 263,0 | 0,243 |
+
+Vid 65 och 103 kroppar avvisade dokumentvalideringen körningen med 413 och Studio-runtime avvisade den på samma gräns. Provet på 64 kroppar körde 30 logiska minuter på 22,7 sekunder väggtid, med 108 000 fasta fysiksteg. Det slutliga modellresultatet stämde exakt med en oberoende körning i den befintliga simuleringsmotorn. Score-, Behavior- och kontaktspår stannade vid sina fasta gränser. Node-heapen efter GC var 11,3 MB före körningen, 13,3 MB vid horisonten och 10,2 MB efter återställning och stängning. RSS låg då kvar på 148,9 MB jämfört med 123,8 MB före provet. En browserkörning på 30 minuters väggtid återstår. [Worker och fysik](acceptance/studio-runtime-baseline.json)
+
+## Player på liten och stor skärm
+
+| Webbläsare | Verifiering |
+| --- | --- |
+| Chrome 158.0.8127.91 | Sex vyer, tangentbord, touch, reducerad rörelse och Axe |
+| Edge 158.0.4370.45 | Sex vyer, tangentbord, touch, reducerad rörelse och Axe |
+| Playwright WebKit 26.6 | Sex vyer, tangentbord, touch, reducerad rörelse och Axe |
+| Firefox 155 | Testprofilen gick inte att starta på mätmaskinen |
+| Safari 27.0.1 | WebDriver krävde lokal inställning för fjärrautomation |
+
+Matrisen körde ett exporterat köexempel vid 360×800, 390×844, 768×1024, 844×390 i liggande läge, 1280×800 och 1920×1080. Alla tre körbara webbläsare verifierade synligt tangentbordsfokus, Play/Pause/Reset, kövärdet som text och aktivering med touch i liggande läge. Axe rapporterade inga WCAG A/AA-träffar i de två provade kombinationerna 390 px i mörkt tema och 1280 px i ljust tema. Matrisen använder Playwrights touch- och viewportemulering. Verklig mobil, fysisk svagare värd och de två återstående webbläsarna följer i releasekontrollen.

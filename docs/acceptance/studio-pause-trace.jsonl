@@ -1,0 +1,6 @@
+{"trial":1,"phase":"first","trace":[["activity start",-0.2],["click",0],["session check start",0],["session check end",56.5],["worker send studio-pause",56.5],["DOM shows Paused",60.6],["activity end",66.1]]}
+{"trial":1,"phase":"warm","trace":[["activity start",-0.3],["activity end",-0.3],["click",0],["session check start",0],["session check end",23.3],["worker send studio-pause",23.3],["DOM shows Paused",31.1]]}
+{"trial":2,"phase":"first","trace":[["activity start",-0.3],["click",0],["session check start",0.1],["session check end",69],["worker send studio-pause",69],["DOM shows Paused",77.5],["activity end",82.8]]}
+{"trial":2,"phase":"warm","trace":[["activity start",-0.3],["activity end",-0.3],["click",0],["session check start",0],["session check end",23.4],["worker send studio-pause",23.4],["DOM shows Paused",34.3]]}
+{"trial":3,"phase":"first","trace":[["activity start",-0.2],["click",0],["session check start",0.1],["session check end",67.6],["worker send studio-pause",67.6],["activity end",74.7],["DOM shows Paused",78.3]]}
+{"trial":3,"phase":"warm","trace":[["activity start",-0.3],["activity end",-0.3],["click",0],["session check start",0],["session check end",21.6],["worker send studio-pause",21.6],["DOM shows Paused",28.4]]}

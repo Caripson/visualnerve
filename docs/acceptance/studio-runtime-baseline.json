@@ -1,0 +1,368 @@
+{
+  "formatVersion": 1,
+  "revision": "a3361cdabacd9434c3d2f9db6dad9565df81716d",
+  "modifiedTrackedFiles": [],
+  "host": {
+    "platform": "darwin",
+    "osRelease": "27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 15,
+    "availableParallelism": 15,
+    "memoryBytes": 25769803776,
+    "node": "v22.23.5",
+    "nodeFlags": [
+      "--expose-gc"
+    ],
+    "forcedGc": true
+  },
+  "scope": "Node process, production runtime classes, no browser, accelerated logical clock",
+  "seed": 42,
+  "physicsLogicalSecondsPerSample": 20,
+  "physicsBodyLimit": 64,
+  "physics": [
+    {
+      "circles": 10,
+      "staticObstacles": 3,
+      "totalBodies": 13,
+      "samples": [
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 5.185,
+          "workerAdvanceMs": 46.209,
+          "solverMs": 43.699,
+          "solverP95StepMs": 0.078,
+          "physicsAdapterMs": 0.429,
+          "workerOutsidePhysicsMs": 2.082,
+          "contactRows": 214,
+          "finalStateSha256": "2c410cc2d51864f4e88bee7d21532a984a7e733648e30829bdd74ad5ae4ab4ce"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 1.877,
+          "workerAdvanceMs": 31.552,
+          "solverMs": 29.388,
+          "solverP95StepMs": 0.03,
+          "physicsAdapterMs": 0.473,
+          "workerOutsidePhysicsMs": 1.691,
+          "contactRows": 214,
+          "finalStateSha256": "2c410cc2d51864f4e88bee7d21532a984a7e733648e30829bdd74ad5ae4ab4ce"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 1.756,
+          "workerAdvanceMs": 29.537,
+          "solverMs": 27.985,
+          "solverP95StepMs": 0.026,
+          "physicsAdapterMs": 0.379,
+          "workerOutsidePhysicsMs": 1.172,
+          "contactRows": 214,
+          "finalStateSha256": "2c410cc2d51864f4e88bee7d21532a984a7e733648e30829bdd74ad5ae4ab4ce"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 1.747,
+          "workerAdvanceMs": 29.041,
+          "solverMs": 27.712,
+          "solverP95StepMs": 0.026,
+          "physicsAdapterMs": 0.365,
+          "workerOutsidePhysicsMs": 0.964,
+          "contactRows": 214,
+          "finalStateSha256": "2c410cc2d51864f4e88bee7d21532a984a7e733648e30829bdd74ad5ae4ab4ce"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 1.744,
+          "workerAdvanceMs": 28.838,
+          "solverMs": 27.608,
+          "solverP95StepMs": 0.026,
+          "physicsAdapterMs": 0.213,
+          "workerOutsidePhysicsMs": 1.018,
+          "contactRows": 214,
+          "finalStateSha256": "2c410cc2d51864f4e88bee7d21532a984a7e733648e30829bdd74ad5ae4ab4ce"
+        }
+      ]
+    },
+    {
+      "circles": 32,
+      "staticObstacles": 3,
+      "totalBodies": 35,
+      "samples": [
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 7.502,
+          "workerAdvanceMs": 123.666,
+          "solverMs": 121.177,
+          "solverP95StepMs": 0.112,
+          "physicsAdapterMs": 0.973,
+          "workerOutsidePhysicsMs": 1.516,
+          "contactRows": 5754,
+          "finalStateSha256": "ccf0d3188338eb5a0e448973c8055bbd4029fd27758dc862412b41815b7f338e"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 7.415,
+          "workerAdvanceMs": 124.215,
+          "solverMs": 121.929,
+          "solverP95StepMs": 0.113,
+          "physicsAdapterMs": 0.727,
+          "workerOutsidePhysicsMs": 1.56,
+          "contactRows": 5754,
+          "finalStateSha256": "ccf0d3188338eb5a0e448973c8055bbd4029fd27758dc862412b41815b7f338e"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 7.448,
+          "workerAdvanceMs": 123.773,
+          "solverMs": 121.763,
+          "solverP95StepMs": 0.112,
+          "physicsAdapterMs": 0.725,
+          "workerOutsidePhysicsMs": 1.285,
+          "contactRows": 5754,
+          "finalStateSha256": "ccf0d3188338eb5a0e448973c8055bbd4029fd27758dc862412b41815b7f338e"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 7.786,
+          "workerAdvanceMs": 126.969,
+          "solverMs": 124.928,
+          "solverP95StepMs": 0.119,
+          "physicsAdapterMs": 0.743,
+          "workerOutsidePhysicsMs": 1.297,
+          "contactRows": 5754,
+          "finalStateSha256": "ccf0d3188338eb5a0e448973c8055bbd4029fd27758dc862412b41815b7f338e"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 7.613,
+          "workerAdvanceMs": 127.051,
+          "solverMs": 125.058,
+          "solverP95StepMs": 0.115,
+          "physicsAdapterMs": 0.747,
+          "workerOutsidePhysicsMs": 1.246,
+          "contactRows": 5754,
+          "finalStateSha256": "ccf0d3188338eb5a0e448973c8055bbd4029fd27758dc862412b41815b7f338e"
+        }
+      ]
+    },
+    {
+      "circles": 61,
+      "staticObstacles": 3,
+      "totalBodies": 64,
+      "samples": [
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 15.619,
+          "workerAdvanceMs": 266.02,
+          "solverMs": 263.289,
+          "solverP95StepMs": 0.246,
+          "physicsAdapterMs": 1.442,
+          "workerOutsidePhysicsMs": 1.289,
+          "contactRows": 10865,
+          "finalStateSha256": "249529c613f592ebf669e562da2347df474fbc7dba51868aa776e62186a17860"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 15.646,
+          "workerAdvanceMs": 263.04,
+          "solverMs": 260.482,
+          "solverP95StepMs": 0.243,
+          "physicsAdapterMs": 1.453,
+          "workerOutsidePhysicsMs": 1.104,
+          "contactRows": 10865,
+          "finalStateSha256": "249529c613f592ebf669e562da2347df474fbc7dba51868aa776e62186a17860"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 15.652,
+          "workerAdvanceMs": 262.689,
+          "solverMs": 260.264,
+          "solverP95StepMs": 0.243,
+          "physicsAdapterMs": 1.421,
+          "workerOutsidePhysicsMs": 1.004,
+          "contactRows": 10865,
+          "finalStateSha256": "249529c613f592ebf669e562da2347df474fbc7dba51868aa776e62186a17860"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 15.431,
+          "workerAdvanceMs": 264.605,
+          "solverMs": 262.094,
+          "solverP95StepMs": 0.244,
+          "physicsAdapterMs": 1.42,
+          "workerOutsidePhysicsMs": 1.092,
+          "contactRows": 10865,
+          "finalStateSha256": "249529c613f592ebf669e562da2347df474fbc7dba51868aa776e62186a17860"
+        },
+        {
+          "schedulerSlices": 19,
+          "workerP95SliceMs": 15.512,
+          "workerAdvanceMs": 261.448,
+          "solverMs": 259.094,
+          "solverP95StepMs": 0.241,
+          "physicsAdapterMs": 1.415,
+          "workerOutsidePhysicsMs": 0.939,
+          "contactRows": 10865,
+          "finalStateSha256": "249529c613f592ebf669e562da2347df474fbc7dba51868aa776e62186a17860"
+        }
+      ]
+    }
+  ],
+  "rejected": [
+    {
+      "circles": 62,
+      "totalBodies": 65,
+      "documentStatus": 413
+    },
+    {
+      "circles": 100,
+      "totalBodies": 103,
+      "documentStatus": 413
+    }
+  ],
+  "lifecycle": {
+    "cycles": 100,
+    "cycleP95Ms": 4.455,
+    "heap": [
+      {
+        "cycles": 0,
+        "heapBytes": 10308168,
+        "rssBytes": 120373248
+      },
+      {
+        "cycles": 20,
+        "heapBytes": 10926472,
+        "rssBytes": 122929152
+      },
+      {
+        "cycles": 40,
+        "heapBytes": 10905088,
+        "rssBytes": 123240448
+      },
+      {
+        "cycles": 60,
+        "heapBytes": 10941336,
+        "rssBytes": 123633664
+      },
+      {
+        "cycles": 80,
+        "heapBytes": 11015256,
+        "rssBytes": 123666432
+      },
+      {
+        "cycles": 100,
+        "heapBytes": 11167528,
+        "rssBytes": 124059648
+      }
+    ]
+  },
+  "soak": {
+    "baseline": {
+      "heapBytes": 11256464,
+      "rssBytes": 123797504
+    },
+    "checkpoints": [
+      {
+        "logicalSeconds": 300,
+        "modelEventsRetained": 1803,
+        "modelEventsDropped": 0,
+        "scoreArrivals": 9301,
+        "scoreTraceRows": 4096,
+        "behaviorTraceRows": 301,
+        "behaviorVisits": 301,
+        "physicsContactRows": 512,
+        "physicsCommandRows": 20,
+        "pendingInputs": 0,
+        "heapBytes": 13960048,
+        "rssBytes": 140443648
+      },
+      {
+        "logicalSeconds": 600,
+        "modelEventsRetained": 2000,
+        "modelEventsDropped": 1603,
+        "scoreArrivals": 18601,
+        "scoreTraceRows": 4096,
+        "behaviorTraceRows": 601,
+        "behaviorVisits": 601,
+        "physicsContactRows": 512,
+        "physicsCommandRows": 40,
+        "pendingInputs": 0,
+        "heapBytes": 14154184,
+        "rssBytes": 144293888
+      },
+      {
+        "logicalSeconds": 900,
+        "modelEventsRetained": 2000,
+        "modelEventsDropped": 3403,
+        "scoreArrivals": 27901,
+        "scoreTraceRows": 4096,
+        "behaviorTraceRows": 901,
+        "behaviorVisits": 901,
+        "physicsContactRows": 512,
+        "physicsCommandRows": 60,
+        "pendingInputs": 0,
+        "heapBytes": 14326232,
+        "rssBytes": 144424960
+      },
+      {
+        "logicalSeconds": 1200,
+        "modelEventsRetained": 2000,
+        "modelEventsDropped": 5203,
+        "scoreArrivals": 37201,
+        "scoreTraceRows": 4096,
+        "behaviorTraceRows": 1024,
+        "behaviorVisits": 1201,
+        "physicsContactRows": 512,
+        "physicsCommandRows": 80,
+        "pendingInputs": 0,
+        "heapBytes": 14325448,
+        "rssBytes": 144637952
+      },
+      {
+        "logicalSeconds": 1500,
+        "modelEventsRetained": 2000,
+        "modelEventsDropped": 7003,
+        "scoreArrivals": 46501,
+        "scoreTraceRows": 4096,
+        "behaviorTraceRows": 1024,
+        "behaviorVisits": 1501,
+        "physicsContactRows": 512,
+        "physicsCommandRows": 100,
+        "pendingInputs": 0,
+        "heapBytes": 13202056,
+        "rssBytes": 145113088
+      },
+      {
+        "logicalSeconds": 1800,
+        "modelEventsRetained": 2000,
+        "modelEventsDropped": 8801,
+        "scoreArrivals": 55801,
+        "scoreTraceRows": 4096,
+        "behaviorTraceRows": 1024,
+        "behaviorVisits": 1801,
+        "physicsContactRows": 512,
+        "physicsCommandRows": 120,
+        "pendingInputs": 0,
+        "heapBytes": 13305496,
+        "rssBytes": 146112512
+      }
+    ],
+    "logicalSeconds": 1800,
+    "wallMs": 22745.908,
+    "workerAdvanceMs": 22694.963,
+    "solverMs": 22285.476,
+    "physicsAdapterMs": 70.774,
+    "workerOutsidePhysicsMs": 338.713,
+    "fixedSteps": 108000,
+    "contactRowsProduced": 447568,
+    "afterReset": {
+      "heapBytes": 10665512,
+      "rssBytes": 148865024
+    },
+    "finalStateSha256": "e7497b0f065c9f6799d1b9c13f94056bb304cd6b5c36643120379fe08e2d67c2",
+    "afterDispose": {
+      "heapBytes": 10181888,
+      "rssBytes": 148865024
+    }
+  }
+}

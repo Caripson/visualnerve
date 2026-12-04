@@ -12,6 +12,8 @@ VITE_VISUAL_NERVE_STUDIO_DEV=1 npm run dev -- --port 5183 --strictPort
 
 Med Hugo 0.140 eller nyare tillgängligt i terminalen öppnar **Guide** den lokalt byggda hjälpen direkt från Studio. Sök på `Physics for drawn objects`, eller öppna [Studio-recepten](http://127.0.0.1:5183/help/studio-recipes/).
 
+För stora provprojekt, Player-matrisen och mätningar av Score och fysik, se [prestanda och tillgänglighet i Studio](STUDIO_PERFORMANCE.md).
+
 ## Börja med en Studio-mall
 
 | Mall | Prova | Förväntat resultat |
