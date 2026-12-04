@@ -438,7 +438,7 @@
   padding-block: 0.125rem;
 }
 
-.studio-dock-surface-header[data-movable='true'] {
+.studio-dock-panel-header[data-movable='true'] {
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -448,7 +448,7 @@
   display: none;
 }
 
-.studio-dock-surface-header[data-movable='true']:active {
+.studio-dock-panel-header[data-movable='true']:active {
   cursor: grabbing;
 }
 

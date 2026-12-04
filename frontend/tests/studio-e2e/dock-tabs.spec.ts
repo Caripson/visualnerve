@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openWorkspace } from './fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
@@ -21,6 +21,27 @@ async function arrange(page: Page, name: string) {
   if (!(await source.isVisible()))
     await page.getByText('Arrange panels', { exact: true }).press('Enter');
   await source.selectOption({ label: name });
+}
+
+async function groupCodeWithScore(page: Page) {
+  await windowButton(page).click();
+  await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+  await arrange(page, 'Code');
+  await page.getByRole('combobox', { name: 'Tab with panel' }).selectOption({ label: 'Score' });
+  await windowButton(page).press('Escape');
+}
+
+function plainHeaderPoint(header: Locator) {
+  return header.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    for (const y of [box.top + 18, box.top + 10, box.bottom - 3]) {
+      for (const offset of [0.5, 0.25, 0.75]) {
+        const x = box.left + box.width * offset;
+        if (document.elementFromPoint(x, y) === element) return { x, y };
+      }
+    }
+    throw new Error('Expected an exposed area of the group header.');
+  });
 }
 
 test('groups by drag and keeps Code mounted through tab switching, folding and moves', async ({
@@ -89,6 +110,105 @@ test('groups by drag and keeps Code mounted through tab switching, folding and m
   expect((await score.boundingBox())!.y).toBeLessThan((await inspector.boundingBox())!.y);
 });
 
+test('drags a tab group from its header and moves a single tab from its grip', async ({ page }) => {
+  await openStudio(page);
+  await groupCodeWithScore(page);
+
+  const score = panel(page, 'Score');
+  const code = panel(page, 'Code');
+  const codeTab = code.getByRole('tab', { name: 'Code', exact: true });
+  const input = code.getByLabel('Frame for code', { exact: true });
+  const header = code.locator('.studio-dock-panel-header').first();
+  const dock = page.locator('.studio-dock-body');
+  await expect(code).toHaveAttribute('data-dock', 'bottom');
+  await expect(codeTab).toHaveAttribute('aria-selected', 'true');
+  await input.fill('17');
+  await input.evaluate((element) => (element.dataset.dockProbe = 'original'));
+
+  const from = await plainHeaderPoint(header);
+  const body = await dock.boundingBox();
+  expect(body).not.toBeNull();
+  const middle = body!.x + body!.width / 2;
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(middle, body!.y + 8, { steps: 12 });
+    await expect(dock.locator('[data-dock-zone="top"]')).toHaveAttribute('data-active', 'true');
+    await expect(code).toHaveAttribute('data-dock', 'bottom');
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(code).toHaveAttribute('data-dock', 'top');
+  await expect(codeTab).toHaveAttribute('aria-selected', 'true');
+  await expect(input).toHaveAttribute('data-dock-probe', 'original');
+  await expect(input).toHaveValue('17');
+  await codeTab.press('ArrowLeft');
+  await expect(score).toHaveAttribute('data-dock', 'top');
+  await expect(score.getByRole('tab', { name: 'Score', exact: true })).toBeFocused();
+  await score.getByRole('tab', { name: 'Code', exact: true }).click();
+
+  const grip = await code
+    .getByRole('button', { name: 'Move Code panel', exact: true })
+    .boundingBox();
+  expect(grip).not.toBeNull();
+  await page.mouse.move(grip!.x + grip!.width / 2, grip!.y + grip!.height / 2);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(middle, body!.y + body!.height - 8, { steps: 12 });
+    await expect(dock.locator('[data-dock-zone="bottom"]')).toHaveAttribute('data-active', 'true');
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(code).toHaveAttribute('data-dock', 'bottom');
+  await expect(score).toHaveAttribute('data-dock', 'top');
+  await expect(codeTab).toHaveCount(0);
+  await expect(input).toHaveAttribute('data-dock-probe', 'original');
+  await expect(input).toHaveValue('17');
+});
+
+test.describe('utility group touch', () => {
+  test.use({ hasTouch: true, viewport: { width: 768, height: 1024 } });
+
+  test('moves both tabs by touching the group header', async ({ browserName, context, page }) => {
+    test.skip(browserName !== 'chromium', 'Touch drag dispatch uses Chromium CDP.');
+    await openStudio(page);
+    await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'false');
+    await groupCodeWithScore(page);
+    const code = panel(page, 'Code');
+    const score = panel(page, 'Score');
+    await expect(code).toHaveAttribute('data-dock', 'bottom');
+    const header = code.locator('.studio-dock-panel-header').first();
+    const dock = page.locator('.studio-dock-body');
+    const from = await plainHeaderPoint(header);
+    const bounds = await dock.boundingBox();
+    expect(bounds).not.toBeNull();
+    const to = { x: bounds!.x + bounds!.width / 2, y: bounds!.y + 8 };
+    const client = await context.newCDPSession(page);
+    try {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      for (const progress of [0.2, 0.6, 1]) {
+        const point = {
+          x: from.x + (to.x - from.x) * progress,
+          y: from.y + (to.y - from.y) * progress,
+        };
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+      }
+      await expect(dock.locator('[data-dock-zone="top"]')).toHaveAttribute('data-active', 'true');
+      await expect(code).toHaveAttribute('data-dock', 'bottom');
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally {
+      await client.detach();
+    }
+    await expect(code).toHaveAttribute('data-dock', 'top');
+    await code.getByRole('tab', { name: 'Score', exact: true }).tap();
+    await expect(score).toHaveAttribute('data-dock', 'top');
+    await expect(score.getByRole('tab', { name: 'Score', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+});
+
 test('groups and separates panels from Window on a compact workspace', async ({ page }) => {
   await openStudio(page);
   await page.setViewportSize({ width: 650, height: 850 });
@@ -126,11 +246,7 @@ test('opens the requested frame source through an inactive folded Code tab', asy
   await expect(
     page.getByRole('heading', { name: 'Studio · Checkout Behaviors', level: 1 }),
   ).toBeVisible();
-  await windowButton(page).click();
-  await page.getByRole('button', { name: 'Open Code', exact: true }).click();
-  await arrange(page, 'Code');
-  await page.getByRole('combobox', { name: 'Tab with panel' }).selectOption({ label: 'Score' });
-  await windowButton(page).press('Escape');
+  await groupCodeWithScore(page);
   await page.getByRole('tab', { name: 'Score', exact: true }).click();
   await panel(page, 'Score').getByRole('button', { name: 'Fold tab group', exact: true }).click();
   await expect(panel(page, 'Code')).toBeHidden();

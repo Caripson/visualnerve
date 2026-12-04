@@ -253,6 +253,42 @@ it('returns focus to Window after restoring a surface maximized from Arrange sur
   expect(onChange).not.toHaveBeenCalled();
 });
 
+it('restores focus to a utility panel’s maximize button and keeps its floating layout', async () => {
+  const onChange = vi.fn();
+  const initial = defaultStudioPanelLayout();
+  initial.panels.code.open = true;
+  initial.panels.code.placement = 'floating';
+  const { container } = render(<Demo desk initial={initial} onChange={onChange} />);
+  const code = screen.getByRole('region', { name: 'Code panel' });
+  const editor = within(code).getByRole('textbox', { name: 'Code draft' });
+  const maximize = within(code).getByRole('button', { name: 'Maximize Code panel' });
+  const geometry = () => ({
+    left: code.style.left,
+    top: code.style.top,
+    width: code.style.width,
+    height: code.style.height,
+  });
+  const originalGeometry = geometry();
+  fireEvent.change(editor, { target: { value: 'Keep this draft' } });
+
+  maximize.focus();
+  fireEvent.click(maximize);
+  const restore = within(code).getByRole('button', { name: 'Restore Code panel' });
+  expect(restore).toHaveFocus();
+  expect(code).toHaveAttribute('data-expanded', 'true');
+  expect(container.querySelector('.studio-dock-charts')).toHaveAttribute('inert');
+  fireEvent.keyDown(restore, { key: 'Escape' });
+
+  await waitFor(() => expect(maximize).toHaveFocus());
+  expect(code).toHaveAttribute('data-expanded', 'false');
+  expect(code).toHaveAttribute('data-dock', 'floating');
+  expect(geometry()).toEqual(originalGeometry);
+  expect(within(code).getByRole('textbox', { name: 'Code draft' })).toBe(editor);
+  expect(editor).toHaveValue('Keep this draft');
+  expect(container.querySelector('.studio-dock-charts')).not.toHaveAttribute('inert');
+  expect(onChange).not.toHaveBeenCalled();
+});
+
 it('moves Cast between the left workspace and the dock while preserving its DOM and input', () => {
   const castHost = document.createElement('div');
   document.body.appendChild(castHost);

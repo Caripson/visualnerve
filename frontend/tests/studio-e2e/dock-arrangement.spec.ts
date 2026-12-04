@@ -120,16 +120,17 @@ test('places Score above Charts from Window and reclaims the bottom area when Sc
   await expectVerticalPlacement(page, 'Score', 'top');
 });
 
-test('drags Cast from the sidebar to the top and floats or docks it with the keyboard', async ({
+test('drags Cast by its title from the sidebar and floats or docks it with the keyboard', async ({
   page,
 }) => {
   await openStudio(page);
   const cast = panel(page, 'Cast');
+  const castTitle = cast.getByRole('heading', { name: 'Cast', exact: true });
   const move = cast.getByRole('button', { name: 'Move Cast panel', exact: true });
   const moveFloating = cast.getByRole('button', { name: 'Move floating Cast panel', exact: true });
 
   await expect(cast).toHaveAttribute('data-dock', 'left');
-  await dragPanel(page, move, 'top');
+  await dragPanel(page, castTitle, 'top');
   await expectVerticalPlacement(page, 'Cast', 'top');
   await dragPanel(page, move, 'floating');
   await expect(cast).toHaveAttribute('data-dock', 'floating');

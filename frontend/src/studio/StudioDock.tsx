@@ -292,6 +292,7 @@ interface Gesture {
   id: StudioPanelId;
   pointerId: number;
   kind: GestureKind;
+  group?: StudioPanelTabGroup;
   source: StudioPanelStateV1;
   origin: StudioPanelStateV1;
   startX: number;
@@ -355,6 +356,7 @@ const minFloat = { width: 176, height: 136 };
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const stackDock = (placement: StudioPanelPlacement) =>
   placement === 'top' || placement === 'bottom';
+const headerControls = 'button, select, input, textarea, a, [contenteditable]';
 const moveShortcuts: Partial<Record<string, StudioPanelPlacement>> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',
@@ -471,6 +473,8 @@ export function StudioDock({
   const floatingTarget = useRef<HTMLDivElement>(null);
   const switchers = useRef(new Map<StudioPanelId, HTMLButtonElement>());
   const headers = useRef(new Map<Element, StudioPanelId>());
+  const panelExpandButtons = useRef<Partial<Record<StudioPanelId, HTMLButtonElement>>>({});
+  const panelFocus = useRef<StudioPanelId>(undefined);
   const tabToFocus = useRef<StudioPanelId>(undefined);
   const windowButton = useRef<HTMLButtonElement>(null);
   const windowPicker = useRef<HTMLDivElement>(null);
@@ -658,6 +662,15 @@ export function StudioDock({
     const button =
       target === 'window' ? windowButton.current : surfaceExpandButtons.current[target];
     (button ?? windowButton.current)?.focus({ preventScroll: true });
+  });
+
+  useLayoutEffect(() => {
+    const id = panelFocus.current;
+    if (!id) return;
+    panelFocus.current = undefined;
+    const button = panelExpandButtons.current[id];
+    if (button && !button.closest('[hidden]')) button.focus({ preventScroll: true });
+    else (windowButton.current ?? switchers.current.get(id))?.focus({ preventScroll: true });
   });
 
   const requestedPanelOpen = !!(panelRequest && layout.panels[panelRequest.id].open);
@@ -905,11 +918,16 @@ export function StudioDock({
     } else update(id, panel);
   };
 
-  const placeGroup = (id: StudioPanelId, placement: StudioPanelPlacement) => {
+  const placeGroup = (
+    id: StudioPanelId,
+    placement: StudioPanelPlacement,
+    floating?: FloatingRect,
+  ) => {
     const active = activeAt(id) ?? id;
     if (maximized === active) setMaximized(undefined);
     if (placement === 'floating') setRaised(slotOf(id));
-    update(id, { ...layout.panels[id], placement });
+    const source = layout.panels[id];
+    update(id, { ...source, placement, floating: floating ?? source.floating });
   };
 
   const toggleFold = (group: StudioPanelTabGroup) => {
@@ -1104,13 +1122,19 @@ export function StudioDock({
     }
   };
 
-  const start = (event: PointerEvent<HTMLElement>, id: StudioPanelId, kind: GestureKind) => {
+  const start = (
+    event: PointerEvent<HTMLElement>,
+    id: StudioPanelId,
+    kind: GestureKind,
+    focus = event.currentTarget,
+    group?: StudioPanelTabGroup,
+  ) => {
     if (
       event.button !== 0 ||
       event.isPrimary === false ||
       drag.current ||
       !(kind === 'panel-move' ? isVisible(id) : regular) ||
-      !capturePointer(event)
+      !capturePointer(event, focus)
     )
       return;
     const source = layout.panels[id];
@@ -1120,6 +1144,7 @@ export function StudioDock({
       id,
       pointerId: event.pointerId,
       kind,
+      group,
       source,
       origin,
       startX: event.clientX,
@@ -1128,9 +1153,16 @@ export function StudioDock({
     if (source.placement === 'floating') setRaised(slotOf(id));
   };
 
+  const startPanelHeader = (event: PointerEvent<HTMLElement>, id: StudioPanelId) => {
+    const target = event.target instanceof Element ? event.target : undefined;
+    if (target?.closest(headerControls)) return;
+    const grip = event.currentTarget.querySelector<HTMLButtonElement>('.studio-dock-drag');
+    if (grip) start(event, id, 'panel-move', grip, groupOf(id));
+  };
+
   const startSurface = (event: PointerEvent<HTMLElement>, id: SurfaceId) => {
     const target = event.target instanceof Element ? event.target : undefined;
-    const control = target?.closest('button, select, input, textarea, a, [contenteditable]');
+    const control = target?.closest(headerControls);
     const grip = event.currentTarget.querySelector<HTMLButtonElement>('.studio-dock-drag');
     if (
       event.button !== 0 ||
@@ -1324,15 +1356,19 @@ export function StudioDock({
     if (!samePanel(active.source, layout.panels[active.id])) return;
     if (active.kind === 'panel-move') {
       if (!isVisible(active.id)) return;
+      const group = groupOf(active.id);
+      if (active.group && group !== active.group) return;
       const bounds = body.current?.getBoundingClientRect();
       if (Math.hypot(deltaX, deltaY) < 6) {
         setDraft(undefined);
         setDrop(undefined);
         return;
       }
-      const header = document
-        .elementFromPoint?.(event.clientX, event.clientY)
-        ?.closest('.studio-dock-panel-header');
+      const header = active.group
+        ? undefined
+        : document
+            .elementFromPoint?.(event.clientX, event.clientY)
+            ?.closest('.studio-dock-panel-header');
       const tabTarget = header && headers.current.get(header);
       if (
         tabTarget &&
@@ -1349,7 +1385,8 @@ export function StudioDock({
       }
       if (!bounds?.width || !bounds.height) return;
       const placement = dropPlacement(bounds, event.clientX, event.clientY);
-      const movingFloat = active.source.placement === 'floating' && regular && !groupOf(active.id);
+      const movingFloat =
+        active.source.placement === 'floating' && regular && (!group || !!active.group);
       const floating =
         placement === 'floating'
           ? movingFloat
@@ -1364,7 +1401,10 @@ export function StudioDock({
               )
           : undefined;
       if (done) {
-        if (placement) placePanel(active.id, placement, floating);
+        if (placement) {
+          if (active.group) placeGroup(active.id, placement, floating);
+          else placePanel(active.id, placement, floating);
+        }
       } else {
         setDraft(
           movingFloat && floating
@@ -1643,6 +1683,12 @@ export function StudioDock({
     dismissWindow();
   };
 
+  const togglePanelMaximize = (id: StudioPanelId) => {
+    cancelDrag();
+    panelFocus.current = id;
+    setMaximized(overlay === id ? undefined : id);
+  };
+
   const restoreSurface = () => {
     if (!maximizedSurface) return;
     surfaceFocus.current = maximizedSurface.returnFocus;
@@ -1745,6 +1791,7 @@ export function StudioDock({
         event.preventDefault();
         event.stopPropagation();
         if (surfaceOverlay) restoreSurface();
+        else if (!compact && overlay) togglePanelMaximize(overlay);
         else showWorkspace();
       }}
     >
@@ -2243,7 +2290,9 @@ export function StudioDock({
             >
               <header
                 className="studio-dock-panel-header"
+                data-movable={visible || undefined}
                 data-tab-drop={drop?.tabTarget === id || undefined}
+                onPointerDown={(event) => startPanelHeader(event, id)}
                 ref={(header) => {
                   if (header) {
                     headers.current.set(header, id);
@@ -2265,12 +2314,16 @@ export function StudioDock({
                     }
                     aria-description={
                       group
-                        ? 'Drag to move this tab. Add Shift to Alt plus an arrow or F to move the whole group.'
+                        ? 'Drag this grip to move this tab. Drag the header or add Shift to Alt plus an arrow or F to move the whole group.'
                         : floating
                           ? 'Arrow keys move the floating panel. Alt plus an arrow docks it. Alt+F floats it.'
                           : 'Drag to move the panel. Alt plus an arrow docks it. Alt+F floats it.'
                     }
-                    title="Drag to dock, float or join another panel’s tabs. Alt+arrow docks, Alt+F floats."
+                    title={
+                      group
+                        ? 'Drag this tab. Drag the header to move the group.'
+                        : 'Drag to dock, float or join another panel’s tabs. Alt+arrow docks, Alt+F floats.'
+                    }
                     onPointerDown={(event) => start(event, id, 'panel-move')}
                     onKeyDown={(event) => changeWithArrow(event, id, 'panel-move')}
                   >
@@ -2293,10 +2346,14 @@ export function StudioDock({
                 )}
                 {!compact && (
                   <button
+                    ref={(button) => {
+                      panelExpandButtons.current[id] = button ?? undefined;
+                    }}
                     type="button"
                     aria-label={overlay === id ? `Restore ${name} panel` : `Maximize ${name} panel`}
+                    aria-controls={`${idPrefix}-${id}`}
                     title={overlay === id ? `Restore ${name}` : `Maximize ${name}`}
-                    onClick={() => setMaximized(overlay === id ? undefined : id)}
+                    onClick={() => togglePanelMaximize(id)}
                   >
                     {overlay === id ? (
                       <Minimize2 size={14} aria-hidden="true" />
