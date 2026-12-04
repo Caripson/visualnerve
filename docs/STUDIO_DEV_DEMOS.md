@@ -94,6 +94,8 @@ Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappe
 
 Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta om med vald modellvariant. **Pause for experiment** pausar vid stegets inträde.
 
+Välj bland projektets sparade Explore-reglage i steginställningarna. I förhandsvisningen kan du prova de valda reglagen i samma körning och fortsätta förklaringen när experimentet är klart. När du exporterar en Player-delning väljer du också vilka reglage som får följa med. Granskningen visar vilka som blir tillgängliga på varje steg.
+
 Öppna ett sparat steg med **Preview saved step**. Gå framåt, bakåt eller hoppa till ett namngivet steg i spelaren. Ett steg som fortsätter samma körning bevarar modellens värden även vid ett bakåtsteg. **Restart Explain** går till första steget och återställer körningen. Spelaren visar aktuell Score-bildruta och, när en modell körs, scenario och värden för valda objekt.
 
 I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.

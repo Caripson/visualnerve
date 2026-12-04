@@ -196,6 +196,81 @@ it('admits only a published Explore control with its authored value bounds', asy
   expect(runtime.getState().live?.explore?.values[load.id]).toBe(3600);
 });
 
+it('enforces Explain step scopes within the package and aborts a stale edit before dispatch', async () => {
+  const graph = createStudioExploreExample('redundancy');
+  const project = getStudioProject(graph)!;
+  const [load, primary, reserve] = project.exploreControls!;
+  const baseline = {
+    id: crypto.randomUUID(),
+    title: 'Routes',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+  };
+  const scoped = { ...baseline, exploreControlIds: [reserve.id, primary.id, load.id] };
+  const empty = { ...baseline, id: crypto.randomUUID(), exploreControlIds: [] };
+  const legacy = { ...baseline, id: crypto.randomUUID() };
+  const steps = [scoped, empty, legacy];
+  const { content } = projectStudioPlayer(
+    withStudioProject(graph, { ...project, explainSteps: steps }),
+    {
+      sceneIds: [],
+      explainStepIds: steps.map(({ id }) => id),
+      controlIds: [load.id, primary.id],
+    },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const { open, commands, dispose } = workers();
+  let releaseInitialState: (() => void) | undefined;
+  const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+    let ready = false;
+    return open(capture, (message) => {
+      if (ready) update(message);
+      else
+        releaseInitialState = () => {
+          ready = true;
+          update(message);
+        };
+    });
+  });
+  expect(runtime.controlsForStep(scoped.id)).toEqual([primary, load]);
+  expect(runtime.controlsForStep(empty.id)).toEqual([]);
+  expect(runtime.controlsForStep(legacy.id)).toEqual([load, primary]);
+  const signal = new AbortController().signal;
+  await expect(
+    runtime.setControl(reserve.id, false, undefined, { explainStepId: scoped.id, signal }),
+  ).rejects.toThrow('not exposed');
+  await expect(
+    runtime.setControl(primary.id, false, undefined, { explainStepId: empty.id, signal }),
+  ).rejects.toThrow('not exposed');
+  expect(open).not.toHaveBeenCalled();
+
+  const lifetime = new AbortController();
+  const pending = expect(
+    runtime.setControl(primary.id, false, undefined, {
+      explainStepId: scoped.id,
+      signal: lifetime.signal,
+    }),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+  lifetime.abort();
+  await pending;
+  releaseInitialState!();
+  expect(commands).not.toHaveBeenCalled();
+  expect(runtime.getState().live?.explore?.values[primary.id]).toBe(true);
+
+  await runtime.setControl(primary.id, false, undefined, { explainStepId: legacy.id, signal });
+  expect(commands).toHaveBeenCalledExactlyOnceWith({
+    kind: 'studio-input',
+    intent: { kind: 'explore-set', controlId: primary.id, value: false },
+  });
+  expect(runtime.getState().live?.explore?.values[primary.id]).toBe(false);
+  expect(open).toHaveBeenCalledOnce();
+  expect(dispose).not.toHaveBeenCalled();
+  runtime.clear();
+});
+
 it('continues an Explain run at the next marker and uses a new run for a reset entry', async () => {
   const graph = (JSON.parse(queueFile) as StudioEnvelope).graph;
   const project = getStudioProject(graph)!;

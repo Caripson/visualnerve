@@ -13,9 +13,15 @@ import {
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
 import { indexStudioSpriteActivations, studioStageButtonMarker } from '../behavior-references';
 import { getStudioProject, validateStudioExploreValue } from '../document';
-import { createStudioPlayerCapture, type StudioPlayerContent } from './document';
+import {
+  createStudioPlayerCapture,
+  studioPlayerExposedControls,
+  studioPlayerStepControls,
+  type StudioPlayerContent,
+} from './document';
 
 export type PlayerRunSelection = { scenarioId?: string; start?: StudioRunCapture['start'] };
+type PlayerControlScope = { explainStepId?: string; signal: AbortSignal };
 type StudioClient = ReturnType<typeof createStudioSimulationClient>;
 type Client = Pick<StudioClient, 'send' | 'dispose'> &
   Partial<Pick<StudioClient, 'sendActivation' | 'verifyReplay'>>;
@@ -52,6 +58,7 @@ export class StudioPlayerRuntime {
   readonly spriteActivationIds;
   readonly spriteActivationIndex;
   private readonly controls;
+  private readonly explainSteps;
   private view: RuntimeView = { approved: new Set() };
   private readonly listeners = new Set<() => void>();
   private run?: Run;
@@ -68,12 +75,15 @@ export class StudioPlayerRuntime {
     this.sources = getBehaviorLibrary(content.graph).definitions;
     this.spriteActivationIndex = indexStudioSpriteActivations(project, this.sources);
     this.spriteActivationIds = new Set(this.spriteActivationIndex.bySprite.keys());
-    const exposed = new Set(content.exposedControlIds);
-    this.controls = new Map(
-      (project.exploreControls ?? [])
-        .filter(({ id }) => exposed.has(id))
-        .map((control) => [control.id, control]),
-    );
+    this.controls = studioPlayerExposedControls(project.exploreControls, content.exposedControlIds);
+    this.explainSteps = new Map(project.explainSteps?.map((step) => [step.id, step]));
+  }
+
+  controlsForStep(explainStepId?: string) {
+    const step = explainStepId === undefined ? undefined : this.explainSteps.get(explainStepId);
+    return explainStepId !== undefined && !step
+      ? []
+      : studioPlayerStepControls(this.controls, step);
   }
 
   getState = () => this.view;
@@ -292,18 +302,25 @@ export class StudioPlayerRuntime {
     }, signal);
   }
 
-  setControl(id: string, value: boolean | number, selection?: PlayerRunSelection) {
+  setControl(
+    id: string,
+    value: boolean | number,
+    selection?: PlayerRunSelection,
+    scope?: PlayerControlScope,
+  ) {
+    const signal = scope?.signal;
     return this.enqueue(async () => {
-      const control = this.controls.get(id);
+      const control = this.controlsForStep(scope?.explainStepId).find((item) => item.id === id);
       if (!control) throw new Error('This control is not exposed by the presentation.');
       validateStudioExploreValue(control, value);
       const run = this.run ?? this.start(selection);
-      await this.wait(run, () => true);
+      await this.wait(run, () => true, signal);
+      signal?.throwIfAborted();
       this.send(run, {
         kind: 'studio-input',
         intent: { kind: 'explore-set', controlId: id, value },
       });
-    });
+    }, signal);
   }
 
   activateSprite(

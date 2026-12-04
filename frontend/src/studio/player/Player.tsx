@@ -123,11 +123,18 @@ function PlayerSession({
   const activeScenario = graph.simulation?.scenarios.find(
     ({ id }) => id === (live ? runtime.currentScenario() : pickedScenario),
   );
-  const scopes = new Set(content.exposedControlIds);
-  const controls = project.exploreControls?.filter(({ id }) => scopes.has(id)) ?? [];
-  const readout = studioExploreReadout(controls, runtime.currentModel(), live);
   const steps = project.explainSteps ?? [];
   const currentStep = steps.find(({ id }) => id === player.explainStepId);
+  const stepId = currentStep?.id;
+  const controls = useMemo(
+    () => (explain && !stepId ? [] : runtime.controlsForStep(explain ? stepId : undefined)),
+    [explain, runtime, stepId],
+  );
+  const readout = studioExploreReadout(controls, runtime.currentModel(), live);
+  const showReadout =
+    !explain ||
+    (currentStep && (currentStep.exploreControlIds === undefined || controls.length > 0));
+  const exploreFacts = showReadout ? readout.facts : [];
   const status = behaviorFault
     ? 'Paused on Behavior fault'
     : moving
@@ -178,6 +185,32 @@ function PlayerSession({
     if (explain && !runtime.getState().live?.behaviorFault) return presentation.restart();
     await runtime.reset();
     if (explain) presentation.close();
+  }
+
+  async function setExploreControl(id: string, value: boolean | number) {
+    const isCurrent = () => {
+      const active = presentation.getState();
+      return explain
+        ? !!stepId && active.open && active.explainStepId === stepId && active.status !== 'moving'
+        : !active.open;
+    };
+    if (!isCurrent()) return false;
+    const lifetime = new AbortController();
+    const off = presentation.subscribe(() => {
+      if (!isCurrent()) lifetime.abort();
+    });
+    try {
+      await runtime.setControl(id, value, selection, {
+        explainStepId: explain ? stepId : undefined,
+        signal: lifetime.signal,
+      });
+      return true;
+    } catch (issue) {
+      if (issue instanceof DOMException && issue.name === 'AbortError') return false;
+      throw issue;
+    } finally {
+      off();
+    }
   }
 
   const scene = project.scenes.find(({ id }) => id === position?.sceneId);
@@ -426,7 +459,7 @@ function PlayerSession({
                 }
               />
             )}
-            <StudioExploreReadout surface="Stage" facts={readout.facts} />
+            <StudioExploreReadout surface="Stage" facts={exploreFacts} />
           </section>
         )}
         {!!graph.nodes.length && (
@@ -438,16 +471,19 @@ function PlayerSession({
               state={live}
               edgeEnabled={readout.edgeEnabled}
             />
-            <StudioExploreReadout surface="Charts" facts={readout.facts} />
+            <StudioExploreReadout surface="Charts" facts={exploreFacts} />
           </section>
         )}
       </div>
       {controls.length > 0 && (
         <StudioExploreControls
+          key={explain ? stepId : 'free'}
           controls={controls}
           values={live?.explore?.values}
           status={
-            Object.keys(live?.explore?.pendingValues ?? {}).length ? 'Applying change' : undefined
+            controls.some(({ id }) => Object.hasOwn(live?.explore?.pendingValues ?? {}, id))
+              ? 'Applying change'
+              : undefined
           }
           disabled={
             trustNeeded ||
@@ -456,15 +492,7 @@ function PlayerSession({
             live?.status === 'completed' ||
             live?.status === 'failed'
           }
-          onChange={async (id, value) => {
-            try {
-              await runtime.setControl(id, value, selection);
-              return true;
-            } catch (issue) {
-              if (issue instanceof DOMException && issue.name === 'AbortError') return false;
-              throw issue;
-            }
-          }}
+          onChange={setExploreControl}
         />
       )}
     </section>

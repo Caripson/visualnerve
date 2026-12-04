@@ -11,6 +11,18 @@ import {
 
 export { validateStudioExploreValue } from './document';
 
+export function selectStudioExploreControls(
+  controls: ReadonlyMap<string, StudioExploreControl>,
+  ids: readonly string[],
+): StudioExploreControl[] {
+  const selected: StudioExploreControl[] = [];
+  for (const id of ids) {
+    const control = controls.get(id);
+    if (control) selected.push(control);
+  }
+  return selected;
+}
+
 export function formatStudioExploreValue(control: StudioExploreControl, value: boolean | number) {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   const numeric = control.unit ? `${value} ${control.unit}` : String(value);
@@ -66,8 +78,21 @@ export function upsertStudioExploreControl(graph: Graph, control: StudioExploreC
 
 export function removeStudioExploreControl(graph: Graph, controlId: string): Graph {
   const { exploreControls = [], ...project } = exploreProject(graph);
+  const controlIndex = exploreControls.findIndex(({ id }) => id === controlId);
+  if (controlIndex < 0) return graph;
+
+  const references = (project.explainSteps ?? [])
+    .filter(({ exploreControlIds }) => exploreControlIds?.includes(controlId))
+    .map(({ title }) => `Explain step “${title}”`);
+  if (references.length)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_EXPLORE_CONTROL_IN_USE',
+      `diagram.settings.studio.exploreControls.${controlIndex}`,
+      `Explore control “${exploreControls[controlIndex].label}” is used by ${references.join(', ')}. Retarget or remove those references first.`,
+    );
+
   const remaining = exploreControls.filter(({ id }) => id !== controlId);
-  if (remaining.length === exploreControls.length) return graph;
   return withStudioProject(graph, {
     ...project,
     ...(remaining.length ? { exploreControls: remaining } : {}),

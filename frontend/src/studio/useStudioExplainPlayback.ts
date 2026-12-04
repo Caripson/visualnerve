@@ -131,8 +131,8 @@ export function useStudioExplainPlayback(
           if (existing?.state?.behaviorFault)
             throw new StorageError(409, existing.state.behaviorFault.message);
           const score = step.score;
-          if (!score) {
-            if (existing && reason === 'restart') {
+          if (!score && existing) {
+            if (reason === 'restart') {
               await control(existing.id, {
                 kind: 'studio-reset',
               });
@@ -141,18 +141,15 @@ export function useStudioExplainPlayback(
                 existing.snapshotId,
                 (state) => state.status === 'paused' && !state.score.started,
               );
-            } else if (
-              existing &&
-              step.pauseForExperiment &&
-              existing.state?.status === 'running'
-            ) {
+            } else if (step.pauseForExperiment && existing.state?.status === 'running') {
               await control(existing.id, { kind: 'studio-pause' });
               await wait(existing.id, existing.snapshotId, (state) => state.status === 'paused');
             }
             return;
           }
+          if (!score && !step.exploreControlIds?.length) return;
 
-          if (existing && score.mode === 'continue' && reason !== 'restart') {
+          if (existing && score?.mode === 'continue' && reason !== 'restart') {
             if (
               existing.error ||
               existing.state?.status === 'completed' ||
@@ -194,9 +191,10 @@ export function useStudioExplainPlayback(
           const graph = useEditor.getState().graph;
           if (!graph || graph.diagram.id !== diagramId)
             throw new StorageError(409, 'Open the Explain diagram first.');
-          if (!getStudioProject(graph)?.markers?.some(({ id }) => id === score.markerId))
+          const project = getStudioProject(graph);
+          if (score && !project?.markers?.some(({ id }) => id === score.markerId))
             throw new StorageError(409, 'The saved Score marker is missing.');
-          const scenarioId = score.mode === 'reset' ? score.scenarioId : undefined;
+          const scenarioId = score?.mode === 'reset' ? score.scenarioId : undefined;
           if (
             scenarioId !== undefined &&
             !graph.simulation?.scenarios.some(({ id }) => id === scenarioId)
@@ -207,11 +205,15 @@ export function useStudioExplainPlayback(
             throw new StorageError(409, 'The Score run changed while entering this Explain step.');
           if (current?.state?.behaviorFault)
             throw new StorageError(409, current.state.behaviorFault.message);
-          const input = {
-            ...options.current(graph),
-            scenarioId,
-            start: { markerId: score.markerId },
-          };
+          const input = score
+            ? {
+                ...options.current(graph),
+                scenarioId,
+                start: { markerId: score.markerId },
+              }
+            : project?.scenes.length
+              ? options.current(graph)
+              : {};
           if (existing) simulationService.stopStudio(diagramId, existing.id);
           const started = await simulationService.startStudio(
             graph,
@@ -221,19 +223,41 @@ export function useStudioExplainPlayback(
           );
           try {
             await check();
-            await control(started.id, {
-              kind: 'studio-explain-marker',
-              pause: step.pauseForExperiment,
-            });
+            if (score)
+              await control(started.id, {
+                kind: 'studio-explain-marker',
+                pause: step.pauseForExperiment,
+              });
           } catch (error) {
             simulationService.stopStudio(diagramId, started.id);
             throw error;
           }
+          await wait(started.id, started.snapshotId, (state) =>
+            score
+              ? state.score.started && (!step.pauseForExperiment || state.status === 'paused')
+              : state.status === 'paused',
+          );
+        }),
+      setControl: (runId, intent, signal) =>
+        enqueue(signal, undefined, async ({ control, wait }) => {
+          const captured = simulationService.studioView(diagramId);
+          if (!captured || captured.id !== runId || !captured.state)
+            throw new StorageError(409, 'The Explain run changed. Use the current step controls.');
+          const sequence = captured.state.inputs.at(-1)?.sequence ?? 0;
+          const paused = captured.state.status === 'paused';
+          await control(runId, { kind: 'studio-input', intent });
           await wait(
-            started.id,
-            started.snapshotId,
+            runId,
+            captured.snapshotId,
             (state) =>
-              state.score.started && (!step.pauseForExperiment || state.status === 'paused'),
+              (!paused || state.status === 'paused') &&
+              state.inputs.some(
+                (entry) =>
+                  entry.sequence > sequence &&
+                  entry.intent.kind === 'explore-set' &&
+                  entry.intent.controlId === intent.controlId &&
+                  entry.intent.value === intent.value,
+              ),
           );
         }),
       setPaused: (_step, paused, signal, authority) =>

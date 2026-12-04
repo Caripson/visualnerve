@@ -21,7 +21,10 @@ import {
 import { useEditor } from '../state/editor';
 import type { Graph } from '../model/types';
 import { simulationService } from '../simulation/service';
+import { getStudioProject, type StudioExplainStep } from '../studio/document';
+import { selectStudioExploreControls } from '../studio/explore-controls';
 import { studioDevEnabled } from '../studio/feature';
+import { StudioExploreControls } from '../studio/StudioExploreControls';
 import {
   autoNumber,
   assignPresentationNumber,
@@ -87,19 +90,21 @@ function ExplainStepDetails({
             : `${step.missingObjectCount} referenced diagram objects are missing.`}
         </p>
       )}
-      {state && position && (
+      {state && (
         <dl className="presentation-explain-values" aria-label="Live Studio values">
           <div>
             <dt>Scenario</dt>
             <dd>{scenarioName}</dd>
           </div>
-          <div>
-            <dt>Score frame</dt>
-            <dd>
-              {scene ? `${scene.name} · ` : ''}
-              {position.frame}
-            </dd>
-          </div>
+          {position && (
+            <div>
+              <dt>Score frame</dt>
+              <dd>
+                {scene ? `${scene.name} · ` : ''}
+                {position.frame}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Simulation time</dt>
             <dd>{state.model.timeSeconds.toFixed(2)} s</dd>
@@ -121,6 +126,58 @@ function ExplainStepDetails({
           })}
         </dl>
       )}
+    </div>
+  );
+}
+
+function ExplainStepControls({
+  graph,
+  step,
+  ready,
+}: {
+  graph: Graph;
+  step: StudioExplainStep;
+  ready: boolean;
+}) {
+  const run = useSyncExternalStore(simulationService.subscribe, () =>
+    simulationService.studioView(graph.diagram.id),
+  );
+  const captured = run?.project;
+  const controls = useMemo(() => {
+    const project = captured ?? getStudioProject(graph);
+    const byId = new Map(project?.exploreControls?.map((control) => [control.id, control]));
+    return selectStudioExploreControls(byId, step.exploreControlIds ?? []);
+  }, [captured, graph, step.exploreControlIds]);
+  const state = run?.state;
+  const ended = state?.status === 'completed' || state?.status === 'failed';
+  const unavailable = controls.length < (step.exploreControlIds?.length ?? 0);
+  return (
+    <div className="presentation-explain-controls">
+      <StudioExploreControls
+        key={`${step.id}:${run?.id ?? 'waiting'}`}
+        controls={controls}
+        values={state?.explore?.values}
+        error={
+          run?.error ??
+          (unavailable
+            ? 'Some selected controls are newer than this run. Stop the run and reopen this step.'
+            : ready && (!run || ended)
+              ? 'Restart Explain to start the experiment again.'
+              : undefined)
+        }
+        disabled={
+          !ready || !state || ended || !!state.behaviorFault || !!state.preview || !!run?.error
+        }
+        onChange={(controlId, value) =>
+          run
+            ? presentation.setExplainControl(step.id, run.id, {
+                kind: 'explore-set',
+                controlId,
+                value,
+              })
+            : false
+        }
+      />
     </div>
   );
 }
@@ -408,6 +465,13 @@ export function PresentationPlayerView() {
               ))}
             </select>
           </label>
+        )}
+        {explain && !!current?.explain?.exploreControlIds?.length && (
+          <ExplainStepControls
+            graph={graph}
+            step={current.explain}
+            ready={player.status === 'playing' || player.status === 'paused'}
+          />
         )}
         {!explain && <VideoControls disabled={!player.total} />}
         {!explain && (player.audio || player.preload) && (

@@ -10,7 +10,12 @@ import type { WorkspaceOperation } from '../storage/contracts';
 import { workspace } from '../storage/workspace';
 import { useEditor } from '../state/editor';
 import { getStudioProject } from './document';
-import type { StudioPlayerRunOptions, StudioPlayerSelection } from './player/document';
+import {
+  studioPlayerExposedControls,
+  studioPlayerStepControls,
+  type StudioPlayerRunOptions,
+  type StudioPlayerSelection,
+} from './player/document';
 import {
   discardPreparedStudioPlayerPackage,
   getPreparedStudioPlayerPackage,
@@ -284,11 +289,12 @@ export function StudioPlayerExportDialog({
 
   const prepared = reviewed && getStudioProject(reviewed.content.graph)!;
   const scripts = reviewed ? getBehaviorLibrary(reviewed.content.graph).definitions : [];
-  const exposed = reviewed?.content.exposedControlIds ?? [];
-  const receiverControls =
-    prepared?.exploreControls?.filter(({ id }) => exposed.includes(id)) ?? [];
-  const internalControls =
-    prepared?.exploreControls?.filter(({ id }) => !exposed.includes(id)) ?? [];
+  const exposed = studioPlayerExposedControls(
+    prepared?.exploreControls,
+    reviewed?.content.exposedControlIds ?? [],
+  );
+  const receiverControls = [...exposed.values()];
+  const internalControls = prepared?.exploreControls?.filter(({ id }) => !exposed.has(id)) ?? [];
   const model = reviewed?.content.graph.simulation;
 
   return (
@@ -325,10 +331,40 @@ export function StudioPlayerExportDialog({
               </p>
             )}
             {!!prepared.explainSteps?.length && (
-              <p>
-                Explain steps included ·{' '}
-                {prepared.explainSteps.map(({ title }) => title).join(', ')}
-              </p>
+              <details>
+                <summary>Explain steps and Explore controls</summary>
+                <ul>
+                  {prepared.explainSteps.map((step) => {
+                    const shown = studioPlayerStepControls(exposed, step);
+                    const configured = step.exploreControlIds;
+                    const excluded = configured
+                      ? internalControls.filter(({ id }) => configured.includes(id))
+                      : [];
+                    const hidden = configured
+                      ? receiverControls.filter(({ id }) => !configured.includes(id))
+                      : [];
+                    return (
+                      <li key={step.id}>
+                        <strong>{step.title}</strong>
+                        <p>
+                          {shown.length
+                            ? `Explore controls and readout · ${shown.map(({ label }) => label).join(', ')}`
+                            : 'No viewer Explore controls'}
+                        </p>
+                        {excluded.length > 0 && (
+                          <p>
+                            Excluded from package controls ·{' '}
+                            {excluded.map(({ label }) => label).join(', ')}
+                          </p>
+                        )}
+                        {hidden.length > 0 && (
+                          <p>Hidden in this step · {hidden.map(({ label }) => label).join(', ')}</p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
             )}
             {model && (
               <p>

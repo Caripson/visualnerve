@@ -7,11 +7,18 @@ import {
   type StudioExplainHost,
 } from '../src/presentation/runtime';
 import { presentationSteps } from '../src/presentation/sequence';
+import { createSimulationGraph } from '../src/simulation/document';
+import { createBasicModel } from '../src/simulation/examples';
 import { withStudioProject } from '../src/studio/authoring';
-import { emptyStudioProject, type StudioExplainStep } from '../src/studio/document';
+import {
+  emptyStudioProject,
+  type StudioExplainStep,
+  type StudioExploreControl,
+} from '../src/studio/document';
 
-function explainFixture() {
-  const graph = blankGraph('A process walkthrough');
+function explainFixture(withControls = false) {
+  const title = 'A process walkthrough';
+  const graph = withControls ? createSimulationGraph(title, createBasicModel()) : blankGraph(title);
   const checkout = newNode(graph.diagram.id, { title: 'Checkout' });
   graph.nodes.push(checkout);
   const sceneId = crypto.randomUUID();
@@ -45,16 +52,30 @@ function explainFixture() {
       pauseForExperiment: false,
     },
   ];
+  const controls = (graph.simulation?.edges ?? [])
+    .slice(0, 2)
+    .map<StudioExploreControl>((edge, index) => ({
+      id: crypto.randomUUID(),
+      label: `Route ${index + 1}`,
+      help: '',
+      unit: '',
+      target: { kind: 'edge-enabled', edgeId: edge.id },
+      input: { kind: 'boolean', initial: true },
+    }));
+  for (const [index, control] of controls.entries())
+    steps[index + 1].exploreControlIds = [control.id];
   const project = {
     ...emptyStudioProject(),
     scenes: [{ id: sceneId, name: 'Checkout', frameCount: 100 }],
     markers: [{ id: markerId, sceneId, name: 'Queue peak', frame: 35 }],
     explainSteps: steps,
+    ...(controls.length ? { exploreControls: controls } : {}),
   };
   let current = withStudioProject(graph, project);
   const host = {
     enterStep: vi.fn<StudioExplainHost['enterStep']>(),
     setPaused: vi.fn<NonNullable<StudioExplainHost['setPaused']>>(),
+    setControl: vi.fn<NonNullable<StudioExplainHost['setControl']>>(),
   };
   const deps: PlayerDependencies = {
     graph: () => current,
@@ -79,6 +100,7 @@ function explainFixture() {
     deps,
     host,
     steps,
+    controls,
     graph: current,
     checkout,
     reorder: () => {
@@ -181,6 +203,66 @@ it('aborts stale host work on rapid entry changes and on close', async () => {
   player.close();
   expect(host.enterStep.mock.calls[1][1].aborted).toBe(true);
   expect(player.getState().explainStepId).toBeNull();
+});
+
+it('allows selected controls from the active Explain entry and cancels work across re-entry', async () => {
+  const { player, host, steps, controls } = explainFixture(true);
+  const [, experiment, review] = steps;
+  const [route, otherRoute] = controls;
+  const runId = crypto.randomUUID();
+  const nextRunId = crypto.randomUUID();
+  const selected = { kind: 'explore-set', controlId: route.id, value: false } as const;
+  const unselected = { ...selected, controlId: otherRoute.id };
+
+  player.open('explain', experiment.id);
+  await settle();
+  await expect(player.setExplainControl(experiment.id, runId, unselected)).rejects.toMatchObject({
+    status: 422,
+  });
+  expect(host.setControl).not.toHaveBeenCalled();
+
+  const queued = deferred();
+  const dispatch = vi.fn();
+  host.setControl
+    .mockImplementationOnce(async (activeRunId, intent, signal) => {
+      await queued.promise;
+      signal.throwIfAborted();
+      dispatch(activeRunId, intent);
+    })
+    .mockImplementation((activeRunId, intent, signal) => {
+      signal.throwIfAborted();
+      dispatch(activeRunId, intent);
+    });
+
+  const pending = player.setExplainControl(experiment.id, runId, selected);
+  const cancelled = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  const signal = host.setControl.mock.calls[0][2];
+  expect(signal.aborted).toBe(false);
+  expect(dispatch).not.toHaveBeenCalled();
+
+  player.skip(1);
+  await settle();
+  expect(signal.aborted).toBe(true);
+  expect(player.getState()).toMatchObject({ explainStepId: review.id, status: 'playing' });
+  await expect(player.setExplainControl(experiment.id, runId, selected)).rejects.toMatchObject({
+    status: 409,
+  });
+  player.skip(-1);
+  await settle();
+  expect(host.enterStep.mock.calls.map(([step, , reason]) => [step.id, reason])).toEqual([
+    [experiment.id, 'initial'],
+    [review.id, 'next'],
+    [experiment.id, 'back'],
+  ]);
+
+  queued.resolve();
+  await cancelled;
+  expect(host.setControl).toHaveBeenCalledOnce();
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(player.getState()).toMatchObject({ explainStepId: experiment.id, status: 'paused' });
+  await player.setExplainControl(experiment.id, nextRunId, selected);
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(nextRunId, selected);
+  player.close();
 });
 
 it('waits for the authorized host step before returning an Explain command', async () => {

@@ -2331,6 +2331,7 @@ function StudioWorkspaceView({
         steps={project?.explainSteps ?? []}
         markers={project?.markers}
         scenes={project?.scenes}
+        exploreControls={project?.exploreControls}
         selection={{ nodeIds: selectedNodes, edgeIds: selectedEdges }}
         getView={capturePresentationView}
         disabled={!editable || explainAudience}
@@ -3479,7 +3480,9 @@ function StudioWorkspaceView({
               <StudioChartsCanvas
                 studioDocked
                 studioSimulation={studioSimulation}
-                studioExploreEdges={exploreReadout?.edgeEnabled}
+                studioExploreEdges={
+                  explainAudience ? live?.explore?.edgeEnabled : exploreReadout?.edgeEnabled
+                }
                 chartPreview={
                   chartPreview && !explainAudience && !spatial
                     ? {

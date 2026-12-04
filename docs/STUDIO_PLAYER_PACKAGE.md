@@ -14,6 +14,8 @@ Package authoring is available in the local Studio development preview. Start th
 
 The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it. Internal Explore controls can be included for model or script dependencies. Only controls selected in the export dialog appear as viewer inputs.
 
+An Explain step can choose its own controls. Player shows the controls selected on that step that you also selected for export. The package review shows the controls available for each step. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.
+
 A published sprite carries its saved presentation property bindings. A Work metric reads the packaged simulation model, and a body binding keeps the physics world and its bodies even when no published sprite is linked to a body. A retained binding with a missing Work node or body stops package preparation. Retarget or remove that binding in Studio before reviewing the package. [Binding sources and fallback](STUDIO_DEV_CONTRACT.md#presentation-property-bindings)
 
 The archive contains readable project data and any included script source. Workspace keys, permissions, sessions, revision history, and other projects are excluded. Saving the project, reviewing it, opening the audience preview, and downloading the ZIP all keep package content on the author’s device. A hosted URL exists once you publish the extracted files yourself.

@@ -2,25 +2,39 @@ import { expect, it } from 'vitest';
 import { newNode } from '../src/model/types';
 import { createSimulationGraph } from '../src/simulation/document';
 import { createBasicModel } from '../src/simulation/examples';
+import { withStudioProject } from '../src/studio/authoring';
 import {
   applyStudioBridgeCommands,
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
 import {
+  emptyStudioProject,
   getStudioProject,
   remapStudioGraph,
   validateStudioGraph,
+  type StudioExplainStep,
   type StudioExploreControl,
 } from '../src/studio/document';
+import { upsertStudioExplainStep } from '../src/studio/explain-step-authoring';
 import {
   getStudioExploreTargetIssue,
   removeStudioExploreControl,
+  selectStudioExploreControls,
   upsertStudioExploreControl,
   validateStudioExploreValue,
 } from '../src/studio/explore-controls';
 import { instantiate } from '../src/templates/templates';
 
 const id = () => crypto.randomUUID();
+const explainStep = (title: string, exploreControlIds?: string[]): StudioExplainStep => ({
+  id: id(),
+  title,
+  instruction: '',
+  nodeIds: [],
+  edgeIds: [],
+  pauseForExperiment: false,
+  ...(exploreControlIds === undefined ? {} : { exploreControlIds }),
+});
 
 function fixture() {
   const graph = createSimulationGraph('Model inputs', createBasicModel());
@@ -207,6 +221,113 @@ it('uses the same model authoring in an atomic revisioned bridge batch', () => {
     }),
   );
   expect(readStudioBridgeProjection(graph).project).toBeNull();
+});
+
+it('preserves omitted, empty and ordered Explore selections and validates their UUIDs', () => {
+  const { graph, edge, arrival, work } = fixture();
+  graph.diagram.version = 2;
+  const controls = [edge, arrival, work];
+  const steps = [
+    explainStep('Legacy'),
+    explainStep('Hide all controls', []),
+    explainStep('Compare staffing and routes', [work.id, edge.id]),
+  ];
+  const saved = steps.reduce(
+    upsertStudioExplainStep,
+    controls.reduce(upsertStudioExploreControl, graph),
+  );
+  expect(readStudioBridgeProjection(saved).project?.explainSteps).toEqual(steps);
+  expect(
+    selectStudioExploreControls(new Map(controls.map((control) => [control.id, control])), [
+      work.id,
+      id(),
+      edge.id,
+    ]),
+  ).toEqual([work, edge]);
+
+  const invalidStep = explainStep('Invalid control list');
+  for (const [ids, path] of [
+    [null, 'actions.0.step.exploreControlIds'],
+    [[edge.id, 'not-a-uuid'], 'actions.0.step.exploreControlIds.1'],
+    [[edge.id, edge.id], 'actions.0.step.exploreControlIds.1'],
+    [Array(20_001).fill(edge.id), 'actions.0.step.exploreControlIds'],
+    [[edge.id, id()], 'diagram.settings.studio.explainSteps.3.exploreControlIds.1'],
+  ] as const)
+    expect(() =>
+      applyStudioBridgeCommands(saved, {
+        baseVersion: saved.diagram.version,
+        actions: [{ type: 'explainStep.upsert', step: { ...invalidStep, exploreControlIds: ids } }],
+      }),
+    ).toThrow(expect.objectContaining({ issues: [expect.objectContaining({ path })] }));
+  expect(getStudioProject(saved)?.explainSteps).toEqual(steps);
+
+  const copied = getStudioProject(instantiate('explain-controls', 'Copied controls', saved))!;
+  const [copiedEdge, , copiedWork] = copied.exploreControls!;
+  expect(copied.explainSteps?.[0]).not.toHaveProperty('exploreControlIds');
+  expect(copied.explainSteps?.[1].exploreControlIds).toEqual([]);
+  expect(copied.explainSteps?.[2].exploreControlIds).toEqual([copiedWork.id, copiedEdge.id]);
+});
+
+it('counts Explore selections in the total Explain reference budget', () => {
+  const { graph, edge } = fixture();
+  const nodeIds = Array.from({ length: 20_000 }, id);
+  const chartSteps = Array.from({ length: 5 }, (_, index) => ({
+    ...explainStep(`Chart references ${index + 1}`),
+    nodeIds,
+  }));
+  expect(() =>
+    withStudioProject(graph, {
+      ...emptyStudioProject(),
+      exploreControls: [edge],
+      explainSteps: [...chartSteps, explainStep('One more reference', [edge.id])],
+    }),
+  ).toThrow(
+    expect.objectContaining({
+      status: 413,
+      code: 'STUDIO_LIMIT',
+      issues: [expect.objectContaining({ path: 'diagram.settings.studio.explainSteps' })],
+    }),
+  );
+});
+
+it('allows control deletion after dependent Explain steps are retargeted or removed in batch order', () => {
+  const { graph, edge, work } = fixture();
+  graph.diagram.version = 2;
+  const first = explainStep('Choose route', [edge.id, work.id]);
+  const second = explainStep('Compare route', [edge.id]);
+  const saved = [first, second].reduce(
+    upsertStudioExplainStep,
+    [edge, work].reduce(upsertStudioExploreControl, graph),
+  );
+  const removeControl = { type: 'exploreControl.remove', controlId: edge.id };
+  const retargeted = { ...first, exploreControlIds: [work.id] };
+  const updateStep = { type: 'explainStep.upsert', step: retargeted };
+  const removeStep = { type: 'explainStep.remove', stepId: second.id };
+  const baseVersion = saved.diagram.version;
+  expect(() =>
+    applyStudioBridgeCommands(saved, {
+      baseVersion,
+      actions: [removeControl, updateStep, removeStep],
+    }),
+  ).toThrow(
+    expect.objectContaining({
+      status: 422,
+      code: 'STUDIO_EXPLORE_CONTROL_IN_USE',
+      message: expect.stringMatching(/Explain step “Choose route”.*Explain step “Compare route”/),
+      issues: [expect.objectContaining({ path: 'diagram.settings.studio.exploreControls.0' })],
+    }),
+  );
+  expect(getStudioProject(saved)?.explainSteps).toEqual([first, second]);
+  expect(getStudioProject(saved)?.exploreControls).toEqual([edge, work]);
+
+  const result = applyStudioBridgeCommands(saved, {
+    baseVersion,
+    actions: [updateStep, removeStep, removeControl],
+  });
+  expect(readStudioBridgeProjection(result.graph).project).toMatchObject({
+    explainSteps: [retargeted],
+    exploreControls: [work],
+  });
 });
 
 it('preserves future Explore fields in place and blocks remaps requiring their semantics', () => {

@@ -25,6 +25,7 @@ import type {
 import {
   emptyStudioProject,
   getStudioProject,
+  type StudioExplainStep,
   type StudioExploreControl,
   type StudioProjectExtension,
 } from '../src/studio/document';
@@ -54,7 +55,7 @@ afterEach(async () => {
 
 const project = () => parseImport('json', fixture);
 
-it('preserves canonical Explore targets through import, history restore and target deletion', async () => {
+it('preserves Explain selections and canonical Explore targets through import, restore and target deletion', async () => {
   const saved = await repo.importGraph(
     createSimulationGraph('Explore the queue', createBasicModel()),
   );
@@ -79,6 +80,15 @@ it('preserves canonical Explore targets through import, history restore and targ
       input: { kind: 'number', initial: 1, min: 0, max: 4, step: 1 },
     },
   ];
+  const step: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Review staffing and routes',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+    exploreControlIds: [controls[1].id, controls[0].id],
+  };
   const route = `/diagrams/${diagramId}/studio`;
   const author = () =>
     repo.request<{ baseVersion: number; results: StudioBridgeActionResult[] }>(
@@ -86,35 +96,60 @@ it('preserves canonical Explore targets through import, history restore and targ
       'POST',
       {
         baseVersion: saved.diagram.version,
-        actions: controls.map((control) => ({ type: 'exploreControl.upsert', control })),
+        actions: [
+          ...controls.map((control) => ({ type: 'exploreControl.upsert', control })),
+          { type: 'explainStep.upsert', step },
+        ],
       },
     );
   await db.settings.put({ key: 'mcp-access', value: 'read' });
   await expect(author()).rejects.toMatchObject({ status: 403 });
   await db.settings.put({ key: 'mcp-access', value: 'write' });
   const authored = await author();
-  expect((await repo.request<StudioBridgeProjection>(route)).project?.exploreControls).toEqual(
-    controls,
-  );
+  expect((await repo.request<StudioBridgeProjection>(route)).project).toMatchObject({
+    exploreControls: controls,
+    explainSteps: [step],
+  });
+  const before = await repo.getGraph(diagramId);
+  await expect(
+    repo.request(`${route}/commands`, 'POST', {
+      baseVersion: authored.baseVersion,
+      actions: [
+        { type: 'explainStep.upsert', step: { ...step, instruction: 'Changed before deletion' } },
+        { type: 'exploreControl.remove', controlId: controls[0].id },
+        { type: 'explainStep.remove', stepId: step.id },
+      ],
+    }),
+  ).rejects.toMatchObject({ status: 422, code: 'STUDIO_EXPLORE_CONTROL_IN_USE' });
+  expect(await repo.getGraph(diagramId)).toEqual(before);
+
   await repo.history.create(diagramId, {
     name: 'Before deleting a lane',
     baseVersion: authored.baseVersion,
   });
   const [copy] = await repo.restore(await db.backup(), 'merge');
-  const copied = getStudioProject(copy)!.exploreControls!;
-  expect(copied.map(({ id }) => id)).not.toEqual(controls.map(({ id }) => id));
-  expect(copied.map(({ target }) => target)).not.toEqual(controls.map(({ target }) => target));
-  expect(copied.every((control) => getStudioExploreTargetIssue(copy, control) === undefined)).toBe(
-    true,
-  );
+  const checkCopy = (graph: Graph) => {
+    const project = getStudioProject(graph)!;
+    const copied = project.exploreControls!;
+    expect(copied.map(({ id }) => id)).not.toEqual(controls.map(({ id }) => id));
+    expect(copied.map(({ target }) => target)).not.toEqual(controls.map(({ target }) => target));
+    expect(
+      copied.every((control) => getStudioExploreTargetIssue(graph, control) === undefined),
+    ).toBe(true);
+    expect(project.explainSteps?.[0].exploreControlIds).toEqual([copied[1].id, copied[0].id]);
+    return project;
+  };
+  const copied = checkCopy(copy);
+  checkCopy(await repo.importGraph(before));
   const [snapshot] = await repo.history.list(copy.diagram.id);
   const restored = await repo.history.read(copy.diagram.id, snapshot.id);
-  expect(getStudioProject(restored.graph)?.exploreControls).toEqual(copied);
+  expect(getStudioProject(restored.graph)).toEqual(copied);
 
   await repo.request(`/edges/${edgeId}`, 'DELETE');
   const deleted = await repo.getGraph(diagramId);
   expect(deleted.simulation?.edges.some(({ id }) => id === edgeId)).toBe(false);
   expect(getStudioProject(deleted)?.exploreControls).toEqual(controls);
+  expect(getStudioProject(deleted)?.explainSteps).toEqual([step]);
   expect(getStudioExploreTargetIssue(deleted, controls[0])).toContain('Retarget or remove');
 });
 

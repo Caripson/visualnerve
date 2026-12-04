@@ -268,6 +268,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			t.Fatal("Explain object lists support empty Stage-only steps and unique IDs", ids)
 		}
 	}
+	stepSchema := schemas["StudioExplainStep"].(map[string]any)
+	stepControls := step["exploreControlIds"].(map[string]any)
+	if slices.Contains(stepSchema["required"].([]any), "exploreControlIds") || stepControls["minItems"] != nil ||
+		stepControls["maxItems"] != float64(20000) || stepControls["uniqueItems"] != true || stepControls["items"].(map[string]any)["format"] != "uuid" {
+		t.Fatal("Explain experiments must accept an optional list of distinct saved control IDs", stepControls)
+	}
 	scoreTargets := schemas["StudioExplainScoreTarget"].(map[string]any)["oneOf"].([]any)
 	for _, target := range scoreTargets {
 		props := target.(map[string]any)["properties"].(map[string]any)

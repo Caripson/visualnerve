@@ -4232,6 +4232,155 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
   }
 });
 
+test('REST and MCP author ordered experiment controls and change the same paused Explain run', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const { graph, start, compare, work } = await importExplainFixture(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const diagramPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${diagramPath}/studio`;
+    const commandPath = `${studio}/commands`;
+    await bridgeAccess(page, request, 'write', bridge);
+    await readGraphAfterGrant(request, diagramPath);
+    const original = await rest<StudioDocument>(studio);
+    const model = graph.simulation!;
+    const source = model.nodes.find(({ type }) => type === 'source')!;
+    const edge = model.edges.find(({ sourceNodeId }) => sourceNodeId === source.id)!;
+    const connection: StudioExploreControl = {
+      id: randomUUID(),
+      label: 'Send arrivals to checkout',
+      help: '',
+      unit: '',
+      target: { kind: 'edge-enabled', edgeId: edge.id },
+      input: { kind: 'boolean', initial: true },
+    };
+    const staffing: StudioExploreControl = {
+      id: randomUUID(),
+      label: 'Experiment checkout staffing',
+      help: '',
+      unit: 'workers',
+      target: { kind: 'work-capacity', nodeId: work.id },
+      input: { kind: 'number', initial: 1, min: 1, max: 4, step: 1 },
+    };
+    const experiment = { ...start, exploreControlIds: [staffing.id, connection.id] };
+    const noControls = { ...compare, exploreControlIds: [] };
+    const batch = {
+      baseVersion: original.baseVersion,
+      actions: [
+        { type: 'exploreControl.upsert', control: connection },
+        { type: 'exploreControl.upsert', control: staffing },
+        { type: 'explainStep.upsert', step: experiment },
+        { type: 'explainStep.upsert', step: noControls },
+      ],
+    };
+    await rest(
+      `${commandPath}/validate`,
+      'POST',
+      {
+        ...batch,
+        actions: [
+          ...batch.actions.slice(0, 2),
+          {
+            type: 'explainStep.upsert',
+            step: { ...experiment, exploreControlIds: [randomUUID()] },
+          },
+        ],
+      },
+      422,
+    );
+    await mcp(
+      `${commandPath}/validate`,
+      'POST',
+      {
+        ...batch,
+        actions: [
+          ...batch.actions.slice(0, 2),
+          {
+            type: 'explainStep.upsert',
+            step: { ...experiment, exploreControlIds: [staffing.id, staffing.id] },
+          },
+        ],
+      },
+      422,
+    );
+    expect(await mcp<StudioDocument>(studio)).toEqual(original);
+    const authored = await rest<AuthoringResult>(commandPath, 'POST', batch);
+    expect(await mcp<StudioDocument>(studio)).toMatchObject({
+      baseVersion: authored.baseVersion,
+      project: { explainSteps: [experiment, noControls] },
+    });
+    expect(
+      await mcp(
+        `${commandPath}/validate`,
+        'POST',
+        {
+          baseVersion: authored.baseVersion,
+          actions: [{ type: 'exploreControl.remove', controlId: staffing.id }],
+        },
+        422,
+      ),
+    ).toMatchObject({ code: 'STUDIO_EXPLORE_CONTROL_IN_USE' });
+    const saved = await rest<Graph>(diagramPath);
+
+    const runState = {
+      open: true,
+      source: 'explain',
+      explainStepId: experiment.id,
+      status: 'paused',
+    };
+    expect(
+      await mcp('/presentation/open', 'POST', { source: 'explain', stepId: experiment.id }),
+    ).toMatchObject(runState);
+    const { activeRunId } = await rest<StudioDocument>(studio);
+    expect(activeRunId).toBeDefined();
+    const runPath = `${studio}/runs/${activeRunId}`;
+    await rest(`${runPath}/controls`, 'POST', {
+      kind: 'explore-set',
+      controlId: connection.id,
+      value: false,
+    });
+    await expect
+      .poll(() => mcp<Run>(runPath))
+      .toMatchObject({
+        id: activeRunId,
+        status: 'paused',
+        state: { explore: { values: { [connection.id]: false }, pendingValues: {} } },
+      });
+    await mcp(`${runPath}/controls`, 'POST', {
+      kind: 'explore-set',
+      controlId: staffing.id,
+      value: 3,
+    });
+    await expect
+      .poll(() => rest<Run>(runPath))
+      .toMatchObject({
+        id: activeRunId,
+        status: 'paused',
+        state: {
+          explore: {
+            values: { [connection.id]: false, [staffing.id]: 3 },
+            changes: [
+              { controlId: connection.id, value: false, source: 'user' },
+              { controlId: staffing.id, value: 3, source: 'user' },
+            ],
+          },
+        },
+      });
+    expect(await rest('/presentation')).toMatchObject(runState);
+    expect(await rest<Graph>(diagramPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('revoking the bridge grant during Explain camera movement prevents a run from starting', async ({
   page,
   playwright,

@@ -1,5 +1,6 @@
 import type { Graph } from '../model/types';
 import { StorageError } from '../model/errors';
+import type { StudioExploreIntent } from '../simulation/protocol';
 import type { StudioExplainStep } from '../studio/document';
 import { presentationSteps, type PresentationStep } from './sequence';
 import type { PresentationSource } from './storyboard';
@@ -45,6 +46,11 @@ export interface StudioExplainHost {
     paused: boolean,
     signal: AbortSignal,
     authority?: StudioExplainAuthority,
+  ): void | Promise<void>;
+  setControl?(
+    runId: string,
+    intent: StudioExploreIntent,
+    signal: AbortSignal,
   ): void | Promise<void>;
 }
 export interface PlayerDependencies {
@@ -263,6 +269,27 @@ export class PresentationPlayer {
     await authority.check();
     authority.signal.throwIfAborted();
     return confirmed ?? state;
+  }
+  async setExplainControl(stepId: string, runId: string, intent: StudioExploreIntent) {
+    const { open, source, explainStepId, status } = this.state;
+    const step = this.enteredExplain;
+    if (
+      !open ||
+      source !== 'explain' ||
+      explainStepId !== stepId ||
+      step?.id !== stepId ||
+      (status !== 'playing' && status !== 'paused')
+    )
+      throw new StorageError(409, 'Wait for the active Explain step before changing its controls.');
+    if (!step.exploreControlIds?.includes(intent.controlId))
+      throw new StorageError(422, 'Choose an Explore control selected for this Explain step.');
+    this.snapshot();
+    const host = this.deps.explainHost?.();
+    if (!host?.setControl)
+      throw new StorageError(409, 'Open Studio to use this Explain step’s experiment controls.');
+    const signal = (this.abort ??= new AbortController()).signal;
+    await host.setControl(runId, intent, signal);
+    signal.throwIfAborted();
   }
   close() {
     this.cancel();

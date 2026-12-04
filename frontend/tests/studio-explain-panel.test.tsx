@@ -95,6 +95,7 @@ it('authors, previews, moves and removes ordered steps with a saved Score reset'
     instruction: 'Inspect service.',
     nodeIds: [cash.id],
     edgeIds: [link.id],
+    exploreControlIds: [],
     view,
     score: { markerId: marker.id, mode: 'reset', scenarioId: 'rush' },
     pauseForExperiment: true,

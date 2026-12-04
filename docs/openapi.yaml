@@ -39632,6 +39632,7 @@
           },
           {
             "additionalProperties": false,
+            "description": "Remove a saved Explore control. An Explain step that references the control causes 422 STUDIO_EXPLORE_CONTROL_IN_USE. Retarget or remove those references first. These changes can be sent together in one ordered authoring batch. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "controlId": {
                 "format": "uuid",
@@ -41356,9 +41357,19 @@
       },
       "StudioExplainStep": {
         "additionalProperties": false,
-        "description": "Authored Explain step. Both object lists may be empty for Stage-only content. Missing Chart references are retained for repair. A Score target must reference a saved marker.",
+        "description": "Authored Explain step. Both Chart object lists may be empty for Stage-only content. Missing Chart references are retained for repair. A Score target must reference a saved marker. Saved Explore control references count toward the project's 100,000 Explain references.",
         "properties": {
           "edgeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20000,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "exploreControlIds": {
+            "description": "Ordered saved Explore control UUIDs in this project. An explicit empty list shows no step controls. Omission preserves legacy behavior. Studio shows no selected step controls and Player uses the export's reviewed controls. An explicit list in Player intersects with that export selection.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -43415,7 +43426,7 @@
             "type": "array"
           },
           "explainSteps": {
-            "description": "Authored step order with at most 100,000 total object references.",
+            "description": "Authored step order with at most 100,000 total Chart object and Explore control references.",
             "items": {
               "$ref": "#/components/schemas/StudioExplainStep"
             },

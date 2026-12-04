@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { StudioEnvelope } from '../../src/studio/document';
+import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -13,9 +13,10 @@ const panelName = 'Explain';
 type Step = {
   title: string;
   instruction: string;
-  marker: string;
+  marker?: string;
   node?: string;
   scenario?: string;
+  controls?: string[];
 };
 
 async function addStep(panel: Locator, step: Step) {
@@ -23,9 +24,10 @@ async function addStep(panel: Locator, step: Step) {
   const form = panel.getByRole('form', { name: 'Explain step settings', exact: true });
   await form.getByLabel('Step title').fill(step.title);
   await form.getByLabel('Instructions').fill(step.instruction);
-  await form
-    .getByRole('combobox', { name: 'Score marker', exact: true })
-    .selectOption({ label: step.marker });
+  if (step.marker)
+    await form
+      .getByRole('combobox', { name: 'Score marker', exact: true })
+      .selectOption({ label: step.marker });
   if (step.scenario) {
     await form
       .getByRole('combobox', { name: 'Score transition', exact: true })
@@ -35,6 +37,11 @@ async function addStep(panel: Locator, step: Step) {
       .selectOption({ label: step.scenario });
   }
   await form.getByRole('checkbox', { name: 'Pause for experiment', exact: true }).check();
+  for (const label of step.controls ?? []) {
+    const control = form.getByRole('checkbox', { name: label, exact: true });
+    if (!(await control.isVisible())) await form.getByText(/^Experiment controls ·/).click();
+    await control.check();
+  }
   if (step.node) {
     const node = form.getByRole('checkbox', { name: step.node, exact: true });
     if (!(await node.isVisible())) await form.getByText(/^Chart objects ·/).click();
@@ -188,6 +195,104 @@ test('authors three steps for the same queue and distinguishes continue, reset a
   await expect(current).toHaveText('Follow arrivals');
   await expect(liveValues.getByText('Base scenario', { exact: true })).toBeVisible();
   await expect.poll(() => scoreSeconds(score)).toBe(0);
+});
+
+test('authors controls per step and adjusts the same paused run without editing the project', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const fixture = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const model = fixture.graph.simulation!;
+  const source = model.nodes.find(({ type }) => type === 'source')!;
+  const work = model.nodes.find(({ type }) => type === 'work')!;
+  const route = model.edges.find(({ sourceNodeId }) => sourceNodeId === source.id)!;
+  const controls: StudioExploreControl[] = [
+    {
+      id: crypto.randomUUID(),
+      label: 'Open route',
+      help: '',
+      unit: '',
+      target: { kind: 'edge-enabled', edgeId: route.id },
+      input: { kind: 'boolean', initial: true },
+    },
+    {
+      id: crypto.randomUUID(),
+      label: 'Checkout staffing',
+      help: '',
+      unit: 'workers',
+      target: { kind: 'work-capacity', nodeId: work.id },
+      input: { kind: 'number', initial: 1, min: 1, max: 4, step: 1 },
+    },
+  ];
+  (fixture.graph.diagram.settings.studio as ReturnType<typeof authored>).exploreControls = controls;
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'queue-with-experiments.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  const explain = await openExplain(page);
+  await addStep(explain, {
+    title: 'Choose staffing',
+    instruction: 'Change the number of people at the checkout.',
+    node: 'Arrivals',
+    controls: ['Checkout staffing'],
+  });
+  await addStep(explain, { title: 'Read the results', instruction: 'Observe the same model.' });
+  await addStep(explain, {
+    title: 'Compare the route',
+    instruction: 'Compare routing and staffing.',
+    marker: 'Normalday',
+    controls: ['Checkout staffing', 'Open route'],
+  });
+  const before = authored(await exportStudio(page));
+  expect(before.explainSteps?.map(({ exploreControlIds }) => exploreControlIds)).toEqual([
+    [controls[1].id],
+    [],
+    [controls[1].id, controls[0].id],
+  ]);
+  await explain.getByRole('combobox', { name: 'Explain step', exact: true }).selectOption({
+    label: 'Choose staffing',
+  });
+  await explain.getByRole('button', { name: 'Preview saved step', exact: true }).click();
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const current = player.locator('.presentation-current');
+  const experiment = player.getByRole('region', { name: 'Explore controls', exact: true });
+  const value = experiment.getByRole('spinbutton', { name: 'Checkout staffing value' });
+  await expect(current).toHaveText('Choose staffing');
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(value).toBeEnabled();
+  await expect(experiment.getByRole('checkbox', { name: 'Open route' })).toHaveCount(0);
+  await value.fill('3');
+  await experiment.getByRole('button', { name: 'Apply Checkout staffing' }).click();
+  await expect(experiment.getByText('3 workers', { exact: true })).toBeVisible();
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(current).toHaveText('Choose staffing');
+
+  const next = player.getByRole('button', { name: 'Next Explain step', exact: true });
+  await next.click();
+  await expect(current).toHaveText('Read the results');
+  await expect(experiment).toHaveCount(0);
+  await next.click();
+  await expect(current).toHaveText('Compare the route');
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(experiment.getByRole('heading', { level: 3 })).toHaveText([
+    'Checkout staffing',
+    'Open route',
+  ]);
+  await expect(value).toHaveValue('3');
+  const routeSwitch = experiment.getByRole('checkbox', { name: 'Open route', exact: true });
+  await routeSwitch.press('Space');
+  await expect(routeSwitch).not.toBeChecked();
+  await expect(page.getByTestId(`rf__edge-${route.id}`).getByText(/(^| · )Closed$/)).toBeVisible();
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+
+  await player.getByRole('button', { name: 'Restart Explain', exact: true }).click();
+  await expect(current).toHaveText('Choose staffing');
+  await expect(value).toHaveValue('1');
+  await player.getByRole('button', { name: 'Close diagram player', exact: true }).click();
+  const after = authored(await exportStudio(page));
+  expect(after.explainSteps).toEqual(before.explainSteps);
+  expect(after.exploreControls).toEqual(before.exploreControls);
 });
 
 test('opening Explain clears preview modes and restores the workspace from Stage fullscreen', async ({

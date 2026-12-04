@@ -220,8 +220,12 @@ func addStudioSchemas(schemas object) {
 		"instruction": object{"type": "string", "maxLength": 12000}, "pauseForExperiment": boolean,
 		"nodeIds": uuidList(20000), "edgeIds": uuidList(20000), "view": ref("StoryboardView"),
 		"score": ref("StudioExplainScoreTarget"),
+		"exploreControlIds": object{
+			"type": "array", "maxItems": 20000, "uniqueItems": true, "items": id,
+			"description": "Ordered saved Explore control UUIDs in this project. An explicit empty list shows no step controls. Omission preserves legacy behavior. Studio shows no selected step controls and Player uses the export's reviewed controls. An explicit list in Player intersects with that export selection.",
+		},
 	})
-	explainStep["description"] = "Authored Explain step. Both object lists may be empty for Stage-only content. Missing Chart references are retained for repair. A Score target must reference a saved marker."
+	explainStep["description"] = "Authored Explain step. Both Chart object lists may be empty for Stage-only content. Missing Chart references are retained for repair. A Score target must reference a saved marker. Saved Explore control references count toward the project's 100,000 Explain references."
 	schemas["StudioExplainStep"] = explainStep
 	addStudioExploreSchemas(schemas)
 	schemas["StudioCueAction"] = object{"oneOf": []any{
@@ -276,7 +280,7 @@ func addStudioSchemas(schemas object) {
 		"transitionPoints":  behaviorArray(ref("StudioTransitionPoint")),
 		"chartBindings":     behaviorArray(ref("StudioChartBinding")),
 		"propertyBindings":  behaviorArray(ref("StudioPropertyBinding")),
-		"explainSteps":      object{"type": "array", "maxItems": 1000, "items": ref("StudioExplainStep"), "description": "Authored step order with at most 100,000 total object references."},
+		"explainSteps":      object{"type": "array", "maxItems": 1000, "items": ref("StudioExplainStep"), "description": "Authored step order with at most 100,000 total Chart object and Explore control references."},
 		"exploreControls":   behaviorArray(ref("StudioExploreControl")),
 		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
 		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
@@ -361,7 +365,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("explainStep.move", []string{"stepId", "index"}, object{"stepId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored Explain order."}}),
 		behaviorAction("explainStep.remove", []string{"stepId"}, object{"stepId": id}),
 		behaviorAction("exploreControl.upsert", []string{"control"}, object{"control": ref("StudioExploreControl")}),
-		behaviorAction("exploreControl.remove", []string{"controlId"}, object{"controlId": id}),
+		remove("exploreControl.remove", "controlId", "Remove a saved Explore control. An Explain step that references the control causes 422 STUDIO_EXPLORE_CONTROL_IN_USE. Retarget or remove those references first. These changes can be sent together in one ordered authoring batch."),
 		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
 		setTempoPoint,
 		remove("tempo.remove", "pointId", "Remove the saved Score tempo point. The preceding point applies from that frame, or the default rate applies if there is no preceding point."),

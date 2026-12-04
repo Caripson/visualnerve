@@ -3,6 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import {
+  getStudioProject,
+  type StudioEnvelope,
+  type StudioExplainStep,
+} from '../../src/studio/document';
+import { createStudioExploreExample } from '../../src/studio/explore-examples';
+import type { StudioPlayerContent } from '../../src/studio/player/document';
+import { openWorkspace } from './fixtures';
+import {
   auditAudienceTraffic,
   button,
   openExport,
@@ -157,4 +165,101 @@ test('changes the audience selection and cancels review without downloading or u
   expect(writes).toEqual([]);
   await first.tab.close();
   await second.tab.close();
+});
+
+test('reviews and previews the selected Explore controls and readout for each Explain step', async ({
+  context,
+  page,
+}) => {
+  const graph = createStudioExploreExample('redundancy');
+  const project = getStudioProject(graph)!;
+  const [load, primary, reserve] = project.exploreControls!;
+  const step = (title: string, exploreControlIds?: string[]): StudioExplainStep => ({
+    id: crypto.randomUUID(),
+    title,
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+    ...(exploreControlIds === undefined ? {} : { exploreControlIds }),
+  });
+  const steps = [
+    step('Try the routes', [reserve.id, primary.id, load.id]),
+    step('Observe only', []),
+    step('Inspect the model'),
+  ];
+  project.explainSteps = steps;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explain-controls.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+
+  const dialog = await openExport(page);
+  for (const { title } of steps)
+    await dialog.getByRole('checkbox', { name: title, exact: true }).check();
+  for (const { label } of [load, primary])
+    await dialog.getByRole('checkbox', { name: label, exact: true }).check();
+  const included = await review(dialog);
+  await included.getByText('Explain steps and Explore controls', { exact: true }).click();
+  const stepDetails = (title: string) =>
+    included.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
+  await expect(stepDetails(steps[0].title)).toContainText(
+    'Explore controls and readout · Primary route, Offered load',
+  );
+  await expect(stepDetails(steps[0].title)).toContainText(
+    'Excluded from package controls · Reserve route',
+  );
+  await expect(stepDetails(steps[1].title)).toContainText('No viewer Explore controls');
+  await expect(stepDetails(steps[1].title)).toContainText(
+    'Hidden in this step · Offered load, Primary route',
+  );
+  await expect(stepDetails(steps[2].title)).toContainText(
+    'Explore controls and readout · Offered load, Primary route',
+  );
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const controls = player.getByRole('region', { name: 'Explore controls', exact: true });
+  const headings = controls.getByRole('heading', { level: 3 });
+  const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
+  await expect(headings).toHaveText([load.label, primary.label]);
+  await button(player, 'Explain').click();
+  const currentStep = player.getByRole('region', { name: 'Current Explain step', exact: true });
+  await expect(currentStep.getByRole('heading')).toHaveText(steps[0].title);
+  await expect(headings).toHaveText([primary.label, load.label]);
+  await expect(readout).toContainText('Primary route: On');
+  await expect(readout).not.toContainText('Reserve route:');
+  await controls.getByRole('checkbox', { name: primary.label, exact: true }).click();
+  await expect(readout).toContainText('Primary route: Off');
+
+  await button(player, 'Next step').click();
+  await expect(currentStep.getByRole('heading')).toHaveText(steps[1].title);
+  await expect(controls).toHaveCount(0);
+  await expect(readout).toHaveCount(0);
+  await player
+    .getByRole('combobox', { name: 'Explain step', exact: true })
+    .selectOption({ label: steps[2].title });
+  await expect(currentStep.getByRole('heading')).toHaveText(steps[2].title);
+  await expect(headings).toHaveText([load.label, primary.label]);
+  await expect(readout).toContainText('Primary route: Off');
+  await expect(readout).not.toContainText('Reserve route:');
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const files = unzipSync(await readFile((await (await downloading).path())!));
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const packed = getStudioProject(content.graph)!;
+  const [packedLoad, packedPrimary, packedReserve] = packed.exploreControls!;
+  expect(content.exposedControlIds).toEqual([packedLoad.id, packedPrimary.id]);
+  expect(packed.explainSteps?.map(({ exploreControlIds }) => exploreControlIds)).toEqual([
+    [packedReserve.id, packedPrimary.id, packedLoad.id],
+    [],
+    undefined,
+  ]);
+  await tab.close();
 });

@@ -7,7 +7,7 @@ import {
   STORYBOARD_SCENE_LIMIT,
   type StoryboardView,
 } from '../presentation/storyboard';
-import type { Scene, StudioExplainStep, StudioMarker } from './document';
+import type { Scene, StudioExplainStep, StudioExploreControl, StudioMarker } from './document';
 import './explain-panel.css';
 
 type ExplainResult = void | boolean | Promise<void | boolean>;
@@ -21,6 +21,7 @@ interface StudioExplainPanelProps {
   steps: readonly StudioExplainStep[];
   markers?: readonly StudioMarker[];
   scenes?: readonly Pick<Scene, 'id' | 'name'>[];
+  exploreControls?: readonly StudioExploreControl[];
   selection?: ChartSelection;
   getView?: () => StoryboardView | undefined | Promise<StoryboardView | undefined>;
   onSave: (step: StudioExplainStep) => ExplainResult;
@@ -94,6 +95,7 @@ export function StudioExplainPanel({
   steps,
   markers = [],
   scenes = [],
+  exploreControls = [],
   selection,
   getView,
   onSave,
@@ -139,6 +141,10 @@ export function StudioExplainPanel({
   const edgeIds = useMemo(() => new Set(edges.map(({ id }) => id)), [edges]);
   const missingNodes = step?.nodeIds.filter((id) => !nodeNames.has(id)) ?? [];
   const missingEdges = step?.edgeIds.filter((id) => !edgeIds.has(id)) ?? [];
+  const controlChoices = useMemo(
+    () => exploreControls.map(({ id, label }) => ({ id, label })),
+    [exploreControls],
+  );
   const score = step?.score;
   const markerAvailable = score && markers.some(({ id }) => id === score.markerId);
   const scenarios = graph.simulation?.scenarios ?? [];
@@ -195,9 +201,9 @@ export function StudioExplainPanel({
     setError('');
   };
 
-  const toggle = (field: 'nodeIds' | 'edgeIds', id: string) => {
+  const toggle = (field: 'nodeIds' | 'edgeIds' | 'exploreControlIds', id: string) => {
     if (!step) return;
-    const values = step[field];
+    const values = step[field] ?? [];
     update({
       [field]: values.includes(id) ? values.filter((value) => value !== id) : [...values, id],
     });
@@ -252,6 +258,7 @@ export function StudioExplainPanel({
                   instruction: '',
                   nodeIds: [],
                   edgeIds: [],
+                  exploreControlIds: [],
                   pauseForExperiment: false,
                 },
               });
@@ -313,6 +320,29 @@ export function StudioExplainPanel({
               />
               Pause for experiment
             </label>
+            {(controlChoices.length > 0 || step.exploreControlIds === undefined) && (
+              <details className="studio-explain-focus" key={step.id}>
+                <summary>
+                  Experiment controls · {step.exploreControlIds?.length ?? 0} selected
+                </summary>
+                {step.exploreControlIds === undefined && (
+                  <>
+                    <p>Player uses its package selection for this step.</p>
+                    <button type="button" onClick={() => update({ exploreControlIds: [] })}>
+                      Use no controls
+                    </button>
+                  </>
+                )}
+                {controlChoices.length > 0 && (
+                  <ObjectChoices
+                    label="Explore controls"
+                    objects={controlChoices}
+                    selected={step.exploreControlIds ?? []}
+                    onToggle={(id) => toggle('exploreControlIds', id)}
+                  />
+                )}
+              </details>
+            )}
             {(missingNodes.length > 0 || missingEdges.length > 0) && (
               <div
                 role="group"

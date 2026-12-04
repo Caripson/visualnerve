@@ -205,6 +205,7 @@ export interface StudioExplainStep {
   view?: StoryboardView;
   score?: { markerId: UUID; mode: 'continue' | 'reset'; scenarioId?: string };
   pauseForExperiment: boolean;
+  exploreControlIds?: UUID[];
 }
 
 export interface StudioExploreControl {
@@ -297,6 +298,7 @@ const optionalCollections = [
 const collections = [...requiredCollections, ...optionalCollections] as const;
 const identityCollections = [...collections, 'keyframes', 'physics', 'colliders'] as const;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const explainStepTargetLimit = 20_000;
 
 export class StudioDocumentError extends StorageError {
   readonly issues: { path: string; code: string; message: string }[];
@@ -1166,7 +1168,7 @@ export function validateStudioExplainStep(
     value,
     path,
     ['id', 'title', 'instruction', 'nodeIds', 'edgeIds', 'pauseForExperiment'],
-    ['view', 'score'],
+    ['view', 'score', 'exploreControlIds'],
   );
   identity(step.id, `${path}.id`);
   requireValue(
@@ -1184,16 +1186,22 @@ export function validateStudioExplainStep(
     `${path}.pauseForExperiment`,
     'Choose whether the Explain step pauses for an experiment.',
   );
-  for (const key of ['nodeIds', 'edgeIds'] as const) {
+  for (const key of ['nodeIds', 'edgeIds', 'exploreControlIds'] as const) {
+    if (!Object.hasOwn(step, key)) continue;
     const ids = step[key];
     const idsPath = `${path}.${key}`;
     requireValue(
-      Array.isArray(ids) && ids.length <= 20000,
+      Array.isArray(ids) && ids.length <= explainStepTargetLimit,
       idsPath,
-      'Choose up to 20,000 objects.',
+      'Choose up to 20,000 references.',
     );
-    for (const [index, id] of ids.entries()) identity(id, `${idsPath}.${index}`);
-    requireValue(new Set(ids).size === ids.length, idsPath, 'Choose each object only once.');
+    const uniqueIds = new Set<UUID>();
+    for (const [index, id] of ids.entries()) {
+      const idPath = `${idsPath}.${index}`;
+      identity(id, idPath);
+      requireValue(!uniqueIds.has(id), idPath, 'Choose each reference only once.');
+      uniqueIds.add(id);
+    }
   }
   if (Object.hasOwn(step, 'view')) explainView(step.view, `${path}.view`, fields);
   if (!Object.hasOwn(step, 'score')) return;
@@ -1220,6 +1228,7 @@ function validateExplainSteps(
   project: Record<string, unknown>,
   graph: Graph,
   markers: ReadonlyMap<UUID, StudioMarker> | undefined,
+  exploreControls: ReadonlyMap<UUID, StudioExploreControl> | undefined,
   fields: FieldCheck,
 ) {
   if (!Object.hasOwn(project, 'explainSteps')) return;
@@ -1234,7 +1243,14 @@ function validateExplainSteps(
   );
   let references = 0;
   for (const [index, step] of [...steps.values()].entries()) {
-    references += step.nodeIds.length + step.edgeIds.length;
+    const controlIds = step.exploreControlIds ?? [];
+    references += step.nodeIds.length + step.edgeIds.length + controlIds.length;
+    for (const [controlIndex, id] of controlIds.entries())
+      requireValue(
+        exploreControls?.has(id),
+        `${stepsPath}.${index}.exploreControlIds.${controlIndex}`,
+        `Explore control missing from step “${step.title}”.`,
+      );
     if (!step.score) continue;
     const { markerId, scenarioId } = step.score;
     requireValue(
@@ -1251,10 +1267,7 @@ function validateExplainSteps(
     );
   }
   if (references > STORYBOARD_REFERENCE_LIMIT)
-    limit(
-      stepsPath,
-      `Studio supports up to ${STORYBOARD_REFERENCE_LIMIT} Explain object references.`,
-    );
+    limit(stepsPath, `Studio supports up to ${STORYBOARD_REFERENCE_LIMIT} Explain references.`);
 }
 
 function nativeExploreNumber(
@@ -1425,6 +1438,7 @@ function validateExploreControls(project: Record<string, unknown>, fields: Field
     );
     targets.add(key);
   }
+  return controls;
 }
 
 function requireScoreFrame(
@@ -1784,8 +1798,8 @@ function validateProject(
   const markers = validateScoreControls(project, scenes, fields, nodeIds);
   validateTempoPoints(project, scenes, fields);
   validateTransitionPoints(project, scenes, fields);
-  validateExplainSteps(project, graph, markers, fields);
-  validateExploreControls(project, fields);
+  const exploreControls = validateExploreControls(project, fields);
+  validateExplainSteps(project, graph, markers, exploreControls, fields);
   validateBehaviorInstances(project, sprites, spans, scenes, markers, graph, fields, nodeIds);
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
@@ -2141,6 +2155,8 @@ export function remapStudioGraph(
   for (const step of studio.explainSteps ?? []) {
     step.nodeIds = step.nodeIds.map((id) => nodeIds.get(id) ?? id);
     step.edgeIds = step.edgeIds.map((id) => edgeIds?.get(id) ?? id);
+    if (step.exploreControlIds)
+      step.exploreControlIds = step.exploreControlIds.map((id) => remap('exploreControls', id));
     if (step.score) step.score.markerId = remap('markers', step.score.markerId);
   }
   for (const { target } of studio.exploreControls ?? []) {

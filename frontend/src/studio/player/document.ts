@@ -28,10 +28,16 @@ import {
   getStudioProject,
   validateStudioGraph,
   type StudioBehaviorInstance,
+  type StudioExplainStep,
+  type StudioExploreControl,
   type StudioProjectV1,
 } from '../document';
 import { getStudioExplainStepMissingReferences } from '../explain-step-authoring';
-import { getStudioExploreTargetIssue, validateStudioExploreValue } from '../explore-controls';
+import {
+  getStudioExploreTargetIssue,
+  selectStudioExploreControls,
+  validateStudioExploreValue,
+} from '../explore-controls';
 import { validateStudioPhysicsCommand } from '../physics-definition';
 import { hasStudioPropertyBindingSource } from '../property-binding-definition';
 
@@ -56,6 +62,24 @@ export interface StudioPlayerContent {
   graph: Graph;
   exposedControlIds: string[];
   options: StudioPlayerRunOptions;
+}
+
+export function studioPlayerExposedControls(
+  controls: readonly StudioExploreControl[] | undefined,
+  exposedIds: readonly string[],
+) {
+  const exposed = new Set(exposedIds);
+  return new Map(
+    (controls ?? []).filter(({ id }) => exposed.has(id)).map((control) => [control.id, control]),
+  );
+}
+
+export function studioPlayerStepControls(
+  exposed: ReadonlyMap<string, StudioExploreControl>,
+  step?: StudioExplainStep,
+): StudioExploreControl[] {
+  if (step?.exploreControlIds === undefined) return [...exposed.values()];
+  return selectStudioExploreControls(exposed, step.exploreControlIds);
 }
 
 export interface StudioPlayerDependencies {
