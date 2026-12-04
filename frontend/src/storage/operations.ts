@@ -2,7 +2,7 @@ import type { CsvDataset } from '../data/types';
 import { base, type Diagram, type Graph, type Owner } from '../model/types';
 import { templates } from '../templates/catalog';
 import type { TemplateFactory } from '../templates/factory';
-import { exportHistoryBackup } from '../history/backup';
+import { exportHistoryBackup } from '../history/export-backup';
 import { IMPORT_LIMIT_SETTING } from '../imports/limits';
 import { PROJECT_SOURCE_FILE_LIMIT_SETTING } from '../code/project/limits';
 import type { WorkspaceStorage } from './contracts';

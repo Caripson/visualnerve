@@ -68,7 +68,6 @@ import { understandingActions } from './understanding-actions';
 import { remapStoryboard, pruneStoryboard } from '../presentation/storyboard';
 import { remapBuildSpecification } from '../export/build-specification';
 import { remapOverview } from '../overview/copy';
-import { importHistoryBackup } from '../history/backup';
 import { backupGraphIdentity, type BackupGraphMapping } from './backup-identity';
 import { remapSimulationModel } from '../simulation/copy';
 import { pruneBehaviorBindings, remapBehaviorLibrary } from '../behaviors/document';
@@ -787,8 +786,10 @@ export class Repository {
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
     mergeCastCollections?: WriteGuard,
   ): Promise<Graph[]> {
-    // Optional example code must load before opening the native restore transaction.
+    // Load optional restore code before opening the native transaction.
     await prepareTemplateFactory();
+    const historyRestore =
+      backup.history === undefined ? undefined : await import('../history/backup');
     const restored = await this.db.atomic('rw', workspaceStoreNames, async (scope) => {
       const scoped = new Repository(scope);
       const acknowledgement = await scope.settings.get('storage-consent');
@@ -902,7 +903,13 @@ export class Repository {
           identity: backupGraphIdentity(sourceGraph, importedGraph),
         });
       }
-      await importHistoryBackup(scope, backup.history, datasets, archiveMappings, ownerIds);
+      await historyRestore?.importHistoryBackup(
+        scope,
+        backup.history,
+        datasets,
+        archiveMappings,
+        ownerIds,
+      );
       await importSimulationRuns(scope, backup, archiveMappings);
       for (const template of backup.templates) {
         if (typeof template.id !== 'string' || !template.id || typeof template.name !== 'string')
