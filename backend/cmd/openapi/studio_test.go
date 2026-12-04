@@ -660,6 +660,57 @@ func TestStudioImageBatchContract(t *testing.T) {
 	}
 }
 
+func TestStudioPreviewReplacementRequiresAnExactPositionAndSnapshot(t *testing.T) {
+	doc := generatedCollaborationDocument(t)
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	contract := schemas["StudioRunInput"].(map[string]any)
+	fields := contract["properties"].(map[string]any)
+	if contract["additionalProperties"] != false ||
+		!reflect.DeepEqual(contract["required"], []any{"baseVersion"}) ||
+		fields["replacePreview"].(map[string]any)["$ref"] != "#/components/schemas/StudioPreviewReplacement" ||
+		len(fields["start"].(map[string]any)["oneOf"].([]any)) != 2 {
+		t.Fatal("Studio run requests must remain strict and preserve the ordinary start choices", contract)
+	}
+	branches := contract["oneOf"].([]any)
+	if len(branches) != 2 {
+		t.Fatal("Studio run requests need separate ordinary and replacement constraints", branches)
+	}
+	ordinary := branches[0].(map[string]any)
+	replacement := branches[1].(map[string]any)
+	if !reflect.DeepEqual(ordinary["not"].(map[string]any)["required"], []any{"replacePreview"}) ||
+		!reflect.DeepEqual(replacement["required"], []any{"replacePreview", "start"}) ||
+		replacement["properties"].(map[string]any)["start"].(map[string]any)["$ref"] != "#/components/schemas/StudioPosition" {
+		t.Fatal("only a preview replacement must require an exact scene and frame", branches)
+	}
+	position := schemas["StudioPosition"].(map[string]any)
+	if position["additionalProperties"] != false ||
+		!reflect.DeepEqual(position["required"], []any{"sceneId", "frame"}) {
+		t.Fatal("a replacement start must be a strict scene and frame without marker fields", position)
+	}
+	preview := schemas["StudioPreviewReplacement"].(map[string]any)
+	previewFields := preview["properties"].(map[string]any)
+	snapshot := previewFields["snapshotId"].(map[string]any)
+	if preview["additionalProperties"] != false ||
+		!reflect.DeepEqual(preview["required"], []any{"runId", "snapshotId"}) ||
+		previewFields["runId"].(map[string]any)["format"] != "uuid" ||
+		snapshot["type"] != "integer" || snapshot["minimum"] != float64(0) ||
+		snapshot["maximum"] != float64(9007199254740991) {
+		t.Fatal("a preview replacement must identify one exact published run snapshot", preview)
+	}
+	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)
+	if capabilities["properties"].(map[string]any)["replacePreview"].(map[string]any)["type"] != "boolean" ||
+		slices.Contains(capabilities["required"].([]any), "replacePreview") {
+		t.Fatal("older Studio browsers may omit the preview replacement capability", capabilities)
+	}
+	op := doc["paths"].(map[string]any)[studioPath+"/runs"].(map[string]any)["post"].(map[string]any)
+	description := op["description"].(string)
+	for _, phrase := range []string{"state.preview.position", "returns 409", "rechecks Read + write", "paused at tick zero", "same retained operation ID through HTTP or MCP"} {
+		if !strings.Contains(description, phrase) {
+			t.Fatalf("Studio run creation description omitted %q", phrase)
+		}
+	}
+}
+
 func TestStudioPhysicsContractDistinguishesBodyTypesAndFixedStepRunCommands(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	scenario := schemas["StudioPhysicsScenario"].(map[string]any)

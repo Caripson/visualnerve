@@ -4641,6 +4641,267 @@ test('seeks across scenes and spans without advancing live physics or the model'
   }
 });
 
+test('REST and MCP replace the exact paused Score preview once with independent saved scenarios', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const { envelope, scenarioId, workId } = await tempoScoreFixture();
+  envelope.graph.diagram.name = 'Studio · Replace live preview';
+  envelope.graph.simulation!.defaults.durationSeconds = 30;
+  const project = getStudioProject(createStudioPhysicsExample('impulse'))!;
+  delete project.behaviorInstances;
+  const scene = { id: randomUUID(), name: 'Compare scenario', frameCount: 60 };
+  const position = { sceneId: scene.id, frame: 13 };
+  project.scenes.push(scene);
+  const marker = { id: randomUUID(), name: 'Compare marker', ...position };
+  project.markers = [marker];
+  const wait = (sceneId: string, frame: number, signal: string) => ({
+    id: randomUUID(),
+    sceneId,
+    frame,
+    action: { kind: 'wait' as const, signal },
+  });
+  const startCue = wait(scene.id, position.frame, 'wait-after-replacing');
+  project.cues = [
+    wait(project.scenes[0].id, 6, 'wait-in-old-run'),
+    wait(scene.id, 3, 'skip-before-replacing'),
+    startCue,
+  ];
+  const lightBodyId = project.sprites.find(({ name }) => name === 'Light ball')!.bodyId!;
+  const physicsScenario = {
+    id: randomUUID(),
+    name: 'Light ball only',
+    initialBodyIds: [lightBodyId],
+  };
+  project.physicsScenarios = [physicsScenario];
+  envelope.graph = withStudioProject(envelope.graph, project);
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'replace-preview-with-variants.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1 }),
+  ).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const control = (name: string) => score.getByRole('button', { name, exact: true });
+  await control('Play').click();
+  await expect(score.getByText('Live frame 6', { exact: true })).toBeVisible();
+  await control('Pause').click();
+  await score.getByLabel('Preview scene', { exact: true }).selectOption(scene.id);
+  await score.getByLabel('Preview frame', { exact: true }).fill(String(position.frame));
+  await control('Preview').click();
+  await expect(
+    score.getByText(`Previewing ${scene.name}, frame ${position.frame}`, { exact: true }),
+  ).toBeVisible();
+
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const graphPath = `/diagrams/${envelope.graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const runs = `${studio}/runs`;
+    const reserve = () => rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    await bridgeAccess(page, request, 'read', bridge);
+    const before = await rest<StudioDocument>(studio);
+    expect(before.capabilities.replacePreview).toBe(true);
+    expect(before.capabilities).toMatchObject({ replacePreview: true });
+    expect(before.activeRunId).toBeTruthy();
+    const old = `${runs}/${before.activeRunId}`;
+    const saved = await rest<Graph>(graphPath);
+    const preview = await rest<Run>(old);
+    expect(preview).toMatchObject({
+      status: 'paused',
+      snapshotId: expect.any(Number),
+      state: {
+        score: { position: { sceneId: project.scenes[0].id, frame: 6 } },
+        preview: { position },
+      },
+    });
+    expect(preview.scenarioId).toBeUndefined();
+    expect(preview.physicsScenarioId).toBeUndefined();
+    expect(preview.state?.model.nodes[workId].capacity).toBe(1);
+    expect(preview.state?.physics?.bodies).toHaveLength(2);
+    const proposal = {
+      baseVersion: saved.diagram.version,
+      seed: 70,
+      durationSeconds: 30,
+      scenarioId,
+      physicsScenarioId: physicsScenario.id,
+      start: position,
+      replacePreview: { runId: preview.id, snapshotId: preview.snapshotId! },
+    };
+    await rest(runs, 'POST', proposal, 403);
+    await mcp(runs, 'POST', proposal, 403);
+    expect(await mcp<Run>(old)).toEqual(preview);
+
+    await bridgeAccess(page, request, 'write');
+    await readGraphAfterGrant(request, graphPath);
+    const { start: _start, ...missingStart } = proposal;
+    const { baseVersion: _baseVersion, ...missingVersion } = proposal;
+    const { replacePreview: _replacePreview, ...ordinaryStart } = proposal;
+    const invalid = [
+      [422, { ...proposal, start: { markerId: marker.id } }],
+      [422, missingStart],
+      [
+        422,
+        {
+          ...proposal,
+          replacePreview: {
+            ...proposal.replacePreview,
+            snapshotId: proposal.replacePreview.snapshotId + 0.5,
+          },
+        },
+      ],
+      [428, missingVersion],
+      [409, ordinaryStart],
+      [409, { ...proposal, baseVersion: proposal.baseVersion - 1 }],
+      [409, { ...proposal, start: { ...position, frame: position.frame + 1 } }],
+      [
+        409,
+        {
+          ...proposal,
+          replacePreview: {
+            ...proposal.replacePreview,
+            snapshotId: proposal.replacePreview.snapshotId - 1,
+          },
+        },
+      ],
+    ] as const;
+    for (const [status, payload] of invalid) {
+      const error = await rest(runs, 'POST', payload, status);
+      expect(await mcp(runs, 'POST', payload, status)).toEqual(error);
+    }
+    await mcp(
+      runs,
+      'POST',
+      {
+        ...proposal,
+        replacePreview: { ...proposal.replacePreview, snapshotId: preview.snapshotId! - 1 },
+      },
+      409,
+    );
+    await rest(runs, 'POST', { ...proposal, baseVersion: proposal.baseVersion - 1 }, 409);
+    expect(await rest<Run>(old)).toEqual(preview);
+    expect((await rest<StudioDocument>(studio)).activeRunId).toBe(preview.id);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+
+    await test.step('revoke Write while the replacement Worker awaits its first publication', async () => {
+      const { operationId } = await reserve();
+      const gate = await page.evaluateHandle(() => {
+        const NativeWorker = window.Worker;
+        let held = false;
+        window.Worker = class extends NativeWorker {
+          constructor(url: string | URL, options?: WorkerOptions) {
+            super(url, options);
+            if (new URL(url, location.href).pathname !== '/src/simulation/worker.ts') return;
+            this.addEventListener('message', (event) => {
+              if (event.data?.kind !== 'studio-state') return;
+              held = true;
+              event.stopImmediatePropagation();
+            });
+          }
+        };
+        return {
+          held: () => held,
+          restore: () => {
+            window.Worker = NativeWorker;
+          },
+        };
+      });
+      const pending = request.post(`/api/v1${runs}`, {
+        data: proposal,
+        headers: { [operationHeader]: operationId },
+      });
+      void pending.catch(() => undefined);
+      try {
+        await expect.poll(() => gate.evaluate((control) => control.held())).toBe(true);
+        expect(await rest<Run>(old)).toEqual(preview);
+        await bridgeAccess(page, request, 'read');
+        const rejected = await pending;
+        const body = await rejected.json();
+        if (rejected.status() === 403) expect(body.error).toMatch(/grant was revoked/i);
+        else
+          expect({ status: rejected.status(), body }).toMatchObject({
+            status: 503,
+            body: { code: 'OPERATION_OUTCOME_UNKNOWN', operationId, state: 'unknown' },
+          });
+      } finally {
+        await gate.evaluate((control) => control.restore());
+        await gate.dispose();
+      }
+      expect(await readGraphAfterGrant(request, graphPath)).toEqual(saved);
+      expect((await mcp<StudioDocument>(studio)).activeRunId).toBe(preview.id);
+      expect(await mcp<Run>(old)).toEqual(preview);
+      await bridgeAccess(page, request, 'write');
+      await readGraphAfterGrant(request, graphPath);
+    });
+
+    const { operationId } = await reserve();
+    const [opened, retry] = await Promise.all([
+      rest<Run>(runs, 'POST', proposal, 201, operationId),
+      mcp<Run>(runs, 'POST', proposal, 201, operationId),
+    ]);
+    expect(opened).toEqual(retry);
+    expect(opened.id).not.toBe(preview.id);
+    expect(opened).toMatchObject({
+      status: 'paused',
+      baseVersion: proposal.baseVersion,
+      seed: proposal.seed,
+      durationSeconds: proposal.durationSeconds,
+      scenarioId,
+      physicsScenarioId: physicsScenario.id,
+      state: {
+        status: 'paused',
+        tick: 0,
+        inputs: [],
+        trace: [],
+        score: { started: false, position },
+        model: { timeSeconds: 0, nodes: { [workId]: { capacity: 2 } } },
+        physics: { tick: 0, bodies: [{ id: lightBodyId }] },
+      },
+    });
+    expect(opened.state?.preview).toBeUndefined();
+    expect(await mcp(`/operations/${operationId}`)).toMatchObject({
+      state: 'succeeded',
+      resultAvailable: true,
+      status: 201,
+      result: opened,
+    });
+    const current = `${runs}/${opened.id}`;
+    expect(await mcp<Run>(current)).toEqual(opened);
+    expect((await rest<StudioDocument>(studio)).activeRunId).toBe(opened.id);
+    await rest(old, 'GET', undefined, 404);
+    const { operationId: staleId } = await reserve();
+    await mcp(runs, 'POST', proposal, 409, staleId);
+    expect(await rest<Run>(current)).toEqual(opened);
+    expect(await rest(runs, 'POST', proposal, 201, operationId)).toEqual(opened);
+
+    await mcp(`${current}/controls`, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () =>
+        (await rest<Run>(current)).state?.trace.filter(
+          ({ kind }) => kind === 'arrival' || kind === 'cue',
+        ),
+      )
+      .toMatchObject([
+        { kind: 'arrival', via: 'start', tick: 0, position },
+        { kind: 'cue', cueId: startCue.id, tick: 0, position },
+      ]);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+    await mcp(`${current}/controls`, 'POST', { kind: 'stop' });
+  } finally {
+    await request.dispose();
+  }
+});
+
 async function importExplainFixture(page: Page, withPhysics = false) {
   const envelope = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
   const { graph } = envelope;

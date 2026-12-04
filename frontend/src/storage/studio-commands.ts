@@ -90,7 +90,7 @@ function positionOf(value: unknown) {
   return { sceneId: entityId(sceneId, 'sceneId'), frame: nonnegative(frame, 'Frame') };
 }
 
-function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
+function startOptions(payload: unknown, graph: Graph) {
   const input = fields(
     payload,
     [
@@ -100,6 +100,7 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
       'scenarioId',
       'physicsScenarioId',
       'start',
+      'replacePreview',
       'queueSignals',
       'useModelBehaviors',
     ],
@@ -179,7 +180,7 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
         'Use distinct signals and an upper threshold above the lower threshold.',
       );
   }
-  return {
+  const options = {
     baseVersion: graph.diagram.version,
     seed: input.seed === undefined ? undefined : nonnegative(input.seed, 'Seed'),
     durationSeconds,
@@ -190,6 +191,21 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
     useModelBehaviors,
     start,
     queueSignals,
+  } satisfies StudioSimulationStart;
+  if (!Object.hasOwn(input, 'replacePreview')) return { options };
+  if (!start || !('sceneId' in start))
+    throw new StorageError(422, 'Choose the exact scene and frame to replace a Score preview.');
+  const { runId, snapshotId } = fields(
+    input.replacePreview,
+    ['runId', 'snapshotId'],
+    'a Score preview to replace',
+  );
+  return {
+    options: { ...options, start },
+    replacePreview: {
+      runId: entityId(runId, 'runId'),
+      snapshotId: nonnegative(snapshotId, 'Snapshot ID'),
+    },
   };
 }
 
@@ -596,11 +612,18 @@ export async function studioCommand(
     };
   }
   if (tail === '/runs') {
-    const live = await simulationService.startStudio(graph, {
-      ...startOptions(payload, graph),
-      beforeWrite,
-      origin: 'api',
-    });
+    const request = startOptions(payload, graph);
+    const authority = { beforeWrite, origin: 'api' } as const;
+    const live = request.replacePreview
+      ? await simulationService.startStudioFromPreview(
+          graph,
+          { ...request.options, ...authority },
+          {
+            ...request.replacePreview,
+            signal: options.signal ? AbortSignal.any([grant, options.signal]) : grant,
+          },
+        )
+      : await simulationService.startStudio(graph, { ...request.options, ...authority });
     try {
       check();
       return runProjection(live);

@@ -403,6 +403,7 @@ func addStudioSchemas(schemas object) {
 		"spriteActivation":     object{"type": "boolean", "description": "The connected browser supports the sprite-activate run control."},
 		"chartActivation":      object{"type": "boolean", "description": "The connected browser supports the chart-activate run control."},
 		"explainPlayback":      object{"type": "boolean", "description": "The connected browser supports opening and navigating Studio Explain through the presentation routes."},
+		"replacePreview":       object{"type": "boolean", "description": "The connected browser can atomically replace a non-running Studio run from its exact published Score preview."},
 		"stageFrameExport":     object{"type": "boolean", "description": "The connected browser can render Studio Stage frame export jobs."},
 		"spanBehaviorBindings": object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
 		"behaviorFaultPause":   object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
@@ -633,13 +634,18 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
 		"physicsScenarioId":   id,
-		"snapshotId":          object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Identifies the published state in this response for a run-sourced Stage frame export."},
+		"snapshotId":          object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Identifies the published state in this response for a run-sourced Stage frame export or an exact Score preview replacement."},
 		"lastReplay":          ref("StudioReplayVerification"),
 		"acceptedPhysicsTick": object{"type": "integer", "minimum": 50, "multipleOf": 50, "description": "On an accepted physics control response, the fixed solver boundary selected by the worker."},
 		"acceptedActivationTick": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991,
 			"description": "On an accepted Stage sprite or Chart activation response, the scheduled Score boundary selected by the worker."},
 	})
-	schemas["StudioRunInput"] = strictObject([]string{"baseVersion"}, object{
+	snapshotID := behaviorInteger(0)
+	snapshotID["description"] = "Read snapshotId and state.preview.position from the same Studio run response."
+	replacement := strictObject([]string{"runId", "snapshotId"}, object{"runId": id, "snapshotId": snapshotID})
+	replacement["description"] = "The exact published Score preview of the current non-running run for this diagram. Supply start with its sceneId and frame."
+	schemas["StudioPreviewReplacement"] = replacement
+	runInput := strictObject([]string{"baseVersion"}, object{
 		"baseVersion": ordinal, "seed": count,
 		"durationSeconds": duration, "scenarioId": studioScenarioID(),
 		"physicsScenarioId": object{"type": "string", "format": "uuid", "description": "Saved physics scenario. Omit to start every saved body. The simulation scenario can be selected independently."},
@@ -647,9 +653,15 @@ func addStudioRunSchemas(schemas object, signal object) {
 			"oneOf":       []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")},
 			"description": "Saved starting marker or exact scene and frame. The new model and physics start at tick zero. Reset returns to this Score position.",
 		},
+		"replacePreview":    ref("StudioPreviewReplacement"),
 		"queueSignals":      studioQueueSignals(signal, id),
 		"useModelBehaviors": boolean,
 	})
+	runInput["oneOf"] = []any{
+		object{"not": object{"required": []string{"replacePreview"}}},
+		object{"required": []string{"replacePreview", "start"}, "properties": object{"start": ref("StudioPosition")}},
+	}
+	schemas["StudioRunInput"] = runInput
 	replay := strictObject([]string{"kind"}, object{"kind": behaviorChoice("replay")})
 	replay["description"] = "Rebuild and verify the current paused or completed run in isolation using its original capture and recorded commands. The equivalent runtime takes over only after verification. Close any live Score preview first."
 	schemas["StudioRunControl"] = object{"oneOf": []any{
@@ -706,6 +718,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	imageErrors := "Malformed original base64 returns 422 STUDIO_INVALID_INPUT. Invalid raster or media content returns 422 STUDIO_INVALID_ACTION. Both identify actions.N.data."
 	activationPolicy := "Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect."
 	chartActivationPolicy := "When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play."
+	previewReplacement := "When capabilities.replacePreview is true, supply replacePreview:{runId,snapshotId} and start:{sceneId,frame} matching that run response's state.preview.position. Read baseVersion from the current saved Studio document. The existing run must be non-running. A stale revision or run, changed snapshot or Score preview, or an active start candidate returns 409. Preparation retains the existing run. The browser rechecks Read + write and the saved revision before committing the new run. The replacement starts paused at tick zero and receives a new run ID. Pre-commit failure leaves the still-authorized previous preview available."
 	add("GET", studioPath, "Read the Studio development project and current revision", "", "StudioDocument", "200")
 	add("POST", commands, "Commit one ordered Studio development authoring batch", "StudioCommandBatch", "StudioCommandResult", "200")
 	add("POST", validation, "Validate an ordered Studio authoring batch without saving", "StudioCommandBatch", "StudioCommandValidation", "200")
@@ -715,12 +728,12 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	add("POST", run+"/controls", "Send a command to the existing Studio development worker", "StudioRunControl", "StudioRun", "200")
 	addStudioFrameExportPaths(add, paths)
 	for path, policy := range map[string]string{
-		studioPath:              "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export, Explain playback, Stage sprite and Chart activation, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+		studioPath:              "Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export, Explain playback, Stage sprite and Chart activation, exact Score preview replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
 		commands:                "Read + write. Apply one batch atomically at baseVersion. Reuse an existing asset by ID, or use cast.image.import or cast.media.import to verify and save original bytes and cast.image.replace or cast.media.replace to update a Cast member. The result identifies the member and deduplicated asset. " + imageErrors + " Saving definitions or bindings does not approve their execution. Retry an identical batch with the same operation ID.",
 		validation:              "Read + write. Validate the ordered batch, including any original image, audio or video bytes, against the current saved baseVersion using the commit rules. " + imageErrors + " Return the checked revision and action count without saving a revision, applying a run input or reserving an operation receipt. Omit the operation ID. A later commit checks the revision again.",
 		studioPlayerPreparePath: "Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings, invalid known physics or Explore arguments, or excess attachments return 422. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
-		runs:                    "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. Retrying an identical start with the same retained operation ID returns the original run ID and response.",
-		run:                     "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. With Stage frame export support, snapshotId identifies the published state in this response. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
+		runs:                    "Read + write. Pin the saved model, seed, Studio project and reviewed sources. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. " + previewReplacement + " Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original run ID and response.",
+		run:                     "Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. snapshotId identifies the published state for Stage frame export and exact Score preview replacement when supported. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
 		run + "/controls":       "Read + write. Bind commands to this live run ID and poll GET for the next projection. Controls affect this worker only and do not write an authored revision. Reset starts the captured inputs paused. Preview is a read of presentation at the requested frame and pauses the live owner. Stop removes the run from the live projection. Once a Behavior fault is visible, Play and live inputs return 409 until Reset or Stop. Read-only preview remains available. " + activationPolicy + " " + chartActivationPolicy + " An identical retry with the same retained operation ID returns the original response, including the accepted physics or activation tick when present, without dispatching the control again.",
 	} {
 		for _, raw := range paths[path].(object) {

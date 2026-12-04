@@ -659,6 +659,7 @@ export class SimulationService {
         await operation.storage.atomic('r', ['settings', 'diagrams'], async (scope) => {
           await checkSettings(scope);
           checkRevision(await scope.diagrams.get(diagramId));
+          await input.beforeWrite?.(scope);
         });
         checkStart();
         if (behaviorAuthority) {

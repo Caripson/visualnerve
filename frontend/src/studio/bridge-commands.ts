@@ -192,6 +192,7 @@ export interface StudioBridgeProjection {
     spanBehaviorBindings: boolean;
     behaviorFaultPause: boolean;
     studioMessages: boolean;
+    replacePreview: boolean;
   };
   project:
     | (Omit<StudioProjectV1, 'assets' | 'mediaAssets'> & {
@@ -317,6 +318,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       spanBehaviorBindings: true,
       behaviorFaultPause: true,
       studioMessages: true,
+      replacePreview: true,
     },
     project: project
       ? {

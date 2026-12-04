@@ -55,7 +55,7 @@ In the connected local Studio workspace, call `GET /templates` to find the same 
 | `studio-bouncing-ball` | Review **Floor contact** in the connected browser before starting the run. Play and look for the first contact in the physics projection. |
 | `studio-mass-and-impulse` | Review **Same impulse** in the connected browser before starting the run. Play and compare the two balls' X velocities in `state.physics.bodies`. The 1 kg ball reaches 4 m/s and the 4 kg ball reaches 1 m/s. |
 
-Use the copied project's IDs and current `baseVersion` from `GET /studio` for subsequent authoring or run commands. For the queue, set `options.scenarioId` with the selected scenario ID and `options.queueSignals` with `upper: 20`, `lower: 10`, `upSignal: "rush"` and `downSignal: "normal"` to move Score as the live queue crosses the thresholds. For a downloaded presentation, use **Review prepared Player package** in the connected browser after the [package preparation request](#prepare-a-player-package).
+Use the copied project's IDs and current `baseVersion` from `GET /studio` for subsequent authoring or run commands. For the queue, set `scenarioId` with the selected scenario ID and `queueSignals` with `upper: 20`, `lower: 10`, `upSignal: "rush"` and `downSignal: "normal"` in the run request to move Score as the live queue crosses the thresholds. For a downloaded presentation, use **Review prepared Player package** in the connected browser after the [package preparation request](#prepare-a-player-package).
 
 ## Start a Studio run
 
@@ -65,9 +65,28 @@ Preflight errors return HTTP 422 with an indexed issue path under `diagram.setti
 
 Known physics commands use the captured body definitions, including bodies that start absent in the chosen physics scenario. Known Explore control IDs and values are checked against the captured controls and their allowed values. Arguments derived from an event, local or property are checked when the handler runs. An invalid runtime argument pauses the capture with its source location. Player preparation and package loading apply the same static checks to the retained attachments. [Behavior fault details](#inspect-a-behavior-fault)
 
-Read `baseVersion` from `GET /studio` before submitting a start. A stale version at submission returns 409. During startup, a change to the captured Studio project, native model or participating Behavior configuration also returns 409 before a worker starts. Saving a viewport during startup keeps the capture valid and the run reports its original `baseVersion`. If two distinct starts overlap for one diagram, the first admitted request owns the runtime and the other returns 409. Retrying the same start with its reserved operation ID recovers the original result. [Operation receipts](MCP.md)
+Read `baseVersion` from `GET /studio` before submitting a start. A stale version returns 409. Studio validates the saved project, model and participating Behavior configuration before publishing a new run. Local Play can keep the original capture across viewport saves. If two distinct starts overlap for one diagram, the first admitted request owns the runtime and the other returns 409. Retrying the same start with its reserved operation ID recovers the original result. [Operation receipts](MCP.md)
 
-To start at a saved Score position, pass `start: {sceneId, frame}` or `start: {markerId}`. Select the model and physics starting conditions with `scenarioId` and `physicsScenarioId` independently. The new capture starts paused at simulation tick zero. Play runs the destination arrival and its cues. Reset returns to that position and those starting conditions. To start another capture through REST or MCP, stop the diagram's existing run through its controls. In the editor, **Start from preview** confirms the frame and scenarios before replacing the current paused run.
+To start at a saved Score position, pass `start: {sceneId, frame}` or `start: {markerId}`. Select the model and physics starting conditions with `scenarioId` and `physicsScenarioId` independently. The new capture starts paused at simulation tick zero. Play runs the destination arrival and its cues. Reset returns to that position and those starting conditions.
+
+### Replace a Score preview
+
+Check `capabilities.replacePreview` in `GET /studio`. Use **Read + write** to send `preview` with a `position` through the active run's controls. Poll its run GET until `state.preview.position` matches the requested scene and frame. Read `snapshotId` and the run ID from the same response, and read the current saved `baseVersion` from `GET /studio`. Use them in **POST** `/diagrams/{diagramId}/studio/runs`. This body starts at frame 17 of the specified saved scene.
+
+```json
+{
+  "baseVersion": 8,
+  "start": { "sceneId": "00000000-0000-4000-8000-000000000033", "frame": 17 },
+  "replacePreview": {
+    "runId": "00000000-0000-4000-8000-000000000066",
+    "snapshotId": 4
+  }
+}
+```
+
+The browser keeps the old preview and its ownership until the new worker confirms the starting frame and the requested revision and authority are rechecked. Success returns 201 with the new run ID, `paused` status and tick zero. The previous run ID then returns 404. Send `play` to the new run to dispatch the destination arrival. To retry the same replacement without starting again, use the same retained operation ID and identical body through either transport. [Operation receipts](MCP.md)
+
+A missing `baseVersion` returns 428. An invalid replacement object or missing exact scene and frame returns 422. A stale revision, wrong or changed preview, or another pending start returns 409. The browser reports 504 if its candidate worker fails to confirm the starting state before its startup deadline. A rejected candidate keeps the existing preview, subject to that run's own authority. Revoking bridge access also ends an existing API-owned run. The same saved-source review and Read + write checks apply as for Play.
 
 ## Inspect a sprite message
 

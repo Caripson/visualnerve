@@ -309,6 +309,8 @@ The sprite message queue holds up to 256 pending messages and accepts up to 128 
 
 **Start from preview** admits a new capture through the same saved-data and source-review checks as Play. The old run stays in place while the browser waits for the candidate's initial state. The browser checks the saved revision and preview again before exchanging the workers under the existing ownership lock. Cancel or a failed start leaves the previous preview available.
 
+REST and MCP can use the same exchange with `replacePreview` on run creation. The request names the exact published old snapshot and preview position. The original bridge grant is checked again after the candidate confirms its paused start and before the browser exchanges the workers. [Replace a Score preview](STUDIO_DEV_MCP.md#replace-a-score-preview)
+
 ### Physics units and lifecycle
 
 Physics version 1 uses metres, kilograms, seconds and radians, with positive Y upwards. Store a positive project `pixelsPerMetre` scale, initially 100 in dev. Stage coordinates use `(originX + x * scale, originY - y * scale)` and invert rotation when converting handedness. A world records gravity, timestep, adapter version and solver configuration. Choose and pin the adapter as part of the CAR-359 ball demonstration. [CAR-359](https://linear.app/caripson/issue/CAR-359) · [CAR-360](https://linear.app/caripson/issue/CAR-360) · [Fixed-step and contact reference](https://box2d.org/documentation/md_simulation.html)

@@ -6,6 +6,7 @@ import type {
   StudioWorkerCommand,
   StudioWorkerUpdate,
 } from '../src/simulation/protocol';
+import type { StudioSimulationStart } from '../src/simulation/service';
 
 const studioUrl = 'http://127.0.0.1:5183/?studio=1';
 
@@ -181,8 +182,8 @@ async function studioPreviewFixture() {
   const graph = await saveDiagram('Preview to run');
   const diagramId = graph.diagram.id;
   const position = { sceneId, frame: 7 };
-  async function pausedPreview() {
-    const run = await service.startStudio(graph);
+  async function pausedPreview(beforeWrite?: StudioSimulationStart['beforeWrite']) {
+    const run = await service.startStudio(graph, { beforeWrite });
     await service.controlStudio(diagramId, run.id, { kind: 'studio-preview', position });
     return service.studioView(diagramId)!;
   }
@@ -342,9 +343,10 @@ it('rejects stale captured sources and rechecks the saved revision after candida
     const saved = structuredClone(graph);
     saved.diagram.version = renamed.diagram.version + 1;
     await db.diagrams.put(saved.diagram);
+    const authorize = vi.fn(async () => {});
     const start = service.startStudioFromPreview(
       saved,
-      { baseVersion: saved.diagram.version, start: position },
+      { baseVersion: saved.diagram.version, start: position, beforeWrite: authorize },
       request,
     );
     const stale = expect(start).rejects.toMatchObject({
@@ -357,6 +359,7 @@ it('rejects stale captured sources and rechecks the saved revision after candida
     await db.diagrams.put(latest.diagram);
     workers[1].ack();
     await stale;
+    expect(authorize).toHaveBeenCalledTimes(1);
     expect(service.studioView(diagramId)).toBe(old);
     expect(workers[0].terminated).toBe(false);
     expect(workers[1].terminated).toBe(true);
@@ -381,6 +384,70 @@ it('rejects stale captured sources and rechecks the saved revision after candida
     await cleanup();
   }
 });
+
+it.each([
+  { revoked: 'authorization callback', expectedChecks: 2, message: 'Original request revoked.' },
+  { revoked: 'originating signal', expectedChecks: 2, message: 'Original request revoked.' },
+  { revoked: 'saved write access', expectedChecks: 1, message: 'requires Read + write' },
+] as const)(
+  'keeps the UI preview when an API replacement loses $revoked',
+  async ({ revoked, expectedChecks, message }) => {
+    const {
+      db,
+      service,
+      workers,
+      graph,
+      diagramId,
+      position,
+      pausedPreview,
+      cleanup,
+      requests,
+      held,
+    } = await studioPreviewFixture();
+    const { StorageError } = await import('../src/model/errors');
+    try {
+      await db.settings.put({ key: 'mcp-access', value: 'write' });
+      const ordinaryCheck = vi.fn(async () => {});
+      const old = await pausedPreview(ordinaryCheck);
+      expect(ordinaryCheck).toHaveBeenCalledTimes(1);
+      const originalLocks = [...held];
+      const original = new AbortController();
+      const denial = new StorageError(403, 'Original request revoked.');
+      const authorize = vi.fn(async () => {
+        if (authorize.mock.calls.length !== 2) return;
+        if (revoked === 'authorization callback') throw denial;
+        if (revoked === 'originating signal') original.abort(denial);
+      });
+      const start = service.startStudioFromPreview(
+        graph,
+        {
+          baseVersion: graph.diagram.version,
+          start: position,
+          origin: 'api',
+          beforeWrite: authorize,
+        },
+        { runId: old.id, snapshotId: old.snapshotId, signal: original.signal },
+      );
+      const rejected = expect(start).rejects.toMatchObject({
+        status: 403,
+        message: expect.stringContaining(message),
+      });
+      await vi.waitFor(() => expect(workers).toHaveLength(2));
+      expect(authorize).toHaveBeenCalledTimes(1);
+      if (revoked === 'saved write access')
+        await db.settings.put({ key: 'mcp-access', value: 'read' });
+      workers[1].ack();
+      await rejected;
+      expect(authorize).toHaveBeenCalledTimes(expectedChecks);
+      expect(service.studioView(diagramId)).toBe(old);
+      expect(workers.map(({ terminated }) => terminated)).toEqual([false, true]);
+      expect(requests).toEqual(originalLocks);
+      expect([...held]).toEqual(originalLocks);
+    } finally {
+      await cleanup();
+    }
+  },
+);
 
 it('disposes a worker missing its startup acknowledgement and keeps the old preview', async () => {
   const { service, workers, graph, diagramId, position, pausedPreview, cleanup } =
