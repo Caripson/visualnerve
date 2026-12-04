@@ -50,6 +50,19 @@ De provisoriska releasevärdena på en svagare fysisk enhet är 100 ms p95 för 
 
 I ett separat stressförsök med 1 000 noder, 1 500 kopplingar och 500 sprites kunde både editor och Player starta, pausa och återställa. Editorn nådde 10,9 callbackar per sekund och pausen tog 366 ms. Player nådde 59,6 callbackar per sekund och pausen tog 27 ms. [Stressförsök](acceptance/studio-browser-stress.json)
 
+## Score i väggtid
+
+Fem försök per profil och yta kördes på samma M5 Pro och vid 1 440×900 med Chrome 158.0.8127.108. Score-klockan följer nu väggtiden vid animerad uppspelning. Studio-editorn kan tillfälligt sampla färre bilder när projektioner köas mellan långsamma bildrutor. Worker-proven kontrollerar att modell, fysik och cues fortfarande behandlas vid sina logiska gränser. Tabellen visar medianen över fem försök. Paus och Reset mäts som p95 inom varje försök.
+
+| Profil och yta | Callbackar/s | p95 mellan callbackar, ms | Observerade Score-uppdateringar/s | Pause p95, ms | Reset p95, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Referens, editor | 60,0 | 16,8 | 29,8 | 47 | 32 |
+| Stor, editor | 47,8 | 50,0 | 16,3 | 127 | 112 |
+| Referens, Player | 59,7 | 16,8 | 29,8 | 32 | 33 |
+| Stor, Player | 59,7 | 16,8 | 29,9 | 33 | 33 |
+
+Den historiska baslinjen använder Chrome 158.0.8127.91. Jämförelseverktyget kräver samma webbläsarversion, så den behöver köras om för att fastställa avvikelser per försökspar. Den stora editorns uppmätta pauser och återställningar ligger över det provisoriska responsmålet på 100 ms p95. Verifiering på svagare fysisk hårdvara återstår. [Kandidatmätning på `b714935`](acceptance/studio-browser-pacing.json)
+
 ## Körningscykler och fysik
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. Heapförloppet följs vidare i en lång browserkörning med mätpunkter efter stängning. [Browsercykler](acceptance/studio-browser-lifecycle.json)
