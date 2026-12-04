@@ -2077,6 +2077,7 @@ const scoreCases = [
 for (const example of scoreCases) {
   test(`plays ${example.title} on Standalone Stage with the shared logical clock offline`, async ({
     browser,
+    browserName,
     page,
   }) => {
     await openStudio(page, example.fixture, example.title);
@@ -2093,7 +2094,7 @@ for (const example of scoreCases) {
       await standalone.goto(hosting.url);
       const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
       await expect(player.getByRole('heading', { name: example.title, level: 1 })).toBeVisible();
-      const requests = await keepOffline(viewer);
+      const requests = await keepOffline(viewer, browserName === 'webkit');
       await example.verify(player);
       await expectOfflineAudience(standalone, requests);
     } finally {
