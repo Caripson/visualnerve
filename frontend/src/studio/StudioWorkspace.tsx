@@ -557,7 +557,10 @@ function StudioWorkspaceView({
     { definitionId: string } & StudioCastBehaviorTarget
   >();
   const [behaviorScope, setBehaviorScope] = useState<'sprite' | 'span'>('sprite');
-  const [spriteScriptRequest, setSpriteScriptRequest] = useState<{ spriteId: string }>();
+  const [spriteScriptRequest, setSpriteScriptRequest] = useState<{
+    spriteId: string;
+    spanId?: string;
+  }>();
   const [behaviorAttachment, setBehaviorAttachment] = useState<{
     definitionId: string;
     scopes: readonly ('sprite' | 'frame')[];
@@ -1445,10 +1448,10 @@ function StudioWorkspaceView({
     setCastScript({ definition, scope });
   }
 
-  function openSpriteScripts(spriteId: string) {
+  function openSpriteScripts(spriteId: string, spanId?: string) {
     setBehaviorRequest(undefined);
-    chooseSprite(spriteId);
-    setSpriteScriptRequest({ spriteId });
+    chooseSprite(spriteId, spanId);
+    setSpriteScriptRequest({ spriteId, spanId });
     revealPanel('inspector');
   }
 
@@ -2490,7 +2493,8 @@ function StudioWorkspaceView({
                 }
                 selectionRequest={spriteBehaviorRequest}
                 focusRequest={
-                  !behaviorSpan && spriteScriptRequest?.spriteId === selected.id
+                  spriteScriptRequest?.spriteId === selected.id &&
+                  spriteScriptRequest.spanId === behaviorSpan?.id
                     ? spriteScriptRequest
                     : undefined
                 }
@@ -3077,6 +3081,9 @@ function StudioWorkspaceView({
           project={project}
           diagramId={diagramId}
           sceneId={scene.id}
+          onOpenSpanScript={
+            editable ? (span) => openSpriteScripts(span.spriteId, span.id) : undefined
+          }
           onDropBehavior={editable ? attachDroppedBehavior : undefined}
           playheadFrame={
             live?.score.position.sceneId === scene.id ? live.score.position.frame : undefined

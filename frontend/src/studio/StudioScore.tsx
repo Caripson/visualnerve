@@ -34,6 +34,11 @@ import { studioCastDragType } from './StudioCastPanel';
 import { ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
+import {
+  scriptMenuAnchor,
+  StudioScriptMenu,
+  type StudioScriptMenuAnchor,
+} from './StudioScriptMenu';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
@@ -53,6 +58,7 @@ interface StudioScoreProps {
   hiddenChannelIds?: ReadonlySet<string>;
   soloChannelId?: string;
   onSelect: (spriteId: string, spanId: string) => void;
+  onOpenSpanScript?: (span: ScoreSpan) => void;
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange, mediaVolume?: number) => void;
   onUpdateSpans?: (edits: StudioSpanRangeEdit[]) => void;
@@ -1132,6 +1138,7 @@ export function StudioScore({
   hiddenChannelIds,
   soloChannelId,
   onSelect,
+  onOpenSpanScript,
   onAddChannel,
   onUpdateSpan,
   onUpdateSpans,
@@ -1180,6 +1187,9 @@ export function StudioScore({
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
   const [spanSelection, setSpanSelection] = useState<SpanSelection>();
+  const [spanScriptAnchor, setSpanScriptAnchor] = useState<
+    StudioScriptMenuAnchor & { sceneId: string; spanId: string }
+  >();
   const [selectionError, setSelectionError] = useState('');
   const [preview, setPreview] = useState<StudioSpanRangeEdit[]>();
   const [castPreview, setCastPreview] = useState<{ channelId: string; firstFrame: number }>();
@@ -1196,6 +1206,11 @@ export function StudioScore({
     [scenes, projectChannels, projectSpans, sceneId],
   );
   const { scene, channels, spansByChannel, spans } = timeline;
+  const scriptSpan =
+    onOpenSpanScript && spanScriptAnchor?.sceneId === sceneId
+      ? spans.get(spanScriptAnchor.spanId)
+      : undefined;
+  const closeSpanScriptMenu = useCallback(() => setSpanScriptAnchor(undefined), []);
   const { sprites: projectSprites, audioClips: projectAudioClips } = project;
   const sprites = useMemo(
     () => new Map(projectSprites.map((sprite) => [sprite.id, sprite])),
@@ -1713,6 +1728,18 @@ export function StudioScore({
     onToggleChannelSolo,
     onMoveKeyframe,
     openKeyframe,
+    openSpanScriptMenu(
+      event: ReactMouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>,
+      span: ScoreSpan,
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      setSpanScriptAnchor({
+        ...scriptMenuAnchor(event.currentTarget, 'clientX' in event ? event : undefined),
+        sceneId,
+        spanId: span.id,
+      });
+    },
     clickSpan(event: ReactMouseEvent<HTMLButtonElement>, span: ScoreSpan) {
       if (event.detail === 0 && !gesture.current)
         spanTap(
@@ -1735,6 +1762,11 @@ export function StudioScore({
   const canToggleSolo = !!onToggleChannelSolo;
   const canDropBehavior = !!onDropBehavior;
   const canRemoveSpan = !!onRemoveSpan;
+  const canOpenSpanScript = !!onOpenSpanScript;
+  const spanShortcuts =
+    [canRemoveSpan && 'Delete Backspace', canOpenSpanScript && 'Shift+F10']
+      .filter(Boolean)
+      .join(' ') || undefined;
   const canEditKeyframe = !!onEditKeyframe;
   const canMoveKeyframe = !!onMoveKeyframe;
 
@@ -1875,12 +1907,26 @@ export function StudioScore({
                       type="button"
                       aria-label={`${name}, ${channel.name}, frames ${span.firstFrame} through ${span.endFrame - 1}`}
                       aria-pressed={selectedIds.has(span.id)}
+                      aria-haspopup={canOpenSpanScript ? 'menu' : undefined}
+                      aria-expanded={canOpenSpanScript ? scriptSpan?.id === span.id : undefined}
                       aria-describedby={shortcuts}
-                      aria-keyshortcuts={canRemoveSpan ? 'Delete Backspace' : undefined}
+                      aria-keyshortcuts={spanShortcuts}
                       title={`${name} · [${span.firstFrame}, ${span.endFrame})`}
                       onClick={(event) => channelEvents.current.clickSpan(event, span)}
                       onPointerDown={(event) => channelEvents.current.begin(event, span, 'move')}
-                      onKeyDown={(event) => channelEvents.current.moveOnKey(event, span)}
+                      onContextMenu={
+                        canOpenSpanScript
+                          ? (event) => channelEvents.current.openSpanScriptMenu(event, span)
+                          : undefined
+                      }
+                      onKeyDown={(event) => {
+                        if (
+                          canOpenSpanScript &&
+                          (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+                        )
+                          channelEvents.current.openSpanScriptMenu(event, span);
+                        else channelEvents.current.moveOnKey(event, span);
+                      }}
                     >
                       <span>{name}</span>
                     </button>
@@ -1949,7 +1995,7 @@ export function StudioScore({
     canDropBehavior,
     canEditKeyframe,
     canMoveKeyframe,
-    canRemoveSpan,
+    canOpenSpanScript,
     canSelectChannel,
     canToggleHidden,
     canToggleSolo,
@@ -1961,6 +2007,7 @@ export function StudioScore({
     pixelsPerFrame,
     preview,
     previewSolo,
+    scriptSpan?.id,
     selectedIds,
     selectedKeyframeId,
     selectedSpan,
@@ -1968,6 +2015,7 @@ export function StudioScore({
     selectedSpriteId,
     shortcuts,
     spanBehaviorPreview,
+    spanShortcuts,
     spansByChannel,
     sprites,
   ]);
@@ -1987,6 +2035,14 @@ export function StudioScore({
         if (claimStudioBehaviorDrag(event, 'none')) setBehaviorPreview(undefined);
       }}
     >
+      {onOpenSpanScript && scriptSpan && spanScriptAnchor && (
+        <StudioScriptMenu
+          anchor={spanScriptAnchor}
+          label="Score span actions"
+          close={closeSpanScriptMenu}
+          open={() => onOpenSpanScript(scriptSpan)}
+        />
+      )}
       <header className="studio-score-header">
         <h2 id={heading}>Score</h2>
         <span className="studio-score-scene" title={scene.name}>

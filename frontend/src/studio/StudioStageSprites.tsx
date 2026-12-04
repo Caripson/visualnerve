@@ -13,10 +13,14 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
+import {
+  scriptMenuAnchor,
+  StudioScriptMenu,
+  type StudioScriptMenuAnchor,
+} from './StudioScriptMenu';
 import type {
   CastMember,
   SpriteInstance,
@@ -91,75 +95,10 @@ const arrowOffsets = {
   ArrowRight: { xPx: 1, yPx: 0 },
 };
 
-type SpriteScriptAnchor = {
+type SpriteScriptAnchor = StudioScriptMenuAnchor & {
   diagramId: string;
   spriteId: string;
-  left: number;
-  top: number;
-  control: HTMLButtonElement;
 };
-
-function StageScriptMenu({
-  anchor,
-  close,
-  open,
-}: {
-  anchor: SpriteScriptAnchor;
-  close: () => void;
-  open: (id: string) => void;
-}) {
-  const menu = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = menu.current;
-    if (!element) return;
-    const { width, height } = element.getBoundingClientRect();
-    element.style.left = `${Math.max(4, Math.min(anchor.left, window.innerWidth - width - 4))}px`;
-    element.style.top = `${Math.max(4, Math.min(anchor.top, window.innerHeight - height - 4))}px`;
-    element.querySelector('button')?.focus({ preventScroll: true });
-  }, [anchor]);
-  useEffect(() => {
-    const outside = (event: globalThis.PointerEvent) => {
-      if (event.target instanceof Node && !menu.current?.contains(event.target)) close();
-    };
-    window.addEventListener('pointerdown', outside, true);
-    window.addEventListener('resize', close);
-    return () => {
-      window.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('resize', close);
-    };
-  }, [close]);
-  return createPortal(
-    <div
-      ref={menu}
-      className="toolbar-menu-panel studio-stage-script-menu"
-      role="menu"
-      aria-label="Sprite actions"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) close();
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-        anchor.control.focus({ preventScroll: true });
-      }}
-    >
-      <button
-        type="button"
-        role="menuitem"
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={() => {
-          close();
-          open(anchor.spriteId);
-        }}
-      >
-        Script
-      </button>
-    </div>,
-    document.fullscreenElement ?? document.body,
-  );
-}
 
 function samePosition(a: StagePosition, b: StagePosition) {
   return a.xPx === b.xPx && a.yPx === b.yPx;
@@ -610,15 +549,12 @@ export function StudioStageSprites({
   function showScriptMenu(
     control: HTMLButtonElement,
     spriteId: string,
-    point?: { x: number; y: number },
+    point?: { clientX: number; clientY: number },
   ) {
-    const bounds = control.getBoundingClientRect();
     setScriptAnchor({
-      control,
+      ...scriptMenuAnchor(control, point),
       diagramId,
       spriteId,
-      left: point?.x ?? bounds.left,
-      top: point?.y ?? bounds.bottom,
     });
   }
 
@@ -770,10 +706,7 @@ export function StudioStageSprites({
                         ? (event) => {
                             event.preventDefault();
                             event.stopPropagation();
-                            showScriptMenu(event.currentTarget, sprite.id, {
-                              x: event.clientX,
-                              y: event.clientY,
-                            });
+                            showScriptMenu(event.currentTarget, sprite.id, event);
                           }
                         : undefined
                     }
@@ -817,7 +750,12 @@ export function StudioStageSprites({
         })}
       </div>
       {openScript && activeScriptAnchor && (
-        <StageScriptMenu anchor={activeScriptAnchor} close={closeScriptMenu} open={openScript} />
+        <StudioScriptMenu
+          anchor={activeScriptAnchor}
+          label="Sprite actions"
+          close={closeScriptMenu}
+          open={() => openScript(activeScriptAnchor.spriteId)}
+        />
       )}
       {colliderOutline && (
         <div className="studio-stage-layer" aria-hidden="true">

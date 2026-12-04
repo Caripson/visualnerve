@@ -119,6 +119,71 @@ async function changeParameter(input: Locator, value: string) {
   await expect(input).toHaveValue(value);
 }
 
+test('opens Script directly for one of two Score spans of the same sprite', async ({ page }) => {
+  const { envelope, spriteId, spans } = fixture();
+  const [early, late] = spans;
+  await importProject(page, envelope);
+  const menu = page.getByRole('menu', { name: 'Score span actions', exact: true });
+  const script = menu.getByRole('menuitem', { name: 'Script', exact: true });
+  const earlyButton = spanButton(page, early);
+  const lateButton = spanButton(page, late);
+  const definition = {
+    name: 'Dim the later appearance',
+    source: 'on spriteEntered\n  set opacity of sprite to 68\nend',
+    version: 4,
+  };
+
+  await earlyButton.click();
+  await lateButton.click({ button: 'right' });
+  await expect(script).toBeVisible();
+  await script.click();
+  const target = spanEditor(page, late);
+  await expect(target).toBeVisible();
+  const savedBehavior = target.getByRole('combobox', { name: 'Saved Behavior', exact: true });
+  await expect(savedBehavior).toBeFocused();
+  await target.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  const form = target.getByRole('form', { name: 'Edit Studio Behavior source', exact: true });
+  const scriptInput = form.getByRole('textbox', { name: /Visual Nerve Script/ });
+  await expect(scriptInput).toHaveValue(/^on spriteEntered/);
+  await form.getByRole('textbox', { name: 'Name', exact: true }).fill(definition.name);
+  await scriptInput.fill(definition.source);
+  await form.getByRole('button', { name: 'Save and attach', exact: true }).click();
+  const instance = binding(target, definition);
+  await expect(instance).toHaveAttribute('data-behavior-binding-id', /^[a-f0-9-]{36}$/);
+  const id = await instance.getAttribute('data-behavior-binding-id');
+  const definitionId = await savedBehavior.inputValue();
+  await expect(instance.getByRole('checkbox', { name: 'Enabled', exact: true })).not.toBeChecked();
+
+  await earlyButton.press('Shift+F10');
+  await expect(script).toBeFocused();
+  await script.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(earlyButton).toBeFocused();
+  await earlyButton.press('Shift+F10');
+  await script.press('Enter');
+  const other = spanEditor(page, early);
+  await expect(other).toBeVisible();
+  await expect(binding(other, definition)).toHaveCount(0);
+
+  const exported = await exportStudio(page);
+  const project = authored(exported);
+  expect(project.spans).toEqual(spans);
+  expect(project.behaviorInstances).toEqual([
+    {
+      id,
+      definitionId,
+      spriteId,
+      spanId: late.id,
+      enabled: false,
+      parameters: {},
+    },
+  ]);
+  expect(exported.graph.diagram.settings.behaviors?.definitions).toContainEqual({
+    id: definitionId,
+    ...definition,
+  });
+});
+
 test('attaches Cast Behaviors to artwork, a precise Score span, and a frame', async ({
   page,
   browser,

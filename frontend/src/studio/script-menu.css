@@ -1,0 +1,4 @@
+.studio-script-menu.toolbar-menu-panel {
+  width: min(9rem, calc(100vw - 8px));
+  padding: 4px;
+}
