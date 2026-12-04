@@ -38388,6 +38388,244 @@
         ],
         "type": "object"
       },
+      "StageFrameExportInput": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "svg",
+              "png"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/StageFrameExportSource"
+          },
+          "transparentBackground": {
+            "default": false,
+            "description": "True omits the backdrop and preserves the artwork. Omission or false preserves the authored background.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "format",
+          "source"
+        ],
+        "type": "object"
+      },
+      "StageFrameExportJob": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "maximum": 33554432,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "diagramId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "error": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "format": {
+            "enum": [
+              "svg",
+              "png"
+            ],
+            "type": "string"
+          },
+          "heightPx": {
+            "maximum": 8192,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "jobId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/StageFrameExportSource"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "widthPx": {
+            "maximum": 8192,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "jobId",
+          "diagramId",
+          "source",
+          "format",
+          "state",
+          "widthPx",
+          "heightPx",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "StageFrameExportResult": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "description": "True when nextOffset equals totalBytes.",
+            "type": "boolean"
+          },
+          "data": {
+            "description": "Standard padded base64 for this chunk only. Decode each chunk separately.",
+            "format": "byte",
+            "maxLength": 1048576,
+            "type": "string"
+          },
+          "encoding": {
+            "enum": [
+              "base64"
+            ],
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "svg",
+              "png"
+            ],
+            "type": "string"
+          },
+          "jobId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mimeType": {
+            "enum": [
+              "image/png",
+              "image/svg+xml"
+            ],
+            "type": "string"
+          },
+          "nextOffset": {
+            "maximum": 33554432,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "offset": {
+            "maximum": 33554432,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totalBytes": {
+            "maximum": 33554432,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "jobId",
+          "format",
+          "mimeType",
+          "encoding",
+          "offset",
+          "nextOffset",
+          "totalBytes",
+          "data",
+          "complete"
+        ],
+        "type": "object"
+      },
+      "StageFrameExportSource": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Render an explicit Score position in the saved project revision.",
+            "properties": {
+              "baseVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "saved"
+                ],
+                "type": "string"
+              },
+              "position": {
+                "$ref": "#/components/schemas/StudioPosition"
+              }
+            },
+            "required": [
+              "kind",
+              "baseVersion",
+              "position"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response.",
+            "properties": {
+              "baseVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "run"
+                ],
+                "type": "string"
+              },
+              "runId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "snapshotId": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "baseVersion",
+              "runId",
+              "snapshotId"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "StoryboardDefinition": {
         "additionalProperties": false,
         "description": "Up to 1,000 unique scene UUIDs and 100,000 total canonical object/relationship references. Scene narration is independent of node descriptions. Each referenced ID exists in this graph; edge endpoints also participate in framing/highlighting. Playback temporarily highlights selected content, auto-fits or uses saved views and preserves canonical graph layout. Storyboards coexist with legacy numbering.",
@@ -39959,6 +40197,10 @@
           },
           "spriteActivation": {
             "description": "The connected browser supports the sprite-activate run control.",
+            "type": "boolean"
+          },
+          "stageFrameExport": {
+            "description": "The connected browser can render Studio Stage frame export jobs.",
             "type": "boolean"
           },
           "validateBatch": {
@@ -43557,6 +43799,12 @@
             "type": "string"
           },
           "seed": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "snapshotId": {
+            "description": "Identifies the published state in this response for a run-sourced Stage frame export.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -73183,7 +73431,7 @@
     },
     "/diagrams/{diagramId}/studio": {
       "get": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, the maximum batch size, validation, Player package preparation, Stage sprite and Chart activation, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export, Stage sprite and Chart activation, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
         "operationId": "get_diagrams_diagramId_studio",
         "parameters": [
           {
@@ -73716,6 +73964,715 @@
         "x-visual-nerve-dev-only": true
       }
     },
+    "/diagrams/{diagramId}/studio/frame-exports": {
+      "post": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Use capabilities.stageFrameExport to discover support. Supply the saved revision and explicit Score position, or use a run's captured baseVersion and current snapshotId. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. An invalid position or absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.",
+        "operationId": "post_diagrams_diagramId_studio_frame-exports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional reserved operation identity for this non-GET command. Reuse only for the same method, path and exact JSON data. Omit on initial POST /operations reservation.",
+            "in": "header",
+            "name": "X-Visual-Nerve-Operation-Id",
+            "required": false,
+            "schema": {
+              "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageFrameExportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageFrameExportJob"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "X-Visual-Nerve-Operation-Id": {
+                "description": "Server-issued identity for this operation when the current browser supports recoverable operations. Successful response bodies are unchanged.",
+                "schema": {
+                  "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Untrusted origin/host, storage not accepted or read-only mutation denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Studio endpoint, diagram or requested run unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Use POST to start a Stage frame export job"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/OperationExpired"
+          },
+          "422": {
+            "$ref": "#/components/responses/OperationValidation"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "426": {
+            "$ref": "#/components/responses/OperationProtocolRequired"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Source baseVersion is required (VERSION_REQUIRED)"
+          },
+          "429": {
+            "$ref": "#/components/responses/OperationLimit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "502": {
+            "$ref": "#/components/responses/OperationInvalidAcknowledgment"
+          },
+          "503": {
+            "$ref": "#/components/responses/OperationUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimeout"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Start a Studio Stage PNG or SVG export",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
+    "/diagrams/{diagramId}/studio/frame-exports/{jobId}": {
+      "delete": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Returns the cancelled job status and discards any result. The ordinary operation receipt applies. Omit the request body and query parameters.",
+        "operationId": "delete_diagrams_diagramId_studio_frame-exports_jobId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional reserved operation identity for this non-GET command. Reuse only for the same method, path and exact JSON data. Omit on initial POST /operations reservation.",
+            "in": "header",
+            "name": "X-Visual-Nerve-Operation-Id",
+            "required": false,
+            "schema": {
+              "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageFrameExportJob"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "X-Visual-Nerve-Operation-Id": {
+                "description": "Server-issued identity for this operation when the current browser supports recoverable operations. Successful response bodies are unchanged.",
+                "schema": {
+                  "description": "Opaque server-issued operation token returned by POST /operations or an earlier write. Not a graph UUID; never invent or alter it.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Untrusted origin/host, storage not accepted or read-only mutation denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Stage frame export job unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Use GET or DELETE on a Stage frame export job"
+          },
+          "409": {
+            "$ref": "#/components/responses/OperationConflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/OperationExpired"
+          },
+          "422": {
+            "$ref": "#/components/responses/OperationValidation"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "426": {
+            "$ref": "#/components/responses/OperationProtocolRequired"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "429": {
+            "$ref": "#/components/responses/OperationLimit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "502": {
+            "$ref": "#/components/responses/OperationInvalidAcknowledgment"
+          },
+          "503": {
+            "$ref": "#/components/responses/OperationUnavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimeout"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Cancel and discard a Studio Stage frame export",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      },
+      "get": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Poll until state=succeeded or failed. A retained failed job returns 200 with error.code and error.message. Cancellation removes the job. Omit the operation ID and query parameters.",
+        "operationId": "get_diagrams_diagramId_studio_frame-exports_jobId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageFrameExportJob"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Untrusted origin/host, storage not accepted or read-only mutation denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Stage frame export job unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Use GET or DELETE on a Stage frame export job"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version or identity conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected query parameters or arguments"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Inspect a retained Studio Stage frame export job",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
+    "/diagrams/{diagramId}/studio/frame-exports/{jobId}/result": {
+      "get": {
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Retrieve only after success. Follow nextOffset and concatenate the separately decoded bytes until complete=true. Use the returned MIME type for the assembled file. Only offset and limit query parameters are supported. Omit the operation ID.",
+        "operationId": "get_diagrams_diagramId_studio_frame-exports_jobId_result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "diagramId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Starting offset in raw bytes.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 33554432,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum raw bytes in one independently encoded chunk.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 786432,
+              "maximum": 786432,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageFrameExportResult"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Malformed JSON or 32 MiB transport envelope exceeded"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bearer token required if configured"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Untrusted origin/host, storage not accepted or read-only mutation denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Stage frame export job unavailable"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Use GET to retrieve a Stage frame export result"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Stage frame export result is unavailable because the job has not succeeded (STAGE_EXPORT_NOT_READY)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Invalid, repeated or unknown query parameter or offset beyond the result"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLockedError"
+                }
+              }
+            },
+            "description": "Connected encrypted workspace is locked or the request's originating session was revoked; human unlock in the browser is required"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Version required"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No connected browser or integration disabled"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Browser did not respond"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Retrieve a binary chunk from a successful Stage frame export",
+        "tags": [
+          "Studio development"
+        ],
+        "x-visual-nerve-dev-only": true
+      }
+    },
     "/diagrams/{diagramId}/studio/player-packages/prepare": {
       "post": {
         "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read + write. Prepare a Player ZIP from the saved baseVersion and the specified scenes, Explain steps, Explore controls and run options. The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Invalid published bindings or excess attachments return 422. The browser keeps one prepared ZIP in this Studio tab. A successful new preparation replaces it. A different preparation already in progress returns 409 STUDIO_PLAYER_PREPARATION_BUSY. A stale baseVersion returns 409 VERSION_CONFLICT. A missing baseVersion returns 428 VERSION_REQUIRED. An identical retry with the same retained operation ID returns the original summary. The response includes metadata only. In Studio, open Window, then Review prepared Player package for audience preview or download. Preparation does not save an authored revision or publish the package.",
@@ -74088,7 +75045,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}": {
       "get": {
-        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
+        "description": "Studio development only. Start the frontend at a loopback origin with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. The public browser app does not execute these commands. Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. With Stage frame export support, snapshotId identifies the published state in this response. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
         "operationId": "get_diagrams_diagramId_studio_runs_runId",
         "parameters": [
           {

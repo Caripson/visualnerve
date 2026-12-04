@@ -26,6 +26,7 @@ import {
   stageStudioPlayerPackage,
 } from '../studio/player/preparations';
 import { reviewStudioPlayerPackage } from '../studio/player/review';
+import type { StageFrameExportSourceSelection } from '../studio/stage-frame-export-jobs';
 import type { WorkspaceStorage } from './contracts';
 import type { CommandOptions } from './repository';
 
@@ -47,6 +48,7 @@ type StudioInspect = <Result>(
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const preparePath = '/player-packages/prepare';
+const frameExportPath = '/frame-exports';
 
 function fields(payload: unknown, keys: readonly string[], label: string) {
   if (
@@ -278,10 +280,160 @@ function runProjection(live: StudioSimulationView, stopped = false) {
     durationSeconds: live.options.durationSeconds,
     ...(live.options.scenarioId === undefined ? {} : { scenarioId: live.options.scenarioId }),
     status: stopped ? 'stopped' : live.error ? 'failed' : (live.state?.status ?? 'paused'),
-    ...(!stopped && live.state ? { state: live.state } : {}),
+    ...(!stopped && live.state
+      ? { state: live.state, ...(live.error ? {} : { snapshotId: live.snapshotId }) }
+      : {}),
     ...(!stopped && live.lastReplay ? { lastReplay: live.lastReplay } : {}),
     ...(!stopped && live.error ? { error: live.error } : {}),
   };
+}
+
+function stageFrameSelection(payload: unknown): StageFrameExportSourceSelection {
+  const input = fields(
+    payload,
+    ['kind', 'baseVersion', 'position', 'runId', 'snapshotId'],
+    'a Stage frame source',
+  );
+  if (!Object.hasOwn(input, 'baseVersion'))
+    throw new StudioBridgeCommandError(
+      428,
+      'VERSION_REQUIRED',
+      'source.baseVersion',
+      'Read the saved or captured Studio revision before exporting a Stage frame.',
+    );
+  const baseVersion = nonnegative(input.baseVersion, 'Base version');
+  if (baseVersion < 1) throw new StorageError(422, 'Base version must be positive.');
+  if (input.kind === 'saved') {
+    fields(input, ['kind', 'baseVersion', 'position'], 'a saved Stage frame source');
+    return { kind: 'saved', baseVersion, position: positionOf(input.position) };
+  }
+  if (input.kind === 'run') {
+    fields(input, ['kind', 'baseVersion', 'runId', 'snapshotId'], 'a run Stage frame source');
+    return {
+      kind: 'run',
+      baseVersion,
+      runId: entityId(input.runId, 'runId'),
+      snapshotId: nonnegative(input.snapshotId, 'Snapshot ID'),
+    };
+  }
+  throw new StorageError(422, 'Choose a saved scene frame or a published run snapshot.');
+}
+
+function frameExportInteger(query: URLSearchParams, key: string, fallback: number) {
+  const values = query.getAll(key);
+  if (!values.length) return fallback;
+  if (values.length > 1 || !/^\d+$/.test(values[0]))
+    throw new StorageError(422, `Stage export ${key} must be a nonnegative integer.`);
+  return nonnegative(Number(values[0]), key);
+}
+
+async function stageFrameExportCommand(
+  getGraph: () => Promise<Graph>,
+  diagramId: string,
+  tail: string,
+  query: URLSearchParams,
+  method: string,
+  payload: unknown,
+  options: CommandOptions,
+  grant: AbortSignal,
+  check: () => void,
+) {
+  const { beforeRequest, externalJobAuthority } = options;
+  if (!beforeRequest || !externalJobAuthority)
+    throw new StorageError(403, 'Use Stage frame export through a connected Studio bridge.');
+  const authorize = async () => {
+    check();
+    await beforeRequest();
+    check();
+  };
+  const member = /^\/frame-exports\/([\da-f-]{36})(\/result)?$/i.exec(tail);
+  const creation = tail === frameExportPath;
+  if (!creation && (!member || !uuid.test(member[1])))
+    throw new StorageError(404, 'Unknown Stage frame export endpoint.');
+  if (!member?.[2] && query.size)
+    throw new StorageError(422, 'Only Stage frame export results accept query parameters.');
+  const allowed = creation ? ['POST'] : member?.[2] ? ['GET'] : ['GET', 'DELETE'];
+  if (!allowed.includes(method))
+    throw new StorageError(405, `Use ${allowed.join(' or ')} for this Stage frame endpoint.`);
+  await authorize();
+  const { stageFrameExportJobs, stageFrameExportLimits } =
+    await import('../studio/stage-frame-export-jobs');
+  if (!creation) {
+    if (payload !== undefined && payload !== null) fields(payload, [], 'a Stage export job query');
+    const [, jobId, result] = member!;
+    if (method === 'DELETE') return stageFrameExportJobs.cancel(diagramId, jobId, authorize);
+    if (!result) return stageFrameExportJobs.status(diagramId, jobId, authorize);
+    if ([...query.keys()].some((key) => key !== 'offset' && key !== 'limit'))
+      throw new StorageError(422, 'Stage export results accept only offset and limit.');
+    return stageFrameExportJobs.result(
+      diagramId,
+      jobId,
+      authorize,
+      frameExportInteger(query, 'offset', 0),
+      frameExportInteger(query, 'limit', stageFrameExportLimits.resultChunkBytes),
+    );
+  }
+
+  const { source, format, transparentBackground } = fields(
+    payload,
+    ['source', 'format', 'transparentBackground'],
+    'a Stage frame export',
+  );
+  if (format !== 'svg' && format !== 'png')
+    throw new StorageError(422, 'Choose svg or png for Stage frame export.');
+  if (transparentBackground !== undefined && typeof transparentBackground !== 'boolean')
+    throw new StorageError(422, 'transparentBackground must be a boolean.');
+  const selection = stageFrameSelection(source);
+  const { stageFrameExportAt } = await import('../studio/stage-projection');
+  const original = await externalJobAuthority();
+  const authority = {
+    dispose: () => original.dispose(),
+    guard: {
+      ...original.guard,
+      signal: AbortSignal.any([original.guard.signal, grant]),
+      assertCurrent: () => {
+        original.guard.assertCurrent();
+        grant.throwIfAborted();
+        assertStudioBridgeAccess(diagramId);
+      },
+    },
+  };
+  try {
+    const graph = await getGraph();
+    await authorize();
+    await authority.guard.check();
+    check();
+    let projected;
+    if (selection.kind === 'saved') {
+      assertStudioBridgeVersion(graph, selection.baseVersion);
+      projected = stageFrameExportAt(graph, selection);
+    } else {
+      const run = simulationService.studioView(diagramId);
+      if (!run || run.id !== selection.runId)
+        throw new StorageError(404, 'Studio run does not exist in this browser.');
+      if (run.diagramVersion !== selection.baseVersion)
+        throw new StudioBridgeCommandError(
+          409,
+          'VERSION_CONFLICT',
+          'source.baseVersion',
+          'Read the captured revision of this Studio run.',
+        );
+      if (run.snapshotId !== selection.snapshotId)
+        throw new StudioBridgeCommandError(
+          409,
+          'STAGE_EXPORT_SNAPSHOT_CONFLICT',
+          'source.snapshotId',
+          'The Studio run advanced. Read the latest published snapshot and try again.',
+        );
+      projected = stageFrameExportAt(graph, { kind: 'run', run });
+    }
+    if (transparentBackground)
+      projected = { ...projected, frame: { ...projected.frame, background: 'transparent' } };
+    return stageFrameExportJobs.start(diagramId, selection, format, projected, authority);
+  } catch (error) {
+    authority.dispose();
+    throw error;
+  }
 }
 
 export async function studioCommand(
@@ -295,6 +447,29 @@ export async function studioCommand(
   assertStudioBridgeAccess(diagramId);
   const base = `/diagrams/${diagramId}/studio`;
   const tail = url.pathname.startsWith(base) ? url.pathname.slice(base.length) : undefined;
+  const grant = studioBridgeGrant();
+  const check = () => {
+    options.signal?.throwIfAborted();
+    grant.throwIfAborted();
+    assertStudioBridgeAccess(diagramId);
+  };
+  if (
+    uuid.test(diagramId) &&
+    !url.hash &&
+    tail &&
+    (tail === frameExportPath || tail.startsWith(frameExportPath + '/'))
+  )
+    return stageFrameExportCommand(
+      () => repo.getGraph(diagramId),
+      diagramId,
+      tail,
+      url.searchParams,
+      method,
+      payload,
+      options,
+      grant,
+      check,
+    );
   const runPath = /^\/runs\/([\da-f-]{36})(\/controls)?$/i.exec(tail ?? '');
   if (
     !uuid.test(diagramId) ||
@@ -309,12 +484,6 @@ export async function studioCommand(
     throw new StorageError(405, `Use ${read ? 'GET' : 'POST'} for this Studio endpoint.`);
   if (read && payload !== undefined && payload !== null)
     throw new StorageError(422, 'Read Studio state without a request body.');
-  const grant = studioBridgeGrant();
-  const check = () => {
-    options.signal?.throwIfAborted();
-    grant.throwIfAborted();
-    assertStudioBridgeAccess(diagramId);
-  };
   const beforeWrite = async (scope: WorkspaceStorage) => {
     await options.beforeWrite?.(scope);
     check();

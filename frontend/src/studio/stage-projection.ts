@@ -1,6 +1,16 @@
+import { svgPaint } from '../export/svg-native';
+import { svgColor } from '../export/vector-svg';
+import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
-import type { StudioProjectV1 } from './document';
-import type { StudioSpriteKeyframeProjection } from './keyframes';
+import type { StudioRunState } from '../simulation/protocol';
+import type { StudioSimulationView } from '../simulation/service';
+import { getStudioProject, type StudioProjectV1, type StudioStageFrame } from './document';
+import { projectStudioKeyframes, type StudioSpriteKeyframeProjection } from './keyframes';
+import { projectStudioMedia } from './media-projection';
+import { projectStudioPropertyBindings } from './property-bindings';
+import type { StudioScorePosition } from './score-runtime';
+import { studioTransitionOpacity } from './score-transitions';
+import type { StudioStageFrameExportSource } from './stage-frame-export';
 
 export interface StudioStageChart {
   diagramName: string;
@@ -51,4 +61,128 @@ export function projectStudioStage(
     return soloChannel ? shown.get(id) === true : shown.get(id) !== false;
   });
   return sprites.length === project.sprites.length ? project : { ...project, sprites };
+}
+
+export function projectStudioStageEffects(
+  project: StudioProjectV1 | undefined,
+  {
+    position,
+    live,
+    preview,
+    recording,
+  }: {
+    position?: StudioScorePosition;
+    live?: StudioRunState;
+    preview: boolean;
+    recording?: { position: StudioScorePosition; project?: StudioProjectV1 };
+  },
+) {
+  const media = projectStudioMedia(project, { position, state: live, preview });
+  const bindings = projectStudioPropertyBindings(
+    project?.propertyBindings,
+    live?.model,
+    live?.physics,
+  );
+  return {
+    media,
+    bindings,
+    boundProperties: recording ? undefined : bindings.sprites,
+    videos: recording
+      ? projectStudioMedia(recording.project, { position: recording.position, preview: true })
+          .videos
+      : media.videos,
+    transitionOpacity: recording ? 1 : studioTransitionOpacity(project?.transitionPoints, position),
+    behavior: preview || recording ? undefined : live?.behaviors,
+    physics: preview || recording ? undefined : live?.physics,
+  };
+}
+
+export function captureStudioStageTheme(source?: HTMLElement) {
+  const element =
+    source ?? (typeof document === 'undefined' ? undefined : document.documentElement);
+  const style = element && getComputedStyle(element);
+  const fontSize = parseFloat(style?.fontSize ?? '') || 14;
+  const fontWeight = Number(style?.fontWeight) || 400;
+  const lineHeight = parseFloat(style?.lineHeight ?? '') || fontSize * 1.5;
+  const color = (property: string, fallback: string) =>
+    svgPaint(svgColor(style?.getPropertyValue(property).trim() ?? ''), fallback);
+  return {
+    fontSize,
+    fontWeight,
+    lineHeight,
+    fill: color('--surface', '#ffffff'),
+    border: color('--border', '#d2d7de'),
+    text: color('--text', '#22252a'),
+    buttonFill: color('--accent-bg', '#e7f0e9'),
+    buttonBorder: color('--accent', '#23664d'),
+  };
+}
+
+export function captureStudioStageFrameExport(
+  project: StudioProjectV1,
+  {
+    frame,
+    chart,
+    animation,
+    effects,
+    themeSource,
+  }: {
+    frame: StudioStageFrame;
+    chart: StudioStageChart;
+    animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
+    effects: ReturnType<typeof projectStudioStageEffects>;
+    themeSource?: HTMLElement;
+  },
+): StudioStageFrameExportSource {
+  return {
+    frame,
+    chart,
+    project: projectStudioStage(project, animation),
+    animation,
+    boundProperties: effects.boundProperties,
+    media: effects.videos,
+    transitionOpacity: effects.transitionOpacity,
+    opacityOverrides: effects.behavior?.spriteOpacity,
+    colorOverrides: effects.behavior?.spriteColor,
+    physics: effects.physics,
+    theme: captureStudioStageTheme(themeSource),
+  };
+}
+
+/** Freeze one authorized saved or published position before the renderer awaits asset decoding. */
+export function stageFrameExportAt(
+  graph: Graph,
+  source:
+    | { kind: 'saved'; position: StudioScorePosition }
+    | { kind: 'run'; run: StudioSimulationView },
+): StudioStageFrameExportSource {
+  const run = source.kind === 'run' ? source.run : undefined;
+  const live = run?.state;
+  if (run && (!live || run.error))
+    throw new StorageError(409, 'The Studio run has no published Stage frame to export.');
+
+  const project = run ? run.project : getStudioProject(graph);
+  if (!project?.stageFrame)
+    throw new StorageError(422, 'Create a Stage frame before exporting it.');
+
+  let position: StudioScorePosition | undefined;
+  if (source.kind === 'saved') {
+    position = source.position;
+    const { sceneId, frame } = position;
+    if (
+      !Number.isSafeInteger(frame) ||
+      frame < 0 ||
+      !project.scenes.some(({ id, frameCount }) => id === sceneId && frame < frameCount)
+    )
+      throw new StorageError(422, 'Choose a frame within an existing Studio scene.');
+  } else if (project.scenes.length) {
+    position = live?.preview?.position ?? live?.score.position;
+  }
+
+  return captureStudioStageFrameExport(project, {
+    frame: project.stageFrame,
+    chart: run?.stageChart ?? captureStudioStageChart(graph, project),
+    animation: position && projectStudioKeyframes(project, position),
+    effects: projectStudioStageEffects(project, { position, live, preview: !!live?.preview }),
+  });
 }

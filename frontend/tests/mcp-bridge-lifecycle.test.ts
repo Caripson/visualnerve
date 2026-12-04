@@ -227,6 +227,38 @@ it('an explicit same-level access choice rotates receipt authority without recon
   expect(sockets[0].close).not.toHaveBeenCalled();
 });
 
+it('withholds a Stage result when the grant changes during the final vault check', async () => {
+  useEditor.setState({ mcpAccess: 'read' });
+  sockets[0].open();
+  const binary = 'cHJpdmF0ZSBzdGFnZSBieXRlcw==';
+  vi.mocked(workspace.external).mockImplementationOnce(async (_path, _method, _data, operation) => {
+    await operation?.check();
+    return { encoding: 'base64', data: binary };
+  });
+  let releaseVaultCheck!: () => void;
+  const finalVaultCheck = new Promise<void>((resolve) => {
+    releaseVaultCheck = resolve;
+  });
+  origin.check.mockResolvedValueOnce(undefined).mockReturnValueOnce(finalVaultCheck);
+
+  command(
+    'stage-result',
+    '/diagrams/12345678-1234-1234-1234-123456789012/studio/frame-exports/00000000-0000-4000-8000-000000000033/result',
+  );
+  await vi.waitFor(() => expect(origin.check).toHaveBeenCalledTimes(2));
+  bridge.beginAccessChoice();
+  expect(sockets[0].close).not.toHaveBeenCalled();
+  releaseVaultCheck();
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(JSON.parse(sockets[0].send.mock.calls.at(-1)![0])).toMatchObject({
+    id: 'stage-result',
+    status: 403,
+    body: { error: expect.stringContaining('The originating MCP grant was revoked.') },
+  });
+  expect(JSON.stringify(sockets[0].send.mock.calls)).not.toContain(binary);
+});
+
 it('preserves structured locked-workspace status through the actual browser reply', async () => {
   useEditor.setState({ mcpAccess: 'read' });
   sockets[0].open();

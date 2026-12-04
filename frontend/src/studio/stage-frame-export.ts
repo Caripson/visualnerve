@@ -6,7 +6,6 @@ import {
 } from '../export/guard';
 import { attrs, SVG_FONT, svgPaint, SvgTextLayout, SvgWriter, xml } from '../export/svg-native';
 import { svgColor } from '../export/vector-svg';
-import type { Graph } from '../model/types';
 import {
   studioStageFrameMaxPixels,
   type StudioAssetV1,
@@ -29,14 +28,14 @@ import {
   stageSpriteIntersectsFrame,
   stageSpritePaint,
 } from './stage-sprite-rendering';
-import type { StudioStageChart } from './stage-projection';
+import type { captureStudioStageTheme, StudioStageChart } from './stage-projection';
 
 export interface StudioStageFrameExportSource {
   frame: StudioStageFrame;
   /** Stage projection whose sprites have already been filtered to the displayed frame. */
   project: StudioProjectV1;
-  graph: Graph;
-  capturedChart?: StudioStageChart;
+  chart: StudioStageChart;
+  theme: ReturnType<typeof captureStudioStageTheme>;
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
@@ -44,7 +43,6 @@ export interface StudioStageFrameExportSource {
   colorOverrides?: readonly StudioSpriteColorOverride[];
   transitionOpacity?: number;
   physics?: StudioPhysicsSnapshot;
-  themeSource?: HTMLElement;
 }
 
 function frameSize(frame: StudioStageFrame) {
@@ -58,27 +56,6 @@ function frameSize(frame: StudioStageFrame) {
   if (background !== 'transparent' && !/^#[\da-f]{6}$/i.test(background))
     throw new Error('Invalid Stage frame background.');
   return { width, height, background };
-}
-
-function stageTheme(source?: HTMLElement) {
-  const element =
-    source ?? (typeof document === 'undefined' ? undefined : document.documentElement);
-  const style = element && getComputedStyle(element);
-  const fontSize = parseFloat(style?.fontSize ?? '') || 14;
-  const fontWeight = Number(style?.fontWeight) || 400;
-  const lineHeight = parseFloat(style?.lineHeight ?? '') || fontSize * 1.5;
-  const color = (property: string, fallback: string) =>
-    svgPaint(svgColor(style?.getPropertyValue(property).trim() ?? ''), fallback);
-  return {
-    fontSize,
-    fontWeight,
-    lineHeight,
-    fill: color('--surface', '#ffffff'),
-    border: color('--border', '#d2d7de'),
-    text: color('--text', '#22252a'),
-    buttonFill: color('--accent-bg', '#e7f0e9'),
-    buttonBorder: color('--accent', '#23664d'),
-  };
 }
 
 function embeddedAsset(asset: StudioAssetV1): string {
@@ -128,13 +105,11 @@ export function studioStageFrameSVG(
   source: StudioStageFrameExportSource,
   videoFrames?: ReadonlyMap<string, string>,
 ): string {
-  const { graph, project, transitionOpacity = 1 } = source;
+  const { chart, project, theme, transitionOpacity = 1 } = source;
   const { width, height, background } = frameSize(source.frame);
-  const theme = stageTheme(source.themeSource);
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
   const mediaAssets = new Map(project.mediaAssets?.map((asset) => [asset.id, asset]));
-  const nodeTitles =
-    source.capturedChart?.nodeTitles ?? new Map(graph.nodes.map(({ id, title }) => [id, title]));
+  const { nodeTitles } = chart;
   const embedded = new Map<string, string>();
   const tints = new Map<string, string>();
   const defs = new SvgWriter();

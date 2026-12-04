@@ -3,12 +3,19 @@ export type McpAccess = 'off' | 'read' | 'write';
 export function mcpAccess(value: unknown): McpAccess {
   return value === 'read' || value === 'write' ? value : 'off';
 }
+const stageFrameExports =
+  /^\/diagrams\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\/studio\/frame-exports$/i;
+const stageFrameExportJob =
+  /^\/diagrams\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\/studio\/frame-exports\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
 export function assertMcpAccess(access: McpAccess, path: string, method: string) {
   if (access === 'off') throw new StorageError(403, 'MCP access is off in this browser.');
   const exactPath = path.replace(/^\/api\/v1/, '');
   const endpoint = new URL(path, 'http://browser.local').pathname.replace(/^\/api\/v1/, '');
   const reading =
     method === 'GET' ||
+    (method === 'POST' && stageFrameExports.test(exactPath)) ||
+    (method === 'DELETE' && stageFrameExportJob.test(exactPath)) ||
     (method === 'POST' && /^\/diagrams\/[\da-f-]{36}\/notation\/validate$/i.test(exactPath)) ||
     (method === 'POST' &&
       /^\/diagrams\/[\da-f-]{36}\/analytics\/(query|measure|indicator|waterfall|evaluate|validate|project|compare|export|import\/(preview|inspect)|jobs)$/i.test(

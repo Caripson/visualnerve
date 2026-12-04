@@ -55,6 +55,22 @@ describe('local browser MCP capability', () => {
     for (const method of ['PUT', 'PATCH', 'DELETE'])
       expect(() => assertMcpAccess('read', '/diagram-files/preview', method)).toThrow();
   });
+  it('lets a read-only grant create and cancel only exact Stage frame job routes', () => {
+    const exports = '/diagrams/00000000-0000-4000-8000-000000000022/studio/frame-exports';
+    const job = `${exports}/00000000-0000-4000-8000-000000000033`;
+    assertMcpAccess('read', exports, 'POST');
+    assertMcpAccess('read', job, 'DELETE');
+    assertMcpAccess('read', `${job}/result?offset=0&limit=7`, 'GET');
+    for (const [path, method] of [
+      [`${exports}?format=svg`, 'POST'],
+      [`${exports}/../commands`, 'POST'],
+      [`${job}/result`, 'DELETE'],
+      [`${job}?offset=0`, 'DELETE'],
+      [job, 'PATCH'],
+    ])
+      expect(() => assertMcpAccess('read', path, method)).toThrow(/read-only/);
+    expect(() => assertMcpAccess('off', job, 'GET')).toThrow(/off/);
+  });
   it('accepts only literal loopback bridge destinations', () => {
     for (const url of [
       'ws://127.0.0.1:47417/bridge',

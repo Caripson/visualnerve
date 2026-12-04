@@ -89,6 +89,7 @@ export interface StudioSimulationView {
   id: string;
   diagramId: string;
   diagramVersion: number;
+  snapshotId: number;
   project: StudioRunCapture['project'];
   stageChart: StudioStageChart;
   behaviorSources?: readonly Readonly<StudioBehaviorSource>[];
@@ -479,6 +480,7 @@ export class SimulationService {
           id,
           diagramId,
           diagramVersion,
+          snapshotId: 0,
           project: capture.project,
           stageChart: captureStudioStageChart(graph, capture.project),
           behaviorSources: capture.behaviorSources,
@@ -500,10 +502,11 @@ export class SimulationService {
       bridgeGrant?.addEventListener('abort', entry.abort, { once: true });
       entry.client = createStudioSimulationClient(capture, (update) => {
         if (this.studioRuns.get(diagramId) !== entry || entry.operation.signal.aborted) return;
+        const snapshotId = entry.view.snapshotId + 1;
         if (update.kind === 'error') {
-          entry.view = { ...entry.view, error: update.message };
+          entry.view = { ...entry.view, snapshotId, error: update.message };
         } else {
-          entry.view = { ...entry.view, state: update.state, error: undefined };
+          entry.view = { ...entry.view, snapshotId, state: update.state, error: undefined };
           void entry.ownership?.setPaused(update.state.status !== 'running').catch(() => undefined);
         }
         this.emit();
@@ -559,7 +562,11 @@ export class SimulationService {
       const verification = await client.verifyReplay(signal);
       signal.throwIfAborted();
       checkAuthority();
-      live.view = { ...live.view, lastReplay: verification };
+      live.view = {
+        ...live.view,
+        snapshotId: live.view.snapshotId + 1,
+        lastReplay: verification,
+      };
       this.emit();
       return verification;
     }

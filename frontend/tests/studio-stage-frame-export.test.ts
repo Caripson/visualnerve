@@ -1,11 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { blankGraph, newNode } from '../src/model/types';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import {
   emptyStudioProject,
+  getStudioProject,
   studioStageFrameMaxPixels,
   type SpriteInstance,
   type StudioAssetV1,
+  type StudioEnvelope,
 } from '../src/studio/document';
+import { createStudioExploreExample } from '../src/studio/explore-examples';
 import type { StudioSpriteKeyframeProjection } from '../src/studio/keyframes';
 import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
 import {
@@ -13,6 +16,12 @@ import {
   studioStageFrameSVG,
   type StudioStageFrameExportSource,
 } from '../src/studio/stage-frame-export';
+import {
+  captureStudioStageChart,
+  captureStudioStageTheme,
+  stageFrameExportAt,
+} from '../src/studio/stage-projection';
+import fixture from './fixtures/studio/project.json?raw';
 
 const image: StudioAssetV1 = {
   id: 'asset',
@@ -55,7 +64,8 @@ function pose(
 function source(): StudioStageFrameExportSource {
   return {
     frame: { widthPx: 180, heightPx: 100, background: 'transparent' },
-    graph: blankGraph('Stage export'),
+    chart: { diagramName: 'Stage export', nodeTitles: new Map() },
+    theme: captureStudioStageTheme(),
     project: emptyStudioProject(),
   };
 }
@@ -70,6 +80,67 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it('freezes the saved Score frame and its theme before rendering', () => {
+  const { graph } = JSON.parse(fixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const { id: sceneId, frameCount } = project.scenes[0];
+  const selection = { kind: 'saved' as const, position: { sceneId, frame: 30 } };
+  expect(() => stageFrameExportAt(graph, selection)).toThrow('Create a Stage frame');
+
+  project.stageFrame = { widthPx: 550, heightPx: 240, background: '#123456' };
+  graph.diagram.settings.studio = project;
+  expect(() =>
+    stageFrameExportAt(graph, { ...selection, position: { sceneId, frame: frameCount } }),
+  ).toThrow('Choose a frame within an existing Studio scene');
+
+  const style = document.documentElement.style;
+  const oldColor = style.getPropertyValue('--surface');
+  try {
+    style.setProperty('--surface', '#003399');
+    const frozen = stageFrameExportAt(graph, selection);
+    expect(frozen.project.sprites.map(({ name }) => name)).toEqual(['Intake detail']);
+    style.setProperty('--surface', '#558800');
+    graph.nodes[0].title = 'New arrival';
+
+    const svg = studioStageFrameSVG(frozen);
+    expect(svg).toContain('fill="#003399"');
+    expect(svg).toContain('>Intake</tspan>');
+    expect(svg).not.toContain('>New arrival</tspan>');
+  } finally {
+    style.setProperty('--surface', oldColor);
+  }
+});
+
+it('exports unscheduled artwork from an Explore-only run without an authored Score scene', () => {
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const model = graph.simulation!;
+  const options = { seed: 42, durationSeconds: 2, runId: 'explore-only' };
+  project.stageFrame = { widthPx: 300, heightPx: 200, background: 'transparent' };
+  project.cast = [{ id: 'label', name: 'Label', content: { kind: 'text', text: 'Queue' } }];
+  project.sprites = [sprite('label', 'label', 10)];
+  project.sprites[0].transform.widthPx = 140;
+  const state = new StudioWorkerRun({ project, model, options }).state();
+  expect(project.scenes).toEqual([]);
+  expect(state.score.position.sceneId).toBeTruthy();
+  const frozen = stageFrameExportAt(graph, {
+    kind: 'run',
+    run: {
+      id: options.runId,
+      diagramId: graph.diagram.id,
+      diagramVersion: graph.diagram.version,
+      snapshotId: 1,
+      project,
+      stageChart: captureStudioStageChart(graph, project),
+      model,
+      options,
+      state,
+    },
+  });
+  expect(frozen.animation).toBeUndefined();
+  expect(studioStageFrameSVG(frozen)).toContain('>Queue</tspan>');
 });
 
 it('exports vector text, transforms and local shared images inside the authored transparent frame', () => {
@@ -186,8 +257,8 @@ it('projects untimed Behavior effects and rejects effects carried over from a di
 
 it('retains authored text color and reuses Stage contrast for automatic ink in frame exports', () => {
   const input = source();
-  const node = newNode(input.graph.diagram.id, { title: 'Linked chart' });
-  input.graph.nodes = [node];
+  const nodeId = 'chart-node';
+  input.chart = { ...input.chart, nodeTitles: new Map([[nodeId, 'Linked chart']]) };
   input.project.cast = [
     { id: 'plain', name: 'Plain', content: { kind: 'text', text: 'Light fill' } },
     { id: 'node', name: 'Chart', content: { kind: 'chartNode' } },
@@ -199,7 +270,7 @@ it('retains authored text color and reuses Stage contrast for automatic ink in f
   ];
   input.project.sprites = [
     sprite('light', 'plain', 0),
-    { ...sprite('dark', 'node', 40), nodeId: node.id },
+    { ...sprite('dark', 'node', 40), nodeId },
     sprite('authored', 'styled', 80),
   ];
   input.animation = new Map(

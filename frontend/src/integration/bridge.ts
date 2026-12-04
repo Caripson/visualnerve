@@ -40,12 +40,14 @@ export function bridgeResponseStatus(path: string, method: string): number {
     return 201;
   return method === 'DELETE' &&
     endpoint !== '/presentation/video' &&
+    !/^\/diagrams\/[^/]+\/studio\/frame-exports\/[^/]+$/.test(endpoint) &&
     !/^\/exports\/(svg|diagrams)\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(
       endpoint,
     )
     ? 204
     : method === 'POST' &&
         (endpoint === '/exports/svg' ||
+          /^\/diagrams\/[^/]+\/studio\/frame-exports$/.test(endpoint) ||
           /\/(spatial-diagrams|diagrams|nodes|edges|owners|children|import|particle-types|resources|improvements|scenarios|processes|runs)$/.test(
             path,
           ))
@@ -307,9 +309,11 @@ export class Bridge {
             );
           } else response = await execute();
           // Only this exact command intentionally revokes its own lease and returns public metadata.
-          if (!locking) {
-            await operation?.check();
-            if (operation?.signal.aborted) throw lockedWorkspace();
+          if (!locking && operation) {
+            await operation.check();
+            if (operation.signal.aborted) throw lockedWorkspace();
+            // Changing the grant can keep this socket open while the vault check awaits.
+            checkGrant();
           }
           if (this.canReply(socket, generation))
             socket.send(JSON.stringify({ id: command.id, ...response }));

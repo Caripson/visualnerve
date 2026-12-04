@@ -180,6 +180,7 @@ export interface StudioBridgeProjection {
     maxBatchActions: number;
     validateBatch: boolean;
     preparePlayerPackage: boolean;
+    stageFrameExport?: boolean;
     chartActivation: boolean;
     spriteActivation: boolean;
     spanBehaviorBindings: boolean;
@@ -333,6 +334,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       maxBatchActions: actionLimit,
       validateBatch: true,
       preparePlayerPackage: true,
+      stageFrameExport: true,
       chartActivation: true,
       spriteActivation: true,
       spanBehaviorBindings: true,

@@ -471,6 +471,8 @@ func TestSynchronousAnalyticsAndSimulationReadClassification(t *testing.T) {
 		{http.MethodPost, diagram + "/studio/commands"},
 		{http.MethodPost, diagram + "/studio/commands/validate?unexpected=true"},
 		{http.MethodPost, diagram + "/studio/commands/validate/extra"},
+		{http.MethodPost, diagram + "/studio/frame-exports"},
+		{http.MethodDelete, diagram + "/studio/frame-exports/" + operationWorkspace},
 		{http.MethodPost, "/diagrams/not-a-uuid/analytics/query"},
 		{http.MethodPost, "/exports/svg"},
 		{http.MethodPost, "/behaviors/validate?unexpected=true"},

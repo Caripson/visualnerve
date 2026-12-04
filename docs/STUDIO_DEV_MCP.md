@@ -25,8 +25,12 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 | `GET /studio/runs/{runId}` | Read the worker's latest model, Score, traces, and any Behavior, physics or Explore projection. |
 | `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Poll the matching GET for the next projection. Stop releases the worker and subsequent reads of that run return 404. |
 | `POST /studio/player-packages/prepare` | Prepare a Player ZIP from the selected saved revision. Returns a package summary for review in the connected tab. |
+| `POST /studio/frame-exports` | Start a Stage SVG or PNG export job from a saved Score position or a published run snapshot. Returns 201 with the job status. |
+| `GET /studio/frame-exports/{jobId}` | Read a retained Stage frame export job's status, dimensions and outcome. |
+| `DELETE /studio/frame-exports/{jobId}` | Cancel a Stage frame export job and discard its result. Returns the cancelled status. |
+| `GET /studio/frame-exports/{jobId}/result` | Read one independently encoded base64 chunk from a successful job. |
 
-GET requires Read only or Read + write. Every POST requires Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
+GET and the exact Stage frame export start and cancellation routes permit Read only or Read + write. Studio authoring, run controls and Player package preparation require Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
 
 ## Create a Studio template copy
 
@@ -83,6 +87,30 @@ Read `baseVersion` and `capabilities.preparePlayerPackage` through `GET /studio`
 The result contains `id`, `diagramId`, `baseVersion`, `archiveBytes` and `runtimeId`. The ZIP is held in the browser tab. `GET /studio` shows its summary as `preparedPlayerPackage` while it is available for that diagram. The workspace owner can open **Window → Review prepared Player package**, inspect the projected content, preview the audience view and download the same ZIP. The saved revision stays pinned if the project is edited after preparation. Preview and download are separate user actions.
 
 The tab holds one prepared package. A successful later preparation replaces it, and an operation started while preparation is active returns `409 STUDIO_PLAYER_PREPARATION_BUSY`. A saved revision conflict returns `409 VERSION_CONFLICT`. Retry the identical request with the same operation ID to recover its original summary. Download or **Discard prepared package** consumes the pending review. Closing the dialog allows reopening it. Grant revocation or vault lock releases the ZIP. A retained receipt is historical, so use `GET /studio` to check the current pending review. [Receipts and limits](MCP.md)
+
+## Export a Stage frame
+
+Check `capabilities.stageFrameExport` in `GET /studio`. To render a frame from the saved project, send the following body to `POST /diagrams/{diagramId}/studio/frame-exports` using the current `baseVersion` and a saved Score position.
+
+```json
+{
+  "format": "svg",
+  "transparentBackground": true,
+  "source": {
+    "kind": "saved",
+    "baseVersion": 12,
+    "position": { "sceneId": "00000000-0000-4000-8000-000000000033", "frame": 30 }
+  }
+}
+```
+
+For the state observed in a Studio run, set `source` to `{"kind":"run","baseVersion":12,"runId":"00000000-0000-4000-8000-000000000044","snapshotId":7}`. Read the captured revision and snapshot ID from the same `GET /studio/runs/{runId}` response. The run can publish a newer snapshot before the export request arrives. Read again if the browser reports a conflict. For either source, use `format: "png"` for a raster image. Leaving `transparentBackground` off or setting it to false preserves the authored background.
+
+The start response is 201 with the job ID, source, format, dimensions, timestamps and status. Poll `GET /studio/frame-exports/{jobId}` until the job succeeds or reports a failure. A failed job's status includes `error.code` and `error.message`. Once the job succeeds, request `GET /studio/frame-exports/{jobId}/result?offset=0&limit=786432`. The offset is measured in raw bytes and defaults to zero. The limit accepts 1 through 786,432 raw bytes and defaults to 786,432. Decode each padded `data` chunk separately, append the decoded bytes, and follow `nextOffset` until `complete` is true. Use the returned `mimeType` for the file. The result is the only route that accepts query parameters.
+
+These exact routes permit **Read only**. POST and DELETE use ordinary operation receipts. Under Read only, use the operation ID the bridge returns for the command. Pre-reserving an ID through `POST /operations` requires Read + write. Repeating an identical request with its retained operation ID recovers the original response. GET requests omit the operation ID. `DELETE /studio/frame-exports/{jobId}` discards the job and its result. The browser keeps jobs under their original unlocked vault session and grant. They expire after ten minutes, have a 90-second deadline, and use transient memory. At most two jobs can be active, with four completed jobs retained, 32 MiB per result and 64 MiB retained overall.
+
+Missing `source.baseVersion` returns 428. A changed revision returns `409 VERSION_CONFLICT`, a changed snapshot returns `409 STAGE_EXPORT_SNAPSHOT_CONFLICT`, and requesting a result before success returns `409 STAGE_EXPORT_NOT_READY`. An invalid position or absent Stage frame returns 422. An unavailable run or job returns 404. Busy export slots return `429 STAGE_EXPORT_BUSY`. Export leaves the project and run intact. [OpenAPI](openapi.yaml)
 
 ## Edit saved Studio objects
 

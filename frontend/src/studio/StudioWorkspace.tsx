@@ -44,7 +44,6 @@ import {
   type StudioStageFrame,
 } from './document';
 import { importStudioImage, prepareStudioImage, replaceStudioCastImage } from './images';
-import { projectStudioMedia } from './media-projection';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from './StudioMediaPlayback';
 import {
   StudioCastBehaviorAttachment,
@@ -150,19 +149,21 @@ import {
 } from './layout-sets';
 import { useStudioFullscreen } from './useStudioFullscreen';
 import { canAnimateStudioProperty, projectStudioKeyframes } from './keyframes';
-import { projectStudioStage, type StudioChannelVisibility } from './stage-projection';
-import { projectStudioSpriteProperties } from './sprite-properties';
 import {
-  projectStudioPropertyBindings,
-  studioPropertyBindingSourceOptions,
-} from './property-bindings';
+  captureStudioStageChart,
+  captureStudioStageFrameExport,
+  projectStudioStage,
+  projectStudioStageEffects,
+  type StudioChannelVisibility,
+} from './stage-projection';
+import { projectStudioSpriteProperties } from './sprite-properties';
+import { studioPropertyBindingSourceOptions } from './property-bindings';
 import {
   removeStudioPropertyBinding,
   upsertStudioPropertyBinding,
 } from './property-binding-authoring';
 import { StudioPropertyBindings } from './StudioPropertyBindings';
 import { studioScoreTicksPerSecond, type StudioScorePosition } from './score-runtime';
-import { studioTransitionOpacity } from './score-transitions';
 import {
   moveStudioScene,
   placeStudioAudioClip,
@@ -688,11 +689,6 @@ function StudioWorkspaceView({
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
   const capture = live && run ? run.project : project;
-  const media = projectStudioMedia(capture, {
-    position: livePosition,
-    state: live,
-    preview: !!previewPosition,
-  });
   const stageFrame = capture?.stageFrame;
   const exploring = editable && exploreMode && !chartPreview && !stagePreview && !explainAudience;
   const exploreControls = (run?.project ?? project)?.exploreControls ?? [];
@@ -809,9 +805,6 @@ function StudioWorkspaceView({
   const stagePose = recordingPose ?? pose;
   const stageSource = recording ? project : capture;
   const capturedChart = live && !recording ? run?.stageChart : undefined;
-  const transitionOpacity = recording
-    ? 1
-    : studioTransitionOpacity(capture?.transitionPoints, livePosition);
   const visibleActivationIds = useMemo(() => {
     if (!stageActivationIndex.bySprite.size || pose)
       return studioSpriteActivationIdsAt(stageActivationIndex, pose);
@@ -835,19 +828,28 @@ function StudioWorkspaceView({
       ),
     [stageSource, stagePose, stageChannelView, stageSceneId],
   );
-  const stageBehavior = previewPosition || recording ? undefined : live?.behaviors;
-  const stagePhysics = previewPosition || recording ? undefined : live?.physics;
-  const stageBindings = useMemo(
-    () => projectStudioPropertyBindings(capture?.propertyBindings, live?.model, live?.physics),
-    [capture?.propertyBindings, live?.model, live?.physics],
+  const stageEffects = useMemo(
+    () =>
+      projectStudioStageEffects(capture, {
+        position: livePosition,
+        live,
+        preview: !!previewPosition,
+        recording:
+          recordingScene !== undefined && recordingFrame !== undefined
+            ? { project, position: { sceneId: recordingScene, frame: recordingFrame } }
+            : undefined,
+      }),
+    [capture, live, livePosition, previewPosition, project, recordingScene, recordingFrame],
   );
-  const displayedBindings = recording ? undefined : stageBindings.sprites;
-  const displayedVideos = recording
-    ? projectStudioMedia(stageSource, {
-        position: { sceneId: recording.sceneId, frame: recording.sceneFrame },
-        preview: true,
-      }).videos
-    : media.videos;
+  const {
+    behavior: stageBehavior,
+    physics: stagePhysics,
+    bindings: stageBindings,
+    boundProperties: displayedBindings,
+    videos: displayedVideos,
+    media,
+    transitionOpacity,
+  } = stageEffects;
   const renderedSprite = selected && stageProject?.sprites.find(({ id }) => id === selected.id);
   const renderedContent =
     renderedSprite && stageProject?.cast.find(({ id }) => id === renderedSprite.castId)?.content;
@@ -3487,20 +3489,15 @@ function StudioWorkspaceView({
                     aria-label="Export Stage"
                     title="Export Stage"
                     onClick={() =>
-                      setStageExport({
-                        frame: stageFrame,
-                        project: projectStudioStage(stageSource, stagePose),
-                        graph,
-                        capturedChart,
-                        animation: stagePose,
-                        boundProperties: displayedBindings,
-                        transitionOpacity,
-                        media: displayedVideos,
-                        opacityOverrides: stageBehavior?.spriteOpacity,
-                        colorOverrides: stageBehavior?.spriteColor,
-                        physics: stagePhysics,
-                        themeSource: surface.current ?? undefined,
-                      })
+                      setStageExport(
+                        captureStudioStageFrameExport(stageSource, {
+                          frame: stageFrame,
+                          chart: capturedChart ?? captureStudioStageChart(graph, stageSource),
+                          animation: stagePose,
+                          effects: stageEffects,
+                          themeSource: surface.current ?? undefined,
+                        }),
+                      )
                     }
                   >
                     <Download size={14} aria-hidden="true" />
