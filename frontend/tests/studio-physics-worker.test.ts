@@ -7,13 +7,16 @@ import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { emptyStudioProject } from '../src/studio/document';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 
+const ballId = '00000000-0000-4000-8000-000000000001';
+const floorId = '00000000-0000-4000-8000-000000000002';
+
 function capture(): StudioRunCapture {
   const project = emptyStudioProject();
   project.scenes = [{ id: 'physics-demo', name: 'Ball and floor', frameCount: 150 }];
   project.physics = { id: 'world', pixelsPerMetre: 100, gravityMps2: 9.81 };
   project.bodies = [
     {
-      id: 'ball',
+      id: ballId,
       type: 'dynamic',
       pose: { xM: 0, yM: 2, rotationRad: 0 },
       velocity: { xMps: 0, yMps: 0, angularRadps: 0 },
@@ -25,7 +28,7 @@ function capture(): StudioRunCapture {
       angularDamping: 0,
     },
     {
-      id: 'floor',
+      id: floorId,
       type: 'static',
       pose: { xM: 0, yM: -0.15, rotationRad: 0 },
       collider: { id: 'rectangle', kind: 'rectangle', widthM: 5, heightM: 0.3 },
@@ -37,7 +40,7 @@ function capture(): StudioRunCapture {
   project.sprites = [
     {
       id: 'sprite',
-      bodyId: 'ball',
+      bodyId: ballId,
       castId: 'circle',
       name: 'Ball',
       opacity: 1,
@@ -64,7 +67,7 @@ function capture(): StudioRunCapture {
         name: 'Count floor contacts',
         source: `property hits as number = 0
 on spriteContact
-  if event.otherBodyId == "floor" then
+  if event.otherBodyId == "${floorId}" then
     set hits to hits + 1
     set opacity of sprite to 60 + hits
   end if
@@ -101,7 +104,7 @@ end`;
       id: 'spawn',
       version: 4,
       name: 'Spawn ball',
-      source: `on frameEntered\n  add body "ball"\nend`,
+      source: `on frameEntered\n  add body "${ballId}"\nend`,
     });
     project.frameBehaviors = [
       { id: 'spawn-slot', sceneId, frame: 1, definitionId: 'spawn', enabled: true, parameters: {} },
@@ -109,7 +112,7 @@ end`;
 
     const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
     const initial = run.state();
-    initialBodyIds.push('floor');
+    initialBodyIds.push(floorId);
     expect(initial.physics?.bodies).toEqual([]);
     const history = new StudioReplayHistory();
     const activation = { kind: 'sprite-activate', spriteId: 'sprite', input: 'keyboard' } as const;
@@ -133,8 +136,8 @@ end`;
     history.apply(run, { kind: 'studio-pause' });
     expect(run.state()).toMatchObject({
       physics: {
-        bodies: [{ id: 'ball' }],
-        commands: [{ tick: 150, source: 'behavior', command: { kind: 'add', bodyId: 'ball' } }],
+        bodies: [{ id: ballId }],
+        commands: [{ tick: 150, source: 'behavior', command: { kind: 'add', bodyId: ballId } }],
       },
       behaviors: { instanceProperties: [{ values: { enters: 101 } }] },
     });
@@ -175,7 +178,7 @@ end`;
       kind: 'studio-input',
       intent: {
         kind: 'physics-command',
-        command: { kind: 'force-start', bodyId: 'ball', forceId, x: 4, y: 1 },
+        command: { kind: 'force-start', bodyId: ballId, forceId, x: 4, y: 1 },
       },
     });
     while (!original.advance(2047)) {}
@@ -216,9 +219,9 @@ end`;
     expect(run.state().physics?.contacts.filter(({ kind }) => kind === 'begin')).toMatchObject([
       {
         kind: 'begin',
-        bodyAId: 'ball',
+        bodyAId: ballId,
         colliderAId: 'circle',
-        bodyBId: 'floor',
+        bodyBId: floorId,
         colliderBId: 'rectangle',
       },
     ]);
@@ -229,7 +232,7 @@ end`;
       ],
       trace: expect.arrayContaining([
         expect.objectContaining({
-          event: expect.objectContaining({ kind: 'spriteContact', frame: 0, otherBodyId: 'floor' }),
+          event: expect.objectContaining({ kind: 'spriteContact', frame: 0, otherBodyId: floorId }),
           line: 5,
           column: 5,
           outcome: 'applied',
@@ -252,7 +255,7 @@ end`;
     const config = capture();
     const force = {
       kind: 'physics-command',
-      command: { kind: 'force-start', bodyId: 'ball', forceId: crypto.randomUUID(), x: 1, y: 0 },
+      command: { kind: 'force-start', bodyId: ballId, forceId: crypto.randomUUID(), x: 1, y: 0 },
     } as const;
     const healthy = new StudioWorkerRun(config, StudioPhysicsRuntime);
     healthy.play();
@@ -285,7 +288,7 @@ end`;
       behaviorFault: {
         instanceId: 'contact-instance',
         definitionId: 'contact',
-        event: { kind: 'spriteContact', otherBodyId: 'floor', contactId: contact.id },
+        event: { kind: 'spriteContact', otherBodyId: floorId, contactId: contact.id },
         line: 3,
       },
     });
@@ -303,7 +306,7 @@ end`;
     const initial = run.state().physics;
     const intent = {
       kind: 'physics-command',
-      command: { kind: 'impulse', bodyId: 'ball', x: 3, y: 0 },
+      command: { kind: 'impulse', bodyId: ballId, x: 3, y: 0 },
     } as const;
     expect(run.input(intent)).toBe(50);
     expect(run.state().physics).toEqual(initial);
@@ -337,7 +340,7 @@ end`;
     config.project.sprites.push({
       ...config.project.sprites[0],
       id: 'floor-sprite',
-      bodyId: 'floor',
+      bodyId: floorId,
     });
     config.project.behaviorInstances!.push({
       ...config.project.behaviorInstances![0],
@@ -359,20 +362,20 @@ end`;
     expect(begin.kind).toBe('begin');
     const remove = {
       kind: 'physics-command',
-      command: { kind: 'remove', bodyId: 'ball' },
+      command: { kind: 'remove', bodyId: ballId },
     } as const;
     expect(run.input(remove)).toBe(100);
     expect(() => run.input(remove)).toThrow(expect.objectContaining({ status: 409 }));
     expect(() =>
       run.input({
         kind: 'physics-command',
-        command: { kind: 'impulse', bodyId: 'ball', x: 3, y: 0 },
+        command: { kind: 'impulse', bodyId: ballId, x: 3, y: 0 },
       }),
     ).toThrow(expect.objectContaining({ status: 409 }));
     run.advance(100);
     const absent = run.state();
     expect(absent.status).toBe('running');
-    expect(absent.physics?.bodies.map(({ id }) => id)).toEqual(['floor']);
+    expect(absent.physics?.bodies.map(({ id }) => id)).toEqual([floorId]);
     expect(absent.physics?.contacts).toMatchObject([
       begin,
       { id: begin.id, kind: 'end', tick: 100 },
@@ -382,9 +385,9 @@ end`;
     expect(absent.behaviors?.instanceProperties).toMatchObject([
       { spriteId: 'floor-sprite', values: { hits: 2 } },
     ]);
-    run.input({ kind: 'physics-command', command: { kind: 'add', bodyId: 'ball' } });
+    run.input({ kind: 'physics-command', command: { kind: 'add', bodyId: ballId } });
     run.advance(150);
-    expect(run.state().physics?.bodies[0]).toMatchObject({ id: 'ball', pose: ball.pose });
+    expect(run.state().physics?.bodies[0]).toMatchObject({ id: ballId, pose: ball.pose });
     expect(run.state().physics?.contacts.at(-1)).toMatchObject({ id: begin.id, kind: 'begin' });
     expect(run.state().behaviors?.instanceProperties[0]).toMatchObject({
       spriteId: 'sprite',
@@ -525,9 +528,9 @@ end`;
       name: 'Relay contact changes',
       source: `on spriteMessage
   if event.message == "remove" then
-    remove body "ball"
+    remove body "${ballId}"
   else
-    add body "ball"
+    add body "${ballId}"
   end if
 end`,
     });
@@ -663,7 +666,7 @@ end`;
     config.project.physics!.gravityMps2 = 0;
     const command = {
       kind: 'force-start',
-      bodyId: 'ball',
+      bodyId: ballId,
       forceId: crypto.randomUUID(),
       x: 180,
       y: 0,
@@ -716,7 +719,7 @@ end`;
     run.input({ kind: 'hold' });
     run.input({
       kind: 'physics-command',
-      command: { kind: 'force-start', bodyId: 'ball', forceId: crypto.randomUUID(), x: 180, y: 0 },
+      command: { kind: 'force-start', bodyId: ballId, forceId: crypto.randomUUID(), x: 180, y: 0 },
     });
     run.advance(100);
     expect(run.state().score.held).toBe(true);
@@ -742,12 +745,12 @@ end`;
     run.play();
     run.input({
       kind: 'physics-command',
-      command: { kind: 'force-start', bodyId: 'ball', forceId, x: 180, y: 0 },
+      command: { kind: 'force-start', bodyId: ballId, forceId, x: 180, y: 0 },
     });
     run.advance(50);
     run.input({
       kind: 'physics-command',
-      command: { kind: 'force-stop', bodyId: 'ball', forceId: forceId.toUpperCase() },
+      command: { kind: 'force-stop', bodyId: ballId, forceId: forceId.toUpperCase() },
     });
     run.pause();
     expect(run.state().pendingInputs).toBe(1);
@@ -761,7 +764,7 @@ end`;
   it('schedules a contact Behavior impulse on the following step during a Score hold', () => {
     const config = capture();
     config.behaviorSources![0].source = `on spriteContactBegin
-  if event.otherBodyId == "floor" then
+  if event.otherBodyId == "${floorId}" then
     apply impulse 3 0 to body event.bodyId
   end if
 end`;
@@ -780,7 +783,7 @@ end`;
             tick: tick + 50,
             sequence: 1,
             source: 'behavior',
-            command: { kind: 'impulse', bodyId: 'ball', x: 3, y: 0 },
+            command: { kind: 'impulse', bodyId: ballId, x: 3, y: 0 },
           },
         ]);
         expect(state.physics?.bodies[0].velocity.xMps).toBeCloseTo(1, 8);
@@ -841,7 +844,7 @@ end`;
     while (!run.advance(1_950)) {}
     const { physics, behaviors } = run.state();
 
-    expect(physics?.bodies.map(({ id }) => id)).toEqual(['ball', 'floor']);
+    expect(physics?.bodies.map(({ id }) => id)).toEqual([ballId, floorId]);
     expect(physics?.contacts.map(({ kind }) => kind)).toEqual(['begin', 'impact', 'end']);
     expect(new Set(physics?.contacts.map(({ id }) => id)).size).toBe(1);
     expect(behaviors?.spriteOpacity).toMatchObject([
@@ -849,13 +852,13 @@ end`;
       { spriteId: 'sprite-active', spanId: 'active-span', percent: 41 },
     ]);
     expect(behaviors?.trace.filter(({ outcome }) => outcome === 'handled')).toMatchObject([
-      { event: { spriteId: 'sprite', bodyId: 'ball', colliderId: 'circle', otherBodyId: 'floor' } },
+      { event: { spriteId: 'sprite', bodyId: ballId, colliderId: 'circle', otherBodyId: floorId } },
       {
         event: {
           spriteId: 'sprite-active',
-          bodyId: 'ball',
+          bodyId: ballId,
           colliderId: 'circle',
-          otherBodyId: 'floor',
+          otherBodyId: floorId,
         },
       },
     ]);

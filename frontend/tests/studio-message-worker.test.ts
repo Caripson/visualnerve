@@ -5,7 +5,8 @@ import type { StudioRunCapture } from '../src/simulation/protocol';
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
-import { emptyStudioProject } from '../src/studio/document';
+import { emptyStudioProject, getStudioProject } from '../src/studio/document';
+import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 
 const sceneId = 'message-scene';
@@ -263,16 +264,21 @@ end`,
   expect(run.replayProjection().spriteMessages).toEqual([]);
 });
 
-it('marks a received message faulted when its proposed host command fails', () => {
-  const run = new StudioWorkerRun(
-    capture(
-      send,
-      `on spriteMessage
-  apply impulse 1 0 to body "missing"
+it('marks a received message faulted when its captured body is inactive and replays the fault', () => {
+  const saved = getStudioProject(createStudioPhysicsExample('membership'))!;
+  const [body] = saved.bodies!;
+  const config: StudioRunCapture = capture(
+    send,
+    `on spriteMessage
+  apply impulse 1 0 to body "${body.id}"
 end`,
-    ),
   );
-  run.play();
+  config.project.physics = saved.physics;
+  config.project.bodies = [body];
+  config.initialBodyIds = [];
+  const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+  const history = new StudioReplayHistory();
+  history.apply(run, { kind: 'studio-play' });
   run.advance(1);
   expect(run.state()).toMatchObject({
     status: 'paused',
@@ -280,13 +286,19 @@ end`,
     behaviorFault: {
       instanceId: 'sprite-receiver',
       line: 2,
-      message: expect.stringContaining('no physics world'),
+      message: expect.stringContaining('physics body is inactive'),
     },
   });
   expect(messageTrace(run)).toMatchObject([
     { event: { kind: 'frameEntered' }, message: { sequence: 1, outcome: 'queued' } },
     { event: { kind: 'spriteMessage' }, message: { sequence: 1, outcome: 'faulted' } },
   ]);
+  expect(run.state().physics).toMatchObject({ bodies: [], commands: [] });
+  const replay = history.prepare(run);
+  let verified = false;
+  for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+  expect(verified).toBe(true);
+  expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
 });
 
 it('keeps message depth through an authored wait and marker arrival while Score is held', () => {

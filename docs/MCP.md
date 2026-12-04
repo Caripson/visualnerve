@@ -514,6 +514,8 @@ Use `span.ranges.update` with `sceneId` and `edits` to move or trim several save
 
 If `capabilities.spanBehaviorBindings` is true, use `{spanId}` as the target of an authoring Behavior binding action to attach to a saved Score span. The binding is scoped to that span and retains its own parameters. [Behavior binding targets](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+On Studio run start and Player preparation, known physics and Explore arguments in enabled v4 attachments are checked against the captured definitions. A `422 STUDIO_BEHAVIOR_INVALID_PARAMETERS` issue pinpoints the binding field for a direct parameter or the definition reference for a source expression. Arguments that depend on the live event or state are checked at execution. [Run start validation](STUDIO_DEV_MCP.md#start-a-studio-run)
+
 Send `sprite-activate` with a saved `spriteId` to the existing Studio run's `/controls` endpoint. The worker returns `acceptedActivationTick` and records API activation in the input journal when executed. The capture still requires the source review performed in the browser. [Stage activation and source review](STUDIO_DEV_MCP.md#activate-a-stage-sprite)
 
 When `capabilities.studioMessages` is available, use `behavior.binding.upsert` to bind a v4 sprite send to a saved recipient UUID. Authorized playback of the reviewed sender source schedules the message. Read the resulting `spriteMessage` event and message sequence, timing and outcome from the same Studio run projection. [Author and inspect a sprite message](STUDIO_DEV_MCP.md#inspect-a-sprite-message)

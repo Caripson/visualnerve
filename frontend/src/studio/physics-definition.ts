@@ -121,9 +121,34 @@ export type StudioPhysicsCommand = { bodyId: string } & (
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
-function commandComponent(value: unknown, [min, max]: readonly [number, number], label: string) {
+type StudioPhysicsVectorKind = 'impulse' | 'force' | 'velocity' | 'force-start';
+
+export function validateStudioPhysicsComponent(
+  kind: StudioPhysicsVectorKind,
+  axis: 'x' | 'y' | 'angularRadps',
+  value: unknown,
+) {
+  const [min, max] =
+    axis === 'angularRadps'
+      ? studioPhysicsLimits.angularVelocityRadps
+      : kind === 'impulse'
+        ? studioPhysicsLimits.impulseNs
+        : kind === 'force' || kind === 'force-start'
+          ? studioPhysicsLimits.forceN
+          : studioPhysicsLimits.linearVelocityMps;
+  const label = axis === 'angularRadps' ? 'Angular velocity' : `Physics ${axis} component`;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
     throw new StorageError(422, `${label} must be a finite number from ${min} to ${max}.`);
+}
+
+export function validateStudioPhysicsBodyType(
+  kind: StudioPhysicsVectorKind | 'force-stop',
+  body: StudioPhysicsBody,
+) {
+  if (kind === 'velocity' && body.type !== 'kinematic')
+    throw new StorageError(422, 'A velocity command requires a kinematic body.');
+  if (kind !== 'velocity' && body.type !== 'dynamic')
+    throw new StorageError(422, 'An impulse or force command requires a dynamic body.');
 }
 
 export function validateStudioPhysicsCommand(
@@ -152,21 +177,12 @@ export function validateStudioPhysicsCommand(
   const body = bodies.find((body) => body.id === bodyId);
   if (!body) throw new StorageError(422, 'This physics body does not exist in the captured run.');
   if (membership) return;
-  if (kind === 'velocity' && body.type !== 'kinematic')
-    throw new StorageError(422, 'A velocity command requires a kinematic body.');
-  if (kind !== 'velocity' && body.type !== 'dynamic')
-    throw new StorageError(422, 'An impulse or force command requires a dynamic body.');
+  validateStudioPhysicsBodyType(kind, body);
   if (heldForce && (typeof forceId !== 'string' || !uuid.test(forceId)))
     throw new StorageError(422, 'A held force ID must be a UUID.');
   if (!vector) return;
-  const limits =
-    kind === 'impulse'
-      ? studioPhysicsLimits.impulseNs
-      : kind === 'force' || kind === 'force-start'
-        ? studioPhysicsLimits.forceN
-        : studioPhysicsLimits.linearVelocityMps;
-  commandComponent(x, limits, 'Physics x component');
-  commandComponent(y, limits, 'Physics y component');
+  validateStudioPhysicsComponent(kind, 'x', x);
+  validateStudioPhysicsComponent(kind, 'y', y);
   if (Object.hasOwn(command, 'angularRadps'))
-    commandComponent(angularRadps, studioPhysicsLimits.angularVelocityRadps, 'Angular velocity');
+    validateStudioPhysicsComponent(kind, 'angularRadps', angularRadps);
 }

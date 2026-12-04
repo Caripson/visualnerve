@@ -4,9 +4,13 @@ import {
   type StudioBehaviorSource,
   type StudioPhysicsCommand,
 } from '../src/studio/behavior-runtime';
-import { emptyStudioProject } from '../src/studio/document';
-import type { StudioPhysicsContact } from '../src/studio/physics-runtime';
+import { emptyStudioProject, getStudioProject } from '../src/studio/document';
+import { createStudioPhysicsExample } from '../src/studio/physics-examples';
+import { StudioPhysicsRuntime, type StudioPhysicsContact } from '../src/studio/physics-runtime';
 import { StudioScoreRuntime } from '../src/studio/score-runtime';
+
+const ballId = '00000000-0000-4000-8000-000000000001';
+const floorId = '00000000-0000-4000-8000-000000000002';
 
 const source = (id: string, script: string): StudioBehaviorSource => ({
   id,
@@ -16,7 +20,14 @@ const source = (id: string, script: string): StudioBehaviorSource => ({
 });
 
 function fixture() {
+  const saved = getStudioProject(createStudioPhysicsExample('bounce'))!;
   const project = emptyStudioProject();
+  project.physics = saved.physics;
+  project.bodies = saved.bodies!.map((body) => ({
+    ...body,
+    id: body.type === 'dynamic' ? ballId : floorId,
+    collider: { ...body.collider, id: body.type === 'dynamic' ? 'circle' : 'ground' },
+  }));
   project.scenes = [{ id: 'scene', name: 'Bounce', frameCount: 6 }];
   project.channels = [{ id: 'channel', sceneId: 'scene', name: 'Stage' }];
   project.sprites = [
@@ -24,7 +35,7 @@ function fixture() {
       id: 'sprite',
       name: 'Ball',
       castId: 'cast',
-      bodyId: 'ball',
+      bodyId: ballId,
       opacity: 1,
       transform: { xPx: 0, yPx: 0, widthPx: 50, heightPx: 50, rotationRad: 0 },
     },
@@ -37,9 +48,9 @@ function fixture() {
 
 const pair = {
   id: 'pair',
-  bodyAId: 'ball',
+  bodyAId: ballId,
   colliderAId: 'circle',
-  bodyBId: 'floor',
+  bodyBId: floorId,
   colliderBId: 'ground',
 };
 
@@ -56,7 +67,7 @@ end`,
     'Impact filter',
     `property hits as number = 0
 on spriteContactImpact
-  if event.normalImpulseMilliNs >= 1500 and event.otherBodyId == "floor" then
+  if event.normalImpulseMilliNs >= 1500 and event.otherBodyId == "${floorId}" then
     set hits to hits + 1
     set color of sprite to "#46C1AA"
     apply impulse 1 4 to body event.bodyId
@@ -92,7 +103,7 @@ end`,
   expect(runtime.contacts(contacts.slice(3), score.snapshot())).toMatchObject({
     signals: [{ signal: 'pair', cause: { depth: 0, contact: { id: 'pair' } } }],
   });
-  expect(commands).toEqual([{ kind: 'impulse', bodyId: 'ball', x: 1, y: 4 }]);
+  expect(commands).toEqual([{ kind: 'impulse', bodyId: ballId, x: 1, y: 4 }]);
   const snapshot = runtime.snapshot();
   expect(snapshot.spriteColor).toEqual([
     { spriteId: 'sprite', spanId: 'span', instanceId: 'binding-1', color: '#46c1aa' },
@@ -130,7 +141,10 @@ it('preserves Score color authority and reports rejected frame physics at its so
     'Paint on arrival',
     'on spriteEntered\n  set color of sprite to "#009900"\nend',
   );
-  const force = source('Frame force', 'on frameEntered\n  apply force 1 0 to body "missing"\nend');
+  const force = source(
+    'Frame force',
+    `on frameEntered\n  apply force 1 0 to body "${ballId}"\nend`,
+  );
   project.tracks = [
     {
       id: 'track',
@@ -152,15 +166,16 @@ it('preserves Score color authority and reports rejected frame physics at its so
       parameters: {},
     },
   ];
-  const runtime = new StudioBehaviorRuntime(project, [paint, force], undefined, () => {
-    throw new Error('Physics body missing from the capture.');
+  const physics = new StudioPhysicsRuntime(project.physics!, project.bodies!, []);
+  const runtime = new StudioBehaviorRuntime(project, [paint, force], undefined, (command) => {
+    physics.validateCommands([{ tick: 50, command }]);
   });
   const score = new StudioScoreRuntime(project, {
     onArrival: (arrival, depth) => runtime.arrive(arrival, depth),
   });
   const result = score.step(0);
   expect(result.snapshot.fault?.message).toContain(
-    'Frame force (2:3): Physics body missing from the capture.',
+    'Frame force (2:3): This physics body is inactive.',
   );
   expect(runtime.snapshot().spriteColor).toEqual([]);
   expect(runtime.snapshot().trace).toEqual(
@@ -183,7 +198,9 @@ it('preserves Score color authority and reports rejected frame physics at its so
 
 it('uses each projected sprite’s captured body ID before and after the span without a source UUID', () => {
   const project = fixture();
-  project.sprites[0].bodyId = 'relocated-ball';
+  const relocatedBodyId = '00000000-0000-4000-8000-000000000003';
+  project.sprites[0].bodyId = relocatedBodyId;
+  project.bodies!.find(({ id }) => id === ballId)!.id = relocatedBodyId;
   project.channels.push({ id: 'plain-channel', sceneId: 'scene', name: 'Other' });
   project.sprites.push({ ...project.sprites[0], id: 'plain', bodyId: undefined });
   project.spans.push({
@@ -220,11 +237,11 @@ end`,
     onArrival: (arrival, depth) => runtime.arrive(arrival, depth),
   });
   score.step(0);
-  expect(commands).toEqual([{ kind: 'impulse', bodyId: 'relocated-ball', x: 2, y: 0 }]);
+  expect(commands).toEqual([{ kind: 'impulse', bodyId: relocatedBodyId, x: 2, y: 0 }]);
   score.step(100);
   const exit = score.step(200);
   expect(exit.events).toContainEqual(
-    expect.objectContaining({ kind: 'signal', signal: 'relocated-ball' }),
+    expect.objectContaining({ kind: 'signal', signal: relocatedBodyId }),
   );
   expect(runtime.snapshot().trace).toContainEqual(
     expect.objectContaining({

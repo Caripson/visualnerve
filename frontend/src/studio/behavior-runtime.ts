@@ -17,6 +17,10 @@ import {
 import { BEHAVIOR_LIMITS, BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import { BoundedRing } from '../simulation/ring';
+import {
+  compileStudioBehaviorHostChecks,
+  createStudioBehaviorHostCatalog,
+} from './behavior-host-validation';
 import { validateStudioMessageTargets } from './behavior-references';
 import type {
   ScoreSpan,
@@ -60,6 +64,7 @@ interface CompiledStudioBehavior {
   source: StudioBehaviorSource;
   program: BehaviorProgram;
   parameters: BehaviorBindings;
+  needsPhysics: boolean;
 }
 
 export type CompiledStudioBehaviorBinding = CompiledStudioBehavior &
@@ -121,14 +126,21 @@ export class StudioBehaviorAdmissionError extends StorageError {
 
 /** Validate the enabled attachments for supplied v4 sources in their saved execution order. */
 export function compileStudioBehaviorBindings(
-  project: Pick<StudioProjectV1, 'behaviorInstances' | 'frameBehaviors' | 'sprites'>,
+  project: Pick<
+    StudioProjectV1,
+    'behaviorInstances' | 'frameBehaviors' | 'sprites' | 'physics' | 'bodies' | 'exploreControls'
+  >,
   sources: readonly StudioBehaviorSource[],
 ): CompiledStudioBehaviorBinding[] {
   if (!sources.length) return [];
   const definitions = new Map(sources.map((source) => [source.id, source]));
-  const programs = new Map<string, BehaviorProgram>();
+  const programs = new Map<
+    string,
+    { program: BehaviorProgram; hostChecks: ReturnType<typeof compileStudioBehaviorHostChecks> }
+  >();
   const compiled: CompiledStudioBehaviorBinding[] = [];
   const sprites = new Set(project.sprites.map(({ id }) => id));
+  const hostCatalog = createStudioBehaviorHostCatalog(project);
 
   function compileBinding(
     binding: StudioBehaviorBinding,
@@ -145,8 +157,8 @@ export function compileStudioBehaviorBindings(
       throw new StudioBehaviorAdmissionError('binding-limit', binding, target, source, path);
 
     const key = `${target.scope}:${source.id}`;
-    let program = programs.get(key);
-    if (!program) {
+    let cached = programs.get(key);
+    if (!cached) {
       const result = compileStudioBehavior(source.source, source.version, target.scope);
       if (!result.ok)
         throw new StudioBehaviorAdmissionError(
@@ -157,10 +169,12 @@ export function compileStudioBehaviorBindings(
           `${path}.definitionId`,
           result.error,
         );
-      program = result.program;
-      programs.set(key, program);
+      const { program } = result;
+      cached = { program, hostChecks: compileStudioBehaviorHostChecks(program) };
+      programs.set(key, cached);
     }
 
+    const { program, hostChecks } = cached;
     const parameters = validateBehaviorBindings(program, binding.parameters);
     if (!parameters.ok)
       throw new StudioBehaviorAdmissionError(
@@ -181,7 +195,24 @@ export function compileStudioBehaviorBindings(
         `${path}.parameters.${recipient.name}`,
         recipient.diagnostic,
       );
-    return { source, program, parameters: parameters.bindings };
+    const hostIssue = hostChecks.validate(parameters.bindings, hostCatalog);
+    if (hostIssue) {
+      const field = hostIssue.parameter ? `parameters.${hostIssue.parameter}` : 'definitionId';
+      throw new StudioBehaviorAdmissionError(
+        'invalid-parameters',
+        binding,
+        target,
+        source,
+        `${path}.${field}`,
+        hostIssue.diagnostic,
+      );
+    }
+    return {
+      source,
+      program,
+      parameters: parameters.bindings,
+      needsPhysics: hostChecks.needsPhysics,
+    };
   }
 
   for (const [index, binding] of (project.behaviorInstances ?? []).entries()) {
@@ -278,7 +309,7 @@ export interface StudioBehaviorSnapshot {
   trace: StudioBehaviorTrace[];
 }
 
-interface ActiveBinding extends CompiledStudioBehavior {
+interface ActiveBinding extends Omit<CompiledStudioBehavior, 'needsPhysics'> {
   binding: Pick<StudioBehaviorInstance, 'id' | 'spanId'>;
   state: BehaviorInstanceState;
   spriteId?: string;

@@ -8,6 +8,7 @@ import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
+import { studioPhysicsLimits } from '../src/studio/physics-definition';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 import {
@@ -294,6 +295,146 @@ it.each([
     );
   },
 );
+
+it.each([
+  {
+    failure: 'missing body',
+    target: 'missing',
+    amount: 1,
+    field: 'target',
+    message: 'missing physics body',
+  },
+  {
+    failure: 'wrong body type',
+    target: 'static',
+    amount: 1,
+    field: 'target',
+    message: 'requires a dynamic body',
+  },
+  {
+    failure: 'out-of-range impulse',
+    target: 'dynamic',
+    amount: studioPhysicsLimits.impulseNs[1] + 1,
+    field: 'amount',
+    message: 'Physics x component',
+  },
+] as const)(
+  'rejects a static $failure before Studio ownership or retained Player publication',
+  async (failure) => {
+    const graph = createStudioPhysicsExample('bounce');
+    const project = getStudioProject(graph)!;
+    const [opening] = project.scenes;
+    const other = { ...opening, id: crypto.randomUUID(), name: 'Separate scene' };
+    project.scenes.push(other);
+    const definition = {
+      id: crypto.randomUUID(),
+      name: 'Apply the bound impulse',
+      version: 4,
+      source:
+        'parameter amount as number\nparameter target as text\non frameEntered\n  apply impulse amount 0 to body target\nend',
+    };
+    graph.diagram.settings.behaviors!.definitions.push(definition);
+    const target =
+      failure.target === 'missing'
+        ? '00000000-0000-4000-8000-000000000001'
+        : project.bodies!.find(({ type }) => type === failure.target)!.id;
+    const binding = {
+      id: crypto.randomUUID(),
+      definitionId: definition.id,
+      sceneId: other.id,
+      frame: 0,
+      enabled: true,
+      parameters: { target, amount: failure.amount },
+    };
+    project.frameBehaviors = [binding];
+    const options = { seed: 138, durationSeconds: 2, start: { sceneId: opening.id, frame: 0 } };
+    const diagnostic = {
+      status: 422,
+      code: 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+      bindingId: binding.id,
+      definitionId: definition.id,
+      target: { scope: 'frame', sceneId: other.id, frame: 0 },
+      diagnostic: { code: 'binding', line: 4, message: expect.stringContaining(failure.message) },
+      issues: [
+        expect.objectContaining({
+          path: `diagram.settings.studio.frameBehaviors.0.parameters.${failure.field}`,
+          line: 4,
+        }),
+      ],
+    };
+
+    await withStudioService(
+      async ({ database, repository, service, captures, approve, ownership, constructWorker }) => {
+        const saved = await repository.importGraph(graph);
+        const { id, version } = saved.diagram;
+        approve(saved);
+        const beforeWrite = vi.fn(async () => {});
+        await expect(
+          service.startStudio(saved, { ...options, baseVersion: version, beforeWrite }),
+        ).rejects.toMatchObject(diagnostic);
+        expect(ownership).not.toHaveBeenCalled();
+        expect(constructWorker).not.toHaveBeenCalled();
+        expect(beforeWrite).not.toHaveBeenCalled();
+        expect(captures).toEqual([]);
+        expect(service.studioView(id)).toBeUndefined();
+        expect(await database.graph(id)).toEqual(saved);
+
+        const selected = { sceneIds: [opening.id], explainStepIds: [], controlIds: [] };
+        await expect(
+          Promise.resolve().then(() =>
+            projectStudioPlayer(saved, { ...selected, sceneIds: [opening.id, other.id] }, options),
+          ),
+        ).rejects.toMatchObject(diagnostic);
+        const { content, dependencies } = projectStudioPlayer(saved, selected, options);
+        expect(dependencies.behaviorDefinitionIds).not.toContain(definition.id);
+        expect(getStudioProject(content.graph)?.frameBehaviors ?? []).toEqual([]);
+      },
+    );
+  },
+);
+
+it('can add a statically valid captured body that starts absent in both editor and Player ZIP', async () => {
+  const graph = createStudioPhysicsExample('membership');
+  const project = getStudioProject(graph)!;
+  const ball = project.bodies!.find((body) => body.type === 'dynamic')!;
+  const [scene] = project.scenes;
+  const scenario = { id: crypto.randomUUID(), name: 'Empty at start', initialBodyIds: [] };
+  const definition = {
+    id: crypto.randomUUID(),
+    name: 'Create the captured body',
+    version: 4,
+    source: 'parameter target as text\non frameEntered\n  add body target\nend',
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  project.behaviorInstances = [];
+  project.physicsScenarios = [scenario];
+  project.frameBehaviors = [
+    {
+      id: crypto.randomUUID(),
+      definitionId: definition.id,
+      sceneId: scene.id,
+      frame: 0,
+      enabled: true,
+      parameters: { target: ball.id },
+    },
+  ];
+  const { editor, player, content } = await comparableRuns(
+    graph,
+    { seed: 138, durationSeconds: 2, physicsScenarioId: scenario.id },
+    scene.id,
+  );
+  expect(getStudioProject(content.graph)?.bodies).toEqual([ball]);
+  for (const run of [editor, player]) {
+    expect(run.state().physics?.bodies).toEqual([]);
+    run.play();
+    expect(through(run, 49).physics?.bodies).toEqual([]);
+    expect(through(run, 50).physics).toMatchObject({
+      bodies: [{ id: ball.id, pose: ball.pose, velocity: ball.velocity }],
+      commands: [{ tick: 50, source: 'behavior', command: { kind: 'add', bodyId: ball.id } }],
+    });
+  }
+  expect(player.state()).toEqual(editor.state());
+});
 
 it('applies the combined startup cap to enabled sprite and frame bindings without changing saved data', async () => {
   const { graph, project, legacy, library, workId, options } = studioAdmissionFixture();

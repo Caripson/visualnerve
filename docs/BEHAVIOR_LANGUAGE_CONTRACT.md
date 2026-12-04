@@ -53,6 +53,8 @@ Bind `destination` to a saved Score marker in that attachment. `go to marker` ta
 
 Open **Behavior diagnostics** from Studio's **Window** menu to inspect the exact source and code position for a captured event. A trial can read the captured attachment parameters or use explicit test values. The trial starts from the source's initial properties, evaluates one handler under the normal language budgets, and reports the observed event, parameters and proposed effects. A compile error, invalid event, missing handler, invalid parameter or evaluation fault is displayed with its diagnostic location. The trial leaves execution approvals, live state and authored revisions intact. [Runnable example](STUDIO_DEV_DEMOS.md)
 
+Studio run start and Player preparation check physics and Explore arguments supplied by code literals or bound parameters against the captured world and controls. For example, a known impulse target must be dynamic and a known Explore value must match the saved control's allowed values. The checks report the binding and source position before playback. Values derived from the event or instance state are checked at execution. [Run start diagnostics](STUDIO_DEV_MCP.md#start-a-studio-run)
+
 ## Studio version 4 sprite messages
 
 Attach this definition to a Stage sprite. Bind the required text parameter `recipient` to a saved sprite on the **Message recipient** picker. Each attachment can choose a different recipient.

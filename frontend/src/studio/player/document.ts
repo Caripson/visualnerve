@@ -19,7 +19,6 @@ import { resolveScenario } from '../../simulation/schema';
 import { createEmptySimulationModel } from '../../simulation/starter';
 import type { SimulationModel } from '../../simulation/types';
 import {
-  studioBehaviorStatements,
   studioMarkerParameters,
   studioMessageTargetParameters,
   studioScopedPrograms,
@@ -35,12 +34,8 @@ import {
   type StudioProjectV1,
 } from '../document';
 import { getStudioExplainStepMissingReferences } from '../explain-step-authoring';
-import {
-  getStudioExploreTargetIssue,
-  selectStudioExploreControls,
-  validateStudioExploreValue,
-} from '../explore-controls';
-import { resolveStudioPhysicsScenario, validateStudioPhysicsCommand } from '../physics-definition';
+import { getStudioExploreTargetIssue, selectStudioExploreControls } from '../explore-controls';
+import { resolveStudioPhysicsScenario } from '../physics-definition';
 import { hasStudioPropertyBindingSource } from '../property-binding-definition';
 
 export interface StudioPlayerSelection {
@@ -337,8 +332,6 @@ function checkStudioSources(
   project: StudioProjectV1,
   definitions: ReadonlyMap<string, BehaviorDefinition>,
 ) {
-  const controls = index(project.exploreControls);
-  const bodies = index(project.bodies);
   const markers = index(project.markers);
   const used = new Set<string>();
   const declaredParameters = new Map<string, ReadonlySet<string>>();
@@ -353,66 +346,16 @@ function checkStudioSources(
       `${source.name} needs Visual Nerve Script version ${BEHAVIOR_STUDIO_VERSION} for Studio playback.`,
     );
   }
-  for (const { source, program, parameters } of compileStudioBehaviorBindings(project, [
-    ...definitions.values(),
-  ])) {
+  for (const entry of compileStudioBehaviorBindings(project, [...definitions.values()])) {
+    const { source, program, parameters } = entry;
+    needsPhysics ||= entry.needsPhysics;
     declaredParameters.set(source.id, new Set(program.parameters.map(({ name }) => name)));
-    const staticValue = (expression: { kind: string; value?: unknown; name?: string }) =>
-      expression.kind === 'literal'
-        ? expression.value
-        : expression.kind === 'parameter'
-          ? parameters[expression.name!]
-          : undefined;
     for (const name of studioMarkerParameters(program)) {
       const markerId = parameters[name];
       requireValue(
         typeof markerId === 'string' && markers.has(markerId),
         `${source.name} references a missing Score marker “${String(markerId)}”.`,
       );
-    }
-    for (const { body } of program.handlers) {
-      for (const statement of studioBehaviorStatements(body)) {
-        if (statement.kind === 'physics' || statement.kind === 'physicsMembership') {
-          needsPhysics = true;
-          requireValue(
-            project.physics && bodies.size,
-            `${source.name} needs a published physics world.`,
-          );
-          const bodyId = staticValue(statement.bodyId);
-          if (typeof bodyId === 'string') {
-            const target = bodies.get(bodyId);
-            requireValue(target, `${source.name} references a missing physics body “${bodyId}”.`);
-            if (statement.kind === 'physics') {
-              const x = staticValue(statement.x);
-              const y = staticValue(statement.y);
-              const angular = statement.angular && staticValue(statement.angular);
-              validateStudioPhysicsCommand(
-                {
-                  kind: statement.command,
-                  bodyId,
-                  x: x ?? 0,
-                  y: y ?? 0,
-                  ...(angular === undefined ? {} : { angularRadps: angular }),
-                },
-                [target],
-              );
-            }
-          }
-        } else if (statement.kind === 'setExploreControl') {
-          requireValue(controls.size, `${source.name} needs a published Explore control.`);
-          const controlId = staticValue(statement.control);
-          if (typeof controlId === 'string') {
-            const control = controls.get(controlId);
-            requireValue(
-              control,
-              `${source.name} references a missing Explore control “${controlId}”.`,
-            );
-            const value = staticValue(statement.value);
-            if (value !== undefined)
-              validateStudioExploreValue(control, value, `Behavior “${source.name}” Explore value`);
-          }
-        }
-      }
     }
     used.add(source.id);
   }

@@ -1371,6 +1371,221 @@ test('rejects imported invalid Behavior bindings before REST and MCP start a Stu
   }
 });
 
+test('preflights static Behavior targets over REST and MCP and preserves runtime fault attribution', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const graph = fixture.envelope.graph;
+  const project = getStudioProject(graph)!;
+  const modelGraph = (JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope).graph;
+  graph.diagram.type = modelGraph.diagram.type;
+  graph.simulation = modelGraph.simulation;
+  graph.nodes = modelGraph.nodes.map((node) => ({ ...node, diagramId: graph.diagram.id }));
+  graph.edges = modelGraph.edges.map((edge) => ({ ...edge, diagramId: graph.diagram.id }));
+  const work = graph.simulation!.nodes.find(({ type }) => type === 'work')!;
+  const control: StudioExploreControl = {
+    id: randomUUID(),
+    label: 'Work capacity',
+    help: '',
+    unit: '',
+    target: { kind: 'work-capacity', nodeId: work.id },
+    input: { kind: 'number', initial: 2, min: 0, max: 4, step: 2 },
+  };
+  project.exploreControls = [control];
+  const physics = getStudioProject(createStudioPhysicsExample('bounce'))!;
+  const dynamicBody = physics.bodies!.find(({ type }) => type === 'dynamic')!;
+  const staticBody = physics.bodies!.find(({ type }) => type === 'static')!;
+  project.physics = { ...physics.physics!, gravityMps2: 0 };
+  project.bodies = [dynamicBody, staticBody];
+  project.sprites.find(({ id }) => id === fixture.spriteId)!.bodyId = staticBody.id;
+  project.sprites.find(({ id }) => id === fixture.decorativeId)!.bodyId = dynamicBody.id;
+  const definition = {
+    ...fixture.definition,
+    name: 'Apply an impulse and set staffing',
+    source: `parameter controlTarget as text
+parameter bodyTarget as text
+on spriteActivated
+  if event.bodyId == bodyTarget then
+    set control controlTarget to 3
+    apply impulse 1 0 to body bodyTarget
+  else
+    apply impulse 1 0 to body event.bodyId
+  end if
+end`,
+  };
+  const firstBinding = {
+    ...fixture.binding,
+    parameters: { controlTarget: randomUUID(), bodyTarget: staticBody.id },
+  };
+  const goodBinding = {
+    ...firstBinding,
+    id: randomUUID(),
+    spriteId: fixture.decorativeId,
+    parameters: { controlTarget: control.id, bodyTarget: dynamicBody.id },
+  };
+  project.behaviorInstances = [firstBinding, goodBinding];
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    await approveScriptedStageSource(page, { ...fixture, definition });
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const runs = `${studio}/runs`;
+    const commands = `${studio}/commands`;
+    const workers: string[] = [];
+    page.on('worker', (worker) => {
+      if (new URL(worker.url()).pathname.endsWith('/simulation/worker.ts'))
+        workers.push(worker.url());
+    });
+    const editState = () =>
+      page.evaluate(async () => {
+        const editorUrl = performance
+          .getEntriesByType('resource')
+          .map(({ name }) => new URL(name))
+          .filter(({ pathname }) => pathname === '/src/state/editor.ts')
+          .at(-1);
+        if (!editorUrl) throw new Error('The active editor module was not loaded.');
+        const { useEditor } = (await import(
+          editorUrl.href
+        )) as typeof import('../../src/state/editor');
+        const { editRevision, history, future, status } = useEditor.getState();
+        return { editRevision, history, future, status };
+      });
+    const readGraph = () => rest<Graph>(graphPath);
+    const start = (baseVersion: number) => ({ baseVersion, durationSeconds: 30, seed: 42 });
+    const checkDenied = async (field: string, line: number) => {
+      const saved = await readGraph();
+      await expect.poll(async () => (await editState()).status).toBe('saved');
+      const before = await editState();
+      const data = start(saved.diagram.version);
+      const error = await rest(runs, 'POST', data, 422);
+      expect(error).toMatchObject({
+        code: 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+        issues: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+            path: `diagram.settings.studio.behaviorInstances.0.${field}`,
+            line,
+          }),
+        ]),
+      });
+      expect(await mcp(runs, 'POST', data, 422)).toEqual(error);
+      expect((await rest<StudioDocument>(studio)).activeRunId).toBeUndefined();
+      expect(workers).toHaveLength(0);
+      expect(await readGraph()).toEqual(saved);
+      expect(await editState()).toEqual(before);
+      return saved.diagram.version;
+    };
+    const editBinding = (bodyTarget: string) => ({
+      type: 'behavior.binding.upsert',
+      target: { spriteId: fixture.spriteId },
+      binding: {
+        id: firstBinding.id,
+        definitionId: definition.id,
+        enabled: true,
+        parameters: { controlTarget: control.id, bodyTarget },
+      },
+    });
+
+    const badTargetVersion = await checkDenied('parameters.controlTarget', 5);
+    await rest(commands, 'POST', {
+      baseVersion: badTargetVersion,
+      actions: [editBinding(staticBody.id)],
+    });
+    const badValueVersion = await checkDenied('definitionId', 5);
+    const correctedDefinition = {
+      ...definition,
+      source: definition.source.replace('controlTarget to 3', 'controlTarget to 4'),
+    };
+    await mcp(commands, 'POST', {
+      baseVersion: badValueVersion,
+      actions: [
+        { type: 'behavior.definition.upsert', scope: 'sprite', definition: correctedDefinition },
+      ],
+    });
+    await approveScriptedStageSource(page, { ...fixture, definition: correctedDefinition });
+    const badBodyVersion = await checkDenied('parameters.bodyTarget', 6);
+    const corrected = await rest<AuthoringResult>(commands, 'POST', {
+      baseVersion: badBodyVersion,
+      actions: [editBinding(dynamicBody.id)],
+    });
+    const saved = await readGraph();
+    const run = await mcp<Run>(runs, 'POST', start(corrected.baseVersion), 201);
+    await expect.poll(() => workers.length).toBe(1);
+    const runPath = `${runs}/${run.id}`;
+    const controls = `${runPath}/controls`;
+    await rest(controls, 'POST', { kind: 'play' });
+    await mcp(controls, 'POST', { kind: 'sprite-activate', spriteId: fixture.decorativeId });
+    await expect
+      .poll(() => rest<Run>(runPath))
+      .toMatchObject({
+        status: 'running',
+        state: {
+          explore: { values: { [control.id]: 4 } },
+          physics: {
+            commands: expect.arrayContaining([
+              expect.objectContaining({
+                source: 'behavior',
+                command: { kind: 'impulse', bodyId: dynamicBody.id, x: 1, y: 0 },
+              }),
+            ]),
+          },
+        },
+      });
+
+    const activation = await rest<Run>(controls, 'POST', {
+      kind: 'sprite-activate',
+      spriteId: fixture.spriteId,
+    });
+    const fault = {
+      definitionId: definition.id,
+      instanceId: firstBinding.id,
+      event: {
+        kind: 'spriteActivated',
+        spriteId: fixture.spriteId,
+        bodyId: staticBody.id,
+        input: 'api',
+        tick: activation.acceptedActivationTick,
+      },
+      line: 8,
+      column: 5,
+      message: expect.stringContaining('requires a dynamic body'),
+    };
+    await expect
+      .poll(() => mcp<Run>(runPath))
+      .toMatchObject({
+        status: 'paused',
+        state: { status: 'paused', behaviorFault: fault },
+      });
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
+    const diagnostics = page.getByRole('region', {
+      name: 'Behavior diagnostics panel',
+      exact: true,
+    });
+    const errorRow = diagnostics.locator(
+      `[data-binding-id="${firstBinding.id}"][data-event="spriteActivated"][data-outcome="error"]`,
+    );
+    await errorRow.getByRole('button', { name: 'Inspect source', exact: true }).click();
+    const captured = diagnostics.getByRole('region', { name: 'Captured Behavior source' });
+    await expect(captured.getByText('Line 8, column 5', { exact: true })).toBeVisible();
+    expect(await captured.locator('pre > code').textContent()).toBe(correctedDefinition.source);
+    expect(await readGraph()).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('authors an exact Score span Behavior target through REST and MCP', async ({
   page,
   playwright,
