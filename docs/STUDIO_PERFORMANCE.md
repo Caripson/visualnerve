@@ -112,7 +112,9 @@ Rendererheapen steg vid start och varierade sedan inom intervallen ovan. En del 
 | Chrome 158.0.8127.91 | Sex vyer, tangentbord, touch, reducerad rörelse och Axe |
 | Edge 158.0.4370.45 | Sex vyer, tangentbord, touch, reducerad rörelse och Axe |
 | Playwright WebKit 26.6 | Sex vyer, tangentbord, touch, reducerad rörelse och Axe |
-| Firefox 155 | Testprofilen gick inte att starta på mätmaskinen |
+| Playwright Firefox 155.0 | Sex vyer, tangentbord, touch, reducerad rörelse, Axe och fristående offlinepaket |
 | Safari 27.0.1 | WebDriver krävde lokal inställning för fjärrautomation |
 
-Matrisen körde ett exporterat köexempel vid 360×800, 390×844, 768×1024, 844×390 i liggande läge, 1280×800 och 1920×1080. Alla tre körbara webbläsare verifierade synligt tangentbordsfokus, Play/Pause/Reset, kövärdet som text och aktivering med touch i liggande läge. Axe rapporterade inga WCAG A/AA-träffar i de två provade kombinationerna 390 px i mörkt tema och 1280 px i ljust tema. Matrisen använder Playwrights touch- och viewportemulering. Verklig mobil, fysisk svagare värd och de två återstående webbläsarna följer i releasekontrollen.
+Matrisen körde ett exporterat köexempel vid 360×800, 390×844, 768×1024, 844×390 i liggande läge, 1280×800 och 1920×1080. Chrome, Edge, WebKit och Firefox verifierade synligt tangentbordsfokus, Play/Pause/Reset, kövärdet som text och aktivering med touch i liggande läge. Axe rapporterade inga WCAG A/AA-träffar i de två provade kombinationerna 390 px i mörkt tema och 1280 px i ljust tema. Matrisen använder Playwrights touch- och viewportemulering. Releasekontrollen omfattar också Safari, verklig mobil och en fysisk svagare värd.
+
+Firefox-provet kördes med Playwright 1.63.0 på Apple M5 Pro, 24 GiB minne och macOS 27.0.1. En tillfällig, isolerad katalog för webbläsarens appdata lät Firefox starta sin testprofil. Den testade Player-runtimens ID `a70f59494d951794eda93574965a52ac7f24515bccc1a3a48ca149aaa2e5eb9c` matchade produktionsbygget från `54d33db`. Sju browserfall passerade, däribland kö, nedräkning, nätverksredundans och fysik i fristående offlinepaket.
