@@ -1,14 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
-import { authored, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace } from './fixtures';
 
 async function loadProject(page: Page, file: string, name: string) {
-  await openWorkspace(page);
+  const password = await openWorkspace(page);
   const project = fileURLToPath(new URL(`../fixtures/studio/${file}.json`, import.meta.url));
   await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  return password;
 }
 
 test('scrubs while Studio plays and preserves the paused model clock and queue', async ({
@@ -149,4 +150,172 @@ test('opens the saved frame code from its timeline position with the keyboard', 
   await expect(code).toBeVisible();
   await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue('60');
   await expect(point).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('authors and moves Score markers and cues in the timeline without changing a paused run', async ({
+  page,
+}) => {
+  const password = await loadProject(page, 'queue-score', 'Studio · Normalday and Rush');
+  const original = await exportStudio(page);
+  const project = authored(original);
+  const scene = project.scenes[0];
+  const rush = project.markers!.find(({ name }) => name === 'Rush')!;
+  const renamedRush = 'Peak';
+  const wait = project.cues![0];
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const markers = score.getByRole('group', { name: 'Score markers', exact: true });
+  const cues = score.getByRole('group', { name: 'Score cues', exact: true });
+  const marker = (name: string, frame: number) =>
+    markers.getByRole('button', { name: `Marker ${name} at frame ${frame}`, exact: true });
+  const cue = (frame: number, description = `Wait for rush, then go to ${renamedRush}`) =>
+    cues.getByRole('button', { name: `Cue at frame ${frame}, ${description}`, exact: true });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(controls.getByText('Live frame 30', { exact: true })).toBeVisible();
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(controls.getByText('Paused', { exact: true })).toBeVisible();
+  const snapshot = [
+    controls.getByText(/^Live frame /),
+    controls.getByText(/^Simulation /),
+    page.getByLabel('Studio queue length'),
+  ];
+  const paused = await Promise.all(snapshot.map((value) => value.textContent()));
+
+  await marker(rush.name, rush.frame).click();
+  const markerEditor = score.getByRole('form', { name: 'Edit Score marker', exact: true });
+  await expect(markerEditor.getByLabel('Marker name', { exact: true })).toHaveValue(rush.name);
+  await expect(markerEditor.getByLabel('Marker frame', { exact: true })).toHaveValue('30');
+  await expect(controls.getByText('Previewing Checkout, frame 30', { exact: true })).toBeVisible();
+  await markerEditor.getByLabel('Marker name', { exact: true }).fill(renamedRush);
+  await markerEditor.getByRole('button', { name: 'Save marker', exact: true }).click();
+  await expect(markerEditor).toBeHidden();
+  await expect(marker(renamedRush, 30)).toBeFocused();
+  await cue(wait.frame).press('Enter');
+  const cueEditor = score.getByRole('form', { name: 'Edit Score cue', exact: true });
+  await expect(cueEditor.getByLabel('Cue frame', { exact: true })).toHaveValue('0');
+  await expect(
+    cueEditor.getByRole('combobox', { name: 'Cue destination', exact: true }),
+  ).toHaveValue(rush.id);
+  await expect(controls.getByText('Previewing Checkout, frame 0', { exact: true })).toBeVisible();
+  await cueEditor.getByRole('button', { name: 'Close cue editor', exact: true }).click();
+
+  await marker(renamedRush, 30).press('ArrowRight');
+  await expect(marker(renamedRush, 31)).toBeVisible();
+  await undo.click();
+  await expect(marker(renamedRush, 30)).toBeVisible();
+
+  async function dragPoint(point: Locator, frames: number, cancel = false) {
+    await point.scrollIntoViewIfNeeded();
+    await point.focus();
+    const [bounds, timeline] = await Promise.all([point.boundingBox(), ruler.boundingBox()]);
+    const x = bounds!.x + bounds!.width / 2;
+    const y = bounds!.y + bounds!.height / 2;
+    const pixelsPerFrame = timeline!.width / scene.frameCount;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(x + frames * pixelsPerFrame, y, { steps: 6 });
+      if (cancel) await page.keyboard.press('Escape');
+    } finally {
+      await page.mouse.up();
+    }
+  }
+
+  await dragPoint(marker(renamedRush, 30), 7);
+  await expect(marker(renamedRush, 37)).toBeVisible();
+  await dragPoint(cue(0), 8, true);
+  await expect(cue(0)).toBeVisible();
+  await expect(cue(8)).toHaveCount(0);
+  await undo.click();
+  await expect(marker(renamedRush, 30)).toBeVisible();
+  await dragPoint(marker(renamedRush, 30), 7);
+  await expect(marker(renamedRush, 37)).toBeVisible();
+  await cue(0).press('Shift+ArrowRight');
+  await expect(cue(10)).toBeVisible();
+
+  await ruler.press('Home');
+  await ruler.press('PageUp');
+  await ruler.press('PageUp');
+  await ruler.press('ArrowRight');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '21');
+  const addMarkerButton = markers.getByRole('button', {
+    name: 'Add marker at playhead',
+    exact: true,
+  });
+  await addMarkerButton.click();
+  const addMarker = score.getByRole('form', { name: 'Add Score marker', exact: true });
+  await expect(addMarker.getByLabel('Marker frame', { exact: true })).toHaveValue('21');
+  await addMarker.getByLabel('Marker name', { exact: true }).fill('Inspection');
+  await addMarker.getByRole('button', { name: 'Add marker', exact: true }).click();
+  await expect(marker('Inspection', 21)).toBeVisible();
+  await expect(addMarkerButton).toBeFocused();
+
+  await cues.getByRole('button', { name: 'Add cue at playhead', exact: true }).click();
+  const addCue = score.getByRole('form', { name: 'Add Score cue', exact: true });
+  await expect(addCue.getByLabel('Cue frame', { exact: true })).toHaveValue('21');
+  await addCue.getByRole('combobox', { name: 'Cue action', exact: true }).selectOption('goto');
+  await addCue
+    .getByRole('combobox', { name: 'Cue destination', exact: true })
+    .selectOption({ label: 'Inspection · frame 21' });
+  await addCue.getByRole('button', { name: 'Add cue', exact: true }).click();
+  await expect(cue(21, 'Go to Inspection')).toBeVisible();
+
+  for (const [index, value] of snapshot.entries()) await expect(value).toHaveText(paused[index]!);
+  const exported = await exportStudio(page);
+  const saved = authored(exported);
+  const inspection = saved.markers!.find(({ name }) => name === 'Inspection')!;
+  expect(saved.markers).toContainEqual({ ...rush, name: renamedRush, frame: 37 });
+  expect(saved.cues).toContainEqual({ ...wait, frame: 10 });
+  expect(saved.cues).toContainEqual(
+    expect.objectContaining({
+      sceneId: scene.id,
+      frame: 21,
+      action: { kind: 'goto', markerId: inspection.id },
+    }),
+  );
+  expect(exported.graph.simulation).toEqual(original.graph.simulation);
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(marker(renamedRush, 37)).toBeVisible();
+  await expect(cue(10)).toBeVisible();
+  await expect(marker('Inspection', 21)).toBeVisible();
+  await expect(cue(21, 'Go to Inspection')).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test.describe('Score point touch editing', () => {
+  test.use({ hasTouch: true });
+
+  test('drags a marker on its track with touch', async ({ context, page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Touch dragging uses the Chromium DevTools protocol.');
+    await loadProject(page, 'queue-score', 'Studio · Normalday and Rush');
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+    const point = score.getByRole('button', { name: 'Marker Normalday at frame 0', exact: true });
+    await point.scrollIntoViewIfNeeded();
+    const [handle, timeline] = await Promise.all([point.boundingBox(), ruler.boundingBox()]);
+    expect(handle).not.toBeNull();
+    expect(timeline).not.toBeNull();
+    const x = handle!.x + handle!.width / 2;
+    const y = handle!.y + handle!.height / 2;
+    const client = await context.newCDPSession(page);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: x + (3 * timeline!.width) / 120, y }],
+    });
+    await expect(point).toHaveAttribute('data-point-moving', 'true');
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(
+      score.getByRole('button', { name: 'Marker Normalday at frame 3', exact: true }),
+    ).toBeVisible();
+    await expect(score.getByRole('form', { name: 'Edit Score marker', exact: true })).toHaveCount(
+      0,
+    );
+  });
 });

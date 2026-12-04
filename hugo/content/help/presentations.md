@@ -146,6 +146,12 @@ Drag a keyframe or focus it and press Left or Right Arrow to move it by one fram
 
 To edit at the current playhead from Stage, select **Edit Stage keyframes** in the Stage title bar. Before playing or with playback paused, choose **Record position on Stage** and drag the sprite. Before the first preview, recording opens at the start of the selected span. Releasing the sprite saves a position keyframe at the editing playhead. Dragging again at the same frame updates that key. Choose **Done** to exit recording. A regular drag in **Build** edits the sprite's base position. Keyframe edits are undoable and apply to the next run you start.
 
+## Edit Score markers and cues
+
+Move the Score playhead to the frame you want and add a marker or cue from its track. Select a saved marker or cue on the timeline to preview its frame and open its editor. Use the editor to change or remove it. To delete a marker that another item uses, update or remove that reference first.
+
+Drag a saved marker or cue along its track, or focus it and press Left or Right Arrow. Hold Shift with an arrow key to move ten frames. One **Undo** restores the previous frame. Start a new run to play the saved timing. Select a point on the frame code track to open that frame in **Code**.
+
 ## Add an experiment to an Explain step
 
 In the local Studio preview, create the controls you need under **Edit Explore controls**. In the Explain step settings, choose the saved controls for that step and select **Pause for experiment**. Preview the step and try the controls while the explanation is paused. The change applies to the captured run and leaves the saved starting values intact.

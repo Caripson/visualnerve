@@ -146,6 +146,10 @@ Lägg två objekt så att de överlappar på Stage. Välj en sprite och öppna *
 
 Välj **Scene to edit** för att redigera en scen oberoende av körningen, eller **Follow playhead** för att följa den scen som visas. Under **Scene settings** kan du byta namn, ändra längd, flytta scenen i ordningen eller ta bort den. Markörer, cues och frame-Behaviors ligger på egna spår. Välj en punkt i kodspåret för att öppna motsvarande bildruta i Code.
 
+Flytta spelhuvudet till önskad bildruta och använd lägg till-knappen på **Markers** eller **Cues**. Välj en befintlig punkt i spåret för att förhandsvisa bildrutan och öppna redigeraren. Där kan du spara eller ta bort punkten. Om andra objekt använder en markör behöver du ändra eller ta bort deras referenser innan du tar bort markören.
+
+Dra en markör eller cue längs spåret för att flytta den. Med punkten fokuserad flyttar vänster och höger piltangent en bildruta i taget. Håll Skift för att flytta tio. Ett drag eller ett tangenttryck går att ångra i ett steg. Starta en ny körning för att spela upp ändringen.
+
 ## 3. Bygg kövarianten via MCP
 
 Starta den lokala bryggan för samma webbläsarflik, lås upp och ge **Read + write** i Settings. Exemplet skapar scen, kanaler, Cast och sprites, markörer, nyckelbilder, Behavior och en fysisk kropp i ett ordnat skrivkommando. [Exakta anrop för REST och MCP](STUDIO_DEV_MCP.md)

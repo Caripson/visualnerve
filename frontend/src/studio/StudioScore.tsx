@@ -14,6 +14,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
+import { stableJson } from '../history/codec';
 import {
   studioSpanRangeEditLimit,
   type ScoreRange as SpanRange,
@@ -28,7 +29,9 @@ import type {
 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
 import { studioCastDragType } from './StudioCastPanel';
+import { ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
+import type { StudioMarker, StudioScoreCue } from './score-runtime';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
 import './score.css';
@@ -69,6 +72,16 @@ interface StudioScoreProps {
     sceneFrame?: number,
   ) => void;
   onMoveKeyframe?: (trackId: string, keyframeId: string, frame: number) => void;
+  onUpsertMarker?: (marker: StudioMarker) => boolean | void;
+  onRemoveMarker?: (id: string) => boolean | void;
+  onUpsertCue?: (cue: StudioScoreCue) => boolean | void;
+  onRemoveCue?: (id: string) => boolean | void;
+  onMoveEvent?: (
+    kind: ScoreEventKind,
+    pointId: string,
+    previousFrame: number,
+    frame: number,
+  ) => boolean | void;
   onUpsertTempoPoint?: (point: StudioTempoPoint) => boolean | void;
   onRemoveTempoPoint?: (id: string) => boolean | void;
   onUpsertTransitionPoint?: (point: StudioTransitionPoint) => boolean | void;
@@ -109,8 +122,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const zoomLevels = [50, 100, 150, 200, 300];
 const pointSize = 24;
 
-type EditablePointKind = 'tempo' | 'transition';
-type PointKind = 'markers' | 'cues' | 'frameCode' | EditablePointKind;
+type ScoreEventKind = 'markers' | 'cues';
+type EditablePointKind = ScoreEventKind | 'tempo' | 'transition';
+type PointKind = 'frameCode' | EditablePointKind;
 interface PointEditorSelection {
   kind: EditablePointKind;
   sceneId: string;
@@ -144,6 +158,23 @@ interface ScorePoint {
   id: string;
   frame: number;
   label: string;
+}
+
+interface ScorePointActions {
+  name: 'marker' | 'cue';
+  frameCount: number;
+  onAdd: (button: HTMLButtonElement) => void;
+  onMove?: (point: ScorePoint, frame: number) => void;
+}
+
+interface PointGesture {
+  point: ScorePoint;
+  pointerId: number;
+  control: HTMLButtonElement;
+  startX: number;
+  startY: number;
+  trackLeft: number;
+  moved: boolean;
 }
 
 function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKind, ScorePoint[]> {
@@ -193,22 +224,120 @@ function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKin
 
 function ScorePointLane({
   kind,
+  sceneId,
   points,
   pixelsPerFrame,
   selected,
   onSelect,
   frameDrop,
+  actions,
   showEmpty,
 }: {
   kind: PointKind;
+  sceneId: string;
   points: ScorePoint[];
   pixelsPerFrame: number;
   selected: string | undefined;
-  onSelect: (point: ScorePoint) => void;
+  onSelect: (
+    point: ScorePoint,
+    button: HTMLButtonElement,
+    addButton: HTMLButtonElement | null,
+  ) => void;
   frameDrop?: FrameBehaviorDrop;
+  actions?: ScorePointActions;
   showEmpty?: boolean;
 }) {
   const { name, icon: Icon } = pointLanes[kind];
+  const addButton = useRef<HTMLButtonElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const gesture = useRef<PointGesture>(undefined);
+  const [offset, setOffset] = useState<{ id: string; frame: number }>();
+  const frameCount = actions?.frameCount;
+  const movable = !!actions?.onMove;
+  const cancel = useCallback(() => {
+    const active = gesture.current;
+    if (!active) return;
+    gesture.current = undefined;
+    setOffset(undefined);
+    if (active.control.hasPointerCapture?.(active.pointerId))
+      active.control.releasePointerCapture(active.pointerId);
+  }, []);
+  useLayoutEffect(cancel, [cancel, sceneId, frameCount, pixelsPerFrame, movable]);
+  useLayoutEffect(() => {
+    const active = gesture.current;
+    if (
+      active &&
+      !points.some(({ id, frame }) => id === active.point.id && frame === active.point.frame)
+    )
+      cancel();
+  }, [cancel, points]);
+  useEffect(() => {
+    if (!movable) return;
+    window.addEventListener('blur', cancel);
+    return () => window.removeEventListener('blur', cancel);
+  }, [cancel, movable]);
+
+  const begin = (event: PointerEvent<HTMLButtonElement>, point: ScorePoint) => {
+    if (!movable || gesture.current || event.button !== 0 || event.isPrimary === false) return;
+    const trackLeft = track.current?.getBoundingClientRect().left;
+    if (trackLeft === undefined) return;
+    const control = event.currentTarget;
+    event.preventDefault();
+    control.focus({ preventScroll: true });
+    control.setPointerCapture?.(event.pointerId);
+    gesture.current = {
+      point,
+      pointerId: event.pointerId,
+      control,
+      startX: event.clientX,
+      startY: event.clientY,
+      trackLeft,
+      moved: false,
+    };
+  };
+  const update = (event: PointerEvent<HTMLButtonElement>, finish = false) => {
+    const active = gesture.current;
+    if (!active || active.pointerId !== event.pointerId || frameCount === undefined) return;
+    const left = track.current?.getBoundingClientRect().left ?? active.trackLeft;
+    const distance = event.clientX - active.startX + active.trackLeft - left;
+    active.moved ||= Math.hypot(distance, event.clientY - active.startY) >= 4;
+    const frame = clamp(
+      active.point.frame + Math.round(distance / pixelsPerFrame),
+      0,
+      frameCount - 1,
+    );
+    if (finish) {
+      cancel();
+      if (!active.moved) onSelect(active.point, active.control, addButton.current);
+      else if (frame !== active.point.frame) actions?.onMove?.(active.point, frame);
+    } else if (active.moved)
+      setOffset((before) =>
+        before?.id === active.point.id && before.frame === frame
+          ? before
+          : { id: active.point.id, frame },
+      );
+  };
+  const onPointKey = (event: KeyboardEvent<HTMLButtonElement>, point: ScorePoint) => {
+    if (gesture.current) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancel();
+      }
+      return;
+    }
+    if (!movable || frameCount === undefined || event.altKey || event.ctrlKey || event.metaKey)
+      return;
+    const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!direction) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const frame = clamp(point.frame + direction * (event.shiftKey ? 10 : 1), 0, frameCount - 1);
+    if (frame !== point.frame) actions?.onMove?.(point, frame);
+  };
+  const cancelPointer = (event: PointerEvent<HTMLButtonElement>) => {
+    if (gesture.current?.pointerId === event.pointerId) cancel();
+  };
   const { layout, height } = useMemo(() => {
     const rowEnds: number[] = [];
     const layout = [...points]
@@ -222,17 +351,32 @@ function ScorePointLane({
       });
     return { layout, height: rowEnds.length * pointSize + 1 };
   }, [points, pixelsPerFrame]);
-  if (!layout.length && !showEmpty) return null;
+  if (!layout.length && !actions && !showEmpty) return null;
   return (
     <div
       className="studio-score-row studio-score-point-lane"
       role="group"
       aria-label={`Score ${name.toLowerCase()}`}
     >
-      <span className="studio-score-track-label">{name}</span>
+      <div className="studio-score-track-label studio-score-point-label">
+        <span>{name}</span>
+        {actions && (
+          <button
+            ref={addButton}
+            type="button"
+            className="studio-score-point-add"
+            aria-label={`Add ${actions.name} at playhead`}
+            title={`Add ${actions.name} at playhead`}
+            onClick={(event) => actions.onAdd(event.currentTarget)}
+          >
+            <Plus aria-hidden="true" size={14} />
+          </button>
+        )}
+      </div>
       <div
+        ref={track}
         className="studio-score-track"
-        style={{ height }}
+        style={{ height: actions ? Math.max(pointSize + 1, height) : height }}
         onDragOver={frameDrop?.over}
         onDragLeave={frameDrop?.leave}
         onDrop={frameDrop?.drop}
@@ -243,11 +387,30 @@ function ScorePointLane({
             className="studio-score-point"
             type="button"
             data-score-frame={point.frame}
-            style={{ left, top, width: pointSize, height: pointSize }}
+            data-point-moving={offset?.id === point.id || undefined}
+            data-point-movable={movable || undefined}
+            style={{
+              left: offset?.id === point.id ? offset.frame * pixelsPerFrame : left,
+              top,
+              width: pointSize,
+              height: pointSize,
+            }}
             aria-label={point.label}
             title={point.label}
             aria-pressed={selected === point.id}
-            onClick={() => onSelect(point)}
+            aria-keyshortcuts={
+              movable ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight' : undefined
+            }
+            onPointerDown={(event) => begin(event, point)}
+            onPointerMove={(event) => update(event)}
+            onPointerUp={(event) => update(event, true)}
+            onPointerCancel={cancelPointer}
+            onLostPointerCapture={cancelPointer}
+            onKeyDown={(event) => onPointKey(event, point)}
+            onClick={(event) => {
+              if (!movable || event.detail === 0)
+                onSelect(point, event.currentTarget, addButton.current);
+            }}
           >
             <Icon aria-hidden="true" size={14} />
           </button>
@@ -940,6 +1103,11 @@ export function StudioScore({
   onSelectFrameBehavior,
   onEditKeyframe,
   onMoveKeyframe,
+  onUpsertMarker,
+  onRemoveMarker,
+  onUpsertCue,
+  onRemoveCue,
+  onMoveEvent,
   onUpsertTempoPoint,
   onRemoveTempoPoint,
   onUpsertTransitionPoint,
@@ -952,6 +1120,10 @@ export function StudioScore({
   const rulerHelp = useId();
   const addTempoButton = useRef<HTMLButtonElement>(null);
   const addTransitionButton = useRef<HTMLButtonElement>(null);
+  const eventEditorFocus = useRef<{
+    trigger: HTMLButtonElement;
+    addButton: HTMLButtonElement | null;
+  }>(undefined);
   const scrollport = useRef<HTMLDivElement>(null);
   const tracks = useRef(new Map<string, HTMLDivElement>());
   const gesture = useRef<SpanDrag>(undefined);
@@ -1044,6 +1216,16 @@ export function StudioScore({
     else if (sceneFrame !== undefined) onPreviewFrame?.(sceneFrame);
   };
   const currentPointEditor = pointEditor?.sceneId === sceneId ? pointEditor : undefined;
+  const markerDraft = currentPointEditor?.kind === 'markers' ? currentPointEditor : undefined;
+  const cueDraft = currentPointEditor?.kind === 'cues' ? currentPointEditor : undefined;
+  const editedMarker = markerDraft?.pointId
+    ? project.markers?.find(
+        ({ id, sceneId: owner }) => id === markerDraft.pointId && owner === sceneId,
+      )
+    : undefined;
+  const editedCue = cueDraft?.pointId
+    ? project.cues?.find(({ id, sceneId: owner }) => id === cueDraft.pointId && owner === sceneId)
+    : undefined;
   const tempoDraft = currentPointEditor?.kind === 'tempo' ? currentPointEditor : undefined;
   const tempoPoint = tempoDraft?.pointId
     ? project.tempoPoints?.find(
@@ -1061,6 +1243,8 @@ export function StudioScore({
     channels.length > 0 ||
     !!onPreviewFrame ||
     !!onDropBehavior ||
+    !!onUpsertMarker ||
+    !!onUpsertCue ||
     !!onUpsertTempoPoint ||
     !!onUpsertTransitionPoint ||
     Object.values(lanePoints).some((points) => points.length);
@@ -1403,7 +1587,12 @@ export function StudioScore({
   };
   const rulerDrop = frameDrop('ruler');
 
-  const canEditPoints = { tempo: !!onUpsertTempoPoint, transition: !!onUpsertTransitionPoint };
+  const canEditPoints = {
+    markers: !!onUpsertMarker,
+    cues: !!onUpsertCue,
+    tempo: !!onUpsertTempoPoint,
+    transition: !!onUpsertTransitionPoint,
+  };
   const startPointEditor = (kind: EditablePointKind, frame: number, pointId?: string) => {
     setPointEditor({ kind, sceneId, initialFrame: frame, pointId });
   };
@@ -1416,6 +1605,49 @@ export function StudioScore({
     (kind === 'tempo' ? addTempoButton : addTransitionButton).current?.focus({
       preventScroll: true,
     });
+  };
+  const closeEventEditor = (removed = false) => {
+    const focus = eventEditorFocus.current;
+    eventEditorFocus.current = undefined;
+    setPointEditor(undefined);
+    if (removed) setSelectedPoint(undefined);
+    (removed || !focus?.trigger.isConnected ? focus?.addButton : focus.trigger)?.focus({
+      preventScroll: true,
+    });
+  };
+  const openEventEditor = (
+    kind: ScoreEventKind,
+    frame: number,
+    trigger: HTMLButtonElement,
+    addButton: HTMLButtonElement | null,
+    pointId?: string,
+  ) => {
+    eventEditorFocus.current = { trigger, addButton };
+    startPointEditor(kind, frame, pointId);
+  };
+  const eventActions = (kind: PointKind): ScorePointActions | undefined => {
+    if ((kind !== 'markers' && kind !== 'cues') || !canEditPoints[kind]) return;
+    return {
+      name: kind === 'markers' ? 'marker' : 'cue',
+      frameCount,
+      onAdd(button) {
+        setSelectedPoint(undefined);
+        setSelectedAudioId(undefined);
+        openEventEditor(kind, displayedFrame, button, button);
+      },
+      onMove:
+        onMoveEvent &&
+        ((point, frame) => {
+          if (onMoveEvent(kind, point.id, point.frame, frame) === false) return;
+          setSelectedPoint({ kind, id: point.id });
+          if (pointEditor?.kind === kind && pointEditor.pointId === point.id)
+            setPointEditor(undefined);
+        }),
+    };
+  };
+  const savedEvent = (kind: ScoreEventKind, id: string) => {
+    setSelectedPoint({ kind, id });
+    closeEventEditor();
   };
 
   const channelHandlers = {
@@ -1846,14 +2078,18 @@ export function StudioScore({
               <ScorePointLane
                 key={kind}
                 kind={kind}
+                sceneId={sceneId}
                 points={lanePoints[kind]}
                 pixelsPerFrame={pixelsPerFrame}
                 selected={selectedPoint?.kind === kind ? selectedPoint.id : undefined}
                 frameDrop={kind === 'frameCode' ? frameDrop('code') : undefined}
+                actions={eventActions(kind)}
                 showEmpty={(kind === 'tempo' || kind === 'transition') && canEditPoints[kind]}
-                onSelect={(point) => {
+                onSelect={(point, button, addButton) => {
                   setSelectedAudioId(undefined);
                   setSelectedPoint({ kind, id: point.id });
+                  if ((kind === 'markers' || kind === 'cues') && canEditPoints[kind])
+                    openEventEditor(kind, point.frame, button, addButton, point.id);
                   if ((kind === 'tempo' || kind === 'transition') && canEditPoints[kind])
                     startPointEditor(kind, point.frame, point.id);
                   if (kind === 'frameCode' && onSelectFrameBehavior)
@@ -1893,6 +2129,73 @@ export function StudioScore({
           Use arrow keys to preview frames, Page Up or Page Down to move ten frames, and Home or End
           to preview the first or last frame.
         </span>
+      )}
+      {markerDraft && onUpsertMarker && (!markerDraft.pointId || editedMarker) && (
+        <div className="studio-score-event-editor">
+          <ScoreMarkerForm
+            key={
+              editedMarker ? JSON.stringify(editedMarker) : `${sceneId}/${markerDraft.initialFrame}`
+            }
+            scene={scene}
+            marker={editedMarker}
+            initialFrame={editedMarker ? undefined : markerDraft.initialFrame}
+            focusOnOpen
+            onSave={(name, frame) => {
+              const id = editedMarker?.id ?? crypto.randomUUID();
+              if (editedMarker?.name === name && editedMarker.frame === frame) {
+                closeEventEditor();
+                return;
+              }
+              if (onUpsertMarker({ id, sceneId, name, frame }) !== false) savedEvent('markers', id);
+            }}
+            onClose={() => closeEventEditor()}
+          />
+          {editedMarker && onRemoveMarker && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onRemoveMarker(editedMarker.id) !== false) closeEventEditor(true);
+              }}
+            >
+              Remove marker
+            </button>
+          )}
+        </div>
+      )}
+      {cueDraft && onUpsertCue && (!cueDraft.pointId || editedCue) && (
+        <div className="studio-score-event-editor">
+          <ScoreCueForm
+            key={editedCue ? JSON.stringify(editedCue) : `${sceneId}/${cueDraft.initialFrame}`}
+            scene={scene}
+            scenes={new Map(scenes.map((item) => [item.id, item]))}
+            markers={project.markers ?? []}
+            cue={editedCue}
+            initialFrame={editedCue ? undefined : cueDraft.initialFrame}
+            focusOnOpen
+            onSave={(frame, action) => {
+              const id = editedCue?.id ?? crypto.randomUUID();
+              if (
+                editedCue?.frame === frame &&
+                stableJson(editedCue.action) === stableJson(action)
+              ) {
+                closeEventEditor();
+                return;
+              }
+              if (onUpsertCue({ id, sceneId, frame, action }) !== false) savedEvent('cues', id);
+            }}
+            onClose={() => closeEventEditor()}
+          />
+          {editedCue && onRemoveCue && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onRemoveCue(editedCue.id) !== false) closeEventEditor(true);
+              }}
+            >
+              Remove cue
+            </button>
+          )}
+        </div>
       )}
       {onUpsertTempoPoint && tempoDraft && (!tempoDraft.pointId || tempoPoint) && (
         <ScoreTempoEditor

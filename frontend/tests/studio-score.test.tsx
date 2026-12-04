@@ -517,6 +517,65 @@ it('shows frame-aligned, individually selectable marker and cue points alongside
   expect(props.onUpdateSpan).not.toHaveBeenCalled();
 });
 
+it('retimes marker and cue points without previewing playback and discards cancelled moves', () => {
+  const props = {
+    ...scoreProps(),
+    onMoveEvent: vi.fn(),
+    onUpsertMarker: vi.fn(),
+    onUpsertCue: vi.fn(),
+  };
+  props.project.markers = [{ id: 'opening-marker', sceneId, name: 'Open', frame: 5 }];
+  props.project.cues = [
+    { id: 'wait', sceneId, frame: 58, action: { kind: 'wait', signal: 'queue' } },
+  ];
+  render(<StudioScore {...props} />);
+  const marker = screen.getByRole('button', { name: 'Marker Open at frame 5' });
+  const cue = screen.getByRole('button', { name: 'Cue at frame 58, Wait for queue' });
+
+  fireEvent.keyDown(marker, { key: 'ArrowRight' });
+  fireEvent.keyDown(marker, { key: 'ArrowRight', shiftKey: true });
+  fireEvent.keyDown(marker, { key: 'ArrowLeft', shiftKey: true });
+  fireEvent.keyDown(cue, { key: 'ArrowRight', shiftKey: true });
+  expect(props.onMoveEvent.mock.calls).toEqual([
+    ['markers', 'opening-marker', 5, 6],
+    ['markers', 'opening-marker', 5, 15],
+    ['markers', 'opening-marker', 5, 0],
+    ['cues', 'wait', 58, 59],
+  ]);
+  props.onMoveEvent.mockClear();
+
+  fireEvent.pointerDown(marker, { pointerId: 1, button: 0, clientX: 90, isPrimary: true });
+  fireEvent.pointerMove(marker, { pointerId: 1, clientX: 144 });
+  expect(marker).toHaveAttribute('data-point-moving', 'true');
+  expect(marker).toHaveStyle({ left: '144px' });
+  fireEvent.keyDown(marker, { key: 'Escape' });
+  fireEvent.pointerUp(marker, { pointerId: 1, clientX: 144 });
+  expect(marker).not.toHaveAttribute('data-point-moving');
+  expect(marker).toHaveStyle({ left: '90px' });
+
+  fireEvent.pointerDown(cue, { pointerId: 2, button: 0, clientX: 1044, isPrimary: true });
+  fireEvent.pointerMove(cue, { pointerId: 2, clientX: 954 });
+  expect(cue).toHaveStyle({ left: '954px' });
+  fireEvent.pointerCancel(cue, { pointerId: 2 });
+  fireEvent.pointerUp(cue, { pointerId: 2, clientX: 954 });
+  expect(cue).not.toHaveAttribute('data-point-moving');
+  expect(cue).toHaveStyle({ left: '1044px' });
+  expect(props.onMoveEvent).not.toHaveBeenCalled();
+
+  fireEvent.pointerDown(cue, { pointerId: 3, button: 0, clientX: 1044, isPrimary: true });
+  fireEvent.pointerMove(cue, { pointerId: 3, clientX: 954 });
+  expect(props.onMoveEvent).not.toHaveBeenCalled();
+  fireEvent.pointerUp(cue, { pointerId: 3, clientX: 954 });
+  fireEvent.click(cue, { detail: 1 });
+  expect(props.onMoveEvent).toHaveBeenCalledExactlyOnceWith('cues', 'wait', 58, 53);
+  expect(cue).toHaveAttribute('aria-pressed', 'true');
+  expect(cue).toHaveFocus();
+  expect(props.onPreviewFrame).not.toHaveBeenCalled();
+  expect(props.onUpsertMarker).not.toHaveBeenCalled();
+  expect(props.onUpsertCue).not.toHaveBeenCalled();
+  expect(screen.queryByRole('form', { name: 'Edit Score cue' })).not.toBeInTheDocument();
+});
+
 it('authors a tempo point at the visible cursor and retains its draft on rejected save', () => {
   const props = { ...scoreProps(), onUpsertTempoPoint: vi.fn().mockReturnValueOnce(false) };
   const { rerender } = render(<StudioScore {...props} playheadFrame={10} previewFrame={14} />);
