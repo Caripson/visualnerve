@@ -1,0 +1,631 @@
+{
+  "formatVersion": 1,
+  "startedAt": "2026-12-04T01:03:37.352Z",
+  "updatedAt": "2026-12-04T01:33:40.228Z",
+  "finishedAt": "2026-12-04T01:33:40.228Z",
+  "status": "passed",
+  "error": null,
+  "revision": "b714935785dedd1291b27b72c79a6fbe48142ad8",
+  "trackedEditsAtStart": "",
+  "environment": {
+    "os": "darwin 27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 15,
+    "memoryBytes": 25769803776,
+    "browser": "158.0.8127.108",
+    "browserFlags": [],
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "workersConfigured": 2,
+    "headless": true,
+    "sourceWatch": false,
+    "hotReload": false,
+    "surface": "player",
+    "editorInactivityMinutes": null
+  },
+  "fixture": {
+    "profile": "reference",
+    "sha256": "689a1f450043530f5c9dd8aedd511543ef72aa8dc4a47053629154e7995b0db9",
+    "playerRuntimeId": "0ee2f1fc52218c17b86138bcf84c15b549e972f70667c729e64259f303159d5a",
+    "playerContentSha256": "f6cd71e4e6723280b884fed90bfce08a6c7be2e1e8f0de2799abab16816d960c",
+    "title": "Studio performance · Reference",
+    "nodes": 50,
+    "edges": 75,
+    "sprites": 25,
+    "seed": 42,
+    "loopFrames": 900,
+    "authoredDurationSeconds": 1980
+  },
+  "requestedWallSeconds": 1800,
+  "intervalSeconds": 60,
+  "minimumSimulationPerWallSecond": 0.9,
+  "samplingGraceSeconds": 0.5,
+  "checkpoints": [
+    {
+      "phase": "ready",
+      "capturedAt": "2026-12-04T01:03:39.810Z",
+      "wallSeconds": 0,
+      "playbackProgress": null,
+      "rendererHeapUsedBytes": 4830648,
+      "workers": 0,
+      "originalRunWorkerAlive": null,
+      "status": "Ready",
+      "simulationSeconds": 0,
+      "scoreFrame": 0,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:03:40.043Z",
+      "wallSeconds": 0.006097208000000137,
+      "playbackProgress": null,
+      "rendererHeapUsedBytes": 5718880,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 0,
+      "scoreFrame": 0,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:04:40.046Z",
+      "wallSeconds": 60.008890583,
+      "playbackProgress": {
+        "wallSeconds": 60.002793375,
+        "simulationSeconds": 60.001,
+        "simulationPerWallSecond": 0.9999701118081487
+      },
+      "rendererHeapUsedBytes": 7454392,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 60.001,
+      "scoreFrame": 2,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:05:40.049Z",
+      "wallSeconds": 120.011923458,
+      "playbackProgress": {
+        "wallSeconds": 120.00582625,
+        "simulationSeconds": 120.011,
+        "simulationPerWallSecond": 1.0000431124901321
+      },
+      "rendererHeapUsedBytes": 8241328,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 120.011,
+      "scoreFrame": 4,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:06:40.050Z",
+      "wallSeconds": 180.011996292,
+      "playbackProgress": {
+        "wallSeconds": 180.005899084,
+        "simulationSeconds": 180.007,
+        "simulationPerWallSecond": 1.0000061159995624
+      },
+      "rendererHeapUsedBytes": 8463364,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 180.007,
+      "scoreFrame": 6,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:07:40.054Z",
+      "wallSeconds": 240.01572875000002,
+      "playbackProgress": {
+        "wallSeconds": 240.00963154200002,
+        "simulationSeconds": 240.01,
+        "simulationPerWallSecond": 1.0000015351800575
+      },
+      "rendererHeapUsedBytes": 8471340,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 240.01,
+      "scoreFrame": 8,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:08:40.051Z",
+      "wallSeconds": 300.012766542,
+      "playbackProgress": {
+        "wallSeconds": 300.006669334,
+        "simulationSeconds": 300.005,
+        "simulationPerWallSecond": 0.9999944356770345
+      },
+      "rendererHeapUsedBytes": 8307236,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 300.005,
+      "scoreFrame": 10,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:09:40.051Z",
+      "wallSeconds": 360.012068042,
+      "playbackProgress": {
+        "wallSeconds": 360.005970834,
+        "simulationSeconds": 360.001,
+        "simulationPerWallSecond": 0.9999861923567865
+      },
+      "rendererHeapUsedBytes": 8307584,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 360.001,
+      "scoreFrame": 12,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:10:40.048Z",
+      "wallSeconds": 420.009703583,
+      "playbackProgress": {
+        "wallSeconds": 420.00360637499995,
+        "simulationSeconds": 420.006,
+        "simulationPerWallSecond": 1.0000056990582074
+      },
+      "rendererHeapUsedBytes": 8305732,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 420.006,
+      "scoreFrame": 14,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:11:40.050Z",
+      "wallSeconds": 480.011300208,
+      "playbackProgress": {
+        "wallSeconds": 480.005203,
+        "simulationSeconds": 480.005,
+        "simulationPerWallSecond": 0.9999995770879175
+      },
+      "rendererHeapUsedBytes": 8316328,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 480.005,
+      "scoreFrame": 16,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:12:40.051Z",
+      "wallSeconds": 540.011192167,
+      "playbackProgress": {
+        "wallSeconds": 540.005094959,
+        "simulationSeconds": 540.01,
+        "simulationPerWallSecond": 1.000009083323557
+      },
+      "rendererHeapUsedBytes": 9452048,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 540.01,
+      "scoreFrame": 18,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:13:40.051Z",
+      "wallSeconds": 600.011267,
+      "playbackProgress": {
+        "wallSeconds": 600.005169792,
+        "simulationSeconds": 600.01,
+        "simulationPerWallSecond": 1.000008050277303
+      },
+      "rendererHeapUsedBytes": 9522160,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 600.01,
+      "scoreFrame": 20,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:14:40.051Z",
+      "wallSeconds": 660.0110569579999,
+      "playbackProgress": {
+        "wallSeconds": 660.0049597499999,
+        "simulationSeconds": 660.006,
+        "simulationPerWallSecond": 1.0000015761245196
+      },
+      "rendererHeapUsedBytes": 8378724,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 660.006,
+      "scoreFrame": 22,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:15:40.051Z",
+      "wallSeconds": 720.011242208,
+      "playbackProgress": {
+        "wallSeconds": 720.005145,
+        "simulationSeconds": 720.002,
+        "simulationPerWallSecond": 0.9999956319756576
+      },
+      "rendererHeapUsedBytes": 8380212,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 720.002,
+      "scoreFrame": 24,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:16:40.055Z",
+      "wallSeconds": 780.014064625,
+      "playbackProgress": {
+        "wallSeconds": 780.0079674169999,
+        "simulationSeconds": 780.01,
+        "simulationPerWallSecond": 1.0000026058490232
+      },
+      "rendererHeapUsedBytes": 9518044,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 780.01,
+      "scoreFrame": 26,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:17:40.053Z",
+      "wallSeconds": 840.0123669999999,
+      "playbackProgress": {
+        "wallSeconds": 840.0062697919999,
+        "simulationSeconds": 840.011,
+        "simulationPerWallSecond": 1.0000056311579688
+      },
+      "rendererHeapUsedBytes": 9524456,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 840.011,
+      "scoreFrame": 28,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:18:40.053Z",
+      "wallSeconds": 900.011916792,
+      "playbackProgress": {
+        "wallSeconds": 900.0058195839999,
+        "simulationSeconds": 900.011,
+        "simulationPerWallSecond": 1.0000057559805584
+      },
+      "rendererHeapUsedBytes": 9638340,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 900.011,
+      "scoreFrame": 30,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:19:40.100Z",
+      "wallSeconds": 960.059082583,
+      "playbackProgress": {
+        "wallSeconds": 960.0529853749999,
+        "simulationSeconds": 960.044,
+        "simulationPerWallSecond": 0.999990640750941
+      },
+      "rendererHeapUsedBytes": 9673572,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 960.044,
+      "scoreFrame": 33,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:20:40.050Z",
+      "wallSeconds": 1020.008624958,
+      "playbackProgress": {
+        "wallSeconds": 1020.00252775,
+        "simulationSeconds": 1020.006,
+        "simulationPerWallSecond": 1.0000034041582304
+      },
+      "rendererHeapUsedBytes": 8388524,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1020.006,
+      "scoreFrame": 34,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:21:40.051Z",
+      "wallSeconds": 1080.009324792,
+      "playbackProgress": {
+        "wallSeconds": 1080.003227584,
+        "simulationSeconds": 1080.005,
+        "simulationPerWallSecond": 1.0000016411210217
+      },
+      "rendererHeapUsedBytes": 8382340,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1080.005,
+      "scoreFrame": 36,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:22:40.052Z",
+      "wallSeconds": 1140.009858958,
+      "playbackProgress": {
+        "wallSeconds": 1140.00376175,
+        "simulationSeconds": 1140.005,
+        "simulationPerWallSecond": 1.0000010861806266
+      },
+      "rendererHeapUsedBytes": 8393344,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1140.005,
+      "scoreFrame": 38,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:23:40.053Z",
+      "wallSeconds": 1200.011070958,
+      "playbackProgress": {
+        "wallSeconds": 1200.0049737499999,
+        "simulationSeconds": 1200.011,
+        "simulationPerWallSecond": 1.0000050218541856
+      },
+      "rendererHeapUsedBytes": 9535684,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1200.011,
+      "scoreFrame": 40,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:24:40.055Z",
+      "wallSeconds": 1260.0126451669998,
+      "playbackProgress": {
+        "wallSeconds": 1260.0065479589998,
+        "simulationSeconds": 1260.005,
+        "simulationPerWallSecond": 0.9999987714674957
+      },
+      "rendererHeapUsedBytes": 8385732,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1260.005,
+      "scoreFrame": 42,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:25:40.054Z",
+      "wallSeconds": 1320.010879792,
+      "playbackProgress": {
+        "wallSeconds": 1320.004782584,
+        "simulationSeconds": 1320.01,
+        "simulationPerWallSecond": 1.000003952573558
+      },
+      "rendererHeapUsedBytes": 9520888,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1320.01,
+      "scoreFrame": 44,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:26:40.056Z",
+      "wallSeconds": 1380.0130809579998,
+      "playbackProgress": {
+        "wallSeconds": 1380.0069837499998,
+        "simulationSeconds": 1380.011,
+        "simulationPerWallSecond": 1.000002910311359
+      },
+      "rendererHeapUsedBytes": 8393184,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1380.011,
+      "scoreFrame": 46,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:27:40.056Z",
+      "wallSeconds": 1440.012365125,
+      "playbackProgress": {
+        "wallSeconds": 1440.006267917,
+        "simulationSeconds": 1440.003,
+        "simulationPerWallSecond": 0.9999977306230723
+      },
+      "rendererHeapUsedBytes": 8393184,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1440.003,
+      "scoreFrame": 48,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:28:40.058Z",
+      "wallSeconds": 1500.0148286669998,
+      "playbackProgress": {
+        "wallSeconds": 1500.0087314589998,
+        "simulationSeconds": 1500.011,
+        "simulationPerWallSecond": 1.0000015123518633
+      },
+      "rendererHeapUsedBytes": 8391064,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1500.011,
+      "scoreFrame": 50,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:29:40.054Z",
+      "wallSeconds": 1560.010439667,
+      "playbackProgress": {
+        "wallSeconds": 1560.0043424589999,
+        "simulationSeconds": 1560.008,
+        "simulationPerWallSecond": 1.0000023445710378
+      },
+      "rendererHeapUsedBytes": 8384360,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1560.008,
+      "scoreFrame": 52,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:30:40.057Z",
+      "wallSeconds": 1620.012628208,
+      "playbackProgress": {
+        "wallSeconds": 1620.006531,
+        "simulationSeconds": 1620.004,
+        "simulationPerWallSecond": 0.9999984376606195
+      },
+      "rendererHeapUsedBytes": 8384996,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1620.004,
+      "scoreFrame": 54,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:31:40.054Z",
+      "wallSeconds": 1680.009615833,
+      "playbackProgress": {
+        "wallSeconds": 1680.003518625,
+        "simulationSeconds": 1680.002,
+        "simulationPerWallSecond": 0.9999990960584408
+      },
+      "rendererHeapUsedBytes": 8393280,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1680.002,
+      "scoreFrame": 56,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:32:40.060Z",
+      "wallSeconds": 1740.015575292,
+      "playbackProgress": {
+        "wallSeconds": 1740.009478084,
+        "simulationSeconds": 1740.008,
+        "simulationPerWallSecond": 0.999999150531064
+      },
+      "rendererHeapUsedBytes": 8399820,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1740.008,
+      "scoreFrame": 58,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "playing",
+      "capturedAt": "2026-12-04T01:33:40.062Z",
+      "wallSeconds": 1800.016887708,
+      "playbackProgress": {
+        "wallSeconds": 1800.0107905,
+        "simulationSeconds": 1800.01,
+        "simulationPerWallSecond": 0.999999560835966
+      },
+      "rendererHeapUsedBytes": 8387308,
+      "workers": 1,
+      "originalRunWorkerAlive": true,
+      "status": "Playing",
+      "simulationSeconds": 1800.01,
+      "scoreFrame": 60,
+      "visibility": "visible",
+      "spritesInDom": 25
+    },
+    {
+      "phase": "released",
+      "capturedAt": "2026-12-04T01:33:40.225Z",
+      "wallSeconds": 1800.1803803330001,
+      "playbackProgress": null,
+      "rendererHeapUsedBytes": 6604600,
+      "workers": 0,
+      "originalRunWorkerAlive": false,
+      "status": "Ready",
+      "simulationSeconds": 0,
+      "scoreFrame": 0,
+      "visibility": "visible",
+      "spritesInDom": 25
+    }
+  ],
+  "pageErrors": []
+}

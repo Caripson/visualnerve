@@ -65,7 +65,7 @@ Den historiska baslinjen använder Chrome 158.0.8127.91. Jämförelseverktyget k
 
 ## Körningscykler och fysik
 
-Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. Heapförloppet följs vidare i en lång browserkörning med mätpunkter efter stängning. [Browsercykler](acceptance/studio-browser-lifecycle.json)
+Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)
 
 Node 22.23.5 körde 100 separata start-, paus-, återställnings- och stängningscykler genom den riktiga Studio-schemaläggaren. Fysikprovet använde tre fasta hinder och fem försök per belastning. Solvertid anges som medianen av p95 per fysiksteg. Schematiden avser arbetet som krävdes för att avancera 20 logiska sekunder, inklusive solvern.
 
@@ -75,7 +75,18 @@ Node 22.23.5 körde 100 separata start-, paus-, återställnings- och stängning
 | 32 | 35 | 124,2 | 0,113 |
 | 61 | 64 | 263,0 | 0,243 |
 
-Vid 65 och 103 kroppar avvisade dokumentvalideringen körningen med 413 och Studio-runtime avvisade den på samma gräns. Provet på 64 kroppar körde 30 logiska minuter på 22,7 sekunder väggtid, med 108 000 fasta fysiksteg. Det slutliga modellresultatet stämde exakt med en oberoende körning i den befintliga simuleringsmotorn. Score-, Behavior- och kontaktspår stannade vid sina fasta gränser. Node-heapen efter GC var 11,3 MB före körningen, 13,3 MB vid horisonten och 10,2 MB efter återställning och stängning. RSS låg då kvar på 148,9 MB jämfört med 123,8 MB före provet. En browserkörning på 30 minuters väggtid återstår. [Worker och fysik](acceptance/studio-runtime-baseline.json)
+Vid 65 och 103 kroppar avvisade dokumentvalideringen körningen med 413 och Studio-runtime avvisade den på samma gräns. Provet på 64 kroppar körde 30 logiska minuter på 22,7 sekunder väggtid, med 108 000 fasta fysiksteg. Det slutliga modellresultatet stämde exakt med en oberoende körning i den befintliga simuleringsmotorn. Score-, Behavior- och kontaktspår stannade vid sina fasta gränser. Node-heapen efter GC var 11,3 MB före körningen, 13,3 MB vid horisonten och 10,2 MB efter återställning och stängning. RSS låg då kvar på 148,9 MB jämfört med 123,8 MB före provet. [Worker och fysik](acceptance/studio-runtime-baseline.json)
+
+### 30 minuter i webbläsaren
+
+Referensprojektet kördes i editor och paketerad Player från `b714935` i separata Chrome 158.0.8127.108-processer. Varje yta gav 31 mätpunkter under uppspelningen. Simuleringen gick cirka 1 800,04 s respektive 1 800,01 s under drygt 1 800 s väggtid. Samma körningsworker fanns kvar under hela provet och antalet gick till noll efter **Stop run** respektive paketbyte. Inga sidfel registrerades.
+
+| Yta | Heap före körning, MB | Heap minut 5–30, MB | Heap vid 30 min, MB | Heap efter avslut eller paketbyte, MB |
+| --- | ---: | ---: | ---: | ---: |
+| Editor | 28,4 | 31,9–36,0 | 34,0 | 31,2 |
+| Player | 4,8 | 8,3–9,7 | 8,4 | 6,6 |
+
+Rendererheapen steg vid start och varierade sedan inom intervallen ovan. En del heap fanns kvar efter avslut och efter paketbytet. Provet mäter rendererprocessens JavaScript-heap efter GC och kontrollerar workerns livscykel. [Editor](acceptance/studio-soak-editor.json) · [Player](acceptance/studio-soak-player.json)
 
 ## Player på liten och stor skärm
 
