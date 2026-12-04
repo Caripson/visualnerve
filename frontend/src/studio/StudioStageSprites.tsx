@@ -481,8 +481,13 @@ export function StudioStageSprites({
                 )
               : false;
           const label = content.kind === 'text' || button ? content.text : node?.title;
+          const authoredTextStyle = content.kind === 'text' && content.style;
           const artwork =
-            text || button ? <span className="studio-stage-text-content">{label}</span> : label;
+            authoredTextStyle || button ? (
+              <span className="studio-stage-text-content">{label}</span>
+            ) : (
+              label
+            );
           const appearance: CSSProperties = {
             backgroundColor: paint.fill,
             borderColor: paint.stroke,
