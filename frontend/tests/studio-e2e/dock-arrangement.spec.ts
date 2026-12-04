@@ -93,6 +93,21 @@ test('places Score above Charts from Window and reclaims the bottom area when Sc
   const password = await openStudio(page);
   const charts = dock(page).locator('.studio-dock-charts');
   const score = panel(page, 'Score');
+  const siteNavigation = page.getByRole('navigation', { name: 'Site', exact: true });
+
+  const window = windowMenu(page).getByRole('button', { name: 'Window', exact: true });
+  await window.click();
+  for (const name of [
+    'Workspace',
+    'Guide',
+    'API reference',
+    'Privacy',
+    'Johan Caripson · MPL-2.0',
+    'Report an issue on GitHub',
+  ]) {
+    await expect(siteNavigation.getByRole('link', { name, exact: true })).toBeVisible();
+  }
+  await window.press('Escape');
 
   await expectVerticalPlacement(page, 'Score', 'bottom');
   await arrange(page, 'Score', 'Top');

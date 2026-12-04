@@ -7,8 +7,10 @@ import type { Plugin } from 'vite';
 
 const execute = promisify(execFile);
 const helpPage = /^\/help(?:\/[a-z\d-]+)?(?:\/(?:index\.html)?)?$/;
+const legalPage = /^\/(?:privacy|license)(?:\/(?:index\.html)?)?$/;
+const legalPages = ['/privacy/', '/license/'];
 const helpAsset =
-  /^\/(?:help\/(?:help\.(?:css|js)|images\/[\w.-]+\.webp)|site\/(?:mark\.svg|syntax\.css)|appearance\.js|favicon(?:-96x96\.png|\.ico)|apple-touch-icon\.png)$/;
+  /^\/(?:help\/(?:help\.(?:css|js)|images\/[\w.-]+\.webp)|site\/(?:mark\.svg|(?:captures|syntax)\.css|(?:site|consent|vendor\/klaro)\.(?:css|js))|appearance\.js|favicon(?:-96x96\.png|\.ico)|apple-touch-icon\.png)$/;
 const searchPath = '/help/index.json';
 const contentType: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -31,7 +33,11 @@ async function buildHelp(source: string, origin: string, workspace: string) {
     );
     const index = await readFile(resolve(directory, searchPath.slice(1)));
     const { guides } = JSON.parse(index.toString()) as { guides: { url: string }[] };
-    const pages = ['/help/', ...guides.map(({ url }) => url).filter((url) => helpPage.test(url))];
+    const pages = [
+      '/help/',
+      ...guides.map(({ url }) => url).filter((url) => helpPage.test(url)),
+      ...legalPages,
+    ];
     const files = await Promise.all(
       pages.map(async (url) => {
         const path = `${url.replace(/\/$/, '')}/index.html`;
@@ -49,7 +55,7 @@ async function buildHelp(source: string, origin: string, workspace: string) {
   }
 }
 
-/** Mount the repository's Help in Vite development using the same guides as the static site. */
+/** Serve the static site's guides and legal pages in Vite development. */
 export function studioHelpDev(): Plugin {
   return {
     name: 'visual-nerve-studio-help-dev',
@@ -82,12 +88,13 @@ export function studioHelpDev(): Plugin {
       server.middlewares.use((request, response, next) => {
         const path = request.url?.split('?', 1)[0] ?? '';
         const staticAsset = helpAsset.test(path);
-        if (!staticAsset && path !== '/help' && !path.startsWith('/help/')) return next();
+        const legal = legalPage.test(path);
+        if (!staticAsset && !legal && path !== '/help' && !path.startsWith('/help/')) return next();
         if (request.method !== 'GET' && request.method !== 'HEAD') {
           response.writeHead(405, { Allow: 'GET, HEAD' }).end();
           return;
         }
-        const page = helpPage.test(path);
+        const page = legal || helpPage.test(path);
         const file = page ? `${path.replace(/(?:\/index\.html|\/)$/, '')}/index.html` : path;
         const content = staticAsset
           ? readFile(resolve(source, 'static', file.slice(1))).catch(

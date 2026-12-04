@@ -106,6 +106,17 @@ test('public home introduces the product without creating a workspace; its app C
     expect(editorRequests).toEqual([]);
     await page.locator('a[href="/app/"]').first().click();
     await expect(page).toHaveURL(publicApp);
+    const siteNavigation = page.getByRole('navigation', { name: 'Site', exact: true });
+    for (const name of [
+      'Workspace',
+      'Guide',
+      'API reference',
+      'Privacy',
+      'Johan Caripson · MPL-2.0',
+      'Report an issue on GitHub',
+    ]) {
+      await expect(siteNavigation.getByRole('link', { name, exact: true })).toBeVisible();
+    }
     await expect(
       page.getByRole('dialog', { name: 'Your work stays in this browser' }),
     ).toBeVisible();
