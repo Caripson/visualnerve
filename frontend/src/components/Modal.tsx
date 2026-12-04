@@ -56,7 +56,12 @@ export function Modal({
         }
         return true;
       });
-    (focusable()[0] ?? ref.current)?.focus();
+    const controls = focusable();
+    (
+      controls.find((element) => element.hasAttribute('data-modal-initial-focus')) ??
+      controls[0] ??
+      ref.current
+    )?.focus();
     const listener = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();

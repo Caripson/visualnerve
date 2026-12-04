@@ -517,6 +517,28 @@ it('shows frame-aligned, individually selectable marker and cue points alongside
   expect(props.onUpdateSpan).not.toHaveBeenCalled();
 });
 
+it('opens Frame code at an exact empty frame or at the current playhead', () => {
+  const props = scoreProps();
+  render(<StudioScore {...props} playheadFrame={3} previewFrame={21} />);
+  const lane = screen.getByRole('group', { name: 'Score frame code' });
+  const surface = within(lane).getByRole('button', { name: 'Open frame code on timeline' });
+  expect(within(lane).queryByRole('button', { name: /Frame code at frame/ })).toBeNull();
+  vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 100, y: 0, width: 1080, height: 24 }),
+  );
+  const selection = { button: 0, pointerId: 1, isPrimary: true, clientX: 100 + 8.5 * 18 };
+  fireEvent.pointerDown(surface, selection);
+  fireEvent.pointerUp(surface, selection);
+  expect(props.onSelectFrameBehavior).toHaveBeenCalledExactlyOnceWith(8);
+
+  surface.focus();
+  fireEvent.click(surface);
+  fireEvent.keyDown(surface, { key: 'ArrowRight' });
+  fireEvent.click(surface);
+  expect(props.onSelectFrameBehavior.mock.calls).toEqual([[8], [21], [22]]);
+  expect(props.onPreviewFrame).not.toHaveBeenCalled();
+});
+
 it('retimes marker and cue points without previewing playback and discards cancelled moves', () => {
   const props = {
     ...scoreProps(),
@@ -648,19 +670,22 @@ it('seeks to a saved tempo marker and keeps its ID when it moves, changes rate o
   expect(screen.queryByRole('form', { name: 'Tempo point' })).not.toBeInTheDocument();
 });
 
-it('adds a transition at the visible cursor and bounds its end to a visible scene frame', () => {
+it('opens a transition dialog at the bounded playhead and validates the end frame', () => {
   const props = { ...scoreProps(), onUpsertTransitionPoint: vi.fn() };
   const { rerender } = render(<StudioScore {...props} playheadFrame={3} previewFrame={59} />);
-  const add = screen.getByRole('button', { name: 'Add transition point' });
-  expect(screen.getByRole('group', { name: 'Score transitions' })).toBeVisible();
+  const lane = within(screen.getByRole('group', { name: 'Score transitions' }));
+  const add = lane.getByRole('button', { name: 'Add transition on timeline' });
+  expect(screen.queryByRole('button', { name: 'Add transition point' })).toBeNull();
+  add.focus();
   fireEvent.click(add);
-  const form = within(screen.getByRole('form', { name: 'Transition point' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add transition' });
+  const form = within(within(dialog).getByRole('form', { name: 'Transition point' }));
   const frame = form.getByRole('spinbutton', { name: 'Transition frame' });
   const duration = form.getByRole('spinbutton', { name: 'Transition duration (frames)' });
   const kind = form.getByRole('combobox', { name: 'Transition kind' });
   const save = form.getByRole('button', { name: 'Save transition point' });
   expect(frame).toHaveFocus();
-  expect(frame).toHaveValue(59);
+  expect(frame).toHaveValue(58);
   expect(frame).toHaveAttribute('max', '58');
   expect(duration).toHaveValue(1);
   expect(
@@ -668,9 +693,9 @@ it('adds a transition at the visible cursor and bounds its end to a visible scen
       .getAllByRole('option')
       .map((option) => option.textContent),
   ).toEqual(['Fade in', 'Fade out']);
-  expect(save).toBeDisabled();
+  expect(save).toBeEnabled();
   rerender(<StudioScore {...props} playheadFrame={10} previewFrame={11} />);
-  expect(frame).toHaveValue(59);
+  expect(frame).toHaveValue(58);
   fireEvent.change(frame, { target: { value: '57' } });
   expect(duration).toHaveAttribute('max', '2');
   fireEvent.change(duration, { target: { value: '3' } });
@@ -685,7 +710,7 @@ it('adds a transition at the visible cursor and bounds its end to a visible scen
     durationFrames: 2,
     kind: 'fadeOut',
   });
-  expect(screen.queryByRole('form', { name: 'Transition point' })).not.toBeInTheDocument();
+  expect(dialog).not.toBeInTheDocument();
   expect(add).toHaveFocus();
 
   const project = {
@@ -695,6 +720,23 @@ it('adds a transition at the visible cursor and bounds its end to a visible scen
   };
   rerender(<StudioScore {...props} project={project} />);
   expect(add).toBeDisabled();
+});
+
+it('uses the clicked position to draft a transition in an empty timeline lane', () => {
+  const props = { ...scoreProps(), onUpsertTransitionPoint: vi.fn() };
+  render(<StudioScore {...props} playheadFrame={3} previewFrame={21} />);
+  const add = screen.getByRole('button', { name: 'Add transition on timeline' });
+  vi.spyOn(add, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 100, y: 0, width: 1080, height: 24 }),
+  );
+  const selection = { button: 0, pointerId: 1, isPrimary: true, clientX: 100 + 7.5 * 18 };
+  fireEvent.pointerDown(add, selection);
+  expect(screen.queryByRole('dialog', { name: 'Add transition' })).toBeNull();
+  fireEvent.pointerUp(add, selection);
+  const dialog = within(screen.getByRole('dialog', { name: 'Add transition' }));
+  expect(dialog.getByRole('spinbutton', { name: 'Transition frame' })).toHaveValue(7);
+  expect(dialog.getByRole('spinbutton', { name: 'Transition duration (frames)' })).toHaveValue(1);
+  expect(props.onUpsertTransitionPoint).not.toHaveBeenCalled();
 });
 
 it('aligns a transition to its start and edits or removes it without changing its identity', () => {
@@ -712,15 +754,20 @@ it('aligns a transition to its start and edits or removes it without changing it
   render(<StudioScore {...props} />);
   const lane = within(screen.getByRole('group', { name: 'Score transitions' }));
   const mark = lane.getByRole('button', { name: 'Fade in at frame 6, 3 frames' });
-  expect(lane.getAllByRole('button')).toEqual([mark]);
+  const add = lane.getByRole('button', { name: 'Add transition on timeline' });
+  const buttons = lane.getAllByRole('button');
+  expect(buttons).toHaveLength(2);
+  expect(buttons).toEqual(expect.arrayContaining([add, mark]));
   expect(mark).toHaveStyle({ left: '108px' });
   fireEvent.click(screen.getByRole('button', { name: 'Tempo 2× at frame 5' }));
   expect(screen.getByRole('form', { name: 'Tempo point' })).toBeVisible();
+  mark.focus();
   fireEvent.click(mark);
   expect(screen.queryByRole('form', { name: 'Tempo point' })).not.toBeInTheDocument();
   expect(mark).toHaveAttribute('aria-pressed', 'true');
   expect(props.onPreviewFrame).toHaveBeenLastCalledWith(6);
-  const form = within(screen.getByRole('form', { name: 'Transition point' }));
+  const dialog = screen.getByRole('dialog', { name: 'Edit transition' });
+  const form = within(within(dialog).getByRole('form', { name: 'Transition point' }));
   const frame = form.getByRole('spinbutton', { name: 'Transition frame' });
   const duration = form.getByRole('spinbutton', { name: 'Transition duration (frames)' });
   const kind = form.getByRole('combobox', { name: 'Transition kind' });
@@ -737,6 +784,13 @@ it('aligns a transition to its start and edits or removes it without changing it
     durationFrames: 3,
     kind: 'fadeOut',
   });
+  expect(mark).toHaveFocus();
+  fireEvent.click(mark);
+  fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Transition frame' }), {
+    key: 'Escape',
+  });
+  expect(screen.queryByRole('dialog', { name: 'Edit transition' })).not.toBeInTheDocument();
+  expect(mark).toHaveFocus();
   fireEvent.click(mark);
   fireEvent.click(screen.getByRole('button', { name: 'Remove transition point' }));
   expect(props.onRemoveTransitionPoint).toHaveBeenCalledExactlyOnceWith('entrance');

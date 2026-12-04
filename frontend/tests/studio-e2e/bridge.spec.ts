@@ -4025,6 +4025,25 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
     const artwork = page.locator('.studio-stage .studio-stage-artwork');
     const backdrop = page.locator('.studio-stage [data-stage-frame]');
     const lane = score.getByRole('group', { name: 'Score transitions', exact: true });
+    const sceneFrames = baseline.project!.scenes.find(
+      ({ id }) => id === fadeIn.sceneId,
+    )!.frameCount;
+    const selectTimelineRange = async (control: Locator, from: number, to = from) => {
+      await control.scrollIntoViewIfNeeded();
+      await score.getByRole('region', { name: 'Score channels and frames' }).evaluate((element) => {
+        element.scrollLeft = 0;
+      });
+      const bounds = (await control.boundingBox())!;
+      const x = (frame: number) => bounds.x + ((frame + 0.5) * bounds.width) / sceneFrames;
+      const y = bounds.y + bounds.height / 2;
+      await page.mouse.move(x(from), y);
+      await page.mouse.down();
+      try {
+        if (to !== from) await page.mouse.move(x(to), y, { steps: 6 });
+      } finally {
+        await page.mouse.up();
+      }
+    };
     const mark = (kind: 'in' | 'out', frame: number, duration: number) =>
       lane.getByRole('button', {
         name: `Fade ${kind} at frame ${frame}, ${duration} frames`,
@@ -4043,8 +4062,25 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
       await expect(backdrop).toHaveCSS('background-color', 'rgb(32, 48, 64)');
     };
     await seek(fadeIn.frame);
-    await score.getByRole('button', { name: 'Add transition point', exact: true }).press('Enter');
-    const form = score.getByRole('form', { name: 'Transition point', exact: true });
+    const openCode = score.getByRole('button', {
+      name: 'Open frame code on timeline',
+      exact: true,
+    });
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    await selectTimelineRange(openCode, 2);
+    await expect(
+      code.getByRole('region', { name: `Frame Behaviors for ${sceneName} · Frame 2` }),
+    ).toBeVisible();
+    await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+
+    const addTransition = lane.getByRole('button', {
+      name: 'Add transition on timeline',
+      exact: true,
+    });
+    const addDialog = page.getByRole('dialog', { name: 'Add transition', exact: true });
+    const form = page
+      .getByRole('dialog', { name: /^(Add|Edit) transition$/ })
+      .getByRole('form', { name: 'Transition point', exact: true });
     const frameField = form.getByRole('spinbutton', { name: 'Transition frame', exact: true });
     const durationField = form.getByRole('spinbutton', {
       name: 'Transition duration (frames)',
@@ -4052,8 +4088,18 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
     });
     const kindField = form.getByRole('combobox', { name: 'Transition kind', exact: true });
     const save = form.getByRole('button', { name: 'Save transition point', exact: true });
+    await addTransition.press('Enter');
+    await expect(addDialog).toBeVisible();
     await expect(frameField).toHaveValue(String(fadeIn.frame));
-    await durationField.fill(String(fadeIn.durationFrames));
+    await expect(durationField).toHaveValue('1');
+    await form.getByRole('button', { name: 'Cancel transition edit', exact: true }).click();
+    await expect(addDialog).toBeHidden();
+    await expect(addTransition).toBeFocused();
+    expect(await readStudio()).toMatchObject({ baseVersion: baseline.baseVersion });
+
+    await selectTimelineRange(addTransition, fadeIn.frame + fadeIn.durationFrames, fadeIn.frame);
+    await expect(frameField).toHaveValue(String(fadeIn.frame));
+    await expect(durationField).toHaveValue(String(fadeIn.durationFrames));
     await kindField.selectOption(fadeIn.kind);
     await save.press('Enter');
     await expect(mark('in', fadeIn.frame, fadeIn.durationFrames)).toBeVisible();
@@ -4170,7 +4216,8 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
     const savedPoints = [authoredIn, fadeOut];
     await expect(mark('out', fadeOut.frame, fadeOut.durationFrames)).toBeVisible();
 
-    await mark('in', fadeIn.frame, fadeIn.durationFrames).press('Enter');
+    await mark('in', fadeIn.frame, fadeIn.durationFrames).click();
+    await expect(page.getByRole('dialog', { name: 'Edit transition', exact: true })).toBeVisible();
     await expect(frameField).toHaveValue(String(fadeIn.frame));
     await expect(durationField).toHaveValue(String(fadeIn.durationFrames));
     await durationField.fill('8');
