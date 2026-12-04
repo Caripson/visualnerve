@@ -31,6 +31,7 @@ import {
 } from '../src/studio/document';
 import { getStudioExplainStepMissingReferences } from '../src/studio/explain-step-authoring';
 import { getStudioExploreTargetIssue } from '../src/studio/explore-controls';
+import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/transfer';
 import { instantiate } from '../src/templates/templates';
 import fixture from './fixtures/studio/project.json?raw';
@@ -54,6 +55,18 @@ afterEach(async () => {
 });
 
 const project = () => parseImport('json', fixture);
+
+it('retargets a body Behavior when importing an existing Studio diagram as a copy', async () => {
+  const graph = createStudioPhysicsExample('membership');
+  const original = await repo.importGraph(graph);
+  const copy = await repo.importGraph(graph);
+  expect(copy.diagram.id).not.toBe(original.diagram.id);
+  const saved = getStudioProject(await repo.getGraph(copy.diagram.id))!;
+  const bodyId = saved.bodies![0].id;
+  expect(bodyId).not.toBe(getStudioProject(original)!.bodies![0].id);
+  expect(saved.sprites.find(({ name }) => name === 'Ball')?.bodyId).toBe(bodyId);
+  expect(saved.behaviorInstances![0].parameters).toEqual({ target: bodyId });
+});
 
 it('preserves Explain selections and canonical Explore targets through import, restore and target deletion', async () => {
   const saved = await repo.importGraph(

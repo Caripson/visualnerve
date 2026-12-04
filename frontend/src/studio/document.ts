@@ -42,7 +42,12 @@ import {
   studioWorkBindingMetrics,
   type StudioPropertyBinding,
 } from './property-binding-definition';
-import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
+import {
+  studioBodyParameters,
+  studioMarkerParameters,
+  studioScopedPrograms,
+  studioSpritePrograms,
+} from './behavior-references';
 
 export type { StudioPhysicsBody, StudioPhysicsSettings } from './physics-definition';
 export type { StudioMarker, StudioScoreCue } from './score-runtime';
@@ -2183,17 +2188,35 @@ export function remapStudioGraph(
         nodeIds,
       );
     }
+    const spritePrograms = studioSpritePrograms(studio, definitions);
     const markerReferences = new Map(
-      [...studioSpritePrograms(studio, definitions)].map(([id, program]) => [
-        id,
-        studioMarkerParameters(program),
-      ]),
+      [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
     );
     for (const instance of studio.behaviorInstances ?? [])
       for (const name of markerReferences.get(instance.definitionId) ?? []) {
         const target = instance.parameters[name];
         if (typeof target === 'string') instance.parameters[name] = remap('markers', target);
       }
+    if (maps.bodies.size || idMap?.bodies.size) {
+      const framePrograms = studioScopedPrograms(studio.frameBehaviors, definitions, 'frame');
+      for (const [instances, programs] of [
+        [studio.behaviorInstances, spritePrograms],
+        [studio.frameBehaviors, framePrograms],
+      ] as const) {
+        const bodyParameters = new Map(
+          [...programs].map(([id, program]) => [id, studioBodyParameters(program)]),
+        );
+        for (const instance of instances ?? [])
+          for (const { name, defaultValue } of bodyParameters.get(instance.definitionId) ?? []) {
+            const target = Object.hasOwn(instance.parameters, name)
+              ? instance.parameters[name]
+              : defaultValue;
+            if (typeof target !== 'string') continue;
+            const body = maps.bodies.get(target) ?? idMap?.bodies.get(target);
+            if (body !== undefined && body !== target) instance.parameters[name] = body;
+          }
+      }
+    }
   }
   validateProject(studio, graph);
   if (idMap)

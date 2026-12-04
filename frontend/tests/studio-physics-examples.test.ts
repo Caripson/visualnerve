@@ -134,4 +134,51 @@ describe('editable Studio physics examples', () => {
       }
     }
   });
+
+  it.each(['original', 'copy'] as const)(
+    'toggles and resets a captured body in the %s example',
+    (kind) => {
+      const original = createStudioPhysicsExample('membership');
+      const graph =
+        kind === 'copy' ? remapStudioGraph(original, new Map(), { clone: true }) : original;
+      const { project, run, advance } = open(graph);
+      const saved = structuredClone(project);
+      const initial = run.state();
+      const ball = project.sprites.find(({ name }) => name === 'Ball')!;
+      const toggle = project.sprites.find(({ name }) => name === 'Toggle ball')!;
+      const activate = () =>
+        run.input({ kind: 'sprite-activate', spriteId: toggle.id, input: 'keyboard' });
+      expect(toggle.bodyId).toBeUndefined();
+      expect(project.behaviorInstances![0].parameters.target).toBe(ball.bodyId);
+      if (kind === 'copy') expect(ball.bodyId).not.toBe(getStudioProject(original)!.bodies![0].id);
+
+      run.play();
+      advance(0);
+      activate();
+      activate();
+      const removed = advance(50);
+      expect(removed.behaviorFault).toBeUndefined();
+      expect(removed.physics?.bodies).toEqual([]);
+      expect(removed.physics?.commands).toMatchObject([
+        { tick: 50, source: 'behavior', command: { kind: 'remove', bodyId: ball.bodyId } },
+      ]);
+      expect(removed.score.activeSpriteIds).toContain(toggle.id);
+
+      activate();
+      const restored = advance(100);
+      expect(restored.behaviorFault).toBeUndefined();
+      expect(restored.physics?.bodies).toEqual(initial.physics?.bodies);
+      expect(restored.physics?.commands.at(-1)).toMatchObject({
+        tick: 100,
+        source: 'behavior',
+        command: { kind: 'add', bodyId: ball.bodyId },
+      });
+
+      activate();
+      expect(advance(150).physics?.bodies).toEqual([]);
+      run.reset();
+      expect(run.state()).toEqual(initial);
+      expect(project).toEqual(saved);
+    },
+  );
 });

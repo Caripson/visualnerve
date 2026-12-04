@@ -70,7 +70,7 @@ end
 
 `apply impulse X Y to body ID` uses N·s. `apply force X Y to body ID` uses N for one step. Both target dynamic bodies. `set velocity X Y of body ID` uses m/s and targets a kinematic body. Add `angular Z` before `of body` to set rad/s. Script values use the language's integer expressions. The host checks captured body ownership and bounds and applies proposals at the next fixed step. Sprite paint accepts six-digit hex colors. A live Score color track takes precedence. [Studio physics and replay](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
 
-`remove body ID` removes an active body at the next eligible solver step. `add body ID` restores an absent body from the same captured definition. Both accept a text expression with the body UUID. The host checks membership in the ordered command queue. [Studio physics lifecycle](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
+`remove body ID` removes an active body at the next eligible solver step. `add body ID` restores an absent body from the same captured definition. Both accept a text expression with the body UUID. The host checks membership in the ordered command queue. To reuse a command in a copy, bind a text parameter to the body UUID. Studio remaps that binding when it assigns the body a new identity. A literal UUID in source identifies a body in the original project. [Studio physics lifecycle](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
 
 ## Syntax and types
 

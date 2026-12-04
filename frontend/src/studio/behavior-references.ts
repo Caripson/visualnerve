@@ -2,6 +2,7 @@ import {
   compileStudioBehavior,
   type BehaviorBindings,
   type BehaviorProgram,
+  type BehaviorStudioScope,
 } from '../behaviors/language';
 import type { StudioProjectV1 } from './document';
 
@@ -34,11 +35,19 @@ export function studioSpritePrograms(
   project: Pick<StudioProjectV1, 'behaviorInstances'>,
   sources: readonly StudioSource[],
 ): ReadonlyMap<string, BehaviorProgram> {
-  const ids = new Set(project.behaviorInstances?.map(({ definitionId }) => definitionId));
+  return studioScopedPrograms(project.behaviorInstances, sources, 'sprite');
+}
+
+export function studioScopedPrograms(
+  instances: readonly { definitionId: string }[] | undefined,
+  sources: readonly StudioSource[],
+  scope: BehaviorStudioScope,
+): ReadonlyMap<string, BehaviorProgram> {
+  const ids = new Set(instances?.map(({ definitionId }) => definitionId));
   const programs = new Map<string, BehaviorProgram>();
   for (const source of sources) {
     if (!ids.has(source.id)) continue;
-    const compiled = compileStudioBehavior(source.source, source.version, 'sprite');
+    const compiled = compileStudioBehavior(source.source, source.version, scope);
     if (compiled.ok) programs.set(source.id, compiled.program);
   }
   return programs;
@@ -102,6 +111,37 @@ export function studioStageButtonMarker(
   return content?.kind === 'button' ? content.action.markerId : undefined;
 }
 
+function* studioBodyOperands(program: BehaviorProgram): Generator<BodyOperand> {
+  const handlers = program.handlers.map(({ body }) => [...studioBehaviorStatements(body)]);
+  const visited = new Set<BodyOperand>();
+  function* follow(value: BodyOperand, handler: number): Generator<BodyOperand> {
+    if (visited.has(value)) return;
+    visited.add(value);
+    yield value;
+    if (value.kind === 'local') {
+      for (const statement of handlers[handler])
+        if (statement.kind === 'writeLocal' && statement.slot === value.slot)
+          yield* follow(statement.value, handler);
+    } else if (value.kind === 'property') {
+      for (const [index, statements] of handlers.entries())
+        for (const statement of statements)
+          if (statement.kind === 'writeProperty' && statement.name === value.name)
+            yield* follow(statement.value, index);
+    }
+  }
+  for (const [index, statements] of handlers.entries())
+    for (const statement of statements)
+      if (statement.kind === 'physics' || statement.kind === 'physicsMembership')
+        yield* follow(statement.bodyId, index);
+}
+
+export function studioBodyParameters(program: BehaviorProgram) {
+  const names = new Set<string>();
+  for (const value of studioBodyOperands(program))
+    if (value.kind === 'parameter') names.add(value.name);
+  return program.parameters.filter(({ name }) => names.has(name));
+}
+
 /** Follow known text operands and their saved values without executing handlers. */
 export function studioBehaviorTargetsBody(
   program: BehaviorProgram,
@@ -109,53 +149,34 @@ export function studioBehaviorTargetsBody(
   bodyId: string,
   spriteBodyId?: string,
 ): boolean {
-  const handlers = program.handlers.map(({ body }) => [...studioBehaviorStatements(body)]);
   const defaults = new Map(
     program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
   );
-  const visited = new Set<BodyOperand>();
-  function refers(value: BodyOperand, handler: number): boolean {
-    if (visited.has(value)) return false;
-    visited.add(value);
+  for (const value of studioBodyOperands(program)) {
     switch (value.kind) {
       case 'literal':
-        return value.value === bodyId;
+        if (value.value === bodyId) return true;
+        break;
       case 'parameter':
-        return (
+        if (
           (Object.hasOwn(bindings, value.name)
             ? bindings[value.name]
             : defaults.get(value.name)) === bodyId
-        );
+        )
+          return true;
+        break;
       case 'field':
-        return value.name === 'event.bodyId' && spriteBodyId === bodyId;
-      case 'local':
-        return handlers[handler].some(
-          (item) =>
-            item.kind === 'writeLocal' && item.slot === value.slot && refers(item.value, handler),
-        );
+        if (value.name === 'event.bodyId' && spriteBodyId === bodyId) return true;
+        break;
       case 'property':
-        return (
-          !!program.properties?.some(
+        if (
+          program.properties?.some(
             ({ name, initialValue }) => name === value.name && initialValue === bodyId,
-          ) ||
-          handlers.some((items, index) =>
-            items.some(
-              (item) =>
-                item.kind === 'writeProperty' &&
-                item.name === value.name &&
-                refers(item.value, index),
-            ),
           )
-        );
-      default:
-        return false;
+        )
+          return true;
+        break;
     }
   }
-  return handlers.some((items, index) =>
-    items.some(
-      (item) =>
-        (item.kind === 'physics' || item.kind === 'physicsMembership') &&
-        refers(item.bodyId, index),
-    ),
-  );
+  return false;
 }

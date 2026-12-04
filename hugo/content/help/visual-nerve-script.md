@@ -207,6 +207,8 @@ These version 4 handlers require the Studio development preview or a compatible 
 
 Body actions resolve IDs in the captured world. For example, `apply impulse 4 0 to body event.bodyId` gives the event sprite's linked dynamic body a horizontal impulse of 4 N·s. The **Mass and impulse** example under **Window → Physics examples** lets you compare the effect at two masses.
 
+For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
+
 ## Studio property ownership
 
 **Inspector → Rendered properties** shows the projected values and their sources. Static values are the authored starting point. Physics owns linked geometry during a run. A saved animation track reserves its property in the active span. A presentation binding reserves its property across the sprite's spans. Painting an exited sprite from `spriteExited` records a conflict in the trace. The project allows one binding per sprite property and rejects a binding on a property already animated or owned by its linked body. Retarget the binding, remove the competing track or change the value at its controlling source. A valid binding maps the live model or body value into a visual range. If the bound value is temporarily unavailable, Studio shows the sprite's authored value. [Bind a sprite to a model value](/help/studio-recipes/#bind-a-sprite-to-a-model-value)

@@ -482,11 +482,12 @@ export function StudioPhysicsInspector({
   const heading = useId();
   const dampingHelp = useId();
   const linked = !sprite || body?.id === sprite.bodyId ? body : undefined;
-  if (!linked && (sprite ? !shape || !onEnable : !settings)) return null;
   const runtime = liveBody ?? linked;
+  if (!runtime && (sprite ? !shape || !onEnable : !settings)) return null;
   const active = live?.id === runtime?.id ? live : undefined;
-  const name = linked
-    ? `${bodyTypeNames[linked.type]} ${linked.collider.kind}`
+  const definition = linked ?? runtime;
+  const name = definition
+    ? `${bodyTypeNames[definition.type]} ${definition.collider.kind}`
     : shape === 'circle'
       ? 'Dynamic circle'
       : 'Static rectangle';
@@ -509,19 +510,30 @@ export function StudioPhysicsInspector({
       onChange={(impactThresholdNs) => onUpdateSettings({ impactThresholdNs })}
     />
   );
+  const colliderToggle = onToggleCollider && (
+    <label className="studio-physics-check">
+      <input type="checkbox" checked={!!showCollider} onChange={onToggleCollider} />
+      Show collider
+    </label>
+  );
 
   return (
     <section className="studio-physics-inspector" aria-labelledby={heading}>
-      <h3 id={heading}>{sprite || linked ? 'Physics' : 'World settings'}</h3>
+      <h3 id={heading}>{sprite || definition ? 'Physics' : 'World settings'}</h3>
       <a href="/help/studio-recipes/#physics-for-drawn-objects" target="_blank" rel="noreferrer">
         Physics help
       </a>
       <p className="studio-physics-kind">
-        {(sprite || linked) && <strong>{name}</strong>}
+        {(sprite || definition) && <strong>{name}</strong>}
         {settings && <span>{quantity(settings.pixelsPerMetre)} px/m</span>}
       </p>
       {!linked ? (
-        sprite && onEnable ? (
+        runtime ? (
+          <>
+            <p className="studio-physics-help">This body is available only in the current run.</p>
+            {colliderToggle}
+          </>
+        ) : sprite && onEnable ? (
           <button type="button" disabled={disabled} onClick={() => onEnable(sprite.id)}>
             Enable physics
           </button>
@@ -670,12 +682,7 @@ export function StudioPhysicsInspector({
               </>
             )}
           </fieldset>
-          {onToggleCollider && (
-            <label className="studio-physics-check">
-              <input type="checkbox" checked={!!showCollider} onChange={onToggleCollider} />
-              Show collider
-            </label>
-          )}
+          {colliderToggle}
           {shape === 'image' && (
             <p className="studio-physics-help">
               The collider spans the selected circle or rectangle, including transparent pixels.
@@ -784,51 +791,49 @@ export function StudioPhysicsInspector({
               project.
             </p>
           </details>
-          {active && (
-            <dl className="studio-live-body" aria-label="Live physics values">
-              <dt>Position (m)</dt>
-              <dd>
-                <span aria-label="Body X (m)">{quantity(active.pose.xM)}</span>,{' '}
-                <span aria-label="Body Y (m)">{quantity(active.pose.yM)}</span>
-              </dd>
-              <dt>Rotation (rad)</dt>
-              <dd>
-                <span aria-label="Body rotation (rad)">{quantity(active.pose.rotationRad)}</span>
-              </dd>
-              <dt>Velocity (m/s)</dt>
-              <dd>
-                <span aria-label="Body X velocity (m/s)">{quantity(active.velocity.xMps)}</span>,{' '}
-                <span aria-label="Body Y velocity (m/s)">{quantity(active.velocity.yMps)}</span>
-              </dd>
-            </dl>
-          )}
-          {runtime && onPhysicsCommand && (
-            <button
-              type="button"
-              onClick={() =>
-                onPhysicsCommand({ kind: active ? 'remove' : 'add', bodyId: runtime.id })
-              }
-            >
-              {active ? 'Remove body' : 'Add body'}
-            </button>
-          )}
-          {active && runtime && runtime.type !== 'static' && onPhysicsCommand && (
-            <PhysicsCommandForm
-              key={`${runtime.id}:${runtime.type}`}
-              body={runtime}
-              live={active}
-              onCommand={onPhysicsCommand}
-            />
-          )}
-          {active && running && runtime?.type === 'dynamic' && onPhysicsCommand && (
-            <HeldForce key={runtime.id} body={runtime} onCommand={onPhysicsCommand} />
-          )}
-          {onRemoveSavedBody && (
-            <button type="button" disabled={disabled} onClick={onRemoveSavedBody}>
-              Remove saved body
-            </button>
-          )}
         </>
+      )}
+      {active && (
+        <dl className="studio-live-body" aria-label="Live physics values">
+          <dt>Position (m)</dt>
+          <dd>
+            <span aria-label="Body X (m)">{quantity(active.pose.xM)}</span>,{' '}
+            <span aria-label="Body Y (m)">{quantity(active.pose.yM)}</span>
+          </dd>
+          <dt>Rotation (rad)</dt>
+          <dd>
+            <span aria-label="Body rotation (rad)">{quantity(active.pose.rotationRad)}</span>
+          </dd>
+          <dt>Velocity (m/s)</dt>
+          <dd>
+            <span aria-label="Body X velocity (m/s)">{quantity(active.velocity.xMps)}</span>,{' '}
+            <span aria-label="Body Y velocity (m/s)">{quantity(active.velocity.yMps)}</span>
+          </dd>
+        </dl>
+      )}
+      {runtime && onPhysicsCommand && (
+        <button
+          type="button"
+          onClick={() => onPhysicsCommand({ kind: active ? 'remove' : 'add', bodyId: runtime.id })}
+        >
+          {active ? 'Remove body' : 'Add body'}
+        </button>
+      )}
+      {active && runtime && runtime.type !== 'static' && onPhysicsCommand && (
+        <PhysicsCommandForm
+          key={`${runtime.id}:${runtime.type}`}
+          body={runtime}
+          live={active}
+          onCommand={onPhysicsCommand}
+        />
+      )}
+      {active && running && runtime?.type === 'dynamic' && onPhysicsCommand && (
+        <HeldForce key={runtime.id} body={runtime} onCommand={onPhysicsCommand} />
+      )}
+      {onRemoveSavedBody && (
+        <button type="button" disabled={disabled} onClick={onRemoveSavedBody}>
+          Remove saved body
+        </button>
       )}
     </section>
   );

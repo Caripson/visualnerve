@@ -91,6 +91,12 @@ Pause and preview a different Score frame. The binding still reads the paused mo
 
 **Dynamic** bodies respond to gravity, forces and collisions. A **Static** body gives the world a fixed surface. A **Kinematic** body follows its set velocity, useful for a moving platform. The collider is the circle or rectangle that participates in contact. World **gravity** is an acceleration in m/s². **Mass** changes how a dynamic body responds to a force or impulse. **Restitution** controls how bouncy a collision is. **Friction** resists sliding along contacts, and **damping** slows motion or spin over time. **Apply force** applies newtons for one simulation step. **Apply impulse** applies a change in momentum in newton-seconds at a step boundary. Try **Window → Physics examples → Open mass and impulse example** for the same 4 N·s impulse on bodies of 1 kg and 4 kg. Approve **Same impulse** and play to see 4 m/s and 1 m/s, respectively.
 
+In Inspector, open **Physics world** and choose a **Physics body** to see its collider and live values. If you choose **Remove saved body** during playback, the body remains available under **Current run only** until that run ends. You can still add or remove it within the run.
+
+### Add and remove a body with a Behavior
+
+Open **Window → Physics examples → Open add and remove body example**. Select **Toggle ball** and review and allow its **Toggle ball membership** Behavior. Choose **Preview Stage** and **Play**, then activate **Toggle ball**. The first activation removes the ball at a physics step boundary. Activate it again to restore the ball to its captured starting position. **Reset** restores the ball and the Behavior state. The live world uses zero gravity. To share the same controls in Player, export with **Include saved model Behaviors** and review the script in the audience preview.
+
 ### Count and color the first floor contact
 
 Open a separate **Bouncing ball** example. Its **Ball** has the **Floor contact** Behavior attached. Review and allow it. The example's collision filters pair the ball with the floor. The frame 0 Score cue waits for `floor-hit` and has **After the bounce** at frame 24 as its destination.

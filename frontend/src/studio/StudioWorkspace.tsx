@@ -111,7 +111,7 @@ import {
   subscribePreparedStudioPlayerPackage,
 } from './player/preparations';
 import { StudioPhysicsReadouts } from './StudioPhysicsReadouts';
-import { createStudioPhysicsExample } from './physics-examples';
+import { createStudioPhysicsExample, type StudioPhysicsExampleKind } from './physics-examples';
 import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeDrawing';
 import {
   drawStudioShape,
@@ -657,9 +657,26 @@ function StudioWorkspaceView({
   const selected = project?.sprites[selectedSpriteIndex];
   const selectedMember = project?.cast.find((member) => member.id === selected?.castId);
   const selectedCastMember = project?.cast.find((member) => member.id === castId);
-  const selectedBody = project?.bodies?.find(({ id }) => id === selected?.bodyId);
-  const savedPhysicsBody =
-    project?.bodies?.find(({ id }) => id === physicsBodyId) ?? selectedBody ?? project?.bodies?.[0];
+  const savedBodies = project?.bodies;
+  const capturedPhysicsProject = run?.project;
+  const capturedBodies = capturedPhysicsProject?.bodies;
+  const capturedOnlyBodies = useMemo(() => {
+    const savedIds = new Set(savedBodies?.map(({ id }) => id));
+    return capturedBodies?.filter(({ id }) => !savedIds.has(id)) ?? [];
+  }, [capturedBodies, savedBodies]);
+  const selectedBody = savedBodies?.find(({ id }) => id === selected?.bodyId);
+  const inspectedPhysicsBody =
+    savedBodies?.find(({ id }) => id === physicsBodyId) ??
+    capturedOnlyBodies.find(({ id }) => id === physicsBodyId) ??
+    selectedBody ??
+    savedBodies?.[0] ??
+    capturedOnlyBodies[0];
+  const colliderBodyAvailable =
+    savedBodies?.some(({ id }) => id === visibleCollider) ||
+    capturedBodies?.some(({ id }) => id === visibleCollider);
+  useEffect(() => {
+    if (visibleCollider && !colliderBodyAvailable) setVisibleCollider(undefined);
+  }, [colliderBodyAvailable, visibleCollider]);
   const selectedChartNode = graph.nodes.find(({ id }) => id === selectedNodeId);
   const previewBindings = (reusableRun(run)?.project ?? project)?.chartBindings;
   const chartTargets = useMemo(
@@ -879,7 +896,7 @@ function StudioWorkspaceView({
   const stageCollider = projectStudioStageCollider(
     stageProject,
     stagePhysics,
-    stageAudience || (inspectorTarget === 'physics' && visibleCollider !== savedPhysicsBody?.id)
+    stageAudience || (inspectorTarget === 'physics' && visibleCollider !== inspectedPhysicsBody?.id)
       ? undefined
       : visibleCollider,
   );
@@ -1026,7 +1043,7 @@ function StudioWorkspaceView({
       rememberSelection({ spriteId: '' });
     else if (selection.spanId && !next?.spans.some(({ id }) => id === selection.spanId))
       rememberSelection({ spriteId: selection.spriteId });
-    if (kind === 'body') setVisibleCollider((before) => (before === id ? undefined : before));
+    if (kind === 'body') setPhysicsBodyId(id);
     setRemovalTarget(undefined);
     requestAnimationFrame(() => {
       if (origin === 'physics') {
@@ -1534,16 +1551,22 @@ function StudioWorkspaceView({
       });
   }
 
-  function renderPhysicsInspector(
-    body?: StudioPhysicsBody,
-    sprite?: SpriteInstance,
-    shape?: StudioShape | 'image',
-  ) {
-    const liveBody = run?.project.bodies?.find(({ id }) => id === body?.id);
+  function renderPhysicsInspector({
+    body,
+    bodyId = body?.id,
+    sprite,
+    shape,
+  }: {
+    body?: StudioPhysicsBody;
+    bodyId?: string;
+    sprite?: SpriteInstance;
+    shape?: StudioShape | 'image';
+  }) {
+    const liveBody = capturedBodies?.find(({ id }) => id === bodyId);
     const report = sprite ? setError : setPhysicsError;
     return (
       <StudioPhysicsInspector
-        key={`${body?.id ?? sprite?.id ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
+        key={`${bodyId ?? sprite?.id ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
         sprite={sprite}
         shape={shape}
         body={body}
@@ -1551,10 +1574,10 @@ function StudioWorkspaceView({
         liveBody={liveBody}
         live={live?.physics?.bodies.find(({ id }) => id === liveBody?.id)}
         disabled={!editable || (!!sprite && !!run)}
-        showCollider={!!body && visibleCollider === body.id}
+        showCollider={!!bodyId && visibleCollider === bodyId}
         onToggleCollider={
-          body
-            ? () => setVisibleCollider((before) => (before === body.id ? undefined : body.id))
+          bodyId
+            ? () => setVisibleCollider((before) => (before === bodyId ? undefined : bodyId))
             : undefined
         }
         onPhysicsCommand={canSendPhysics && liveBody ? sendPhysicsCommand : undefined}
@@ -1735,7 +1758,7 @@ function StudioWorkspaceView({
     }
   }
 
-  async function openPhysicsExample(kind: 'bounce' | 'impulse') {
+  async function openPhysicsExample(kind: StudioPhysicsExampleKind) {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -2320,17 +2343,18 @@ function StudioWorkspaceView({
               : undefined
           }
         />
-        {renderPhysicsInspector(
-          selectedBody,
-          selected,
-          selectedMember.content.kind === 'shape'
-            ? selectedMember.content.shape === 'ellipse'
-              ? 'circle'
-              : 'rectangle'
-            : selectedMember.content.kind === 'asset'
-              ? 'image'
-              : undefined,
-        )}
+        {renderPhysicsInspector({
+          body: selectedBody,
+          sprite: selected,
+          shape:
+            selectedMember.content.kind === 'shape'
+              ? selectedMember.content.shape === 'ellipse'
+                ? 'circle'
+                : 'rectangle'
+              : selectedMember.content.kind === 'asset'
+                ? 'image'
+                : undefined,
+        })}
         {project && selectedSpan && (
           <StudioKeyframesPanel
             project={project}
@@ -2499,12 +2523,12 @@ function StudioWorkspaceView({
       {project && target === 'physics' && (
         <section className="studio-physics-catalog" aria-label="Physics world">
           <div className="studio-physics-catalog-header">
-            {savedPhysicsBody ? (
+            {inspectedPhysicsBody ? (
               <label className="studio-physics-choice">
-                Saved physics body
+                Physics body
                 <select
                   ref={physicsBodyPicker}
-                  value={savedPhysicsBody.id}
+                  value={inspectedPhysicsBody.id}
                   onChange={(event) => {
                     const id = event.currentTarget.value;
                     setPhysicsBodyId(id);
@@ -2512,11 +2536,20 @@ function StudioWorkspaceView({
                     setVisibleCollider((before) => (before ? id : undefined));
                   }}
                 >
-                  {project.bodies?.map((body) => (
+                  {savedBodies?.map((body) => (
                     <option key={body.id} value={body.id}>
                       {physicsBodyLabel(project, body)}
                     </option>
                   ))}
+                  {capturedPhysicsProject && capturedOnlyBodies.length > 0 && (
+                    <optgroup label="Current run only">
+                      {capturedOnlyBodies.map((body) => (
+                        <option key={body.id} value={body.id}>
+                          {physicsBodyLabel(capturedPhysicsProject, body)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </label>
             ) : (
@@ -2529,7 +2562,10 @@ function StudioWorkspaceView({
               </p>
             )}
           </div>
-          {renderPhysicsInspector(savedPhysicsBody)}
+          {renderPhysicsInspector({
+            body: savedBodies?.find(({ id }) => id === inspectedPhysicsBody?.id),
+            bodyId: inspectedPhysicsBody?.id,
+          })}
         </section>
       )}
       {editableCastMember && project && (
@@ -3486,6 +3522,16 @@ function StudioWorkspaceView({
                   }}
                 >
                   Open mass and impulse example
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    dismissWindow();
+                    void openPhysicsExample('membership');
+                  }}
+                >
+                  Open add and remove body example
                 </button>
               </div>
             </details>

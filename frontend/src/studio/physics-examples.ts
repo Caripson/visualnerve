@@ -17,11 +17,21 @@ import {
   type StudioPhysicsPose,
 } from './physics-definition';
 
-export type StudioPhysicsExampleKind = 'bounce' | 'impulse';
+export type StudioPhysicsExampleKind = 'bounce' | 'impulse' | 'membership';
 
 export const studioPhysicsExampleNames: Record<StudioPhysicsExampleKind, string> = {
   bounce: 'Bouncing ball',
   impulse: 'Mass and impulse',
+  membership: 'Add and remove body',
+};
+
+const exampleDescriptions: Record<StudioPhysicsExampleKind, string> = {
+  bounce:
+    'A 1 kg ball falls under 9.81 m/s² gravity and bounces on a fixed floor with restitution 0.75. Its Behavior counts floor contacts, changes its color, and releases the Score wait on the first contact.',
+  impulse:
+    'Two equal-sized balls of 1 kg and 4 kg start at rest in separate horizontal lanes. Each ball receives a 4 N·s impulse when it enters the first Score frame. With gravity, friction and damping set to zero, their speeds remain 4 m/s and 1 m/s.',
+  membership:
+    'Review Toggle ball membership in Inspector, then choose Preview Stage and Play. Toggle ball removes the captured ball or restores it at its saved pose. Reset restores the ball and the initial script state.',
 };
 
 type SpriteBounds = Omit<SpriteInstance['transform'], 'rotationRad'>;
@@ -210,29 +220,85 @@ end`,
   };
 }
 
+function membership(project: StudioProjectV1): Pick<BehaviorDefinition, 'id' | 'name' | 'source'> {
+  placeLabel(project, 'Add and remove body', 12, true);
+  placeLabel(project, 'Toggle the ball during playback.', 60);
+  placeLabel(project, 'The restored ball returns to its saved position.', 288);
+  const { body } = placeBall(
+    project,
+    'Ball',
+    { xPx: 212, yPx: 125, widthPx: 56, heightPx: 56 },
+    { massKg: 1, restitution: 0, fill: '#3568dc' },
+  );
+  placeSprite(
+    project,
+    'Toggle button outline',
+    { kind: 'shape', shape: 'rectangle', style: { fill: '#d9ede5', stroke: '#18654d' } },
+    { xPx: 150, yPx: 220, widthPx: 180, heightPx: 54 },
+  );
+  const toggle = placeSprite(
+    project,
+    'Toggle ball',
+    {
+      kind: 'text',
+      text: 'Toggle ball',
+      style: { color: '#18654d', fontSizePx: 16, fontWeight: 'bold', textAlign: 'center' },
+    },
+    { xPx: 154, yPx: 224, widthPx: 172, heightPx: 46 },
+  );
+  const definitionId = crypto.randomUUID();
+  project.behaviorInstances = [
+    {
+      id: crypto.randomUUID(),
+      spriteId: toggle.id,
+      definitionId,
+      enabled: true,
+      parameters: { target: body.id },
+    },
+  ];
+  // Give the last proposal time to reach the solver before accepting another activation.
+  return {
+    id: definitionId,
+    name: 'Toggle ball membership',
+    source: `parameter target as text
+property present as boolean = true
+property nextToggle as number = 0
+on spriteActivated
+  if event.tick >= nextToggle then
+    if present == true then
+      remove body target
+      set present to false
+    else
+      add body target
+      set present to true
+    end if
+    set nextToggle to event.tick + ${studioPhysicsStepTicks}
+  end if
+end`,
+  };
+}
+
 export function createStudioPhysicsExample(kind: StudioPhysicsExampleKind): Graph {
   const name = studioPhysicsExampleNames[kind];
   const graph = blankGraph(name);
   graph.diagram.tags = ['physics-example'];
-  graph.diagram.description =
-    kind === 'bounce'
-      ? 'A 1 kg ball falls under 9.81 m/s² gravity and bounces on a fixed floor with restitution 0.75. Its Behavior counts floor contacts, changes its color, and releases the Score wait on the first contact.'
-      : 'Two equal-sized balls of 1 kg and 4 kg start at rest in separate horizontal lanes. Each ball receives a 4 N·s impulse when it enters the first Score frame. With gravity, friction and damping set to zero, their speeds remain 4 m/s and 1 m/s.';
+  graph.diagram.description = exampleDescriptions[kind];
+  const frameCount = { bounce: 120, impulse: 240, membership: 1800 }[kind];
   const project: StudioProjectV1 = {
     ...emptyStudioProject(),
-    scenes: [{ id: crypto.randomUUID(), name, frameCount: kind === 'bounce' ? 120 : 240 }],
+    scenes: [{ id: crypto.randomUUID(), name, frameCount }],
     stageFrame: { widthPx: 480, heightPx: 340, background: '#f4f7fb' },
     physics: {
       id: crypto.randomUUID(),
       engine: studioPhysicsAdapterVersion,
       stepTicks: studioPhysicsStepTicks,
       impactThresholdNs: studioPhysicsDefaultImpactThresholdNs,
-      pixelsPerMetre: kind === 'bounce' ? 80 : 10,
+      pixelsPerMetre: kind === 'impulse' ? 10 : 80,
       gravityMps2: kind === 'bounce' ? studioPhysicsGravityMps2 : 0,
     },
     bodies: [],
   };
-  const behavior = kind === 'bounce' ? bounce(project) : impulse(project);
+  const behavior = { bounce, impulse, membership }[kind](project);
   const withBehaviors = setBehaviorLibrary(graph, {
     definitions: [{ ...behavior, version: BEHAVIOR_STUDIO_VERSION }],
     bindings: [],

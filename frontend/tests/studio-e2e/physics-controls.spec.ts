@@ -12,7 +12,7 @@ function windowMenu(page: Page) {
 }
 
 async function createBlank(page: Page, name: string) {
-  await openWorkspace(page);
+  const password = await openWorkspace(page);
   await page
     .getByRole('button', { name: /New diagram/ })
     .first()
@@ -21,6 +21,7 @@ async function createBlank(page: Page, name: string) {
   await page.getByRole('button', { name: 'Blank', exact: false }).click();
   await page.getByRole('button', { name: 'Create diagram', exact: true }).click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  return password;
 }
 
 async function openPanel(page: Page, name: 'Stage' | 'Score' | 'Inspector') {
@@ -126,9 +127,9 @@ test('fits a selected unlinked collider in Build and keeps the authored audience
   await openPanel(page, 'Score');
   await page.getByRole('button', { name: 'Physics world', exact: true }).click();
   const world = page.getByRole('region', { name: 'Physics world', exact: true });
-  await expect(
-    world.getByRole('combobox', { name: 'Saved physics body', exact: true }),
-  ).toHaveValue(fixture.bodyId);
+  await expect(world.getByRole('combobox', { name: 'Physics body', exact: true })).toHaveValue(
+    fixture.bodyId,
+  );
   const outlineToggle = world.getByRole('checkbox', { name: 'Show collider', exact: true });
   const viewport = stage(page).locator('.studio-stage-viewport');
   const outline = viewport.locator(`[data-collider="rectangle"][data-body-id="${fixture.bodyId}"]`);
@@ -334,6 +335,153 @@ test('removes and restores a live body, then releases a held force without chang
   expect(authored(await exportStudio(page))).toEqual(saved);
 });
 
+test('keeps a removed saved body inspectable and controllable until its run stops', async ({
+  page,
+}) => {
+  await createBlank(page, 'Captured world after saved removal');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 110, 44, 44);
+  await setNumber(physics(page), 'Gravity (m/s²)', '0');
+  const saved = authored(await exportStudio(page));
+  const [body] = saved.bodies!;
+  const sprite = stage(page).locator(`.studio-stage-sprite[data-body-id="${body.id}"]`);
+  const collider = stage(page).locator(`[data-collider][data-body-id="${body.id}"]`);
+
+  await openPanel(page, 'Score');
+  await page.getByRole('button', { name: 'Physics world', exact: true }).click();
+  const world = page.getByRole('region', { name: 'Physics world', exact: true });
+  const player = score(page);
+  await world.getByRole('checkbox', { name: 'Show collider', exact: true }).check();
+  await action(player, 'Play').click();
+  await action(player, 'Hold Score').click();
+  await expect(sprite).toBeVisible();
+  await expect(collider).toBeVisible();
+  await action(world, 'Remove saved body').click();
+  await action(
+    page.getByRole('dialog', { name: 'Remove saved body', exact: true }),
+    'Confirm saved body removal',
+  ).click();
+
+  const picker = world.getByRole('combobox', { name: 'Physics body', exact: true });
+  await expect(picker).toHaveValue(body.id);
+  await expect(picker).toBeFocused();
+  await expect(picker.locator('optgroup[label="Current run only"] option')).toHaveValue(body.id);
+  await expect(world.getByText('This body is available only in the current run.')).toBeVisible();
+  await expect(world.getByRole('spinbutton', { name: 'Start X (m)', exact: true })).toHaveCount(0);
+  await expect(action(world, 'Remove saved body')).toHaveCount(0);
+  await expect(world.getByLabel('Body X velocity (m/s)', { exact: true })).toHaveText('0');
+  await expect(collider).toBeVisible();
+
+  await action(world, 'Remove body').click();
+  await expect(sprite).toHaveCount(0);
+  await expect(collider).toHaveCount(0);
+  await action(world, 'Add body').click();
+  await expect(sprite).toBeVisible();
+  await expect(collider).toBeVisible();
+  await expect(world.getByLabel('Body X velocity (m/s)', { exact: true })).toHaveText('0');
+
+  await action(player, 'Stop run').click();
+  await expect(world.getByText('No saved physics bodies.')).toBeVisible();
+  await expect(collider).toHaveCount(0);
+  await expect(action(world, 'Add body')).toHaveCount(0);
+  const edited = authored(await exportStudio(page));
+  expect(edited.bodies).toEqual([]);
+  expect(edited.sprites.find(({ id }) => id === saved.sprites[0].id)).toMatchObject({
+    transform: saved.sprites[0].transform,
+  });
+  expect(edited.sprites[0].bodyId).toBeUndefined();
+});
+
+test.describe('Tablet physics authoring', () => {
+  test.use({ viewport: { width: 1024, height: 768 } });
+
+  test('draws and moves with touch, undoes a mass edit, and applies one impulse on release', async ({
+    browserName,
+    context,
+    page,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Touch drag dispatch uses Chromium CDP.');
+    const name = 'Touch physics on a tablet';
+    const password = await createBlank(page, name);
+    await openPanel(page, 'Stage');
+    const client = await context.newCDPSession(page);
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      point?: { x: number; y: number },
+    ) => client.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] });
+    try {
+      await action(stage(page), 'Draw circle').tap();
+      const drawing = stage(page).getByRole('group', { name: 'Draw circle on Stage', exact: true });
+      const area = (await drawing.boundingBox())!;
+      const start = { x: Math.round(area.x + area.width / 2 - 30), y: Math.round(area.y + 55) };
+      await touch('touchStart', start);
+      await touch('touchMove', { x: start.x + 23, y: start.y + 23 });
+      await touch('touchMove', { x: start.x + 46, y: start.y + 46 });
+      await touch('touchEnd');
+      await action(stage(page), 'Select and move').tap();
+      await openPanel(page, 'Inspector');
+      const inspector = physics(page);
+      await action(inspector, 'Enable physics').tap();
+      await setNumber(inspector, 'Gravity (m/s²)', '0');
+      const mass = inspector.getByRole('spinbutton', { name: 'Mass (kg)', exact: true });
+      await mass.tap();
+      await setNumber(inspector, 'Mass (kg)', '2.5');
+      await page.getByRole('button', { name: 'Undo', exact: true }).tap();
+      await expect(mass).toHaveValue('1');
+      await setNumber(inspector, 'Mass (kg)', '2');
+      await openPanel(page, 'Score');
+      const beforeDrag = authored(await exportStudio(page));
+      const editorHandle = action(stage(page), 'Select sprite Circle');
+      const editorBox = (await editorHandle.boundingBox())!;
+      const dragStart = {
+        x: Math.round(editorBox.x + editorBox.width / 2),
+        y: Math.round(editorBox.y + editorBox.height / 2),
+      };
+      await touch('touchStart', dragStart);
+      await touch('touchMove', { ...dragStart, x: dragStart.x + 14 });
+      await touch('touchEnd');
+      const saved = authored(await exportStudio(page));
+      const body = saved.bodies?.find(({ type }) => type === 'dynamic');
+      if (body?.type !== 'dynamic') throw new Error('Expected the authored dynamic circle.');
+      expect(body.pose.xM).toBeGreaterThan(beforeDrag.bodies![0].pose.xM);
+      expect(body.pose.yM).toBeCloseTo(beforeDrag.bodies![0].pose.yM, 8);
+      const player = score(page);
+      const velocity = inspector.getByLabel('Body X velocity (m/s)', { exact: true });
+      await action(player, 'Play').tap();
+      await action(player, 'Hold Score').tap();
+      const handle = action(stage(page), 'Drag to apply impulse to Circle');
+      await expect(handle).toBeVisible();
+      const box = (await handle.boundingBox())!;
+      const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+      const delta = 16;
+      const zoom = await handle.evaluate((element) => {
+        const sprite = element.parentElement!;
+        return sprite.getBoundingClientRect().width / Number.parseFloat(sprite.style.width);
+      });
+      await touch('touchStart', point);
+      await touch('touchMove', { ...point, x: point.x + delta });
+      await expect(velocity).toHaveText('0');
+      await touch('touchEnd');
+      const expected = (2 * delta) / (zoom * saved.physics!.pixelsPerMetre * body.massKg);
+      await expect.poll(() => readNumber(velocity)).toBeCloseTo(expected, 2);
+      await action(player, 'Pause').tap();
+      await expect.poll(() => readNumber(velocity)).toBeCloseTo(expected, 2);
+      await action(player, 'Reset').tap();
+      await expect(velocity).toHaveText('0');
+      await action(player, 'Stop run').tap();
+      expect(authored(await exportStudio(page))).toEqual(saved);
+      await page.reload();
+      await page.getByLabel('Workspace password', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Unlock', exact: true }).tap();
+      await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+      expect(authored(await exportStudio(page))).toEqual(saved);
+    } finally {
+      await client.detach();
+    }
+  });
+});
+
 test('reviews one shared impulse Behavior and observes the two physical speeds', async ({
   page,
 }) => {
@@ -373,4 +521,37 @@ test('a reviewed bounce Behavior counts a real floor contact and colors the ball
   await expect(stagePhysicsRow(page, 'Ball').getByText(/^Hits [1-9]\d*$/)).toBeVisible();
   await expect(artwork).toHaveCSS('background-color', 'rgb(224, 93, 50)');
   await expect(page.getByText(/^Physics contacts \([1-9]\d*\)$/)).toBeVisible();
+});
+
+test('plays the scripted add and remove body example through its persistent Stage control', async ({
+  page,
+}) => {
+  await openExample(page, 'Open add and remove body example', 'Add and remove body');
+  const saved = authored(await exportStudio(page));
+  const ball = saved.sprites.find(({ name }) => name === 'Ball')!;
+  const artwork = stage(page).locator(`[data-sprite-id="${ball.id}"]`);
+  const player = score(page);
+  await action(player, 'Play').click();
+  await expect(
+    player.getByText('Review and allow the saved Behavior source before running this simulation.'),
+  ).toBeVisible();
+  await reviewSpriteBehavior(page, 'Toggle ball', 'Toggle ball membership', 'remove body target');
+
+  await action(page.locator('.studio-dock-stage'), 'Preview Stage').click();
+  const toggle = action(stage(page), 'Activate Toggle ball');
+  const savedPose = await artwork.getAttribute('style');
+  await action(player, 'Play').click();
+  await toggle.press('Enter');
+  await expect(artwork).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await toggle.tap();
+  await expect(artwork).toBeVisible();
+  await expect(artwork).toHaveAttribute('style', savedPose!);
+
+  await toggle.press('Space');
+  await expect(artwork).toHaveCount(0);
+  await action(player, 'Reset').click();
+  await expect(artwork).toBeVisible();
+  await expect(artwork).toHaveAttribute('style', savedPose!);
+  expect(authored(await exportStudio(page))).toEqual(saved);
 });

@@ -12,6 +12,7 @@ import {
 import {
   emptyStudioProject,
   getStudioProject,
+  remapStudioGraph,
   validateStudioGraph,
   type StudioAssetV1,
 } from '../src/studio/document';
@@ -257,7 +258,7 @@ end`,
     id: crypto.randomUUID(),
     definitionId: definition.id,
     enabled: true,
-    parameters: {},
+    parameters: { caption: bodyId },
   };
   const attached = setStudioBehaviorBinding(withDefinition, target, frameBinding);
   expect(() => removeStudioPhysicsBody(attached, bodyId)).toThrow(
@@ -266,6 +267,16 @@ end`,
       message: expect.stringContaining(definition.name),
     }),
   );
+  const copied = remapStudioGraph(attached, new Map(), { clone: true });
+  const copiedProject = getStudioProject(copied)!;
+  const copiedBody = copiedProject.sprites.find(({ name }) => name === sprite.name)?.bodyId;
+  expect(copiedBody).toBeDefined();
+  expect(copiedBody).not.toBe(bodyId);
+  expect(copiedProject.frameBehaviors![0].parameters).toEqual({
+    caption: bodyId,
+    favorite: copiedBody,
+  });
+  expect(getBehaviorLibrary(copied)).toEqual(getBehaviorLibrary(attached));
   const retargeted = setStudioBehaviorBinding(attached, target, {
     ...frameBinding,
     parameters: { favorite: project.bodies!.find(({ id }) => id !== bodyId)!.id },

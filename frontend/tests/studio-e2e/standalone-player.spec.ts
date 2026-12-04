@@ -1042,6 +1042,113 @@ test('publishes the Stage bounce and runs the extracted player offline after exa
   }
 });
 
+test('removes and restores a captured physics body through reviewed script in an offline Player', async ({
+  browser,
+  page,
+}) => {
+  const title = 'Add and remove body';
+  await openStudio(page);
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByText('Physics examples', { exact: true }).click();
+  await page.getByRole('button', { name: 'Open add and remove body example', exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const archive = await downloadPackage(page);
+  await page.close();
+
+  const published = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  const project = getStudioProject(published.graph)!;
+  const ball = project.sprites.find(({ name }) => name === 'Ball')!;
+  const button = project.sprites.find(({ name }) => name === 'Toggle ball')!;
+  const [definition] = published.graph.diagram.settings.behaviors!.definitions;
+  expect(definition).toMatchObject({ name: 'Toggle ball membership', version: 4 });
+  expect(definition.source).toContain('remove body target');
+  expect(definition.source).toContain('add body target');
+  expect(project.bodies).toContainEqual(
+    expect.objectContaining({ id: ball.bodyId, type: 'dynamic' }),
+  );
+  expect(project.behaviorInstances).toContainEqual(
+    expect.objectContaining({
+      spriteId: button.id,
+      definitionId: definition.id,
+      parameters: { target: ball.bodyId },
+    }),
+  );
+
+  const hosting = await servePackage(archive.files, true);
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+    const requests = await keepOffline(viewer, true);
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sprite = stage.locator(`[data-body-id="${ball.bodyId}"][data-sprite-id="${ball.id}"]`);
+    const physics = stage.getByRole('region', { name: 'Physics values', exact: true });
+    const bodyReadout = physics.getByText('Ball', { exact: true });
+    const toggle = playerButton(stage, 'Activate Toggle ball');
+    const status = player.getByLabel('Playback status', { exact: true });
+    await expect(sprite).toBeVisible();
+    await expect(bodyReadout).toBeVisible();
+    const initialPose = (await sprite.getAttribute('style'))!;
+    await expect(toggle).toBeDisabled();
+    await expect(playerButton(player, 'Play')).toBeDisabled();
+    expect(standalone.workers()).toHaveLength(0);
+
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText('Toggle ball membership · v4', { exact: true }).click();
+    const code = sources.getByLabel('Source for Toggle ball membership', { exact: true });
+    await expect(code).toBeVisible();
+    expect(await code.textContent()).toBe(definition.source);
+    await playerButton(sources, 'Allow Toggle ball membership').click();
+    await expect(toggle).toBeEnabled();
+    expect(standalone.workers()).toHaveLength(0);
+
+    const startingWorker = standalone.waitForEvent('worker');
+    await toggle.click();
+    const worker = await startingWorker;
+    expect(worker.url()).toMatch(/^(blob|data):/);
+    await expect(sprite).toHaveCount(0);
+    await expect(bodyReadout).toHaveCount(0);
+    await expect(toggle).toBeEnabled();
+    await playerButton(player, 'Pause').tap();
+    await expect(status).toHaveText('Paused');
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const time = (await clock.textContent())!.slice('Simulation '.length);
+    await playerButton(player, 'Verify replay').tap();
+    await expect(player.getByText(`Replay verified at ${time}`, { exact: true })).toBeVisible();
+    await expect(clock).toHaveText(`Simulation ${time}`);
+    await expect(sprite).toHaveCount(0);
+
+    await toggle.tap();
+    await expect(status).toHaveText('Playing');
+    await expect(sprite).toHaveAttribute('style', initialPose);
+    await expect(bodyReadout).toBeVisible();
+    await toggle.press('Enter');
+    await expect(sprite).toHaveCount(0);
+    expect(standalone.workers()).toEqual([worker]);
+
+    await playerButton(player, 'Reset').tap();
+    await expect(status).toHaveText('Ready');
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(sprite).toHaveAttribute('style', initialPose);
+    await expect(bodyReadout).toBeVisible();
+    await toggle.press('Space');
+    await expect(sprite).toHaveCount(0);
+    expect(standalone.workers()).toEqual([worker]);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('plays the exported Mass and impulse comparison offline with desktop keys and mobile touch', async ({
   browser,
   page,

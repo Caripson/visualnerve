@@ -1631,7 +1631,7 @@ test('REST and MCP edit saved physics bodies and keep live removal separate', as
       }
       await inspector.getByRole('button', { name: 'Physics world', exact: true }).click();
       const world = inspector.getByRole('region', { name: 'Physics world', exact: true });
-      const picker = world.getByRole('combobox', { name: 'Saved physics body', exact: true });
+      const picker = world.getByRole('combobox', { name: 'Physics body', exact: true });
       await picker.selectOption(headlessId);
       await world.getByRole('checkbox', { name: 'Show collider', exact: true }).check();
       const headless = project.bodies!.find(({ id }) => id === headlessId)!;
