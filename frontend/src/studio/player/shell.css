@@ -45,3 +45,20 @@ select {
 .standalone-player-status[role='alert'] {
   color: #8b241a;
 }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    background: #17212d;
+    color: #edf2fb;
+  }
+
+  .standalone-player-header {
+    border-color: #4a5970;
+    background: #202936;
+  }
+
+  .standalone-player-status[role='alert'] {
+    color: #ffafb8;
+  }
+}

@@ -82,17 +82,19 @@ function PlayerApp() {
           />
         </label>
       </header>
-      {busy && (
-        <p className="standalone-player-status" role="status">
-          Checking Player files…
-        </p>
-      )}
-      {error && (
-        <p className="standalone-player-status" role="alert">
-          {error}
-        </p>
-      )}
-      {content && <StudioStandalonePlayer key={loadKey} content={content} />}
+      <main>
+        {busy && (
+          <p className="standalone-player-status" role="status">
+            Checking Player files…
+          </p>
+        )}
+        {error && (
+          <p className="standalone-player-status" role="alert">
+            {error}
+          </p>
+        )}
+        {content && <StudioStandalonePlayer key={loadKey} content={content} />}
+      </main>
     </>
   );
 }

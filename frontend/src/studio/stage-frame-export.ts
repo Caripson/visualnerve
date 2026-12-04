@@ -259,7 +259,7 @@ export function studioStageFrameSVG(
       if (content.kind === 'text' || button)
         drawText(content.text, w, h, appearance.textStyle, button);
       else if (content.kind === 'chartNode')
-        drawText(nodes.get(sprite.nodeId ?? '')?.title ?? '', w, h);
+        drawText(nodes.get(sprite.nodeId ?? '')?.title ?? '', w, h, appearance.textStyle);
     }
     art.add('</svg></g>');
   }

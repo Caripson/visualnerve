@@ -1,3 +1,4 @@
+import { topicInk } from '../ui/colors';
 import type { CastContent, SpriteInstance, StudioStageFrame } from './document';
 
 export const stageButtonFontWeight = 600;
@@ -9,15 +10,23 @@ export function stageSpritePaint(
   animatedFill?: string,
 ) {
   const shape = content.kind === 'shape' ? content.style : undefined;
+  const fill = animatedFill ?? shape?.fill;
+  const authoredText = content.kind === 'text' ? content.style : undefined;
+  const hasText =
+    content.kind === 'text' || content.kind === 'button' || content.kind === 'chartNode';
+  const textStyle =
+    hasText && !authoredText?.color && fill && /^#[\da-f]{6}$/i.test(fill)
+      ? { ...authoredText, color: topicInk(fill) }
+      : authoredText;
   const maximumStroke = Math.min(width, height) / 2;
   const strokeWidthPx =
     shape?.strokeWidthPx === undefined ? undefined : Math.min(shape.strokeWidthPx, maximumStroke);
   return {
-    fill: animatedFill ?? shape?.fill,
+    fill,
     stroke: shape?.stroke,
     strokeWidthPx,
     paddingPx: strokeWidthPx === undefined ? undefined : Math.min(8, maximumStroke - strokeWidthPx),
-    textStyle: content.kind === 'text' ? content.style : undefined,
+    textStyle,
   };
 }
 

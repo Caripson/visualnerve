@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { blankGraph } from '../src/model/types';
+import { blankGraph, newNode } from '../src/model/types';
 import {
   emptyStudioProject,
   studioStageFrameMaxPixels,
@@ -182,6 +182,42 @@ it('projects untimed Behavior effects and rejects effects carried over from a di
   expect(untimed.querySelector('rect')?.getAttribute('fill')).toBe('#aabbcc');
   expect(scheduled.getAttribute('opacity')).toBe('0.7');
   expect(scheduled.querySelector('rect')?.getAttribute('fill')).toBe('#ddeeff');
+});
+
+it('retains authored text color and reuses Stage contrast for automatic ink in frame exports', () => {
+  const input = source();
+  const node = newNode(input.graph.diagram.id, { title: 'Linked chart' });
+  input.graph.nodes = [node];
+  input.project.cast = [
+    { id: 'plain', name: 'Plain', content: { kind: 'text', text: 'Light fill' } },
+    { id: 'node', name: 'Chart', content: { kind: 'chartNode' } },
+    {
+      id: 'styled',
+      name: 'Styled',
+      content: { kind: 'text', text: 'Author color', style: { color: '#23664d' } },
+    },
+  ];
+  input.project.sprites = [
+    sprite('light', 'plain', 0),
+    { ...sprite('dark', 'node', 40), nodeId: node.id },
+    sprite('authored', 'styled', 80),
+  ];
+  input.animation = new Map(
+    input.project.sprites.map(({ id, transform }) => [
+      id,
+      pose(id, {
+        position: { xPx: transform.xPx, yPx: transform.yPx },
+        color: id === 'dark' ? '#182437' : '#bbdacb',
+        drivers: { color: 'fill' },
+      }),
+    ]),
+  );
+  const text = [...parse(input).querySelectorAll('text')];
+  expect(text.map((element) => element.getAttribute('fill'))).toEqual([
+    '#000000',
+    '#ffffff',
+    '#23664d',
+  ]);
 });
 
 it('uses the captured body pose over Score motion while keeping the frame background', () => {

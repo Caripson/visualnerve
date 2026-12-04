@@ -4,10 +4,11 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
 import { getStudioProject, type CastContent, type StudioEnvelope } from '../../src/studio/document';
-import type { StudioPlayerContent } from '../../src/studio/player/document';
-import type { buildStudioPlayerPackage } from '../../src/studio/player/package';
+import { projectStudioPlayer, type StudioPlayerContent } from '../../src/studio/player/document';
+import { buildStudioPlayerPackage } from '../../src/studio/player/package';
 import { authored, openWorkspace } from './fixtures';
 import { authorScoreMedia, mediaScoreFixture, sampleSwatchVideo } from './media-clip-fixtures';
 import {
@@ -117,6 +118,141 @@ async function expectOfflineAudience(page: Page, requests: string[]) {
   expect(requests).toEqual([]);
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 }
+
+test('keeps hosted Player playback and its text readouts accessible across viewport sizes', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const { graph } = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const { content } = projectStudioPlayer(
+    graph,
+    {
+      sceneIds: project.scenes.map(({ id }) => id),
+      explainStepIds: [],
+      controlIds: [],
+    },
+    {
+      seed: 42,
+      durationSeconds: 30,
+      queueSignals: {
+        upper: 20,
+        lower: 10,
+        upSignal: 'rush',
+        downSignal: 'normal',
+      },
+    },
+  );
+  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const hosting = await servePackage(unzipSync(new Uint8Array(await archive.arrayBuffer())), true);
+  const viewports = [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+    { width: 768, height: 1024 },
+    { width: 844, height: 390 },
+    { width: 1280, height: 800 },
+    { width: 1920, height: 1080 },
+  ];
+  try {
+    for (const viewport of viewports) {
+      await test.step(`${viewport.width} × ${viewport.height}`, async () => {
+        const viewer = await browser.newContext({
+          viewport,
+          colorScheme: viewport.width < 900 ? 'dark' : 'light',
+          hasTouch: viewport.width < 900,
+          reducedMotion: 'reduce',
+          serviceWorkers: 'block',
+        });
+        try {
+          const page = await viewer.newPage();
+          await page.goto(hosting.url);
+          const player = page
+            .getByRole('main')
+            .getByRole('region', { name: 'Studio Player', exact: true });
+          await expect(player.getByRole('heading', { name: graph.diagram.name })).toBeVisible();
+          if (viewport.width === 390 || viewport.width === 1280) {
+            await page.evaluate(axe.source);
+            const violations = await page.evaluate(async () => {
+              const scanner = (window as typeof window & { axe: typeof axe }).axe;
+              const result = await scanner.run({
+                runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+              });
+              return result.violations.map(({ id, nodes }) => ({
+                id,
+                targets: nodes.map(({ target }) => target),
+              }));
+            });
+            expect(violations).toEqual([]);
+          }
+          const stage = player.getByRole('region', { name: 'Stage', exact: true });
+          const charts = player.getByRole('region', { name: 'Charts', exact: true });
+          const status = player.getByLabel('Playback status', { exact: true });
+          const pause = playerButton(player, 'Pause');
+          const play = playerButton(player, 'Play');
+          const reset = playerButton(player, 'Reset');
+          const open = page.getByLabel('Open Player package', { exact: true });
+          await expect(stage.getByText('Normalday', { exact: true })).toBeVisible();
+          await expect(charts.getByRole('img', { name: 'Chart diagram' })).toBeVisible();
+          expect(
+            await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
+          ).toBe(true);
+          await expect(status).toHaveText('Ready');
+          await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
+          expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+
+          let tab = 'Tab';
+          await page.keyboard.press(tab);
+          if (
+            browserName === 'webkit' &&
+            process.platform === 'darwin' &&
+            !(await open.evaluate((element) => document.activeElement === element))
+          ) {
+            // macOS WebKit can require Option+Tab to reach form controls.
+            tab = 'Alt+Tab';
+            await page.keyboard.press(tab);
+          }
+          await expect(open).toBeFocused();
+          await page.keyboard.press(tab);
+          await expect(play).toBeFocused();
+          await expect(play).toHaveCSS('outline-style', 'solid');
+          await expect(play).toHaveCSS('outline-width', '2px');
+          await expect(play).toBeInViewport();
+          await page.keyboard.press('Enter');
+          await expect(status).toHaveText('Playing');
+          await expect(stage.getByText('Rush', { exact: true })).toBeVisible();
+          await expect(charts.getByLabel('Queue length', { exact: true })).toHaveText(/^[1-9]\d*$/);
+          await page.keyboard.press(tab);
+          await expect(pause).toBeFocused();
+          await expect(pause).toHaveCSS('outline-style', 'solid');
+          await page.keyboard.press('Enter');
+          await expect(status).toHaveText('Paused');
+          await page.keyboard.press(tab);
+          await expect(reset).toBeFocused();
+          await expect(reset).toHaveCSS('outline-style', 'solid');
+          await page.keyboard.press('Space');
+          await expect(status).toHaveText('Ready');
+          await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
+          if (viewport.width === 844) {
+            await play.tap();
+            await expect(status).toHaveText('Playing');
+            await pause.tap();
+            await expect(status).toHaveText('Paused');
+            await reset.tap();
+            await expect(status).toHaveText('Ready');
+          }
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(viewport.width);
+        } finally {
+          await viewer.close();
+        }
+      });
+    }
+  } finally {
+    await hosting.close();
+  }
+});
 
 test('plays saved Score tempo from an offline Player ZIP without speeding up simulation time', async ({
   browser,
