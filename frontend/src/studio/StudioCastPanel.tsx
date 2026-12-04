@@ -16,6 +16,8 @@ import {
   Video,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { behaviorDocumentLimits } from '../behaviors/document';
+import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
 import { writeStudioBehaviorDrag } from './behavior-drag';
@@ -113,6 +115,7 @@ interface StudioCastPanelProps {
   onEditContent?: (id: string) => void;
   onDelete?: (id: string) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
+  onEditScript?: (id?: string) => void;
   onOpenBehaviorLibrary?: () => void;
   onOpenCollections?: () => void;
   onAttachBehavior?: (id: string, scopes: readonly ('sprite' | 'frame')[]) => void;
@@ -135,6 +138,7 @@ export function StudioCastPanel({
   onEditContent,
   onDelete,
   onOpenBehavior,
+  onEditScript,
   onOpenBehaviorLibrary,
   onOpenCollections,
   onAttachBehavior,
@@ -575,6 +579,8 @@ export function StudioCastPanel({
           reveal={castType === 'behaviors' || !!search}
           searching={!!search}
           onOpenBehavior={onOpenBehavior}
+          onEditScript={onEditScript}
+          canCreateScript={!busy && behaviors.length < behaviorDocumentLimits.definitions}
           onOpenBehaviorLibrary={onOpenBehaviorLibrary}
           diagramId={graph?.diagram.id}
           onAttachBehavior={onAttachBehavior}
@@ -783,10 +789,16 @@ function CastBehaviors({
   reveal,
   searching,
   onOpenBehavior,
+  onEditScript,
+  canCreateScript,
   onOpenBehaviorLibrary,
   onAttachBehavior,
   diagramId,
-}: Pick<StudioCastPanelProps, 'onOpenBehavior' | 'onOpenBehaviorLibrary' | 'onAttachBehavior'> & {
+}: Pick<
+  StudioCastPanelProps,
+  'onOpenBehavior' | 'onOpenBehaviorLibrary' | 'onAttachBehavior' | 'onEditScript'
+> & {
+  canCreateScript: boolean;
   behaviors: readonly CastBehavior[];
   reveal: boolean;
   searching: boolean;
@@ -800,6 +812,11 @@ function CastBehaviors({
     >
       <summary>Behaviors ({behaviors.length})</summary>
       <div className="studio-cast-behaviors-content">
+        {onEditScript && (
+          <button type="button" disabled={!canCreateScript} onClick={() => onEditScript()}>
+            New Cast script
+          </button>
+        )}
         {onOpenBehaviorLibrary && (
           <button type="button" onClick={onOpenBehaviorLibrary}>
             Open Behavior library
@@ -809,7 +826,18 @@ function CastBehaviors({
           <ul aria-label="Behavior definitions" className="studio-cast-behaviors-list">
             {behaviors.map(({ definition, type, uses, target, attachScopes }) => (
               <li key={definition.id}>
-                <strong>{definition.name}</strong>
+                {onEditScript && definition.version === BEHAVIOR_STUDIO_VERSION ? (
+                  <button
+                    type="button"
+                    className="studio-cast-script-name"
+                    aria-label={`Edit source · ${definition.name}`}
+                    onClick={() => onEditScript(definition.id)}
+                  >
+                    {definition.name}
+                  </button>
+                ) : (
+                  <strong>{definition.name}</strong>
+                )}
                 <small>
                   v{definition.version} · {type}
                 </small>
@@ -839,15 +867,19 @@ function CastBehaviors({
                 ) : (
                   <small>Unused</small>
                 )}
-                {onOpenBehavior && target && (
-                  <button
-                    type="button"
-                    aria-label={`${behaviorActions[target.kind]} · ${definition.name}`}
-                    onClick={() => onOpenBehavior(definition.id, target)}
-                  >
-                    {behaviorActions[target.kind]}
-                  </button>
-                )}
+                {onOpenBehavior &&
+                  target &&
+                  (uses.length > 0 ||
+                    !onEditScript ||
+                    definition.version !== BEHAVIOR_STUDIO_VERSION) && (
+                    <button
+                      type="button"
+                      aria-label={`${behaviorActions[target.kind]} · ${definition.name}`}
+                      onClick={() => onOpenBehavior(definition.id, target)}
+                    >
+                      {behaviorActions[target.kind]}
+                    </button>
+                  )}
                 {diagramId && onAttachBehavior && attachScopes.length > 0 && (
                   <button
                     type="button"

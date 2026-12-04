@@ -34,7 +34,8 @@ import {
   type StudioControlCommand,
   type StudioExploreIntent,
 } from '../simulation/protocol';
-import { getBehaviorLibrary } from '../behaviors/document';
+import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/document';
+import { compileStudioBehavior, type BehaviorStudioScope } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
   emptyStudioProject,
@@ -541,6 +542,10 @@ function StudioWorkspaceView({
   const [layoutSetError, setLayoutSetError] = useState('');
   const [castId, setCastId] = useState<string>();
   const [castCollectionsOpen, setCastCollectionsOpen] = useState(false);
+  const [castScript, setCastScript] = useState<{
+    definition?: BehaviorDefinition;
+    scope: BehaviorStudioScope;
+  }>();
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [inspectorTarget, setInspectorTarget] = useState<
     'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore' | 'physics'
@@ -552,6 +557,7 @@ function StudioWorkspaceView({
     { definitionId: string } & StudioCastBehaviorTarget
   >();
   const [behaviorScope, setBehaviorScope] = useState<'sprite' | 'span'>('sprite');
+  const [spriteScriptRequest, setSpriteScriptRequest] = useState<{ spriteId: string }>();
   const [behaviorAttachment, setBehaviorAttachment] = useState<{
     definitionId: string;
     scopes: readonly ('sprite' | 'frame')[];
@@ -789,6 +795,9 @@ function StudioWorkspaceView({
   useEffect(() => {
     if (behaviorAttachment && (!attachingDefinition || !editable)) setBehaviorAttachment(undefined);
   }, [attachingDefinition, behaviorAttachment, editable]);
+  useEffect(() => {
+    if (castScript && !editable) setCastScript(undefined);
+  }, [castScript, editable]);
   const authoredActivationIndex = useMemo(
     () => indexStudioSpriteActivations(stageAudience ? project : undefined, behaviorDefinitions),
     [behaviorDefinitions, project, stageAudience],
@@ -1421,11 +1430,34 @@ function StudioWorkspaceView({
     onOpenBehaviorLibrary(definitionId);
   }
 
+  function openCastScript(definitionId?: string) {
+    const definition = behaviorDefinitions.find(({ id }) => id === definitionId);
+    if (definitionId && definition?.version !== BEHAVIOR_STUDIO_VERSION) return;
+    const scope =
+      definition &&
+      !compileStudioBehavior(
+        definition.draftSource ?? definition.source,
+        definition.version,
+        'sprite',
+      ).ok
+        ? 'frame'
+        : 'sprite';
+    setCastScript({ definition, scope });
+  }
+
+  function openSpriteScripts(spriteId: string) {
+    setBehaviorRequest(undefined);
+    chooseSprite(spriteId);
+    setSpriteScriptRequest({ spriteId });
+    revealPanel('inspector');
+  }
+
   function openCastBehavior(definitionId: string, target: StudioCastBehaviorTarget) {
     if (target.kind === 'library') {
       openBehaviorLibrary(definitionId);
       return;
     }
+    setSpriteScriptRequest(undefined);
     setBehaviorRequest({ ...target, definitionId });
     switch (target.kind) {
       case 'sprite':
@@ -2192,6 +2224,9 @@ function StudioWorkspaceView({
                 selection={selection.spriteId}
                 choose={chooseSprite}
                 interactive={!!recording || (canEditStage && !livePosition)}
+                onOpenScript={
+                  canEditStage && !livePosition && !recording ? openSpriteScripts : undefined
+                }
                 onDropBehavior={
                   canEditStage && !livePosition && !recording
                     ? (definitionId, spriteId) => attachDroppedBehavior(definitionId, { spriteId })
@@ -2325,6 +2360,7 @@ function StudioWorkspaceView({
       }
       onEditContent={editable && !run ? editCastContent : undefined}
       onOpenBehavior={openCastBehavior}
+      onEditScript={editable ? openCastScript : undefined}
       onOpenBehaviorLibrary={openBehaviorLibrary}
       onOpenCollections={editable ? () => setCastCollectionsOpen(true) : undefined}
       onAttachBehavior={
@@ -2453,6 +2489,11 @@ function StudioWorkspaceView({
                     : selected.name
                 }
                 selectionRequest={spriteBehaviorRequest}
+                focusRequest={
+                  !behaviorSpan && spriteScriptRequest?.spriteId === selected.id
+                    ? spriteScriptRequest
+                    : undefined
+                }
                 bindings={
                   project?.behaviorInstances?.filter(
                     ({ spriteId, spanId, definitionId }) =>
@@ -2477,6 +2518,19 @@ function StudioWorkspaceView({
                   edit('Save Studio Behavior source', (current) => ({
                     graph: saveStudioBehaviorDefinition(current, 'sprite', definition),
                   }))
+                }
+                onSaveAndAttach={(definition) =>
+                  edit(
+                    behaviorSpan
+                      ? 'Save and attach span Behavior'
+                      : 'Save and attach sprite Behavior',
+                    (current) =>
+                      attachStudioBehavior(
+                        saveStudioBehaviorDefinition(current, 'sprite', definition),
+                        spriteBehaviorTarget,
+                        definition.id,
+                      ),
+                  )
                 }
                 onSetBinding={(binding) =>
                   edit(behaviorSpan ? 'Set span Behavior' : 'Set sprite Behavior', (current) => ({
@@ -3371,6 +3425,15 @@ function StudioWorkspaceView({
                 graph: saveStudioBehaviorDefinition(current, 'frame', definition),
               }))
             }
+            onSaveAndAttach={(definition) =>
+              edit('Save and attach frame Behavior', (current) =>
+                attachStudioBehavior(
+                  saveStudioBehaviorDefinition(current, 'frame', definition),
+                  frameTarget,
+                  definition.id,
+                ),
+              )
+            }
             onSetBinding={(binding) =>
               edit('Set frame Behavior', (current) => ({
                 graph: setStudioBehaviorBinding(current, frameTarget, binding),
@@ -3593,6 +3656,28 @@ function StudioWorkspaceView({
           onAttach={(target) => attachCastBehavior(attachingDefinition.id, target)}
           close={() => setBehaviorAttachment(undefined)}
         />
+      )}
+      {editable && castScript && (
+        <Modal
+          title={castScript.definition ? 'Edit Cast script' : 'New Cast script'}
+          close={() => setCastScript(undefined)}
+        >
+          <StudioBehaviorEditor
+            graph={graph}
+            scope={castScript.scope}
+            targetLabel="Cast"
+            bindings={[]}
+            sourceOnly={{
+              definition: castScript.definition,
+              close: () => setCastScript(undefined),
+            }}
+            onSaveDefinition={(definition, scope) =>
+              edit('Save Cast script', (current) => ({
+                graph: saveStudioBehaviorDefinition(current, scope, definition),
+              }))
+            }
+          />
+        </Modal>
       )}
       {editable && (reviewedPlayerPreparation || (playerExport?.kind === 'manual' && project)) && (
         <StudioPlayerExportDialog

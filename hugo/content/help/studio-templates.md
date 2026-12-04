@@ -24,6 +24,15 @@ Open the panels you need from **Window**. Drag a panel's title bar to a marked e
 
 Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to float it. Add **Shift** to move the entire tab group. Choose a panel's **Maximize** button for more room. Press **Escape** or choose **Restore** to return to the saved arrangement with focus on the **Maximize** button.
 
+## Edit on Score, Stage and Cast
+
+- **Transitions.** Click a frame or drag a range on the **Transitions** track. Set the fade direction and duration in the dialog. Click a saved point to edit it.
+- **Frame scripts.** Click a frame on **Frame code**. Choose **New Behavior**, then **Save and attach** to save the source and attach it to that frame.
+- **Object scripts.** Right-click a Stage sprite and choose **Script** to open its Behaviors in Inspector. With the sprite focused, **Shift + F10** opens the same menu.
+- **Reusable scripts.** Open **Behaviors** in Cast and choose **New Cast script**. Click a saved script's name to edit its source. Drag it to a sprite, span or frame, or choose **Attach Behavior**.
+
+Review the exact saved source and allow it before enabling a new attachment. [Studio events in the Language Reference](/help/visual-nerve-script/#studio-events)
+
 ## Pick an example
 
 ### Whiteboard walkthrough

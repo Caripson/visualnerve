@@ -13,6 +13,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
@@ -89,6 +90,76 @@ const arrowOffsets = {
   ArrowLeft: { xPx: -1, yPx: 0 },
   ArrowRight: { xPx: 1, yPx: 0 },
 };
+
+type SpriteScriptAnchor = {
+  diagramId: string;
+  spriteId: string;
+  left: number;
+  top: number;
+  control: HTMLButtonElement;
+};
+
+function StageScriptMenu({
+  anchor,
+  close,
+  open,
+}: {
+  anchor: SpriteScriptAnchor;
+  close: () => void;
+  open: (id: string) => void;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = menu.current;
+    if (!element) return;
+    const { width, height } = element.getBoundingClientRect();
+    element.style.left = `${Math.max(4, Math.min(anchor.left, window.innerWidth - width - 4))}px`;
+    element.style.top = `${Math.max(4, Math.min(anchor.top, window.innerHeight - height - 4))}px`;
+    element.querySelector('button')?.focus({ preventScroll: true });
+  }, [anchor]);
+  useEffect(() => {
+    const outside = (event: globalThis.PointerEvent) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) close();
+    };
+    window.addEventListener('pointerdown', outside, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [close]);
+  return createPortal(
+    <div
+      ref={menu}
+      className="toolbar-menu-panel studio-stage-script-menu"
+      role="menu"
+      aria-label="Sprite actions"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) close();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        anchor.control.focus({ preventScroll: true });
+      }}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => {
+          close();
+          open(anchor.spriteId);
+        }}
+      >
+        Script
+      </button>
+    </div>,
+    document.fullscreenElement ?? document.body,
+  );
+}
 
 function samePosition(a: StagePosition, b: StagePosition) {
   return a.xPx === b.xPx && a.yPx === b.yPx;
@@ -275,6 +346,7 @@ export function StudioStageSprites({
   physics,
   colliderOutline,
   onPhysicsCommand,
+  onOpenScript,
   onDropBehavior,
   spriteActivationIds,
   onActivateSprite,
@@ -298,6 +370,7 @@ export function StudioStageSprites({
   physics?: StudioPhysicsSnapshot;
   colliderOutline?: StudioStageCollider;
   onPhysicsCommand?: (command: StudioPhysicsCommand) => void;
+  onOpenScript?: (spriteId: string) => void;
   onDropBehavior?: (definitionId: string, spriteId: string) => void;
   spriteActivationIds?: ReadonlySet<string>;
   onActivateSprite?: (spriteId: string, input: StageActivationInput) => void;
@@ -309,6 +382,8 @@ export function StudioStageSprites({
   const drag = useRef<Drag | undefined>(undefined);
   const [preview, setPreview] = useState<{ spriteId: string; position: StagePosition }>();
   const [behaviorDrop, setBehaviorDrop] = useState<string>();
+  const [scriptAnchor, setScriptAnchor] = useState<SpriteScriptAnchor>();
+  const closeScriptMenu = useCallback(() => setScriptAnchor(undefined), []);
   const hasVisibleArtwork = transitionOpacity > 0;
   const dropBehavior = hasVisibleArtwork ? onDropBehavior : undefined;
   const cast = useMemo(
@@ -341,6 +416,13 @@ export function StudioStageSprites({
   );
   const recordingSprite = positionRecording?.spriteId;
   const recordingKey = positionRecording?.key;
+  const openScript = hasVisibleArtwork && interactive && !recordingKey ? onOpenScript : undefined;
+  const activeScriptAnchor =
+    openScript &&
+    scriptAnchor?.diagramId === diagramId &&
+    project.sprites.some(({ id }) => id === scriptAnchor.spriteId)
+      ? scriptAnchor
+      : undefined;
   const recordingControl = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!recordingKey) return;
@@ -410,6 +492,7 @@ export function StudioStageSprites({
   function start(event: PointerEvent<HTMLButtonElement>, sprite: SpriteInstance, bodyId?: string) {
     if (
       event.button !== 0 ||
+      (event.ctrlKey && openScript) ||
       event.isPrimary === false ||
       drag.current ||
       !(bodyId ? onPhysicsCommand : interactive) ||
@@ -521,6 +604,21 @@ export function StudioStageSprites({
     move(sprite.id, {
       xPx: origin.xPx + amount * xPx,
       yPx: origin.yPx + amount * yPx,
+    });
+  }
+
+  function showScriptMenu(
+    control: HTMLButtonElement,
+    spriteId: string,
+    point?: { x: number; y: number },
+  ) {
+    const bounds = control.getBoundingClientRect();
+    setScriptAnchor({
+      control,
+      diagramId,
+      spriteId,
+      left: point?.x ?? bounds.left,
+      top: point?.y ?? bounds.bottom,
     });
   }
 
@@ -645,7 +743,7 @@ export function StudioStageSprites({
               )}
               {hasVisibleArtwork &&
                 interactive &&
-                !sprite.locked &&
+                (!sprite.locked || !!openScript) &&
                 !activate &&
                 (!recordingSprite || recordingSprite === sprite.id) && (
                   <button
@@ -657,15 +755,41 @@ export function StudioStageSprites({
                         ? `Record position for ${sprite.name}`
                         : `Select sprite ${sprite.name}`
                     }
+                    aria-haspopup={openScript ? 'menu' : undefined}
+                    aria-expanded={
+                      openScript ? activeScriptAnchor?.spriteId === sprite.id : undefined
+                    }
+                    aria-keyshortcuts={openScript ? 'Shift+F10' : undefined}
                     onPointerDown={(event) => start(event, sprite)}
                     onPointerMove={update}
                     onPointerUp={(event) => finish(event, true)}
                     onPointerCancel={(event) => finish(event, false)}
                     onLostPointerCapture={(event) => finish(event, false)}
-                    onKeyDown={(event) => onKey(event, sprite)}
+                    onContextMenu={
+                      openScript
+                        ? (event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            showScriptMenu(event.currentTarget, sprite.id, {
+                              x: event.clientX,
+                              y: event.clientY,
+                            });
+                          }
+                        : undefined
+                    }
+                    onKeyDown={(event) => {
+                      if (
+                        openScript &&
+                        (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        showScriptMenu(event.currentTarget, sprite.id);
+                      } else onKey(event, sprite);
+                    }}
                     onClick={(event) => {
                       event.stopPropagation();
-                      if (event.detail === 0 && !recordingKey) choose(sprite.id);
+                      if ((event.detail === 0 || sprite.locked) && !recordingKey) choose(sprite.id);
                     }}
                   />
                 )}
@@ -692,6 +816,9 @@ export function StudioStageSprites({
           );
         })}
       </div>
+      {openScript && activeScriptAnchor && (
+        <StageScriptMenu anchor={activeScriptAnchor} close={closeScriptMenu} open={openScript} />
+      )}
       {colliderOutline && (
         <div className="studio-stage-layer" aria-hidden="true">
           <StudioCollider outline={colliderOutline} />

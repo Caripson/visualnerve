@@ -152,6 +152,91 @@ test('opens the saved frame code from its timeline position with the keyboard', 
   await expect(point).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('writes frame code at an empty Score cell and reuses it at another frame', async ({
+  page,
+}) => {
+  await loadProject(page, 'queue-behaviors', 'Studio · Checkout Behaviors');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const lane = score.getByRole('button', { name: 'Open frame code on timeline', exact: true });
+  const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  const frameCode = (frame: number) =>
+    score.getByRole('button', { name: `Frame code at frame ${frame}`, exact: true });
+  const selectEmptyFrame = async (frame: number) => {
+    await expect(frameCode(frame)).toHaveCount(0);
+    await lane.scrollIntoViewIfNeeded();
+    await score.getByRole('region', { name: 'Score channels and frames' }).evaluate((element) => {
+      element.scrollLeft = 0;
+    });
+    const bounds = (await lane.boundingBox())!;
+    const frameCount = Number(await ruler.getAttribute('aria-valuemax')) + 1;
+    await page.mouse.click(
+      bounds.x + ((frame + 0.5) * bounds.width) / frameCount,
+      bounds.y + bounds.height / 2,
+    );
+    const target = code.getByRole('region', {
+      name: `Frame Behaviors for Checkout · Frame ${frame}`,
+      exact: true,
+    });
+    await expect(target).toBeVisible();
+    await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue(String(frame));
+    return target;
+  };
+
+  const target = await selectEmptyFrame(17);
+  const name = 'Signal at authored frame';
+  const source = 'on frameEntered\n  signal score "authored-at-frame"\nend';
+  await target.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  const form = target.getByRole('form', { name: 'Edit Studio Behavior source', exact: true });
+  const nameInput = form.getByRole('textbox', { name: 'Name', exact: true });
+  const script = form.getByRole('textbox', { name: /Visual Nerve Script/ });
+  await expect(script).toHaveValue(/^on frameEntered/);
+  await nameInput.fill(name);
+  await script.fill(source);
+  await expect(form.getByRole('button', { name: 'Save and attach', exact: true })).toBeEnabled();
+  await nameInput.press('Enter');
+  await expect(frameCode(17)).toBeVisible();
+  const savedOption = target.getByRole('option', { name, exact: true });
+  await expect(savedOption).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(frameCode(17)).toHaveCount(0);
+  await expect(savedOption).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(frameCode(17)).toBeVisible();
+
+  const binding = target.getByRole('group', { name, exact: true });
+  const enabled = binding.getByRole('checkbox', { name: 'Enabled', exact: true });
+  await expect(enabled).toBeDisabled();
+  await expect(enabled).not.toBeChecked();
+  await target.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  const review = target.getByRole('group', { name: `Review ${name}`, exact: true });
+  await expect(review.locator('code')).toHaveJSProperty('textContent', source);
+  await review.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+  await expect(enabled).toBeEnabled();
+  await enabled.check();
+
+  const next = await selectEmptyFrame(21);
+  const savedBehavior = next.getByRole('combobox', { name: 'Saved Behavior', exact: true });
+  await savedBehavior.selectOption({ label: name });
+  await next.getByRole('button', { name: 'Attach Behavior', exact: true }).click();
+  await expect(frameCode(21)).toBeVisible();
+  const definitionId = await savedBehavior.inputValue();
+  const exported = await exportStudio(page);
+  expect(exported.graph.diagram.settings.behaviors?.definitions).toContainEqual({
+    id: definitionId,
+    name,
+    source,
+    version: 4,
+  });
+  const project = authored(exported);
+  expect(
+    project.frameBehaviors?.filter((binding) => binding.definitionId === definitionId),
+  ).toEqual([
+    expect.objectContaining({ sceneId: project.scenes[0].id, frame: 17, enabled: true }),
+    expect.objectContaining({ sceneId: project.scenes[0].id, frame: 21, enabled: true }),
+  ]);
+});
+
 test('authors and moves Score markers and cues in the timeline without changing a paused run', async ({
   page,
 }) => {

@@ -44,9 +44,15 @@ export interface StudioBehaviorEditorProps {
   bindings: readonly StudioBehaviorBindingInput[];
   disabled?: boolean;
   selectionRequest?: { definitionId: string; bindingId?: string };
-  onSaveDefinition: (definition: BehaviorDefinition) => void | Promise<void>;
-  onSetBinding: (binding: StudioBehaviorBindingInput) => void | Promise<void>;
-  onRemoveBinding: (id: string) => void | Promise<void>;
+  focusRequest?: object;
+  sourceOnly?: { definition?: BehaviorDefinition; close: () => void };
+  onSaveDefinition: (
+    definition: BehaviorDefinition,
+    scope: BehaviorStudioScope,
+  ) => void | Promise<void>;
+  onSaveAndAttach?: (definition: BehaviorDefinition) => void | Promise<void>;
+  onSetBinding?: (binding: StudioBehaviorBindingInput) => void | Promise<void>;
+  onRemoveBinding?: (id: string) => void | Promise<void>;
   activationPreset?: {
     markers: readonly Pick<StudioMarker, 'id' | 'name'>[];
     onCreate: (
@@ -147,6 +153,16 @@ type Draft = {
   original?: BehaviorDefinition;
 };
 
+function studioBehaviorStarterSource(scope: BehaviorStudioScope) {
+  return `on ${scope === 'sprite' ? 'spriteEntered' : 'frameEntered'}\nend`;
+}
+
+function sourceDraft(scope: BehaviorStudioScope, definition?: BehaviorDefinition): Draft {
+  return definition
+    ? { ...definition, source: definition.draftSource ?? definition.source, original: definition }
+    : { id: crypto.randomUUID(), name: '', source: studioBehaviorStarterSource(scope) };
+}
+
 function exactSource(definition: BehaviorDefinition | undefined, reviewed: BehaviorDefinition) {
   return (
     definition?.id === reviewed.id &&
@@ -199,17 +215,23 @@ export async function reviewSavedStudioSource(
 
 export function StudioBehaviorEditor({
   graph,
-  scope,
+  scope: initialScope,
   spanScope,
   targetLabel,
   bindings,
   disabled = false,
   selectionRequest,
+  focusRequest,
+  sourceOnly,
   onSaveDefinition,
+  onSaveAndAttach,
   onSetBinding,
   onRemoveBinding,
   activationPreset,
 }: StudioBehaviorEditorProps) {
+  const [sourceScope, setSourceScope] = useState(initialScope);
+  const scope = sourceOnly ? sourceScope : initialScope;
+  const isSourceOnly = !!sourceOnly;
   const diagramId = graph.diagram.id;
   const { definitions } = getBehaviorLibrary(graph);
   const sprites = useMemo(() => getStudioProject(graph)?.sprites ?? [], [graph]);
@@ -218,16 +240,18 @@ export function StudioBehaviorEditor({
   const grants = useStore(behaviorTrust, ({ grants }) => grants);
   const versions = useMemo(
     () =>
-      definitions
-        .filter(({ version }) => version === BEHAVIOR_STUDIO_VERSION)
-        .map((definition) => ({
-          definition,
-          compiled: compileStudioBehavior(definition.source, definition.version, scope),
-          draft: definition.draftSource
-            ? compileStudioBehavior(definition.draftSource, definition.version, scope)
-            : undefined,
-        })),
-    [definitions, scope],
+      isSourceOnly
+        ? []
+        : definitions
+            .filter(({ version }) => version === BEHAVIOR_STUDIO_VERSION)
+            .map((definition) => ({
+              definition,
+              compiled: compileStudioBehavior(definition.source, definition.version, scope),
+              draft: definition.draftSource
+                ? compileStudioBehavior(definition.draftSource, definition.version, scope)
+                : undefined,
+            })),
+    [definitions, scope, isSourceOnly],
   );
   const choices = versions.filter(
     ({ compiled, draft, definition }) =>
@@ -236,7 +260,9 @@ export function StudioBehaviorEditor({
       bindings.some(({ definitionId }) => definitionId === definition.id),
   );
   const [selectedId, setSelectedId] = useState('');
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<Draft | undefined>(() =>
+    sourceOnly ? sourceDraft(scope, sourceOnly.definition) : undefined,
+  );
   const [review, setReview] = useState<BehaviorDefinition>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -317,6 +343,12 @@ export function StudioBehaviorEditor({
   function save(event: FormEvent) {
     event.preventDefault();
     if (!draft || !draft.name.trim() || !draftCheck?.ok) return;
+    const saveAndAttach =
+      !draft.original &&
+      !sourceOnly &&
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'attach'
+        ? onSaveAndAttach
+        : undefined;
     perform(async () => {
       const current = definitions.find(({ id }) => id === draft.id);
       if (
@@ -333,7 +365,9 @@ export function StudioBehaviorEditor({
         version: BEHAVIOR_STUDIO_VERSION,
         source: draft.source,
       };
-      await onSaveDefinition(definition);
+      if (saveAndAttach) await saveAndAttach(definition);
+      else await onSaveDefinition(definition, scope);
+      sourceOnly?.close();
       setSelectedId(definition.id);
       setDraft(undefined);
       setReview(undefined);
@@ -345,7 +379,7 @@ export function StudioBehaviorEditor({
     const parameters = {};
     const configured = validateBehaviorBindings(selected.compiled.program, parameters).ok;
     perform(() =>
-      onSetBinding({
+      onSetBinding?.({
         id: crypto.randomUUID(),
         definitionId: selectedDefinition.id,
         enabled: approved && configured,
@@ -372,12 +406,93 @@ export function StudioBehaviorEditor({
         enabled: false,
         parameters,
       };
-      if (saved) await onSetBinding(binding);
+      if (saved) await onSetBinding?.(binding);
       else await presets.onCreate(definition, binding);
       setSelectedId(definition.id);
       setDraft(undefined);
       setReview(undefined);
     });
+  }
+
+  const draftForm = draft && (
+    <form
+      className="studio-behavior-source"
+      onSubmit={save}
+      aria-label="Edit Studio Behavior source"
+    >
+      <label>
+        Name{' '}
+        <input
+          data-modal-initial-focus={isSourceOnly ? '' : undefined}
+          value={draft.name}
+          required
+          maxLength={behaviorDocumentLimits.name}
+          disabled={busy}
+          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+        />
+      </label>
+      <label>
+        Visual Nerve Script · v{BEHAVIOR_STUDIO_VERSION}
+        <textarea
+          value={draft.source}
+          rows={7}
+          maxLength={behaviorDocumentLimits.source}
+          spellCheck={false}
+          autoCapitalize="off"
+          disabled={busy}
+          onChange={(event) => setDraft({ ...draft, source: event.target.value })}
+        />
+      </label>
+      {draftCheck && !draftCheck.ok && (
+        <BehaviorDiagnosticMessage diagnostic={draftCheck.error} studio />
+      )}
+      <div className="studio-behavior-actions">
+        {!draft.original && !sourceOnly && onSaveAndAttach && (
+          <button
+            type="submit"
+            value="attach"
+            disabled={busy || !draft.name.trim() || !draftCheck?.ok}
+          >
+            Save and attach
+          </button>
+        )}
+        <button type="submit" disabled={busy || !draft.name.trim() || !draftCheck?.ok}>
+          Save source
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={sourceOnly?.close ?? (() => setDraft(undefined))}
+        >
+          Cancel editing
+        </button>
+      </div>
+    </form>
+  );
+  if (sourceOnly) {
+    return (
+      <section className="studio-behavior-editor" aria-label="Cast script source">
+        <label>
+          Script scope
+          <select
+            value={scope}
+            disabled={busy}
+            onChange={(event) => {
+              const next = event.currentTarget.value === 'frame' ? 'frame' : 'sprite';
+              if (!draft?.original && draft?.source === studioBehaviorStarterSource(scope))
+                setDraft({ ...draft, source: studioBehaviorStarterSource(next) });
+              setSourceScope(next);
+              setError('');
+            }}
+          >
+            <option value="sprite">Sprite</option>
+            <option value="frame">Score frame</option>
+          </select>
+        </label>
+        {draftForm}
+        {error && <p role="alert">{error}</p>}
+      </section>
+    );
   }
 
   const editorLabel =
@@ -392,7 +507,9 @@ export function StudioBehaviorEditor({
         Saved Behavior
         <select
           ref={savedBehavior}
-          data-studio-request-focus={requestedId && !requestedBindingId ? '' : undefined}
+          data-studio-request-focus={
+            focusRequest || (requestedId && !requestedBindingId) ? '' : undefined
+          }
           value={selectedDefinition?.id ?? ''}
           disabled={busy}
           onChange={(event) => {
@@ -416,11 +533,7 @@ export function StudioBehaviorEditor({
           disabled={busy || definitions.length >= behaviorDocumentLimits.definitions}
           onClick={() => {
             setSelectedId('');
-            setDraft({
-              id: crypto.randomUUID(),
-              name: '',
-              source: `on ${scope === 'sprite' ? 'spriteEntered' : 'frameEntered'}\nend`,
-            });
+            setDraft(sourceDraft(scope));
             setReview(undefined);
             setError('');
           }}
@@ -432,11 +545,7 @@ export function StudioBehaviorEditor({
             type="button"
             disabled={busy}
             onClick={() => {
-              setDraft({
-                ...selectedDefinition,
-                source: selectedDefinition.draftSource ?? selectedDefinition.source,
-                original: selectedDefinition,
-              });
+              setDraft(sourceDraft(scope, selectedDefinition));
               setReview(undefined);
               setError('');
             }}
@@ -511,47 +620,7 @@ export function StudioBehaviorEditor({
           )}
         </details>
       )}
-      {draft && (
-        <form
-          className="studio-behavior-source"
-          onSubmit={save}
-          aria-label="Edit Studio Behavior source"
-        >
-          <label>
-            Name{' '}
-            <input
-              value={draft.name}
-              required
-              maxLength={behaviorDocumentLimits.name}
-              disabled={busy}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-            />
-          </label>
-          <label>
-            Visual Nerve Script · v{BEHAVIOR_STUDIO_VERSION}
-            <textarea
-              value={draft.source}
-              rows={7}
-              maxLength={behaviorDocumentLimits.source}
-              spellCheck={false}
-              autoCapitalize="off"
-              disabled={busy}
-              onChange={(event) => setDraft({ ...draft, source: event.target.value })}
-            />
-          </label>
-          {draftCheck && !draftCheck.ok && (
-            <BehaviorDiagnosticMessage diagnostic={draftCheck.error} studio />
-          )}
-          <div className="studio-behavior-actions">
-            <button type="submit" disabled={busy || !draft.name.trim() || !draftCheck?.ok}>
-              Save source
-            </button>
-            <button type="button" disabled={busy} onClick={() => setDraft(undefined)}>
-              Cancel editing
-            </button>
-          </div>
-        </form>
-      )}
+      {draftForm}
       {review && (
         <div className="studio-behavior-source" role="group" aria-label={`Review ${review.name}`}>
           <p>Allow this exact source to run while this project is open in this tab.</p>
@@ -611,7 +680,7 @@ export function StudioBehaviorEditor({
                 disabled={!binding.enabled && (!configured || !configured.ok || !reviewed)}
                 onChange={(event) => {
                   const enabled = event.target.checked;
-                  perform(() => onSetBinding({ ...binding, enabled }));
+                  perform(() => onSetBinding?.({ ...binding, enabled }));
                 }}
               />
               Enabled
@@ -632,7 +701,7 @@ export function StudioBehaviorEditor({
                         onChange={(event) => {
                           const recipient = event.currentTarget.value;
                           perform(() =>
-                            onSetBinding({
+                            onSetBinding?.({
                               ...binding,
                               parameters: { ...binding.parameters, [parameter.name]: recipient },
                             }),
@@ -666,7 +735,7 @@ export function StudioBehaviorEditor({
                       }
                       onChange={(target) =>
                         perform(() =>
-                          onSetBinding({
+                          onSetBinding?.({
                             ...binding,
                             parameters: { ...binding.parameters, target },
                           }),
@@ -688,7 +757,7 @@ export function StudioBehaviorEditor({
                       onApply={(next) => {
                         if (next !== amount)
                           perform(() =>
-                            onSetBinding({
+                            onSetBinding?.({
                               ...binding,
                               parameters: { ...binding.parameters, amount: next },
                             }),
@@ -718,7 +787,7 @@ export function StudioBehaviorEditor({
                           writable: true,
                           configurable: true,
                         });
-                      perform(() => onSetBinding({ ...binding, parameters }));
+                      perform(() => onSetBinding?.({ ...binding, parameters }));
                     }}
                   />
                 );
@@ -729,7 +798,7 @@ export function StudioBehaviorEditor({
             {definition && !definition.compiled.ok && (
               <BehaviorDiagnosticMessage diagnostic={definition.compiled.error} studio />
             )}
-            <button type="button" onClick={() => perform(() => onRemoveBinding(binding.id))}>
+            <button type="button" onClick={() => perform(() => onRemoveBinding?.(binding.id))}>
               Remove Behavior
             </button>
           </fieldset>
