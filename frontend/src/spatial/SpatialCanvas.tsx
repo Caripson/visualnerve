@@ -635,7 +635,10 @@ export function SpatialCanvas(props: SpatialCanvasProps) {
       selectMany: (nodeIds, edgeIds) =>
         useEditor.setState({ selectedNodes: nodeIds, selectedEdges: edgeIds }),
       reveal: (request) =>
-        propsRef.current.onPresentationReveal?.(request.nodeIds ?? [request.nodeId]),
+        propsRef.current.onPresentationReveal?.(
+          request.nodeIds ?? [request.nodeId],
+          request.signal,
+        ),
       syncCameraAttributes,
       obstacles: () => {
         current.positions = modelRef.current.positions;

@@ -181,7 +181,7 @@ Read `GET /diagrams/{diagramId}/studio` for `capabilities.explainPlayback` and t
 
 Omit `stepId` to start at the first saved step. Omit `diagramId` to use the current diagram, or supply the diagram’s UUID. After opening Explain, use `POST /presentation/seek` with exactly `{"stepId":"<saved UUID>"}` or `{"index":0}`. Indexes are zero-based. Seek, Rewind and Forward enter the chosen step with the same camera and Score behavior as Studio. A Continue step can reuse the active captured run, a Reset step starts fresh with the authored scenario or the default model, and `pauseForExperiment` holds the step for interaction. Exact source review remains in the browser when the run uses Behaviors.
 
-Opening Explain exits Studio fullscreen and closes interaction previews so the player remains visible. Show Charts in the workspace when the first step targets a Chart object or saved camera.
+Opening Explain exits Studio fullscreen and closes interaction previews so the player remains visible. Each step temporarily shows Charts for Chart objects or a saved camera and Stage for a Stage-only step. Closing Explain reapplies the workspace layout.
 
 To try a control in the same Explain experiment, read the current `explainStepId` from `GET /presentation` and the saved control IDs and `activeRunId` from `GET /diagrams/{diagramId}/studio`. With **Read + write**, send `{"kind":"explore-set","controlId":"<saved UUID>","value":false}` to that run’s `/controls` route using an ordinary operation receipt. Read the resulting value and input journal from the run. The same captured control rules apply in Studio and the bridge. A paused run processes the relevant model boundary and pauses again, and the current Explain step stays open.
 

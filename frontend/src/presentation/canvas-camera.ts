@@ -28,16 +28,23 @@ export function attachCanvasPresentationCamera(
   let transient = false,
     request: PresentationFocus | undefined,
     pending = false,
+    removeAbortListener: (() => void) | undefined,
     generation = 0,
     disposed = false;
+  const finishPending = () => {
+    pending = false;
+    removeAbortListener?.();
+    removeAbortListener = undefined;
+  };
   const cancel = (reason = 'Camera movement cancelled.', manual = false) => {
     const previous = request;
+    const wasPending = pending;
     request = undefined;
     const token = ++generation;
-    if (previous && pending) presentationArrived(previous, reason);
-    pending = false;
+    finishPending();
+    if (previous && wasPending) presentationArrived(previous, reason);
     if (previous && manual) presentationInterrupted(previous, reason);
-    if (!transient) return;
+    if (!transient || generation !== token) return;
     const frozen = flow.getViewport();
     options.ignoreViewport?.(frozen);
     void flow
@@ -71,12 +78,25 @@ export function attachCanvasPresentationCamera(
     }
     request = next;
     pending = true;
+    const abort = () => {
+      if (request === next) cancel();
+    };
+    const { signal } = next;
+    if (signal) {
+      signal.addEventListener('abort', abort, { once: true });
+      removeAbortListener = () => signal.removeEventListener('abort', abort);
+      if (signal.aborted) {
+        abort();
+        return;
+      }
+    }
     const token = ++generation;
     transient = true;
     options.transient(true);
     if (options.selectMany) options.selectMany(ids, next.edgeIds ?? []);
     else if (next.nodeId) options.select(next.nodeId);
     void (async () => {
+      if (generation !== token || request !== next) return;
       if (options.reveal && ids.length) await options.reveal(next);
       if (generation !== token || request !== next) return;
       if (options.reveal) {
@@ -116,12 +136,12 @@ export function attachCanvasPresentationCamera(
         interpolate: 'linear',
       });
       if (generation !== token || request !== next) return;
-      pending = false;
+      finishPending();
       options.ignoreViewport?.(flow.getViewport());
       presentationArrived(next, arrived ? undefined : 'The 2D camera is not ready.');
     })().catch((error: unknown) => {
       if (generation !== token || request !== next) return;
-      pending = false;
+      finishPending();
       presentationArrived(next, error instanceof Error ? error.message : 'Camera movement failed.');
     });
   };

@@ -17,7 +17,7 @@ func addPresentationSchemas(schemas object) {
 	diagramID := object{"type": "string", "format": "uuid", "description": "Defaults to the currently open diagram."}
 	stepID := object{"type": "string", "format": "uuid", "description": "Saved Explain step UUID."}
 	schemas["PresentationOpenInput"] = object{
-		"description": "Open a numbered or storyboard sequence, or use Explain playback when capabilities.explainPlayback is available in private Studio development.",
+		"description": "Open a numbered or storyboard sequence, or use Explain playback when capabilities.explainPlayback is available in private Studio development. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.",
 		"oneOf": []any{
 			strictObject(nil, object{"diagramId": diagramID, "source": object{"type": "string", "enum": []string{"nodes", "storyboard"}, "default": "nodes"}}),
 			strictObject([]string{"source"}, object{"diagramId": diagramID, "source": object{"type": "string", "enum": []string{"explain"}}, "stepId": stepID}),

@@ -311,6 +311,8 @@ Audio and preload default to false, subtitles to true. Discover all 20 supported
 
 When `GET /diagrams/{diagramId}/studio` advertises `capabilities.explainPlayback`, use `POST /presentation/open` with `{"source":"explain"}`. Supply a saved `stepId` to start at that step, or omit it to start at the first step. Seek by `stepId` or `index`. Explain follows the step’s authored Score marker, Continue or Reset mode, and experiment pause. Use `play`, `pause`, `rewind`, `forward`, `restart` and `close` with exact `{}` bodies. GET reports the current `explainStepId`. These mutations use the ordinary operation receipt and require an opted-in private Studio development tab with **Read + write**. [Explain playback examples and errors](docs/STUDIO_DEV_MCP.md#play-and-navigate-explain)
 
+Each Explain step temporarily reveals Charts when it targets Chart objects or a saved camera and reveals Stage for a Stage-only step. Closing Explain reapplies the workspace layout.
+
 Set a step’s `exploreControlIds` through the existing `explainStep.upsert` action. Supply ordered, unique UUIDs for saved Explore controls in that project. An explicit `[]` shows no step controls. Omission gives Studio no selected step controls and lets Player use the package’s reviewed controls for older steps. Player shows the intersection of an explicit step list and the export selection. Use the existing `explore-set` run control to change a captured value. A paused run applies the value at a model boundary and pauses again. Retarget or remove references before deleting a control. [Experiment controls and live inputs](docs/STUDIO_DEV_MCP.md#play-and-navigate-explain)
 
 ### Walkthrough video export

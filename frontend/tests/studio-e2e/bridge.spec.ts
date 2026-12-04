@@ -4047,6 +4047,11 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
   expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   const { graph, normal, rush, work, scenarioId, start, compare } =
     await importExplainFixture(page);
+  const charts = page.locator('.studio-dock-charts');
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Close Charts', exact: true }).click();
+  await expect(charts).toBeHidden();
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
   const other = blankGraph('Other workspace diagram');
   other.nodes.push(newNode(other.diagram.id, { title: 'Unrelated Chart node' }));
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
@@ -4108,6 +4113,7 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
     await expect(otherHeading).toHaveCount(0);
     await expect(current).toHaveText(compare.title);
     await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+    await expect(charts.locator(`[data-id="${work.id}"].selected`)).toBeVisible();
     const original = await readRun();
     expect(original).toMatchObject({
       baseVersion: saved.diagram.version,
@@ -4193,6 +4199,7 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
       status: 'error',
       message: expect.stringContaining('The marker was added after this run started.'),
     });
+    await expect(charts).toBeHidden();
     expect((await readRun()).state).toEqual(advanced.state);
 
     expect(await mcp('/presentation/seek', 'POST', { stepId: reset.id })).toMatchObject({
@@ -4226,6 +4233,7 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
     });
     expect(await mcp('/presentation/close', 'POST', {})).toMatchObject({ open: false });
     await expect(player).toBeHidden();
+    await expect(charts).toBeHidden();
     expect(await rest<Graph>(graphPath)).toEqual(edited);
   } finally {
     await request.dispose();
@@ -4376,6 +4384,70 @@ test('REST and MCP author ordered experiment controls and change the same paused
       });
     expect(await rest('/presentation')).toMatchObject(runState);
     expect(await rest<Graph>(diagramPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('Explain navigates between a saved 3D camera and Stage in the connected browser', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const { graph, start, compare } = await importExplainFixture(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await bridgeAccess(page, request, 'write', bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const { baseVersion } = await rest<StudioDocument>(studio);
+    await rest(`${studio}/commands`, 'POST', {
+      baseVersion,
+      actions: [
+        {
+          type: 'explainStep.upsert',
+          step: {
+            ...compare,
+            nodeIds: [],
+            view: {
+              mode: '3d',
+              camera: { position: { x: 4, y: 3, z: 12 }, target: { x: 0, y: 0, z: 0 } },
+            },
+          },
+        },
+      ],
+    });
+    await page.getByRole('button', { name: '3D view', exact: true }).click();
+    const charts = page.locator('.studio-dock-charts');
+    const stage = page.locator('.studio-dock-stage');
+    const spatial = charts.getByTestId('spatial-view');
+    await expect(spatial).toHaveAttribute('data-renderer', 'ready');
+    await expect(stage).toBeHidden();
+
+    expect(
+      await mcp('/presentation/open', 'POST', { source: 'explain', stepId: compare.id }),
+    ).toMatchObject({ explainStepId: compare.id, status: 'paused', nodeIds: [] });
+    await expect(spatial).toBeVisible();
+    await expect(charts).toHaveAttribute('data-audience-target', 'true');
+    expect(await rest('/presentation/rewind', 'POST', {})).toMatchObject({
+      explainStepId: start.id,
+      status: 'paused',
+    });
+    await expect(stage).toBeVisible();
+    await expect(spatial).toBeHidden();
+    expect(await mcp('/presentation/forward', 'POST', {})).toMatchObject({
+      explainStepId: compare.id,
+      status: 'paused',
+    });
+    await expect(spatial).toBeVisible();
+    expect(await mcp('/presentation/close', 'POST', {})).toMatchObject({ open: false });
+    await expect(spatial).toBeVisible();
+    await expect(stage).toBeHidden();
+    await expect(charts).not.toHaveAttribute('data-audience-target');
   } finally {
     await request.dispose();
   }

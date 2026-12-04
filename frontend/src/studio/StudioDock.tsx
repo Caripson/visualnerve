@@ -273,7 +273,7 @@ interface StudioDockProps {
   charts?: ReactNode;
   stage: ReactNode;
   stageActions?: ReactNode;
-  compactAudienceSurface?: SurfaceId;
+  audienceSurface?: SurfaceId;
   panels: Record<(typeof basePanelIds)[number], ReactNode> &
     Partial<Record<'code' | 'diagnostics', ReactNode>>;
   castHost?: HTMLElement | null;
@@ -453,7 +453,7 @@ export function StudioDock({
   charts,
   stage,
   stageActions,
-  compactAudienceSurface,
+  audienceSurface,
   panels,
   castHost,
   windowHost,
@@ -567,8 +567,14 @@ export function StudioDock({
   const desk = charts !== undefined;
   const fullCharts = desk && chartsOnly && !stageOnly;
   const surfaceOnly = stageOnly || fullCharts;
-  const chartsOpen = layout.chartsOpen;
-  const stageOpen = !desk || layout.stageOpen;
+  const audience =
+    desk && (!surfaceOnly || audienceSurface === (fullCharts ? 'charts' : 'stage'))
+      ? audienceSurface
+      : undefined;
+  const savedChartsOpen = layout.chartsOpen;
+  const savedStageOpen = !desk || layout.stageOpen;
+  const chartsOpen = savedChartsOpen || audience === 'charts';
+  const stageOpen = savedStageOpen || audience === 'stage';
   const availablePanels = panelIds.filter(
     (id) => (id !== 'code' && id !== 'diagnostics') || panels[id] !== undefined,
   );
@@ -598,17 +604,11 @@ export function StudioDock({
   };
   const narrow = dimensions.width < 720;
   const compact = narrow || dimensions.height < 294;
-  useLayoutEffect(() => {
-    if (!compact || !compactAudienceSurface || surfaceOnly) return;
-    const showStage = stageOpen && (compactAudienceSurface === 'stage' || !chartsOpen);
-    setCompactSurface(showStage ? 'stage' : 'charts');
-    setCompactPanel(undefined);
-  }, [chartsOpen, compact, compactAudienceSurface, stageOpen, surfaceOnly]);
   const overlayId = compact ? compactPanel : maximized;
   const overlay =
-    !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
+    !audience && !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
   const surfaceOverlay =
-    desk && !surfaceOnly && (maximizedSurface?.id === 'stage' ? stageOpen : chartsOpen)
+    !audience && desk && !surfaceOnly && (maximizedSurface?.id === 'stage' ? stageOpen : chartsOpen)
       ? maximizedSurface?.id
       : undefined;
   const view = draft ? panelStatesWithGeometry(draft.id, draft.panel) : layout.panels;
@@ -681,6 +681,7 @@ export function StudioDock({
       !panelRequest ||
       panelRequest === focusedPanelRequest.current ||
       surfaceOnly ||
+      (audience && compact) ||
       !requestedPanelOpen
     )
       return;
@@ -714,6 +715,7 @@ export function StudioDock({
     if (editor && !editor.closest('[hidden], [inert], details:not([open])')) editor.focus();
     else if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
   }, [
+    audience,
     compact,
     compactPanel,
     idPrefix,
@@ -748,8 +750,8 @@ export function StudioDock({
   const canvasColumn = left.length + 1;
   const deskColumns = desk && regular;
   const movableSurfaces = desk && !narrow && !surfaceOnly && !overlay && !surfaceOverlay;
-  const canMaximizeSurfaces = desk && !surfaceOnly && !narrow;
-  const canFloatSurfaces = movableSurfaces && regular;
+  const canMaximizeSurfaces = desk && !audience && !surfaceOnly && !narrow;
+  const canFloatSurfaces = movableSurfaces && regular && !audience;
   const floatingSurfaces = canFloatSurfaces ? layout.floatingSurfaces : undefined;
   const floatingRect = (id: SurfaceId) => {
     const saved = floatingSurfaces?.[id];
@@ -857,8 +859,8 @@ export function StudioDock({
     if (open && saved && (!rect || sameFloatingRect(rect, fitFloating(saved, dimensions)))) return;
     onChange({
       ...layout,
-      chartsOpen: chartsOpen || id === 'charts',
-      stageOpen: stageOpen || id === 'stage',
+      chartsOpen: savedChartsOpen || id === 'charts',
+      stageOpen: savedStageOpen || id === 'stage',
       floatingSurfaces: {
         ...layout.floatingSurfaces,
         [id]: rect ?? saved ?? defaultFloatingSurface(id, dimensions),
@@ -873,8 +875,8 @@ export function StudioDock({
     delete remaining[id];
     onChange({
       ...layout,
-      chartsOpen: true,
-      stageOpen: true,
+      chartsOpen: audience ? savedChartsOpen : true,
+      stageOpen: audience ? savedStageOpen : true,
       ...(layout.floatingSurfaces?.[id]
         ? { floatingSurfaces: remaining.stage || remaining.charts ? remaining : undefined }
         : {}),
@@ -886,8 +888,8 @@ export function StudioDock({
     if (size === stageSize && split) return;
     onChange({
       ...layout,
-      chartsOpen: true,
-      stageOpen: true,
+      chartsOpen: audience ? savedChartsOpen : true,
+      stageOpen: audience ? savedStageOpen : true,
       surfaceLayout: { stagePlacement: savedStagePlacement, stageSize: size },
     });
   };
@@ -1620,7 +1622,8 @@ export function StudioDock({
     }
   };
 
-  const compactStage = desk && narrow && stageOpen && (!chartsOpen || compactSurface === 'stage');
+  const compactStage =
+    desk && narrow && stageOpen && (!chartsOpen || (audience ?? compactSurface) === 'stage');
   const stageCovered = surfaceOverlay
     ? surfaceOverlay !== 'stage'
     : fullCharts || !!overlay || (!stageOnly && (!stageOpen || (desk && narrow && !compactStage)));
@@ -1738,25 +1741,30 @@ export function StudioDock({
       key: 'charts',
       label: 'Charts',
       open: compact || surfaceOverlay ? !chartsCovered : chartsOpen,
-      savedOpen: chartsOpen,
+      savedOpen: savedChartsOpen,
     },
     {
       key: 'stage',
       label: 'Stage',
       open: compact || surfaceOverlay ? !stageCovered : stageOpen,
-      savedOpen: stageOpen,
+      savedOpen: savedStageOpen,
     },
   ] as const;
 
   const toggleSurface = ({ key, open }: (typeof surfaces)[number]) => {
     const opening = !open;
     const other = key === 'charts' ? 'stage' : 'charts';
-    const nextChartsOpen = key === 'charts' ? opening : chartsOpen || !opening;
-    const nextStageOpen = key === 'stage' ? opening : stageOpen || !opening;
+    if (audience) {
+      if (key === 'charts') onChange({ ...layout, chartsOpen: opening });
+      else onChange({ ...layout, stageOpen: opening });
+      return;
+    }
+    const nextChartsOpen = key === 'charts' ? opening : savedChartsOpen || !opening;
+    const nextStageOpen = key === 'stage' ? opening : savedStageOpen || !opening;
     if (compact) showWorkspace(opening ? key : other);
     else if (surfaceOverlay) setMaximizedSurface(undefined);
     if (opening && floatingSurfaces?.[key]) setRaised(key);
-    if (chartsOpen !== nextChartsOpen || stageOpen !== nextStageOpen)
+    if (savedChartsOpen !== nextChartsOpen || savedStageOpen !== nextStageOpen)
       onChange({ ...layout, chartsOpen: nextChartsOpen, stageOpen: nextStageOpen });
   };
 
@@ -1772,6 +1780,7 @@ export function StudioDock({
       className="studio-dock"
       data-studio-compact={compact}
       data-studio-desk={desk}
+      data-audience-surface={audience}
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.key !== 'Escape') return;
         if (drag.current) {
@@ -1806,6 +1815,7 @@ export function StudioDock({
             <button
               type="button"
               aria-pressed={!chartsCovered}
+              disabled={!!audience}
               onClick={() => showWorkspace('charts')}
             >
               Charts
@@ -1815,6 +1825,7 @@ export function StudioDock({
             <button
               type="button"
               aria-pressed={!stageCovered}
+              disabled={!!audience}
               onClick={() => showWorkspace('stage')}
             >
               Stage
@@ -1885,6 +1896,13 @@ export function StudioDock({
                   aria-label={`${surface.open ? 'Close' : 'Open'} ${surface.label}`}
                   aria-pressed={surface.open}
                   aria-controls={`${idPrefix}-${surface.key}`}
+                  disabled={
+                    !!audience &&
+                    (narrow ||
+                      audience === surface.key ||
+                      (surface.savedOpen &&
+                        !(audience === 'charts' ? savedChartsOpen : savedStageOpen)))
+                  }
                   onClick={() => runWindowAction(() => toggleSurface(surface))}
                 >
                   {surface.label}
@@ -1899,6 +1917,7 @@ export function StudioDock({
                     key={id}
                     aria-label={`${open ? 'Close' : 'Open'} ${panelNames[id]}`}
                     aria-pressed={open}
+                    disabled={!!audience && compact}
                     aria-controls={`${idPrefix}-${id}`}
                     onClick={() => runWindowAction(() => toggle(id))}
                   >
@@ -2165,6 +2184,7 @@ export function StudioDock({
             ref={chartsPane}
             id={`${idPrefix}-charts`}
             className="studio-dock-charts"
+            data-audience-target={audience === 'charts' || undefined}
             data-covered={chartsCovered}
             data-expanded={surfaceOverlay === 'charts'}
             data-surface-placement={chartsFloat ? 'floating' : oppositePlacement[stagePlacement]}
@@ -2199,6 +2219,7 @@ export function StudioDock({
           ref={stagePane}
           id={`${idPrefix}-stage`}
           className="studio-dock-stage"
+          data-audience-target={audience === 'stage' || undefined}
           data-covered={stageCovered}
           data-expanded={surfaceOverlay === 'stage'}
           data-preview={preview}
@@ -2344,7 +2365,7 @@ export function StudioDock({
                     ))}
                   </select>
                 )}
-                {!compact && (
+                {!compact && !audience && (
                   <button
                     ref={(button) => {
                       panelExpandButtons.current[id] = button ?? undefined;

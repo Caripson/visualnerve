@@ -62,14 +62,23 @@ export function attachSpatialPresentationCamera(
   let presentationFrame = 0;
   let presentationRequest: PresentationFocus | undefined;
   let presentationPending = false;
+  let removeAbortListener: (() => void) | undefined;
   let presentationControlsEnabled = true;
   let presentationInitialUp: THREE.Vector3 | undefined;
+  const finishPending = () => {
+    presentationPending = false;
+    removeAbortListener?.();
+    removeAbortListener = undefined;
+  };
   current.cancelPresentation = (reason = 'Camera movement cancelled.', manual = false) => {
     const previous = presentationRequest;
+    const wasPending = presentationPending;
     presentationRequest = undefined;
+    finishPending();
     if (presentationFrame) cancelAnimationFrame(presentationFrame);
     presentationFrame = 0;
     current.presentationActive = false;
+    canvas.dataset.presentationMoving = 'false';
     if (previous) {
       current.controls.enabled = presentationControlsEnabled && !options.unavailable();
       if (presentationInitialUp) {
@@ -79,11 +88,9 @@ export function attachSpatialPresentationCamera(
         // Restore OrbitControls' basis to the actual paused viewing frame.
         current.setCamera(value, false, true);
       }
-      if (presentationPending) presentationArrived(previous, reason);
+      if (wasPending) presentationArrived(previous, reason);
       if (manual) presentationInterrupted(previous, reason);
     }
-    presentationPending = false;
-    canvas.dataset.presentationMoving = 'false';
   };
   const focusPresentation = (event: Event) => {
     const next = presentationFocus(event);
@@ -107,6 +114,18 @@ export function attachSpatialPresentationCamera(
     presentationRequest = next;
     presentationPending = true;
     presentationControlsEnabled = current.controls.enabled;
+    const abort = () => {
+      if (presentationRequest === next) current.cancelPresentation();
+    };
+    const { signal } = next;
+    if (signal) {
+      signal.addEventListener('abort', abort, { once: true });
+      removeAbortListener = () => signal.removeEventListener('abort', abort);
+      if (signal.aborted) {
+        abort();
+        return;
+      }
+    }
     // Prioritise a requested object in the bounded resident scene before planning.
     // Highlighting changes selection only, without an editor command or revision.
     if (options.selectMany) options.selectMany(ids, next.edgeIds ?? []);
@@ -292,13 +311,14 @@ export function attachSpatialPresentationCamera(
           presentationFrame = requestAnimationFrame(() => {
             presentationFrame = 0;
             if (presentationRequest !== next || options.unavailable()) return;
-            presentationPending = false;
+            finishPending();
             presentationArrived(next);
           });
         };
         presentationFrame = requestAnimationFrame(step);
       });
     };
+    if (presentationRequest !== next) return;
     if (options.reveal)
       Promise.resolve(options.reveal(next))
         .then(() => {

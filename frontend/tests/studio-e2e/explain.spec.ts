@@ -477,10 +477,93 @@ test('opening Explain clears preview modes and restores the workspace from Stage
   await expect(page.locator('.studio-dock-charts')).toBeVisible();
 });
 
+test('reveals closed Charts for a focused Explain step and restores the saved workspace afterward', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  const fixture = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const project = authored(fixture);
+  const arrivals = fixture.graph.nodes.find(({ title }) => title === 'Arrivals')!;
+  const marker = project.markers!.find(({ name }) => name === 'Normalday')!;
+  const step = {
+    edgeIds: [],
+    score: { markerId: marker.id, mode: 'continue' as const },
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [
+    {
+      ...step,
+      id: crypto.randomUUID(),
+      title: 'Watch Stage',
+      instruction: 'Watch the scene before inspecting Charts.',
+      nodeIds: [],
+    },
+    {
+      ...step,
+      id: crypto.randomUUID(),
+      title: 'Inspect arrivals',
+      instruction: 'Look at the arrivals node.',
+      nodeIds: [arrivals.id],
+    },
+  ];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'queue-with-explain-surfaces.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(
+    page.getByRole('heading', { name: fixture.graph.diagram.name, level: 1 }),
+  ).toBeVisible();
+  const explain = await openExplain(page);
+  const picker = explain.getByRole('combobox', { name: 'Explain step', exact: true });
+  const preview = explain.getByRole('button', { name: 'Preview saved step', exact: true });
+  const charts = page.locator('.studio-dock-charts');
+  const stage = page.locator('.studio-dock-stage');
+  const focusedNode = charts.locator(`.react-flow__node[data-id="${arrivals.id}"]`);
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const closePlayer = player.getByRole('button', { name: 'Close diagram player', exact: true });
+  const paused = player.getByText('Experiment paused', { exact: true });
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  await window.click();
+  await page.getByRole('button', { name: 'Close Charts', exact: true }).click();
+  await expect(charts).toBeHidden();
+
+  await picker.selectOption({ label: 'Inspect arrivals' });
+  await preview.click();
+  await expect(player.locator('.presentation-current')).toHaveText('Inspect arrivals');
+  await expect(paused).toBeVisible();
+  await expect(charts).toBeVisible();
+  await expect(focusedNode).toHaveClass(/\bselected\b/);
+  await expect(focusedNode).toBeInViewport();
+  await closePlayer.click();
+  await expect(charts).toBeHidden();
+
+  await picker.selectOption({ label: 'Watch Stage' });
+  await preview.click();
+  await expect(player.locator('.presentation-current')).toHaveText('Watch Stage');
+  await expect(paused).toBeVisible();
+  await expect(stage).toBeVisible();
+  await expect(charts).toBeHidden();
+  await player.getByRole('button', { name: 'Next Explain step', exact: true }).click();
+  await expect(player.locator('.presentation-current')).toHaveText('Inspect arrivals');
+  await expect(paused).toBeVisible();
+  await expect(charts).toBeVisible();
+  await expect(focusedNode).toHaveClass(/\bselected\b/);
+  await expect(focusedNode).toBeInViewport();
+  await closePlayer.click();
+  await expect(charts).toBeHidden();
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(stage).toBeVisible();
+  await expect(charts).toBeHidden();
+});
+
 test.describe('Explain on touch', () => {
   test.use({ hasTouch: true });
 
-  test('presents a Stage-only countdown in a compact workspace without Chart objects', async ({
+  test('presents a Stage-only countdown in a compact workspace with Stage saved closed', async ({
     page,
   }) => {
     await openWorkspace(page);
@@ -492,6 +575,10 @@ test.describe('Explain on touch', () => {
       instruction: 'Watch the card on Stage.',
       marker: 'Start',
     });
+    const stage = page.locator('.studio-dock-stage');
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Close Stage', exact: true }).click();
+    await expect(stage).toBeHidden();
     await page.setViewportSize({ width: 414, height: 900 });
     await openExplain(page);
     await explain.getByRole('button', { name: 'Preview saved step', exact: true }).tap();
@@ -506,5 +593,8 @@ test.describe('Explain on touch', () => {
     await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
     await player.getByRole('button', { name: 'Restart Explain', exact: true }).tap();
     await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+    await player.getByRole('button', { name: 'Close diagram player', exact: true }).tap();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(stage).toBeHidden();
   });
 });

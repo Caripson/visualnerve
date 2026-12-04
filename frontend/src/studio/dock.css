@@ -297,6 +297,10 @@
   z-index: 9;
 }
 
+.studio-dock-body > [data-audience-target='true'] {
+  z-index: 9;
+}
+
 :is(.studio-dock-charts, .studio-dock-stage)[data-surface-placement='floating']
   .react-flow__panel.bottom.right {
   margin-block-end: 1.75rem;

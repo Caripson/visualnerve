@@ -647,8 +647,8 @@ export function Canvas({
     if (!diagramId || spatial) return;
     const camera = attachCanvasPresentationCamera(flow, {
       viewportSize: () => {
-        const { width, height } = flowStore.getState();
-        return { width, height };
+        const { domNode, width, height } = flowStore.getState();
+        return { width: domNode?.clientWidth || width, height: domNode?.clientHeight || height };
       },
       transient: (value) => {
         presentationViewport.current = value;
@@ -656,7 +656,7 @@ export function Canvas({
       select: (id) => useEditor.setState({ selectedNodes: [id], selectedEdges: [] }),
       selectMany: (nodeIds, edgeIds) =>
         useEditor.setState({ selectedNodes: nodeIds, selectedEdges: edgeIds }),
-      reveal: (request) => revealPresentation(request.nodeIds ?? [request.nodeId]),
+      reveal: (request) => revealPresentation(request.nodeIds ?? [request.nodeId], request.signal),
       ignoreViewport: (viewport) => {
         const ignored = presentationViewports.current;
         ignored.add(`${diagramId}:${presentationViewportKey(viewport)}`);

@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import type { StudioExplainAuthority } from '../presentation/runtime';
+import type { PresentationStep } from '../presentation/sequence';
 import { setStudioExplainHost } from '../presentation/service';
 import type { StudioControlCommand, StudioRunState } from '../simulation/protocol';
 import { simulationService, type StudioSimulationStart } from '../simulation/service';
@@ -62,7 +63,7 @@ export function useStudioExplainPlayback(
   diagramId: string,
   queue: RefObject<Promise<void>>,
   startOptions: (graph: Graph) => StudioSimulationStart,
-  prepareView: (signal: AbortSignal) => Promise<void>,
+  prepareView: (step: PresentationStep, signal: AbortSignal) => Promise<void>,
 ) {
   const options = useRef(startOptions);
   options.current = startOptions;
@@ -119,10 +120,10 @@ export function useStudioExplainPlayback(
       return next;
     };
     const unregister = setStudioExplainHost(diagramId, {
-      prepareOpen: async (signal, authority) => {
+      prepareStep: async (step, signal, authority) => {
         const operation = explainOperation(signal, authority);
         if (authority) await operation.check();
-        await preparation.current(operation.signal);
+        await preparation.current(step, operation.signal);
         await operation.check();
       },
       enterStep: (step, signal, reason, authority) =>

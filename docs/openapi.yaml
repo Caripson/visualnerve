@@ -27783,7 +27783,7 @@
         "type": "object"
       },
       "PresentationOpenInput": {
-        "description": "Open a numbered or storyboard sequence, or use Explain playback when capabilities.explainPlayback is available in private Studio development.",
+        "description": "Open a numbered or storyboard sequence, or use Explain playback when capabilities.explainPlayback is available in private Studio development. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.",
         "oneOf": [
           {
             "additionalProperties": false,

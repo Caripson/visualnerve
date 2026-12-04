@@ -34,7 +34,11 @@ interface ExplainCommand extends StudioExplainAuthority {
   waitFor(transition: Promise<PresentationRuntimeState>): void;
 }
 export interface StudioExplainHost {
-  prepareOpen?(signal: AbortSignal, authority?: StudioExplainAuthority): void | Promise<void>;
+  prepareStep?(
+    step: PresentationStep,
+    signal: AbortSignal,
+    authority?: StudioExplainAuthority,
+  ): void | Promise<void>;
   enterStep(
     step: StudioExplainStep,
     signal: AbortSignal,
@@ -217,6 +221,16 @@ export class PresentationPlayer {
     if (this.deps.focusStep) return this.deps.focusStep(step, signal);
     if (step.explain && !step.nodeIds.length) return Promise.resolve();
     return this.deps.focus(step.nodeIds[0], step.transitionMs, signal);
+  }
+  private async focusExplain(
+    step: PresentationStep,
+    signal: AbortSignal,
+    host?: StudioExplainHost,
+    authority?: StudioExplainAuthority,
+  ) {
+    if (host?.prepareStep) await host.prepareStep(step, signal, authority);
+    signal.throwIfAborted();
+    await this.focus(step, signal);
   }
   open(source: PresentationSource = 'nodes', startStepId?: string, command?: ExplainCommand) {
     const graph = this.deps.graph();
@@ -542,11 +556,7 @@ export class PresentationPlayer {
         throw new StorageError(409, 'Open Studio to run the Score action for this Explain step.');
       this.update({ ...this.fields(step), status: 'moving', message: '', progress: 0 });
       signal.throwIfAborted();
-      if (reason === 'initial' && host?.prepareOpen) {
-        await host.prepareOpen(signal, command);
-        signal.throwIfAborted();
-      }
-      await this.focus(step, signal);
+      await this.focusExplain(step, signal, host, command);
       signal.throwIfAborted();
       await host?.enterStep(step.explain, signal, reason, ...(command ? [command] : []));
       if (this.explainInterrupted(epoch, signal, command)) return this.state;
@@ -578,14 +588,13 @@ export class PresentationPlayer {
     this.update({ status: paused ? 'paused' : 'moving', message });
     try {
       signal.throwIfAborted();
+      const host = this.deps.explainHost?.();
       if (!paused && refocus) {
         const step = this.steps().find(({ id }) => id === entered.id);
-        if (step) await this.focus(step, signal);
+        if (step) await this.focusExplain(step, signal, host, command);
       }
       signal.throwIfAborted();
-      await this.deps
-        .explainHost?.()
-        ?.setPaused?.(entered, paused, signal, ...(command ? [command] : []));
+      await host?.setPaused?.(entered, paused, signal, ...(command ? [command] : []));
       if (!this.explainInterrupted(epoch, signal, command) && !paused) {
         this.needsFocus = false;
         this.update({ status: 'playing' });

@@ -23,6 +23,7 @@ export interface PresentationFocus {
   nodeIds?: string[];
   edgeIds?: string[];
   view?: StoryboardView;
+  signal?: AbortSignal;
 }
 
 export function presentationViewportKey(viewport: { x: number; y: number; zoom: number }) {
@@ -40,6 +41,8 @@ export function presentationFocus(event: Event): PresentationFocus | undefined {
     !Number.isFinite(value.transitionMs) ||
     value.transitionMs < 0 ||
     value.transitionMs > 30_000 ||
+    (value.signal !== undefined &&
+      (!(value.signal instanceof AbortSignal) || value.signal.aborted)) ||
     [value.nodeIds, value.edgeIds].some(
       (ids) =>
         ids !== undefined &&

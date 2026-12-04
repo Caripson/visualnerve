@@ -73,6 +73,7 @@ function explainFixture(withControls = false) {
   };
   let current = withStudioProject(graph, project);
   const host = {
+    prepareStep: vi.fn<NonNullable<StudioExplainHost['prepareStep']>>(),
     enterStep: vi.fn<StudioExplainHost['enterStep']>(),
     setPaused: vi.fn<NonNullable<StudioExplainHost['setPaused']>>(),
     setControl: vi.fn<NonNullable<StudioExplainHost['setControl']>>(),
@@ -173,6 +174,13 @@ it('enters a selected step once and uses manual navigation and explicit restart'
     [steps[1].id, 'back'],
     [steps[0].id, 'jump'],
     [steps[0].id, 'restart'],
+  ]);
+  expect(host.prepareStep.mock.calls.map(([step]) => step.id)).toEqual([
+    steps[1].id,
+    steps[2].id,
+    steps[1].id,
+    steps[0].id,
+    steps[0].id,
   ]);
   expect(player.getState().explainStepId).toBe(steps[0].id);
   player.close();
@@ -345,6 +353,47 @@ it('cancels the originating Explain command when its grant expires during camera
   await rejected;
   expect(host.enterStep).not.toHaveBeenCalled();
   expect(player.getState().status).toBe('paused');
+  player.close();
+});
+
+it('waits for the requested Explain surface before focusing or admitting Score work', async () => {
+  const { player, host, deps, steps } = explainFixture();
+  const firstView = deferred();
+  host.prepareStep.mockReturnValueOnce(firstView.promise);
+  player.open('explain', steps[1].id);
+  await settle();
+  expect(host.prepareStep.mock.calls[0][0]).toMatchObject({
+    id: steps[1].id,
+    nodeIds: [steps[1].nodeIds[0]],
+    edgeIds: [],
+  });
+  expect(deps.focusStep).not.toHaveBeenCalled();
+  expect(host.enterStep).not.toHaveBeenCalled();
+
+  const grant = new AbortController();
+  const nextView = deferred();
+  host.prepareStep.mockReturnValueOnce(nextView.promise);
+  const next = player.explainCommand(
+    {
+      signal: grant.signal,
+      check: async () => grant.signal.throwIfAborted(),
+      beforeWrite: async () => undefined,
+    },
+    (command) => player.skip(1, command),
+  );
+  const rejected = expect(next).rejects.toMatchObject({ status: 403 });
+  await settle();
+  expect(host.prepareStep.mock.calls[0][1].aborted).toBe(true);
+  expect(host.prepareStep.mock.calls[1][0].id).toBe(steps[2].id);
+  firstView.resolve();
+  await settle();
+  expect(deps.focusStep).not.toHaveBeenCalled();
+  grant.abort(new StorageError(403, 'The originating Studio MCP grant was revoked.'));
+  nextView.resolve();
+  await rejected;
+  expect(deps.focusStep).not.toHaveBeenCalled();
+  expect(host.enterStep).not.toHaveBeenCalled();
+  expect(player.getState()).toMatchObject({ status: 'paused', explainStepId: steps[2].id });
   player.close();
 });
 

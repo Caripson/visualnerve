@@ -17,6 +17,7 @@ function Demo({
   castHost,
   windowHost,
   panelRequest,
+  audienceSurface,
 }: {
   initial?: StudioPanelLayoutV1;
   onChange: (layout: StudioPanelLayoutV1) => void;
@@ -26,6 +27,7 @@ function Demo({
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
   panelRequest?: { id: 'inspector' | 'code' | 'score' };
+  audienceSurface?: 'charts' | 'stage';
 }) {
   const [layout, setLayout] = useState(initial);
   return (
@@ -46,6 +48,7 @@ function Demo({
       castHost={castHost}
       windowHost={windowHost}
       panelRequest={panelRequest}
+      audienceSurface={audienceSurface}
       stageOnly={stageOnly}
       chartsOnly={chartsOnly}
     />
@@ -251,6 +254,142 @@ it('returns focus to Window after restoring a surface maximized from Arrange sur
   expect(windowButton).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByRole('button', { name: 'Maximize Stage panel' })).toBeVisible();
   expect(onChange).not.toHaveBeenCalled();
+});
+
+it('reveals a saved-closed Explain surface through utility and surface maximization', () => {
+  const onChange = vi.fn();
+  const initial = { ...defaultStudioPanelLayout(), chartsOpen: false };
+  const { container, rerender } = render(<Demo desk initial={initial} onChange={onChange} />);
+  const charts = container.querySelector('.studio-dock-charts');
+  const stage = container.querySelector('.studio-dock-stage');
+  const score = screen.getByRole('region', { name: 'Score panel' });
+  const stageInput = screen.getByLabelText('Stage selection');
+  fireEvent.change(stageInput, { target: { value: 'Draft before Explain' } });
+  expect(charts).toHaveAttribute('inert');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Maximize Score panel' }));
+  expect(score).toHaveAttribute('data-expanded', 'true');
+  rerender(<Demo desk audienceSurface="charts" initial={initial} onChange={onChange} />);
+  expect(charts).toHaveAttribute('data-audience-target', 'true');
+  expect(charts).not.toHaveAttribute('inert');
+  expect(stage).not.toHaveAttribute('inert');
+  expect(score).toHaveAttribute('data-expanded', 'false');
+  expect(screen.getByLabelText('Stage selection')).toBe(stageInput);
+  expect(stageInput).toHaveValue('Draft before Explain');
+  rerender(<Demo desk initial={initial} onChange={onChange} />);
+  expect(score).toHaveAttribute('data-expanded', 'true');
+  expect(charts).toHaveAttribute('inert');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Restore Score panel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Maximize Stage panel' }));
+  expect(stage).toHaveAttribute('data-expanded', 'true');
+  rerender(<Demo desk audienceSurface="charts" initial={initial} onChange={onChange} />);
+  expect(charts).not.toHaveAttribute('inert');
+  expect(stage).toHaveAttribute('data-expanded', 'false');
+  rerender(<Demo desk initial={initial} onChange={onChange} />);
+  expect(stage).toHaveAttribute('data-expanded', 'true');
+  expect(charts).toHaveAttribute('inert');
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('restores floating panes after keeping both desktop surfaces visible for Explain', () => {
+  const onChange = vi.fn();
+  const initial: StudioPanelLayoutV1 = {
+    ...defaultStudioPanelLayout(),
+    floatingSurfaces: {
+      stage: { x: 470, y: 80, width: 420, height: 310 },
+      charts: { x: 32, y: 40, width: 600, height: 450 },
+    },
+  };
+  const { container, rerender } = render(<Demo desk initial={initial} onChange={onChange} />);
+  const stage = container.querySelector<HTMLElement>('.studio-dock-stage')!;
+  const charts = container.querySelector<HTMLElement>('.studio-dock-charts')!;
+  const geometry = () =>
+    [stage, charts].map(({ style: { left, top, width, height } }) => ({
+      left,
+      top,
+      width,
+      height,
+    }));
+  const originalGeometry = geometry();
+  rerender(<Demo desk audienceSurface="stage" initial={initial} onChange={onChange} />);
+  expect(stage).toHaveAttribute('data-audience-target', 'true');
+  expect(stage).not.toHaveAttribute('inert');
+  expect(charts).not.toHaveAttribute('inert');
+  expect(stage).not.toHaveAttribute('data-surface-placement', 'floating');
+  expect(charts).not.toHaveAttribute('data-surface-placement', 'floating');
+  rerender(<Demo desk initial={initial} onChange={onChange} />);
+  expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  expect(charts).toHaveAttribute('data-surface-placement', 'floating');
+  expect(geometry()).toEqual(originalGeometry);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('gives Explain a horizontal split in a wide workspace too short for stacking', () => {
+  const dimensions = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(DOMRect.fromRect({ width: 1024, height: 170 }));
+  try {
+    const onChange = vi.fn();
+    const initial: StudioPanelLayoutV1 = {
+      ...defaultStudioPanelLayout(),
+      stageOpen: false,
+      surfaceLayout: { stagePlacement: 'top', stageSize: 45 },
+    };
+    const { container, rerender } = render(<Demo desk initial={initial} onChange={onChange} />);
+    const stage = container.querySelector('.studio-dock-stage');
+    const charts = container.querySelector('.studio-dock-charts');
+    expect(stage).toHaveAttribute('inert');
+
+    rerender(<Demo desk audienceSurface="stage" initial={initial} onChange={onChange} />);
+    expect(stage).not.toHaveAttribute('inert');
+    expect(charts).not.toHaveAttribute('inert');
+    expect(screen.getByRole('separator', { name: 'Resize Stage and Charts' })).toHaveAttribute(
+      'aria-orientation',
+      'vertical',
+    );
+
+    rerender(<Demo desk initial={initial} onChange={onChange} />);
+    expect(stage).toHaveAttribute('inert');
+    expect(charts).not.toHaveAttribute('inert');
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    dimensions.mockRestore();
+  }
+});
+
+it('restores the compact panel and Stage choice after temporary Explain step switches', () => {
+  const dimensions = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(DOMRect.fromRect({ width: 600, height: 450 }));
+  try {
+    const onChange = vi.fn();
+    const { container, rerender } = render(<Demo desk onChange={onChange} />);
+    const stage = container.querySelector('.studio-dock-stage');
+    const charts = container.querySelector('.studio-dock-charts');
+    fireEvent.click(screen.getByRole('button', { name: /^Stage$/ }));
+    expect(stage).not.toHaveAttribute('inert');
+    fireEvent.click(screen.getByRole('button', { name: /^Window$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open Score$/ }));
+    expect(screen.getByRole('region', { name: 'Score panel' })).toBeVisible();
+
+    rerender(<Demo desk audienceSurface="stage" onChange={onChange} />);
+    expect(stage).not.toHaveAttribute('inert');
+    expect(charts).toHaveAttribute('inert');
+    expect(screen.queryByRole('region', { name: 'Score panel' })).not.toBeInTheDocument();
+    rerender(<Demo desk audienceSurface="charts" onChange={onChange} />);
+    expect(charts).not.toHaveAttribute('inert');
+    expect(stage).toHaveAttribute('inert');
+
+    rerender(<Demo desk onChange={onChange} />);
+    expect(screen.getByRole('region', { name: 'Score panel' })).toBeVisible();
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Score panel' }), { key: 'Escape' });
+    expect(stage).not.toHaveAttribute('inert');
+    expect(charts).toHaveAttribute('inert');
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    dimensions.mockRestore();
+  }
 });
 
 it('restores focus to a utility panel’s maximize button and keeps its floating layout', async () => {

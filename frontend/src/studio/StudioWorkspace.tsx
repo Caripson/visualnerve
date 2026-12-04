@@ -18,6 +18,7 @@ import { Modal } from '../components/Modal';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { capturePresentationView } from '../presentation/camera';
+import type { PresentationStep } from '../presentation/sequence';
 import { presentation, usePresentation } from '../presentation/service';
 import { getSpatialView } from '../spatial/types';
 import { useEditor } from '../state/editor';
@@ -364,6 +365,14 @@ function reusableRun(run?: StudioSimulationView) {
     : undefined;
 }
 
+function explainSurface({
+  view,
+  nodeIds,
+  edgeIds,
+}: Pick<PresentationStep, 'view' | 'nodeIds' | 'edgeIds'>) {
+  return view || nodeIds.length || edgeIds.length ? 'charts' : 'stage';
+}
+
 function initialLayout(graph: Graph): StudioPanelLayoutV1 {
   const project = getStudioProject(graph);
   const layout = defaultStudioPanelLayout();
@@ -428,6 +437,14 @@ function StudioWorkspaceView({
     player.open && player.source === 'explain' && player.diagramId === diagramId;
   const audienceStep =
     explainAudience && project?.explainSteps?.find(({ id }) => id === player.explainStepId);
+  const audienceSurface =
+    audienceStep && player.status !== 'error'
+      ? explainSurface({
+          view: audienceStep.view,
+          nodeIds: player.nodeIds,
+          edgeIds: player.edgeIds,
+        })
+      : undefined;
   const studioSimulation = useMemo(
     () =>
       graph.simulation && live && run
@@ -692,6 +709,7 @@ function StudioWorkspaceView({
   }, [removalLabel, removalTarget]);
   const spatial = getSpatialView(graph).mode === '3d';
   const stageOnly = fullscreen.mode === 'stage';
+  const spatialExplainStage = spatial && editable && audienceSurface === 'stage';
   const panelOpen = layout.panels.cast.open && editable && !stageOnly;
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
@@ -1580,7 +1598,7 @@ function StudioWorkspaceView({
     setRunError('');
   }
 
-  async function prepareExplainView(signal: AbortSignal) {
+  async function prepareExplainView(step: PresentationStep, signal: AbortSignal) {
     signal.throwIfAborted();
     const workspaceElement = root.current;
     if (!workspaceElement || useEditor.getState().graph?.diagram.id !== diagramId)
@@ -1588,17 +1606,17 @@ function StudioWorkspaceView({
     if (document.fullscreenElement && document.fullscreenElement !== workspaceElement)
       throw new StorageError(409, 'Exit fullscreen before opening Explain.');
 
-    const current = presentation.getState();
-    const step = project?.explainSteps?.find(({ id }) => id === current.explainStepId);
-    const needsCharts = !!step?.view || current.nodeIds.length > 0 || current.edgeIds.length > 0;
+    const surface = explainSurface(step);
     chooseChartPreview(false);
     setStagePreview(false);
     if (fullscreen.mode || document.fullscreenElement === workspaceElement) fullscreen.exit();
 
     await new Promise<void>((resolve, reject) => {
+      const panel = workspaceElement.querySelector<HTMLElement>(`.studio-dock-${surface}`);
       const finish = (error?: unknown) => {
         clearTimeout(timer);
         observer.disconnect();
+        resize?.disconnect();
         signal.removeEventListener('abort', abort);
         if (error === undefined) resolve();
         else reject(error);
@@ -1608,33 +1626,54 @@ function StudioWorkspaceView({
         !workspaceElement.hasAttribute('data-studio-fullscreen') &&
         document.fullscreenElement !== workspaceElement;
       const ready = () => {
-        if (signal.aborted) abort();
-        else if (
-          fullscreenExited() &&
-          !workspaceElement.querySelector('[data-studio-chart-preview]') &&
-          (!needsCharts ||
-            workspaceElement.querySelector('.studio-dock-charts[data-covered="false"]'))
+        if (signal.aborted) {
+          abort();
+          return;
+        }
+        if (
+          !fullscreenExited() ||
+          !panel?.matches('[data-audience-target="true"][data-covered="false"]') ||
+          workspaceElement.querySelector('[data-studio-chart-preview]')
         )
-          finish();
+          return;
+        if (
+          surface === 'charts' &&
+          spatial &&
+          !panel.querySelector(
+            '[data-renderer]:not([data-renderer="starting"]), .spatial-load-failure',
+          )
+        )
+          return;
+        const { width, height } = panel.getBoundingClientRect();
+        if (width > 0 && height > 0) finish();
       };
       const observer = new MutationObserver(ready);
       observer.observe(workspaceElement, {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ['data-studio-fullscreen', 'data-studio-chart-preview', 'data-covered'],
+        attributeFilter: [
+          'data-studio-fullscreen',
+          'data-studio-chart-preview',
+          'data-audience-target',
+          'data-covered',
+          'data-renderer',
+        ],
       });
+      const resize =
+        panel && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(ready) : undefined;
+      if (panel) resize?.observe(panel);
       const timer = setTimeout(
         () =>
           finish(
             new StorageError(
               409,
               fullscreenExited()
-                ? 'Show Charts before opening this Explain step.'
+                ? `${surface === 'charts' ? 'Charts' : 'Stage'} did not open for this Explain step.`
                 : 'Exit fullscreen before opening Explain.',
             ),
           ),
-        2000,
+        surface === 'charts' && spatial ? 10_000 : 2000,
       );
       signal.addEventListener('abort', abort, { once: true });
       ready();
@@ -3517,13 +3556,7 @@ function StudioWorkspaceView({
             {stage}
           </>
         }
-        compactAudienceSurface={
-          audienceStep
-            ? audienceStep.view || player.nodeIds.length || player.edgeIds.length
-              ? 'charts'
-              : 'stage'
-            : undefined
-        }
+        audienceSurface={audienceSurface}
         stageActions={
           <>
             {stageKeyframeRequest &&
@@ -3607,8 +3640,8 @@ function StudioWorkspaceView({
           ),
         }}
         castHost={fullscreen.mode || spatial || !editable ? null : castHost}
-        stageOnly={stageOnly}
-        chartsOnly={(spatial || !editable) && !stageOnly}
+        stageOnly={stageOnly || spatialExplainStage}
+        chartsOnly={spatial || !editable}
         onStageFullscreen={
           fullscreen.mode === 'workspace'
             ? undefined

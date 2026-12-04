@@ -11,6 +11,7 @@ import type { SpeechProgress } from './speech/protocol';
 import {
   PRESENTATION_RELEASE,
   PRESENTATION_REVEAL,
+  type PresentationFocus,
   type PresentationRevealRequest,
 } from './camera';
 import type { PresentationStep } from './sequence';
@@ -137,8 +138,8 @@ function moveCamera(
       return;
     }
     window.dispatchEvent(
-      new CustomEvent('visualnerve:presentation-focus', {
-        detail: { ...target, transitionMs, requestId: id },
+      new CustomEvent<PresentationFocus>('visualnerve:presentation-focus', {
+        detail: { ...target, transitionMs, requestId: id, signal },
       }),
     );
   });

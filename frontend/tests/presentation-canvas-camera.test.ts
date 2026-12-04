@@ -5,6 +5,7 @@ import { attachCanvasPresentationCamera } from '../src/presentation/canvas-camer
 import {
   PRESENTATION_ARRIVED,
   PRESENTATION_FOCUS,
+  PRESENTATION_INTERRUPTED,
   presentationViewportKey,
 } from '../src/presentation/camera';
 
@@ -36,9 +37,11 @@ function setup() {
     flow as unknown as ReactFlowInstance<CanvasNode>,
     options,
   );
-  const focus = (requestId = 1, nodeId = 'one') =>
+  const focus = (requestId = 1, nodeId = 'one', signal?: AbortSignal) =>
     window.dispatchEvent(
-      new CustomEvent(PRESENTATION_FOCUS, { detail: { nodeId, transitionMs: 800, requestId } }),
+      new CustomEvent(PRESENTATION_FOCUS, {
+        detail: { nodeId, transitionMs: 800, requestId, signal },
+      }),
     );
   const dispose = () => {
     controller.dispose();
@@ -218,6 +221,55 @@ it('replacement ignores stale completion and lets the newer camera request compl
     await Promise.resolve();
     expect(arrived.mock.calls[1][0].detail).toEqual({ requestId: 2, nodeId: 'two' });
   } finally {
+    dispose();
+  }
+});
+
+it('freezes the React Flow camera on request abort and leaves a replacement alone', async () => {
+  const { focusPresentationCamera } = await import('../src/presentation/service');
+  const { flow, options, arrived, transitions, viewport, focus, dispose } = setup();
+  const interrupted = vi.fn();
+  window.addEventListener(PRESENTATION_INTERRUPTED, interrupted);
+  try {
+    const active = new AbortController();
+    const flight = expect(focusPresentationCamera('one', 800, active.signal)).rejects.toThrow(
+      'Camera movement cancelled.',
+    );
+    expect(flow.setViewport).toHaveBeenLastCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ duration: 800 }),
+    );
+    active.abort();
+    await flight;
+    expect(flow.setViewport).toHaveBeenLastCalledWith(viewport, { duration: 0 });
+    expect(options.transient).toHaveBeenLastCalledWith(false);
+    transitions[0].resolve(true);
+    await Promise.resolve();
+    expect(arrived).toHaveBeenCalledOnce();
+    expect(arrived.mock.calls[0][0].detail).toMatchObject({
+      nodeId: 'one',
+      error: 'Camera movement cancelled.',
+    });
+
+    const stale = new AbortController();
+    const replacement = new AbortController();
+    focus(10, 'older', stale.signal);
+    focus(11, 'newer', replacement.signal);
+    const commands = flow.setViewport.mock.calls.length;
+    stale.abort();
+    expect(flow.setViewport).toHaveBeenCalledTimes(commands);
+    transitions[1].resolve(true);
+    transitions[2].resolve(true);
+    await Promise.resolve();
+    expect(arrived.mock.calls.slice(1).map(([event]) => event.detail)).toEqual([
+      { requestId: 10, nodeId: 'older', error: 'Camera movement replaced.' },
+      { requestId: 11, nodeId: 'newer' },
+    ]);
+    replacement.abort();
+    expect(flow.setViewport).toHaveBeenCalledTimes(commands);
+    expect(interrupted).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener(PRESENTATION_INTERRUPTED, interrupted);
     dispose();
   }
 });

@@ -669,7 +669,8 @@ test('maximizes Stage and Charts inside Studio and restores the original surface
 test.describe('Studio surface touch', () => {
   test.use({ hasTouch: true });
 
-  test('moves Stage by its title with a touch drag', async ({ context, page }) => {
+  test('moves Stage by its title with a touch drag', async ({ browserName, context, page }) => {
+    test.skip(browserName !== 'chromium', 'Touch drag dispatch uses Chromium CDP.');
     await openWorkspace(page);
     await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
     await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();

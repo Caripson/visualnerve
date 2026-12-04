@@ -96,7 +96,7 @@ Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappe
 
 Välj bland projektets sparade Explore-reglage i steginställningarna. I förhandsvisningen kan du prova de valda reglagen i samma körning och fortsätta förklaringen när experimentet är klart. När du exporterar en Player-delning väljer du också vilka reglage som får följa med. Granskningen visar vilka som blir tillgängliga på varje steg.
 
-Öppna ett sparat steg med **Preview saved step**. Gå framåt, bakåt eller hoppa till ett namngivet steg i spelaren. Ett steg som fortsätter samma körning bevarar modellens värden även vid ett bakåtsteg. **Restart Explain** går till första steget och återställer körningen. Spelaren visar aktuell Score-bildruta och, när en modell körs, scenario och värden för valda objekt.
+Öppna ett sparat steg med **Preview saved step**. Gå framåt, bakåt eller hoppa till ett namngivet steg i spelaren. Ett steg med diagramobjekt eller sparat utsnitt visar Charts. Ett rent Stage-steg visar Stage. Om ytan var stängd öppnas den tillfälligt. När du stänger Explain återkommer arbetsytans layout. Ett steg som fortsätter samma körning bevarar modellens värden även vid ett bakåtsteg. **Restart Explain** går till första steget och återställer körningen. Spelaren visar aktuell Score-bildruta och, när en modell körs, scenario och värden för valda objekt.
 
 I Cast kan du söka efter en medlem eller ett Behavior, filtrera efter typ, ändra sorteringen och växla till en kompakt lista.
 

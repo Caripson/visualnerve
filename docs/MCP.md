@@ -518,6 +518,8 @@ When `capabilities.stageFrameExport` is true, call `visual_nerve_request` with m
 
 When `capabilities.explainPlayback` is true, call `visual_nerve_request` with method `POST`, path `/presentation/open` and `data: {source: "explain", stepId?: "<saved UUID>"}`. Omit `stepId` to start at the first step. Seek by saved ID or zero-based index and use the ordinary presentation controls. `POST /presentation/restart` returns to the first Explain step. These commands use **Read + write** and the ordinary `operationId` receipt. Read `GET /presentation` for `explainStepId` and the playback status. [Explain playback examples and errors](STUDIO_DEV_MCP.md#play-and-navigate-explain)
 
+Each step temporarily shows its Charts or Stage view in the connected browser. The previous workspace view returns when Explain closes.
+
 An `explainStep.upsert` action can include `step.exploreControlIds` to select and order the step’s saved experiment controls. Read the list through `GET /studio` and use `explore-set` on the active run to change the captured value. Before deleting a referenced control, retarget or remove the step’s reference. The package review applies the explicit export selection to the step’s list. [Explain step authoring](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 Use the same grant and operation receipt for `POST /diagrams/{diagramId}/studio/player-packages/prepare` to prepare a selected revision for review. The operation returns its package summary. Preview, download, source approval and publication remain deliberate actions by the workspace owner or the audience. [Player preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)

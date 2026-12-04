@@ -95,9 +95,11 @@ function setup() {
       node.mesh.dispose();
     }
   };
-  const focus = (requestId = 1, nodeId = 'one') =>
+  const focus = (requestId = 1, nodeId = 'one', signal?: AbortSignal) =>
     window.dispatchEvent(
-      new CustomEvent(PRESENTATION_FOCUS, { detail: { nodeId, transitionMs: 800, requestId } }),
+      new CustomEvent(PRESENTATION_FOCUS, {
+        detail: { nodeId, transitionMs: 800, requestId, signal },
+      }),
     );
   return { runtime, canvas, positions, options, arrived, dispose, focus, card };
 }
@@ -185,6 +187,39 @@ it('replacement and explicit cancellation stop earlier requests and leave a froz
     expect(runtime.camera.position.distanceTo(paused)).toBeLessThan(1e-9);
     expect(runtime.controls.enabled).toBe(true);
     expect(runtime.presentationActive).toBe(false);
+  } finally {
+    dispose();
+  }
+});
+
+it('stops only the aborted 3D request and restores controls at its visible pose', () => {
+  const { runtime, canvas, arrived, dispose, focus } = setup();
+  try {
+    const stale = new AbortController();
+    const current = new AbortController();
+    focus(1, 'one', stale.signal);
+    tick(0);
+    tick(200);
+    focus(2, 'one', current.signal);
+    tick(0);
+    stale.abort();
+    expect(canvas.dataset.presentationMoving).toBe('true');
+    expect(runtime.controls.enabled).toBe(false);
+    const before = runtime.camera.position.clone();
+    tick(200);
+    const frozen = runtime.camera.position.clone();
+    expect(frozen.distanceTo(before)).toBeGreaterThan(0.01);
+
+    current.abort();
+    expect(canvas.dataset.presentationMoving).toBe('false');
+    expect(runtime.controls.enabled).toBe(true);
+    expect(runtime.presentationActive).toBe(false);
+    tick(1000);
+    expect(runtime.camera.position.equals(frozen)).toBe(true);
+    expect(arrived.mock.calls.map(([event]) => event.detail)).toEqual([
+      { requestId: 1, nodeId: 'one', error: 'Camera movement replaced.' },
+      { requestId: 2, nodeId: 'one', error: 'Camera movement cancelled.' },
+    ]);
   } finally {
     dispose();
   }
