@@ -1,0 +1,1188 @@
+{
+  "baseline": {
+    "revision": "a3361cdabacd9434c3d2f9db6dad9565df81716d",
+    "capturedAt": "2026-12-04T01:35:21.050Z",
+    "trackedEditsAtStart": "git archive snapshot verified by git get-tar-commit-id; only benchmark metadata differs",
+    "fixtures": [
+      {
+        "profile": "reference",
+        "sourceSha256": "f6c33eb1fde354f52892b0eacf06bf699bcc37835acbacdb669d06a9ef74d04c",
+        "playerContentSha256": "bbcefdba518dc6aa34bd164f4410bc59f59af6f7ad56909785cf7225ee63e4ca",
+        "runtimeId": "71193969753f60613befe578bd3c4f9a6011ac25733b62ce242157ef594492db",
+        "nodes": 50,
+        "edges": 75,
+        "sprites": 25
+      },
+      {
+        "profile": "large",
+        "sourceSha256": "729723b35582d8c8815d54be091ac2c2978ce9f6475f81270d8b7a12d995c4fa",
+        "playerContentSha256": "21207f65462c3a427c17c01b915c4c8900422932d33592b39face7dee3d3554a",
+        "runtimeId": "71193969753f60613befe578bd3c4f9a6011ac25733b62ce242157ef594492db",
+        "nodes": 500,
+        "edges": 750,
+        "sprites": 250
+      }
+    ]
+  },
+  "candidate": {
+    "revision": "b714935785dedd1291b27b72c79a6fbe48142ad8",
+    "capturedAt": "2026-12-04T01:00:44.483Z",
+    "trackedEditsAtStart": "",
+    "fixtures": [
+      {
+        "profile": "reference",
+        "sourceSha256": "f6c33eb1fde354f52892b0eacf06bf699bcc37835acbacdb669d06a9ef74d04c",
+        "playerContentSha256": "bbcefdba518dc6aa34bd164f4410bc59f59af6f7ad56909785cf7225ee63e4ca",
+        "runtimeId": "0ee2f1fc52218c17b86138bcf84c15b549e972f70667c729e64259f303159d5a",
+        "nodes": 50,
+        "edges": 75,
+        "sprites": 25
+      },
+      {
+        "profile": "large",
+        "sourceSha256": "729723b35582d8c8815d54be091ac2c2978ce9f6475f81270d8b7a12d995c4fa",
+        "playerContentSha256": "21207f65462c3a427c17c01b915c4c8900422932d33592b39face7dee3d3554a",
+        "runtimeId": "0ee2f1fc52218c17b86138bcf84c15b549e972f70667c729e64259f303159d5a",
+        "nodes": 500,
+        "edges": 750,
+        "sprites": 250
+      }
+    ]
+  },
+  "environment": {
+    "os": "darwin 27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 15,
+    "memoryBytes": 25769803776,
+    "browser": "158.0.8127.108",
+    "browserType": "chromium",
+    "browserFlags": [],
+    "playwright": "1.63.0",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "headless": true,
+    "cpuThrottle": 1,
+    "cpuProfiling": false,
+    "editorMode": "loopback Vite with VITE_VISUAL_NERVE_STUDIO_DEV=1",
+    "playerMode": "production-built Player served from the verified ZIP on loopback",
+    "seed": 42,
+    "attempts": 5,
+    "playbackMs": 2500,
+    "cycles": 3,
+    "profiles": [
+      "reference",
+      "large"
+    ]
+  },
+  "hasRegression": true,
+  "groups": [
+    {
+      "group": "reference / editor",
+      "results": [
+        {
+          "metric": "readyMs",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 974.6000000238419,
+              "candidate": 927.6999999880791,
+              "changePercent": -4.8122306622835485,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 956.1999999880791,
+              "candidate": 904.5,
+              "changePercent": -5.406818656005398,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 956.2999999821186,
+              "candidate": 913.9000000059605,
+              "changePercent": -4.433755095362434,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 953.1999999880791,
+              "candidate": 899.8000000119209,
+              "changePercent": -5.602182120942716,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 954.1999999880791,
+              "candidate": 913.7000000178814,
+              "changePercent": -4.244393205900613,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "playP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 324.09999999403954,
+              "candidate": 314.19999998807907,
+              "changePercent": -3.0546127757304946,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 310,
+              "candidate": 314.90000000596046,
+              "changePercent": 1.5806451632130532,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 344.2999999821186,
+              "candidate": 275.59999999403954,
+              "changePercent": -19.95352889678973,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 334.59999999403954,
+              "candidate": 273.80000001192093,
+              "changePercent": -18.170950383503193,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 325.09999999403954,
+              "candidate": 299.69999998807907,
+              "changePercent": -7.812980623323948,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "pauseP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 82.80000001192093,
+              "candidate": 46.70000001788139,
+              "changePercent": -43.59903380294943,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 85.19999998807907,
+              "candidate": 46.69999998807907,
+              "changePercent": -45.187793433552585,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 82.59999999403954,
+              "candidate": 46.5,
+              "changePercent": -43.70460048019919,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 63.5,
+              "candidate": 51,
+              "changePercent": -19.68503937007874,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 82.09999999403954,
+              "candidate": 60,
+              "changePercent": -26.918392199322774,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "resetP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 32.69999998807907,
+              "candidate": 31.799999982118607,
+              "changePercent": -2.752293597212732,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 32.19999998807907,
+              "candidate": 32.20000001788139,
+              "changePercent": 9.255379626934342e-8,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 31.799999982118607,
+              "candidate": 31.30000001192093,
+              "changePercent": -1.5723269511912943,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 33.10000002384186,
+              "candidate": 33,
+              "changePercent": -0.30211487543754717,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 31.599999994039536,
+              "candidate": 32.19999998807907,
+              "changePercent": 1.8987341587111042,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "frameTimeP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 16.799999999999727,
+              "candidate": 16.799999999999727,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 16.700000000000728,
+              "candidate": 16.700000000000273,
+              "changePercent": -2.7230380292601455e-12,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 16.799999999999727,
+              "candidate": 16.799999999999727,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 16.799999999999727,
+              "candidate": 16.799999999999727,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 16.700000000000273,
+              "candidate": 16.799999999999727,
+              "changePercent": 0.5988023952063034,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "observedScoreUpdatesPerSecond",
+          "better": "higher",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 15.183601710225357,
+              "candidate": 29.95925541256748,
+              "changePercent": 97.31323294914603,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 15.17390089050451,
+              "candidate": 29.94011976026532,
+              "changePercent": 97.3132681985631,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 15.126184221037398,
+              "candidate": 29.598816047428674,
+              "changePercent": 95.67933072151027,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 14.712314605093948,
+              "candidate": 29.82818962802703,
+              "changePercent": 102.74301106706491,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 16.330757587866383,
+              "candidate": 29.809220985691574,
+              "changePercent": 82.53422001585265,
+              "exceedsThreshold": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "reference / player",
+      "results": [
+        {
+          "metric": "readyMs",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 79.7000000178814,
+              "candidate": 75.40000000596046,
+              "changePercent": -5.395232134198477,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 77.80000001192093,
+              "candidate": 74.89999997615814,
+              "changePercent": -3.7275064721316626,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 74.90000000596046,
+              "candidate": 74.2000000178814,
+              "changePercent": -0.9345794232621706,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 76.7000000178814,
+              "candidate": 74.89999997615814,
+              "changePercent": -2.3468057904871054,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 82,
+              "candidate": 75.30000001192093,
+              "changePercent": -8.170731692779356,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "playP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 49.30000001192093,
+              "candidate": 47.900000005960464,
+              "changePercent": -2.839756603695617,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 46.80000001192093,
+              "candidate": 46,
+              "changePercent": -1.7094017344383599,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 47.900000005960464,
+              "candidate": 46.5,
+              "changePercent": -2.922755753207212,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 47.900000005960464,
+              "candidate": 48,
+              "changePercent": 0.20876825475384544,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 46.30000001192093,
+              "candidate": 48,
+              "changePercent": 3.6717062368064135,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "pauseP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 32.5,
+              "candidate": 31.5,
+              "changePercent": -3.076923076923077,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 31.69999998807907,
+              "candidate": 30.400000005960464,
+              "changePercent": -4.100946317373746,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 31.599999994039536,
+              "candidate": 31.700000017881393,
+              "changePercent": 0.3164557717111397,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 31.30000001192093,
+              "candidate": 32.30000001192093,
+              "changePercent": 3.194888177696932,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 32.099999994039536,
+              "candidate": 32.099999994039536,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "resetP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 32.900000005960464,
+              "candidate": 31.19999998807907,
+              "changePercent": -5.167173305694243,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 30.30000001192093,
+              "candidate": 32.5,
+              "changePercent": 7.260726030407674,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 32.400000005960464,
+              "candidate": 32.599999994039536,
+              "changePercent": 0.6172839137107348,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 31.799999982118607,
+              "candidate": 31.30000001192093,
+              "changePercent": -1.5723269511912943,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 31.69999998807907,
+              "candidate": 32.70000001788139,
+              "changePercent": 3.154574227692041,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "frameTimeP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 16.700000000000273,
+              "candidate": 16.700000000000273,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 16.799999999999955,
+              "candidate": 16.799999999999955,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 16.799999999999955,
+              "candidate": 16.700000000000273,
+              "changePercent": -0.5952380952362021,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 16.700000000000273,
+              "candidate": 16.799999999999955,
+              "changePercent": 0.598802395207665,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 16.700000000000273,
+              "candidate": 16.799999999999955,
+              "changePercent": 0.598802395207665,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "observedScoreUpdatesPerSecond",
+          "better": "higher",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 15.12317427475635,
+              "candidate": 29.841244578769796,
+              "changePercent": 97.32130329662931,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 14.718752486275756,
+              "candidate": 29.819887877009574,
+              "changePercent": 102.59793012223426,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 14.723438121801735,
+              "candidate": 29.8281896278149,
+              "changePercent": 102.58983928248932,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 14.724609996886155,
+              "candidate": 29.84361943402341,
+              "changePercent": 102.6785051715088,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 15.112949411354565,
+              "candidate": 29.84361943437732,
+              "changePercent": 97.47051764730584,
+              "exceedsThreshold": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "large / editor",
+      "results": [
+        {
+          "metric": "readyMs",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 2475.9000000059605,
+              "candidate": 2454.5,
+              "changePercent": -0.8643321622807443,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 2477.5,
+              "candidate": 2474.199999988079,
+              "changePercent": -0.13319878958308493,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 2481.5999999940395,
+              "candidate": 2482.199999988079,
+              "changePercent": 0.024177949469736323,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 2479.5,
+              "candidate": 2323.4000000059605,
+              "changePercent": -6.295624117525289,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 2443.7999999821186,
+              "candidate": 2515.5,
+              "changePercent": 2.9339553162454384,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "playP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 2839.7000000178814,
+              "candidate": 2803,
+              "changePercent": -1.2923900418230903,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 2747.699999988079,
+              "candidate": 2883.600000023842,
+              "changePercent": 4.9459547998818065,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 2772.0999999940395,
+              "candidate": 2870,
+              "changePercent": 3.531618628699216,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 2623.9000000059605,
+              "candidate": 2946.5999999940395,
+              "changePercent": 12.298486984540038,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 2758.0999999940395,
+              "candidate": 2722.5999999940395,
+              "changePercent": -1.2871179435146194,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "pauseP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 1,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 248.7999999821186,
+              "candidate": 82.5,
+              "changePercent": -66.84083601047857,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 117.19999998807907,
+              "candidate": 128,
+              "changePercent": 9.215017075955158,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 124.7000000178814,
+              "candidate": 106.59999999403954,
+              "changePercent": -14.514835622491102,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 98.5,
+              "candidate": 127.30000001192093,
+              "changePercent": 29.238578692305513,
+              "exceedsThreshold": true
+            },
+            {
+              "attempt": 5,
+              "baseline": 192.2000000178814,
+              "candidate": 126.80000001192093,
+              "changePercent": -34.027055150819955,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "resetP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 2,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 86.19999998807907,
+              "candidate": 111.5,
+              "changePercent": 29.350348045730584,
+              "exceedsThreshold": true
+            },
+            {
+              "attempt": 2,
+              "baseline": 91.90000000596046,
+              "candidate": 137.2000000178814,
+              "changePercent": 49.292709476586346,
+              "exceedsThreshold": true
+            },
+            {
+              "attempt": 3,
+              "baseline": 70.39999997615814,
+              "candidate": 70.2000000178814,
+              "changePercent": -0.28409084992113803,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 143.90000000596046,
+              "candidate": 137.09999999403954,
+              "changePercent": -4.725503830187121,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 77.7000000178814,
+              "candidate": 73.5,
+              "changePercent": -5.4054054271748155,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "frameTimeP95Ms",
+          "better": "lower",
+          "status": "regression",
+          "attempts": 5,
+          "regressions": 5,
+          "flaggedWindows": [
+            [
+              1,
+              5
+            ]
+          ],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 16.800000000000182,
+              "candidate": 50,
+              "changePercent": 197.6190476190444,
+              "exceedsThreshold": true
+            },
+            {
+              "attempt": 2,
+              "baseline": 16.800000000000182,
+              "candidate": 50,
+              "changePercent": 197.6190476190444,
+              "exceedsThreshold": true
+            },
+            {
+              "attempt": 3,
+              "baseline": 16.800000000000182,
+              "candidate": 50,
+              "changePercent": 197.6190476190444,
+              "exceedsThreshold": true
+            },
+            {
+              "attempt": 4,
+              "baseline": 33.30000000000109,
+              "candidate": 50,
+              "changePercent": 50.15015015014523,
+              "exceedsThreshold": true
+            },
+            {
+              "attempt": 5,
+              "baseline": 33.30000000000109,
+              "candidate": 50,
+              "changePercent": 50.15015015014523,
+              "exceedsThreshold": true
+            }
+          ]
+        },
+        {
+          "metric": "observedScoreUpdatesPerSecond",
+          "better": "higher",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 14.719923615426795,
+              "candidate": 15.935620094816937,
+              "changePercent": 8.258850461126478,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 14.726954306639072,
+              "candidate": 16.31970704131781,
+              "changePercent": 10.815221542180696,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 14.753967620987346,
+              "candidate": 16.78791270277395,
+              "changePercent": 13.785749935450191,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 14.35292241458283,
+              "candidate": 15.97125174685566,
+              "changePercent": 11.275260086604932,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 14.329498865513346,
+              "candidate": 16.373148037102045,
+              "changePercent": 14.261832816129585,
+              "exceedsThreshold": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "large / player",
+      "results": [
+        {
+          "metric": "readyMs",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 100.30000001192093,
+              "candidate": 100.09999999403954,
+              "changePercent": -0.1994018124203618,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 99.10000002384186,
+              "candidate": 99.90000000596046,
+              "changePercent": 0.8072653702584657,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 107.7000000178814,
+              "candidate": 102.69999998807907,
+              "changePercent": -4.642525560791248,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 100.40000000596046,
+              "candidate": 102.09999999403954,
+              "changePercent": 1.6932270796595088,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 100.09999999403954,
+              "candidate": 101.89999997615814,
+              "changePercent": 1.7982017804453425,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "playP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 47.70000001788139,
+              "candidate": 49,
+              "changePercent": 2.725366837801411,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 47.900000005960464,
+              "candidate": 49.89999997615814,
+              "changePercent": 4.175365281730285,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 63.19999998807907,
+              "candidate": 48,
+              "changePercent": -24.050632897066663,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 48,
+              "candidate": 48,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 46.099999994039536,
+              "candidate": 46.30000001192093,
+              "changePercent": 0.43383951823698974,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "pauseP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 32.099999994039536,
+              "candidate": 33.400000005960464,
+              "changePercent": 4.049844274648967,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 31.5,
+              "candidate": 32.5,
+              "changePercent": 3.1746031746031744,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 32.19999998807907,
+              "candidate": 31.900000005960464,
+              "changePercent": -0.9316769634461836,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 31.69999998807907,
+              "candidate": 34.29999998211861,
+              "changePercent": 8.201892728761127,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 32.20000001788139,
+              "candidate": 32.69999998807907,
+              "changePercent": 1.552794937639802,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "resetP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 32.20000001788139,
+              "candidate": 32.5,
+              "changePercent": 0.9316769625838812,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 32.10000002384186,
+              "candidate": 34.099999994039536,
+              "changePercent": 6.230529497545806,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 33.30000001192093,
+              "candidate": 32.19999998807907,
+              "changePercent": -3.3033033737179385,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 33.599999994039536,
+              "candidate": 34,
+              "changePercent": 1.1904762084268523,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 32.19999998807907,
+              "candidate": 31.700000017881393,
+              "changePercent": -1.5527949390769726,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "frameTimeP95Ms",
+          "better": "lower",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 16.799999999999727,
+              "candidate": 16.799999999999955,
+              "changePercent": 1.3534147347811653e-12,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 16.799999999999727,
+              "candidate": 16.700000000000273,
+              "changePercent": -0.5952380952348567,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 16.799999999999955,
+              "candidate": 16.799999999999955,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 16.700000000000273,
+              "candidate": 16.700000000000273,
+              "changePercent": 0,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 16.700000000000273,
+              "candidate": 16.799999999999727,
+              "changePercent": 0.5988023952063034,
+              "exceedsThreshold": false
+            }
+          ]
+        },
+        {
+          "metric": "observedScoreUpdatesPerSecond",
+          "better": "higher",
+          "status": "clear",
+          "attempts": 5,
+          "regressions": 0,
+          "flaggedWindows": [],
+          "samples": [
+            {
+              "attempt": 1,
+              "baseline": 15.117157974264984,
+              "candidate": 29.84599466751562,
+              "changePercent": 97.43125472608399,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 2,
+              "baseline": 15.129195365724481,
+              "candidate": 29.857876507610218,
+              "changePercent": 97.35270637891213,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 3,
+              "baseline": 16.31581041828057,
+              "candidate": 29.859065212056713,
+              "changePercent": 83.00693895414476,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 4,
+              "baseline": 15.526095784178363,
+              "candidate": 29.857876507822763,
+              "changePercent": 92.30769230632332,
+              "exceedsThreshold": false
+            },
+            {
+              "attempt": 5,
+              "baseline": 15.117759388888405,
+              "candidate": 29.8388701013814,
+              "changePercent": 97.37627338686876,
+              "exceedsThreshold": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

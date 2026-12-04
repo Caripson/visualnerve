@@ -52,16 +52,16 @@ I ett separat stressförsök med 1 000 noder, 1 500 kopplingar och 500 sprites k
 
 ## Score i väggtid
 
-Fem försök per profil och yta kördes på samma M5 Pro och vid 1 440×900 med Chrome 158.0.8127.108. Score-klockan följer nu väggtiden vid animerad uppspelning. Studio-editorn kan tillfälligt sampla färre bilder när projektioner köas mellan långsamma bildrutor. Worker-proven kontrollerar att modell, fysik och cues fortfarande behandlas vid sina logiska gränser. Tabellen visar medianen över fem försök. Paus och Reset mäts som p95 inom varje försök.
+Fem försök per profil och yta jämförde `a3361cd` och `b714935` på samma M5 Pro och vid 1 440×900 med Chrome 158.0.8127.108. Baslinjens kod hämtades med `git archive` och revisionen verifierades med `git get-tar-commit-id`. Score-klockan följer nu väggtiden vid animerad uppspelning. Studio-editorn kan tillfälligt sampla färre bilder när projektioner köas mellan långsamma bildrutor. Worker-proven kontrollerar att modell, fysik och cues fortfarande behandlas vid sina logiska gränser. Tabellen visar medianen över fem försök. Paus och Reset mäts som p95 inom varje försök.
 
 | Profil och yta | Callbackar/s | p95 mellan callbackar, ms | Observerade Score-uppdateringar/s | Pause p95, ms | Reset p95, ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Referens, editor | 60,0 | 16,8 | 29,8 | 47 | 32 |
-| Stor, editor | 47,8 | 50,0 | 16,3 | 127 | 112 |
-| Referens, Player | 59,7 | 16,8 | 29,8 | 32 | 33 |
-| Stor, Player | 59,7 | 16,8 | 29,9 | 33 | 33 |
+| Referens, editor | 59,9 → 60,0 | 16,8 → 16,8 | 15,2 → 29,8 | 83 → 47 | 32 → 32 |
+| Stor, editor | 56,1 → 47,8 | 16,8 → 50,0 | 14,7 → 16,3 | 125 → 127 | 86 → 112 |
+| Referens, Player | 59,7 → 59,7 | 16,7 → 16,8 | 14,7 → 29,8 | 32 → 32 | 32 → 33 |
+| Stor, Player | 59,7 → 59,7 | 16,8 → 16,8 | 15,1 → 29,9 | 32 → 33 | 32 → 33 |
 
-Den historiska baslinjen använder Chrome 158.0.8127.91. Jämförelseverktyget kräver samma webbläsarversion, så den behöver köras om för att fastställa avvikelser per försökspar. Den stora editorns uppmätta pauser och återställningar ligger över det provisoriska responsmålet på 100 ms p95. Verifiering på svagare fysisk hårdvara återstår. [Kandidatmätning på `b714935`](acceptance/studio-browser-pacing.json)
+Jämförelsen flaggade p95 mellan bildrutecallbackar i den stora editorn i samtliga fem försökspar. Den stora editorns uppmätta pauser och återställningar ligger också över det provisoriska responsmålet på 100 ms p95. Kandidaten ligger kvar i dev för vidare renderingsarbete och prov på svagare fysisk hårdvara. [Baslinje](acceptance/studio-browser-pacing-baseline.json) · [Kandidat](acceptance/studio-browser-pacing.json) · [Jämförelse](acceptance/studio-browser-pacing-comparison.json)
 
 ## Körningscykler och fysik
 
