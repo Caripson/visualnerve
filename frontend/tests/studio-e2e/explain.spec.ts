@@ -70,6 +70,150 @@ async function scoreSeconds(score: Locator) {
   return Number(tick?.match(/[\d.]+/)?.[0]);
 }
 
+test('keeps the Explain camera moving when an encrypted view save is acknowledged', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const fixture = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const project = authored(fixture);
+  project.explainSteps = [
+    {
+      id: crypto.randomUUID(),
+      title: 'Follow arrivals',
+      instruction: '',
+      nodeIds: [fixture.graph.nodes.find(({ title }) => title === 'Arrivals')!.id],
+      edgeIds: [],
+      score: {
+        markerId: project.markers!.find(({ name }) => name === 'Normalday')!.id,
+        mode: 'continue',
+      },
+      pauseForExperiment: false,
+    },
+  ];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'queue-with-explain.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  const explain = await openExplain(page);
+  const audit = await page.evaluateHandle(
+    async ({ editorPath, repositoryPath, workspacePath }) => {
+      // Reuse Vite's loaded module instances, including their reload query strings.
+      const sources = performance.getEntriesByType('resource').map(({ name }) => new URL(name));
+      const loaded = (path: string) =>
+        sources.filter(({ pathname }) => pathname === path).at(-1)?.href ?? path;
+      const { useEditor } = (await import(
+        loaded(editorPath)
+      )) as typeof import('../../src/state/editor');
+      const { Repository } = (await import(
+        loaded(repositoryPath)
+      )) as typeof import('../../src/storage/repository');
+      const { workspace } = (await import(
+        loaded(workspacePath)
+      )) as typeof import('../../src/storage/workspace');
+      await workspace.settled();
+
+      const result = {
+        focused: false,
+        savedDuringMove: false,
+        arrived: undefined as { error?: string } | undefined,
+        interrupted: [] as string[],
+      };
+      window.addEventListener(
+        'visualnerve:presentation-arrived',
+        (event) => {
+          result.arrived = (event as CustomEvent<{ error?: string }>).detail;
+        },
+        { once: true },
+      );
+      window.addEventListener('visualnerve:presentation-interrupted', (event) => {
+        result.interrupted.push((event as CustomEvent<{ reason: string }>).detail.reason);
+      });
+
+      const deferred = () => {
+        let resolve!: () => void;
+        const promise = new Promise<void>((complete) => {
+          resolve = complete;
+        });
+        return { promise, resolve };
+      };
+      // Let the encrypted write commit but deliver its ordinary workspace acknowledgement mid-move.
+      const committed = deferred();
+      const releaseAcknowledgement = deferred();
+      const saveGraph = Repository.prototype.saveGraph;
+      Repository.prototype.saveGraph = async function (
+        this: InstanceType<typeof Repository>,
+        ...args
+      ) {
+        Repository.prototype.saveGraph = saveGraph;
+        const saved = await saveGraph.apply(this, args);
+        committed.resolve();
+        await releaseAcknowledgement.promise;
+        return saved;
+      };
+      const { graph, editRevision } = useEditor.getState();
+      if (!graph) throw new Error('Open the queue project before saving its view.');
+      const { settings } = graph.diagram;
+      const viewport = settings.viewport ?? { x: 0, y: 0, zoom: 1 };
+      const unsubscribe = useEditor.subscribe((state) => {
+        if (state.status !== 'saved' || state.graph?.diagram.version === graph.diagram.version)
+          return;
+        result.savedDuringMove = result.focused && !result.arrived;
+        unsubscribe();
+      });
+      window.addEventListener(
+        'visualnerve:presentation-focus',
+        () => {
+          result.focused = true;
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => releaseAcknowledgement.resolve()),
+          );
+        },
+        { once: true },
+      );
+      useEditor.setState({
+        graph: {
+          ...graph,
+          diagram: {
+            ...graph.diagram,
+            settings: { ...settings, viewport: { ...viewport, x: viewport.x + 7 } },
+          },
+        },
+        editRevision: editRevision + 1,
+      });
+      await committed.promise;
+      return result;
+    },
+    {
+      editorPath: '/src/state/editor.ts',
+      repositoryPath: '/src/storage/repository.ts',
+      workspacePath: '/src/storage/workspace.ts',
+    },
+  );
+
+  await explain.getByRole('button', { name: 'Preview saved step', exact: true }).click();
+  await expect.poll(() => audit.evaluate((state) => state.arrived ?? null)).not.toBeNull();
+  expect(await audit.evaluate((state) => state.arrived?.error ?? null)).toBeNull();
+  expect(await audit.evaluate((state) => state)).toMatchObject({
+    savedDuringMove: true,
+    interrupted: [],
+  });
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  await expect(player).toHaveAttribute('data-status', 'playing');
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await expect.poll(() => scoreSeconds(score)).toBeGreaterThan(0.1);
+
+  await page
+    .locator('.studio-dock-charts')
+    .getByRole('button', { name: /^zoom in$/i })
+    .click();
+  await expect(player.getByText('Camera taken over. Press Play to continue.')).toBeVisible();
+  await expect(player).toHaveAttribute('data-status', 'paused');
+  expect(await audit.evaluate(({ interrupted }) => interrupted)).toEqual([
+    'Camera movement interrupted.',
+  ]);
+});
+
 test('authors three steps for the same queue and distinguishes continue, reset and restart', async ({
   page,
 }) => {

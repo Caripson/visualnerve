@@ -668,7 +668,7 @@ export function Canvas({
       camera.dispose();
       interruptPresentation.current = () => {};
     };
-  }, [diagramId, flow, flowStore, spatial, graph?.nodes, filters, explorationResult, touch]);
+  }, [diagramId, flow, flowStore, spatial, revealPresentation, filters, explorationResult, touch]);
   useEffect(() => {
     const viewport = useEditor.getState().graph?.diagram.settings.viewport;
     if (!spatial && viewportRequest) {
