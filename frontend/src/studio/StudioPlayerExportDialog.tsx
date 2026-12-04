@@ -110,12 +110,14 @@ function PackageData({ reviewed }: { reviewed: ReviewedStudioPlayerPackage }) {
 function PackagePhysics({
   project,
   contract,
+  startScenarioId,
 }: {
   project: StudioProjectV1;
   contract: ReviewedStudioPlayerPackage['manifest']['physics'];
+  startScenarioId?: string;
 }) {
-  const { physics, bodies } = project;
-  if (!physics || !contract || !bodies?.length) return null;
+  const { physics, bodies = [], physicsScenarios = [] } = project;
+  if (!physics || !contract) return null;
   const namesByBody = new Map<string, string[]>();
   for (const { bodyId, name } of project.sprites) {
     if (!bodyId) continue;
@@ -124,27 +126,54 @@ function PackagePhysics({
     else namesByBody.set(bodyId, [name]);
   }
   return (
-    <details>
-      <summary>Included physics bodies ({bodies.length})</summary>
-      <p>
-        {contract.engine} · {contract.stepTicks} ticks per physics step · {physics.pixelsPerMetre}{' '}
-        px/m · Gravity {physics.gravityMps2} m/s² downward
-      </p>
-      <ul>
-        {bodies.map((body) => (
-          <li key={body.id}>
-            <strong>
-              {namesByBody.get(body.id)?.join(', ') ?? 'Body without a published sprite'}
-            </strong>
-            <p>
-              {body.type} · {body.collider.kind}
-              {body.collision?.sensor ? ' sensor' : ''}
-              {body.type === 'dynamic' ? ` · ${body.massKg} kg` : ''} · <code>{body.id}</code>
-            </p>
-          </li>
-        ))}
-      </ul>
-    </details>
+    <>
+      <details>
+        <summary>Included physics bodies ({bodies.length})</summary>
+        <p>
+          {contract.engine} · {contract.stepTicks} ticks per physics step · {physics.pixelsPerMetre}{' '}
+          px/m · Gravity {physics.gravityMps2} m/s² downward
+        </p>
+        {bodies.length > 0 && (
+          <ul>
+            {bodies.map((body) => (
+              <li key={body.id}>
+                <strong>
+                  {namesByBody.get(body.id)?.join(', ') ?? 'Body without a published sprite'}
+                </strong>
+                <p>
+                  {body.type} · {body.collider.kind}
+                  {body.collision?.sensor ? ' sensor' : ''}
+                  {body.type === 'dynamic' ? ` · ${body.massKg} kg` : ''} · <code>{body.id}</code>
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+      {physicsScenarios.length > 0 && (
+        <details>
+          <summary>Published physics scenarios ({physicsScenarios.length})</summary>
+          <p>
+            Start physics scenario ·{' '}
+            {physicsScenarios.find(({ id }) => id === startScenarioId)?.name ?? 'All bodies'}
+          </p>
+          <ul>
+            {physicsScenarios.map(({ id, name, initialBodyIds }) => (
+              <li key={id}>
+                <strong>{name}</strong>
+                <p>
+                  {initialBodyIds.length
+                    ? `Initially present · ${initialBodyIds
+                        .map((bodyId) => namesByBody.get(bodyId)?.join(', ') ?? bodyId)
+                        .join(', ')}`
+                    : 'No bodies initially present'}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -199,6 +228,7 @@ export function StudioPlayerExportDialog({
     controlIds: [],
   }));
   const [scenarioId, setScenarioId] = useState(initial.scenarioId ?? '');
+  const [physicsScenarioId, setPhysicsScenarioId] = useState(initial.physicsScenarioId ?? '');
   const [markerId, setMarkerId] = useState('');
   const [useModelBehaviors, setUseModelBehaviors] = useState(initial.useModelBehaviors ?? false);
   const [seed, setSeed] = useState(String(initial.seed ?? graph.simulation?.defaults.seed ?? 42));
@@ -292,6 +322,7 @@ export function StudioPlayerExportDialog({
         seed: seed.trim() ? Number(seed) : Number.NaN,
         durationSeconds: duration.trim() ? Number(duration) : Number.NaN,
         ...(scenarioId ? { scenarioId } : {}),
+        ...(physicsScenarioId ? { physicsScenarioId } : {}),
         ...(markerId ? { start: { markerId } } : {}),
         ...(useModelBehaviors ? { useModelBehaviors } : {}),
         ...(queueSignals
@@ -464,7 +495,11 @@ export function StudioPlayerExportDialog({
               </p>
             )}
             <PackageMedia project={prepared} />
-            <PackagePhysics project={prepared} contract={reviewed.manifest.physics} />
+            <PackagePhysics
+              project={prepared}
+              contract={reviewed.manifest.physics}
+              startScenarioId={reviewed.content.options.physicsScenarioId}
+            />
             <p>
               Seed {reviewed.content.options.seed} · {reviewed.content.options.durationSeconds} s
               {' · '}
@@ -560,6 +595,29 @@ export function StudioPlayerExportDialog({
                 </select>
               </Field>
             )}
+            {!!project.physicsScenarios?.length && (
+              <Field title="Start physics scenario">
+                <select
+                  value={physicsScenarioId}
+                  onChange={(event) => setPhysicsScenarioId(event.currentTarget.value)}
+                >
+                  <option value="">All bodies</option>
+                  {project.physicsScenarios.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <PickList
+              title="Additional physics scenarios"
+              items={(project.physicsScenarios ?? [])
+                .filter(({ id }) => id !== physicsScenarioId)
+                .map(({ id, name }) => ({ id, label: name }))}
+              selected={selection.physicsScenarioIds ?? []}
+              onChange={(physicsScenarioIds) => setSelection({ ...selection, physicsScenarioIds })}
+            />
             {getBehaviorLibrary(graph).bindings.length > 0 && (
               <label className="check-field">
                 <input

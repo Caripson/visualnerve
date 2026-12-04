@@ -56,7 +56,10 @@ import {
 import { studioDevEnabled } from '../studio/feature';
 import { studioBridgeGrant } from '../studio/bridge-authority';
 import { getStudioExploreTargetIssue } from '../studio/explore-controls';
-import { validateStudioPhysicsCommand } from '../studio/physics-definition';
+import {
+  resolveStudioPhysicsScenario,
+  validateStudioPhysicsCommand,
+} from '../studio/physics-definition';
 import { suggestedStudioScoreDurationSeconds } from '../studio/score-tempo';
 import { captureStudioStageChart, type StudioStageChart } from '../studio/stage-projection';
 import { createEmptySimulationModel } from './starter';
@@ -95,6 +98,7 @@ export interface StudioSimulationView {
   behaviorSources?: readonly Readonly<StudioBehaviorSource>[];
   model: SimulationModel;
   options: ExecutionOptions;
+  physicsScenarioId?: string;
   spriteActivationIds?: ReadonlySet<string>;
   spriteActivationIndex?: StudioSpriteActivationIndex;
   state?: StudioRunState;
@@ -106,6 +110,7 @@ export type StudioSimulationStart = Pick<StudioRunCapture, 'start' | 'queueSigna
   baseVersion?: number;
   seed?: number;
   scenarioId?: string;
+  physicsScenarioId?: string;
   durationSeconds?: number;
   useModelBehaviors?: boolean;
   origin?: 'ui' | 'api';
@@ -344,6 +349,10 @@ export class SimulationService {
       !model.scenarios.some(({ id }) => id === input.scenarioId)
     )
       throw new StorageError(422, 'Choose a saved Studio simulation scenario.');
+    const physicsScenario = resolveStudioPhysicsScenario(
+      project.physicsScenarios,
+      input.physicsScenarioId,
+    );
     const durationSeconds =
       input.durationSeconds ??
       graph.simulation?.defaults.durationSeconds ??
@@ -400,6 +409,10 @@ export class SimulationService {
         ...(input.scenarioId === undefined ? {} : { scenarioId: input.scenarioId }),
         ...(modelBehaviors ? { behaviors: modelBehaviors } : {}),
       },
+      ...(physicsScenario && {
+        physicsScenarioId: physicsScenario.id,
+        initialBodyIds: physicsScenario.initialBodyIds,
+      }),
       start: input.start,
       queueSignals: input.queueSignals,
       ...(behaviorSources.length ? { behaviorSources } : {}),
@@ -491,6 +504,9 @@ export class SimulationService {
           behaviorSources: capture.behaviorSources,
           model: capture.model,
           options: capture.options,
+          ...(capture.physicsScenarioId === undefined
+            ? {}
+            : { physicsScenarioId: capture.physicsScenarioId }),
           spriteActivationIds: new Set(spriteActivationIndex.bySprite.keys()),
           spriteActivationIndex,
         },

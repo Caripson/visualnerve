@@ -9,6 +9,7 @@ import { studioBehaviorTargetsBody } from './behavior-references';
 import {
   getStudioProject,
   StudioDocumentError,
+  validateStudioPhysicsScenario,
   type CastMember,
   type SpriteInstance,
   type StudioProjectV1,
@@ -25,6 +26,7 @@ import {
   type StudioPhysicsCollider,
   type StudioPhysicsCollision,
   type StudioPhysicsPose,
+  type StudioPhysicsScenario,
   type StudioPhysicsSettings,
   type StudioPhysicsVelocity,
 } from './physics-definition';
@@ -340,12 +342,46 @@ export function removeStudioPhysicsBody(graph: Graph, bodyId: string): Graph {
   return withStudioProject(graph, {
     ...project,
     bodies: bodies.filter(({ id }) => id !== bodyId),
+    ...(project.physicsScenarios && {
+      physicsScenarios: project.physicsScenarios.map((scenario) =>
+        scenario.initialBodyIds.includes(bodyId)
+          ? { ...scenario, initialBodyIds: scenario.initialBodyIds.filter((id) => id !== bodyId) }
+          : scenario,
+      ),
+    }),
     sprites: project.sprites.map((sprite) => {
       if (sprite.bodyId !== bodyId) return sprite;
       const { bodyId: _bodyId, ...visual } = sprite;
       return visual;
     }),
   });
+}
+
+export function upsertStudioPhysicsScenario(graph: Graph, scenario: StudioPhysicsScenario): Graph {
+  const project = projectOf(graph);
+  validateStudioPhysicsScenario(scenario);
+  const scenarios = project.physicsScenarios ?? [];
+  const next = { ...scenario, name: scenario.name.trim() };
+  const existing = scenarios.find(({ id }) => id === next.id);
+  if (existing && stableJson(existing) === stableJson(next)) return graph;
+  return withStudioProject(graph, {
+    ...project,
+    physicsScenarios: existing
+      ? scenarios.map((item) => (item === existing ? next : item))
+      : [...scenarios, next],
+  });
+}
+
+export function removeStudioPhysicsScenario(graph: Graph, scenarioId: string): Graph {
+  if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
+  const project = projectOf(graph);
+  if (!project.physicsScenarios?.some(({ id }) => id === scenarioId)) return graph;
+  const { physicsScenarios, ...rest } = project;
+  const remaining = physicsScenarios.filter(({ id }) => id !== scenarioId);
+  return withStudioProject(
+    graph,
+    remaining.length ? { ...rest, physicsScenarios: remaining } : rest,
+  );
 }
 
 export function updateStudioPhysicsMaterial(

@@ -39955,7 +39955,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the saved body and atomically detach all sprite links. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the saved body, detach all sprite links and remove it from saved physics scenarios in the same edit. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "bodyId": {
                 "format": "uuid",
@@ -39990,6 +39990,46 @@
             "required": [
               "type",
               "changes"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "scenario": {
+                "$ref": "#/components/schemas/StudioPhysicsScenario"
+              },
+              "type": {
+                "enum": [
+                  "physics.scenario.upsert"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "scenario"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Remove the saved physics scenario. Existing runs continue with their original capture. Returns the requested UUID as id, including when the target is already absent.",
+            "properties": {
+              "scenarioId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "physics.scenario.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "scenarioId"
             ],
             "type": "object"
           },
@@ -40225,6 +40265,8 @@
                 "physics.body.update",
                 "physics.body.remove",
                 "physics.world.update",
+                "physics.scenario.upsert",
+                "physics.scenario.remove",
                 "physics.material.update",
                 "physics.gravity.update"
               ],
@@ -43060,6 +43102,36 @@
         ],
         "type": "object"
       },
+      "StudioPhysicsScenario": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "initialBodyIds": {
+            "description": "The saved bodies active at tick zero. An empty list starts with all bodies absent. All captured definitions are available to runtime add commands.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "initialBodyIds"
+        ],
+        "type": "object"
+      },
       "StudioPhysicsWorld": {
         "additionalProperties": false,
         "properties": {
@@ -43175,6 +43247,11 @@
             "maximum": 315360000,
             "minimum": 0,
             "type": "number"
+          },
+          "physicsScenarioId": {
+            "description": "Saved physics scenario to use when Player opens. Omit to start every body.",
+            "format": "uuid",
+            "type": "string"
           },
           "queueSignals": {
             "additionalProperties": false,
@@ -43298,6 +43375,16 @@
               "minLength": 1,
               "type": "string"
             },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "physicsScenarioIds": {
+            "description": "Additional saved physics scenarios the audience may select. The named run default is always included.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 64,
             "type": "array",
             "uniqueItems": true
           },
@@ -43462,6 +43549,13 @@
           },
           "physics": {
             "$ref": "#/components/schemas/StudioPhysicsWorld"
+          },
+          "physicsScenarios": {
+            "items": {
+              "$ref": "#/components/schemas/StudioPhysicsScenario"
+            },
+            "maxItems": 64,
+            "type": "array"
           },
           "propertyBindings": {
             "items": {
@@ -43865,6 +43959,10 @@
           "lastReplay": {
             "$ref": "#/components/schemas/StudioReplayVerification"
           },
+          "physicsScenarioId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "scenarioId": {
             "description": "Stable saved simulation scenario ID. Omit for the default model.",
             "maxLength": 300,
@@ -44105,6 +44203,11 @@
             "maximum": 315360000,
             "minimum": 0,
             "type": "number"
+          },
+          "physicsScenarioId": {
+            "description": "Saved physics scenario. Omit to start every saved body. The simulation scenario can be selected independently.",
+            "format": "uuid",
+            "type": "string"
           },
           "queueSignals": {
             "additionalProperties": false,

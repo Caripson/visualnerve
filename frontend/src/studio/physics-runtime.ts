@@ -113,7 +113,11 @@ export class StudioPhysicsRuntime {
   private approaching = new WeakSet<Contact>();
   private tick = 0;
 
-  constructor(settings: StudioPhysicsSettings, definitions: readonly StudioPhysicsBody[]) {
+  constructor(
+    settings: StudioPhysicsSettings,
+    definitions: readonly StudioPhysicsBody[],
+    initialBodyIds?: readonly string[],
+  ) {
     if (definitions.length > studioPhysicsRuntimeBodyLimit)
       throw new RangeError(
         `A Studio physics run supports up to ${studioPhysicsRuntimeBodyLimit} bodies.`,
@@ -137,13 +141,24 @@ export class StudioPhysicsRuntime {
       continuousPhysics: true,
     });
     this.world.setAutoClearForces(true);
+    const bodyIds = new Set<string>();
     const colliderIds = new Set<string>();
-    for (const definition of [...this.definitions].sort((a, b) => compareId(a.id, b.id))) {
-      const { id, collider } = definition;
-      if (this.bodies.has(id) || colliderIds.has(collider.id))
+    for (const { id, collider } of this.definitions) {
+      if (bodyIds.has(id) || colliderIds.has(collider.id))
         throw new Error('Physics bodies and colliders must have unique IDs.');
-      this.createBody(definition);
+      bodyIds.add(id);
       colliderIds.add(collider.id);
+    }
+    const initialBodies = new Set(initialBodyIds);
+    if (
+      initialBodyIds !== undefined &&
+      (initialBodies.size !== initialBodyIds.length ||
+        initialBodyIds.some((id) => !bodyIds.has(id)))
+    )
+      throw new StorageError(422, 'Choose unique initial bodies from the captured physics world.');
+    for (const definition of [...this.definitions].sort((a, b) => compareId(a.id, b.id))) {
+      if (initialBodyIds === undefined || initialBodies.has(definition.id))
+        this.createBody(definition);
     }
 
     this.world.on('begin-contact', (contact) => {

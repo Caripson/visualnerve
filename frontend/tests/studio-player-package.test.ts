@@ -102,6 +102,32 @@ it('pins the runtime and saved revision in a runnable static bundle and locally 
   expect(fetch).toHaveBeenCalledTimes(hostedLoads);
 });
 
+it('declares the solver in an archive with a published empty physics world', async () => {
+  const graph = createStudioExploreExample('redundancy');
+  const project = getStudioProject(graph)!;
+  const scenario = { id: crypto.randomUUID(), name: 'Empty world', initialBodyIds: [] };
+  project.physics = { id: crypto.randomUUID(), gravityMps2: 0, pixelsPerMetre: 100 };
+  project.bodies = [];
+  project.physicsScenarios = [scenario];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [], explainStepIds: [], controlIds: [project.exploreControls![0].id] },
+    { seed: 42, durationSeconds: 30, physicsScenarioId: scenario.id },
+  );
+  const { files, descriptor } = displayRuntime();
+  serve(files);
+  const { archive, manifest } = await buildStudioPlayerPackage(content, base);
+  expect(manifest.physics).toEqual({ engine: 'planck@1.4.2', stepTicks: 50 });
+  const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const runtime = await validateStudioPlayerRuntime(descriptor);
+  await expect(openStudioPlayerPackage(file(entries), runtime)).resolves.toEqual(content);
+
+  const { physics: _missing, ...incomplete } = manifest;
+  await expect(
+    openStudioPlayerPackage(file({ ...entries, 'manifest.json': json(incomplete) }), runtime),
+  ).rejects.toThrow('manifest does not describe this content');
+});
+
 it('rejects missing or changed files, another runtime, and future versions before playback', async () => {
   const { runtime, entries } = await bundle();
   const missing = { ...entries };

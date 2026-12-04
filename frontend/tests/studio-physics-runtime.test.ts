@@ -51,6 +51,46 @@ function body(runtime: StudioPhysicsRuntime, id: string) {
 }
 
 describe('Studio fixed-step physics', () => {
+  it('initializes the selected body set and retains inactive captured definitions', () => {
+    const definitions = [floor, ball()];
+    const base = new StudioPhysicsRuntime(world, definitions);
+    const floorOnly = new StudioPhysicsRuntime(world, definitions, ['floor']);
+    const empty = new StudioPhysicsRuntime(world, definitions, []);
+    expect(base.snapshot().bodies.map(({ id }) => id)).toEqual(['ball', 'floor']);
+    expect(floorOnly.snapshot().bodies.map(({ id }) => id)).toEqual(['floor']);
+    expect(empty.snapshot()).toEqual({ tick: 0, bodies: [] });
+    expect(() => empty.step(50, [{ kind: 'impulse', bodyId: 'ball', x: 1, y: 0 }])).toThrow(
+      'This physics body is inactive.',
+    );
+    empty.step(50, [
+      { kind: 'add', bodyId: 'ball' },
+      { kind: 'add', bodyId: 'floor' },
+    ]);
+    base.step(50);
+    expect(empty.snapshot()).toEqual(base.snapshot());
+  });
+
+  it('validates the initial selection and all definitions even when none starts active', () => {
+    const definitions = [floor, ball()];
+    expect(() => new StudioPhysicsRuntime(world, definitions, ['unknown'])).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+    expect(() => new StudioPhysicsRuntime(world, definitions, ['ball', 'ball'])).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+    expect(() => new StudioPhysicsRuntime(world, [floor, ball({ id: floor.id })], [])).toThrow(
+      'Physics bodies and colliders must have unique IDs.',
+    );
+    expect(
+      () =>
+        new StudioPhysicsRuntime(
+          world,
+          [floor, ball({ collider: { id: floor.collider.id, kind: 'circle', radiusM: 0.25 } })],
+          [],
+        ),
+    ).toThrow('Physics bodies and colliders must have unique IDs.');
+  });
+
   it('falls, bounces according to restitution and emits one begin for a resting contact', () => {
     function run(restitution: number, impactThresholdNs?: number) {
       const runtime = new StudioPhysicsRuntime({ ...world, impactThresholdNs }, [

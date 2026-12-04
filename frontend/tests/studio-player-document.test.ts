@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { blankGraph, newEdge, newNode } from '../src/model/types';
+import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import {
   getStudioProject,
@@ -664,6 +665,67 @@ it('pins the whole solver capture including a collider without Stage art and reu
   expect(
     worker.state().behaviors?.instanceProperties.some(({ values }) => Number(values.hits) > 0),
   ).toBe(true);
+});
+
+it('publishes the selected physics scenarios and includes a named start as a dependency', () => {
+  const graph = createStudioPhysicsExample('impulse');
+  const nativeScenario = { id: 'quiet', name: 'Quiet', overrides: {} };
+  graph.diagram.type = 'process-simulator';
+  graph.simulation = { ...createEmptySimulationModel(), scenarios: [nativeScenario] };
+  const project = getStudioProject(graph)!;
+  const first = { id: id(), name: 'No initial bodies', initialBodyIds: [] };
+  const alternative = {
+    id: id(),
+    name: 'One initial body',
+    initialBodyIds: [project.bodies![0].id],
+  };
+  const privateScenario = { id: id(), name: 'Private physics test', initialBodyIds: [] };
+  project.physicsScenarios = [first, alternative, privateScenario];
+  const selection = { sceneIds: [project.scenes[0].id], explainStepIds: [], controlIds: [] };
+  const { content, dependencies } = projectStudioPlayer(
+    graph,
+    { ...selection, physicsScenarioIds: [alternative.id] },
+    { ...defaultRun, scenarioId: nativeScenario.id, physicsScenarioId: first.id },
+  );
+  expect(getStudioProject(content.graph)?.physicsScenarios).toEqual([first, alternative]);
+  expect(getStudioProject(content.graph)?.bodies).toEqual(project.bodies);
+  expect(dependencies.physicsScenarioIds).toEqual([first.id, alternative.id]);
+  expect(createStudioPlayerCapture(content, 'named-default')).toMatchObject({
+    physicsScenarioId: first.id,
+    initialBodyIds: [],
+    options: { scenarioId: nativeScenario.id },
+  });
+  expect(
+    createStudioPlayerCapture(content, 'alternative', { physicsScenarioId: alternative.id }),
+  ).toMatchObject({
+    physicsScenarioId: alternative.id,
+    initialBodyIds: alternative.initialBodyIds,
+    options: { scenarioId: nativeScenario.id },
+  });
+  const baseModel = createStudioPlayerCapture(content, 'base-model', { scenarioId: undefined });
+  expect(baseModel.options).not.toHaveProperty('scenarioId');
+  expect(baseModel).toMatchObject({ physicsScenarioId: first.id, initialBodyIds: [] });
+  expect(
+    createStudioPlayerCapture(content, 'all-bodies', { physicsScenarioId: undefined }),
+  ).not.toHaveProperty('initialBodyIds');
+  expect(() =>
+    validateStudioPlayerContent({
+      ...content,
+      options: { ...content.options, physicsScenarioId: privateScenario.id },
+    }),
+  ).toThrow('physics scenario');
+  expect(() =>
+    projectStudioPlayer(
+      graph,
+      { ...selection, physicsScenarioIds: [alternative.id, alternative.id] },
+      defaultRun,
+    ),
+  ).toThrow('only once');
+
+  const legacy = projectStudioPlayer(graph, selection, defaultRun).content;
+  expect(getStudioProject(legacy.graph)).not.toHaveProperty('physicsScenarios');
+  delete project.physicsScenarios;
+  expect(legacy).toEqual(projectStudioPlayer(graph, selection, defaultRun).content);
 });
 
 it('supports Explore without Score and rejects unrecognized, unsafe or dangling packaged data', () => {

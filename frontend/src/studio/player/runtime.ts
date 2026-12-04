@@ -14,6 +14,7 @@ import {
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
 import { indexStudioSpriteActivations, studioStageButtonMarker } from '../behavior-references';
 import { getStudioProject, validateStudioExploreValue } from '../document';
+import { resolveStudioPhysicsScenario } from '../physics-definition';
 import {
   createStudioPlayerCapture,
   studioPlayerExposedControls,
@@ -64,6 +65,7 @@ export class StudioPlayerRuntime {
   private view: RuntimeView = { approved: new Set() };
   private readonly listeners = new Set<() => void>();
   private run?: Run;
+  private physicsScenarioId?: string;
   private queue = Promise.resolve();
   private epoch = 0;
 
@@ -74,6 +76,7 @@ export class StudioPlayerRuntime {
     const project = getStudioProject(content.graph);
     if (!project) throw new Error('This package has no supported Studio project.');
     this.project = project;
+    this.physicsScenarioId = content.options.physicsScenarioId;
     this.sources = getBehaviorLibrary(content.graph).definitions;
     this.chartActivationIds = new Set(project.chartBindings?.map(({ nodeId }) => nodeId));
     this.spriteActivationIndex = indexStudioSpriteActivations(project, this.sources);
@@ -92,6 +95,8 @@ export class StudioPlayerRuntime {
   getState = () => this.view;
   currentModel = () => this.run?.capture.model ?? this.content.graph.simulation;
   currentScenario = () => this.run?.capture.options.scenarioId;
+  currentPhysicsScenario = () =>
+    resolveStudioPhysicsScenario(this.project.physicsScenarios, this.physicsScenarioId);
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -130,6 +135,13 @@ export class StudioPlayerRuntime {
     this.stopRun();
   };
 
+  selectPhysicsScenario(id?: string) {
+    if (this.view.live?.behaviorFault || id === this.physicsScenarioId) return;
+    resolveStudioPhysicsScenario(this.project.physicsScenarios, id);
+    this.physicsScenarioId = id;
+    this.clear();
+  }
+
   private enqueue<T>(work: () => T | Promise<T>, signal?: AbortSignal) {
     const epoch = this.epoch;
     const result = this.queue.then(async () => {
@@ -161,7 +173,10 @@ export class StudioPlayerRuntime {
   private start(selection?: PlayerRunSelection): Run {
     if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
     if (this.sources.some(({ id }) => !this.view.approved.has(id))) throw new Error(reviewMessage);
-    const capture = createStudioPlayerCapture(this.content, crypto.randomUUID(), selection);
+    const capture = createStudioPlayerCapture(this.content, crypto.randomUUID(), {
+      ...selection,
+      physicsScenarioId: this.physicsScenarioId,
+    });
     this.stopRun();
     const run: Run = { capture, lifetime: new AbortController() };
     this.run = run;

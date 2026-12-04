@@ -39,6 +39,7 @@ import {
   validateStudioCastContent,
   validateStudioExplainStep,
   validateStudioExploreControl,
+  validateStudioPhysicsScenario,
   validateStudioTempoPoint,
   validateStudioTransitionPoint,
   type CastMember,
@@ -78,11 +79,13 @@ import { studioMediaLimits, studioMediaMimes, type StudioMediaMime } from './med
 import {
   enableStudioSpritePhysics,
   removeStudioPhysicsBody,
+  removeStudioPhysicsScenario,
   updateStudioPhysicsBody,
   updateStudioPhysicsGravity,
   updateStudioPhysicsMaterial,
   updateStudioPhysicsSettings,
   updateStudioSpriteWithBody,
+  upsertStudioPhysicsScenario,
   type StudioPhysicsBodyChange,
 } from './physics-authoring';
 import {
@@ -158,6 +161,8 @@ const actionFields = {
   'physics.body.update': ['bodyId', 'changes'],
   'physics.body.remove': ['bodyId'],
   'physics.world.update': ['changes'],
+  'physics.scenario.upsert': ['scenario'],
+  'physics.scenario.remove': ['scenarioId'],
   'physics.material.update': ['spriteId', 'changes'],
   'physics.gravity.update': ['gravityMps2'],
 } as const;
@@ -867,6 +872,14 @@ function applyAction(
     case 'physics.body.remove': {
       const bodyId = stableId(input.bodyId, `${path}.bodyId`);
       return done(removeStudioPhysicsBody(graph, bodyId), bodyId);
+    }
+    case 'physics.scenario.upsert': {
+      validateStudioPhysicsScenario(input.scenario, `${path}.scenario`);
+      return done(upsertStudioPhysicsScenario(graph, input.scenario), input.scenario.id);
+    }
+    case 'physics.scenario.remove': {
+      const id = stableId(input.scenarioId, `${path}.scenarioId`);
+      return done(removeStudioPhysicsScenario(graph, id), id);
     }
     case 'physics.world.update': {
       if (!project.physics) invalid(`${path}.changes`, 'Enable physics on a sprite first.');

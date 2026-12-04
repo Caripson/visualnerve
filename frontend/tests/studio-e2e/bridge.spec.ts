@@ -66,6 +66,7 @@ type Run = {
   seed: number;
   durationSeconds: number;
   scenarioId?: string;
+  physicsScenarioId?: string;
   acceptedPhysicsTick?: number;
   acceptedActivationTick?: number;
   lastReplay?: StudioReplayVerification;
@@ -1677,6 +1678,155 @@ test('REST and MCP edit saved physics bodies and keep live removal separate', as
       await mcp(edits, 'POST', denied, 403);
       expect(await readStudio()).toEqual(current);
     });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('authors and starts saved physics variants over REST and MCP without changing a live capture', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graph = createStudioPhysicsExample('impulse');
+    graph.diagram.name = 'Physics variants through the bridge';
+    const fixture = getStudioProject(graph)!;
+    delete fixture.behaviorInstances;
+    delete graph.diagram.settings.behaviors;
+    const [light, heavy] = fixture.bodies!;
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'physics-variants.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph }),
+      ),
+    });
+    await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const edits = `${studio}/commands`;
+    const runs = `${studio}/runs`;
+    const read = () => rest<StudioDocument>(studio);
+    const before = await read();
+    expect(before.capabilities.authoringActions).toEqual(
+      expect.arrayContaining(['physics.scenario.upsert', 'physics.scenario.remove']),
+    );
+    const empty = { id: randomUUID(), name: 'Empty', initialBodyIds: [] };
+    const lightOnly = { id: randomUUID(), name: 'Light ball only', initialBodyIds: [light.id] };
+    const actions = [empty, lightOnly].map((scenario) => ({
+      type: 'physics.scenario.upsert',
+      scenario,
+    }));
+    const malformed = {
+      baseVersion: before.baseVersion,
+      actions: [
+        ...actions,
+        {
+          type: 'physics.scenario.upsert',
+          scenario: { ...empty, initialBodyIds: [randomUUID()] },
+        },
+      ],
+    };
+    expect(await mcp(edits, 'POST', malformed, 422)).toMatchObject({ code: 'STUDIO_INVALID' });
+    expect(await read()).toEqual(before);
+    const batch = { baseVersion: before.baseVersion, actions };
+    await rest(`${edits}/validate`, 'POST', batch);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const write = await mcp<AuthoringResult>(edits, 'POST', batch, 200, operationId);
+    expect(await rest(edits, 'POST', batch, 200, operationId)).toEqual(write);
+    expect((await read()).project?.physicsScenarios).toEqual([empty, lightOnly]);
+
+    await mcp(
+      runs,
+      'POST',
+      { baseVersion: write.baseVersion, physicsScenarioId: randomUUID() },
+      422,
+    );
+    const opened = await mcp<Run>(
+      runs,
+      'POST',
+      {
+        baseVersion: write.baseVersion,
+        physicsScenarioId: empty.id,
+        durationSeconds: 8,
+      },
+      201,
+    );
+    const path = `${runs}/${opened.id}`;
+    const controls = `${path}/controls`;
+    await expect
+      .poll(() => rest<Run>(path))
+      .toMatchObject({
+        physicsScenarioId: empty.id,
+        state: { tick: 0, physics: { bodies: [] } },
+      });
+    const add = { kind: 'add', bodyId: heavy.id };
+    expect(await rest(controls, 'POST', { kind: 'physics-command', command: add })).toMatchObject({
+      acceptedPhysicsTick: 50,
+    });
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(() => mcp<Run>(path))
+      .toMatchObject({
+        physicsScenarioId: empty.id,
+        state: { physics: { bodies: [{ id: heavy.id }], commands: [{ tick: 50, command: add }] } },
+      });
+    const deletion = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: write.baseVersion,
+      actions: [{ type: 'physics.scenario.remove', scenarioId: empty.id }],
+    });
+    expect((await read()).project?.physicsScenarios).toEqual([lightOnly]);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    await expect
+      .poll(() => rest<Run>(path))
+      .toMatchObject({
+        physicsScenarioId: empty.id,
+        state: { tick: 0, physics: { bodies: [], commands: [] } },
+      });
+    await rest(controls, 'POST', { kind: 'stop' });
+
+    const next = await rest<Run>(
+      runs,
+      'POST',
+      {
+        baseVersion: deletion.baseVersion,
+        physicsScenarioId: lightOnly.id,
+      },
+      201,
+    );
+    await expect
+      .poll(() => mcp<Run>(`${runs}/${next.id}`))
+      .toMatchObject({
+        physicsScenarioId: lightOnly.id,
+        state: { tick: 0, physics: { bodies: [{ id: light.id }] } },
+      });
+    await mcp(`${runs}/${next.id}/controls`, 'POST', { kind: 'stop' });
+    const packages = `${studio}/player-packages/prepare`;
+    const packageInput = {
+      baseVersion: deletion.baseVersion,
+      selection: {
+        sceneIds: [fixture.scenes[0].id],
+        explainStepIds: [],
+        controlIds: [],
+        physicsScenarioIds: [lightOnly.id],
+      },
+      options: { seed: 1, durationSeconds: 4, physicsScenarioId: lightOnly.id },
+    };
+    const prepared = await mcp(packages, 'POST', packageInput);
+    expect(prepared).toMatchObject({
+      baseVersion: deletion.baseVersion,
+      archiveBytes: expect.any(Number),
+    });
+    expect(await read()).toMatchObject({ preparedPlayerPackage: prepared });
   } finally {
     await request.dispose();
   }

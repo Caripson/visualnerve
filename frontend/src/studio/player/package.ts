@@ -241,7 +241,7 @@ function describeContent(content: StudioPlayerContent) {
         sha256: sha256.toLowerCase(),
       }),
     ),
-    ...(project.physics && project.bodies?.length
+    ...(project.physics && (project.bodies?.length || project.physicsScenarios?.length)
       ? {
           physics: {
             engine: studioPhysicsAdapterVersion,

@@ -105,6 +105,7 @@ import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
 import { StudioPhysicsInspector } from './StudioPhysicsInspector';
+import { StudioPhysicsScenariosPanel } from './StudioPhysicsScenariosPanel';
 import { StudioPlayerExportDialog } from './StudioPlayerExportDialog';
 import {
   getPreparedStudioPlayerPackage,
@@ -117,9 +118,11 @@ import {
   drawStudioShape,
   enableStudioSpritePhysics,
   removeStudioPhysicsBody,
+  removeStudioPhysicsScenario,
   updateStudioPhysicsSettings,
   updateStudioPhysicsBody,
   updateStudioSpriteWithBody,
+  upsertStudioPhysicsScenario,
   type StudioShape,
 } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsCommand } from './physics-definition';
@@ -229,7 +232,7 @@ type StudioEdit = {
 type StudioSelection = { spriteId: string; spanId?: string };
 type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
 type StudioRemoval = {
-  kind: 'sprite' | 'span' | 'channel' | 'body';
+  kind: 'sprite' | 'span' | 'channel' | 'body' | 'physics-scenario';
   id: string;
   origin: 'stage' | 'inspector' | 'score' | 'physics';
 };
@@ -294,6 +297,7 @@ const removalChanges = {
   channel: removeStudioChannel,
   span: removeStudioSpan,
   body: removeStudioPhysicsBody,
+  'physics-scenario': removeStudioPhysicsScenario,
 };
 
 const removalNouns = {
@@ -301,6 +305,7 @@ const removalNouns = {
   channel: 'channel',
   span: 'span',
   body: 'saved body',
+  'physics-scenario': 'physics scenario',
 };
 
 const removalDescriptions = {
@@ -308,6 +313,7 @@ const removalDescriptions = {
   span: 'The sprite stays in the project.',
   channel: 'The sprites stay in the project.',
   body: 'This removes the body from future runs and releases its sprite links. The sprites and world settings stay in the project.',
+  'physics-scenario': 'This removes the starting-body selection from future runs.',
 };
 
 function physicsBodyLabel(project: StudioProjectV1, body: StudioPhysicsBody) {
@@ -325,6 +331,8 @@ function physicsBodyLabel(project: StudioProjectV1, body: StudioPhysicsBody) {
 function removalName(project: StudioProjectV1, { kind, id }: StudioRemoval) {
   if (kind === 'sprite') return project.sprites.find((sprite) => sprite.id === id)?.name;
   if (kind === 'channel') return project.channels.find((channel) => channel.id === id)?.name;
+  if (kind === 'physics-scenario')
+    return project.physicsScenarios?.find((scenario) => scenario.id === id)?.name;
   if (kind === 'body') {
     const body = project.bodies?.find((body) => body.id === id);
     return body && physicsBodyLabel(project, body);
@@ -337,7 +345,7 @@ function removalName(project: StudioProjectV1, { kind, id }: StudioRemoval) {
 }
 
 function removalConsequences(project: StudioProjectV1, { kind, id }: StudioRemoval) {
-  if (kind === 'body') return undefined;
+  if (kind === 'body' || kind === 'physics-scenario') return undefined;
   const spanField = { sprite: 'spriteId', channel: 'channelId', span: 'id' } as const;
   const spans = new Set(
     project.spans.filter((span) => span[spanField[kind]] === id).map((span) => span.id),
@@ -498,6 +506,7 @@ function StudioWorkspaceView({
   const [runError, setRunError] = useState('');
   const [signals, setSignals] = useState({ upper: '20', lower: '10' });
   const [requestedScenarioId, setRequestedScenarioId] = useState('');
+  const [requestedPhysicsScenarioId, setRequestedPhysicsScenarioId] = useState('');
   const [runModelBehaviors, setRunModelBehaviors] = useState(false);
   const [reserveNode, setReserveNode] = useState('');
   const [codeFrame, setCodeFrame] = useState('0');
@@ -535,6 +544,7 @@ function StudioWorkspaceView({
   const spriteTab = useRef<HTMLButtonElement>(null);
   const physicsTab = useRef<HTMLButtonElement>(null);
   const physicsBodyPicker = useRef<HTMLSelectElement>(null);
+  const physicsScenarioPicker = useRef<HTMLSelectElement>(null);
   const scoreRegion = useRef<HTMLDivElement>(null);
   const coordinates = useRef<StudioStageCoordinates>(null);
   const root = useRef<HTMLElement>(null);
@@ -1047,7 +1057,8 @@ function StudioWorkspaceView({
     setRemovalTarget(undefined);
     requestAnimationFrame(() => {
       if (origin === 'physics') {
-        (physicsBodyPicker.current ?? physicsTab.current)?.focus({ preventScroll: true });
+        const picker = kind === 'body' ? physicsBodyPicker : physicsScenarioPicker;
+        (picker.current ?? physicsTab.current)?.focus({ preventScroll: true });
         return;
       }
       const focus = origin === 'stage' ? stageCanvas : origin === 'score' ? scoreRegion : spriteTab;
@@ -1713,9 +1724,15 @@ function StudioWorkspaceView({
 
   function studioStartOptions(saved: Graph): StudioSimulationStart {
     const scenarioId = saved.simulation?.scenarios.find(({ id }) => id === requestedScenarioId)?.id;
+    const physicsScenarioId = requestedPhysicsScenarioId
+      ? (saved === graph ? project : getStudioProject(saved))?.physicsScenarios?.find(
+          ({ id }) => id === requestedPhysicsScenarioId,
+        )?.id
+      : undefined;
     return {
       useModelBehaviors: runModelBehaviors,
       ...(scenarioId ? { scenarioId } : {}),
+      ...(physicsScenarioId ? { physicsScenarioId } : {}),
       ...(saved.simulation
         ? {
             queueSignals: {
@@ -2562,6 +2579,18 @@ function StudioWorkspaceView({
               </p>
             )}
           </div>
+          <StudioPhysicsScenariosPanel
+            project={project}
+            editable={editable}
+            picker={physicsScenarioPicker}
+            formatBodyLabel={physicsBodyLabel}
+            onSave={(scenario) =>
+              edit('Save physics scenario', (current) => ({
+                graph: upsertStudioPhysicsScenario(current, scenario),
+              }))
+            }
+            onRemove={(id) => requestRemoval({ kind: 'physics-scenario', id, origin: 'physics' })}
+          />
           {renderPhysicsInspector({
             body: savedBodies?.find(({ id }) => id === inspectedPhysicsBody?.id),
             bodyId: inspectedPhysicsBody?.id,
@@ -2684,6 +2713,8 @@ function StudioWorkspaceView({
 
   const scoreScenarios = (run?.model ?? graph.simulation)?.scenarios ?? [];
   const scoreScenarioId = (run ? run.options.scenarioId : requestedScenarioId) ?? '';
+  const scorePhysicsScenarios = (run?.project ?? project)?.physicsScenarios ?? [];
+  const scorePhysicsScenarioId = run?.physicsScenarioId ?? (run ? '' : requestedPhysicsScenarioId);
   const saveScoreMarker = (marker: StudioMarker) =>
     editAndReport(
       project?.markers?.some(({ id }) => id === marker.id)
@@ -2779,6 +2810,18 @@ function StudioWorkspaceView({
                   choices: scoreScenarios,
                   locked: !!run,
                   select: setRequestedScenarioId,
+                }
+              : undefined
+          }
+          physicsScenario={
+            scorePhysicsScenarios.length || project.physicsScenarios?.length
+              ? {
+                  id: scorePhysicsScenarios.some(({ id }) => id === scorePhysicsScenarioId)
+                    ? scorePhysicsScenarioId
+                    : '',
+                  choices: scorePhysicsScenarios,
+                  locked: !!run,
+                  select: setRequestedPhysicsScenarioId,
                 }
               : undefined
           }

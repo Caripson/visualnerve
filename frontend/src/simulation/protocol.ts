@@ -63,6 +63,9 @@ export interface StudioRunCapture {
   project: StudioProjectV1;
   model: SimulationModel;
   options: ExecutionOptions;
+  physicsScenarioId?: string;
+  /** Omit to activate every captured definition. An empty list activates none. */
+  initialBodyIds?: readonly string[];
   start?: StudioScorePosition | { markerId: string };
   queueSignals?: StudioQueueSignals;
   behaviorSources?: StudioBehaviorSource[];

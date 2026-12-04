@@ -261,7 +261,7 @@ export class StudioBehaviorRuntime {
   private readonly spans: Map<string, ScoreSpan>;
   private readonly bodyBySprite = new Map<string, string>();
   private readonly spritesByBody = new Map<string, string[]>();
-  private readonly absentBodies = new Set<string>();
+  private readonly absentBodies: Set<string>;
   private readonly scheduledSprites: ReadonlySet<string>;
   private readonly keyframedProperties: Map<'opacity' | 'color', Set<string>>;
   private readonly modelBoundProperties = new Map<string, string>();
@@ -280,7 +280,9 @@ export class StudioBehaviorRuntime {
     private readonly applyExplore?: (id: string, value: boolean | number) => void,
     private readonly applyPhysics?: (command: StudioPhysicsCommand, contactDepth?: number) => void,
     private readonly applyMarker?: (markerId: string) => void,
+    initiallyInactiveBodyIds?: readonly string[],
   ) {
+    this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
     for (const { id, bodyId } of project.sprites) {
       if (!bodyId) continue;

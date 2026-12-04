@@ -130,6 +130,21 @@ function PlayerSession({
   const activeScenario = graph.simulation?.scenarios.find(
     ({ id }) => id === (live ? runtime.currentScenario() : pickedScenario),
   );
+  const physicsScenario = runtime.currentPhysicsScenario();
+  const initialPhysics = useMemo(() => {
+    if (!physicsScenario) return;
+    const active = new Set(physicsScenario.initialBodyIds);
+    return {
+      tick: 0,
+      bodies: (project.bodies ?? [])
+        .filter(({ id }) => active.has(id))
+        .map((body) => ({
+          id: body.id,
+          pose: body.pose,
+          velocity: body.type === 'static' ? { xMps: 0, yMps: 0, angularRadps: 0 } : body.velocity,
+        })),
+    };
+  }, [physicsScenario, project.bodies]);
   const steps = project.explainSteps ?? [];
   const currentStep = steps.find(({ id }) => id === player.explainStepId);
   const stepId = currentStep?.id;
@@ -423,6 +438,26 @@ function PlayerSession({
                   </select>
                 </label>
               )}
+              {!!project.physicsScenarios?.length && (
+                <label>
+                  Physics scenario
+                  <select
+                    value={physicsScenario?.id ?? ''}
+                    disabled={playbackBusy || !!behaviorFault}
+                    onChange={(event) => {
+                      setError('');
+                      runtime.selectPhysicsScenario(event.currentTarget.value || undefined);
+                    }}
+                  >
+                    <option value="">All bodies</option>
+                    {project.physicsScenarios.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </>
           )}
         </div>
@@ -432,6 +467,9 @@ function PlayerSession({
         <span>Simulation {((live?.tick ?? 0) / studioScoreTicksPerSecond).toFixed(3)} s</span>
         {graph.simulation && (
           <span aria-label="Active scenario">{activeScenario?.name ?? 'Base scenario'}</span>
+        )}
+        {!!project.physicsScenarios?.length && (
+          <span aria-label="Active physics scenario">{physicsScenario?.name ?? 'All bodies'}</span>
         )}
         {scene && <span aria-label="Live scene">{scene.name}</span>}
         {position && <span>Live frame {position.frame}</span>}
@@ -466,6 +504,7 @@ function PlayerSession({
                 project={project}
                 position={position}
                 state={live}
+                initialPhysics={initialPhysics}
                 media={media.videos}
                 spriteActivationIndex={runtime.spriteActivationIndex}
                 enabled={canActivate}

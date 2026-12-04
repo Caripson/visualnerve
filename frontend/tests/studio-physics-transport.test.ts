@@ -216,10 +216,24 @@ it('waits for authoritative admission in the service and revokes pending API com
     const body = project.bodies![0];
     body.id = crypto.randomUUID();
     body.collider.id = crypto.randomUUID();
+    const physicsScenarioId = crypto.randomUUID();
+    project.physicsScenarios = [
+      { id: physicsScenarioId, name: 'Ball only', initialBodyIds: [body.id] },
+    ];
     graph.diagram.settings.studio = project;
     await db.diagrams.put(graph.diagram);
-    const run = await service.startStudio(graph, { origin: 'api' });
+    await expect(
+      service.startStudio(graph, { physicsScenarioId: crypto.randomUUID() }),
+    ).rejects.toMatchObject({
+      status: 422,
+    });
+    const run = await service.startStudio(graph, { origin: 'api', physicsScenarioId });
     const worker = TestWorker.current;
+    expect(run.physicsScenarioId).toBe(physicsScenarioId);
+    expect(worker.commands[0]).toMatchObject({
+      kind: 'studio-start',
+      capture: { physicsScenarioId, initialBodyIds: [body.id], project: { bodies: [body] } },
+    });
     const control = () =>
       service.controlStudio(graph.diagram.id, run.id, {
         kind: 'studio-input',

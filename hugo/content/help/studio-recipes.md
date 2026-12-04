@@ -93,6 +93,12 @@ Pause and preview a different Score frame. The binding still reads the paused mo
 
 In Inspector, open **Physics world** and choose a **Physics body** to see its collider and live values. If you choose **Remove saved body** during playback, the body remains available under **Current run only** until that run ends. You can still add or remove it within the run.
 
+### Compare starting bodies
+
+In **Inspector → Physics world**, choose **Add physics scenario**, enter a name and check the bodies that should start active. An empty selection starts with all bodies absent. Save, then choose the new **Physics scenario** in Score and press **Play**. **Reset** restores that run's starting set. To start a different scenario in Studio, choose **Stop run** and change the selector. **All bodies** starts the complete saved world.
+
+When you export a Player package, choose **Start physics scenario** and select **Additional physics scenarios** for the audience. Review the included bodies and variants before sharing. Viewers can switch variants in **Free play** and reset from their own Player.
+
 ### Add and remove a body with a Behavior
 
 Open **Window → Physics examples → Open add and remove body example**. Select **Toggle ball** and review and allow its **Toggle ball membership** Behavior. Choose **Preview Stage** and **Play**, then activate **Toggle ball**. The first activation removes the ball at a physics step boundary. Activate it again to restore the ball to its captured starting position. **Reset** restores the ball and the Behavior state. The live world uses zero gravity. To share the same controls in Player, export with **Include saved model Behaviors** and review the script in the audience preview.

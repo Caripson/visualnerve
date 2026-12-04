@@ -69,6 +69,24 @@
   border: 0;
 }
 
+.studio-physics-scenarios form,
+.studio-physics-scenarios fieldset {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.studio-physics-scenarios legend {
+  margin-bottom: 0.25rem;
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.studio-physics-scenario-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
 .studio-physics-field,
 .studio-physics-field label,
 .studio-physics-choice {

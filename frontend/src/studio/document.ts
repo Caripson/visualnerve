@@ -30,8 +30,11 @@ import {
   studioPhysicsAdapterVersion,
   studioPhysicsBodyLimit,
   studioPhysicsLimits,
+  studioPhysicsScenarioLimit,
+  studioPhysicsScenarioNameLimit,
   studioPhysicsStepTicks,
   type StudioPhysicsBody,
+  type StudioPhysicsScenario,
   type StudioPhysicsSettings,
 } from './physics-definition';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
@@ -49,7 +52,11 @@ import {
   studioSpritePrograms,
 } from './behavior-references';
 
-export type { StudioPhysicsBody, StudioPhysicsSettings } from './physics-definition';
+export type {
+  StudioPhysicsBody,
+  StudioPhysicsScenario,
+  StudioPhysicsSettings,
+} from './physics-definition';
 export type { StudioMarker, StudioScoreCue } from './score-runtime';
 
 type UUID = string;
@@ -261,6 +268,7 @@ export interface StudioProjectV1 {
   frameBehaviors?: StudioFrameBehaviorInstance[];
   physics?: StudioPhysicsSettings;
   bodies?: StudioPhysicsBody[];
+  physicsScenarios?: StudioPhysicsScenario[];
 }
 
 export type StudioProjectExtension =
@@ -299,6 +307,7 @@ const optionalCollections = [
   'exploreControls',
   'tracks',
   'bodies',
+  'physicsScenarios',
 ] as const;
 const collections = [...requiredCollections, ...optionalCollections] as const;
 const identityCollections = [...collections, 'keyframes', 'physics', 'colliders'] as const;
@@ -742,6 +751,33 @@ function validatePhysicsSettings(value: unknown, path: string, fields: FieldChec
       `${path}.impactThresholdNs`,
       studioPhysicsLimits.impactThresholdNs,
     );
+}
+
+export function validateStudioPhysicsScenario(
+  value: unknown,
+  path = `${projectPath}.physicsScenarios`,
+  fields = strictStudioFields,
+): asserts value is StudioPhysicsScenario {
+  const item = fields(value, path, ['id', 'name', 'initialBodyIds']);
+  identity(item.id, `${path}.id`);
+  requireValue(
+    typeof item.name === 'string' &&
+      !!item.name.trim() &&
+      item.name.length <= studioPhysicsScenarioNameLimit,
+    `${path}.name`,
+    `Enter a physics scenario name of at most ${studioPhysicsScenarioNameLimit} characters.`,
+  );
+  const ids = item.initialBodyIds;
+  requireValue(Array.isArray(ids), `${path}.initialBodyIds`, 'Choose the starting bodies.');
+  if (ids.length > studioPhysicsBodyLimit)
+    limit(`${path}.initialBodyIds`, `Choose up to ${studioPhysicsBodyLimit} starting bodies.`);
+  const chosen = new Set<string>();
+  for (const [index, id] of ids.entries()) {
+    const bodyPath = `${path}.initialBodyIds.${index}`;
+    identity(id, bodyPath);
+    requireValue(!chosen.has(id), bodyPath, 'Choose each starting body only once.');
+    chosen.add(id);
+  }
 }
 
 function physicsBody(
@@ -1830,6 +1866,25 @@ function validateProject(
     );
     colliderIds.add(id);
   }
+  if (Object.hasOwn(project, 'physicsScenarios')) {
+    const path = `${projectPath}.physicsScenarios`;
+    requireValue(hasPhysics, path, 'A physics scenario requires a Studio physics world.');
+    const scenarios = readCollection(
+      project.physicsScenarios,
+      'physicsScenarios',
+      validateStudioPhysicsScenario,
+      fields,
+    );
+    if (scenarios.size > studioPhysicsScenarioLimit)
+      limit(path, `Studio supports up to ${studioPhysicsScenarioLimit} physics scenarios.`);
+    for (const [index, scenario] of [...scenarios.values()].entries())
+      for (const [bodyIndex, id] of scenario.initialBodyIds.entries())
+        requireValue(
+          bodies?.has(id),
+          `${path}.${index}.initialBodyIds.${bodyIndex}`,
+          'Choose a body in this Studio project.',
+        );
+  }
 
   let total = 0;
   for (const { byteLength } of assets.values()) total += byteLength;
@@ -2057,6 +2112,7 @@ export function createStudioIdMap(): StudioIdMap {
     keyframes: new Map(),
     physics: new Map(),
     bodies: new Map(),
+    physicsScenarios: new Map(),
     colliders: new Map(),
   };
 }
@@ -2112,6 +2168,8 @@ export function remapStudioGraph(
     for (const item of studio[key] ?? []) item.id = remap(key, item.id);
   if (studio.physics) studio.physics.id = remap('physics', studio.physics.id);
   for (const body of studio.bodies ?? []) body.collider.id = remap('colliders', body.collider.id);
+  for (const scenario of studio.physicsScenarios ?? [])
+    scenario.initialBodyIds = scenario.initialBodyIds.map((id) => remap('bodies', id));
   for (const member of studio.cast) {
     if (member.content.kind === 'asset')
       member.content.assetId = remap('assets', member.content.assetId);

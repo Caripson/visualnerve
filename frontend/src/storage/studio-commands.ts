@@ -98,6 +98,7 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
       'seed',
       'durationSeconds',
       'scenarioId',
+      'physicsScenarioId',
       'start',
       'queueSignals',
       'useModelBehaviors',
@@ -183,6 +184,9 @@ function startOptions(payload: unknown, graph: Graph): StudioSimulationStart {
     seed: input.seed === undefined ? undefined : nonnegative(input.seed, 'Seed'),
     durationSeconds,
     scenarioId,
+    ...(input.physicsScenarioId === undefined
+      ? {}
+      : { physicsScenarioId: entityId(input.physicsScenarioId, 'physicsScenarioId') }),
     useModelBehaviors,
     start,
     queueSignals,
@@ -279,6 +283,7 @@ function runProjection(live: StudioSimulationView, stopped = false) {
     seed: live.options.seed,
     durationSeconds: live.options.durationSeconds,
     ...(live.options.scenarioId === undefined ? {} : { scenarioId: live.options.scenarioId }),
+    ...(live.physicsScenarioId === undefined ? {} : { physicsScenarioId: live.physicsScenarioId }),
     status: stopped ? 'stopped' : live.error ? 'failed' : (live.state?.status ?? 'paused'),
     ...(!stopped && live.state
       ? { state: live.state, ...(live.error ? {} : { snapshotId: live.snapshotId }) }
@@ -508,7 +513,7 @@ export async function studioCommand(
     if (baseVersion < 1) throw new StorageError(422, 'Base version must be positive.');
     const selection = fields(
       request.selection,
-      ['sceneIds', 'explainStepIds', 'controlIds'],
+      ['sceneIds', 'explainStepIds', 'controlIds', 'physicsScenarioIds'],
       'a Player selection',
     ) as unknown as StudioPlayerSelection;
     const createAuthority = options.externalJobAuthority;

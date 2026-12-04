@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 50 {
+	if len(actions) != 52 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -97,6 +97,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"behavior.binding.remove": {"type", "target", "bindingId"},
 		"physics.body.update":     {"type", "bodyId", "changes"},
 		"physics.body.remove":     {"type", "bodyId"},
+		"physics.scenario.upsert": {"type", "scenario"},
+		"physics.scenario.remove": {"type", "scenarioId"},
 	}
 	var actionNames []any
 	var foundSceneMove, foundStageFrame bool
@@ -159,6 +161,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			}
 			if name == "physics.body.remove" && (props["bodyId"].(map[string]any)["format"] != "uuid" || !strings.Contains(action["description"].(string), "422 STUDIO_BODY_IN_USE")) {
 				t.Fatal("Body removal must use a saved body UUID and document the Behavior reference error", action)
+			}
+			if name == "physics.scenario.upsert" && props["scenario"].(map[string]any)["$ref"] != "#/components/schemas/StudioPhysicsScenario" {
+				t.Fatal("Physics scenario authoring must use the strict saved scenario schema", action)
+			}
+			if name == "physics.scenario.remove" && props["scenarioId"].(map[string]any)["format"] != "uuid" {
+				t.Fatal("Physics scenario removal must target a saved scenario UUID", action)
 			}
 			delete(addedActions, name)
 		}
@@ -533,14 +541,23 @@ func TestStudioPlayerPackagePreparationContract(t *testing.T) {
 		}
 	}
 	selection := schemas["StudioPlayerSelection"].(map[string]any)["properties"].(map[string]any)
-	for _, value := range selection {
+	for field, value := range selection {
 		array := value.(map[string]any)
 		id := array["items"].(map[string]any)
+		if field == "physicsScenarioIds" {
+			if array["uniqueItems"] != true || array["maxItems"] != float64(64) || id["format"] != "uuid" {
+				t.Fatal("Player publishes a bounded selection of saved physics scenario UUIDs", array)
+			}
+			continue
+		}
 		if array["uniqueItems"] != true || id["type"] != "string" || id["minLength"] != float64(1) || id["maxLength"] != float64(200) || id["format"] != nil {
 			t.Fatal("Player selection must use unique saved IDs, including imported aliases", array)
 		}
 	}
 	options := schemas["StudioPlayerRunOptions"].(map[string]any)["properties"].(map[string]any)
+	if options["physicsScenarioId"].(map[string]any)["format"] != "uuid" {
+		t.Fatal("Player can select a saved default physics scenario", options)
+	}
 	duration := options["durationSeconds"].(map[string]any)
 	if duration["minimum"] != float64(0) || duration["exclusiveMinimum"] != true || duration["maximum"] != float64(315360000) {
 		t.Fatal("Player duration must be positive and bounded", duration)
@@ -621,6 +638,19 @@ func TestStudioImageBatchContract(t *testing.T) {
 
 func TestStudioPhysicsContractDistinguishesBodyTypesAndFixedStepRunCommands(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	scenario := schemas["StudioPhysicsScenario"].(map[string]any)
+	initialBodies := scenario["properties"].(map[string]any)["initialBodyIds"].(map[string]any)
+	if scenario["additionalProperties"] != false || !reflect.DeepEqual(scenario["required"], []any{"id", "name", "initialBodyIds"}) ||
+		initialBodies["uniqueItems"] != true || initialBodies["maxItems"] != float64(64) ||
+		initialBodies["items"].(map[string]any)["format"] != "uuid" || initialBodies["minItems"] != nil {
+		t.Fatal("physics scenarios must allow an empty set of distinct saved bodies", scenario)
+	}
+	for _, key := range []string{"StudioRunInput", "StudioRun"} {
+		fields := schemas[key].(map[string]any)["properties"].(map[string]any)
+		if fields["physicsScenarioId"].(map[string]any)["format"] != "uuid" || fields["scenarioId"] == nil {
+			t.Fatal("Studio run contracts must keep model and physics scenario selections independent", fields)
+		}
+	}
 	changes := schemas["StudioPhysicsBodyChanges"].(map[string]any)["properties"].(map[string]any)
 	pose := schemas["StudioBodyPoseChanges"].(map[string]any)
 	poseFields := pose["properties"].(map[string]any)

@@ -3,7 +3,10 @@ import type { Graph } from '../src/model/types';
 import { backupGraphIdentity } from '../src/storage/backup-identity';
 import {
   projectStudioBodySprite,
+  removeStudioPhysicsBody,
+  removeStudioPhysicsScenario,
   updateStudioSpriteWithBody,
+  upsertStudioPhysicsScenario,
 } from '../src/studio/physics-authoring';
 import {
   getStudioProject,
@@ -14,6 +17,7 @@ import {
 import {
   studioPhysicsGravityMps2,
   studioPhysicsPixelsPerMetre,
+  resolveStudioPhysicsScenario,
   type StudioDynamicBody,
   type StudioStaticBody,
 } from '../src/studio/physics-definition';
@@ -69,6 +73,63 @@ function fixture() {
 }
 
 describe('saved Studio physics', () => {
+  it('round-trips and remaps named initial membership, including an empty world', () => {
+    const { graph, ball, floor, project } = fixture();
+    const variant = { id: id(), name: 'Ball without floor', initialBodyIds: [ball.id] };
+    const empty = { id: id(), name: 'Empty world', initialBodyIds: [] };
+    const saved = upsertStudioPhysicsScenario(
+      upsertStudioPhysicsScenario(withStudio(graph, project), variant),
+      empty,
+    );
+    const reopened: Graph = JSON.parse(JSON.stringify(saved));
+    const scenarios = getStudioProject(reopened)!.physicsScenarios;
+    expect(scenarios).toEqual([variant, empty]);
+    expect(resolveStudioPhysicsScenario(scenarios)).toBeUndefined();
+    expect(resolveStudioPhysicsScenario(scenarios, empty.id)?.initialBodyIds).toEqual([]);
+    expect(() => resolveStudioPhysicsScenario(scenarios, id())).toThrow('physics scenario');
+
+    const { physicsScenarios, bodies, sprites } = getStudioProject(
+      remapStudioGraph(reopened, new Map(), { clone: true }),
+    )!;
+    expect(physicsScenarios?.map(({ id }) => id)).not.toContain(variant.id);
+    expect(physicsScenarios?.[0].initialBodyIds).toEqual([sprites[0].bodyId]);
+    expect(physicsScenarios?.[0].initialBodyIds[0]).not.toBe(ball.id);
+    expect(bodies?.[0].id).toBe(sprites[0].bodyId);
+    expect(physicsScenarios?.[1].initialBodyIds).toEqual([]);
+
+    const edited = removeStudioPhysicsBody(reopened, ball.id);
+    expect(getStudioProject(edited)?.physicsScenarios).toEqual([
+      { ...variant, initialBodyIds: [] },
+      empty,
+    ]);
+    expect(getStudioProject(edited)?.bodies).toEqual([floor]);
+    expect(
+      getStudioProject(removeStudioPhysicsScenario(edited, empty.id))?.physicsScenarios,
+    ).toEqual([{ ...variant, initialBodyIds: [] }]);
+    const restored = removeStudioPhysicsScenario(
+      removeStudioPhysicsScenario(edited, empty.id),
+      variant.id,
+    );
+    expect(Object.hasOwn(getStudioProject(restored)!, 'physicsScenarios')).toBe(false);
+  });
+
+  it('rejects duplicate and foreign body IDs rather than changing the saved scenario', () => {
+    const { graph, ball, project } = fixture();
+    const source = withStudio(graph, project);
+    const scenario = { id: id(), name: 'Trial', initialBodyIds: [ball.id] };
+    const saved = upsertStudioPhysicsScenario(source, scenario);
+    expect(upsertStudioPhysicsScenario(saved, scenario)).toBe(saved);
+    for (const bodyIds of [[ball.id, ball.id], [id()]]) {
+      expect(() =>
+        upsertStudioPhysicsScenario(saved, { ...scenario, initialBodyIds: bodyIds }),
+      ).toThrow(expect.objectContaining({ code: 'STUDIO_INVALID' }));
+      expect(getStudioProject(saved)?.physicsScenarios).toEqual([scenario]);
+    }
+    expect(() => upsertStudioPhysicsScenario(graph, { ...scenario, initialBodyIds: [] })).toThrow(
+      'requires a Studio physics world',
+    );
+  });
+
   it('moves independent visual projections with one body while preserving their offsets', () => {
     const { graph, project, ball } = fixture();
     const pixelsPerMetre = project.physics.pixelsPerMetre;

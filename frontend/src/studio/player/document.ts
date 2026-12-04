@@ -38,19 +38,21 @@ import {
   selectStudioExploreControls,
   validateStudioExploreValue,
 } from '../explore-controls';
-import { validateStudioPhysicsCommand } from '../physics-definition';
+import { resolveStudioPhysicsScenario, validateStudioPhysicsCommand } from '../physics-definition';
 import { hasStudioPropertyBindingSource } from '../property-binding-definition';
 
 export interface StudioPlayerSelection {
   sceneIds: string[];
   explainStepIds: string[];
   controlIds: string[];
+  physicsScenarioIds?: string[];
 }
 
 export interface StudioPlayerRunOptions {
   seed: number;
   durationSeconds: number;
   scenarioId?: string;
+  physicsScenarioId?: string;
   start?: StudioRunCapture['start'];
   queueSignals?: StudioQueueSignals;
   useModelBehaviors?: boolean;
@@ -95,6 +97,7 @@ export interface StudioPlayerDependencies {
   behaviorDefinitionIds: string[];
   controlIds: string[];
   scenarioIds: string[];
+  physicsScenarioIds?: string[];
 }
 
 const graphKeys = [
@@ -152,6 +155,7 @@ const optionKeys = [
   'seed',
   'durationSeconds',
   'scenarioId',
+  'physicsScenarioId',
   'start',
   'queueSignals',
   'useModelBehaviors',
@@ -247,7 +251,7 @@ function readOptions(
   model?: SimulationModel,
 ): StudioPlayerRunOptions {
   const options = fields(value, optionKeys, 'Player run option');
-  const { seed, durationSeconds, scenarioId, useModelBehaviors } = options;
+  const { seed, durationSeconds, scenarioId, physicsScenarioId, useModelBehaviors } = options;
   requireValue(
     typeof seed === 'number' && Number.isSafeInteger(seed) && seed >= 0,
     'Choose a nonnegative Player seed.',
@@ -264,6 +268,11 @@ function readOptions(
       (typeof scenarioId === 'string' && model?.scenarios.some(({ id }) => id === scenarioId)),
     'Player references a missing simulation scenario.',
   );
+  requireValue(
+    physicsScenarioId === undefined || typeof physicsScenarioId === 'string',
+    'Choose a saved physics scenario for Player.',
+  );
+  resolveStudioPhysicsScenario(project.physicsScenarios, physicsScenarioId);
   requireValue(
     useModelBehaviors === undefined || typeof useModelBehaviors === 'boolean',
     'Choose whether Player uses native model Behaviors.',
@@ -314,6 +323,7 @@ function readOptions(
     seed,
     durationSeconds,
     ...(scenarioId === undefined ? {} : { scenarioId }),
+    ...(physicsScenarioId === undefined ? {} : { physicsScenarioId }),
     ...(start === undefined ? {} : { start }),
     ...(queueSignals === undefined ? {} : { queueSignals }),
     ...(useModelBehaviors === undefined ? {} : { useModelBehaviors }),
@@ -548,6 +558,15 @@ export function projectStudioPlayer(
     index(original.exploreControls),
     'Explore control',
   );
+  const requestedPhysicsScenarios = selectedIds(
+    selection.physicsScenarioIds === undefined ? [] : selection.physicsScenarioIds,
+    index(original.physicsScenarios),
+    'physics scenario',
+  );
+  if (run.physicsScenarioId !== undefined) requestedPhysicsScenarios.add(run.physicsScenarioId);
+  const physicsScenarios = (original.physicsScenarios ?? []).filter(({ id }) =>
+    requestedPhysicsScenarios.has(id),
+  );
   requireValue(
     requestedScenes.size || requestedSteps.size || exposed.size || run.start,
     'Choose at least one scene, Explain step or Explore control for Player.',
@@ -707,6 +726,7 @@ export function projectStudioPlayer(
         }
       : {}),
     ...(original.physics ? { physics: original.physics, bodies: original.bodies ?? [] } : {}),
+    ...(physicsScenarios.length ? { physicsScenarios } : {}),
   };
   const studioSources = checkStudioSources(project, index(library.definitions));
   if (project.behaviorInstances)
@@ -720,7 +740,8 @@ export function projectStudioPlayer(
   if (
     !studioSources.needsPhysics &&
     !project.sprites.some(({ bodyId }) => bodyId !== undefined) &&
-    !project.propertyBindings?.some(({ source }) => source.kind === 'body')
+    !project.propertyBindings?.some(({ source }) => source.kind === 'body') &&
+    !physicsScenarios.length
   ) {
     delete project.physics;
     delete project.bodies;
@@ -801,6 +822,7 @@ export function projectStudioPlayer(
       behaviorDefinitionIds: ids(definitions),
       controlIds: ids(project.exploreControls),
       scenarioIds: ids(canonicalGraph.simulation?.scenarios),
+      ...(physicsScenarios.length ? { physicsScenarioIds: ids(physicsScenarios) } : {}),
     },
   };
 }
@@ -967,7 +989,11 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
 export function createStudioPlayerCapture(
   content: StudioPlayerContent,
   runId: string,
-  overrides: { scenarioId?: string; start?: StudioPlayerRunOptions['start'] } = {},
+  overrides: {
+    scenarioId?: string;
+    physicsScenarioId?: string;
+    start?: StudioPlayerRunOptions['start'];
+  } = {},
 ): StudioRunCapture {
   const { graph, options } = content;
   const project = getStudioProject(graph);
@@ -982,6 +1008,12 @@ export function createStudioPlayerCapture(
   requireValue(
     scenarioId === undefined || model.scenarios.some(({ id }) => id === scenarioId),
     'Choose a scenario published in this Player package.',
+  );
+  const physicsScenario = resolveStudioPhysicsScenario(
+    project.physicsScenarios,
+    Object.hasOwn(overrides, 'physicsScenarioId')
+      ? overrides.physicsScenarioId
+      : options.physicsScenarioId,
   );
   const start = readStart(
     Object.hasOwn(overrides, 'start') ? overrides.start : options.start,
@@ -1015,6 +1047,9 @@ export function createStudioPlayerCapture(
       ...(scenarioId === undefined ? {} : { scenarioId }),
       ...(behaviors ? { behaviors } : {}),
     },
+    ...(physicsScenario
+      ? { physicsScenarioId: physicsScenario.id, initialBodyIds: physicsScenario.initialBodyIds }
+      : {}),
     ...(start === undefined ? {} : { start }),
     ...(options.queueSignals === undefined ? {} : { queueSignals: options.queueSignals }),
     ...(behaviorSources.length ? { behaviorSources } : {}),

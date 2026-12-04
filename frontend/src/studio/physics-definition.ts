@@ -5,6 +5,8 @@ export const studioPhysicsGravityMps2 = 9.81;
 export const studioPhysicsAdapterVersion = 'planck@1.4.2';
 export const studioPhysicsStepTicks = 50;
 export const studioPhysicsBodyLimit = 64;
+export const studioPhysicsScenarioLimit = 64;
+export const studioPhysicsScenarioNameLimit = 120;
 export const studioPhysicsDefaultImpactThresholdNs = 0.1;
 export const studioPhysicsDefaultCollision = {
   categoryBits: 1,
@@ -91,6 +93,22 @@ export interface StudioKinematicBody extends StudioPhysicsBodyDefinition {
 }
 
 export type StudioPhysicsBody = StudioDynamicBody | StudioStaticBody | StudioKinematicBody;
+
+export interface StudioPhysicsScenario {
+  id: string;
+  name: string;
+  initialBodyIds: string[];
+}
+
+export function resolveStudioPhysicsScenario(
+  scenarios: readonly StudioPhysicsScenario[] | undefined,
+  id?: string,
+): StudioPhysicsScenario | undefined {
+  if (id === undefined) return;
+  const scenario = scenarios?.find((item) => item.id === id);
+  if (!scenario) throw new StorageError(422, 'Choose a saved Studio physics scenario.');
+  return scenario;
+}
 
 /** Components are expressed in N·s, N or m/s as indicated by the command kind. */
 export type StudioPhysicsCommand = { bodyId: string } & (

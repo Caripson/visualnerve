@@ -27,18 +27,21 @@ interface ScoreAuthoringActions {
   onRemoveCue?: (id: string) => void;
 }
 
+interface ScoreScenarioChoice {
+  id: string;
+  choices: readonly { id: string; name: string }[];
+  locked: boolean;
+  select: (id: string) => void;
+}
+
 interface StudioScoreControlsProps extends ScoreAuthoringActions {
   project: StudioProjectV1;
   sceneId: string;
   snapshot?: StudioScoreSnapshot;
   modelTick?: number;
   status?: 'paused' | 'running' | 'completed' | 'failed';
-  scenario?: {
-    id: string;
-    choices: readonly { id: string; name: string }[];
-    locked: boolean;
-    select: (id: string) => void;
-  };
+  scenario?: ScoreScenarioChoice;
+  physicsScenario?: ScoreScenarioChoice;
   running: boolean;
   pausedOnBehaviorFault?: boolean;
   preview?: StudioScorePosition;
@@ -53,6 +56,38 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   onIntent: (intent: StudioScoreIntent) => void;
   onPreview: (position: StudioScorePosition) => void;
   onLeavePreview: () => void;
+}
+
+function ScoreScenarioSelect({
+  choice,
+  label,
+  accessibleLabel = label,
+  defaultLabel,
+}: {
+  choice: ScoreScenarioChoice;
+  label: string;
+  accessibleLabel?: string;
+  defaultLabel: string;
+}) {
+  return (
+    <label className="studio-score-scenario">
+      {label}
+      <select
+        aria-label={accessibleLabel}
+        title={choice.locked ? 'Stop the run to choose another scenario.' : undefined}
+        disabled={choice.locked}
+        value={choice.id}
+        onChange={(event) => choice.select(event.currentTarget.value)}
+      >
+        <option value="">{defaultLabel}</option>
+        {choice.choices.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 function cueLabel(action: StudioScoreCue['action'], markerName?: string) {
@@ -186,6 +221,7 @@ export function StudioScoreControls({
   modelTick = 0,
   status,
   scenario,
+  physicsScenario,
   running,
   pausedOnBehaviorFault,
   preview,
@@ -277,23 +313,19 @@ export function StudioScoreControls({
           )}
         </div>
         {scenario && (
-          <label className="studio-score-scenario">
-            Scenario
-            <select
-              aria-label="Score scenario"
-              title={scenario.locked ? 'Stop the run to choose another scenario.' : undefined}
-              disabled={scenario.locked}
-              value={scenario.id}
-              onChange={(event) => scenario.select(event.currentTarget.value)}
-            >
-              <option value="">Base scenario</option>
-              {scenario.choices.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ScoreScenarioSelect
+            choice={scenario}
+            label="Scenario"
+            accessibleLabel="Score scenario"
+            defaultLabel="Base scenario"
+          />
+        )}
+        {physicsScenario && (
+          <ScoreScenarioSelect
+            choice={physicsScenario}
+            label="Physics scenario"
+            defaultLabel="All bodies"
+          />
         )}
         {lastReplay && (
           <span role="status">

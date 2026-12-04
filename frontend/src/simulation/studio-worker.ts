@@ -629,28 +629,29 @@ export class StudioWorkerRun {
   }
 
   private createBehaviors() {
-    const sources = this.capture.behaviorSources;
-    return sources?.length
-      ? new StudioBehaviorRuntime(
-          this.capture.project,
-          sources,
-          (controlId, value) =>
-            this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
-          (command, contactDepth) =>
-            this.queueInput({ kind: 'physics-command', command }, 'behavior', contactDepth),
-          (markerId) => {
-            if (!this.markers.has(markerId))
-              throw new StorageError(422, 'Choose a Score marker captured by this Studio run.');
-          },
-        )
-      : undefined;
+    const { behaviorSources: sources, initialBodyIds, project } = this.capture;
+    if (!sources?.length) return;
+    const active = initialBodyIds === undefined ? undefined : new Set(initialBodyIds);
+    return new StudioBehaviorRuntime(
+      project,
+      sources,
+      (controlId, value) => this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
+      (command, contactDepth) =>
+        this.queueInput({ kind: 'physics-command', command }, 'behavior', contactDepth),
+      (markerId) => {
+        if (!this.markers.has(markerId))
+          throw new StorageError(422, 'Choose a Score marker captured by this Studio run.');
+      },
+      active ? project.bodies?.map(({ id }) => id).filter((id) => !active.has(id)) : undefined,
+    );
   }
 
   private createPhysics() {
+    const { initialBodyIds } = this.capture;
     const { physics, bodies } = this.capture.project;
-    if (!physics || !bodies?.length) return;
+    if (!physics || (!bodies?.length && initialBodyIds === undefined)) return;
     if (!this.physicsRuntime) throw new Error('Physics playback requires Studio development mode.');
-    return new this.physicsRuntime(physics, bodies);
+    return new this.physicsRuntime(physics, bodies ?? [], initialBodyIds);
   }
 
   private createEngine() {

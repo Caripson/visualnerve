@@ -12,6 +12,7 @@ import type { StudioProjectV1 } from '../document';
 import { projectStudioKeyframes } from '../keyframes';
 import { projectStudioPropertyBindings } from '../property-bindings';
 import type { StudioMediaPlayback } from '../media-projection';
+import type { StudioPhysicsSnapshot } from '../physics-runtime';
 import type { StudioScorePosition } from '../score-runtime';
 import { studioTransitionOpacity } from '../score-transitions';
 import { StudioPhysicsReadouts } from '../StudioPhysicsReadouts';
@@ -27,6 +28,7 @@ export function PlayerStage({
   project,
   position,
   state,
+  initialPhysics,
   media,
   spriteActivationIndex,
   onActivate,
@@ -36,6 +38,7 @@ export function PlayerStage({
   project: StudioProjectV1;
   position?: StudioScorePosition;
   state?: StudioRunState;
+  initialPhysics?: StudioPhysicsSnapshot;
   media?: ReadonlyMap<string, StudioMediaPlayback>;
   spriteActivationIndex: StudioSpriteActivationIndex;
   onActivate: (spriteId: string, input: StageActivationInput) => void;
@@ -45,10 +48,11 @@ export function PlayerStage({
   const sceneId = position?.sceneId;
   const frame = position?.frame;
   const transitionOpacity = studioTransitionOpacity(project.transitionPoints, position);
+  const physics = state?.physics ?? initialPhysics;
   const { sprites: boundProperties } = projectStudioPropertyBindings(
     project.propertyBindings,
     state?.model,
-    state?.physics,
+    physics,
   );
   const pose = useMemo(
     () =>
@@ -94,7 +98,7 @@ export function PlayerStage({
               opacityOverrides={state?.behaviors?.spriteOpacity}
               colorOverrides={state?.behaviors?.spriteColor}
               transitionOpacity={transitionOpacity}
-              physics={state?.physics}
+              physics={physics}
               spriteActivationIds={spriteActivationIds}
               onActivateSprite={onActivate}
               buttonAvailable={() => enabled}
@@ -106,7 +110,7 @@ export function PlayerStage({
       {project.bodies?.length ? (
         <StudioPhysicsReadouts
           project={project}
-          live={state?.physics}
+          live={physics}
           properties={state?.behaviors?.instanceProperties}
         />
       ) : null}

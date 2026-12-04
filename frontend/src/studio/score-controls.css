@@ -83,6 +83,10 @@
   font-size: 0.75rem;
 }
 
+.studio-score-scenario {
+  max-width: 100%;
+}
+
 .studio-score-preview-status,
 .studio-score-control-error {
   margin: 0;

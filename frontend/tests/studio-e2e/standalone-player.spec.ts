@@ -7,6 +7,7 @@ import { expect, test, type BrowserContext, type Locator, type Page } from '@pla
 import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
 import { getStudioProject, type CastContent, type StudioEnvelope } from '../../src/studio/document';
+import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { projectStudioPlayer, type StudioPlayerContent } from '../../src/studio/player/document';
 import { buildStudioPlayerPackage } from '../../src/studio/player/package';
 import { authored, openWorkspace } from './fixtures';
@@ -1142,6 +1143,131 @@ test('removes and restores a captured physics body through reviewed script in an
     await toggle.press('Space');
     await expect(sprite).toHaveCount(0);
     expect(standalone.workers()).toEqual([worker]);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('resets the selected starting bodies from a reviewed offline Player ZIP', async ({
+  browser,
+  page,
+}) => {
+  const graph = createStudioPhysicsExample('membership');
+  const title = 'Starting bodies';
+  graph.diagram.name = title;
+  const project = getStudioProject(graph)!;
+  const bodyId = project.bodies![0].id;
+  const start = { id: crypto.randomUUID(), name: 'Ball starts absent', initialBodyIds: [] };
+  const alternative = {
+    id: crypto.randomUUID(),
+    name: 'Ball starts present',
+    initialBodyIds: [bodyId],
+  };
+  const hidden = { id: crypto.randomUUID(), name: 'Private physics trial', initialBodyIds: [] };
+  project.physicsScenarios = [start, alternative, hidden];
+  const definition = graph.diagram.settings.behaviors!.definitions[0];
+  definition.name = 'Add ball';
+  definition.source = 'parameter target as text\non spriteActivated\n  add body target\nend';
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'starting-bodies.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Export Player package', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export Player package', exact: true });
+  await dialog.getByRole('combobox', { name: 'Start physics scenario', exact: true }).selectOption({
+    label: start.name,
+  });
+  await dialog.getByRole('checkbox', { name: alternative.name, exact: true }).check();
+  await dialog.getByRole('button', { name: 'Review package', exact: true }).click();
+  const review = dialog.getByRole('region', { name: 'Package content', exact: true });
+  await review.getByText('Published physics scenarios (2)', { exact: true }).click();
+  await expect(review.getByText(`Start physics scenario · ${start.name}`)).toBeVisible();
+  await expect(review.getByText('No bodies initially present', { exact: true })).toBeVisible();
+  await expect(review.getByText('Initially present · Ball', { exact: true })).toBeVisible();
+  await expect(review.getByText(hidden.name, { exact: true })).toHaveCount(0);
+  const saved = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
+  const download = await saved;
+  const files = unzipSync(await readFile((await download.path())!));
+  await page.close();
+
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const published = getStudioProject(content.graph)!;
+  expect(published.physicsScenarios?.map(({ name }) => name)).toEqual([
+    start.name,
+    alternative.name,
+  ]);
+  const [publishedStart, publishedAlternative] = published.physicsScenarios!;
+  const ball = published.sprites.find(({ name }) => name === 'Ball')!;
+  expect(content.options.physicsScenarioId).toBe(publishedStart.id);
+  expect(publishedStart.initialBodyIds).toEqual([]);
+  expect(publishedAlternative.initialBodyIds).toEqual([ball.bodyId]);
+  expect(published.bodies).toContainEqual(expect.objectContaining({ id: ball.bodyId }));
+
+  const hosting = await servePackage(files, true);
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+    const requests = await keepOffline(viewer, true);
+    const scenario = player.getByRole('combobox', { name: 'Physics scenario', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sprite = stage.locator(`[data-body-id="${ball.bodyId}"][data-sprite-id="${ball.id}"]`);
+    const status = player.getByLabel('Playback status', { exact: true });
+    const reset = playerButton(player, 'Reset');
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await expect(scenario.locator('option')).toHaveText([
+      'All bodies',
+      start.name,
+      alternative.name,
+    ]);
+    await expect(scenario).toHaveValue(publishedStart.id);
+    await expect(status).toHaveText('Ready');
+    await expect(sprite).toHaveCount(0);
+    expect(standalone.workers()).toHaveLength(0);
+
+    await sources.getByText('Add ball · v4', { exact: true }).click();
+    await playerButton(sources, 'Allow Add ball').tap();
+    const startingWorker = standalone.waitForEvent('worker');
+    await playerButton(stage, 'Activate Toggle ball').tap();
+    const worker = await startingWorker;
+    expect(worker.url()).toMatch(/^(blob|data):/);
+    await expect(sprite).toBeVisible();
+    await expect(status).toHaveText('Playing');
+    await reset.tap();
+    await expect(status).toHaveText('Ready');
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(sprite).toHaveCount(0);
+    await expect(scenario).toHaveValue(publishedStart.id);
+
+    await scenario.selectOption(publishedAlternative.id);
+    await expect(sprite).toBeVisible();
+    await playerButton(player, 'Play').tap();
+    await expect(status).toHaveText('Playing');
+    await reset.tap();
+    await expect(status).toHaveText('Ready');
+    await expect(sprite).toBeVisible();
+    await expect(scenario).toHaveValue(publishedAlternative.id);
+
+    await scenario.selectOption('');
+    await expect(player.getByLabel('Active physics scenario')).toHaveText('All bodies');
+    await expect(sprite).toBeVisible();
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

@@ -284,6 +284,7 @@ func addStudioSchemas(schemas object) {
 		"exploreControls":   behaviorArray(ref("StudioExploreControl")),
 		"behaviorInstances": behaviorArray(ref("StudioSpriteBinding")), "frameBehaviors": behaviorArray(ref("StudioFrameBinding")),
 		"physics": ref("StudioPhysicsWorld"), "bodies": behaviorArray(ref("StudioPhysicsBody")),
+		"physicsScenarios": object{"type": "array", "maxItems": 64, "items": ref("StudioPhysicsScenario")},
 	})
 	project["nullable"] = true
 	project["description"] = "Saved Studio v1 project without original image, audio or video bytes, or null until Studio is enabled on this diagram."
@@ -379,8 +380,10 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id}),
 		behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id}),
 		behaviorAction("physics.body.update", []string{"bodyId", "changes"}, object{"bodyId": id, "changes": ref("StudioPhysicsBodyChanges")}),
-		remove("physics.body.remove", "bodyId", "Remove the saved body and atomically detach all sprite links. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE."),
+		remove("physics.body.remove", "bodyId", "Remove the saved body, detach all sprite links and remove it from saved physics scenarios in the same edit. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE."),
 		behaviorAction("physics.world.update", []string{"changes"}, object{"changes": ref("StudioPhysicsWorldChanges")}),
+		behaviorAction("physics.scenario.upsert", []string{"scenario"}, object{"scenario": ref("StudioPhysicsScenario")}),
+		remove("physics.scenario.remove", "scenarioId", "Remove the saved physics scenario. Existing runs continue with their original capture."),
 		behaviorAction("physics.material.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": material}),
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
 	}
@@ -430,6 +433,11 @@ func addStudioPhysicsSchemas(schemas object) {
 	schemas["StudioPhysicsWorld"] = strictObject([]string{"id", "pixelsPerMetre", "gravityMps2"}, object{
 		"id": id, "pixelsPerMetre": studioNumber(1, 1000), "gravityMps2": studioNumber(0, 100),
 		"engine": behaviorChoice("planck@1.4.2"), "stepTicks": solverStep, "impactThresholdNs": threshold,
+	})
+	schemas["StudioPhysicsScenario"] = strictObject([]string{"id", "name", "initialBodyIds"}, object{
+		"id": id, "name": object{"type": "string", "minLength": 1, "maxLength": 120},
+		"initialBodyIds": object{"type": "array", "maxItems": 64, "uniqueItems": true, "items": id,
+			"description": "The saved bodies active at tick zero. An empty list starts with all bodies absent. All captured definitions are available to runtime add commands."},
 	})
 	x, y, rotation := studioNumber(-10000, 10000), studioNumber(-10000, 10000), studioNumber(-10000, 10000)
 	x["description"] = "Horizontal world position in metres."
@@ -614,6 +622,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioRun"] = strictObject([]string{"id", "diagramId", "baseVersion", "seed", "durationSeconds", "status"}, object{
 		"id": id, "diagramId": id, "baseVersion": ordinal, "status": behaviorChoice("paused", "running", "completed", "failed", "stopped"),
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
+		"physicsScenarioId":   id,
 		"snapshotId":          object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Identifies the published state in this response for a run-sourced Stage frame export."},
 		"lastReplay":          ref("StudioReplayVerification"),
 		"acceptedPhysicsTick": object{"type": "integer", "minimum": 50, "multipleOf": 50, "description": "On an accepted physics control response, the fixed solver boundary selected by the worker."},
@@ -623,6 +632,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioRunInput"] = strictObject([]string{"baseVersion"}, object{
 		"baseVersion": ordinal, "seed": count,
 		"durationSeconds": duration, "scenarioId": studioScenarioID(),
+		"physicsScenarioId": object{"type": "string", "format": "uuid", "description": "Saved physics scenario. Omit to start every saved body. The simulation scenario can be selected independently."},
 		"start":             object{"oneOf": []any{strictObject([]string{"markerId"}, object{"markerId": id}), ref("StudioPosition")}},
 		"queueSignals":      studioQueueSignals(signal, id),
 		"useModelBehaviors": boolean,
@@ -652,9 +662,12 @@ func addStudioPlayerSchemas(schemas object, signal object) {
 	queueSignals["description"] = "Uses distinct signal names and an upper threshold greater than the lower threshold."
 	schemas["StudioPlayerSelection"] = strictObject([]string{"sceneIds", "explainStepIds", "controlIds"}, object{
 		"sceneIds": selectionIDs, "explainStepIds": selectionIDs, "controlIds": selectionIDs,
+		"physicsScenarioIds": object{"type": "array", "maxItems": 64, "uniqueItems": true, "items": id,
+			"description": "Additional saved physics scenarios the audience may select. The named run default is always included."},
 	})
 	schemas["StudioPlayerRunOptions"] = strictObject([]string{"seed", "durationSeconds"}, object{
 		"seed": behaviorInteger(0), "durationSeconds": studioDuration(), "scenarioId": studioScenarioID(),
+		"physicsScenarioId": object{"type": "string", "format": "uuid", "description": "Saved physics scenario to use when Player opens. Omit to start every body."},
 		"start": object{"oneOf": []any{
 			strictObject([]string{"markerId"}, object{"markerId": stableID}),
 			strictObject([]string{"sceneId", "frame"}, object{"sceneId": stableID, "frame": behaviorInteger(0)}),

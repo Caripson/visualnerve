@@ -75,6 +75,94 @@ end`,
 }
 
 describe('Studio physics on the existing worker clock', () => {
+  it('gates initially absent sprite handlers, adds a captured body from Script, and restores the scenario', () => {
+    const config = capture();
+    const initialBodyIds: string[] = [];
+    config.physicsScenarioId = 'initially-empty';
+    config.initialBodyIds = initialBodyIds;
+    const { project } = config;
+    const sceneId = project.scenes[0].id;
+    project.channels = [{ id: 'physics-channel', sceneId, name: 'Physics' }];
+    project.spans = [
+      { id: 'start', channelId: 'physics-channel', spriteId: 'sprite', firstFrame: 0, endFrame: 1 },
+      { id: 'again', channelId: 'physics-channel', spriteId: 'sprite', firstFrame: 2, endFrame: 3 },
+    ];
+    config.behaviorSources![0].source = `property enters as number = 0
+on spriteEntered
+  set enters to enters + 1
+end
+on spriteExited
+  set enters to enters + 10
+end
+on spriteActivated
+  set enters to enters + 100
+end`;
+    config.behaviorSources!.push({
+      id: 'spawn',
+      version: 4,
+      name: 'Spawn ball',
+      source: `on frameEntered\n  add body "ball"\nend`,
+    });
+    project.frameBehaviors = [
+      { id: 'spawn-slot', sceneId, frame: 1, definitionId: 'spawn', enabled: true, parameters: {} },
+    ];
+
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    const initial = run.state();
+    initialBodyIds.push('floor');
+    expect(initial.physics?.bodies).toEqual([]);
+    const history = new StudioReplayHistory();
+    const activation = { kind: 'sprite-activate', spriteId: 'sprite', input: 'keyboard' } as const;
+    history.apply(run, { kind: 'studio-play' });
+    history.apply(run, { kind: 'studio-input', intent: activation });
+    run.advance(149);
+    expect(run.state()).toMatchObject({
+      physics: { bodies: [] },
+      behaviors: {
+        instanceProperties: [],
+        trace: [{ definitionId: 'spawn' }, { definitionId: 'spawn' }],
+      },
+    });
+    expect(run.state().trace).toContainEqual(
+      expect.objectContaining({ kind: 'spriteActivation', outcome: 'inactive' }),
+    );
+
+    run.advance(200);
+    history.apply(run, { kind: 'studio-input', intent: activation });
+    run.advance(210);
+    history.apply(run, { kind: 'studio-pause' });
+    expect(run.state()).toMatchObject({
+      physics: {
+        bodies: [{ id: 'ball' }],
+        commands: [{ tick: 150, source: 'behavior', command: { kind: 'add', bodyId: 'ball' } }],
+      },
+      behaviors: { instanceProperties: [{ values: { enters: 101 } }] },
+    });
+
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+    run.reset();
+    expect(run.state()).toEqual(initial);
+  });
+
+  it('creates a world for an explicit empty physics scenario without any body definitions', () => {
+    const config = capture();
+    config.project.bodies = [];
+    config.project.sprites = [];
+    config.behaviorSources = [];
+    const base = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    expect(base.state().physics).toBeUndefined();
+
+    const empty = new StudioWorkerRun({ ...config, initialBodyIds: [] }, StudioPhysicsRuntime);
+    expect(empty.state().physics).toMatchObject({ tick: 0, bodies: [] });
+    empty.play();
+    empty.advance(50);
+    expect(empty.state().physics).toMatchObject({ tick: 50, bodies: [] });
+  });
+
   it('reconstructs contact handlers and a held force release at a global pause', () => {
     const original = new StudioWorkerRun(capture(), StudioPhysicsRuntime);
     const history = new StudioReplayHistory();
