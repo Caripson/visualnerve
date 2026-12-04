@@ -1892,6 +1892,13 @@ function StudioWorkspaceView({
   const exploreRunEnded = !!run?.error || live?.status === 'completed' || live?.status === 'failed';
   const exploreRunBlocked = !!behaviorFault || exploreRunEnded;
   const exploreRunning = live?.status === 'running';
+  const replaying = !!run && replayRun === run.id;
+  const canVerifyExploreReplay =
+    !replaying &&
+    !run?.error &&
+    !previewPosition &&
+    live?.score.started &&
+    (live.status === 'paused' || live.status === 'completed');
   const exploreTransport = (
     <div className="studio-explore-actions" role="group" aria-label="Explore playback">
       <button
@@ -1918,6 +1925,9 @@ function StudioWorkspaceView({
       >
         Reset
       </button>
+      <button type="button" disabled={!canVerifyExploreReplay} onClick={() => void verifyReplay()}>
+        {replaying ? 'Verifying replay…' : 'Verify replay'}
+      </button>
       <button
         type="button"
         aria-label="Stop Explore"
@@ -1926,6 +1936,11 @@ function StudioWorkspaceView({
       >
         Stop
       </button>
+      {run?.lastReplay && (
+        <span role="status">
+          Replay verified at {(run.lastReplay.tick / studioScoreTicksPerSecond).toFixed(3)} s
+        </span>
+      )}
     </div>
   );
   const stage = (
@@ -2738,7 +2753,7 @@ function StudioWorkspaceView({
           onPause={() => runControl({ kind: 'studio-pause' })}
           onReset={() => runControl({ kind: 'studio-reset' })}
           onReplay={run ? () => void verifyReplay() : undefined}
-          replaying={!!run && replayRun === run.id}
+          replaying={replaying}
           lastReplay={run?.lastReplay}
           onStop={run ? stopRun : undefined}
           onIntent={(intent) => runControl({ kind: 'studio-input', intent })}

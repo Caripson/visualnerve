@@ -11,6 +11,7 @@ import { withStudioProject } from '../../src/studio/authoring';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import { emptyStudioProject, getStudioProject } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
+import { studioScoreTicksPerSecond } from '../../src/studio/score-runtime';
 import type {
   StudioBridgeActionResult,
   StudioBridgeProjection,
@@ -3812,6 +3813,152 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
     await expect.poll(async () => (await read()).state?.tick).toBe(0);
     expect(await read()).not.toHaveProperty('lastReplay');
     await rest(controls, 'POST', { kind: 'stop' });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('replays a markerless redundancy run exactly through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const diagram = await mcp<Diagram>(
+      '/diagrams',
+      'POST',
+      { template: 'studio-redundancy', name: 'Network redundancy replay' },
+      201,
+    );
+    const graphPath = `/diagrams/${diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const saved = await rest<Graph>(graphPath);
+    const document = await mcp<StudioDocument>(studio);
+    const project = document.project!;
+    expect(project.scenes).toEqual([]);
+    expect(project.markers ?? []).toEqual([]);
+    const primary = project.exploreControls!.find(({ label }) => label === 'Primary route')!;
+    const reserve = project.exploreControls!.find(({ label }) => label === 'Reserve route')!;
+    if (primary.target.kind !== 'edge-enabled' || reserve.target.kind !== 'edge-enabled')
+      throw new Error('The redundancy example requires two route switches.');
+    const primaryEdge = primary.target.edgeId;
+    const reserveEdge = reserve.target.edgeId;
+    const edgeState = (primaryOpen: boolean, reserveOpen: boolean) => ({
+      [primaryEdge]: primaryOpen,
+      [reserveEdge]: reserveOpen,
+    });
+    const options = { baseVersion: document.baseVersion, seed: 42, durationSeconds: 30 };
+    const started = await rest<Run>(`${studio}/runs`, 'POST', options, 201);
+    const path = `${studio}/runs/${started.id}`;
+    const controls = `${path}/controls`;
+    const read = () => rest<Run>(path);
+    await expect.poll(read).toMatchObject({
+      status: 'paused',
+      state: { tick: 0, inputs: [], explore: { edgeEnabled: edgeState(true, true) } },
+    });
+    const initial = (await read()).state!;
+
+    const routedAfter = (state: StudioRunState | undefined, edgeId: string, tick = 0) =>
+      state?.model.events.some(
+        (event) =>
+          event.type === 'PARTICLE_ROUTED' &&
+          event.edgeId === edgeId &&
+          event.timeSeconds > tick / studioScoreTicksPerSecond,
+      );
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => routedAfter((await read()).state, primaryEdge)).toBe(true);
+    const closePrimary = { kind: 'explore-set', controlId: primary.id, value: false } as const;
+    const closeReserve = { kind: 'explore-set', controlId: reserve.id, value: false } as const;
+    const reopenReserve = { ...closeReserve, value: true } as const;
+    await rest(controls, 'POST', closePrimary);
+    await expect
+      .poll(async () => {
+        const { state } = await read();
+        const input = state?.inputs[0];
+        return input && routedAfter(state, reserveEdge, input.tick);
+      })
+      .toBe(true);
+    await mcp(controls, 'POST', closeReserve);
+    await expect
+      .poll(read)
+      .toMatchObject({ state: { explore: { edgeEnabled: edgeState(false, false) } } });
+    await expect
+      .poll(async () => (await read()).state?.model.metrics.failed ?? 0)
+      .toBeGreaterThan(0);
+
+    await rest(controls, 'POST', { kind: 'pause' });
+    await expect.poll(async () => (await read()).status).toBe('paused');
+    const closedTick = (await read()).state!.tick;
+    await mcp(controls, 'POST', reopenReserve);
+    await expect.poll(read).toMatchObject({
+      status: 'paused',
+      state: {
+        pendingInputs: 0,
+        explore: { edgeEnabled: edgeState(false, true), pendingValues: {} },
+      },
+    });
+    const paused = await mcp<Run>(path);
+    expect(await read()).toEqual(paused);
+    const state = paused.state!;
+    const intents = [closePrimary, closeReserve, reopenReserve];
+    expect(state.inputs).toEqual(
+      intents.map((intent, index) => ({ tick: expect.any(Number), sequence: index + 1, intent })),
+    );
+    expect(state.explore!.changes).toEqual(
+      intents.map(({ controlId, value }, index) => ({
+        tick: state.inputs[index].tick,
+        sequence: index + 1,
+        source: 'user',
+        controlId,
+        value,
+      })),
+    );
+    expect(state.inputs[0].tick).toBeLessThan(state.inputs[1].tick);
+    expect(state.inputs[1].tick).toBeLessThan(state.inputs[2].tick);
+    expect(state.tick).toBe(state.inputs[2].tick);
+    expect(state.tick).toBeGreaterThan(closedTick);
+    expect(state.model.metrics.completed).toBeGreaterThan(0);
+    expect(state.model.metrics.failed).toBeGreaterThan(0);
+    expect(state.model.metrics.queue.current).toBe(0);
+
+    for (const send of [rest, mcp]) {
+      const verified = await send<Run>(controls, 'POST', { kind: 'replay' });
+      expect(verified).toEqual({
+        ...paused,
+        snapshotId: expect.any(Number),
+        lastReplay: { version: 1, tick: state.tick, inputCount: 3, commandCount: 5 },
+      });
+      expect(verified.snapshotId).toBeGreaterThan(paused.snapshotId!);
+      expect(await read()).toEqual(verified);
+      expect(await mcp<Run>(path)).toEqual(verified);
+    }
+
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () => routedAfter((await read()).state, reserveEdge, state.tick))
+      .toBe(true);
+    await expect
+      .poll(async () => (await read()).state?.model.metrics.completed ?? 0)
+      .toBeGreaterThan(state.model.metrics.completed);
+    await rest(controls, 'POST', { kind: 'pause' });
+    await expect.poll(async () => (await read()).status).toBe('paused');
+    expect((await read()).state?.inputs).toEqual(state.inputs);
+    await mcp(controls, 'POST', { kind: 'reset' });
+    await expect.poll(async () => (await read()).state).toEqual(initial);
+    expect(await read()).not.toHaveProperty('lastReplay');
+    await rest(controls, 'POST', { kind: 'stop' });
+    expect((await mcp<StudioDocument>(studio)).activeRunId).toBeUndefined();
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+    expect(await mcp<Graph>(graphPath)).toEqual(saved);
   } finally {
     await request.dispose();
   }

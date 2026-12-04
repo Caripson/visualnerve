@@ -113,12 +113,13 @@ async function servePackage(files: Record<string, Uint8Array>, includeContent: b
   };
 }
 
-async function keepOffline(context: BrowserContext) {
+async function keepOffline(context: BrowserContext, allowLocalFileReads = false) {
   const requests: string[] = [];
   context.on('request', (request) => {
     if (/^https?:/i.test(request.url())) requests.push(request.url());
   });
-  await context.setOffline(true);
+  if (allowLocalFileReads) await context.route(/^https?:/, (route) => route.abort());
+  else await context.setOffline(true);
   return requests;
 }
 
@@ -1040,10 +1041,11 @@ test('publishes the Stage bounce and runs the extracted player offline after exa
   }
 });
 
-test('opens a local ZIP offline and exposes only the published redundancy controls', async ({
+test('opens a local redundancy ZIP offline and verifies replay with the published controls', async ({
   browser,
+  browserName,
   page,
-}) => {
+}, testInfo) => {
   await openStudio(page);
   await page
     .getByRole('group', { name: 'Studio mode', exact: true })
@@ -1052,6 +1054,8 @@ test('opens a local ZIP offline and exposes only the published redundancy contro
   await page.getByRole('button', { name: 'Open redundancy example', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Redundancy example', level: 1 })).toBeVisible();
   const archive = await downloadPackage(page, { controls: ['Primary route', 'Reserve route'] });
+  const zipPath = testInfo.outputPath(archive.name);
+  await writeFile(zipPath, archive.bytes);
   await page.close();
   const hosting = await servePackage(archive.files, false);
   const viewer = await browser.newContext({
@@ -1063,12 +1067,9 @@ test('opens a local ZIP offline and exposes only the published redundancy contro
     await standalone.goto(hosting.url);
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
-    const requests = await keepOffline(viewer);
-    await open.setInputFiles({
-      name: archive.name,
-      mimeType: 'application/zip',
-      buffer: archive.bytes,
-    });
+    // Block network requests without blocking local File and Blob reads in WebKit.
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles(zipPath);
     const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
     await expect(
       player.getByRole('heading', { name: 'Redundancy example', level: 1 }),
@@ -1076,12 +1077,15 @@ test('opens a local ZIP offline and exposes only the published redundancy contro
     const controls = player.getByRole('region', { name: 'Explore controls', exact: true });
     const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
     const reserve = controls.getByRole('checkbox', { name: 'Reserve route', exact: true });
+    const verify = playerButton(player, 'Verify replay');
     await expect(primary).toBeChecked();
     await expect(reserve).toBeChecked();
+    await expect(verify).toBeDisabled();
     await expect(controls.getByRole('article', { name: 'Offered load', exact: true })).toHaveCount(
       0,
     );
     await playerButton(player, 'Play').press('Enter');
+    await expect(verify).toBeDisabled();
     const charts = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
     const stage = player.getByRole('region', { name: 'Stage Explore readout', exact: true });
     await expect(charts.getByText('Last route: Primary route', { exact: true })).toBeVisible();
@@ -1093,9 +1097,45 @@ test('opens a local ZIP offline and exposes only the published redundancy contro
     await expect(reserve).not.toBeChecked();
     await expect(charts.getByText(/^Failed deliveries: [1-9]\d*$/)).toBeVisible();
     await expect(stage.getByText('Last route: No open route', { exact: true })).toBeVisible();
+
+    await reserve.press('Space');
+    await expect(reserve).toBeChecked();
+    await expect(charts.getByText('Last route: Reserve route', { exact: true })).toBeVisible();
+    await expect(stage.getByText('Last route: Reserve route', { exact: true })).toBeVisible();
+    await playerButton(player, 'Pause').click();
+    const status = player.getByLabel('Playback status', { exact: true });
+    await expect(status).toHaveText('Paused');
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const time = (await clock.textContent())!.slice('Simulation '.length);
+    const frozenCharts = (await charts.textContent())!;
+    const frozenStage = (await stage.textContent())!;
+    const delivered = charts.getByText(/^Delivered: \d+$/).locator('strong');
+    const frozenDeliveries = Number(await delivered.textContent());
+    await verify.click();
+    const verified = player.getByText(`Replay verified at ${time}`, { exact: true });
+    await expect(verified).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    await expect(clock).toHaveText(`Simulation ${time}`);
+    await expect(charts).toHaveText(frozenCharts);
+    await expect(stage).toHaveText(frozenStage);
+    await expect(primary).not.toBeChecked();
+    await expect(reserve).toBeChecked();
+
+    await playerButton(player, 'Play').press('Enter');
+    await expect
+      .poll(async () => Number(await delivered.textContent()))
+      .toBeGreaterThan(frozenDeliveries);
+    await expect(charts.getByText('Last route: Reserve route', { exact: true })).toBeVisible();
     await playerButton(player, 'Reset').click();
     await expect(primary).toBeChecked();
     await expect(reserve).toBeChecked();
+    await expect(verified).toHaveCount(0);
+    await expect(verify).toBeDisabled();
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(
+      charts.getByText('Last route: Waiting for traffic', { exact: true }),
+    ).toBeVisible();
+    await expect(stage.getByText('Failed deliveries: 0', { exact: true })).toBeVisible();
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

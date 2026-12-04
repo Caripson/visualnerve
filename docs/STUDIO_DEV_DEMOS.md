@@ -119,6 +119,8 @@ Välj **Explore** och **Open redundancy example** för att skapa ett lokalt exem
 
 Välj **Open queue example** för att prova bemanning och inflöde. Spela med **1 worker** tills kön börjar växa. Välj **3 workers** och följ **Waiting** och **In service** i båda vyerna. Du kan ändra **Offered load** med skjutreglaget eller genom att skriva ett värde och trycka **Apply Offered load**. **Reset** återställer körningens startvärden och tömmer historiken. **Recent Explore changes** visar tillämpade ändringar och deras tid.
 
+Pausa körningen och välj **Verify replay** i Explore. Studio återskapar körningen med samma startvärden och indata och jämför tillståndet vid den aktuella tiden. När tiden visas som verifierad kan du fortsätta från samma läge med **Play**. Det fungerar även i redundansexemplet som saknar Score-scener.
+
 Öppna **Edit Explore controls** för att välja en modellanslutning, ett inflöde eller kapaciteten hos en arbetsnod. Ange publikens etikett, hjälptext, enhet och tillåtna värden. Av/på gäller anslutningar. Välj intervall eller namngivna alternativ för inflöde och kapacitet. Stoppa körningen innan du redigerar sparade reglage. Ändringar som publiken gör under körning lämnar projektets sparade startvärden kvar.
 
 ## 1. Från skiss till Normaldag och Rusning

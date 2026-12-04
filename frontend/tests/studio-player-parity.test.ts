@@ -3,9 +3,11 @@ import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Graph } from '../src/model/types';
 import type { StudioRunCapture, StudioWorkerCommand } from '../src/simulation/protocol';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
+import { createStudioExploreExample } from '../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 import {
@@ -439,6 +441,59 @@ it('matches saved editor queue, reserve, and Score Behavior traces after the Pla
     { signal: 'present-rush', outcome: 'matched' },
     { signal: 'normal', outcome: 'matched' },
   ]);
+});
+
+it('replays the same markerless network failover in the editor and from its Player package', async () => {
+  const graph = createStudioExploreExample('redundancy');
+  const options = { seed: 138, durationSeconds: 12 };
+  const { saved, capture } = await savedEditorCapture(graph, options);
+  const controls = getStudioProject(saved)!.exploreControls!;
+  const primary = controls.find(({ label }) => label === 'Primary route')!;
+  const reserve = controls.find(({ label }) => label === 'Reserve route')!;
+  const { content } = projectStudioPlayer(
+    saved,
+    { sceneIds: [], explainStepIds: [], controlIds: controls.map(({ id }) => id) },
+    options,
+  );
+  const reopened = await reopenPlayer(content);
+  expect(getStudioProject(reopened.graph)?.scenes).toEqual([]);
+  const playerCapture = createStudioPlayerCapture(reopened, 'package-network');
+
+  const reproduce = (runtimeCapture: StudioRunCapture) => {
+    const run = new StudioWorkerRun(runtimeCapture, StudioPhysicsRuntime);
+    const history = new StudioReplayHistory();
+    const setRoute = (controlId: string, value: boolean) =>
+      history.apply(run, {
+        kind: 'studio-input',
+        intent: { kind: 'explore-set', controlId, value },
+      });
+    history.apply(run, { kind: 'studio-play' });
+    through(run, 6_000);
+    setRoute(primary.id, false);
+    const reserveOpen = through(run, 12_000);
+    setRoute(reserve.id, false);
+    const outage = through(run, 18_000);
+    expect(outage.model.metrics.failed).toBeGreaterThan(reserveOpen.model.metrics.failed);
+    setRoute(reserve.id, true);
+    const recovered = through(run, 24_000);
+    expect(recovered.model.metrics.completed).toBeGreaterThan(outage.model.metrics.completed);
+    history.apply(run, { kind: 'studio-pause' });
+    const paused = run.replayProjection();
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let slice = 0; slice < 100 && !verified; slice++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(paused);
+    expect(replay.verification).toEqual({
+      version: 1,
+      tick: 24_000,
+      commandCount: 5,
+      inputCount: 3,
+    });
+    return paused;
+  };
+
+  expect(reproduce(playerCapture)).toEqual(reproduce(capture));
 });
 
 it('matches the editor’s fixed-step bounce, collision ordering, and Score outcome from a pinned package', async () => {

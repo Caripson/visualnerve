@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { studioScoreTicksPerSecond } from '../../src/studio/score-runtime';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const sourceProject = fileURLToPath(
@@ -61,26 +62,49 @@ async function metric(surface: Locator, label: string) {
   );
 }
 
-test('switches real deliveries to reserve, measures a total outage, then recovers and resets', async ({
+test('switches real deliveries to reserve, measures an outage, then recovers, verifies replay and resets', async ({
   page,
 }) => {
   await openExample(page, 'Redundancy');
+  const saved = await exportStudio(page);
+  expect(authored(saved).scenes).toEqual([]);
+  const readLive = () =>
+    page.evaluate(async (diagramId) => {
+      const path = '/src/simulation/service.ts';
+      const loaded = performance
+        .getEntriesByType('resource')
+        .map(({ name }) => new URL(name))
+        .filter(({ pathname }) => pathname === path)
+        .at(-1)?.href;
+      const { simulationService } = (await import(
+        loaded ?? path
+      )) as typeof import('../../src/simulation/service');
+      const run = simulationService.studioView(diagramId);
+      return run && { id: run.id, state: run.state };
+    }, saved.graph.diagram.id);
   const controls = exploreControls(page);
   const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
   const reserve = controls.getByRole('checkbox', { name: 'Reserve route', exact: true });
+  const primaryEdge = saved.graph.edges.find(({ externalId }) => externalId === 'primary-route')!;
+  const primaryChartLink = page.getByTestId(`rf__edge-${primaryEdge.id}`);
   const offeredLoad = controls.getByRole('article', { name: 'Offered load', exact: true });
   const slider = offeredLoad.getByRole('slider', { name: 'Offered load slider', exact: true });
   const proposal = offeredLoad.getByRole('spinbutton', { name: 'Offered load value', exact: true });
   const apply = offeredLoad.getByRole('button', { name: 'Apply Offered load', exact: true });
+  const playback = inspector(page).getByRole('group', { name: 'Explore playback', exact: true });
+  const verify = playback.getByRole('button', { name: 'Verify replay', exact: true });
+  const replayResult = inspector(page).getByText(/^Replay verified at /);
   const assumptions = page.getByText('Model assumptions', { exact: true });
   await assumptions.press('Enter');
   await expect(page.getByText(/abstract items arriving at a regular rate/)).toBeVisible();
   await assumptions.press('Enter');
   await expect(primary).toBeChecked();
   await expect(reserve).toBeChecked();
+  await expect(verify).toBeDisabled();
   await runAction(page, 'Play').press('Enter');
   await expectBothReadouts(page, 'Last route: Primary route');
   await expectBothReadouts(page, 'Failed deliveries: 0');
+  await expect(verify).toBeDisabled();
 
   await slider.press('End');
   await expect(proposal).toHaveValue('7200');
@@ -109,6 +133,29 @@ test('switches real deliveries to reserve, measures a total outage, then recover
   await runAction(page, 'Pause').click();
   await expect(runAction(page, 'Play')).toBeEnabled();
   await expectBothReadouts(page, `Failed deliveries: ${failures}`);
+  await expect(primaryChartLink.getByText('Closed', { exact: true })).toBeVisible();
+
+  const paused = await readLive();
+  if (!paused?.state) throw new Error('The Redundancy run did not publish its paused state.');
+  expect(paused.state.status).toBe('paused');
+  expect(paused.state.tick).toBeGreaterThan(0);
+  const frozenDeliveries = paused.state.model.metrics.completed;
+  await expect(verify).toBeEnabled();
+  await verify.click();
+  const time = (paused.state.tick / studioScoreTicksPerSecond).toFixed(3);
+  await expect(replayResult).toHaveText(`Replay verified at ${time} s`);
+  expect(await readLive()).toEqual(paused);
+  await expect(primary).not.toBeChecked();
+  await expect(reserve).toBeChecked();
+  await expect(offeredLoad.getByText('7200 items/hour', { exact: true })).toBeVisible();
+  await expect(primaryChartLink.getByText('Closed', { exact: true })).toBeVisible();
+  await expectBothReadouts(page, 'Last route: Reserve route');
+  await expectBothReadouts(page, `Delivered: ${frozenDeliveries}`);
+  await expectBothReadouts(page, `Failed deliveries: ${failures}`);
+
+  await runAction(page, 'Play').click();
+  await expect.poll(() => metric(readout(page), 'Delivered')).toBeGreaterThan(frozenDeliveries);
+  expect(await readLive()).toMatchObject({ id: paused.id, state: { status: 'running' } });
 
   await runAction(page, 'Reset').click();
   await expect(primary).toBeChecked();
@@ -116,9 +163,16 @@ test('switches real deliveries to reserve, measures a total outage, then recover
   await expect(offeredLoad.getByText('3600 items/hour', { exact: true })).toBeVisible();
   await expectBothReadouts(page, 'Last route: Waiting for traffic');
   await expectBothReadouts(page, 'Failed deliveries: 0');
+  await expect(replayResult).toHaveCount(0);
+  await expect(verify).toBeDisabled();
+  expect(await readLive()).toMatchObject({
+    id: paused.id,
+    state: { status: 'paused', tick: 0, pendingInputs: 0, inputs: [], explore: { changes: [] } },
+  });
   await runAction(page, 'Play').click();
   await expectBothReadouts(page, 'Last route: Primary route');
   await expectBothReadouts(page, 'Failed deliveries: 0');
+  expect((await exportStudio(page)).graph).toEqual(saved.graph);
 });
 
 test('shows actual reserve deliveries when only the primary route has an Explore control', async ({
