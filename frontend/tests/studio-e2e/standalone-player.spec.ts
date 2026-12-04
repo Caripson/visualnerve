@@ -964,6 +964,132 @@ test('activates scripted Stage artwork from an offline ZIP after reviewing its e
   }
 });
 
+test('delivers a delayed sprite message while Score waits in an offline Player ZIP', async ({
+  browser,
+  page,
+}) => {
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = authored(fixture.envelope);
+  const sender = {
+    ...fixture.definition,
+    name: 'Send result message',
+    source: `parameter recipient as text
+on spriteActivated
+  set opacity of sprite to 90
+  send "show-result" to sprite recipient after 4500 ticks
+end`,
+  };
+  const receiver = {
+    id: crypto.randomUUID(),
+    name: 'Reveal result artwork',
+    version: 4,
+    source: `on spriteMessage
+  if event.message == "show-result" then
+    set opacity of sprite to 60
+  end if
+end`,
+  };
+  const span = project.spans.find(({ spriteId }) => spriteId === fixture.futureId)!;
+  span.firstFrame = 0;
+  graph.diagram.settings.behaviors = { definitions: [sender, receiver], bindings: [] };
+  const senderBinding = { ...fixture.binding, enabled: false, parameters: {} };
+  const receiverBinding = {
+    id: crypto.randomUUID(),
+    definitionId: receiver.id,
+    spriteId: fixture.futureId,
+    spanId: span.id,
+    enabled: true,
+    parameters: {},
+  };
+  project.behaviorInstances = [senderBinding, receiverBinding];
+
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, { spriteId: fixture.spriteId, definition: sender });
+  const editor = page.getByRole('region', { name: `Sprite Behaviors for ${actor}`, exact: true });
+  const attachment = editor.getByRole('group', { name: sender.name, exact: true });
+  const enabled = attachment.getByRole('checkbox', { name: 'Enabled', exact: true });
+  await expect(enabled).toBeDisabled();
+  await attachment
+    .getByRole('combobox', { name: /Message recipient.*recipient/ })
+    .selectOption({ label: futureActor });
+  await enabled.check();
+
+  const archive = await downloadPackage(page);
+  await page.close();
+  const content = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  const published = getStudioProject(content.graph)!;
+  expect(published.spans).toContainEqual(span);
+  expect(published.behaviorInstances).toEqual(
+    expect.arrayContaining([
+      { ...senderBinding, enabled: true, parameters: { recipient: fixture.futureId } },
+      receiverBinding,
+    ]),
+  );
+  expect(content.graph.diagram.settings.behaviors?.definitions).toEqual([sender, receiver]);
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, true);
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sendingSprite = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
+    const result = stage.locator(`[data-sprite-id="${fixture.futureId}"]`);
+    const activate = playerButton(stage, `Activate ${actor}`);
+    const play = playerButton(player, 'Play');
+    const status = player.getByLabel('Playback status', { exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await expect(activate).toBeDisabled();
+    for (const definition of [sender, receiver]) {
+      await expect(play).toBeDisabled();
+      await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+      expect(
+        await sources.getByLabel(`Source for ${definition.name}`, { exact: true }).textContent(),
+      ).toBe(definition.source);
+      await playerButton(sources, `Allow ${definition.name}`).click();
+    }
+
+    await expect(result).toHaveCSS('opacity', '1');
+    await activate.click();
+    await expect(sendingSprite).toHaveCSS('opacity', '0.9');
+    await playerButton(player, 'Pause').click();
+    await expect(status).toHaveText('Paused');
+    await expect(result).toHaveCSS('opacity', '1');
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const time = (await clock.textContent())!.slice('Simulation '.length);
+    await playerButton(player, 'Verify replay').click();
+    await expect(player.getByText(`Replay verified at ${time}`, { exact: true })).toBeVisible();
+    await expect(clock).toHaveText(`Simulation ${time}`);
+    await expect(result).toHaveCSS('opacity', '1');
+    await play.click();
+    await expect(result).toHaveCSS('opacity', '0.6');
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await playerButton(player, 'Reset').click();
+    await expect(result).toHaveCSS('opacity', '1');
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('publishes the Stage bounce and runs the extracted player offline after exact source review', async ({
   browser,
   browserName,

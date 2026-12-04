@@ -48,8 +48,10 @@ import {
 import {
   studioBodyParameters,
   studioMarkerParameters,
+  studioMessageTargetParameters,
   studioScopedPrograms,
   studioSpritePrograms,
+  validateStudioMessageTargets,
 } from './behavior-references';
 
 export type {
@@ -1756,6 +1758,14 @@ function validateBehaviorInstances(
     programs.set(key, compiled);
     // Keep saved instances portable while their source cannot run in this scope.
     if (!compiled.ok) return;
+    const recipient = validateStudioMessageTargets(
+      compiled.program,
+      instance.parameters,
+      sprites,
+      !instance.enabled,
+    );
+    if (recipient)
+      requireValue(false, `${path}.parameters.${recipient.name}`, recipient.diagnostic.message);
     if (scope === 'sprite') {
       const references = markerParameters.get(key) ?? studioMarkerParameters(compiled.program);
       markerParameters.set(key, references);
@@ -2277,6 +2287,7 @@ export function remapStudioGraph(
       );
     }
     const spritePrograms = studioSpritePrograms(studio, definitions);
+    const framePrograms = studioScopedPrograms(studio.frameBehaviors, definitions, 'frame');
     const markerReferences = new Map(
       [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
     );
@@ -2285,12 +2296,19 @@ export function remapStudioGraph(
         const target = instance.parameters[name];
         if (typeof target === 'string') instance.parameters[name] = remap('markers', target);
       }
-    if (maps.bodies.size || idMap?.bodies.size) {
-      const framePrograms = studioScopedPrograms(studio.frameBehaviors, definitions, 'frame');
-      for (const [instances, programs] of [
-        [studio.behaviorInstances, spritePrograms],
-        [studio.frameBehaviors, framePrograms],
-      ] as const) {
+    for (const [instances, programs] of [
+      [studio.behaviorInstances, spritePrograms],
+      [studio.frameBehaviors, framePrograms],
+    ] as const) {
+      const recipients = new Map(
+        [...programs].map(([id, program]) => [id, studioMessageTargetParameters(program)]),
+      );
+      for (const instance of instances ?? [])
+        for (const name of recipients.get(instance.definitionId) ?? []) {
+          const target = instance.parameters[name];
+          if (typeof target === 'string') instance.parameters[name] = remap('sprites', target);
+        }
+      if (maps.bodies.size || idMap?.bodies.size) {
         const bodyParameters = new Map(
           [...programs].map(([id, program]) => [id, studioBodyParameters(program)]),
         );

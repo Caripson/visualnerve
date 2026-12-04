@@ -2,8 +2,12 @@ import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import {
   StudioBehaviorRuntime,
+  type PendingStudioSpriteMessage,
   type StudioBehaviorFault,
   type StudioPhysicsContactSignal,
+  type StudioSpriteMessageProposal,
+  type StudioSpriteMessageSignal,
+  type StudioSpriteMessageTrace,
 } from '../studio/behavior-runtime';
 import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
@@ -48,6 +52,7 @@ const limits = {
   boundariesPerSlice: 64,
   nativeEventsPerSlice: 512,
   pendingInputs: 256,
+  pendingSpriteMessages: 256,
   runInputs: 4_096,
   signalsPerBoundary: 256,
   physicsContacts: 512,
@@ -128,6 +133,8 @@ export class StudioWorkerRun {
   private boundary: Boundary | undefined;
   private pressureHigh = false;
   private pending: QueuedInput[] = [];
+  private spriteMessages: PendingStudioSpriteMessage[] = [];
+  private spriteMessageSequence = 0;
   private inputs: StudioRunState['inputs'] = [];
   private exploreChanges = new BoundedRing<StudioExploreChange>(limits.exploreChanges);
   private exploreSequence = 0;
@@ -205,10 +212,12 @@ export class StudioWorkerRun {
       state: this.state(),
       checkpoint: this.replayCheckpoint(),
       pending: this.pending,
+      spriteMessages: this.spriteMessages,
+      spriteMessageSequence: this.spriteMessageSequence,
       pressureHigh: this.pressureHigh,
       physicsScene: this.physicsScene,
       addedBodyContactDepths: [...this.addedBodyContactDepths],
-      pendingAutomaticContactCause: this.score.pendingAutomaticContactCause,
+      pendingAutomaticBehaviorCause: this.score.pendingAutomaticBehaviorCause,
       physicsSequence: this.physicsSequence,
       exploreSequence: this.exploreSequence,
       pauseRequested: this.pauseRequested,
@@ -511,6 +520,7 @@ export class StudioWorkerRun {
     this.inputs = [];
     this.exploreChanges = new BoundedRing(limits.exploreChanges);
     this.exploreSequence = 0;
+    this.spriteMessageSequence = 0;
     this.behaviorFault = undefined;
     this.message = undefined;
   }
@@ -519,9 +529,10 @@ export class StudioWorkerRun {
     this.engine.stop();
     this.physics = undefined;
     this.addedBodyContactDepths.clear();
-    this.score.clearPendingAutomaticContactCause();
+    this.score.clearPendingAutomaticBehaviorCause();
     this.boundary = undefined;
     this.pending = [];
+    this.spriteMessages = [];
     this.pauseRequested = false;
     this.pauseAfterTick = undefined;
     this.pauseAfterExplore = undefined;
@@ -547,6 +558,7 @@ export class StudioWorkerRun {
           physics,
           this.score.nextBoundaryTick() ?? Infinity,
           this.pending[0]?.tick ?? Infinity,
+          this.nextSpriteMessageTick() ?? Infinity,
           this.pauseAfterTick ?? Infinity,
           this.pauseAfterExplore ?? Infinity,
           this.horizonTick,
@@ -643,7 +655,67 @@ export class StudioWorkerRun {
           throw new StorageError(422, 'Choose a Score marker captured by this Studio run.');
       },
       active ? project.bodies?.map(({ id }) => id).filter((id) => !active.has(id)) : undefined,
+      (proposal) => this.queueSpriteMessage(proposal),
     );
+  }
+
+  private queueSpriteMessage({
+    name,
+    recipientSpriteId,
+    senderSpriteId,
+    delayTicks,
+    depth,
+    contactCause,
+    source,
+  }: StudioSpriteMessageProposal): StudioSpriteMessageTrace {
+    const sentTick = source.event.tick;
+    const dueTick = sentTick + Math.max(1, delayTicks);
+    const message = {
+      name,
+      recipientSpriteId,
+      senderSpriteId,
+      senderBindingId: source.instanceId,
+      sequence: ++this.spriteMessageSequence,
+      sentTick,
+      dueTick,
+    };
+    if (dueTick > this.horizonTick) return { ...message, outcome: 'beyond-horizon' };
+    if (this.spriteMessages.length >= limits.pendingSpriteMessages)
+      throw new Error(
+        `Studio has ${limits.pendingSpriteMessages} sprite messages waiting for delivery.`,
+      );
+    if (
+      this.spriteMessages.filter(({ message }) => message.dueTick === dueTick).length >=
+      BEHAVIOR_LIMITS.messagesPerTime
+    )
+      throw new Error(
+        `Studio exceeded ${BEHAVIOR_LIMITS.messagesPerTime} sprite messages due at tick ${dueTick}.`,
+      );
+    this.spriteMessages.push({ message, source, depth, contactCause });
+    this.spriteMessages.sort(
+      (left, right) =>
+        left.message.dueTick - right.message.dueTick ||
+        left.message.sequence - right.message.sequence,
+    );
+    return { ...message, outcome: 'queued' };
+  }
+
+  private nextSpriteMessageTick() {
+    const dueTick = this.spriteMessages[0]?.message.dueTick;
+    // Paused Explore inputs can advance the model without dispatching pending sprite messages.
+    if (dueTick !== undefined && this.pauseAfterExplore === undefined)
+      return Math.max(dueTick, this.completedThrough + 1);
+  }
+
+  private takeSpriteMessages(tick: number) {
+    let count = 0;
+    while (
+      count < BEHAVIOR_LIMITS.messagesPerTime &&
+      count < this.spriteMessages.length &&
+      this.spriteMessages[count].message.dueTick <= tick
+    )
+      count++;
+    return this.spriteMessages.splice(0, count);
   }
 
   private createPhysics() {
@@ -802,7 +874,7 @@ export class StudioWorkerRun {
     );
     const journalStart = this.inputs.length;
     const inputs = this.takeScoreInputs(tick);
-    let contactSignals: StudioPhysicsContactSignal[] = [];
+    const behaviorSignals: (StudioPhysicsContactSignal | StudioSpriteMessageSignal)[] = [];
     if (physics && this.physics) {
       const contacts = this.physics.step(
         tick,
@@ -853,20 +925,40 @@ export class StudioWorkerRun {
         this.halt(effects.fault.message, effects.fault);
         return;
       }
-      contactSignals = effects?.signals ?? [];
+      if (effects) behaviorSignals.push(...effects.signals);
+    }
+
+    const firstMessage = this.spriteMessages[0];
+    const behaviors = this.behaviors;
+    if (
+      firstMessage &&
+      firstMessage.message.dueTick <= tick &&
+      behaviors &&
+      this.pauseAfterExplore === undefined
+    ) {
+      const score = this.score.snapshot();
+      for (const message of this.takeSpriteMessages(tick)) {
+        const effects = behaviors.deliverMessage(message, tick, score);
+        if (effects.fault) {
+          this.keepAppliedInputs(journalStart, 0);
+          this.halt(effects.fault.message, effects.fault);
+          return;
+        }
+        behaviorSignals.push(...effects.signals);
+      }
     }
 
     // Queue observations arrive in native event order. Accepted inputs keep their own order.
     if (
       signals.length ||
       inputs.length ||
-      contactSignals.length ||
+      behaviorSignals.length ||
       this.score.nextBoundaryTick() === tick
     ) {
       const { snapshot, processedIntents } = this.score.step(
         tick,
         [...signals, ...inputs],
-        contactSignals,
+        behaviorSignals,
       );
       if (snapshot.fault) {
         this.keepAppliedInputs(journalStart, Math.max(0, (processedIntents ?? 0) - signals.length));
@@ -879,6 +971,8 @@ export class StudioWorkerRun {
       this.engine.stop();
       this.physics?.releaseForces();
       this.pending = [];
+      this.spriteMessages = [];
+      this.score.clearPendingAutomaticBehaviorCause();
       this.status = 'completed';
     }
   }
@@ -905,6 +999,8 @@ export class StudioWorkerRun {
     this.status = behaviorFault ? 'paused' : 'failed';
     this.message = message;
     this.pending = [];
+    this.spriteMessages = [];
+    this.score.clearPendingAutomaticBehaviorCause();
     this.physics?.releaseForces();
     this.pauseAfterExplore = undefined;
   }

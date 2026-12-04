@@ -40308,6 +40308,10 @@
             "description": "The connected browser can render Studio Stage frame export jobs.",
             "type": "boolean"
           },
+          "studioMessages": {
+            "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock.",
+            "type": "boolean"
+          },
           "validateBatch": {
             "type": "boolean"
           }
@@ -40371,11 +40375,18 @@
               "spriteEntered",
               "spriteExited",
               "spriteActivated",
+              "spriteMessage",
               "spriteContact",
               "spriteContactBegin",
               "spriteContactImpact",
               "spriteContactEnd"
             ],
+            "type": "string"
+          },
+          "message": {
+            "description": "Nonblank printable name, matched exactly.",
+            "maxLength": 80,
+            "minLength": 1,
             "type": "string"
           },
           "normalImpulseMilliNs": {
@@ -40394,6 +40405,22 @@
           "sceneId": {
             "format": "uuid",
             "type": "string"
+          },
+          "senderBindingId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "senderSpriteId": {
+            "oneOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "maxLength": 0,
+                "type": "string"
+              }
+            ]
           },
           "spanId": {
             "oneOf": [
@@ -40467,6 +40494,74 @@
           "line",
           "column",
           "message"
+        ],
+        "type": "object"
+      },
+      "StudioBehaviorMessageTrace": {
+        "additionalProperties": false,
+        "properties": {
+          "dueTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Nonblank printable name, matched exactly.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "queued",
+              "beyond-horizon",
+              "inactive",
+              "unhandled",
+              "handled",
+              "faulted"
+            ],
+            "type": "string"
+          },
+          "recipientSpriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "senderBindingId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "senderSpriteId": {
+            "oneOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "maxLength": 0,
+                "type": "string"
+              }
+            ]
+          },
+          "sentTick": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sequence": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "recipientSpriteId",
+          "senderSpriteId",
+          "senderBindingId",
+          "sequence",
+          "sentTick",
+          "dueTick",
+          "outcome"
         ],
         "type": "object"
       },
@@ -40630,6 +40725,9 @@
                   "maximum": 9007199254740991,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "message": {
+                  "$ref": "#/components/schemas/StudioBehaviorMessageTrace"
                 },
                 "name": {
                   "type": "string"

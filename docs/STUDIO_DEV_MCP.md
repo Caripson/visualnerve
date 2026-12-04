@@ -65,6 +65,14 @@ Preflight errors return HTTP 422 with an indexed issue path under `diagram.setti
 
 Read `baseVersion` from `GET /studio` before submitting a start. A stale version at submission returns 409. During startup, a change to the captured Studio project, native model or participating Behavior configuration also returns 409 before a worker starts. Saving a viewport during startup keeps the capture valid and the run reports its original `baseVersion`. If two distinct starts overlap for one diagram, the first admitted request owns the runtime and the other returns 409. Retrying the same start with its reserved operation ID recovers the original result. [Operation receipts](MCP.md)
 
+## Inspect a sprite message
+
+`GET /studio` advertises `capabilities.studioMessages`. Save an exact v4 source with `send "show-result" to sprite recipient after 1500 ticks` in a Studio handler. Declare `parameter recipient as text` with no default and set `parameters: {recipient: "<saved sprite UUID>"}` in its `behavior.binding.upsert` action. Attach an `on spriteMessage` source to the recipient. Review both sources in the connected browser before starting the capture. [Complete sender and recipient sources](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-sprite-messages)
+
+Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or remove the sender attachment first, including disabled attachments with saved recipients. Copies remap the recipient ID.
+
+Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
+
 ## Inspect a Behavior fault
 
 When `GET /studio` reports `capabilities.behaviorFaultPause`, a v4 runtime fault leaves the run `paused` with a structured `state.behaviorFault`. It includes `instanceId`, `definitionId`, `name`, the triggering `event`, `line`, `column` and `message`. The current tick and applied state remain available through `GET /studio/runs/{runId}`. When the fault passed through Score, the same object appears in `state.score.fault.behavior` and the corresponding Score trace row.

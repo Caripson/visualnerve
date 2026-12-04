@@ -406,6 +406,7 @@ func addStudioSchemas(schemas object) {
 		"stageFrameExport":     object{"type": "boolean", "description": "The connected browser can render Studio Stage frame export jobs."},
 		"spanBehaviorBindings": object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
 		"behaviorFaultPause":   object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
+		"studioMessages":       object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
 	})
 	schemas["StudioCommandBatch"] = strictObject([]string{"baseVersion", "actions"}, object{
 		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": studioActionLimit, "items": ref("StudioAction")},
@@ -536,10 +537,16 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"chartActivation": strictObject([]string{"nodeId", "bindingId"}, object{"nodeId": id, "bindingId": id}),
 	})
 	schemas["StudioBehaviorEvent"] = strictObject([]string{"kind", "sceneId", "frame", "tick", "arrivalOrdinal"}, object{
-		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteActivated", "spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd"),
+		"kind":    behaviorChoice("frameEntered", "spriteEntered", "spriteExited", "spriteActivated", "spriteMessage", "spriteContact", "spriteContactBegin", "spriteContactImpact", "spriteContactEnd"),
 		"sceneId": id, "frame": count, "tick": count, "arrivalOrdinal": count, "spriteId": id, "spanId": spriteReference,
 		"bodyId": spriteReference, "colliderId": id, "otherBodyId": id, "otherColliderId": id, "input": activationInput,
 		"contactId": text, "contactKind": behaviorChoice("begin", "impact", "end"), "normalImpulseMilliNs": count,
+		"message": signal, "senderSpriteId": spriteReference, "senderBindingId": id,
+	})
+	schemas["StudioBehaviorMessageTrace"] = strictObject([]string{"name", "recipientSpriteId", "senderSpriteId", "senderBindingId", "sequence", "sentTick", "dueTick", "outcome"}, object{
+		"name": signal, "recipientSpriteId": id, "senderSpriteId": spriteReference, "senderBindingId": id,
+		"sequence": ordinal, "sentTick": count, "dueTick": count,
+		"outcome": behaviorChoice("queued", "beyond-horizon", "inactive", "unhandled", "handled", "faulted"),
 	})
 	schemas["StudioBehaviorFault"] = strictObject([]string{"instanceId", "definitionId", "name", "event", "line", "column", "message"}, object{
 		"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
@@ -558,6 +565,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"trace": behaviorArray(strictObject([]string{"instanceId", "definitionId", "name", "event", "outcome", "line", "column"}, object{
 			"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
 			"outcome": behaviorChoice("handled", "applied", "conflict", "error"), "detail": text, "line": ordinal, "column": ordinal,
+			"message": ref("StudioBehaviorMessageTrace"),
 		})),
 	})
 	contactRows := behaviorArray(strictObject([]string{"id", "tick", "kind", "bodyAId", "colliderAId", "bodyBId", "colliderBId"}, object{

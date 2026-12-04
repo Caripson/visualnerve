@@ -1,9 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { createBehaviorDemo } from '../src/behaviors/demo';
 import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
 import { canRunBehavior } from '../src/behaviors/trust';
 import { blankGraph } from '../src/model/types';
+import { withStudioProject } from '../src/studio/authoring';
+import { emptyStudioProject } from '../src/studio/document';
 import { StudioBehaviorEditor } from '../src/studio/StudioBehaviorEditor';
 import { StudioModelBehaviors } from '../src/studio/StudioModelBehaviors';
 
@@ -46,6 +48,66 @@ it('selects and focuses the requested saved Behavior and allows later manual sel
   expect(props.onSaveDefinition).not.toHaveBeenCalled();
   expect(props.onSetBinding).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['sprite', 'spriteActivated'],
+  ['frame', 'frameEntered'],
+] as const)(
+  'binds a direct message recipient by saved sprite ID in %s Behaviors',
+  (scope, event) => {
+    const member = {
+      id: crypto.randomUUID(),
+      name: 'Lamp',
+      content: { kind: 'text' as const, text: 'Lamp' },
+    };
+    const sprites = [1, 2].map(() => ({
+      id: crypto.randomUUID(),
+      name: member.name,
+      castId: member.id,
+      transform: { xPx: 0, yPx: 0, widthPx: 100, heightPx: 44, rotationRad: 0 },
+      opacity: 1,
+    }));
+    const definition = {
+      id: crypto.randomUUID(),
+      name: 'Light a lamp',
+      version: 4,
+      source: `parameter recipient as text\non ${event}\n  send "light" to sprite recipient\nend`,
+    };
+    const graph = setBehaviorLibrary(
+      withStudioProject(blankGraph('Lamps'), { ...emptyStudioProject(), cast: [member], sprites }),
+      { definitions: [definition], bindings: [] },
+    );
+    const binding = {
+      id: crypto.randomUUID(),
+      definitionId: definition.id,
+      enabled: false,
+      parameters: {},
+    };
+    const onSetBinding = vi.fn();
+    render(
+      <StudioBehaviorEditor
+        graph={graph}
+        scope={scope}
+        targetLabel="Lamp"
+        bindings={[binding]}
+        onSaveDefinition={vi.fn()}
+        onSetBinding={onSetBinding}
+        onRemoveBinding={vi.fn()}
+      />,
+    );
+    const recipient = screen.getByRole('combobox', { name: 'Message recipient · recipient' });
+    expect(
+      within(recipient)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Choose a sprite', ...sprites.map(({ id }) => `Lamp · ${id}`)]);
+    fireEvent.change(recipient, { target: { value: sprites[1].id } });
+    expect(onSetBinding).toHaveBeenCalledWith({
+      ...binding,
+      parameters: { recipient: sprites[1].id },
+    });
+  },
+);
 
 it('opens Model Behaviors at the eligible saved source for review and keeps approval explicit', () => {
   const graph = createBehaviorDemo('behaviors-cashier');

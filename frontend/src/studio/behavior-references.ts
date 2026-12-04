@@ -1,6 +1,7 @@
 import {
   compileStudioBehavior,
   type BehaviorBindings,
+  type BehaviorDiagnostic,
   type BehaviorProgram,
   type BehaviorStudioScope,
 } from '../behaviors/language';
@@ -31,6 +32,38 @@ export function studioMarkerParameters(program: BehaviorProgram): ReadonlySet<st
   return names;
 }
 
+export function studioMessageTargetParameters(program: BehaviorProgram): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const { body } of program.handlers)
+    for (const statement of studioBehaviorStatements(body))
+      if (statement.kind === 'spriteSend') names.add(statement.target.name);
+  return names;
+}
+
+export function validateStudioMessageTargets(
+  program: BehaviorProgram,
+  parameters: BehaviorBindings,
+  sprites: Pick<ReadonlySet<string>, 'has'>,
+  allowUnbound = false,
+): { name: string; diagnostic: BehaviorDiagnostic } | undefined {
+  const targets = studioMessageTargetParameters(program);
+  for (const { name, line, column } of program.parameters) {
+    if (!targets.has(name)) continue;
+    const target = Object.hasOwn(parameters, name) ? parameters[name] : undefined;
+    if (target === undefined && allowUnbound) continue;
+    if (typeof target === 'string' && sprites.has(target)) continue;
+    return {
+      name,
+      diagnostic: {
+        code: 'binding',
+        line,
+        column,
+        message: `Choose a sprite in this project for the message recipient “${name}”.`,
+      },
+    };
+  }
+}
+
 export function studioSpritePrograms(
   project: Pick<StudioProjectV1, 'behaviorInstances'>,
   sources: readonly StudioSource[],
@@ -51,6 +84,28 @@ export function studioScopedPrograms(
     if (compiled.ok) programs.set(source.id, compiled.program);
   }
   return programs;
+}
+
+export function studioMessageRecipientSource(
+  project: Pick<StudioProjectV1, 'behaviorInstances' | 'frameBehaviors'>,
+  sources: readonly (StudioSource & { name: string })[],
+  spriteId: string,
+): string | undefined {
+  for (const [scope, instances] of [
+    ['sprite', project.behaviorInstances],
+    ['frame', project.frameBehaviors],
+  ] as const) {
+    const programs = studioScopedPrograms(instances, sources, scope);
+    const recipients = new Map(
+      [...programs].map(([id, program]) => [id, studioMessageTargetParameters(program)]),
+    );
+    for (const instance of instances ?? []) {
+      if ('spriteId' in instance && instance.spriteId === spriteId) continue;
+      for (const name of recipients.get(instance.definitionId) ?? [])
+        if (instance.parameters[name] === spriteId)
+          return sources.find(({ id }) => id === instance.definitionId)?.name;
+    }
+  }
 }
 
 export interface StudioSpriteActivationIndex {

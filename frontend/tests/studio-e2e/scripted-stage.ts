@@ -115,14 +115,18 @@ export async function openScriptedStage(
 
 export async function approveScriptedStageSource(
   page: Page,
-  fixture: ReturnType<typeof scriptedStageFixture>,
+  fixture: Pick<ReturnType<typeof scriptedStageFixture>, 'spriteId' | 'definition'>,
+  spriteName = actor,
 ) {
   const panel = page.getByRole('region', { name: 'Inspector panel', exact: true });
   await expect(panel).toBeVisible();
   await page
     .getByRole('combobox', { name: 'Stage sprite', exact: true })
     .selectOption(fixture.spriteId);
-  const editor = panel.getByRole('region', { name: `Sprite Behaviors for ${actor}`, exact: true });
+  const editor = panel.getByRole('region', {
+    name: `Sprite Behaviors for ${spriteName}`,
+    exact: true,
+  });
   await editor
     .getByRole('combobox', { name: 'Saved Behavior', exact: true })
     .selectOption(fixture.definition.id);

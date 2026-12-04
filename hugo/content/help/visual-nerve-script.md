@@ -181,6 +181,7 @@ These version 4 handlers require the Studio development preview or a compatible 
 | `on spriteEntered` | Sprite or Score span | Active span enters | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
 | `on spriteExited` | Sprite or Score span | Active span exits | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text) |
 | `on spriteActivated` | Sprite or Score span | Sprite activated in Stage preview or Player | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.input` (text) |
+| `on spriteMessage` | Sprite or Score span | A named message reaches an active sprite | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.message` (text), `event.senderSpriteId` (text), `event.senderBindingId` (text) |
 | `on spriteContact` | Sprite or Score span | Legacy name for a contact begin | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
 | `on spriteContactBegin` | Sprite or Score span | Shapes start touching | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
 | `on spriteContactImpact` | Sprite or Score span | Impact meets the solver threshold | `event.sceneId` (text), `event.frame` (number), `event.tick` (number), `event.arrivalOrdinal` (number), `event.spriteId` (text), `event.spanId` (text), `event.bodyId` (text), `event.colliderId` (text), `event.otherBodyId` (text), `event.otherColliderId` (text), `event.contactId` (text), `event.contactKind` (text), `event.normalImpulseMilliNs` (number) |
@@ -194,8 +195,9 @@ These version 4 handlers require the Studio development preview or a compatible 
 <!-- vn-registry: studio-actions -->
 | Syntax | Handlers | Effect |
 | --- | --- | --- |
-| `set opacity of sprite to percent` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
-| `set color of sprite to color` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
+| `send "message name" to sprite target [after delay ticks]` | All Studio handlers | Deliver a name to a saved sprite. Bind a required text parameter to the recipient. |
+| `set opacity of sprite to percent` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
+| `set color of sprite to color` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
 | `set velocity x y of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
@@ -210,6 +212,31 @@ Body actions resolve IDs in the captured world. For example, `apply impulse 4 0 
 For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 
 A contact-driven chain can add or remove bodies up to 16 times. If it exceeds that limit, Studio or Player pauses and reports the contact and the source line of the command. Use **Reset** to restart the captured run, or stop and edit the Behavior in Studio before starting a new run.
+
+### Send a message between sprites
+
+**Version 4 · Studio.** Attach the sender to a clickable sprite. In **Sprite Behaviors**, choose the receiving sprite under **Message recipient · recipient**.
+
+<!-- vn-script: send-result-message v4 -->
+```text
+parameter recipient as text
+on spriteActivated
+  send "show-result" to sprite recipient after 1500 ticks
+end
+```
+
+Attach this handler to the recipient. If it has a Score span, make sure that span is active when the message will arrive.
+
+<!-- vn-script: receive-result-message v4 -->
+```text
+on spriteMessage
+  if event.message == "show-result" then
+    set opacity of sprite to 60
+  end if
+end
+```
+
+Review and allow both sources. Start playback and activate the sender. The recipient changes to 60 percent opacity after half a second on the simulation clock. A zero or omitted delay schedules the next tick. **Hold Score** keeps the message clock running. **Pause** freezes it. The message's due tick and outcome appear in **Window → Behavior diagnostics**.
 
 ## Studio property ownership
 

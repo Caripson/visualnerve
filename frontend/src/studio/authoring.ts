@@ -1,5 +1,7 @@
+import { getBehaviorLibrary } from '../behaviors/document';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
+import { studioMessageRecipientSource } from './behavior-references';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -137,8 +139,21 @@ export function filterStudioSpans(
 export function removeStudioSprite(graph: Graph, spriteId: string): Graph {
   if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
   const project = editableProject(graph);
+  const index = project.sprites.findIndex(({ id }) => id === spriteId);
+  if (index < 0) return graph;
+  const sender = studioMessageRecipientSource(
+    project,
+    getBehaviorLibrary(graph).definitions,
+    spriteId,
+  );
+  if (sender !== undefined)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_SPRITE_IN_USE',
+      `diagram.settings.studio.sprites.${index}`,
+      `“${sender}” sends messages to this sprite. Choose a different recipient or remove the Behavior attachment first.`,
+    );
   const sprites = project.sprites.filter(({ id }) => id !== spriteId);
-  if (sprites.length === project.sprites.length) return graph;
   const { propertyBindings, ...remainingProject } = filterStudioSpans(
     project,
     (span) => span.spriteId !== spriteId,

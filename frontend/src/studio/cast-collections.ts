@@ -44,7 +44,7 @@ export interface StudioCastCollectionSelection {
 }
 
 export interface StudioCastCollectionBehaviorReference {
-  kind: 'node' | 'resource' | 'marker' | 'body' | 'control' | 'unknown';
+  kind: 'node' | 'resource' | 'marker' | 'body' | 'control' | 'sprite' | 'unknown';
   name: string;
   value?: string;
   draft?: boolean;
@@ -318,6 +318,9 @@ function behaviorReferences({ name, source, draftSource, version }: BehaviorDefi
         switch (statement.kind) {
           case 'gotoScoreMarker':
             add('marker', statement.target.name, stringDefault(statement.target.name));
+            break;
+          case 'spriteSend':
+            add('sprite', statement.target.name);
             break;
           case 'physics':
           case 'physicsMembership':

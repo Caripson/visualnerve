@@ -4,6 +4,7 @@ import {
   compileStudioBehavior,
   createBehaviorBudget,
   createBehaviorInstanceState,
+  isBehaviorMessageName,
   runBehavior,
   validateBehaviorBindings,
   type BehaviorBindings,
@@ -126,6 +127,14 @@ export function defaultStudioBehaviorTrialEvent(
   const sprite = { ...position, spriteId: 'test-sprite', spanId: '', bodyId: '' };
   if (kind === 'spriteEntered' || kind === 'spriteExited') return { ...sprite, kind };
   if (kind === 'spriteActivated') return { ...sprite, kind, input: 'keyboard' };
+  if (kind === 'spriteMessage')
+    return {
+      ...sprite,
+      kind,
+      message: 'test-message',
+      senderSpriteId: 'sending-sprite',
+      senderBindingId: 'sending-binding',
+    };
   const contact = {
     ...sprite,
     bodyId: 'test-body',
@@ -173,6 +182,20 @@ function readEvent(input: unknown, scope: BehaviorStudioScope): BehaviorStudioEv
     if (!activation)
       throw new TrialInputError('event.input', 'Choose pointer, touch, keyboard or api.');
     return { ...sprite, kind, input: activation };
+  }
+  if (kind === 'spriteMessage') {
+    if (!isBehaviorMessageName(record.message))
+      throw new TrialInputError(
+        'event.message',
+        `Use 1–${BEHAVIOR_LIMITS.messageLength} printable characters for the message name.`,
+      );
+    return {
+      ...sprite,
+      kind,
+      message: record.message,
+      senderSpriteId: eventText(record.senderSpriteId, 'senderSpriteId', true),
+      senderBindingId: eventText(record.senderBindingId, 'senderBindingId'),
+    };
   }
 
   const legacy = kind === 'spriteContact';

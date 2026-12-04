@@ -16,7 +16,7 @@ export function StudioBehaviorTrace({
       <ol aria-label="Behavior trace">
         {rows
           .slice(-40)
-          .map(({ event, name, instanceId, outcome, line, column, detail }, index) => (
+          .map(({ event, name, instanceId, outcome, line, column, detail, message }, index) => (
             <li key={index} data-outcome={outcome}>
               <strong>{name}</strong>
               {' · '}
@@ -33,6 +33,13 @@ export function StudioBehaviorTrace({
               {detail ? ` · ${detail}` : ''}
               <small>Instance {instanceId}</small>
               {event.kind === 'spriteActivated' && <small>Input {event.input}</small>}
+              {message && (
+                <small>
+                  Message {message.name} to{' '}
+                  {sprites.get(message.recipientSpriteId) ?? message.recipientSpriteId} ·{' '}
+                  {message.outcome} · Due tick {message.dueTick}
+                </small>
+              )}
               {'contactId' in event && (
                 <small>
                   {event.bodyId} · {event.otherBodyId} · {event.contactKind}

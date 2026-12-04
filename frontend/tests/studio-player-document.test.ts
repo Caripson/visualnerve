@@ -288,6 +288,94 @@ it('retains scripted marker destinations in Player and remaps only the bound mar
   expect(validateStudioPlayerContent(content)).toEqual(content);
 });
 
+it('publishes the timing of direct message recipients from selected sprite and frame senders', () => {
+  const { graph, studio, opening, global, hidden } = projectedFixture();
+  const hiddenSpan = studio.spans.find(({ spriteId }) => spriteId === hidden)!;
+  const channel = studio.channels.find(({ id }) => id === hiddenSpan.channelId)!;
+  const repeat = { id: id(), name: 'Second recipient placement', frameCount: 6 };
+  const frameDestination = { id: id(), name: 'Frame recipient placement', frameCount: 6 };
+  const unused = { id: id(), name: 'Unpublished sender', frameCount: 6 };
+  const unusedDestination = { id: id(), name: 'Unpublished recipient', frameCount: 6 };
+  studio.scenes.push(repeat, frameDestination, unused, unusedDestination);
+  const place = (spriteId: string, sceneId: string) => {
+    const lane = { ...channel, id: id(), sceneId };
+    const span = { ...hiddenSpan, id: id(), channelId: lane.id, spriteId };
+    studio.channels.push(lane);
+    studio.spans.push(span);
+    return span;
+  };
+  const sharedCast = studio.sprites.find(({ id }) => id === hidden)!;
+  const frameRecipient = { ...sharedCast, id: id(), name: 'Frame recipient' };
+  const unusedRecipient = { ...sharedCast, id: id(), name: 'Unpublished recipient' };
+  studio.sprites.push(frameRecipient, unusedRecipient);
+  const secondSpan = place(hidden, repeat.id);
+  const frameSpan = place(frameRecipient.id, frameDestination.id);
+  place(unusedRecipient.id, unusedDestination.id);
+
+  const spriteSource = {
+    id: id(),
+    name: 'Sprite sender',
+    version: 4,
+    source:
+      'parameter recipient as text\non spriteActivated\n  send "present" to sprite recipient\nend',
+  };
+  const frameSource = {
+    id: id(),
+    name: 'Frame sender',
+    version: 4,
+    source:
+      'parameter recipient as text\non frameEntered\n  send "present" to sprite recipient\nend',
+  };
+  const definitions = saveStudioBehaviorDefinition(
+    saveStudioBehaviorDefinition(graph, 'sprite', spriteSource),
+    'frame',
+    frameSource,
+  );
+  const withSpriteSender = setStudioBehaviorBinding(
+    definitions,
+    { spriteId: global },
+    {
+      id: id(),
+      definitionId: spriteSource.id,
+      enabled: true,
+      parameters: { recipient: hidden },
+    },
+  );
+  const withFrames = [
+    { sceneId: opening.id, recipient: frameRecipient.id },
+    { sceneId: unused.id, recipient: unusedRecipient.id },
+  ].reduce(
+    (current, { sceneId, recipient }) =>
+      setStudioBehaviorBinding(
+        current,
+        { sceneId, frame: 2 },
+        {
+          id: id(),
+          definitionId: frameSource.id,
+          enabled: true,
+          parameters: { recipient },
+        },
+      ),
+    withSpriteSender,
+  );
+
+  const { content, dependencies } = projectStudioPlayer(
+    withFrames,
+    { sceneIds: [opening.id], explainStepIds: [], controlIds: [] },
+    defaultRun,
+  );
+  const published = getStudioProject(content.graph)!;
+  expect(published.spans).toEqual(expect.arrayContaining([hiddenSpan, secondSpan, frameSpan]));
+  expect(dependencies.addedSceneIds).toEqual(
+    expect.arrayContaining([channel.sceneId, repeat.id, frameDestination.id]),
+  );
+  expect(dependencies.sceneIds).not.toContain(unused.id);
+  expect(dependencies.sceneIds).not.toContain(unusedDestination.id);
+  expect(dependencies.spriteIds).not.toContain(unusedRecipient.id);
+  expect(published.frameBehaviors).toHaveLength(1);
+  expect(validateStudioPlayerContent(content)).toEqual(content);
+});
+
 it('retains each span Behavior and its marker closure only when that exact span is published', () => {
   const graph = blankGraph('Scoped package bindings');
   const project = emptyStudioProject();

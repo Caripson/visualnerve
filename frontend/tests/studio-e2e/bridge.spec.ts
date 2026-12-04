@@ -304,6 +304,159 @@ test.describe('Scripted Stage input', () => {
   });
 });
 
+test('delivers an activated sprite message through REST and MCP while Score is held', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  const graph = fixture.envelope.graph;
+  const project = getStudioProject(graph)!;
+  const recipientSpriteId = fixture.decorativeId;
+  const recipientSpanId = randomUUID();
+  const delayTicks = 1500;
+  const messageName = 'stage-update';
+  const sender = {
+    ...fixture.definition,
+    name: 'Send a Stage update',
+    source: `parameter recipient as text
+on spriteActivated
+  send "${messageName}" to sprite recipient after ${delayTicks} ticks
+end`,
+  };
+  const recipient = {
+    id: randomUUID(),
+    name: 'Receive a Stage update',
+    version: 4,
+    source: `property receivedFrom as text = ""
+on spriteMessage
+  if event.message == "${messageName}" then
+    set receivedFrom to event.senderBindingId
+    set opacity of sprite to 37
+  end if
+end`,
+  };
+  const receiverBindingId = randomUUID();
+  graph.diagram.settings.behaviors = { definitions: [sender, recipient], bindings: [] };
+  project.cues = [];
+  project.spans = [
+    {
+      id: recipientSpanId,
+      spriteId: recipientSpriteId,
+      channelId: project.channels[0].id,
+      firstFrame: 0,
+      endFrame: project.scenes[0].frameCount,
+    },
+  ];
+  project.behaviorInstances = [
+    { ...fixture.binding, parameters: { recipient: recipientSpriteId } },
+    {
+      id: receiverBindingId,
+      spriteId: recipientSpriteId,
+      definitionId: recipient.id,
+      enabled: true,
+      parameters: {},
+    },
+  ];
+
+  await openScriptedStage(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const runs = `${studio}/runs`;
+    const document = await rest<StudioDocument>(studio);
+    expect(document.capabilities.studioMessages).toBe(true);
+    const start = { baseVersion: document.baseVersion, durationSeconds: 20 };
+    await approveScriptedStageSource(page, { ...fixture, definition: sender });
+    expect(await mcp(runs, 'POST', start, 403)).toMatchObject({
+      code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+    });
+    await approveScriptedStageSource(
+      page,
+      { spriteId: recipientSpriteId, definition: recipient },
+      decorative,
+    );
+    const saved = await rest<Graph>(graphPath);
+    const started = await rest<Run>(runs, 'POST', start, 201);
+    const run = `${runs}/${started.id}`;
+    const controls = `${run}/controls`;
+    await mcp(controls, 'POST', { kind: 'hold' });
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(() => rest<Run>(run))
+      .toMatchObject({
+        status: 'running',
+        state: { score: { held: true, started: true }, behaviors: { spriteOpacity: [] } },
+      });
+    const held = (await rest<Run>(run)).state!.score;
+    const artwork = page.locator(`.studio-stage-viewport [data-sprite-id="${recipientSpriteId}"]`);
+    await expect(artwork).toHaveCSS('opacity', '1');
+
+    const activated = await rest<Run>(controls, 'POST', {
+      kind: 'sprite-activate',
+      spriteId: fixture.spriteId,
+    });
+    expect(activated.acceptedActivationTick).toBeDefined();
+    await expect(artwork).toHaveCSS('opacity', '0.37');
+    await rest(controls, 'POST', { kind: 'pause' });
+    await expect.poll(async () => (await rest<Run>(run)).status).toBe('paused');
+    const { state } = await mcp<Run>(run);
+    expect(state).toMatchObject({
+      status: 'paused',
+      score: { held: true, position: held.position, arrivalOrdinal: held.arrivalOrdinal },
+      behaviors: {
+        spriteOpacity: [{ spriteId: recipientSpriteId, spanId: recipientSpanId, percent: 37 }],
+        instanceProperties: expect.arrayContaining([
+          expect.objectContaining({
+            instanceId: receiverBindingId,
+            values: { receivedFrom: fixture.binding.id },
+          }),
+        ]),
+      },
+    });
+    const trace = state!.behaviors!.trace.filter((entry) => entry.message);
+    const sentTick = activated.acceptedActivationTick!;
+    const details = {
+      name: messageName,
+      recipientSpriteId,
+      senderSpriteId: fixture.spriteId,
+      senderBindingId: fixture.binding.id,
+      sequence: 1,
+      sentTick,
+      dueTick: sentTick + delayTicks,
+    };
+    expect(trace).toMatchObject([
+      {
+        instanceId: fixture.binding.id,
+        event: { kind: 'spriteActivated', input: 'api', tick: sentTick },
+        message: { ...details, outcome: 'queued' },
+      },
+      {
+        instanceId: receiverBindingId,
+        event: {
+          ...held.position,
+          kind: 'spriteMessage',
+          spriteId: recipientSpriteId,
+          spanId: recipientSpanId,
+          tick: details.dueTick,
+          message: messageName,
+        },
+        message: { ...details, outcome: 'handled' },
+      },
+    ]);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP admit one bound Chart activation and retain its receipt and provenance', async ({
   page,
   playwright,

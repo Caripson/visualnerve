@@ -63,6 +63,7 @@ describe('isolated Studio Behavior diagnostics', () => {
       'spriteEntered',
       'spriteExited',
       'spriteActivated',
+      'spriteMessage',
       'spriteContact',
       'spriteContactBegin',
       'spriteContactImpact',
@@ -104,6 +105,33 @@ end`,
         { kind: 'signalScore', signal: 'captured-contact' },
       ],
     });
+  });
+
+  it('replays a saved message handler in isolation and validates its recorded fields', () => {
+    const event = {
+      ...defaultStudioBehaviorTrialEvent('spriteMessage'),
+      message: 'show-result',
+      senderSpriteId: '',
+    };
+    const source = {
+      version: 4,
+      source: `on spriteMessage
+  if event.message == "show-result" then
+    set opacity of sprite to 60
+  end if
+end`,
+    };
+    expect(evaluateStudioBehaviorTrial({ source, scope: 'sprite', event })).toMatchObject({
+      ok: true,
+      event,
+      effects: [{ kind: 'setSpriteOpacity', spriteId: 'test-sprite', percent: 60 }],
+    });
+    expect(
+      parseStudioBehaviorTrialEvent({ ...event, message: 'contains\nnewline' }, 'sprite'),
+    ).toMatchObject({ ok: false, path: 'event.message' });
+    expect(
+      parseStudioBehaviorTrialEvent({ ...event, senderBindingId: '' }, 'sprite'),
+    ).toMatchObject({ ok: false, path: 'event.senderBindingId' });
   });
 
   it('reports the failing event field and leaves accessors unread', () => {

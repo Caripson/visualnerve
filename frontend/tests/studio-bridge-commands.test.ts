@@ -208,6 +208,7 @@ describe('Studio bridge edits', () => {
       spriteActivation: true,
       spanBehaviorBindings: true,
       behaviorFaultPause: true,
+      studioMessages: true,
       authoringActions: expect.arrayContaining(['sprite.update', ...edits.map(({ type }) => type)]),
     });
   });
@@ -373,6 +374,7 @@ describe('Studio bridge edits', () => {
         spriteActivation: true,
         spanBehaviorBindings: true,
         behaviorFaultPause: true,
+        studioMessages: true,
       },
       project: null,
       definitions: [],

@@ -35,6 +35,10 @@ type Inspection = {
 type TraceTarget = { id: string; label: string };
 type TrialValueType = 'number' | 'boolean' | 'text';
 
+function pointsToSender(row: StudioBehaviorTrace): boolean {
+  return row.message?.outcome === 'inactive' || row.message?.outcome === 'unhandled';
+}
+
 const rowsPerPage = 80;
 const traceLabels: Record<string, string> = {
   sceneId: 'Scene ID',
@@ -51,6 +55,9 @@ const traceLabels: Record<string, string> = {
   frame: 'Frame',
   tick: 'Tick',
   input: 'Input',
+  message: 'Message name',
+  senderSpriteId: 'Sender sprite ID',
+  senderBindingId: 'Sender binding ID',
 };
 const inputOptions = ['pointer', 'touch', 'keyboard', 'api'];
 const contactOptions = ['begin', 'impact', 'end'];
@@ -437,6 +444,9 @@ export function StudioBehaviorDiagnostics({
           key: `${identity}:${occurrence}`,
           row,
           target: traceTarget(event, sprites, scenes, spans),
+          recipient: row.message
+            ? (sprites.get(row.message.recipientSpriteId) ?? row.message.recipientSpriteId)
+            : undefined,
           scene: scenes.get(event.sceneId) ?? event.sceneId,
           source: sources.get(row.definitionId),
           parameters: bindings.get(row.instanceId) ?? {},
@@ -512,9 +522,11 @@ export function StudioBehaviorDiagnostics({
             <p>Saved revision {inspection.seed.revision}</p>
             <BehaviorSourceCode source={inspection.seed.source} location={inspection.row} />
             <div className="studio-diagnostics-tabs">
-              <button type="button" onClick={() => useTrial(inspection.seed)}>
-                Use event in trial
-              </button>
+              {!pointsToSender(inspection.row) && (
+                <button type="button" onClick={() => useTrial(inspection.seed)}>
+                  Use event in trial
+                </button>
+              )}
               <button type="button" onClick={closeInspection}>
                 Close source
               </button>
@@ -567,7 +579,8 @@ export function StudioBehaviorDiagnostics({
             </div>
             {matching.length > 0 ? (
               <ol className="studio-diagnostics-rows" aria-label="Behavior trace rows">
-                {matching.slice(0, limit).map(({ key, row, target, scene, source, parameters }) => {
+                {matching.slice(0, limit).map((entry) => {
+                  const { key, row, target, scene, source, parameters, recipient } = entry;
                   const { event } = row;
                   const saved = savedTargets.get(row.instanceId);
                   const canOpenTarget = saved?.definitionId === row.definitionId;
@@ -589,6 +602,7 @@ export function StudioBehaviorDiagnostics({
                       data-event={event.kind}
                       data-outcome={row.outcome}
                       data-tick={event.tick}
+                      data-message-outcome={row.message?.outcome}
                     >
                       <strong>
                         {row.name} · {row.outcome}
@@ -603,6 +617,15 @@ export function StudioBehaviorDiagnostics({
                       </p>
                       <small>Binding {row.instanceId}</small>
                       {row.detail && <p>{row.detail}</p>}
+                      {row.message && (
+                        <small>
+                          Message {row.message.name} to {recipient} · {row.message.outcome} ·
+                          Sequence {row.message.sequence} · Due tick {row.message.dueTick}
+                        </small>
+                      )}
+                      {event.kind === 'spriteMessage' && (
+                        <small>Sender binding {event.senderBindingId}</small>
+                      )}
                       {'contactKind' in event && (
                         <small>
                           Contact {event.contactKind} · {event.bodyId} / {event.otherBodyId}
@@ -618,7 +641,7 @@ export function StudioBehaviorDiagnostics({
                               type="button"
                               onClick={() => onOpenTarget(saved.definitionId, saved.target)}
                             >
-                              Open target
+                              {pointsToSender(row) ? 'Open sender attachment' : 'Open target'}
                             </button>
                           )}
                           {seed && (

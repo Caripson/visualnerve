@@ -66,6 +66,8 @@ An active sprite with a saved activation can receive a click, tap, Enter or Spac
 
 A span-scoped attachment travels with that exact retained span. A sprite reused in more than one scene can carry different Behavior parameters in each. The export includes marker dependencies for the scoped bindings that participate in the publication.
 
+The export also retains recipients bound by enabled sprite message senders, including the authored scenes and spans that determine when the recipient is active. Check referenced scenes during package review. Player delivers pending messages on the simulation clock, including while Score waits. Exact source approval applies to the sender and any published receiving handler. [Sprite message example](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-sprite-messages)
+
 The published selection supports up to 500 enabled Studio Behavior attachments across sprites, spans and frames. Package preparation checks each attachment's source, scope and required parameters before the ZIP is ready for review.
 
 The package includes the saved Tempo points in its retained scenes. The Tempo track determines when Score automatically advances. The selected run duration remains the shared horizon for the model and presentation.

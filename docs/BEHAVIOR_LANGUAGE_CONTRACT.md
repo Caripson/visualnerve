@@ -53,6 +53,29 @@ Bind `destination` to a saved Score marker in that attachment. `go to marker` ta
 
 Open **Behavior diagnostics** from Studio's **Window** menu to inspect the exact source and code position for a captured event. A trial can read the captured attachment parameters or use explicit test values. The trial starts from the source's initial properties, evaluates one handler under the normal language budgets, and reports the observed event, parameters and proposed effects. A compile error, invalid event, missing handler, invalid parameter or evaluation fault is displayed with its diagnostic location. The trial leaves execution approvals, live state and authored revisions intact. [Runnable example](STUDIO_DEV_DEMOS.md)
 
+## Studio version 4 sprite messages
+
+Attach this definition to a Stage sprite. Bind the required text parameter `recipient` to a saved sprite on the **Message recipient** picker. Each attachment can choose a different recipient.
+
+```text
+parameter recipient as text
+on spriteActivated
+  send "show-result" to sprite recipient after 1500 ticks
+end
+```
+
+Attach this definition to the recipient, either across the sprite or on the span that should receive the message. Review and allow both saved definitions before playback.
+
+```text
+on spriteMessage
+  if event.message == "show-result" then
+    set opacity of sprite to 60
+  end if
+end
+```
+
+The name is a quoted, printable string of 1–80 characters. The delay is a whole number from 0 to 259,200,000 Studio ticks. At 3,000 ticks per second, the example takes half a second. A zero or omitted delay schedules delivery for the next tick. The recipient must be active at delivery. `spriteMessage` also provides `event.senderSpriteId` and `event.senderBindingId`. Frame code has an empty sender sprite ID. The message clock advances during Score Hold and stops during a global pause. These are Studio v4 operations, available when the bridge reports `capabilities.studioMessages`. [Worker order and limits](STUDIO_DEV_CONTRACT.md#logical-clocks-and-event-order) · [Trace and replay](STUDIO_DEV_MCP.md#inspect-a-sprite-message)
+
 ## Studio version 4 physics
 
 `on spriteContactBegin`, `on spriteContactImpact` and `on spriteContactEnd` receive the shared contact ID and the receiving sprite's oriented body and collider IDs. In each handler, `event.contactKind` gives the phase and `event.normalImpulseMilliNs` supplies the normal impulse in milli-newton-seconds for impact, or zero for the other phases. Compare `event.otherBodyId` to filter a handler to a counterparty. Existing `on spriteContact` definitions still receive begin events. `event.bodyId` in a sprite entry or exit handler resolves through the captured sprite's body reference, so a reusable definition can survive project copies.

@@ -12,6 +12,7 @@ import {
   saveStudioBehaviorDefinition,
   setStudioBehaviorBinding,
 } from '../src/studio/behavior-authoring';
+import { compileStudioBehaviorBindings } from '../src/studio/behavior-runtime';
 import { applyStudioBridgeCommands } from '../src/studio/bridge-commands';
 import {
   createStudioIdMap,
@@ -72,6 +73,94 @@ it('removes sprite projections and their dependents while retaining shared autho
   expect(noProjections.sprites).toEqual([]);
   expect(noProjections.bodies).toEqual(project.bodies);
   expect(noProjections.cast).toEqual(project.cast);
+});
+
+it('validates, protects and remaps bound message recipients in sprite and frame Behaviors', () => {
+  const { graph, project } = stagedProject();
+  const [sender, recipient] = project.sprites;
+  const spriteSource = {
+    id: crypto.randomUUID(),
+    name: 'Relay from sprite',
+    version: 4,
+    source:
+      'parameter target as text\nparameter label as text\non spriteActivated\n  send "relay" to sprite target\nend',
+  };
+  const frameSource = {
+    id: crypto.randomUUID(),
+    name: 'Relay from frame',
+    version: 4,
+    source: 'parameter target as text\non frameEntered\n  send "ready" to sprite target\nend',
+  };
+  const saved = saveStudioBehaviorDefinition(
+    saveStudioBehaviorDefinition(graph, 'sprite', spriteSource),
+    'frame',
+    frameSource,
+  );
+  const senderTarget = { spanId: project.spans.find(({ spriteId }) => spriteId === sender.id)!.id };
+  const spriteBinding = {
+    id: crypto.randomUUID(),
+    definitionId: spriteSource.id,
+    enabled: true,
+    parameters: { target: recipient.id, label: recipient.id },
+  };
+  const dangling = {
+    ...spriteBinding,
+    parameters: { ...spriteBinding.parameters, target: crypto.randomUUID() },
+  };
+  expect(() => setStudioBehaviorBinding(saved, senderTarget, dangling)).toThrow(
+    'Choose a sprite in this project for the message recipient',
+  );
+  expect(() =>
+    compileStudioBehaviorBindings(
+      { ...project, behaviorInstances: [{ ...dangling, spriteId: sender.id }] },
+      [spriteSource],
+    ),
+  ).toThrow(
+    expect.objectContaining({
+      code: 'STUDIO_BEHAVIOR_INVALID_PARAMETERS',
+      issues: [
+        expect.objectContaining({
+          path: 'diagram.settings.studio.behaviorInstances.0.parameters.target',
+        }),
+      ],
+    }),
+  );
+  const withSender = setStudioBehaviorBinding(saved, senderTarget, spriteBinding);
+  const frameTarget = { sceneId: project.scenes[0].id, frame: 2 };
+  const frameBinding = {
+    id: crypto.randomUUID(),
+    definitionId: frameSource.id,
+    enabled: true,
+    parameters: { target: recipient.id },
+  };
+  const withBoth = setStudioBehaviorBinding(withSender, frameTarget, frameBinding);
+  for (const [current, name] of [
+    [withBoth, spriteSource.name],
+    [removeStudioSprite(withBoth, sender.id), frameSource.name],
+  ] as const)
+    expect(() => removeStudioSprite(current, recipient.id)).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_SPRITE_IN_USE',
+        message: expect.stringContaining(name),
+      }),
+    );
+
+  const idMap = createStudioIdMap();
+  const copied = getStudioProject(remapStudioGraph(withBoth, new Map(), { clone: true, idMap }))!;
+  expect(
+    copied.behaviorInstances?.find(({ definitionId }) => definitionId === spriteSource.id),
+  ).toMatchObject({
+    parameters: { target: idMap.sprites.get(recipient.id), label: recipient.id },
+  });
+  expect(
+    copied.frameBehaviors?.find(({ definitionId }) => definitionId === frameSource.id),
+  ).toMatchObject({ parameters: { target: idMap.sprites.get(recipient.id) } });
+
+  const self = setStudioBehaviorBinding(saved, senderTarget, {
+    ...spriteBinding,
+    parameters: { ...spriteBinding.parameters, target: sender.id },
+  });
+  expect(getStudioProject(removeStudioSprite(self, sender.id))?.sprites).toEqual([recipient]);
 });
 
 it('removes a span or a channel and its keyframes while preserving Stage and other channels', () => {

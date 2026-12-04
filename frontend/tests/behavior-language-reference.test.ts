@@ -4,11 +4,13 @@ import { describe, expect, it } from 'vitest';
 import {
   compileBehavior,
   compilePreviewBehavior,
+  compileStudioBehavior,
   createBehaviorInstanceState,
   runBehavior,
   type BehaviorBindings,
   type BehaviorEvent,
   type BehaviorRunOptions,
+  type BehaviorStudioEvent,
 } from '../src/behaviors/language';
 import {
   behaviorLanguageContract,
@@ -29,6 +31,8 @@ const examples = Array.from(
 );
 
 const exampleVersions = {
+  'send-result-message': 4,
+  'receive-result-message': 4,
   'rename-card': 1,
   'queue-threshold': 1,
   'open-reserve': 1,
@@ -41,9 +45,15 @@ const exampleVersions = {
 function compileExample(id: keyof typeof exampleVersions) {
   const example = examples.find((entry) => entry.id === id);
   if (!example) throw new Error(`The Language Reference is missing ${id}.`);
-  const result = compileBehavior(example.source, example.version);
+  const result = compileReferenceSource(example.source, example.version);
   if (!result.ok) throw new Error(`${id}: ${JSON.stringify(result.error)}`);
   return result.program;
+}
+
+function compileReferenceSource(source: string, version: number) {
+  return version === 4
+    ? compileStudioBehavior(source, version, 'sprite')
+    : compileBehavior(source, version);
 }
 
 function execute(
@@ -104,7 +114,7 @@ describe('published Visual Nerve Script reference', () => {
   });
 
   it.each(examples)('compiles $id with language version $version', ({ source, version }) => {
-    expect(compileBehavior(source, version)).toMatchObject({
+    expect(compileReferenceSource(source, version)).toMatchObject({
       ok: true,
       program: { version },
     });
@@ -114,6 +124,47 @@ describe('published Visual Nerve Script reference', () => {
         ok: false,
         error: { code: 'version', line: 1, column: 1 },
       });
+  });
+
+  it('executes the Studio sender and receiver examples with their documented values', () => {
+    const senderSpriteId = 'sending-artwork';
+    const recipientSpriteId = '00000000-0000-4000-8000-000000000033';
+    const position = { sceneId: 'result-scene', frame: 0, tick: 20, arrivalOrdinal: 1 };
+    const activation: BehaviorStudioEvent = {
+      ...position,
+      kind: 'spriteActivated',
+      input: 'keyboard',
+      spriteId: senderSpriteId,
+      spanId: '',
+      bodyId: '',
+    };
+    const received: BehaviorStudioEvent = {
+      ...position,
+      tick: 1520,
+      kind: 'spriteMessage',
+      message: 'show-result',
+      senderSpriteId,
+      senderBindingId: 'sending-binding',
+      spriteId: recipientSpriteId,
+      spanId: '',
+      bodyId: '',
+    };
+    expect(
+      runBehavior(
+        compileExample('send-result-message'),
+        { recipient: recipientSpriteId },
+        activation,
+      ),
+    ).toMatchObject({
+      ok: true,
+      actions: [
+        { kind: 'spriteSend', name: 'show-result', spriteId: recipientSpriteId, delayTicks: 1500 },
+      ],
+    });
+    expect(runBehavior(compileExample('receive-result-message'), {}, received)).toMatchObject({
+      ok: true,
+      actions: [{ kind: 'setSpriteOpacity', spriteId: recipientSpriteId, percent: 60 }],
+    });
   });
 
   it('keeps reference types, operators, handlers and action spellings in step with the registry', () => {

@@ -4,6 +4,7 @@ import type {
   StudioBehaviorFault,
   StudioPhysicsContactCause,
   StudioPhysicsContactSignal,
+  StudioSpriteMessageSignal,
 } from './behavior-runtime';
 import type { Scene, ScoreChannel, ScoreSpan } from './document';
 import {
@@ -138,7 +139,11 @@ export interface StudioScoreStep {
 
 export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' }>;
 
-type ScoreContactCause = StudioPhysicsContactCause & { automaticArrivalUsed?: true };
+type ScoreBehaviorCause = {
+  contact?: StudioPhysicsContactCause;
+  fromMessage?: true;
+  automaticArrivalUsed?: true;
+};
 
 type ArrivalHandler = (
   arrival: StudioScoreArrival,
@@ -160,14 +165,14 @@ type CueJump = {
   cueId: string;
   markerId: string;
   depth: number;
-  contactCause?: ScoreContactCause;
+  behaviorCause?: ScoreBehaviorCause;
 };
 type BehaviorSignal = {
   kind: 'behavior-signal';
   signal: string;
   depth: number;
   arrivalOrdinal: number;
-  contactCause?: ScoreContactCause;
+  behaviorCause?: ScoreBehaviorCause;
 };
 
 interface Boundary {
@@ -197,7 +202,7 @@ export class StudioScoreRuntime {
   private arrivalOrdinal = 0;
   private held: boolean;
   private automaticTick: number | undefined;
-  private automaticContactCause: ScoreContactCause | undefined;
+  private automaticBehaviorCause: { cause: ScoreBehaviorCause; depth: number } | undefined;
   private fault: StudioScoreFault | undefined;
 
   constructor(
@@ -279,12 +284,12 @@ export class StudioScoreRuntime {
     return this.arrivalOrdinal === 0 ? 0 : this.automaticTick;
   }
 
-  get pendingAutomaticContactCause(): StudioPhysicsContactCause | undefined {
-    return this.automaticContactCause;
+  get pendingAutomaticBehaviorCause() {
+    return this.automaticBehaviorCause;
   }
 
-  clearPendingAutomaticContactCause() {
-    this.automaticContactCause = undefined;
+  clearPendingAutomaticBehaviorCause() {
+    this.automaticBehaviorCause = undefined;
   }
 
   snapshot(): StudioScoreSnapshot {
@@ -318,7 +323,7 @@ export class StudioScoreRuntime {
     this.arrivalOrdinal = 0;
     this.held = this.initialHold;
     this.automaticTick = undefined;
-    this.clearPendingAutomaticContactCause();
+    this.clearPendingAutomaticBehaviorCause();
     this.fault = undefined;
     return this.snapshot();
   }
@@ -327,7 +332,7 @@ export class StudioScoreRuntime {
   step(
     tick: number,
     intents: readonly StudioScoreBoundaryIntent[] = [],
-    contactSignals: readonly StudioPhysicsContactSignal[] = [],
+    behaviorSignals: readonly (StudioPhysicsContactSignal | StudioSpriteMessageSignal)[] = [],
   ): StudioScoreStep {
     if (this.fault) return { snapshot: this.snapshot(), events: [], processedIntents: 0 };
     if (!Number.isSafeInteger(tick) || tick < 0 || (this.arrivalOrdinal > 0 && tick <= this.tick)) {
@@ -340,15 +345,16 @@ export class StudioScoreRuntime {
     const boundary: Boundary = {
       work: [
         ...intents,
-        ...contactSignals.map(
-          ({ signal, cause }): BehaviorSignal => ({
+        ...behaviorSignals.map((signal): BehaviorSignal => {
+          const fromMessage = 'depth' in signal;
+          return {
             kind: 'behavior-signal',
-            signal,
-            depth: 1,
+            signal: signal.signal,
+            depth: fromMessage ? signal.depth : 1,
             arrivalOrdinal: this.arrivalOrdinal,
-            contactCause: cause,
-          }),
-        ),
+            behaviorCause: { contact: signal.cause, ...(fromMessage ? { fromMessage: true } : {}) },
+          };
+        }),
       ],
       events: [],
       cueHops: 0,
@@ -416,7 +422,7 @@ export class StudioScoreRuntime {
   private fail(boundary: Boundary, fault: StudioScoreFault) {
     this.fault = fault;
     this.automaticTick = undefined;
-    this.clearPendingAutomaticContactCause();
+    this.clearPendingAutomaticBehaviorCause();
     this.record(boundary, { kind: 'error', fault });
   }
 
@@ -447,9 +453,9 @@ export class StudioScoreRuntime {
     position: StudioScorePosition,
     cause: ArrivalCause,
     depth = 0,
-    contactCause?: ScoreContactCause,
+    behaviorCause?: ScoreBehaviorCause,
   ) {
-    this.clearPendingAutomaticContactCause();
+    this.clearPendingAutomaticBehaviorCause();
     const previous = this.arrivalOrdinal > 0 ? this.projection.activeSpanIds : [];
     this.projection = this.project(position);
     this.arrivalOrdinal++;
@@ -463,7 +469,7 @@ export class StudioScoreRuntime {
       exitedSpanIds: previous.filter((id) => !activeSet.has(id)),
       enteredSpanIds: active.filter((id) => !previousSet.has(id)),
     });
-    const effects = this.onArrival?.(arrival, depth, contactCause);
+    const effects = this.onArrival?.(arrival, depth, behaviorCause?.contact);
     if (effects?.fault) {
       this.failBehavior(boundary, effects.fault);
       return;
@@ -496,7 +502,7 @@ export class StudioScoreRuntime {
           cueId: cue.id,
           markerId: action.markerId,
           depth,
-          contactCause,
+          behaviorCause,
         });
       }
     }
@@ -506,7 +512,7 @@ export class StudioScoreRuntime {
         signal,
         depth: depth + 1,
         arrivalOrdinal: this.arrivalOrdinal,
-        contactCause,
+        behaviorCause,
       });
     this.schedule(boundary);
   }
@@ -514,13 +520,13 @@ export class StudioScoreRuntime {
   private advance(boundary: Boundary, via: 'automatic' | 'next') {
     const { sceneId, frame } = this.projection.position;
     if (frame + 1 < this.scenes.get(sceneId)!) {
-      const contactCause = via === 'automatic' ? this.automaticContactCause : undefined;
+      const cause = via === 'automatic' ? this.automaticBehaviorCause : undefined;
       this.arrive(
         boundary,
         { sceneId, frame: frame + 1 },
         { via },
-        0,
-        contactCause && { ...contactCause, automaticArrivalUsed: true },
+        cause?.depth ?? 0,
+        cause && { ...cause.cause, automaticArrivalUsed: true },
       );
     }
   }
@@ -529,10 +535,10 @@ export class StudioScoreRuntime {
     boundary: Boundary,
     cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' }>,
     depth = 0,
-    contactCause?: ScoreContactCause,
+    behaviorCause?: ScoreBehaviorCause,
   ) {
     const marker = this.markers.get(cause.markerId);
-    if (marker) this.arrive(boundary, marker, cause, depth, contactCause);
+    if (marker) this.arrive(boundary, marker, cause, depth, behaviorCause);
     else {
       this.fail(boundary, {
         code: 'invalid-marker',
@@ -606,7 +612,7 @@ export class StudioScoreRuntime {
           boundary,
           { via: intent.via, cueId: intent.cueId, markerId: intent.markerId },
           intent.depth,
-          intent.contactCause,
+          intent.behaviorCause,
         );
         break;
       case 'behavior-signal':
@@ -627,22 +633,26 @@ export class StudioScoreRuntime {
           cueId: wait.cueId,
         });
         this.liveWaits = [];
-        const contactCause = intent.kind === 'behavior-signal' ? intent.contactCause : undefined;
+        const behaviorCause = intent.kind === 'behavior-signal' ? intent.behaviorCause : undefined;
+        const depth = intent.kind === 'behavior-signal' ? intent.depth : 0;
         if (wait.markerId !== undefined) {
           this.jump(
             boundary,
             { via: 'signal', markerId: wait.markerId, cueId: wait.cueId },
-            intent.kind === 'behavior-signal' ? intent.depth : 0,
-            contactCause,
+            depth,
+            behaviorCause,
           );
         } else {
           const { sceneId, frame } = this.projection.position;
           if (
-            contactCause &&
-            !contactCause.automaticArrivalUsed &&
+            behaviorCause &&
+            !behaviorCause.automaticArrivalUsed &&
             frame + 1 < this.scenes.get(sceneId)!
           )
-            this.automaticContactCause = contactCause;
+            this.automaticBehaviorCause = {
+              cause: behaviorCause,
+              depth: behaviorCause.fromMessage ? depth : 0,
+            };
           this.schedule(boundary);
         }
         break;

@@ -17,6 +17,7 @@ import {
 import { BEHAVIOR_LIMITS, BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import { BoundedRing } from '../simulation/ring';
+import { validateStudioMessageTargets } from './behavior-references';
 import type {
   ScoreSpan,
   StudioBehaviorInstance,
@@ -39,6 +40,12 @@ export interface StudioPhysicsContactCause {
 export interface StudioPhysicsContactSignal {
   signal: string;
   cause: StudioPhysicsContactCause;
+}
+
+export interface StudioSpriteMessageSignal {
+  signal: string;
+  depth: number;
+  cause?: StudioPhysicsContactCause;
 }
 
 export const studioBehaviorBindingLimit = behaviorDocumentLimits.bindings;
@@ -114,13 +121,14 @@ export class StudioBehaviorAdmissionError extends StorageError {
 
 /** Validate the enabled attachments for supplied v4 sources in their saved execution order. */
 export function compileStudioBehaviorBindings(
-  project: Pick<StudioProjectV1, 'behaviorInstances' | 'frameBehaviors'>,
+  project: Pick<StudioProjectV1, 'behaviorInstances' | 'frameBehaviors' | 'sprites'>,
   sources: readonly StudioBehaviorSource[],
 ): CompiledStudioBehaviorBinding[] {
   if (!sources.length) return [];
   const definitions = new Map(sources.map((source) => [source.id, source]));
   const programs = new Map<string, BehaviorProgram>();
   const compiled: CompiledStudioBehaviorBinding[] = [];
+  const sprites = new Set(project.sprites.map(({ id }) => id));
 
   function compileBinding(
     binding: StudioBehaviorBinding,
@@ -162,6 +170,16 @@ export function compileStudioBehaviorBindings(
         source,
         `${path}.parameters`,
         parameters.error,
+      );
+    const recipient = validateStudioMessageTargets(program, parameters.bindings, sprites);
+    if (recipient)
+      throw new StudioBehaviorAdmissionError(
+        'invalid-parameters',
+        binding,
+        target,
+        source,
+        `${path}.parameters.${recipient.name}`,
+        recipient.diagnostic,
       );
     return { source, program, parameters: parameters.bindings };
   }
@@ -219,6 +237,38 @@ export interface StudioBehaviorTrace extends BehaviorLocation {
   event: BehaviorStudioEvent;
   outcome: 'handled' | 'applied' | 'conflict' | 'error';
   detail?: string;
+  message?: StudioSpriteMessageTrace;
+}
+
+interface StudioSpriteMessage {
+  name: string;
+  recipientSpriteId: string;
+  senderSpriteId: string;
+  senderBindingId: string;
+  sequence: number;
+  sentTick: number;
+  dueTick: number;
+}
+
+export interface StudioSpriteMessageTrace extends StudioSpriteMessage {
+  outcome: 'queued' | 'beyond-horizon' | 'inactive' | 'unhandled' | 'handled' | 'faulted';
+}
+
+export interface StudioSpriteMessageProposal {
+  name: string;
+  recipientSpriteId: string;
+  senderSpriteId: string;
+  delayTicks: number;
+  depth: number;
+  contactCause?: StudioPhysicsContactCause;
+  source: Omit<StudioBehaviorTrace, 'outcome' | 'detail' | 'message'>;
+}
+
+export interface PendingStudioSpriteMessage {
+  message: StudioSpriteMessage;
+  source: StudioSpriteMessageProposal['source'];
+  depth: number;
+  contactCause?: StudioPhysicsContactCause;
 }
 
 export interface StudioBehaviorSnapshot {
@@ -253,7 +303,7 @@ function register<K, V>(index: Map<K, V[]>, key: K, value: V) {
   else index.set(key, [value]);
 }
 
-/** Evaluates captured Score, activation and contact events without timers or subscriptions. */
+/** Evaluates captured Score, activation, contact and message events without timers. */
 export class StudioBehaviorRuntime {
   private readonly sprites = new Map<string, ActiveBinding[]>();
   private readonly activations = new Map<string, ActiveBinding[]>();
@@ -281,6 +331,9 @@ export class StudioBehaviorRuntime {
     private readonly applyPhysics?: (command: StudioPhysicsCommand, contactDepth?: number) => void,
     private readonly applyMarker?: (markerId: string) => void,
     initiallyInactiveBodyIds?: readonly string[],
+    private readonly sendSpriteMessage?: (
+      proposal: StudioSpriteMessageProposal,
+    ) => StudioSpriteMessageTrace,
   ) {
     this.absentBodies = new Set(initiallyInactiveBodyIds);
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
@@ -408,7 +461,7 @@ export class StudioBehaviorRuntime {
       },
       0,
       [],
-      scoreIntents,
+      { activationIntents: scoreIntents },
     );
     return fault ? { scoreIntents: [], fault, activated: true } : { scoreIntents, activated: true };
   }
@@ -448,8 +501,7 @@ export class StudioBehaviorRuntime {
           spriteEvent(event, span),
           depth,
           signals,
-          undefined,
-          contactCause,
+          { contactCause },
         );
         if (fault) return { signals: [], fault };
       }
@@ -459,8 +511,7 @@ export class StudioBehaviorRuntime {
       { ...context, kind: 'frameEntered' },
       depth,
       signals,
-      undefined,
-      contactCause,
+      { contactCause },
     );
     return fault ? { signals: [], fault } : { signals };
   }
@@ -516,8 +567,7 @@ export class StudioBehaviorRuntime {
             },
             0,
             contactSignals,
-            undefined,
-            cause,
+            { contactCause: cause },
           );
           if (fault) return { signals: [], fault };
         }
@@ -525,6 +575,49 @@ export class StudioBehaviorRuntime {
       for (const signal of contactSignals) signals.push({ signal, cause });
     }
     return { signals };
+  }
+
+  deliverMessage(
+    { message, source, depth, contactCause }: PendingStudioSpriteMessage,
+    tick: number,
+    score: StudioScoreSnapshot,
+  ): { signals: StudioSpriteMessageSignal[]; fault?: StudioBehaviorFault } {
+    const { recipientSpriteId: spriteId, senderSpriteId, senderBindingId, name } = message;
+    const spanId = score.activeSpanIds.find((id) => this.spans.get(id)?.spriteId === spriteId);
+    const event: BehaviorStudioEvent = {
+      ...score.position,
+      kind: 'spriteMessage',
+      tick,
+      arrivalOrdinal: score.arrivalOrdinal,
+      spriteId,
+      spanId: spanId ?? '',
+      bodyId: this.bodyBySprite.get(spriteId) ?? '',
+      message: name,
+      senderSpriteId,
+      senderBindingId,
+    };
+    const inactive =
+      this.spriteBodyAbsent(spriteId) ||
+      (spanId === undefined && this.scheduledSprites.has(spriteId));
+    this.startTick(tick);
+    const before = this.handlersAtTick;
+    const signals: string[] = [];
+    const fault = inactive
+      ? undefined
+      : this.dispatch(this.sprites.get(spriteId), event, depth, signals, { contactCause, message });
+    if (this.handlersAtTick === before) {
+      const outcome = inactive ? 'inactive' : 'unhandled';
+      this.trace.push({
+        ...source,
+        event,
+        outcome: 'applied',
+        detail: `Sprite message “${name}” was ${outcome}.`,
+        message: { ...message, outcome },
+      });
+    }
+    return fault
+      ? { signals: [], fault }
+      : { signals: signals.map((signal) => ({ signal, depth: depth + 1, cause: contactCause })) };
   }
 
   private startTick(tick: number) {
@@ -538,8 +631,15 @@ export class StudioBehaviorRuntime {
     received: BehaviorStudioEvent,
     depth: number,
     signals: string[],
-    activationIntents?: StudioSpriteActivationScoreIntent[],
-    contactCause?: StudioPhysicsContactCause,
+    {
+      activationIntents,
+      contactCause,
+      message: deliveredMessage,
+    }: {
+      activationIntents?: StudioSpriteActivationScoreIntent[];
+      contactCause?: StudioPhysicsContactCause;
+      message?: StudioSpriteMessage;
+    } = {},
   ): StudioBehaviorFault | undefined {
     for (const entry of bindings ?? []) {
       if (!matchesSpan(entry, 'spanId' in received ? received.spanId : undefined)) continue;
@@ -556,21 +656,31 @@ export class StudioBehaviorRuntime {
         outcome: StudioBehaviorTrace['outcome'],
         { line, column }: BehaviorLocation,
         detail?: string,
-      ) =>
-        this.trace.push({
+        message?: StudioSpriteMessageTrace,
+      ) => {
+        const row: StudioBehaviorTrace = {
           ...identity,
           event,
           outcome,
           line,
           column,
           ...(detail === undefined ? {} : { detail }),
-        });
+          ...(message === undefined ? {} : { message }),
+        };
+        this.trace.push(row);
+        return row;
+      };
       const fail = (
         { line, column }: BehaviorLocation,
         detail: string,
         message = `${name} (${line}:${column}): ${detail}`,
       ): StudioBehaviorFault => {
-        record('error', { line, column }, detail);
+        record(
+          'error',
+          { line, column },
+          detail,
+          deliveredMessage && { ...deliveredMessage, outcome: 'faulted' },
+        );
         return { ...identity, event: { ...event }, line, column, message };
       };
 
@@ -585,7 +695,7 @@ export class StudioBehaviorRuntime {
       });
       if (!evaluation.ok) return fail(evaluation.error, evaluation.error.message);
       if (evaluation.state) entry.state = evaluation.state;
-      record('handled', handler);
+      const evaluated = record('handled', handler);
       for (const effect of evaluation.actions) {
         if (effect.kind === 'signalScore') {
           if (activationIntents) activationIntents.push({ kind: 'signal', signal: effect.signal });
@@ -594,7 +704,8 @@ export class StudioBehaviorRuntime {
         } else if (
           effect.kind === 'setExploreControl' ||
           effect.kind === 'physics' ||
-          effect.kind === 'gotoScoreMarker'
+          effect.kind === 'gotoScoreMarker' ||
+          effect.kind === 'spriteSend'
         ) {
           try {
             if (effect.kind === 'setExploreControl') {
@@ -619,6 +730,25 @@ export class StudioBehaviorRuntime {
                 'applied',
                 effect,
                 `Physics ${effect.command.kind} for body ${effect.command.bodyId}.`,
+              );
+            } else if (effect.kind === 'spriteSend') {
+              if (!this.sendSpriteMessage)
+                throw new Error('The active run has no sprite message host.');
+              const { line, column } = effect;
+              const message = this.sendSpriteMessage({
+                name: effect.name,
+                recipientSpriteId: effect.spriteId,
+                senderSpriteId: 'spriteId' in event ? event.spriteId : '',
+                delayTicks: effect.delayTicks ?? 0,
+                depth: depth + 1,
+                contactCause,
+                source: { ...identity, event, line, column },
+              });
+              record(
+                'applied',
+                effect,
+                `Sprite message “${effect.name}”: ${message.outcome}.`,
+                message,
               );
             } else {
               if (!activationIntents)
@@ -670,6 +800,8 @@ export class StudioBehaviorRuntime {
           }
         }
       }
+      // The handler row stays before its effects. Delivery succeeds once its host actions finish.
+      if (deliveredMessage) evaluated.message = { ...deliveredMessage, outcome: 'handled' };
     }
   }
 }

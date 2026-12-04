@@ -98,7 +98,8 @@ function fixture() {
       id: id(),
       name: 'Read more',
       version: 4,
-      source: 'parameter destination as text\non spriteActivated\n  go to marker destination\nend',
+      source:
+        'parameter destination as text\nparameter recipient as text\non spriteActivated\n  send "ready" to sprite recipient\n  go to marker destination\nend',
       draftSource: 'on spriteActivated\n  apply impulse 1 4 to body "draft-body"\nend',
     },
     {
@@ -156,6 +157,7 @@ it('keeps only an explicit selection and previews external references and name c
     name: 'Read more (2)',
     references: expect.arrayContaining([
       { kind: 'marker', name: 'destination' },
+      { kind: 'sprite', name: 'recipient' },
       { kind: 'body', name: 'draft-body', value: 'draft-body', draft: true },
     ]),
   });

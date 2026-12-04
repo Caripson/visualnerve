@@ -337,7 +337,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		capabilityFields["spriteActivation"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["chartActivation"].(map[string]any)["type"] != "boolean" ||
 		capabilityFields["explainPlayback"].(map[string]any)["type"] != "boolean" ||
-		capabilityFields["behaviorFaultPause"].(map[string]any)["type"] != "boolean" {
+		capabilityFields["behaviorFaultPause"].(map[string]any)["type"] != "boolean" ||
+		capabilityFields["studioMessages"].(map[string]any)["type"] != "boolean" {
 		t.Fatal("Studio discovery must mirror the action and batch contract", capabilities)
 	}
 	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
@@ -350,6 +351,16 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		scoreFault["behavior"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorFault" ||
 		!reflect.DeepEqual(fault["required"], []any{"instanceId", "definitionId", "name", "event", "line", "column", "message"}) {
 		t.Fatal("Studio must expose structured Behavior fault attribution in both run and Score", fault)
+	}
+	behaviorEvent := schemas["StudioBehaviorEvent"].(map[string]any)["properties"].(map[string]any)
+	behaviorTrace := schemas["StudioBehaviorRunProjection"].(map[string]any)["properties"].(map[string]any)["trace"].(map[string]any)
+	traceFields := behaviorTrace["items"].(map[string]any)["properties"].(map[string]any)
+	message := schemas["StudioBehaviorMessageTrace"].(map[string]any)["properties"].(map[string]any)
+	if !slices.Contains(behaviorEvent["kind"].(map[string]any)["enum"].([]any), "spriteMessage") ||
+		behaviorEvent["message"] == nil || behaviorEvent["senderSpriteId"] == nil || behaviorEvent["senderBindingId"] == nil ||
+		traceFields["message"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorMessageTrace" ||
+		!reflect.DeepEqual(message["outcome"].(map[string]any)["enum"], []any{"queued", "beyond-horizon", "inactive", "unhandled", "handled", "faulted"}) {
+		t.Fatal("Studio must expose the typed sprite message event and trace metadata", behaviorEvent, traceFields, message)
 	}
 	controls := schemas["StudioRunControl"].(map[string]any)["oneOf"].([]any)
 	foundReplay := false

@@ -491,6 +491,67 @@ end`;
     expect(run.state().inputs).toHaveLength(repeatedRestorations);
   });
 
+  it('keeps the contact chain through a directed message and an authored body change', () => {
+    const config = capture();
+    const { project } = config;
+    const [ball, floor] = project.bodies!;
+    ball.pose.yM = 0.1;
+    floor.collision = { categoryBits: 1, maskBits: 65_535, sensor: true };
+    project.physics!.gravityMps2 = 0;
+    const receiverId = 'c0d89641-b654-4eff-8985-1aaf4b20a8c9';
+    const senderSprite = project.sprites[0];
+    project.sprites = [
+      { ...senderSprite, bodyId: floor.id },
+      { ...senderSprite, id: receiverId, bodyId: undefined },
+    ];
+    project.behaviorInstances![0].parameters = { target: receiverId };
+    project.behaviorInstances!.push({
+      id: 'relay',
+      definitionId: 'relay',
+      spriteId: receiverId,
+      enabled: true,
+      parameters: {},
+    });
+    config.behaviorSources![0].source = `parameter target as text
+on spriteContactBegin
+  send "remove" to sprite target
+end
+on spriteContactEnd
+  send "add" to sprite target
+end`;
+    config.behaviorSources!.push({
+      id: 'relay',
+      version: 4,
+      name: 'Relay contact changes',
+      source: `on spriteMessage
+  if event.message == "remove" then
+    remove body "ball"
+  else
+    add body "ball"
+  end if
+end`,
+    });
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    run.play();
+    while (!run.advance(3_000)) {}
+    const state = run.state();
+    expect(state).toMatchObject({
+      status: 'paused',
+      tick: 851,
+      behaviorFault: {
+        instanceId: 'relay',
+        line: 3,
+        event: { kind: 'spriteMessage', spriteId: receiverId, message: 'remove' },
+        message: expect.stringContaining('Physics contact chain'),
+      },
+    });
+    expect(state.physics?.commands).toHaveLength(BEHAVIOR_LIMITS.messageDepth);
+    expect(state.behaviors?.trace.at(-1)?.message).toMatchObject({
+      outcome: 'faulted',
+      dueTick: 851,
+    });
+  });
+
   it.each([
     { destination: 'a wait marker', waitMarkerId: 'add', expectedTick: 850 },
     { destination: 'the next automatic frame', waitMarkerId: undefined, expectedTick: 1650 },
@@ -563,9 +624,8 @@ end`;
       if (waitMarkerId === undefined) {
         run.advance(100);
         history.apply(run, { kind: 'studio-pause' });
-        expect(run.replayProjection().pendingAutomaticContactCause).toMatchObject({
-          contact: { kind: 'end', tick: 100 },
-          depth: 1,
+        expect(run.replayProjection().pendingAutomaticBehaviorCause).toMatchObject({
+          cause: { contact: { contact: { kind: 'end', tick: 100 }, depth: 1 } },
         });
         expect(run.state().score.nextBoundaryTick).toBe(200);
         const replay = history.prepare(run);

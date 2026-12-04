@@ -25,7 +25,8 @@ import {
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
-import type { StudioMarker } from './document';
+import { studioMessageTargetParameters } from './behavior-references';
+import { getStudioProject, type StudioMarker } from './document';
 import './behavior-editor.css';
 
 export interface StudioBehaviorBindingInput {
@@ -211,6 +212,9 @@ export function StudioBehaviorEditor({
 }: StudioBehaviorEditorProps) {
   const diagramId = graph.diagram.id;
   const { definitions } = getBehaviorLibrary(graph);
+  const sprites = useMemo(() => getStudioProject(graph)?.sprites ?? [], [graph]);
+  const spriteNames = new Map<string, number>();
+  for (const { name } of sprites) spriteNames.set(name, (spriteNames.get(name) ?? 0) + 1);
   const grants = useStore(behaviorTrust, ({ grants }) => grants);
   const versions = useMemo(
     () =>
@@ -585,6 +589,9 @@ export function StudioBehaviorEditor({
         const configured =
           !!definition?.compiled.ok &&
           validateBehaviorBindings(definition.compiled.program, binding.parameters);
+        const recipients = definition?.compiled.ok
+          ? studioMessageTargetParameters(definition.compiled.program)
+          : undefined;
         const reviewed = !!definition && canRunBehavior(diagramId, definition.definition);
         return (
           <fieldset
@@ -614,6 +621,37 @@ export function StudioBehaviorEditor({
             )}
             {definition?.compiled.ok &&
               definition.compiled.program.parameters.map((parameter) => {
+                if (recipients?.has(parameter.name)) {
+                  const target = binding.parameters[parameter.name];
+                  return (
+                    <label key={parameter.name}>
+                      Message recipient · {parameter.name}
+                      <select
+                        value={typeof target === 'string' ? target : ''}
+                        disabled={!sprites.length}
+                        onChange={(event) => {
+                          const recipient = event.currentTarget.value;
+                          perform(() =>
+                            onSetBinding({
+                              ...binding,
+                              parameters: { ...binding.parameters, [parameter.name]: recipient },
+                            }),
+                          );
+                        }}
+                      >
+                        <option value="" disabled>
+                          Choose a sprite
+                        </option>
+                        {sprites.map(({ id, name }) => (
+                          <option key={id} value={id}>
+                            {name}
+                            {(spriteNames.get(name) ?? 0) > 1 ? ` · ${id}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                }
                 if (
                   presets &&
                   definition.definition.source === markerActivation.source &&

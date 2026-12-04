@@ -32,6 +32,7 @@ export type BehaviorStudioEventKind =
   | 'spriteEntered'
   | 'spriteExited'
   | 'spriteActivated'
+  | 'spriteMessage'
   | 'spriteContact'
   | 'spriteContactBegin'
   | 'spriteContactImpact'
@@ -42,6 +43,7 @@ export type BehaviorActionKind =
   | 'rename'
   | 'setStatus'
   | 'send'
+  | 'spriteSend'
   | 'openReserve'
   | 'setDiagram'
   | 'createNode'
@@ -85,6 +87,7 @@ interface ActionArguments {
   rename: 'target' | 'title';
   setStatus: 'target' | 'status';
   send: 'message' | 'target';
+  spriteSend: 'message' | 'target';
   openReserve: 'staffing';
   setDiagram: 'setting' | 'enabled';
   createNode: 'type' | 'title' | 'x' | 'y';
@@ -134,6 +137,7 @@ export interface BehaviorLanguageContract<
   };
   readonly repeatCount?: number;
   readonly delayedSendSeconds?: number;
+  readonly delayedSpriteSendTicks?: number;
   readonly studioOpacityPercent?: number;
   readonly diagramSettings?: typeof behaviorDiagramSettings;
 }
@@ -337,6 +341,7 @@ const studioSpriteEvents = [
   'spriteEntered',
   'spriteExited',
   'spriteActivated',
+  'spriteMessage',
   'spriteContact',
   'spriteContactBegin',
   'spriteContactImpact',
@@ -368,6 +373,16 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       syntax: 'on spriteActivated',
       fields: { ...spriteEventFields, 'event.input': 'text' },
     },
+    spriteMessage: {
+      context: 'studio-sprite',
+      syntax: 'on spriteMessage',
+      fields: {
+        ...spriteEventFields,
+        'event.message': 'text',
+        'event.senderSpriteId': 'text',
+        'event.senderBindingId': 'text',
+      },
+    },
     spriteContact: {
       context: 'studio-sprite',
       syntax: 'on spriteContact',
@@ -391,6 +406,13 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
     frameEntered: { context: 'studio-frame', syntax: 'on frameEntered', fields: scoreEventFields },
   },
   actions: {
+    spriteSend: {
+      syntax: 'send "message name" to sprite target [after delay ticks]',
+      events: studioEvents,
+      arguments: { message: 'text', target: 'text' },
+      optionalArguments: { delay: 'number' },
+      unavailable: 'Sprite messages are only available during a Studio event.',
+    },
     setSpriteOpacity: {
       syntax: 'set opacity of sprite to percent',
       events: studioSpriteEvents,
@@ -455,6 +477,7 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
   },
   limits: developmentContract.limits,
   repeatCount: developmentContract.repeatCount,
+  delayedSpriteSendTicks: 259_200_000,
   properties: {
     context: 'studio-sprite',
     additionalContexts: ['studio-frame'],

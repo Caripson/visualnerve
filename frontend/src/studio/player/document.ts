@@ -21,6 +21,8 @@ import type { SimulationModel } from '../../simulation/types';
 import {
   studioBehaviorStatements,
   studioMarkerParameters,
+  studioMessageTargetParameters,
+  studioScopedPrograms,
   studioSpritePrograms,
 } from '../behavior-references';
 import { compileStudioBehaviorBindings } from '../behavior-runtime';
@@ -531,6 +533,7 @@ export function projectStudioPlayer(
   const edges = index(graph.edges);
   const channelScene = new Map(original.channels.map(({ id, sceneId }) => [id, sceneId]));
   const spansByScene = group(original.spans, ({ channelId }) => channelScene.get(channelId)!);
+  const spansBySprite = group(original.spans, ({ spriteId }) => spriteId);
   const cuesByScene = group(original.cues ?? [], ({ sceneId }) => sceneId);
   const enabledSpriteBehaviors = (original.behaviorInstances ?? []).filter(
     ({ enabled }) => enabled,
@@ -543,10 +546,19 @@ export function projectStudioPlayer(
     enabledSpriteBehaviors.filter(({ spanId }) => spanId !== undefined),
     ({ spanId }) => spanId!,
   );
+  const frameBehaviorsByScene = group(
+    (original.frameBehaviors ?? []).filter(({ enabled }) => enabled),
+    ({ sceneId }) => sceneId,
+  );
+  const spritePrograms = studioSpritePrograms(original, library.definitions);
+  const framePrograms = studioScopedPrograms(original.frameBehaviors, library.definitions, 'frame');
   const markerParameters = new Map(
-    [...studioSpritePrograms(original, library.definitions)].map(([id, program]) => [
+    [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
+  );
+  const messageParameters = new Map(
+    [...spritePrograms, ...framePrograms].map(([id, program]) => [
       id,
-      studioMarkerParameters(program),
+      studioMessageTargetParameters(program),
     ]),
   );
   const bindingByNode = new Map(
@@ -616,13 +628,26 @@ export function projectStudioPlayer(
     add('node', edge.sourceNodeId);
     add('node', edge.targetNodeId);
   };
-  const addBehaviorMarkers = (bindings: readonly StudioBehaviorInstance[] = []) => {
-    for (const { definitionId, parameters } of bindings)
+  const addBehaviorDependencies = (
+    bindings: readonly Pick<StudioBehaviorInstance, 'definitionId' | 'parameters'>[] = [],
+  ) => {
+    for (const { definitionId, parameters } of bindings) {
       for (const name of markerParameters.get(definitionId) ?? []) {
         const markerId = parameters[name];
         requireValue(typeof markerId === 'string', `Set the Score marker for “${name}”.`);
         addMarker(markerId);
       }
+      for (const name of messageParameters.get(definitionId) ?? []) {
+        const spriteId = parameters[name];
+        requireValue(
+          typeof spriteId === 'string' && sprites.has(spriteId),
+          `Choose a sprite in this project for the message recipient “${name}”.`,
+        );
+        // Keep every placement of a timed recipient so it keeps the authored Score eligibility.
+        for (const { channelId } of spansBySprite.get(spriteId) ?? [])
+          add('scene', channelScene.get(channelId)!);
+      }
+    }
   };
   const addSprite = (id: string) => {
     if (includedSprites.has(id)) return;
@@ -632,7 +657,7 @@ export function projectStudioPlayer(
     includedCast.add(sprite.castId);
     const { content } = cast.get(sprite.castId)!;
     if (content.kind === 'button') addMarker(content.action.markerId);
-    addBehaviorMarkers(behaviorsBySprite.get(id));
+    addBehaviorDependencies(behaviorsBySprite.get(id));
   };
   for (const id of requestedScenes) add('scene', id);
   if (run.start) {
@@ -646,8 +671,7 @@ export function projectStudioPlayer(
   }
   for (const node of graph.simulation?.nodes ?? []) add('node', node.id);
   for (const edge of graph.simulation?.edges ?? []) addEdge(edge.id);
-  const scheduled = new Set(original.spans.map(({ spriteId }) => spriteId));
-  for (const { id } of original.sprites) if (!scheduled.has(id)) addSprite(id);
+  for (const { id } of original.sprites) if (!spansBySprite.has(id)) addSprite(id);
   for (const { kind, id } of pending) {
     if (kind === 'node') {
       const node = nodes.get(id)!;
@@ -657,8 +681,9 @@ export function projectStudioPlayer(
     } else {
       for (const span of spansByScene.get(id) ?? []) {
         addSprite(span.spriteId);
-        addBehaviorMarkers(behaviorsBySpan.get(span.id));
+        addBehaviorDependencies(behaviorsBySpan.get(span.id));
       }
+      addBehaviorDependencies(frameBehaviorsByScene.get(id));
       for (const { action } of cuesByScene.get(id) ?? [])
         if (action.markerId !== undefined) addMarker(action.markerId);
       for (const { nodeId } of bindingsByScene.get(id) ?? []) add('node', nodeId);
