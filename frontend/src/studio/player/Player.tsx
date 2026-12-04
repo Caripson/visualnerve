@@ -157,6 +157,7 @@ function PlayerSession({
     !explain ||
     (currentStep && (currentStep.exploreControlIds === undefined || controls.length > 0));
   const exploreFacts = showReadout ? readout.facts : [];
+  const modelAssumptions = graph.simulation?.description?.trim();
   const status = behaviorFault
     ? 'Paused on Behavior fault'
     : moving
@@ -545,9 +546,15 @@ function PlayerSession({
           </section>
         )}
       </div>
+      {modelAssumptions && (controls.length > 0 || exploreFacts.length > 0) && (
+        <details className="studio-explore-disclosure">
+          <summary>Model assumptions</summary>
+          <p>{modelAssumptions}</p>
+        </details>
+      )}
       {controls.length > 0 && (
         <StudioExploreControls
-          key={explain ? stepId : 'free'}
+          key={`${explain ? stepId : 'free'}:${state.exploreRevision}`}
           controls={controls}
           values={live?.explore?.values}
           status={

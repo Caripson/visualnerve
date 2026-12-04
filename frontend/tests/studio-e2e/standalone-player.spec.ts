@@ -1914,7 +1914,14 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
     .click();
   await page.getByRole('button', { name: 'Open redundancy example', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Redundancy example', level: 1 })).toBeVisible();
-  const archive = await downloadPackage(page, { controls: ['Primary route', 'Reserve route'] });
+  const archive = await downloadPackage(page, {
+    controls: ['Offered load', 'Primary route', 'Reserve route'],
+  });
+  const content = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  const modelAssumptions = content.graph.simulation!.description!;
+  expect(modelAssumptions).toContain('abstract items');
   const zipPath = testInfo.outputPath(archive.name);
   await writeFile(zipPath, archive.bytes);
   await page.close();
@@ -1935,16 +1942,29 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
     await expect(
       player.getByRole('heading', { name: 'Redundancy example', level: 1 }),
     ).toBeVisible();
+    const assumptions = player.getByText('Model assumptions', { exact: true });
+    const description = player.getByText(modelAssumptions, { exact: true });
+    await expect(description).toBeHidden();
+    await assumptions.press('Enter');
+    await expect(description).toBeVisible();
+    await assumptions.press('Enter');
+    await expect(description).toBeHidden();
     const controls = player.getByRole('region', { name: 'Explore controls', exact: true });
     const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
     const reserve = controls.getByRole('checkbox', { name: 'Reserve route', exact: true });
+    const offeredLoad = controls.getByRole('article', { name: 'Offered load', exact: true });
+    const slider = offeredLoad.getByRole('slider', { name: 'Offered load slider', exact: true });
+    const proposal = offeredLoad.getByRole('spinbutton', {
+      name: 'Offered load value',
+      exact: true,
+    });
+    const apply = playerButton(offeredLoad, 'Apply Offered load');
     const verify = playerButton(player, 'Verify replay');
     await expect(primary).toBeChecked();
     await expect(reserve).toBeChecked();
     await expect(verify).toBeDisabled();
-    await expect(controls.getByRole('article', { name: 'Offered load', exact: true })).toHaveCount(
-      0,
-    );
+    await expect(proposal).toHaveValue('3600');
+    await expect(apply).toBeDisabled();
     await playerButton(player, 'Play').press('Enter');
     await expect(verify).toBeDisabled();
     const charts = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
@@ -1972,6 +1992,10 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
     const frozenStage = (await stage.textContent())!;
     const delivered = charts.getByText(/^Delivered: \d+$/).locator('strong');
     const frozenDeliveries = Number(await delivered.textContent());
+    await slider.press('End');
+    await expect(proposal).toHaveValue('7200');
+    await expect(offeredLoad.getByText('3600 items/hour', { exact: true })).toBeVisible();
+    await expect(apply).toBeEnabled();
     await verify.click();
     const verified = player.getByText(`Replay verified at ${time}`, { exact: true });
     await expect(verified).toBeVisible();
@@ -1981,18 +2005,24 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
     await expect(stage).toHaveText(frozenStage);
     await expect(primary).not.toBeChecked();
     await expect(reserve).toBeChecked();
+    await expect(proposal).toHaveValue('7200');
+    await expect(apply).toBeEnabled();
 
     await playerButton(player, 'Play').press('Enter');
     await expect
       .poll(async () => Number(await delivered.textContent()))
       .toBeGreaterThan(frozenDeliveries);
     await expect(charts.getByText('Last route: Reserve route', { exact: true })).toBeVisible();
+    await expect(proposal).toHaveValue('7200');
     await playerButton(player, 'Reset').click();
     await expect(primary).toBeChecked();
     await expect(reserve).toBeChecked();
     await expect(verified).toHaveCount(0);
     await expect(verify).toBeDisabled();
     await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(proposal).toHaveValue('3600');
+    await expect(slider).toHaveValue('3600');
+    await expect(apply).toBeDisabled();
     await expect(
       charts.getByText('Last route: Waiting for traffic', { exact: true }),
     ).toBeVisible();

@@ -43,6 +43,7 @@ interface RuntimeView {
   error?: string;
   replaying?: boolean;
   lastReplay?: StudioReplayVerification;
+  exploreRevision: number;
   approved: ReadonlySet<string>;
 }
 
@@ -63,7 +64,7 @@ export class StudioPlayerRuntime {
   readonly viewerPhysicsScenarios;
   private readonly controls;
   private readonly explainSteps;
-  private view: RuntimeView = { approved: new Set() };
+  private view: RuntimeView = { approved: new Set(), exploreRevision: 0 };
   private readonly listeners = new Set<() => void>();
   private run?: Run;
   private preferredPhysicsScenarioId?: string;
@@ -178,7 +179,11 @@ export class StudioPlayerRuntime {
     return result;
   }
 
-  private start(selection?: PlayerRunSelection, physicsScenarioOverride?: string | null): Run {
+  private start(
+    selection?: PlayerRunSelection,
+    physicsScenarioOverride?: string | null,
+    signal?: AbortSignal,
+  ): Run {
     if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
     if (this.sources.some(({ id }) => !this.view.approved.has(id))) throw new Error(reviewMessage);
     const capture = createStudioPlayerCapture(this.content, crypto.randomUUID(), {
@@ -197,12 +202,19 @@ export class StudioPlayerRuntime {
         if (this.run !== run) return;
         run.workerError = update.kind === 'error' ? update.message : undefined;
         if (update.kind === 'error') this.publish({ error: update.message, initializing: false });
-        else
+        else {
+          const captureReady =
+            !this.view.live &&
+            !signal?.aborted &&
+            update.state.status !== 'failed' &&
+            !update.state.behaviorFault;
           this.publish({
             live: update.state,
             initializing: false,
             error: update.state.message || undefined,
+            ...(captureReady ? { exploreRevision: this.view.exploreRevision + 1 } : {}),
           });
+        }
       });
     } catch (issue) {
       this.stopRun();
@@ -286,15 +298,18 @@ export class StudioPlayerRuntime {
     });
   }
 
-  private resetRun(run: Run, signal?: AbortSignal) {
+  private async resetRun(run: Run, signal?: AbortSignal) {
     const beforeReset = this.view.live;
     this.send(run, { kind: 'studio-reset' });
-    return this.wait(
+    await this.wait(
       run,
       (state) => state.status === 'paused' && !state.score.started,
       signal,
       beforeReset,
     );
+    signal?.throwIfAborted();
+    if (this.run !== run) throw aborted();
+    this.publish({ exploreRevision: this.view.exploreRevision + 1 });
   }
 
   reset() {
@@ -342,7 +357,7 @@ export class StudioPlayerRuntime {
       const control = this.controlsForStep(scope?.explainStepId).find((item) => item.id === id);
       if (!control) throw new Error('This control is not exposed by the presentation.');
       validateStudioExploreValue(control, value);
-      const run = this.run ?? this.start(selection);
+      const run = this.run ?? this.start(selection, undefined, signal);
       await this.wait(run, () => true, signal);
       signal?.throwIfAborted();
       this.send(run, {
@@ -384,7 +399,7 @@ export class StudioPlayerRuntime {
     selection?: PlayerRunSelection,
     requestSignal?: AbortSignal,
   ) {
-    const run = this.run ?? this.start(selection);
+    const run = this.run ?? this.start(selection, undefined, requestSignal);
     const signal = requestSignal
       ? AbortSignal.any([requestSignal, run.lifetime.signal])
       : run.lifetime.signal;
@@ -413,7 +428,7 @@ export class StudioPlayerRuntime {
         if (!action) {
           const hasControls = this.controlsForStep(step.id).length > 0;
           if (!current && !hasControls) return;
-          const run = current ?? this.start();
+          const run = current ?? this.start(undefined, undefined, signal);
           try {
             if (!current) await this.wait(run, () => true, signal);
             else if (reason === 'restart') await this.resetRun(run, signal);
@@ -457,6 +472,7 @@ export class StudioPlayerRuntime {
             start: { markerId: action.markerId },
           },
           action.mode === 'reset' ? action.physicsScenarioId : undefined,
+          signal,
         );
         await this.wait(run, () => true, signal);
         signal.throwIfAborted();

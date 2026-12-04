@@ -82,7 +82,7 @@ The package also retains Stage fades in those scenes. Player samples the artwork
 
 Player also uses the saved property bindings to sample current Work and body values from its run. A binding can change a sprite's position, rotation, scale, fill or tint, or opacity. Before a source publishes a value or if its captured body is absent during the run, Player uses the sprite's authored value.
 
-Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection.
+Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection and clears any unsubmitted Explore edits. Open **Model assumptions** beside the experiment when the packaged model includes a description.
 
 An **Explain** step with published experiment controls can run the model without a Score marker. **Pause for experiment** opens the step with the model paused. Choose **Play** to advance the model. **Reset** returns to the first step and restores its starting values and playback setting.
 

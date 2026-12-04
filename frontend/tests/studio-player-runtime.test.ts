@@ -180,7 +180,19 @@ it('admits only a published Explore control with its authored value bounds', asy
     { seed: 1, durationSeconds: 8 },
   );
   const { open, commands } = workers();
-  const runtime = new StudioPlayerRuntime(content, open);
+  let rejectReset = false;
+  const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+    const client = open(capture, update);
+    return {
+      ...client,
+      send(command) {
+        if (rejectReset && command.kind === 'studio-reset')
+          update({ kind: 'error', message: 'Reset failed.' });
+        else client.send(command);
+      },
+    };
+  });
+  const initialRevision = runtime.getState().exploreRevision;
   await expect(runtime.setControl(primary.id, false)).rejects.toThrow('not exposed');
   await expect(runtime.setControl(load.id, 100000)).rejects.toThrow('0 to 7200');
   expect(open).not.toHaveBeenCalled();
@@ -190,12 +202,20 @@ it('admits only a published Explore control with its authored value bounds', asy
     intent: { kind: 'explore-set', controlId: load.id, value: 7200 },
   });
   expect(runtime.getState().live?.explore?.values[load.id]).toBe(7200);
+  const captureRevision = runtime.getState().exploreRevision;
+  expect(captureRevision).toBeGreaterThan(initialRevision);
   await expect(runtime.setControl(load.id, -1)).rejects.toThrow('nonnegative');
   await runtime.setControl(load.id, 1800);
   expect(open).toHaveBeenCalledOnce();
   expect(runtime.getState().live?.explore?.values[load.id]).toBe(1800);
+  expect(runtime.getState().exploreRevision).toBe(captureRevision);
   await runtime.reset();
   expect(runtime.getState().live?.explore?.values[load.id]).toBe(3600);
+  const resetRevision = runtime.getState().exploreRevision;
+  expect(resetRevision).toBeGreaterThan(captureRevision);
+  rejectReset = true;
+  await expect(runtime.reset()).rejects.toThrow('Reset failed');
+  expect(runtime.getState().exploreRevision).toBe(resetRevision);
 });
 
 it('plays and resets markerless Explain experiments on the same captured worker', async () => {

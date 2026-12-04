@@ -160,7 +160,7 @@ When you preview an Explain step in Studio, a step with Chart objects or a saved
 
 In the local Studio preview, create the controls you need under **Edit Explore controls**. In the Explain step settings, choose the saved controls for that step and select **Pause for experiment**. Preview the step and try the controls while the explanation is paused. The change applies to the captured run and leaves the saved starting values intact.
 
-Include those controls when exporting the Player package. An experiment step can run without a Score marker. If **Pause for experiment** is set, choose **Play** to advance the model. **Reset** returns to the first step with its saved starting values and playback setting.
+Include those controls when exporting the Player package. An experiment step can run without a Score marker. If **Pause for experiment** is set, choose **Play** to advance the model. **Reset** returns to the first step with its saved starting values and playback setting and clears any Explore edits you have yet to apply. Open **Model assumptions** by the experiment to read the description included with the model.
 
 ## Link a Chart node to a Score marker
 
