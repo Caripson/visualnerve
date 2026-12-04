@@ -18,7 +18,17 @@ func TestStudioTemplateContractUsesExistingRoutesAndExactDevelopmentCreationInpu
 	}
 	schemas := doc["components"].(object)["schemas"].(object)
 	input := schemas["DiagramInput"].(object)
-	enum := input["properties"].(object)["template"].(object)["enum"].([]any)
+	properties := input["properties"].(object)
+	settings := properties["settings"].(object)
+	if settings["additionalProperties"] != true || !reflect.DeepEqual(settings["not"].(object)["required"], []any{"studio"}) {
+		t.Fatal("creation must keep ordinary settings and reject an explicit Studio project", settings)
+	}
+	for _, name := range []string{"Diagram", "DiagramPatch"} {
+		if schemas[name].(object)["properties"].(object)["settings"].(object)["not"] != nil {
+			t.Fatalf("%s must preserve its existing saved Studio shape", name)
+		}
+	}
+	enum := properties["template"].(object)["enum"].([]any)
 	want := map[string]string{
 		"studio-whiteboard": "flowchart", "studio-queue": "process-simulator", "studio-countdown": "freeform",
 		"studio-redundancy": "process-simulator", "studio-bouncing-ball": "blank",

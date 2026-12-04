@@ -392,6 +392,29 @@ it('preserves Studio across older API edits and rejects detached or unwrapped tr
   expect(() => sharedGraph(replaced, defaultCollaborationShareScope)).toThrow('local workspace');
 });
 
+it('reserves the Studio extension at the browser diagram creation boundary', async () => {
+  const saved = await repo.importGraph(project());
+  const savedDiagrams = await repo.request<Diagram[]>('/diagrams');
+  const beforeWrite = vi.fn(async () => undefined);
+
+  for (const method of ['POST', 'PUT', 'PATCH']) {
+    await expect(
+      repo.request(
+        '/diagrams',
+        method,
+        { name: 'External Studio draft', settings: { studio: emptyStudioProject() } },
+        { beforeWrite },
+      ),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: 'Use Studio commands to change the Studio project.',
+    });
+  }
+  expect(beforeWrite).not.toHaveBeenCalled();
+  expect(await repo.request<Diagram[]>('/diagrams')).toEqual(savedDiagrams);
+  expect(await repo.getGraph(saved.diagram.id)).toEqual(saved);
+});
+
 it('keeps a newer Studio payload readable while rejecting saves and copies that could lose it', async () => {
   const source = project();
   const opaque = { schemaVersion: 2, data: { futureReference: source.nodes[0].id } };

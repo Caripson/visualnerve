@@ -9,7 +9,7 @@ import type { StudioReplayVerification, StudioRunState } from '../../src/simulat
 import type { TemplateRecord } from '../../src/storage/database';
 import { withStudioProject } from '../../src/studio/authoring';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
-import { getStudioProject } from '../../src/studio/document';
+import { emptyStudioProject, getStudioProject } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import type {
   StudioBridgeActionResult,
@@ -5091,7 +5091,32 @@ test('REST and MCP discover Studio templates and make independent editable copie
     await bridgeAccess(page, request, 'write');
     await rest('/diagrams', 'POST', { ...data, mode: 'example' }, 422);
     await mcp('/diagrams', 'POST', { ...data, type: 'process-simulator' }, 422);
+    const directProject = {
+      name: 'External Studio document',
+      settings: { studio: emptyStudioProject() },
+    };
+    const studioWriteError = { error: 'Use Studio commands to change the Studio project.' };
+    expect(await rest('/diagrams', 'POST', directProject, 422)).toMatchObject(studioWriteError);
+    await mcp('/diagrams', 'POST', { ...directProject, template: 'ibm-flowcharting' }, 422);
+    await rest('/diagrams', 'POST', { ...directProject, template: 'api-compute-capacity' }, 422);
+    expect(
+      await mcp('/diagrams', 'POST', { ...data, settings: { studio: null } }, 422),
+    ).toMatchObject(studioWriteError);
     expect(await mcp<Diagram[]>('/diagrams')).toEqual(before);
+
+    const settings = { grid: false, showRulers: true, clientPreference: 'preserved' };
+    const ordinary = await mcp<Diagram>(
+      '/diagrams',
+      'POST',
+      {
+        name: 'Ordinary diagram with settings',
+        settings,
+      },
+      201,
+    );
+    const ordinaryGraph = await rest<Graph>(`/diagrams/${ordinary.id}`);
+    expect(ordinaryGraph.diagram.settings).toMatchObject(settings);
+    expect(ordinaryGraph.diagram.settings.studio).toBeUndefined();
 
     const first = await rest<Diagram>('/diagrams', 'POST', data, 201);
     const second = await mcp<Diagram>('/diagrams', 'POST', { ...data, type: 'flowchart' }, 201);

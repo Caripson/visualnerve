@@ -44,6 +44,8 @@ In the connected local Studio workspace, call `GET /templates` to find the same 
 }
 ```
 
+`POST /diagrams` returns 422 if the body contains an explicit `settings.studio`, including `null`. The Studio template factory builds its own project from `name`, `template` and an optional matching `type`. Use the versioned Studio commands for subsequent authoring.
+
 | Template key | Try it with the copied project |
 | --- | --- |
 | `studio-whiteboard` | Read `GET /diagrams/{diagramId}` for **Intake → Review** and `GET /diagrams/{diagramId}/studio` for the sketch. Add a scene and channel before creating timed spans. |

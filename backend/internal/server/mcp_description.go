@@ -2,6 +2,8 @@ package server
 
 import "strings"
 
+const mcpStudioCreationPolicy = "POST /diagrams accepts ordinary settings. Supplying settings.studio returns 422 before creation, including with null or a template. A connected, enabled loopback Studio development workspace creates Studio template copies from name and template with an optional matching type. Use Studio authoring commands to edit the saved Studio project."
+
 const mcpImportPolicy = "Local imports use the connected browser's saved import-file-limit-mb setting: default 50 MiB, integer 50..1024 MiB (1 GiB). UI MB means MiB and UI 1 GB means 1024 MiB. GET /settings/import-file-limit-mb returns the effective integer limit, defaulting to 50 for an absent or invalid saved value; Read only is allowed. Settings or PUT /settings/import-file-limit-mb with {value:number} changes this browser-local limit; writes require Read + write and invalid values return 422. The setting is excluded from backups and ignored during restore. Only imports up to 50 MB are supported and guaranteed; larger imports are experimental and may be slow or fail because of browser memory or format limits. Code applies the selected limit both per file and to the total project (50 MiB each by default). Other count, structure and analysis deadline limits still apply. JSON and WebSocket transport envelopes remain 32 MiB and are not increased by Settings."
 
 const mcpProjectFileLimitPolicy = "ZIP project source-file count is an independent browser-local preference: project-source-file-limit, default 500, integer 500..10000. GET /code/capabilities discovers independent byte, source-file, archive-entry and analysis limits; GET /settings/project-source-file-limit returns the effective integer (500 when missing or invalid) with Read only access. PUT /settings/project-source-file-limit with exact {value:number} requires Read + write and returns 422 for invalid values. Only ZIP projects with up to 500 analyzed source files are supported and guaranteed; larger projects are experimental and may be slow or fail. The browser captures the saved preference once per ZIP job; source payloads cannot override it. codeAnalysis.project.sourceFileLimit records the captured budget when available. Source-file and folder imports outside ZIP remain limited to 500 files. ZIP archives still allow only 10000 total entries including ignored files and directory records; 5000 diagram nodes, 10000 symbols/connections, line, byte and time limits remain unchanged. Use folders mode for larger projects. The preference is excluded from backups and ignored on restore; resetting it to 500 does not invalidate existing larger diagrams."
@@ -46,6 +48,7 @@ var mcpInstructions = strings.Join([]string{
 	mcpCollaborationPolicy,
 	mcpCollaborationDocumentPolicy,
 	mcpBehaviorPolicy,
+	mcpStudioCreationPolicy,
 	mcpPresentationPolicy,
 	mcpExplainPlaybackPolicy,
 	mcpPresentationVideoPolicy,
@@ -91,6 +94,7 @@ var mcpToolDescription = strings.Join([]string{
 	"Diagram file import approximates native shapes, text, geometry, groups, connections and safe HTTP(S) links; advanced shapes, rotations and connector waypoints may be simplified with warnings. Original XML/ZIP and unselected pages are temporary. Images, macros, scripts and external content are never fetched or executed. Legacy .vsd and macro-enabled .vsdm are unsupported. Input uses the selected local import limit; expanded data is capped at min(1 GiB,max(100 MiB,2*selected file limit)), default 100 MiB. Other limits: 2,048 ZIP entries, 100 pages, 20,000 total objects, 40,000 total relationships, hierarchy depth 256 and 30-second worker deadline. JSON transport remains 32 MiB, so base64 integration files must be below roughly 24 MiB. Access revocation cancels analysis; consent/grants are rechecked before saving.",
 	mcpImportPolicy,
 	mcpProjectFileLimitPolicy,
+	mcpStudioCreationPolicy,
 	mcpPresentationPolicy,
 	mcpExplainPlaybackPolicy,
 	mcpPresentationVideoPolicy,

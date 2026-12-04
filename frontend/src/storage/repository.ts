@@ -1672,6 +1672,9 @@ export class Repository {
           return (type ? diagrams.filter((diagram) => diagram.type === type) : diagrams) as T;
         }
         const data = object(payload);
+        const settings = data.settings;
+        if (settings && typeof settings === 'object' && Object.hasOwn(settings, 'studio'))
+          throw new StorageError(422, 'Use Studio commands to change the Studio project.');
         if (
           import.meta.env.DEV &&
           studioDevEnabled &&

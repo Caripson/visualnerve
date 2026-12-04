@@ -192,6 +192,8 @@ Graph replacement, native JSON export/import, templates, backups, copy/paste and
 
 Native graph reads and writes carry manually chosen 2D connection points in `edge.metadata.sourceHandle` and `edge.metadata.targetHandle`. Preserve these keys when editing other edge fields. The editor and SVG exports use recognized handles for the endpoint's card type. [Canonical edge fields](DATA_MODEL.md)
 
+`POST /diagrams` accepts ordinary diagram settings. An explicit `settings.studio` key returns 422 before creation, including with a `null` value or a template. Author Studio projects through the Studio workspace or its development commands. [Studio development contract](docs/STUDIO_DEV_CONTRACT.md)
+
 | Method               | Route                               | Behavior                                                                                          |
 | -------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------- |
 | GET                  | /health                             | Static server, indexeddb storage, bridge enabled/connected and version                            |

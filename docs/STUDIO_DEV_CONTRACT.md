@@ -32,7 +32,7 @@ interface StudioProjectFileV1 {
 }
 ```
 
-Treat an unsupported `studio.schemaVersion` or unrecognized semantic fields as opaque JSON. Preserve them in lossless reads and compatible exports. Show a version diagnostic and protect the document from changes or remaps whose safety requires understanding its references. A generic graph replacement or settings patch that omits `studio` inherits the stored value. A generic patch that changes it is rejected and directed to the Studio command boundary. This also protects against clients shaped by the older API. Validate current-version Studio references on ordinary Graph writes. A deletion that would orphan references needs an explicit detach or cascade in the same transaction. Use an explicit Studio operation to remove the extension.
+Treat an unsupported `studio.schemaVersion` or unrecognized semantic fields as opaque JSON. Preserve them in lossless reads and compatible exports. Show a version diagnostic and protect the document from changes or remaps whose safety requires understanding its references. Generic diagram creation through `POST /diagrams` rejects an explicit `settings.studio` key with 422, including `null`. An enabled Studio development workspace creates a template copy from its template key. A generic graph replacement or settings patch that omits `studio` inherits the stored value. A generic patch that changes it is rejected and directed to the Studio command boundary. This also protects against clients shaped by the older API. Validate current-version Studio references on ordinary Graph writes. A deletion that would orphan references needs an explicit detach or cascade in the same transaction. Use an explicit Studio operation to remove the extension.
 
 | Version | Meaning |
 | --- | --- |

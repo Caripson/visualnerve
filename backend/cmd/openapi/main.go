@@ -163,6 +163,9 @@ func main() {
 		}
 		if name == "Diagram" {
 			create["required"] = []string{"name"}
+			settings := cp["settings"].(object)
+			settings["description"] = "Ordinary diagram settings. An explicit studio key at this level returns 422, including when its value is null. Use Studio authoring commands to create or edit the Studio project."
+			settings["not"] = object{"required": []string{"studio"}}
 			keys := append(append(append([]string{"time-series-analysis", "ibm-flowcharting"}, model.NotationTemplateKeys...), infrastructureTemplateKeys...), studioTemplateKeys...)
 			cp["template"] = object{"type": "string", "enum": keys, "description": "Create one of the explicitly supported examples. Classic Flowcharting (ibm-flowcharting) uses type flowchart and rejects mode; time-series-analysis uses the same engine as imported data. The 21 notation examples use type freeform by default and reject mode. A supplied notation profile must exactly match the selected notation template; null, invalid or conflicting profiles reject before saving. The four infrastructure capacity examples use type process-simulator and reject mode. " + studioTemplatePolicy + " GET /templates also discovers other built-ins and user templates; those keys are not implicitly accepted here."}
 			create["allOf"] = []any{
@@ -331,7 +334,7 @@ func main() {
 	addQuery(paths, "/diagrams", "type", object{"type": "string", "enum": model.DiagramTypes}, false)
 	addAnalyticsDiscovery(schemas, paths)
 	add("POST", "/diagrams", "Create a diagram", "DiagramInput", "Diagram", "201")
-	paths["/diagrams"].(object)["post"].(object)["description"] = flowchartPolicy + " " + notationPolicy
+	paths["/diagrams"].(object)["post"].(object)["description"] = "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Use the connected private Studio development workspace to create an available Studio template copy or run Studio authoring commands. " + flowchartPolicy + " " + notationPolicy
 	add("POST", "/spatial-diagrams", "Create and open a 3D diagram with independent 2D layout", "SpatialDiagramInput", "Graph", "201")
 	add("POST", "/sql/preview", "Preview a SELECT/WITH query or DDL without saving; allowed with read-only access", "SqlInput", "SqlImportResult", "200")
 	add("POST", "/sql/diagrams", "Analyze SQL locally, then save and open its diagram transactionally; write access required", "SqlInput", "Graph", "201")

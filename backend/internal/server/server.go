@@ -276,6 +276,9 @@ func (s *Server) forwardOperation(ctx context.Context, workspace, path, method s
 	if method != "GET" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE" {
 		return reply{Status: 405}, errors.New("unsupported command method")
 	}
+	if err := validateDiagramCreateCommand(path, method, data); err != nil {
+		return reply{Status: 422}, err
+	}
 	if err := validateDiagramFileCommand(path, method, data); err != nil {
 		return reply{Status: 422}, err
 	}
