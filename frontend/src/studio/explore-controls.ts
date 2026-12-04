@@ -1,6 +1,8 @@
+import { getBehaviorLibrary } from '../behaviors/document';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
+import { studioBehaviorTargetsExploreControl, studioScopedPrograms } from './behavior-references';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -76,25 +78,53 @@ export function upsertStudioExploreControl(graph: Graph, control: StudioExploreC
   return withStudioProject(graph, { ...project, exploreControls });
 }
 
-export function removeStudioExploreControl(graph: Graph, controlId: string): Graph {
-  const { exploreControls = [], ...project } = exploreProject(graph);
-  const controlIndex = exploreControls.findIndex(({ id }) => id === controlId);
-  if (controlIndex < 0) return graph;
-
-  const references = (project.explainSteps ?? [])
-    .filter(({ exploreControlIds }) => exploreControlIds?.includes(controlId))
-    .map(({ title }) => `Explain step “${title}”`);
-  if (references.length)
-    throw new StudioDocumentError(
+export function getStudioExploreControlRemovalIssue(
+  graph: Graph,
+  controlId: string,
+  project = getStudioProject(graph),
+): StudioDocumentError | undefined {
+  if (!project?.exploreControls) return;
+  const controlIndex = project.exploreControls.findIndex(({ id }) => id === controlId);
+  if (controlIndex < 0) return;
+  const references = new Set(
+    (project.explainSteps ?? [])
+      .filter(({ exploreControlIds }) => exploreControlIds?.includes(controlId))
+      .map(({ title }) => `Explain step “${title}”`),
+  );
+  const { definitions } = getBehaviorLibrary(graph);
+  for (const [scope, attachments] of [
+    ['sprite', project.behaviorInstances],
+    ['frame', project.frameBehaviors],
+  ] as const) {
+    if (!attachments?.length) continue;
+    const programs = studioScopedPrograms(attachments, definitions, scope);
+    for (const { definitionId, parameters } of attachments) {
+      const program = programs.get(definitionId);
+      if (program && studioBehaviorTargetsExploreControl(program, parameters, controlId)) {
+        const definition = definitions.find(({ id }) => id === definitionId)!;
+        references.add(`Behavior “${definition.name}”`);
+      }
+    }
+  }
+  if (references.size)
+    return new StudioDocumentError(
       422,
       'STUDIO_EXPLORE_CONTROL_IN_USE',
       `diagram.settings.studio.exploreControls.${controlIndex}`,
-      `Explore control “${exploreControls[controlIndex].label}” is used by ${references.join(', ')}. Retarget or remove those references first.`,
+      `Explore control “${project.exploreControls[controlIndex].label}” is used by ${[...references].join(', ')}. Retarget or remove those references first.`,
     );
+}
+
+export function removeStudioExploreControl(graph: Graph, controlId: string): Graph {
+  const project = exploreProject(graph);
+  const { exploreControls = [], ...otherContent } = project;
+  if (!exploreControls.some(({ id }) => id === controlId)) return graph;
+  const issue = getStudioExploreControlRemovalIssue(graph, controlId, project);
+  if (issue) throw issue;
 
   const remaining = exploreControls.filter(({ id }) => id !== controlId);
   return withStudioProject(graph, {
-    ...project,
+    ...otherContent,
     ...(remaining.length ? { exploreControls: remaining } : {}),
   });
 }

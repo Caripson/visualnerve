@@ -372,7 +372,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("explainStep.move", []string{"stepId", "index"}, object{"stepId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored Explain order."}}),
 		behaviorAction("explainStep.remove", []string{"stepId"}, object{"stepId": id}),
 		behaviorAction("exploreControl.upsert", []string{"control"}, object{"control": ref("StudioExploreControl")}),
-		remove("exploreControl.remove", "controlId", "Remove a saved Explore control. An Explain step that references the control causes 422 STUDIO_EXPLORE_CONTROL_IN_USE. Retarget or remove those references first. These changes can be sent together in one ordered authoring batch."),
+		remove("exploreControl.remove", "controlId", "Remove a saved Explore control. An Explain step or a known target in an attached Studio Behavior causes 422 STUDIO_EXPLORE_CONTROL_IN_USE. Retarget or remove those references first. These changes can be sent together in one ordered authoring batch."),
 		behaviorAction("cue.upsert", []string{"cue"}, object{"cue": ref("StudioCue")}),
 		setTempoPoint,
 		remove("tempo.remove", "pointId", "Remove the saved Score tempo point. The preceding point applies from that frame, or the default rate applies if there is no preceding point."),

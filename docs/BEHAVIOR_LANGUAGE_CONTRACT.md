@@ -34,7 +34,7 @@ end
 
 The host validates the value against the control captured by the run, then queues it for the next eligible model boundary. The change appears in the live Explore journal with source `behavior`. The saved diagram and the control's initial value remain intact. Reset reinitializes the model from the capture. [Studio host contract](STUDIO_DEV_CONTRACT.md)
 
-Bind the saved UUID to a text parameter for a reusable attachment. Copies and imports that assign new Explore control IDs update the matching attachment values, including a target supplied by the parameter's default. Studio preserves the exact source text.
+Bind the saved UUID to a text parameter for a reusable attachment. The **Explore control** picker in the Behavior editor saves the selected control's ID in that attachment. Copies and imports that assign new Explore control IDs update the matching attachment values, including a target supplied by the parameter's default. Studio preserves the exact source text. An attached Behavior with a known control target prevents removal of that control until the reference is updated or detached.
 
 ## Studio version 4 Stage activation
 

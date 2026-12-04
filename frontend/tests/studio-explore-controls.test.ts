@@ -22,6 +22,7 @@ import {
 import { upsertStudioExplainStep } from '../src/studio/explain-step-authoring';
 import {
   getStudioExploreTargetIssue,
+  getStudioExploreControlRemovalIssue,
   removeStudioExploreControl,
   selectStudioExploreControls,
   upsertStudioExploreControl,
@@ -300,6 +301,74 @@ end`,
       { controlId: control.id, value: false, source: 'behavior' },
       { controlId: control.id, value: true, source: 'behavior' },
     ]);
+  },
+);
+
+it.each(['literal', 'bound alias', 'default', 'initial property'] as const)(
+  'protects an Explore control identified by a saved Behavior %s',
+  (target) => {
+    const { graph, edge, arrival } = fixture();
+    const sceneId = id();
+    const declarations = {
+      literal: '',
+      'bound alias': 'parameter route as text\n',
+      default: `parameter route as text = "${edge.id}"\n`,
+      'initial property': `property route as text = "${edge.id}"\n`,
+    };
+    const select = {
+      literal: `  set control "${edge.id}" to false`,
+      'bound alias': '  local selected as text = route\n  set control selected to false',
+      default: '  set control route to false',
+      'initial property': '  set control route to false',
+    };
+    const definition = {
+      id: id(),
+      name: 'Close the route',
+      version: 4,
+      source: `${declarations[target]}parameter note as text\non frameEntered\n  signal score note\n${select[target]}\nend`,
+    };
+    graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+    const attachment = {
+      id: id(),
+      definitionId: definition.id,
+      sceneId,
+      frame: 0,
+      enabled: false,
+      parameters: { note: arrival.id, ...(target === 'bound alias' ? { route: edge.id } : {}) },
+    };
+    const saved = withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [{ id: sceneId, name: 'Routes', frameCount: 30 }],
+      exploreControls: [edge, arrival],
+      frameBehaviors: [attachment],
+    });
+    const issue = getStudioExploreControlRemovalIssue(saved, edge.id);
+    expect(issue).toMatchObject({
+      status: 422,
+      code: 'STUDIO_EXPLORE_CONTROL_IN_USE',
+      message: expect.stringContaining('Behavior “Close the route”'),
+    });
+    expect(() => removeStudioExploreControl(saved, edge.id)).toThrow(issue?.message);
+    expect(
+      getStudioProject(removeStudioExploreControl(saved, arrival.id))?.exploreControls,
+    ).toEqual([edge]);
+
+    const baseVersion = saved.diagram.version;
+    const remove = { type: 'exploreControl.remove', controlId: edge.id };
+    const removeBinding = {
+      type: 'behavior.binding.remove',
+      target: { sceneId, frame: 0 },
+      bindingId: attachment.id,
+    };
+    expect(() =>
+      applyStudioBridgeCommands(saved, { baseVersion, actions: [remove, removeBinding] }),
+    ).toThrow(issue?.message);
+    expect(getStudioProject(saved)?.exploreControls).toEqual([edge, arrival]);
+    const result = applyStudioBridgeCommands(saved, {
+      baseVersion,
+      actions: [removeBinding, remove],
+    });
+    expect(getStudioProject(result.graph)?.exploreControls).toEqual([arrival]);
   },
 );
 

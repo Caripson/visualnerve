@@ -25,7 +25,7 @@ import {
 import type { Graph } from '../model/types';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
-import { studioMessageTargetParameters } from './behavior-references';
+import { studioExploreParameters, studioMessageTargetParameters } from './behavior-references';
 import { getStudioProject, type StudioMarker } from './document';
 import './behavior-editor.css';
 
@@ -97,6 +97,51 @@ function ActivationMarkerPicker({
         {markers.map(({ id, name }) => (
           <option value={id} key={id}>
             {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ExploreControlPicker({
+  name,
+  options,
+  value,
+  usesDefault,
+  onChange,
+}: {
+  name: string;
+  options: ReadonlyMap<string, string>;
+  value: string | number | boolean | undefined;
+  usesDefault: boolean;
+  onChange: (id: string) => void;
+}) {
+  const selected = typeof value === 'string' && options.has(value) ? value : '';
+  const prompt =
+    value !== undefined && !selected
+      ? 'Unavailable Explore control'
+      : options.size
+        ? 'Choose an Explore control'
+        : 'No saved Explore controls';
+  return (
+    <label>
+      Explore control · {name}
+      <select
+        value={selected}
+        disabled={!options.size}
+        onChange={(event) => {
+          const id = event.currentTarget.value;
+          if (options.has(id)) onChange(id);
+        }}
+      >
+        <option value="" disabled>
+          {prompt}
+        </option>
+        {[...options].map(([id, label]) => (
+          <option value={id} key={id}>
+            {label}
+            {usesDefault && id === selected ? ' (default)' : ''}
           </option>
         ))}
       </select>
@@ -234,7 +279,19 @@ export function StudioBehaviorEditor({
   const isSourceOnly = !!sourceOnly;
   const diagramId = graph.diagram.id;
   const { definitions } = getBehaviorLibrary(graph);
-  const sprites = useMemo(() => getStudioProject(graph)?.sprites ?? [], [graph]);
+  const project = useMemo(() => getStudioProject(graph), [graph]);
+  const sprites = project?.sprites ?? [];
+  const exploreOptions = useMemo(() => {
+    const controls = project?.exploreControls ?? [];
+    const labels = new Map<string, number>();
+    for (const { label } of controls) labels.set(label, (labels.get(label) ?? 0) + 1);
+    return new Map(
+      controls.map(({ id, label }) => [
+        id,
+        (labels.get(label) ?? 0) > 1 ? `${label} · ${id}` : label,
+      ]),
+    );
+  }, [project]);
   const spriteNames = new Map<string, number>();
   for (const { name } of sprites) spriteNames.set(name, (spriteNames.get(name) ?? 0) + 1);
   const grants = useStore(behaviorTrust, ({ grants }) => grants);
@@ -244,13 +301,19 @@ export function StudioBehaviorEditor({
         ? []
         : definitions
             .filter(({ version }) => version === BEHAVIOR_STUDIO_VERSION)
-            .map((definition) => ({
-              definition,
-              compiled: compileStudioBehavior(definition.source, definition.version, scope),
-              draft: definition.draftSource
-                ? compileStudioBehavior(definition.draftSource, definition.version, scope)
-                : undefined,
-            })),
+            .map((definition) => {
+              const compiled = compileStudioBehavior(definition.source, definition.version, scope);
+              return {
+                definition,
+                compiled,
+                exploreTargets: compiled.ok
+                  ? new Set(studioExploreParameters(compiled.program).map(({ name }) => name))
+                  : undefined,
+                draft: definition.draftSource
+                  ? compileStudioBehavior(definition.draftSource, definition.version, scope)
+                  : undefined,
+              };
+            }),
     [definitions, scope, isSourceOnly],
   );
   const choices = versions.filter(
@@ -721,6 +784,28 @@ export function StudioBehaviorEditor({
                     </label>
                   );
                 }
+                const hasValue = Object.hasOwn(binding.parameters, parameter.name);
+                const value = hasValue
+                  ? binding.parameters[parameter.name]
+                  : parameter.defaultValue;
+                if (definition.exploreTargets?.has(parameter.name))
+                  return (
+                    <ExploreControlPicker
+                      key={parameter.name}
+                      name={parameter.name}
+                      options={exploreOptions}
+                      value={value}
+                      usesDefault={!hasValue}
+                      onChange={(id) =>
+                        perform(() =>
+                          onSetBinding?.({
+                            ...binding,
+                            parameters: { ...binding.parameters, [parameter.name]: id },
+                          }),
+                        )
+                      }
+                    />
+                  );
                 if (
                   presets &&
                   definition.definition.source === markerActivation.source &&
@@ -772,11 +857,7 @@ export function StudioBehaviorEditor({
                     graph={graph}
                     simulation={false}
                     parameter={parameter}
-                    value={
-                      Object.hasOwn(binding.parameters, parameter.name)
-                        ? binding.parameters[parameter.name]
-                        : parameter.defaultValue
-                    }
+                    value={value}
                     onChange={(value) => {
                       const parameters = { ...binding.parameters };
                       if (value === undefined) delete parameters[parameter.name];

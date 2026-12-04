@@ -11,6 +11,7 @@ import type { TemplateRecord } from '../../src/storage/database';
 import { withStudioProject } from '../../src/studio/authoring';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
 import { emptyStudioProject, getStudioProject } from '../../src/studio/document';
+import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { studioScoreTicksPerSecond } from '../../src/studio/score-runtime';
 import type {
@@ -6468,6 +6469,127 @@ test('rejects a published reserve scenario through REST and MCP without discardi
       expect(await readStudio(send)).toEqual(stateWithPackage);
     }
     expect(await mcp<Graph>(path)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('protects a scripted Explore control across REST, MCP, and the editor until it is retargeted', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const graph = createStudioExploreExample('redundancy');
+  const project = getStudioProject(graph)!;
+  const primary = project.exploreControls!.find(({ label }) => label === 'Primary route')!;
+  const reserve = project.exploreControls!.find(({ label }) => label === 'Reserve route')!;
+  const scene = { id: randomUUID(), name: 'Routes', frameCount: 90 };
+  const definition = {
+    id: randomUUID(),
+    name: 'Close opening route',
+    version: 4,
+    source: 'parameter route as text\non frameEntered\n  set control route to false\nend',
+  };
+  const attachment = {
+    id: randomUUID(),
+    definitionId: definition.id,
+    sceneId: scene.id,
+    frame: 0,
+    enabled: false,
+    parameters: { route: primary.id },
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  const fixture: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, { ...project, scenes: [scene], frameBehaviors: [attachment] }),
+  };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explore-script-reference.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const before = await rest<StudioDocument>(studio);
+    const blocked = {
+      baseVersion: before.baseVersion,
+      actions: [
+        { type: 'exploreControl.upsert', control: { ...reserve, label: 'Temporary label' } },
+        { type: 'exploreControl.remove', controlId: primary.id },
+      ],
+    };
+    for (const send of [rest, mcp]) {
+      const error = await send(`${studio}/commands/validate`, 'POST', blocked, 422);
+      expect(error).toMatchObject({
+        code: 'STUDIO_EXPLORE_CONTROL_IN_USE',
+        error: expect.stringContaining('Behavior “Close opening route”'),
+      });
+      expect(await send(`${studio}/commands`, 'POST', blocked, 422)).toEqual(error);
+      expect(await send(studio)).toEqual(before);
+    }
+
+    const mode = page.getByRole('group', { name: 'Studio mode', exact: true });
+    await mode.getByRole('button', { name: 'Explore', exact: true }).click();
+    const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    await inspector.getByText('Edit Explore controls', { exact: true }).click();
+    const editor = inspector.getByRole('region', { name: 'Explore authoring', exact: true });
+    const control = editor.getByRole('combobox', { name: 'Explore control', exact: true });
+    await control.selectOption(primary.id);
+    await editor.getByRole('button', { name: 'Remove control', exact: true }).click();
+    await expect(editor.getByRole('alert')).toContainText('Behavior “Close opening route”');
+    const confirm = editor.getByRole('button', { name: 'Confirm control removal', exact: true });
+    await expect(confirm).toBeDisabled();
+    await editor.getByRole('button', { name: 'Keep control', exact: true }).click();
+    expect(await mcp(studio)).toEqual(before);
+
+    await mode.getByRole('button', { name: 'Build', exact: true }).click();
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    const target = code.getByRole('combobox', { name: 'Explore control · route', exact: true });
+    await expect(target).toHaveValue(primary.id);
+    await target.selectOption({ label: reserve.label });
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).baseVersion)
+      .toBe(before.baseVersion + 1);
+    const retargeted = await rest<StudioDocument>(studio);
+    expect(retargeted.project?.frameBehaviors).toEqual([
+      { ...attachment, parameters: { route: reserve.id } },
+    ]);
+
+    const remove = {
+      baseVersion: retargeted.baseVersion,
+      actions: [{ type: 'exploreControl.remove', controlId: primary.id }],
+    };
+    expect(await mcp(`${studio}/commands/validate`, 'POST', remove)).toMatchObject({
+      actionCount: 1,
+    });
+    await mode.getByRole('button', { name: 'Explore', exact: true }).click();
+    const edit = inspector.getByText('Edit Explore controls', { exact: true });
+    if (!(await editor.isVisible())) await edit.click();
+    await control.selectOption(primary.id);
+    await editor.getByRole('button', { name: 'Remove control', exact: true }).click();
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).baseVersion)
+      .toBe(retargeted.baseVersion + 1);
+    const updated = await mcp<StudioDocument>(studio);
+    expect(updated.project?.exploreControls?.map(({ id }) => id)).not.toContain(primary.id);
+    expect(updated.project?.frameBehaviors).toEqual(retargeted.project?.frameBehaviors);
   } finally {
     await request.dispose();
   }

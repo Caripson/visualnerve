@@ -210,7 +210,7 @@ These version 4 handlers require the Studio development preview or a compatible 
 
 Body actions resolve IDs in the captured world. For example, `apply impulse 4 0 to body event.bodyId` gives the event sprite's linked dynamic body a horizontal impulse of 4 N·s. The **Mass and impulse** example under **Window → Physics examples** lets you compare the effect at two masses.
 
-For `set control`, use a text parameter for the control UUID when sharing an editable example. A diagram copy updates that attachment to use the copied Explore control and preserves the script source.
+For `set control`, use a text parameter and choose a saved target under **Explore control** in the Behavior editor. A diagram copy updates that attachment to use the copied Explore control and preserves the script source. To remove an in-use control, change its target in the relevant Behavior or Explain step first.
 
 For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 

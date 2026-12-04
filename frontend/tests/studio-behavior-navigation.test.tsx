@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { createBehaviorDemo } from '../src/behaviors/demo';
 import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
 import { canRunBehavior } from '../src/behaviors/trust';
 import { blankGraph } from '../src/model/types';
+import { createSimulationGraph } from '../src/simulation/document';
+import { createBasicModel } from '../src/simulation/examples';
 import { withStudioProject } from '../src/studio/authoring';
 import { emptyStudioProject } from '../src/studio/document';
 import { StudioBehaviorEditor } from '../src/studio/StudioBehaviorEditor';
@@ -108,6 +110,80 @@ it.each([
     });
   },
 );
+
+it.each([
+  ['sprite', 'spriteActivated'],
+  ['frame', 'frameEntered'],
+] as const)('picks a saved Explore control for a %s script parameter', async (scope, event) => {
+  const saved = createSimulationGraph('Route editor', createBasicModel());
+  const [route, reserve] = saved.simulation!.edges.slice(0, 2).map(({ id: edgeId }, index) => ({
+    id: crypto.randomUUID(),
+    label: index === 0 ? 'Primary route' : 'Fallback route',
+    help: '',
+    unit: '',
+    target: { kind: 'edge-enabled' as const, edgeId },
+    input: { kind: 'boolean' as const, initial: true },
+  }));
+  const definition = {
+    id: crypto.randomUUID(),
+    name: 'Change network route',
+    version: 4,
+    source: `parameter route as text = "${route.id}"
+parameter caption as text
+on ${event}
+  local selected as text = route
+  set control selected to false
+  signal score caption
+end`,
+  };
+  const graph = setBehaviorLibrary(
+    withStudioProject(saved, {
+      ...emptyStudioProject(),
+      exploreControls: [route, reserve],
+    }),
+    { definitions: [definition], bindings: [] },
+  );
+  const binding = {
+    id: crypto.randomUUID(),
+    definitionId: definition.id,
+    enabled: false,
+    parameters: { caption: 'Route changed' },
+  };
+  const props = {
+    graph,
+    scope,
+    targetLabel: 'Checkout route',
+    onSaveDefinition: vi.fn(),
+    onSetBinding: vi.fn(),
+  };
+  const { rerender } = render(<StudioBehaviorEditor {...props} bindings={[binding]} />);
+  const target = screen.getByRole('combobox', { name: 'Explore control · route' });
+  expect(target).toHaveValue(route.id);
+  expect(within(target).getByRole('option', { name: 'Primary route (default)' })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'caption' })).toHaveValue('Route changed');
+
+  const legacyBinding = {
+    ...binding,
+    parameters: { ...binding.parameters, route: crypto.randomUUID() },
+  };
+  rerender(<StudioBehaviorEditor {...props} bindings={[legacyBinding]} />);
+  expect(target).toHaveValue('');
+  expect(
+    within(target).getByRole('option', { name: 'Unavailable Explore control' }),
+  ).toBeDisabled();
+  expect(props.onSetBinding).not.toHaveBeenCalled();
+
+  fireEvent.change(target, { target: { value: legacyBinding.parameters.route } });
+  expect(props.onSetBinding).not.toHaveBeenCalled();
+  fireEvent.change(target, { target: { value: reserve.id } });
+  await waitFor(() => expect(target).toBeEnabled());
+  expect(props.onSetBinding).toHaveBeenCalledExactlyOnceWith({
+    ...binding,
+    parameters: { ...binding.parameters, route: reserve.id },
+  });
+  expect(props.onSaveDefinition).not.toHaveBeenCalled();
+  expect(canRunBehavior(graph.diagram.id, definition)).toBe(false);
+});
 
 it('opens Model Behaviors at the eligible saved source for review and keeps approval explicit', () => {
   const graph = createBehaviorDemo('behaviors-cashier');

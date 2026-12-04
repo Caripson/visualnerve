@@ -2644,7 +2644,7 @@ type StudioActionExploreControlUpsert struct {
 	Type    string               `json:"type"`
 }
 
-// StudioActionExploreControlRemove. Remove a saved Explore control. An Explain step that references the control causes 422 STUDIO_EXPLORE_CONTROL_IN_USE. Retarget or remove those references first. These changes can be sent together in one ordered authoring batch. Returns the requested UUID as id, including when the target is already absent.
+// StudioActionExploreControlRemove. Remove a saved Explore control. An Explain step or a known target in an attached Studio Behavior causes 422 STUDIO_EXPLORE_CONTROL_IN_USE. Retarget or remove those references first. These changes can be sent together in one ordered authoring batch. Returns the requested UUID as id, including when the target is already absent.
 type StudioActionExploreControlRemove struct {
 	ControlID string `json:"controlId"`
 	Type      string `json:"type"`

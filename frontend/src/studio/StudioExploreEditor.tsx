@@ -3,7 +3,10 @@ import { Field } from '../components/Field';
 import { stableJson } from '../history/codec';
 import type { Graph } from '../model/types';
 import { validateStudioExploreControl, type StudioExploreControl } from './document';
-import { getStudioExploreTargetIssue } from './explore-controls';
+import {
+  getStudioExploreControlRemovalIssue,
+  getStudioExploreTargetIssue,
+} from './explore-controls';
 import './explore.css';
 
 type ChangeResult = void | boolean | Promise<void | boolean>;
@@ -272,6 +275,12 @@ export function StudioExploreEditor({
   const selected = controls.find(({ id }) => id === selectedId) ?? controls[0];
   const draft = editing?.draft ?? (selected && controlDraft(selected));
   const saved = draft && controls.find(({ id }) => id === draft.id);
+  const savedId = saved?.id;
+  const removalIssue = useMemo(
+    () =>
+      confirmRemoval && savedId ? getStudioExploreControlRemovalIssue(graph, savedId) : undefined,
+    [confirmRemoval, graph, savedId],
+  );
   const baseChanged =
     !!editing?.base &&
     !busy &&
@@ -599,9 +608,17 @@ export function StudioExploreEditor({
               role="group"
               aria-label="Confirm control removal"
             >
-              <p>Remove {saved.label} from Explore?</p>
+              {removalIssue ? (
+                <p role="alert">{removalIssue.message}</p>
+              ) : (
+                <p>Remove {saved.label} from Explore?</p>
+              )}
               <div className="studio-explore-actions">
-                <button type="button" disabled={busy || disabled} onClick={() => void remove()}>
+                <button
+                  type="button"
+                  disabled={busy || disabled || !!removalIssue}
+                  onClick={() => void remove()}
+                >
                   Confirm control removal
                 </button>
                 <button

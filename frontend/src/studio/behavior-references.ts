@@ -203,6 +203,12 @@ function studioBodyOperands(program: BehaviorProgram) {
   );
 }
 
+function studioExploreOperands(program: BehaviorProgram) {
+  return studioReferenceOperands(program, (statement) =>
+    statement.kind === 'setExploreControl' ? statement.control : undefined,
+  );
+}
+
 function studioReferenceParameters(program: BehaviorProgram, operands: Iterable<StudioOperand>) {
   const names = new Set<string>();
   for (const value of operands) if (value.kind === 'parameter') names.add(value.name);
@@ -214,44 +220,40 @@ export function studioBodyParameters(program: BehaviorProgram) {
 }
 
 export function studioExploreParameters(program: BehaviorProgram) {
-  return studioReferenceParameters(
-    program,
-    studioReferenceOperands(program, (statement) =>
-      statement.kind === 'setExploreControl' ? statement.control : undefined,
-    ),
-  );
+  return studioReferenceParameters(program, studioExploreOperands(program));
 }
 
 /** Follow known text operands and their saved values without executing handlers. */
-export function studioBehaviorTargetsBody(
+function studioBehaviorTargets(
   program: BehaviorProgram,
   bindings: BehaviorBindings,
-  bodyId: string,
-  spriteBodyId?: string,
+  operands: Iterable<StudioOperand>,
+  targetId: string,
+  fields: Readonly<Record<string, string | undefined>> = {},
 ): boolean {
   const defaults = new Map(
     program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
   );
-  for (const value of studioBodyOperands(program)) {
+  for (const value of operands) {
     switch (value.kind) {
       case 'literal':
-        if (value.value === bodyId) return true;
+        if (value.value === targetId) return true;
         break;
       case 'parameter':
         if (
           (Object.hasOwn(bindings, value.name)
             ? bindings[value.name]
-            : defaults.get(value.name)) === bodyId
+            : defaults.get(value.name)) === targetId
         )
           return true;
         break;
       case 'field':
-        if (value.name === 'event.bodyId' && spriteBodyId === bodyId) return true;
+        if (fields[value.name] === targetId) return true;
         break;
       case 'property':
         if (
           program.properties?.some(
-            ({ name, initialValue }) => name === value.name && initialValue === bodyId,
+            ({ name, initialValue }) => name === value.name && initialValue === targetId,
           )
         )
           return true;
@@ -259,4 +261,23 @@ export function studioBehaviorTargetsBody(
     }
   }
   return false;
+}
+
+export function studioBehaviorTargetsBody(
+  program: BehaviorProgram,
+  bindings: BehaviorBindings,
+  bodyId: string,
+  spriteBodyId?: string,
+): boolean {
+  return studioBehaviorTargets(program, bindings, studioBodyOperands(program), bodyId, {
+    'event.bodyId': spriteBodyId,
+  });
+}
+
+export function studioBehaviorTargetsExploreControl(
+  program: BehaviorProgram,
+  bindings: BehaviorBindings,
+  controlId: string,
+): boolean {
+  return studioBehaviorTargets(program, bindings, studioExploreOperands(program), controlId);
 }
