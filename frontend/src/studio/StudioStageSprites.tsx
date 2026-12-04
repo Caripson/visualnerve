@@ -161,13 +161,13 @@ function StageActivationButton({
         event.stopPropagation();
         const native = event.nativeEvent;
         const pointerType = 'pointerType' in native ? native.pointerType : undefined;
-        const input = pointerType
-          ? pointerType === 'touch'
+        // WebKit can label the click following a touch pointer sequence as mouse.
+        const input =
+          pointerType === 'touch'
             ? 'touch'
-            : 'pointer'
-          : event.detail === 0
-            ? 'keyboard'
-            : (pointer.current ?? 'pointer');
+            : event.detail === 0
+              ? 'keyboard'
+              : (pointer.current ?? 'pointer');
         pointer.current = undefined;
         onActivate(input);
       }}

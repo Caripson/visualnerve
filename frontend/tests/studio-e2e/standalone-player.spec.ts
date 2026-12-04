@@ -893,6 +893,7 @@ test('activates a published Chart binding by touch and keyboard in an offline Pl
 
 test('activates scripted Stage artwork from an offline ZIP after reviewing its exact source', async ({
   browser,
+  browserName,
   page,
 }) => {
   const fixture = scriptedStageFixture();
@@ -912,7 +913,7 @@ test('activates scripted Stage artwork from an offline ZIP after reviewing its e
     await standalone.goto(hosting.url);
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
-    const requests = await keepOffline(viewer);
+    const requests = await keepOffline(viewer, browserName === 'webkit');
     await open.setInputFiles({
       name: archive.name,
       mimeType: 'application/zip',
@@ -957,6 +958,126 @@ test('activates scripted Stage artwork from an offline ZIP after reviewing its e
     await activation.press('Enter');
     await expect(sprite).toHaveCSS('opacity', '0.83');
     await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('ignores a delayed Stage activation after changing Explain steps in an offline Player ZIP', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const { envelope, definition, sceneId, spriteId } = scriptedStageFixture();
+  const project = getStudioProject(envelope.graph)!;
+  const checkpoints = [
+    { title: 'Try the artwork', frame: 0 },
+    { title: 'Review the next step', frame: 15 },
+  ];
+  project.explainSteps = checkpoints.map(({ title, frame }) => {
+    const markerId = crypto.randomUUID();
+    project.markers!.push({ id: markerId, name: title, sceneId, frame });
+    return {
+      id: crypto.randomUUID(),
+      title,
+      instruction: '',
+      nodeIds: [],
+      edgeIds: [],
+      score: { markerId, mode: 'reset' },
+      pauseForExperiment: true,
+    };
+  });
+  const { content } = projectStudioPlayer(
+    envelope.graph,
+    {
+      sceneIds: [sceneId],
+      explainStepIds: project.explainSteps.map(({ id }) => id),
+      controlIds: [],
+    },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    const acknowledgement = await standalone.evaluateHandle(() => {
+      const NativeWorker = window.Worker;
+      let delayNext = false;
+      let deliver: (() => void) | undefined;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          this.addEventListener('message', (message) => {
+            if (!delayNext || message.data.kind !== 'studio-activation-result') return;
+            delayNext = false;
+            message.stopImmediatePropagation();
+            deliver = () => this.onmessage?.call(this, message);
+          });
+        }
+      };
+      return {
+        arm: () => {
+          delayNext = true;
+        },
+        waiting: () => deliver !== undefined,
+        release: () => {
+          const send = deliver;
+          deliver = undefined;
+          send?.();
+        },
+      };
+    });
+    await open.setInputFiles({
+      name: 'stage-acknowledgement.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const activation = playerButton(stage, `Activate ${actor}`);
+    const sprite = stage.locator(`[data-sprite-id="${spriteId}"]`);
+    const status = player.getByLabel('Playback status', { exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+    await expect(sources.getByLabel(`Source for ${definition.name}`, { exact: true })).toHaveText(
+      definition.source,
+    );
+    await playerButton(sources, `Allow ${definition.name}`).click();
+
+    const step = player.getByRole('region', { name: 'Current Explain step', exact: true });
+    const paused = step.getByText('Experiment paused', { exact: true });
+    await playerButton(player, 'Explain').click();
+    await expect(step.getByRole('heading', { name: checkpoints[0].title })).toBeVisible();
+    await expect(paused).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    await acknowledgement.evaluate((gate) => gate.arm());
+    await activation.click();
+    await expect.poll(() => acknowledgement.evaluate((gate) => gate.waiting())).toBe(true);
+
+    await playerButton(player, 'Next step').click();
+    await expect(step.getByRole('heading', { name: checkpoints[1].title })).toBeVisible();
+    await expect(paused).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    await expect(player.getByText('Live frame 15', { exact: true })).toBeVisible();
+    await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
+
+    await acknowledgement.evaluate((gate) => gate.release());
+    await expect(paused).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    await expect(sprite).toHaveCSS('opacity', '1');
+    await activation.press('Enter');
+    await expect(paused).toBeHidden();
+    await expect(status).toHaveText('Playing');
+    await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await expect(sprite).toHaveCSS('opacity', '0.81');
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

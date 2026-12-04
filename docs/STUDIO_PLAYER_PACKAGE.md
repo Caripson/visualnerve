@@ -84,6 +84,8 @@ Use **Play**, **Pause**, and **Reset** to control the run. Depending on the pack
 
 An **Explain** step with published experiment controls can run the model without a Score marker. **Pause for experiment** opens the step with the model paused. Choose **Play** to advance the model. **Reset** returns to the first step and restores its starting values and playback setting.
 
+A Stage or Charts activation can resume the paused Explain step where it was selected. Changing steps applies the new step's playback settings immediately. A pending acknowledgement from the previous step leaves the new step's playback setting intact.
+
 A published Chart node with a saved **Go to marker** action is a playback control. Click or tap the node, or focus it and press Enter or Space. Stage jumps to the marker in the captured run. In **Explain**, the current step stays selected. Player replay includes the Chart input.
 
 A version 4 Behavior fault pauses the current run and shows the failing attachment and code location. Use **Reset** to rebuild the captured scene and scenario, or **Stop** to end that run.

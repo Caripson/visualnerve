@@ -243,12 +243,17 @@ function PlayerSession({
     );
   }
 
-  async function activateChart(nodeId: string) {
-    const activated = await inAudienceView((signal) =>
-      runtime.activateChart(nodeId, selection, signal),
-    );
+  async function activateInAudience(change: (signal: AbortSignal) => Promise<void>) {
+    const resumeStep = explain && presentation.getState().status === 'paused';
+    const activated = await inAudienceView(change);
     const active = presentation.getState();
-    if (activated && explain && active.explainStepId === stepId && active.status === 'paused')
+    if (
+      activated &&
+      resumeStep &&
+      active.open &&
+      active.explainStepId === stepId &&
+      active.status === 'paused'
+    )
       await presentation.play();
   }
 
@@ -509,10 +514,11 @@ function PlayerSession({
                 spriteActivationIndex={runtime.spriteActivationIndex}
                 enabled={canActivate}
                 onActivate={(id, input) =>
-                  void act(async () => {
-                    await runtime.activateSprite(id, input, selection);
-                    if (explain && player.status === 'paused') await presentation.play();
-                  })
+                  void act(() =>
+                    activateInAudience((signal) =>
+                      runtime.activateSprite(id, input, selection, signal),
+                    ),
+                  )
                 }
               />
             )}
@@ -529,7 +535,11 @@ function PlayerSession({
               edgeEnabled={readout.edgeEnabled}
               chartActivationIds={runtime.chartActivationIds}
               enabled={canActivate}
-              onActivate={(id) => void act(() => activateChart(id))}
+              onActivate={(id) =>
+                void act(() =>
+                  activateInAudience((signal) => runtime.activateChart(id, selection, signal)),
+                )
+              }
             />
             <StudioExploreReadout surface="Charts" facts={exploreFacts} />
           </section>

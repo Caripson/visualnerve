@@ -356,6 +356,7 @@ export class StudioPlayerRuntime {
     spriteId: string,
     input: Exclude<StudioSpriteActivationInput, 'api'>,
     selection?: PlayerRunSelection,
+    signal?: AbortSignal,
   ) {
     return this.enqueue(async () => {
       const scripted = this.spriteActivationIds.has(spriteId);
@@ -366,8 +367,8 @@ export class StudioPlayerRuntime {
           ? ({ kind: 'goto', markerId } as const)
           : undefined;
       if (!intent) throw new Error('Choose a saved Stage activation.');
-      await this.activate(intent, selection);
-    });
+      await this.activate(intent, selection, signal);
+    }, signal);
   }
 
   activateChart(nodeId: string, selection?: PlayerRunSelection, signal?: AbortSignal) {
