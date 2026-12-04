@@ -237,6 +237,46 @@ test('opens the other surface when docking a solo view and keeps that split acro
   await expectBefore(stage, charts, 'y');
 });
 
+test('moves both surfaces by their titles in a wide, short workspace', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const charts = page.locator('.studio-dock-charts');
+  const stage = page.locator('.studio-dock-stage');
+  const chartsTitle = charts.getByRole('heading', { name: 'Charts', exact: true });
+  const stageTitle = stage.getByRole('heading', { name: 'Stage', exact: true });
+  const chartsTitleText = chartsTitle.locator('.studio-dock-surface-title');
+  const stageTitleText = stageTitle.locator('.studio-dock-surface-title');
+
+  await page.setViewportSize({ width: 1440, height: 450 });
+  await expectBefore(charts, stage, 'x');
+  await dragSurface(page, stageTitleText, { edge: 'left' });
+  await expectBefore(stage, charts, 'x');
+
+  await dragSurface(page, chartsTitleText, { surface: 'stage', pane: stage });
+  await expectBefore(charts, stage, 'x');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const stageGrip = stage.getByRole('button', { name: 'Move Stage panel', exact: true });
+  await expect(stageGrip).toHaveAttribute('aria-keyshortcuts', /Alt\+ArrowUp/);
+  await stageGrip.press('Alt+ArrowUp');
+  await expectBefore(stage, charts, 'y');
+
+  await page.setViewportSize({ width: 1440, height: 450 });
+  await expectBefore(stage, charts, 'x');
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  await window.click();
+  await page.getByText('Arrange surfaces', { exact: true }).click();
+  const placement = page.getByRole('combobox', { name: 'Stage placement', exact: true });
+  await expect(placement).toHaveValue('left');
+  await expect(placement.locator('option')).toHaveText(['Left', 'Right']);
+  await window.press('Escape');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectBefore(stage, charts, 'y');
+});
+
 test.describe('Studio surface touch', () => {
   test.use({ hasTouch: true });
 

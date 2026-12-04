@@ -16,7 +16,8 @@ import './dock.css';
 const basePanelIds = ['cast', 'inspector', 'score'] as const;
 const previousPanelIds = [...basePanelIds, 'code'] as const;
 const panelIds = [...previousPanelIds, 'diagnostics'] as const;
-const surfacePlacements = ['left', 'right', 'top', 'bottom'] as const;
+const sidePlacements = ['left', 'right'] as const;
+const surfacePlacements = [...sidePlacements, 'top', 'bottom'] as const;
 const placements = [...surfacePlacements, 'floating'] as const;
 const placementNames = {
   left: 'Left',
@@ -491,7 +492,8 @@ export function StudioDock({
       if (member !== id) states[member] = panelWithGeometry(states[member], panel);
     return states;
   };
-  const compact = dimensions.width < 720 || dimensions.height < 294;
+  const narrow = dimensions.width < 720;
+  const compact = narrow || dimensions.height < 294;
   useLayoutEffect(() => {
     if (!compact || !compactAudienceSurface || surfaceOnly) return;
     const showStage = stageOpen && (compactAudienceSurface === 'stage' || !chartsOpen);
@@ -611,9 +613,20 @@ export function StudioDock({
   const canvasRow = top.length + 1;
   const canvasColumn = left.length + 1;
   const deskColumns = desk && regular;
+  const movableSurfaces = desk && !narrow && !surfaceOnly && !overlay;
+  const canStackSurfaces = dimensions.height >= 2 * minSplitSurface.height;
+  const availableSurfacePlacements: readonly SurfacePlacement[] = canStackSurfaces
+    ? surfacePlacements
+    : sidePlacements;
   const surfaceLayout = layout.surfaceLayout ?? defaultSurfaceLayout;
-  const { stagePlacement, stageSize } = surfaceLayout;
-  const split = deskColumns && chartsOpen && stageOpen && !!layout.surfaceLayout;
+  const { stagePlacement: savedStagePlacement, stageSize } = surfaceLayout;
+  const stagePlacement =
+    canStackSurfaces || !stackDock(savedStagePlacement)
+      ? savedStagePlacement
+      : savedStagePlacement === 'top'
+        ? 'left'
+        : 'right';
+  const split = movableSurfaces && chartsOpen && stageOpen && (compact || !!layout.surfaceLayout);
   const verticalSplit = split && stackDock(stagePlacement);
   const horizontalSplit = split && !verticalSplit;
   const stageFirst = stagePlacement === 'left' || stagePlacement === 'top';
@@ -703,7 +716,7 @@ export function StudioDock({
       ...layout,
       chartsOpen: true,
       stageOpen: true,
-      surfaceLayout: { stagePlacement, stageSize: size },
+      surfaceLayout: { stagePlacement: savedStagePlacement, stageSize: size },
     });
   };
 
@@ -961,7 +974,7 @@ export function StudioDock({
       event.button !== 0 ||
       event.isPrimary === false ||
       drag.current ||
-      !deskColumns ||
+      !movableSurfaces ||
       (control && control !== grip) ||
       !grip ||
       !capturePointer(event, grip)
@@ -1038,7 +1051,8 @@ export function StudioDock({
     const deltaX = event.clientX - active.startX;
     const deltaY = event.clientY - active.startY;
     if (active.kind === 'surface-size') {
-      if (!split || active.source !== layout.surfaceLayout) return;
+      if (!split || active.source !== layout.surfaceLayout || active.placement !== stagePlacement)
+        return;
       const vertical = stackDock(active.placement);
       const delta = vertical ? deltaY : deltaX;
       if (delta === 0) {
@@ -1054,7 +1068,7 @@ export function StudioDock({
       return;
     }
     if (active.kind === 'surface-move') {
-      if (!deskColumns || active.source !== layout.surfaceLayout) return;
+      if (!movableSurfaces || active.source !== layout.surfaceLayout) return;
       const bounds = body.current?.getBoundingClientRect();
       if (!bounds?.width || !bounds.height || Math.hypot(deltaX, deltaY) < 6) {
         setDrop(undefined);
@@ -1062,6 +1076,8 @@ export function StudioDock({
       }
       const { clientX, clientY } = event;
       const zone = dropPlacement(bounds, clientX, clientY);
+      const edge =
+        zone && zone !== 'floating' && availableSurfacePlacements.includes(zone) ? zone : undefined;
       const other = active.id === 'stage' ? 'charts' : 'stage';
       const otherPane = other === 'charts' ? chartsPane.current : stagePane.current;
       const otherVisible = other === 'charts' ? !chartsCovered : !stageCovered;
@@ -1069,8 +1085,8 @@ export function StudioDock({
         other === 'charts' ? oppositePlacement[stagePlacement] : stagePlacement;
       const hit = document.elementFromPoint(clientX, clientY);
       const overHeader = hit?.closest('.studio-dock-surface-header');
-      const swap = otherVisible && otherPane?.contains(hit) && (overHeader || zone === 'floating');
-      const placement = swap ? otherPlacement : zone === 'floating' ? undefined : zone;
+      const swap = otherVisible && otherPane?.contains(hit) && (overHeader || !edge);
+      const placement = swap ? otherPlacement : edge;
       if (done) {
         if (placement) arrangeSurface(active.id, placement);
       } else
@@ -1153,7 +1169,11 @@ export function StudioDock({
       type="button"
       className="studio-dock-drag"
       aria-label={`Move ${surfaceNames[id]} panel`}
-      aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
+      aria-keyshortcuts={
+        canStackSurfaces
+          ? 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown'
+          : 'Alt+ArrowLeft Alt+ArrowRight'
+      }
       title={
         chartsOpen && stageOpen
           ? 'Drag to an edge to dock, onto the other panel’s title bar to swap, or use Alt+arrow.'
@@ -1166,7 +1186,8 @@ export function StudioDock({
           event.ctrlKey ||
           event.metaKey ||
           !placement ||
-          placement === 'floating'
+          placement === 'floating' ||
+          !availableSurfacePlacements.includes(placement)
         )
           return;
         event.preventDefault();
@@ -1309,9 +1330,9 @@ export function StudioDock({
     }
   };
 
-  const compactStage = desk && compact && stageOpen && (!chartsOpen || compactSurface === 'stage');
+  const compactStage = desk && narrow && stageOpen && (!chartsOpen || compactSurface === 'stage');
   const stageCovered =
-    fullCharts || !!overlay || (!stageOnly && (!stageOpen || (desk && compact && !compactStage)));
+    fullCharts || !!overlay || (!stageOnly && (!stageOpen || (desk && narrow && !compactStage)));
   const chartsCovered = !fullCharts && (!!overlay || stageOnly || !chartsOpen || compactStage);
   const stageStyle: CSSProperties =
     preview && inspectorColumn >= 0
@@ -1394,7 +1415,7 @@ export function StudioDock({
           role={showSwitcher ? undefined : 'presentation'}
           data-empty={!showSwitcher || undefined}
         >
-          {desk && chartsOpen && (compact || !!overlay) && (
+          {desk && chartsOpen && (narrow || !!overlay) && (
             <button
               type="button"
               aria-pressed={!chartsCovered}
@@ -1403,7 +1424,7 @@ export function StudioDock({
               Charts
             </button>
           )}
-          {((compact && stageOpen) || (!!overlay && (!desk || !chartsOpen))) && (
+          {((narrow && stageOpen) || (!!overlay && (!desk || !chartsOpen))) && (
             <button
               type="button"
               aria-pressed={!stageCovered}
@@ -1612,7 +1633,7 @@ export function StudioDock({
                     )}
                 </div>
               </details>
-              <details className="studio-dock-arrange" hidden={compact}>
+              <details className="studio-dock-arrange" hidden={!movableSurfaces}>
                 <summary>Arrange surfaces</summary>
                 <div>
                   {(Object.keys(surfaceNames) as SurfaceId[]).map((id) => (
@@ -1624,7 +1645,7 @@ export function StudioDock({
                           arrangeSurface(id, event.target.value as SurfacePlacement)
                         }
                       >
-                        {surfacePlacements.map((placement) => (
+                        {availableSurfacePlacements.map((placement) => (
                           <option key={placement} value={placement}>
                             {placementNames[placement]}
                           </option>
@@ -1671,7 +1692,7 @@ export function StudioDock({
             aria-hidden="true"
             data-surfaces={drop.surfaceOnly}
           >
-            {(drop.surfaceOnly ? surfacePlacements : placements).map((placement) => (
+            {(drop.surfaceOnly ? availableSurfacePlacements : placements).map((placement) => (
               <div
                 key={placement}
                 className="studio-dock-drop-zone"
@@ -1706,11 +1727,11 @@ export function StudioDock({
           >
             <header
               className="studio-dock-panel-header studio-dock-surface-header"
-              data-movable={deskColumns}
+              data-movable={movableSurfaces}
               hidden={surfaceOnly}
               onPointerDown={(event) => startSurface(event, 'charts')}
             >
-              {deskColumns && surfaceGrip('charts')}
+              {movableSurfaces && surfaceGrip('charts')}
               <h2>
                 <span className="studio-dock-surface-title">Charts</span>
               </h2>
@@ -1733,11 +1754,11 @@ export function StudioDock({
           {desk && (
             <header
               className="studio-dock-panel-header studio-dock-surface-header"
-              data-movable={deskColumns}
+              data-movable={movableSurfaces}
               hidden={surfaceOnly}
               onPointerDown={(event) => startSurface(event, 'stage')}
             >
-              {deskColumns && surfaceGrip('stage')}
+              {movableSurfaces && surfaceGrip('stage')}
               <h2>
                 <span className="studio-dock-surface-title">Stage</span>
               </h2>
