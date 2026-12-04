@@ -375,8 +375,17 @@ export function upsertStudioPhysicsScenario(graph: Graph, scenario: StudioPhysic
 export function removeStudioPhysicsScenario(graph: Graph, scenarioId: string): Graph {
   if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
   const project = projectOf(graph);
-  if (!project.physicsScenarios?.some(({ id }) => id === scenarioId)) return graph;
-  const { physicsScenarios, ...rest } = project;
+  const { physicsScenarios = [], ...rest } = project;
+  const index = physicsScenarios.findIndex(({ id }) => id === scenarioId);
+  if (index < 0) return graph;
+  const step = project.explainSteps?.find(({ score }) => score?.physicsScenarioId === scenarioId);
+  if (step)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_PHYSICS_SCENARIO_IN_USE',
+      `diagram.settings.studio.physicsScenarios.${index}.id`,
+      `Explain step “${step.title}” uses this physics scenario. Choose another starting set for the step before removing it.`,
+    );
   const remaining = physicsScenarios.filter(({ id }) => id !== scenarioId);
   return withStudioProject(
     graph,

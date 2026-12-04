@@ -40014,7 +40014,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the saved physics scenario. Existing runs continue with their original capture. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the saved physics scenario. A referencing Explain reset step returns 422 STUDIO_PHYSICS_SCENARIO_IN_USE. Retarget or remove that step first. Existing runs continue with their original capture. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "scenarioId": {
                 "format": "uuid",
@@ -41383,6 +41383,12 @@
                 "enum": [
                   "reset"
                 ],
+                "type": "string"
+              },
+              "physicsScenarioId": {
+                "description": "Select a saved starting body set for this reset. Use null to activate all bodies or omit the field to use the current playback selection.",
+                "format": "uuid",
+                "nullable": true,
                 "type": "string"
               },
               "scenarioId": {

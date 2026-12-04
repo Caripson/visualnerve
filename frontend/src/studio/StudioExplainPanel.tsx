@@ -8,6 +8,7 @@ import {
   type StoryboardView,
 } from '../presentation/storyboard';
 import type { Scene, StudioExplainStep, StudioExploreControl, StudioMarker } from './document';
+import type { StudioPhysicsScenario } from './physics-definition';
 import './explain-panel.css';
 
 type ExplainResult = void | boolean | Promise<void | boolean>;
@@ -22,6 +23,7 @@ interface StudioExplainPanelProps {
   markers?: readonly StudioMarker[];
   scenes?: readonly Pick<Scene, 'id' | 'name'>[];
   exploreControls?: readonly StudioExploreControl[];
+  physicsScenarios?: readonly StudioPhysicsScenario[];
   selection?: ChartSelection;
   getView?: () => StoryboardView | undefined | Promise<StoryboardView | undefined>;
   onSave: (step: StudioExplainStep) => ExplainResult;
@@ -96,6 +98,7 @@ export function StudioExplainPanel({
   markers = [],
   scenes = [],
   exploreControls = [],
+  physicsScenarios,
   selection,
   getView,
   onSave,
@@ -152,6 +155,9 @@ export function StudioExplainPanel({
   const markerCounts = new Map<string, number>();
   for (const { name } of markers) markerCounts.set(name, (markerCounts.get(name) ?? 0) + 1);
   const scenarioMissing = score?.scenarioId && !scenarios.some(({ id }) => id === score.scenarioId);
+  const physicsScenarioId = score?.physicsScenarioId;
+  const physicsScenarioMissing =
+    physicsScenarioId && !physicsScenarios?.some(({ id }) => id === physicsScenarioId);
 
   useLayoutEffect(() => {
     if (newStep) instructionTitle.current?.focus();
@@ -468,17 +474,13 @@ export function StudioExplainPanel({
                   <Field title="Simulation scenario">
                     <select
                       value={score.scenarioId ?? ''}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        const { scenarioId: _scenarioId, ...reset } = score;
+                        const scenarioId = event.currentTarget.value;
                         update({
-                          score: {
-                            markerId: score.markerId,
-                            mode: 'reset',
-                            ...(event.currentTarget.value
-                              ? { scenarioId: event.currentTarget.value }
-                              : {}),
-                          },
-                        })
-                      }
+                          score: { ...reset, ...(scenarioId ? { scenarioId } : {}) },
+                        });
+                      }}
                     >
                       <option value="">Base scenario</option>
                       {scenarioMissing && (
@@ -494,6 +496,39 @@ export function StudioExplainPanel({
                     </select>
                   </Field>
                 )}
+                {score.mode === 'reset' &&
+                  (physicsScenarios || physicsScenarioId !== undefined) && (
+                    <Field title="Physics scenario">
+                      <select
+                        value={physicsScenarioId === null ? 'all' : (physicsScenarioId ?? '')}
+                        onChange={(event) => {
+                          const { physicsScenarioId: _physicsScenarioId, ...reset } = score;
+                          const selection = event.currentTarget.value;
+                          update({
+                            score: {
+                              ...reset,
+                              ...(selection
+                                ? { physicsScenarioId: selection === 'all' ? null : selection }
+                                : {}),
+                            },
+                          });
+                        }}
+                      >
+                        <option value="">Use playback selection</option>
+                        <option value="all">All bodies</option>
+                        {physicsScenarioMissing && (
+                          <option value={physicsScenarioId} disabled>
+                            Missing physics scenario · {physicsScenarioId}
+                          </option>
+                        )}
+                        {physicsScenarios?.map(({ id, name }) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  )}
               </>
             )}
             {(error || changedBase) && (

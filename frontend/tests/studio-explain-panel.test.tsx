@@ -197,3 +197,61 @@ it('shows missing references and clears a reset scenario while preserving the or
     }),
   );
 });
+
+it('saves each physics reset choice independently of the simulation scenario', async () => {
+  const saved = vi.fn();
+  const physics = { id: crypto.randomUUID(), name: 'Light ball only', initialBodyIds: [] };
+  function Demo() {
+    const [existing, setExisting] = useState<StudioExplainStep>({
+      ...step('saved', 'Compare'),
+      score: { markerId: marker.id, mode: 'reset' },
+    });
+    return (
+      <StudioExplainPanel
+        graph={graph}
+        steps={[existing]}
+        markers={[marker]}
+        physicsScenarios={[physics]}
+        onSave={(updated) => {
+          saved(updated.score);
+          setExisting(updated);
+        }}
+        onMove={vi.fn()}
+        onRemove={vi.fn()}
+      />
+    );
+  }
+  render(<Demo />);
+  const physicsPicker = screen.getByRole('combobox', { name: 'Physics scenario' });
+  const modelPicker = screen.getByRole('combobox', { name: 'Simulation scenario' });
+  const save = screen.getByRole('button', { name: 'Save step' });
+  const reset = { markerId: marker.id, mode: 'reset', scenarioId: 'rush' };
+
+  expect(physicsPicker).toHaveDisplayValue('Use playback selection');
+  fireEvent.change(physicsPicker, { target: { value: physics.id } });
+  fireEvent.change(modelPicker, { target: { value: 'rush' } });
+  fireEvent.click(save);
+  await waitFor(() => expect(save).toBeDisabled());
+  expect(saved).toHaveBeenLastCalledWith({ ...reset, physicsScenarioId: physics.id });
+
+  fireEvent.change(physicsPicker, { target: { value: 'all' } });
+  fireEvent.click(save);
+  await waitFor(() => expect(save).toBeDisabled());
+  expect(saved).toHaveBeenLastCalledWith({ ...reset, physicsScenarioId: null });
+  expect(physicsPicker).toHaveDisplayValue('All bodies');
+  expect(modelPicker).toHaveDisplayValue('Rush hour');
+
+  fireEvent.change(physicsPicker, { target: { value: '' } });
+  fireEvent.click(save);
+  await waitFor(() => expect(save).toBeDisabled());
+  expect(saved).toHaveBeenLastCalledWith(reset);
+
+  fireEvent.change(physicsPicker, { target: { value: physics.id } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Score transition' }), {
+    target: { value: 'continue' },
+  });
+  expect(physicsPicker).not.toBeInTheDocument();
+  fireEvent.click(save);
+  await waitFor(() => expect(save).toBeDisabled());
+  expect(saved).toHaveBeenLastCalledWith({ markerId: marker.id, mode: 'continue' });
+});

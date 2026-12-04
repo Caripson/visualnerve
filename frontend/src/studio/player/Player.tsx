@@ -438,7 +438,7 @@ function PlayerSession({
                   </select>
                 </label>
               )}
-              {!!project.physicsScenarios?.length && (
+              {runtime.viewerPhysicsScenarios.length > 0 && (
                 <label>
                   Physics scenario
                   <select
@@ -450,7 +450,7 @@ function PlayerSession({
                     }}
                   >
                     <option value="">All bodies</option>
-                    {project.physicsScenarios.map(({ id, name }) => (
+                    {runtime.viewerPhysicsScenarios.map(({ id, name }) => (
                       <option key={id} value={id}>
                         {name}
                       </option>
@@ -468,7 +468,7 @@ function PlayerSession({
         {graph.simulation && (
           <span aria-label="Active scenario">{activeScenario?.name ?? 'Base scenario'}</span>
         )}
-        {!!project.physicsScenarios?.length && (
+        {(!!project.physicsScenarios?.length || currentStep?.score?.physicsScenarioId === null) && (
           <span aria-label="Active physics scenario">{physicsScenario?.name ?? 'All bodies'}</span>
         )}
         {scene && <span aria-label="Live scene">{scene.name}</span>}

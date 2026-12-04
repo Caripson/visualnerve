@@ -506,6 +506,8 @@ Use `physics.body.update` with partial `changes.pose` to edit a saved body's sta
 
 Use `physics.scenario.upsert` to save a named initial body set and `physics.scenario.remove` to remove it. Select it with `physicsScenarioId` when starting a Studio run. Player package preparation accepts the default physics scenario in `options` and optional alternative physics scenario IDs in `selection`. [Physics scenario commands](STUDIO_DEV_MCP.md#choose-a-physics-scenario)
 
+For `explainStep.upsert` with a Score reset, set `score.physicsScenarioId` to a saved UUID or `null` for all bodies. Omission uses the playback selection. Named physics dependencies follow their published Explain steps. [Explain step authoring](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 Use `sprite.reorder` with `spriteId` and `order` to change the saved drawing order. The order can be `forward`, `backward`, `front` or `back`. Read `project.sprites` from back to front. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 Use `span.ranges.update` with `sceneId` and `edits` to move or trim several saved spans together. Each edit specifies `spanId`, `channelId`, `firstFrame` and `endFrame`. The bridge validates the final ranges as one action and preserves span-relative keyframes. [Score range fields and errors](STUDIO_DEV_MCP.md#edit-saved-studio-objects)

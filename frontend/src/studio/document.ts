@@ -215,7 +215,12 @@ export interface StudioExplainStep {
   nodeIds: UUID[];
   edgeIds: UUID[];
   view?: StoryboardView;
-  score?: { markerId: UUID; mode: 'continue' | 'reset'; scenarioId?: string };
+  score?: {
+    markerId: UUID;
+    mode: 'continue' | 'reset';
+    scenarioId?: string;
+    physicsScenarioId?: UUID | null;
+  };
   pauseForExperiment: boolean;
   exploreControlIds?: UUID[];
 }
@@ -1247,7 +1252,12 @@ export function validateStudioExplainStep(
   if (Object.hasOwn(step, 'view')) explainView(step.view, `${path}.view`, fields);
   if (!Object.hasOwn(step, 'score')) return;
   const scorePath = `${path}.score`;
-  const score = fields(step.score, scorePath, ['mode', 'markerId'], ['scenarioId']);
+  const score = fields(
+    step.score,
+    scorePath,
+    ['mode', 'markerId'],
+    ['scenarioId', 'physicsScenarioId'],
+  );
   identity(score.markerId, `${scorePath}.markerId`);
   requireValue(
     score.mode === 'continue' || score.mode === 'reset',
@@ -1263,6 +1273,15 @@ export function validateStudioExplainStep(
       `${scorePath}.scenarioId`,
       'Choose a saved simulation scenario only when resetting the run.',
     );
+  if (Object.hasOwn(score, 'physicsScenarioId')) {
+    const scenarioPath = `${scorePath}.physicsScenarioId`;
+    requireValue(
+      score.mode === 'reset',
+      scenarioPath,
+      'Choose a physics scenario only when resetting the run.',
+    );
+    if (score.physicsScenarioId !== null) identity(score.physicsScenarioId, scenarioPath);
+  }
 }
 
 function validateExplainSteps(
@@ -1270,6 +1289,7 @@ function validateExplainSteps(
   graph: Graph,
   markers: ReadonlyMap<UUID, StudioMarker> | undefined,
   exploreControls: ReadonlyMap<UUID, StudioExploreControl> | undefined,
+  physicsScenarios: ReadonlyMap<UUID, StudioPhysicsScenario> | undefined,
   fields: FieldCheck,
 ) {
   if (!Object.hasOwn(project, 'explainSteps')) return;
@@ -1293,7 +1313,7 @@ function validateExplainSteps(
         `Explore control missing from step “${step.title}”.`,
       );
     if (!step.score) continue;
-    const { markerId, scenarioId } = step.score;
+    const { markerId, scenarioId, physicsScenarioId } = step.score;
     requireValue(
       markers?.has(markerId),
       `${stepsPath}.${index}.score.markerId`,
@@ -1305,6 +1325,11 @@ function validateExplainSteps(
           graph.simulation.scenarios.some((scenario) => scenario?.id === scenarioId)),
       `${stepsPath}.${index}.score.scenarioId`,
       `Explain step “${step.title}” references a missing simulation scenario. Choose another scenario or use the default.`,
+    );
+    requireValue(
+      typeof physicsScenarioId !== 'string' || physicsScenarios?.has(physicsScenarioId),
+      `${stepsPath}.${index}.score.physicsScenarioId`,
+      `Explain step “${step.title}” references a missing physics scenario. Choose another starting set.`,
     );
   }
   if (references > STORYBOARD_REFERENCE_LIMIT)
@@ -1840,7 +1865,6 @@ function validateProject(
   validateTempoPoints(project, scenes, fields);
   validateTransitionPoints(project, scenes, fields);
   const exploreControls = validateExploreControls(project, fields);
-  validateExplainSteps(project, graph, markers, exploreControls, fields);
   validateBehaviorInstances(project, sprites, spans, scenes, markers, graph, fields, nodeIds);
   const hasPhysics = Object.hasOwn(project, 'physics');
   const hasBodies = Object.hasOwn(project, 'bodies');
@@ -1866,18 +1890,19 @@ function validateProject(
     );
     colliderIds.add(id);
   }
+  let physicsScenarios: Map<UUID, StudioPhysicsScenario> | undefined;
   if (Object.hasOwn(project, 'physicsScenarios')) {
     const path = `${projectPath}.physicsScenarios`;
     requireValue(hasPhysics, path, 'A physics scenario requires a Studio physics world.');
-    const scenarios = readCollection(
+    physicsScenarios = readCollection(
       project.physicsScenarios,
       'physicsScenarios',
       validateStudioPhysicsScenario,
       fields,
     );
-    if (scenarios.size > studioPhysicsScenarioLimit)
+    if (physicsScenarios.size > studioPhysicsScenarioLimit)
       limit(path, `Studio supports up to ${studioPhysicsScenarioLimit} physics scenarios.`);
-    for (const [index, scenario] of [...scenarios.values()].entries())
+    for (const [index, scenario] of [...physicsScenarios.values()].entries())
       for (const [bodyIndex, id] of scenario.initialBodyIds.entries())
         requireValue(
           bodies?.has(id),
@@ -1885,6 +1910,7 @@ function validateProject(
           'Choose a body in this Studio project.',
         );
   }
+  validateExplainSteps(project, graph, markers, exploreControls, physicsScenarios, fields);
 
   let total = 0;
   for (const { byteLength } of assets.values()) total += byteLength;
@@ -2220,7 +2246,11 @@ export function remapStudioGraph(
     step.edgeIds = step.edgeIds.map((id) => edgeIds?.get(id) ?? id);
     if (step.exploreControlIds)
       step.exploreControlIds = step.exploreControlIds.map((id) => remap('exploreControls', id));
-    if (step.score) step.score.markerId = remap('markers', step.score.markerId);
+    if (step.score) {
+      step.score.markerId = remap('markers', step.score.markerId);
+      if (typeof step.score.physicsScenarioId === 'string')
+        step.score.physicsScenarioId = remap('physicsScenarios', step.score.physicsScenarioId);
+    }
   }
   for (const { target } of studio.exploreControls ?? []) {
     if (target.kind === 'edge-enabled')

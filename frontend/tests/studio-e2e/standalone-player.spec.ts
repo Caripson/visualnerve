@@ -1275,6 +1275,178 @@ test('resets the selected starting bodies from a reviewed offline Player ZIP', a
   }
 });
 
+test('keeps Explain reset physics scenarios separate from the audience preference in an offline ZIP', async ({
+  browser,
+  page,
+}) => {
+  const graph = createStudioPhysicsExample('impulse');
+  const title = 'Explain starting bodies';
+  graph.diagram.name = title;
+  const project = getStudioProject(graph)!;
+  delete graph.diagram.settings.behaviors;
+  delete project.behaviorInstances;
+  const sceneId = project.scenes[0].id;
+  const start = { id: crypto.randomUUID(), sceneId, frame: 0, name: 'Start' };
+  const checkpoint = { id: crypto.randomUUID(), sceneId, frame: 24, name: 'Checkpoint' };
+  project.markers = [start, checkpoint];
+  const light = project.sprites.find(({ name }) => name === 'Light ball')!;
+  const heavy = project.sprites.find(({ name }) => name === 'Heavy ball')!;
+  const preference = {
+    id: crypto.randomUUID(),
+    name: 'Light only',
+    initialBodyIds: [light.bodyId!],
+  };
+  const explainOnly = {
+    id: crypto.randomUUID(),
+    name: 'Heavy only',
+    initialBodyIds: [heavy.bodyId!],
+  };
+  const hidden = { id: crypto.randomUUID(), name: 'Private physics trial', initialBodyIds: [] };
+  project.physicsScenarios = [preference, explainOnly, hidden];
+  const steps = [
+    {
+      title: 'Start with the heavy ball',
+      score: { markerId: start.id, mode: 'reset', physicsScenarioId: explainOnly.id },
+    },
+    { title: 'Continue the same world', score: { markerId: checkpoint.id, mode: 'continue' } },
+    {
+      title: 'Reset with all bodies',
+      score: { markerId: start.id, mode: 'reset', physicsScenarioId: null },
+    },
+    { title: 'Reset with the audience choice', score: { markerId: start.id, mode: 'reset' } },
+    {
+      title: 'Private step',
+      score: { markerId: start.id, mode: 'reset', physicsScenarioId: hidden.id },
+    },
+  ] satisfies Pick<NonNullable<typeof project.explainSteps>[number], 'title' | 'score'>[];
+  project.explainSteps = steps.map((step) => ({
+    ...step,
+    id: crypto.randomUUID(),
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+  }));
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explain-starting-bodies.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Export Player package', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export Player package', exact: true });
+  await dialog.getByRole('checkbox', { name: preference.name, exact: true }).check();
+  for (const step of steps.slice(0, -1)) {
+    await dialog.getByRole('checkbox', { name: step.title, exact: true }).check();
+  }
+  await dialog.getByRole('button', { name: 'Review package', exact: true }).click();
+  const review = dialog.getByRole('region', { name: 'Package content', exact: true });
+  await review.getByText('Explain steps and Explore controls', { exact: true }).click();
+  await expect(
+    review.getByText(`Reset physics scenario · ${explainOnly.name}`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    review.getByText('Reset physics scenario · All bodies', { exact: true }),
+  ).toBeVisible();
+  await review.getByText('Published physics scenarios (2)', { exact: true }).click();
+  await expect(
+    review
+      .getByRole('listitem')
+      .filter({ hasText: explainOnly.name })
+      .filter({ hasText: 'Explain only' }),
+  ).toBeVisible();
+  await expect(review.getByText(hidden.name, { exact: true })).toHaveCount(0);
+  const saved = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
+  const download = await saved;
+  const files = unzipSync(await readFile((await download.path())!));
+  await page.close();
+
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const published = getStudioProject(content.graph)!;
+  const [publishedPreference, publishedExplainOnly] = published.physicsScenarios!;
+  expect(published.physicsScenarios?.map(({ name }) => name)).toEqual([
+    preference.name,
+    explainOnly.name,
+  ]);
+  expect(content.exposedPhysicsScenarioIds).toEqual([publishedPreference.id]);
+  expect(published.explainSteps?.map(({ score }) => score?.physicsScenarioId)).toEqual([
+    publishedExplainOnly.id,
+    undefined,
+    null,
+    undefined,
+  ]);
+  const stageSprite = (name: string) => published.sprites.find((sprite) => sprite.name === name)!;
+  const hosting = await servePackage(files, true);
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+    const requests = await keepOffline(viewer, true);
+    const scenario = player.getByRole('combobox', { name: 'Physics scenario', exact: true });
+    const active = player.getByLabel('Active physics scenario', { exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const lightBall = stage.locator(`[data-sprite-id="${stageSprite('Light ball').id}"]`);
+    const heavyBall = stage.locator(`[data-sprite-id="${stageSprite('Heavy ball').id}"]`);
+    const step = player.getByRole('region', { name: 'Current Explain step', exact: true });
+    const next = playerButton(player, 'Next step');
+    await expect(scenario.locator('option')).toHaveText(['All bodies', preference.name]);
+    await scenario.selectOption(publishedPreference.id);
+    await expect(active).toHaveText(preference.name);
+    const firstWorker = standalone.waitForEvent('worker');
+    await playerButton(player, 'Explain').tap();
+    const worker = await firstWorker;
+    expect(worker.url()).toMatch(/^(blob|data):/);
+    await expect(step.getByRole('heading')).toHaveText(steps[0].title);
+    await expect(step.getByText('Experiment paused', { exact: true })).toBeVisible();
+    await expect(active).toHaveText(explainOnly.name);
+    await expect(lightBall).toHaveCount(0);
+    await expect(heavyBall).toBeVisible();
+
+    await next.tap();
+    await expect(step.getByRole('heading')).toHaveText(steps[1].title);
+    await expect(step.getByText('Experiment paused', { exact: true })).toBeVisible();
+    await expect(player.getByText('Live frame 24', { exact: true })).toBeVisible();
+    await expect(active).toHaveText(explainOnly.name);
+    await expect(lightBall).toHaveCount(0);
+    await expect(heavyBall).toBeVisible();
+    expect(standalone.workers()).toEqual([worker]);
+
+    await next.tap();
+    await expect(step.getByRole('heading')).toHaveText(steps[2].title);
+    await expect(step.getByText('Experiment paused', { exact: true })).toBeVisible();
+    await expect(active).toHaveText('All bodies');
+    await expect(lightBall).toBeVisible();
+    await expect(heavyBall).toBeVisible();
+
+    await next.tap();
+    await expect(step.getByRole('heading')).toHaveText(steps[3].title);
+    await expect(step.getByText('Experiment paused', { exact: true })).toBeVisible();
+    await expect(active).toHaveText(preference.name);
+    await expect(lightBall).toBeVisible();
+    await expect(heavyBall).toHaveCount(0);
+    await playerButton(player, 'Free play').tap();
+    await expect(scenario).toHaveValue(publishedPreference.id);
+    await expect(lightBall).toBeVisible();
+    await expect(heavyBall).toHaveCount(0);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('plays the exported Mass and impulse comparison offline with desktop keys and mobile touch', async ({
   browser,
   page,

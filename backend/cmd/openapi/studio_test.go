@@ -168,6 +168,9 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			if name == "physics.scenario.remove" && props["scenarioId"].(map[string]any)["format"] != "uuid" {
 				t.Fatal("Physics scenario removal must target a saved scenario UUID", action)
 			}
+			if name == "physics.scenario.remove" && !strings.Contains(action["description"].(string), "422 STUDIO_PHYSICS_SCENARIO_IN_USE") {
+				t.Fatal("Physics scenario removal must document the referenced-step error", action)
+			}
 			delete(addedActions, name)
 		}
 		if required, ok := explainActions[name]; ok {
@@ -284,10 +287,20 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	}
 	scoreTargets := schemas["StudioExplainScoreTarget"].(map[string]any)["oneOf"].([]any)
 	for _, target := range scoreTargets {
-		props := target.(map[string]any)["properties"].(map[string]any)
+		schema := target.(map[string]any)
+		props := schema["properties"].(map[string]any)
 		mode := props["mode"].(map[string]any)["enum"].([]any)[0]
 		if (props["scenarioId"] != nil) != (mode == "reset") {
 			t.Fatal("only an Explain reset can select a scenario", props)
+		}
+		if (props["physicsScenarioId"] != nil) != (mode == "reset") {
+			t.Fatal("only an Explain reset can select initial physics bodies", props)
+		}
+		if mode == "reset" {
+			physics := props["physicsScenarioId"].(map[string]any)
+			if physics["format"] != "uuid" || physics["nullable"] != true || slices.Contains(schema["required"].([]any), "physicsScenarioId") {
+				t.Fatal("Explain resets must distinguish selection, all bodies and a named physics scenario", physics)
+			}
 		}
 	}
 	for _, schema := range []string{"StudioRunInput", "StudioRun"} {

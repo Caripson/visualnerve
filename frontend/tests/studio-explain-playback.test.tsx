@@ -1,0 +1,137 @@
+import { cleanup, renderHook } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { blankGraph } from '../src/model/types';
+import { waitForStudioExplainHost } from '../src/presentation/service';
+import { createBasicModel } from '../src/simulation/examples';
+import { simulationService } from '../src/simulation/service';
+import { useEditor } from '../src/state/editor';
+import { workspace } from '../src/storage/workspace';
+import { withStudioProject } from '../src/studio/authoring';
+import { emptyStudioProject, type StudioExplainStep } from '../src/studio/document';
+import { captureStudioStageChart } from '../src/studio/stage-projection';
+import { useStudioExplainPlayback } from '../src/studio/useStudioExplainPlayback';
+
+const preferredId = '68b5ad08-69ec-49b3-850b-0fa905cde0b0';
+const alternateId = '54764753-2458-4a2d-9a9a-7ac202a8aec6';
+
+async function setup() {
+  const graph = blankGraph('Explain physics');
+  const model = createBasicModel();
+  model.scenarios = [{ id: 'rush', name: 'Rush hour', overrides: {} }];
+  graph.simulation = model;
+  const sceneId = crypto.randomUUID();
+  const markerId = crypto.randomUUID();
+  const project = {
+    ...emptyStudioProject(),
+    scenes: [{ id: sceneId, name: 'Scene', frameCount: 6 }],
+    markers: [{ id: markerId, sceneId, frame: 2, name: 'Observe' }],
+    physics: { id: crypto.randomUUID(), pixelsPerMetre: 100, gravityMps2: 9.81 },
+    bodies: [],
+    physicsScenarios: [
+      { id: preferredId, name: 'Playback selection', initialBodyIds: [] },
+      { id: alternateId, name: 'Step selection', initialBodyIds: [] },
+    ],
+  };
+  const saved = withStudioProject(graph, project);
+  useEditor.setState({ graph: saved });
+  vi.spyOn(workspace, 'settled').mockResolvedValue();
+  const queue = { current: Promise.resolve() };
+  const startOptions = () => ({ physicsScenarioId: preferredId, useModelBehaviors: true });
+  const signal = new AbortController().signal;
+  const diagramId = graph.diagram.id;
+  renderHook(() => useStudioExplainPlayback(diagramId, queue, startOptions, async () => {}));
+  const host = await waitForStudioExplainHost(diagramId, signal);
+  const step: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Observe',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+    score: { markerId, mode: 'reset', scenarioId: 'rush' },
+  };
+  function existingRun() {
+    const id = 'active-explain-run';
+    return {
+      id,
+      diagramId,
+      diagramVersion: saved.diagram.version,
+      snapshotId: 1,
+      project,
+      stageChart: captureStudioStageChart(saved, project),
+      model,
+      options: { runId: id, seed: 1, durationSeconds: 30 },
+      physicsScenarioId: alternateId,
+    };
+  }
+  return { host, signal, saved, step, existingRun };
+}
+
+afterEach(() => {
+  cleanup();
+  useEditor.setState({ graph: null });
+  vi.restoreAllMocks();
+});
+
+it.each([
+  { reason: 'initial', chosen: alternateId, expected: alternateId },
+  { reason: 'jump', chosen: null, expected: undefined },
+  { reason: 'restart', chosen: undefined, expected: preferredId },
+  { reason: 'back', chosen: alternateId, expected: alternateId },
+  { reason: 'next', chosen: undefined, expected: preferredId },
+] as const)('uses the reset physics choice on $reason', async ({ reason, chosen, expected }) => {
+  const { host, signal, saved, step, existingRun } = await setup();
+  const starts = new Error('Inspect the fresh run options');
+  const start = vi.spyOn(simulationService, 'startStudio').mockRejectedValue(starts);
+  const existing = existingRun();
+  vi.spyOn(simulationService, 'studioView').mockReturnValue(existing);
+  const stop = vi.spyOn(simulationService, 'stopStudio').mockImplementation(() => {});
+  if (chosen !== undefined) step.score!.physicsScenarioId = chosen;
+
+  await expect(host.enterStep(step, signal, reason)).rejects.toBe(starts);
+  expect(stop).toHaveBeenCalledExactlyOnceWith(existing.diagramId, existing.id);
+  expect(start).toHaveBeenCalledExactlyOnceWith(saved, {
+    ...(expected === undefined ? {} : { physicsScenarioId: expected }),
+    useModelBehaviors: true,
+    scenarioId: 'rush',
+    start: { markerId: step.score!.markerId },
+  });
+});
+
+it('keeps the existing run when navigating to a step whose saved physics choice was removed', async () => {
+  const { host, signal, step, existingRun } = await setup();
+  vi.spyOn(simulationService, 'studioView').mockReturnValue(existingRun());
+  const stop = vi.spyOn(simulationService, 'stopStudio');
+  const start = vi.spyOn(simulationService, 'startStudio');
+  step.score!.physicsScenarioId = crypto.randomUUID();
+
+  await expect(host.enterStep(step, signal, 'next')).rejects.toMatchObject({
+    status: 409,
+    message: 'The saved physics scenario is missing.',
+  });
+  expect(stop).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+});
+
+it('continues the existing run regardless of the current physics playback selection', async () => {
+  const { host, signal, step, existingRun } = await setup();
+  const existing = existingRun();
+  vi.spyOn(simulationService, 'studioView').mockReturnValue(existing);
+  const controlError = new Error('Inspect the continued run command');
+  const control = vi.spyOn(simulationService, 'controlStudio').mockRejectedValue(controlError);
+  const stop = vi.spyOn(simulationService, 'stopStudio');
+  const start = vi.spyOn(simulationService, 'startStudio');
+  const markerId = step.score!.markerId;
+  step.score = { mode: 'continue', markerId };
+
+  await expect(host.enterStep(step, signal, 'back')).rejects.toBe(controlError);
+  expect(control).toHaveBeenCalledExactlyOnceWith(
+    existing.diagramId,
+    existing.id,
+    { kind: 'studio-explain-marker', markerId, pause: true },
+    undefined,
+    expect.any(AbortSignal),
+  );
+  expect(stop).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+});

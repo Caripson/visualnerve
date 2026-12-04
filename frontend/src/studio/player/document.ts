@@ -63,6 +63,7 @@ export interface StudioPlayerContent {
   formatVersion: 1;
   graph: Graph;
   exposedControlIds: string[];
+  exposedPhysicsScenarioIds?: string[];
   options: StudioPlayerRunOptions;
 }
 
@@ -425,6 +426,14 @@ function scenarioIds(project: StudioProjectV1, options: StudioPlayerRunOptions) 
   return result;
 }
 
+function explainPhysicsScenarioIds(steps: readonly StudioExplainStep[] = []) {
+  const ids = new Set<string>();
+  for (const { score } of steps) {
+    if (typeof score?.physicsScenarioId === 'string') ids.add(score.physicsScenarioId);
+  }
+  return ids;
+}
+
 function modelSources(
   graph: Graph,
   model: SimulationModel | undefined,
@@ -558,20 +567,22 @@ export function projectStudioPlayer(
     index(original.exploreControls),
     'Explore control',
   );
-  const requestedPhysicsScenarios = selectedIds(
+  const exposedPhysics = selectedIds(
     selection.physicsScenarioIds === undefined ? [] : selection.physicsScenarioIds,
     index(original.physicsScenarios),
     'physics scenario',
-  );
-  if (run.physicsScenarioId !== undefined) requestedPhysicsScenarios.add(run.physicsScenarioId);
-  const physicsScenarios = (original.physicsScenarios ?? []).filter(({ id }) =>
-    requestedPhysicsScenarios.has(id),
   );
   requireValue(
     requestedScenes.size || requestedSteps.size || exposed.size || run.start,
     'Choose at least one scene, Explain step or Explore control for Player.',
   );
   const explainSteps = (original.explainSteps ?? []).filter(({ id }) => requestedSteps.has(id));
+  if (run.physicsScenarioId !== undefined) exposedPhysics.add(run.physicsScenarioId);
+  const stepPhysics = explainPhysicsScenarioIds(explainSteps);
+  const physicsScenarios = (original.physicsScenarios ?? []).filter(
+    ({ id }) => exposedPhysics.has(id) || stepPhysics.has(id),
+  );
+  const exposedPhysicsScenarioIds = ids(physicsScenarios).filter((id) => exposedPhysics.has(id));
   if (!run.start) {
     const firstScene = original.scenes.find(({ id }) => requestedScenes.has(id));
     const firstExplain = explainSteps.find(({ score }) => score)?.score;
@@ -804,6 +815,9 @@ export function projectStudioPlayer(
         graph: canonicalGraph,
         options: run,
         exposedControlIds: [...exposed],
+        ...(exposedPhysicsScenarioIds.length < physicsScenarios.length
+          ? { exposedPhysicsScenarioIds }
+          : {}),
       }),
     ),
   );
@@ -896,7 +910,14 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
   }
   const input = fields(
     value,
-    ['format', 'formatVersion', 'graph', 'exposedControlIds', 'options'],
+    [
+      'format',
+      'formatVersion',
+      'graph',
+      'exposedControlIds',
+      'exposedPhysicsScenarioIds',
+      'options',
+    ],
     'Player content',
   );
   requireValue(
@@ -908,6 +929,20 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
   const options = readOptions(input.options, project, graph.simulation);
   const controls = project.exploreControls ?? [];
   const exposed = selectedIds(input.exposedControlIds, index(controls), 'Explore control');
+  const retainedPhysics = index(project.physicsScenarios);
+  const exposedPhysics =
+    input.exposedPhysicsScenarioIds === undefined
+      ? new Set(retainedPhysics.keys())
+      : selectedIds(input.exposedPhysicsScenarioIds, retainedPhysics, 'viewer physics scenario');
+  const stepPhysics = explainPhysicsScenarioIds(project.explainSteps);
+  requireValue(
+    options.physicsScenarioId === undefined || exposedPhysics.has(options.physicsScenarioId),
+    'Expose the starting physics scenario to the Player audience.',
+  );
+  requireValue(
+    [...retainedPhysics.keys()].every((id) => exposedPhysics.has(id) || stepPhysics.has(id)),
+    'Player includes an unused physics scenario.',
+  );
   requireValue(
     project.scenes.length || project.explainSteps?.length || exposed.size,
     'Player content has no published scene or control.',
@@ -981,6 +1016,9 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
     formatVersion: 1,
     graph,
     exposedControlIds: [...exposed],
+    ...(exposedPhysics.size < retainedPhysics.size
+      ? { exposedPhysicsScenarioIds: [...exposedPhysics] }
+      : {}),
     options,
   };
 }

@@ -111,10 +111,12 @@ function PackagePhysics({
   project,
   contract,
   startScenarioId,
+  exposedScenarioIds,
 }: {
   project: StudioProjectV1;
   contract: ReviewedStudioPlayerPackage['manifest']['physics'];
   startScenarioId?: string;
+  exposedScenarioIds?: readonly string[];
 }) {
   const { physics, bodies = [], physicsScenarios = [] } = project;
   if (!physics || !contract) return null;
@@ -161,6 +163,9 @@ function PackagePhysics({
             {physicsScenarios.map(({ id, name, initialBodyIds }) => (
               <li key={id}>
                 <strong>{name}</strong>
+                {exposedScenarioIds && !exposedScenarioIds.includes(id) && (
+                  <span> · Explain only</span>
+                )}
                 <p>
                   {initialBodyIds.length
                     ? `Initially present · ${initialBodyIds
@@ -449,9 +454,19 @@ export function StudioPlayerExportDialog({
                     const hidden = configured
                       ? receiverControls.filter(({ id }) => !configured.includes(id))
                       : [];
+                    const resetPhysics = step.score?.physicsScenarioId;
                     return (
                       <li key={step.id}>
                         <strong>{step.title}</strong>
+                        {resetPhysics !== undefined && (
+                          <p>
+                            Reset physics scenario ·{' '}
+                            {resetPhysics === null
+                              ? 'All bodies'
+                              : prepared.physicsScenarios?.find(({ id }) => id === resetPhysics)
+                                  ?.name}
+                          </p>
+                        )}
                         <p>
                           {shown.length
                             ? `Explore controls and readout · ${shown.map(({ label }) => label).join(', ')}`
@@ -499,6 +514,7 @@ export function StudioPlayerExportDialog({
               project={prepared}
               contract={reviewed.manifest.physics}
               startScenarioId={reviewed.content.options.physicsScenarioId}
+              exposedScenarioIds={reviewed.content.exposedPhysicsScenarioIds}
             />
             <p>
               Seed {reviewed.content.options.seed} · {reviewed.content.options.durationSeconds} s

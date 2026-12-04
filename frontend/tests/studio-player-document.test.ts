@@ -690,6 +690,16 @@ it('publishes the selected physics scenarios and includes a named start as a dep
   expect(getStudioProject(content.graph)?.physicsScenarios).toEqual([first, alternative]);
   expect(getStudioProject(content.graph)?.bodies).toEqual(project.bodies);
   expect(dependencies.physicsScenarioIds).toEqual([first.id, alternative.id]);
+  expect(content).not.toHaveProperty('exposedPhysicsScenarioIds');
+  expect(() =>
+    validateStudioPlayerContent({ ...content, exposedPhysicsScenarioIds: [alternative.id] }),
+  ).toThrow('starting physics scenario');
+  expect(() =>
+    validateStudioPlayerContent({ ...content, exposedPhysicsScenarioIds: [first.id, first.id] }),
+  ).toThrow('only once');
+  expect(() =>
+    validateStudioPlayerContent({ ...content, exposedPhysicsScenarioIds: [first.id] }),
+  ).toThrow('unused physics scenario');
   expect(createStudioPlayerCapture(content, 'named-default')).toMatchObject({
     physicsScenarioId: first.id,
     initialBodyIds: [],

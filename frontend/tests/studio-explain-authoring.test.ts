@@ -20,6 +20,10 @@ import {
   removeStudioExplainStep,
   upsertStudioExplainStep,
 } from '../src/studio/explain-step-authoring';
+import {
+  removeStudioPhysicsScenario,
+  upsertStudioPhysicsScenario,
+} from '../src/studio/physics-authoring';
 import { removeStudioMarker, removeStudioScene } from '../src/studio/score-authoring';
 import { instantiate } from '../src/templates/templates';
 
@@ -158,6 +162,68 @@ it('checks view, marker and scenario inputs and protects referenced markers and 
   ).not.toThrow();
   const removed = removeStudioExplainStep(saved, practice.id);
   expect(getStudioProject(removeStudioScene(removed, scene.id))?.scenes).toEqual([]);
+});
+
+it('preserves reset physics choices through copy and protects the saved variant while referenced', () => {
+  const { graph, marker } = scored();
+  const project = getStudioProject(graph)!;
+  const physical = withStudioProject(graph, {
+    ...project,
+    physics: { id: id(), pixelsPerMetre: 100, gravityMps2: 9.81 },
+  });
+  const scenario = { id: id(), name: 'Empty world', initialBodyIds: [] };
+  const authored = upsertStudioPhysicsScenario(physical, scenario);
+  const reset = { markerId: marker.id, mode: 'reset', scenarioId: 'rush-hour' } as const;
+  const named = step('Begin with an empty world', {
+    score: { ...reset, physicsScenarioId: scenario.id },
+  });
+  const all = step('Restore all bodies', { score: { ...reset, physicsScenarioId: null } });
+  const preferred = step('Use the playback choice', { score: reset });
+  const saved = [named, all, preferred].reduce(upsertStudioExplainStep, authored);
+  const copy = getStudioProject(remapStudioGraph(saved, new Map(), { clone: true }))!;
+  const [copiedNamed, copiedAll, copiedPreferred] = copy.explainSteps!;
+  expect(copiedNamed.score).toEqual({
+    ...reset,
+    markerId: copy.markers![0].id,
+    physicsScenarioId: copy.physicsScenarios![0].id,
+  });
+  expect(copiedNamed.score?.physicsScenarioId).not.toBe(scenario.id);
+  expect(copiedAll.score?.physicsScenarioId).toBeNull();
+  expect(copiedPreferred.score).not.toHaveProperty('physicsScenarioId');
+
+  for (const physicsScenarioId of [scenario.id, null]) {
+    expect(() =>
+      upsertStudioExplainStep(
+        authored,
+        step('Invalid continue', {
+          score: { markerId: marker.id, mode: 'continue', physicsScenarioId },
+        }),
+      ),
+    ).toThrow('only when resetting');
+  }
+  expect(() =>
+    upsertStudioExplainStep(
+      authored,
+      step('Missing physics', {
+        score: { ...reset, physicsScenarioId: id() },
+      }),
+    ),
+  ).toThrow('references a missing physics scenario');
+  expect(() => removeStudioPhysicsScenario(saved, scenario.id)).toThrow(
+    expect.objectContaining({ code: 'STUDIO_PHYSICS_SCENARIO_IN_USE' }),
+  );
+  const updated = applyStudioBridgeCommands(saved, {
+    baseVersion: saved.diagram.version,
+    actions: [
+      {
+        type: 'explainStep.upsert',
+        step: { ...named, score: { ...reset, physicsScenarioId: null } },
+      },
+      { type: 'physics.scenario.remove', scenarioId: scenario.id },
+    ],
+  });
+  expect(getStudioProject(updated.graph)?.physicsScenarios).toBeUndefined();
+  expect(getStudioProject(updated.graph)?.explainSteps?.[0].score?.physicsScenarioId).toBeNull();
 });
 
 it('shares the saved sequence and validates all steps before an ordered bridge batch can commit', () => {

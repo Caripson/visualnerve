@@ -4273,7 +4273,7 @@ test('seeks across scenes and spans without advancing live physics or the model'
   }
 });
 
-async function importExplainFixture(page: Page) {
+async function importExplainFixture(page: Page, withPhysics = false) {
   const envelope = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
   const { graph } = envelope;
   const project = getStudioProject(graph)!;
@@ -4306,6 +4306,11 @@ async function importExplainFixture(page: Page) {
     score: { markerId: rush.id, mode: 'continue' as const },
   };
   project.explainSteps = [start, compare];
+  if (withPhysics) {
+    const example = getStudioProject(createStudioPhysicsExample('impulse'))!;
+    project.physics = example.physics;
+    project.bodies = example.bodies;
+  }
   envelope.graph = withStudioProject(graph, project);
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
@@ -4342,8 +4347,11 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
 }) => {
   const bridge = new URL(bridgeOrigin!);
   expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
-  const { graph, normal, rush, work, scenarioId, start, compare } =
-    await importExplainFixture(page);
+  const { graph, normal, rush, work, scenarioId, start, compare } = await importExplainFixture(
+    page,
+    true,
+  );
+  const [light, heavy] = getStudioProject(graph)!.bodies!;
   const charts = page.locator('.studio-dock-charts');
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Close Charts', exact: true }).click();
@@ -4421,6 +4429,10 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
       },
     });
     expect(original.scenarioId).toBeUndefined();
+    expect(original.physicsScenarioId).toBeUndefined();
+    expect(original.state!.physics!.bodies.map(({ id }) => id).sort()).toEqual(
+      [light.id, heavy.id].sort(),
+    );
 
     expect(await mcp('/presentation/play', 'POST', {})).toMatchObject({ status: 'playing' });
     await expect.poll(async () => (await readRun()).state!.tick).toBeGreaterThan(300);
@@ -4474,22 +4486,44 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
       title: 'Continue to the newly saved marker',
       score: { mode: 'continue' as const, markerId: laterMarker.id },
     };
+    const physicsScenario = {
+      id: randomUUID(),
+      name: 'Light ball only',
+      initialBodyIds: [light.id],
+    };
     const reset = {
       ...start,
       id: randomUUID(),
       title: 'Reset with two cashiers',
-      score: { mode: 'reset' as const, markerId: laterMarker.id, scenarioId },
+      score: {
+        mode: 'reset' as const,
+        markerId: laterMarker.id,
+        scenarioId,
+        physicsScenarioId: physicsScenario.id,
+      },
     };
     const authored = await mcp<AuthoringResult>(`${studio}/commands`, 'POST', {
       baseVersion: saved.diagram.version,
       actions: [
         { type: 'marker.upsert', marker: laterMarker },
+        { type: 'physics.scenario.upsert', scenario: physicsScenario },
         { type: 'explainStep.upsert', step: late },
         { type: 'explainStep.upsert', step: reset },
       ],
     });
     const edited = await rest<Graph>(graphPath);
     expect(edited.diagram.version).toBe(authored.baseVersion);
+    expect(
+      await rest(
+        `${studio}/commands`,
+        'POST',
+        {
+          baseVersion: authored.baseVersion,
+          actions: [{ type: 'physics.scenario.remove', scenarioId: physicsScenario.id }],
+        },
+        422,
+      ),
+    ).toMatchObject({ code: 'STUDIO_PHYSICS_SCENARIO_IN_USE' });
     await expect.poll(() => rest('/presentation')).toMatchObject({ open: true, total: 4 });
     expect(await rest('/presentation/seek', 'POST', { index: 2 })).toMatchObject({
       explainStepId: late.id,
@@ -4508,14 +4542,26 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
     expect(fresh).toMatchObject({
       baseVersion: authored.baseVersion,
       scenarioId,
+      physicsScenarioId: physicsScenario.id,
       status: 'paused',
       state: {
         tick: 0,
         score: { position: { sceneId: laterMarker.sceneId, frame: laterMarker.frame } },
         model: { nodes: { [work.id]: { capacity: 2 } } },
+        physics: { bodies: [{ id: light.id }] },
       },
     });
     expect(fresh.id).not.toBe(original.id);
+    expect(await rest('/presentation/seek', 'POST', { stepId: compare.id })).toMatchObject({
+      explainStepId: compare.id,
+      status: 'paused',
+    });
+    expect(await readRun()).toMatchObject({
+      id: fresh.id,
+      scenarioId,
+      physicsScenarioId: physicsScenario.id,
+      state: { physics: { bodies: [{ id: light.id }] } },
+    });
     expect(await rest('/presentation/restart', 'POST', {})).toMatchObject({
       explainStepId: start.id,
       status: 'paused',
@@ -4524,6 +4570,10 @@ test('REST and MCP navigate the same Explain Player and respect the captured Sco
     const restarted = await readRun();
     expect(restarted.id).not.toBe(fresh.id);
     expect(restarted.scenarioId).toBeUndefined();
+    expect(restarted.physicsScenarioId).toBeUndefined();
+    expect(restarted.state!.physics!.bodies.map(({ id }) => id).sort()).toEqual(
+      [light.id, heavy.id].sort(),
+    );
     expect(restarted.state).toMatchObject({
       tick: 0,
       score: { position: { sceneId: normal.sceneId, frame: normal.frame } },

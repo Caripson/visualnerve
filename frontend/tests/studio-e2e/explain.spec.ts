@@ -1,7 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
+import { setBehaviorLibrary } from '../../src/behaviors/document';
+import { withStudioProject } from '../../src/studio/authoring';
+import {
+  getStudioProject,
+  type StudioEnvelope,
+  type StudioExploreControl,
+} from '../../src/studio/document';
+import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -16,6 +23,8 @@ type Step = {
   marker?: string;
   node?: string;
   scenario?: string;
+  physicsScenario?: string | null;
+  reset?: boolean;
   controls?: string[];
 };
 
@@ -28,14 +37,18 @@ async function addStep(panel: Locator, step: Step) {
     await form
       .getByRole('combobox', { name: 'Score marker', exact: true })
       .selectOption({ label: step.marker });
-  if (step.scenario) {
+  if (step.reset || step.scenario || step.physicsScenario !== undefined)
     await form
       .getByRole('combobox', { name: 'Score transition', exact: true })
       .selectOption('reset');
+  if (step.scenario)
     await form
       .getByRole('combobox', { name: 'Simulation scenario', exact: true })
       .selectOption({ label: step.scenario });
-  }
+  if (step.physicsScenario !== undefined)
+    await form
+      .getByRole('combobox', { name: 'Physics scenario', exact: true })
+      .selectOption({ label: step.physicsScenario ?? 'All bodies' });
   await form.getByRole('checkbox', { name: 'Pause for experiment', exact: true }).check();
   for (const label of step.controls ?? []) {
     const control = form.getByRole('checkbox', { name: label, exact: true });
@@ -69,6 +82,97 @@ async function scoreSeconds(score: Locator) {
   const tick = await score.getByText(/^Simulation [\d.]+ s$/).textContent();
   return Number(tick?.match(/[\d.]+/)?.[0]);
 }
+
+test('authors Explain resets for named, inherited and all-body physics starts', async ({
+  page,
+}) => {
+  const example = createStudioPhysicsExample('impulse');
+  const project = getStudioProject(example)!;
+  const lightId = project.sprites.find(({ name }) => name === 'Light ball')!.bodyId!;
+  const heavyId = project.sprites.find(({ name }) => name === 'Heavy ball')!.bodyId!;
+  const marker = {
+    id: crypto.randomUUID(),
+    name: 'Preview point',
+    sceneId: project.scenes[0].id,
+    frame: 0,
+  };
+  const physicsScenarios = [
+    { id: crypto.randomUUID(), name: 'Light ball only', initialBodyIds: [lightId] },
+    { id: crypto.randomUUID(), name: 'Heavy ball only', initialBodyIds: [heavyId] },
+  ];
+  const graph = withStudioProject(setBehaviorLibrary(example, { definitions: [], bindings: [] }), {
+    ...project,
+    behaviorInstances: [],
+    markers: [marker],
+    physicsScenarios,
+  });
+  const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explain-physics.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const playback = score.getByRole('combobox', { name: 'Physics scenario', exact: true });
+  await playback.selectOption({ label: 'Heavy ball only' });
+  const explain = await openExplain(page);
+  await addStep(explain, {
+    title: 'Light only',
+    instruction: '',
+    marker: marker.name,
+    physicsScenario: 'Light ball only',
+  });
+  await addStep(explain, {
+    title: 'Playback selection',
+    instruction: '',
+    marker: marker.name,
+    reset: true,
+  });
+  await addStep(explain, {
+    title: 'Both balls',
+    instruction: '',
+    marker: marker.name,
+    physicsScenario: null,
+  });
+  const saved = authored(await exportStudio(page));
+  const savedMarkerId = saved.markers![0].id;
+  const light = saved.physicsScenarios![0].initialBodyIds[0];
+  const heavy = saved.physicsScenarios![1].initialBodyIds[0];
+  const reset = { markerId: savedMarkerId, mode: 'reset' };
+  expect(saved.explainSteps?.map(({ score }) => score)).toEqual([
+    { ...reset, physicsScenarioId: saved.physicsScenarios![0].id },
+    reset,
+    { ...reset, physicsScenarioId: null },
+  ]);
+
+  await explain
+    .getByRole('combobox', { name: 'Explain step' })
+    .selectOption({ label: 'Light only' });
+  await explain.getByRole('button', { name: 'Preview saved step' }).click();
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const current = player.locator('.presentation-current');
+  const next = player.getByRole('button', { name: 'Next Explain step', exact: true });
+  const lightBody = page.locator(`.studio-stage [data-body-id="${light}"]`);
+  const heavyBody = page.locator(`.studio-stage [data-body-id="${heavy}"]`);
+  await expect(current).toHaveText('Light only');
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(lightBody).toBeVisible();
+  await expect(heavyBody).toHaveCount(0);
+
+  await next.click();
+  await expect(current).toHaveText('Playback selection');
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(heavyBody).toBeVisible();
+  await expect(lightBody).toHaveCount(0);
+
+  await next.click();
+  await expect(current).toHaveText('Both balls');
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(lightBody).toBeVisible();
+  await expect(heavyBody).toBeVisible();
+});
 
 test('keeps the Explain camera moving when an encrypted view save is acknowledged', async ({
   page,

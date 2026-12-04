@@ -206,7 +206,7 @@ export function useStudioExplainPlayback(
             throw new StorageError(409, 'The Score run changed while entering this Explain step.');
           if (current?.state?.behaviorFault)
             throw new StorageError(409, current.state.behaviorFault.message);
-          const input = score
+          const input: StudioSimulationStart = score
             ? {
                 ...options.current(graph),
                 scenarioId,
@@ -215,6 +215,14 @@ export function useStudioExplainPlayback(
             : project?.scenes.length
               ? options.current(graph)
               : {};
+          if (score?.mode === 'reset' && score.physicsScenarioId !== undefined) {
+            if (score.physicsScenarioId === null) delete input.physicsScenarioId;
+            else {
+              if (!project?.physicsScenarios?.some(({ id }) => id === score.physicsScenarioId))
+                throw new StorageError(409, 'The saved physics scenario is missing.');
+              input.physicsScenarioId = score.physicsScenarioId;
+            }
+          }
           if (existing) simulationService.stopStudio(diagramId, existing.id);
           const started = await simulationService.startStudio(
             graph,

@@ -2436,6 +2436,7 @@ function StudioWorkspaceView({
         markers={project?.markers}
         scenes={project?.scenes}
         exploreControls={project?.exploreControls}
+        physicsScenarios={project?.physics ? (project.physicsScenarios ?? []) : undefined}
         selection={{ nodeIds: selectedNodes, edgeIds: selectedEdges }}
         getView={capturePresentationView}
         disabled={!editable || explainAudience}

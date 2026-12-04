@@ -60,12 +60,13 @@ export class StudioPlayerRuntime {
   readonly chartActivationIds: ReadonlySet<string>;
   readonly spriteActivationIds;
   readonly spriteActivationIndex;
+  readonly viewerPhysicsScenarios;
   private readonly controls;
   private readonly explainSteps;
   private view: RuntimeView = { approved: new Set() };
   private readonly listeners = new Set<() => void>();
   private run?: Run;
-  private physicsScenarioId?: string;
+  private preferredPhysicsScenarioId?: string;
   private queue = Promise.resolve();
   private epoch = 0;
 
@@ -76,7 +77,11 @@ export class StudioPlayerRuntime {
     const project = getStudioProject(content.graph);
     if (!project) throw new Error('This package has no supported Studio project.');
     this.project = project;
-    this.physicsScenarioId = content.options.physicsScenarioId;
+    this.preferredPhysicsScenarioId = content.options.physicsScenarioId;
+    const exposedPhysics = content.exposedPhysicsScenarioIds;
+    this.viewerPhysicsScenarios = (project.physicsScenarios ?? []).filter(
+      ({ id }) => exposedPhysics === undefined || exposedPhysics.includes(id),
+    );
     this.sources = getBehaviorLibrary(content.graph).definitions;
     this.chartActivationIds = new Set(project.chartBindings?.map(({ nodeId }) => nodeId));
     this.spriteActivationIndex = indexStudioSpriteActivations(project, this.sources);
@@ -96,7 +101,10 @@ export class StudioPlayerRuntime {
   currentModel = () => this.run?.capture.model ?? this.content.graph.simulation;
   currentScenario = () => this.run?.capture.options.scenarioId;
   currentPhysicsScenario = () =>
-    resolveStudioPhysicsScenario(this.project.physicsScenarios, this.physicsScenarioId);
+    resolveStudioPhysicsScenario(
+      this.project.physicsScenarios,
+      this.run ? this.run.capture.physicsScenarioId : this.preferredPhysicsScenarioId,
+    );
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -136,9 +144,9 @@ export class StudioPlayerRuntime {
   };
 
   selectPhysicsScenario(id?: string) {
-    if (this.view.live?.behaviorFault || id === this.physicsScenarioId) return;
-    resolveStudioPhysicsScenario(this.project.physicsScenarios, id);
-    this.physicsScenarioId = id;
+    if (this.view.live?.behaviorFault || id === this.preferredPhysicsScenarioId) return;
+    resolveStudioPhysicsScenario(this.viewerPhysicsScenarios, id);
+    this.preferredPhysicsScenarioId = id;
     this.clear();
   }
 
@@ -170,12 +178,15 @@ export class StudioPlayerRuntime {
     return result;
   }
 
-  private start(selection?: PlayerRunSelection): Run {
+  private start(selection?: PlayerRunSelection, physicsScenarioOverride?: string | null): Run {
     if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
     if (this.sources.some(({ id }) => !this.view.approved.has(id))) throw new Error(reviewMessage);
     const capture = createStudioPlayerCapture(this.content, crypto.randomUUID(), {
       ...selection,
-      physicsScenarioId: this.physicsScenarioId,
+      physicsScenarioId:
+        physicsScenarioOverride === undefined
+          ? this.preferredPhysicsScenarioId
+          : (physicsScenarioOverride ?? undefined),
     });
     this.stopRun();
     const run: Run = { capture, lifetime: new AbortController() };
@@ -439,10 +450,13 @@ export class StudioPlayerRuntime {
           );
           return;
         }
-        const run = this.start({
-          ...(action.mode === 'reset' ? { scenarioId: action.scenarioId } : {}),
-          start: { markerId: action.markerId },
-        });
+        const run = this.start(
+          {
+            ...(action.mode === 'reset' ? { scenarioId: action.scenarioId } : {}),
+            start: { markerId: action.markerId },
+          },
+          action.mode === 'reset' ? action.physicsScenarioId : undefined,
+        );
         await this.wait(run, () => true, signal);
         signal.throwIfAborted();
         this.send(run, { kind: 'studio-explain-marker', pause: step.pauseForExperiment });

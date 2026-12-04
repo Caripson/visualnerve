@@ -213,6 +213,8 @@ func addStudioSchemas(schemas object) {
 		strictObject([]string{"mode", "markerId"}, object{
 			"mode": behaviorChoice("reset"), "markerId": id,
 			"scenarioId": studioScenarioID(),
+			"physicsScenarioId": object{"type": "string", "format": "uuid", "nullable": true,
+				"description": "Select a saved starting body set for this reset. Use null to activate all bodies or omit the field to use the current playback selection."},
 		}),
 	}}
 	explainStep := strictObject([]string{"id", "title", "instruction", "nodeIds", "edgeIds", "pauseForExperiment"}, object{
@@ -383,7 +385,7 @@ func addStudioSchemas(schemas object) {
 		remove("physics.body.remove", "bodyId", "Remove the saved body, detach all sprite links and remove it from saved physics scenarios in the same edit. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE."),
 		behaviorAction("physics.world.update", []string{"changes"}, object{"changes": ref("StudioPhysicsWorldChanges")}),
 		behaviorAction("physics.scenario.upsert", []string{"scenario"}, object{"scenario": ref("StudioPhysicsScenario")}),
-		remove("physics.scenario.remove", "scenarioId", "Remove the saved physics scenario. Existing runs continue with their original capture."),
+		remove("physics.scenario.remove", "scenarioId", "Remove the saved physics scenario. A referencing Explain reset step returns 422 STUDIO_PHYSICS_SCENARIO_IN_USE. Retarget or remove that step first. Existing runs continue with their original capture."),
 		behaviorAction("physics.material.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": material}),
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
 	}

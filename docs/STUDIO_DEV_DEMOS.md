@@ -93,7 +93,7 @@ Skapa en markör i Score och välj **Add button** i Stage-verktygen. Ange knappe
 
 ## Guidad förklaring med Explain
 
-Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta om med vald modellvariant. **Pause for experiment** pausar vid stegets inträde.
+Öppna **Explain** i Studio och skapa ett steg med **Add step**. Ge steget en titel och instruktion och välj vilka noder och länkar som ska framhävas. Du kan spara ett utsnitt från Charts. Ett Stage-steg kan ha enbart en Score-markör. Välj **Continue current run** för att gå till markören i den befintliga körningen, eller **Reset to scenario** för att starta en ny körning. Vid omstart kan du välja modellvariant och **Physics scenario** var för sig. Välj en sparad fysikvariant, **All bodies** eller **Use playback selection**. **Pause for experiment** pausar vid stegets inträde.
 
 Välj bland projektets sparade Explore-reglage i steginställningarna. I förhandsvisningen kan du prova de valda reglagen i samma körning och fortsätta förklaringen när experimentet är klart. När du exporterar en Player-delning väljer du också vilka reglage som får följa med. Granskningen visar vilka som blir tillgängliga på varje steg.
 
