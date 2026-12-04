@@ -26,6 +26,7 @@ const studioFixtureActivationRun = studioFixturePath + "/runs/00000000-0000-4000
 const studioFixtureActivationInput = `{"kind":"sprite-activate","spriteId":"00000000-0000-4000-8000-000000000055"}`
 const studioFixtureChartActivationInput = `{"kind":"chart-activate","nodeId":"00000000-0000-4000-8000-000000000055"}`
 const studioFixtureActivationAck = `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused","acceptedActivationTick":0}`
+const studioFixtureGuardedSignal = `{"kind":"signal","signal":"continue","arrivalOrdinal":2}`
 
 func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 	run := studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044"
@@ -40,6 +41,7 @@ func TestStudioDevelopmentRESTAndMCPForwardBrowserCommands(t *testing.T) {
 		{studioFixturePath + "/runs", "POST", `{"baseVersion":4,"seed":42,"durationSeconds":8,"useModelBehaviors":true}`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 201},
 		{run, "GET", `null`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"running","state":{"tick":1000,"score":{"position":{"sceneId":"00000000-0000-4000-8000-000000000033","frame":10}},"inputs":[{"tick":450,"sequence":1,"intent":{"kind":"hold"}}]}}`, 200},
 		{run + "/controls", "POST", `{"kind":"reset"}`, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 200},
+		{run + "/controls", "POST", studioFixtureGuardedSignal, `{"id":"00000000-0000-4000-8000-000000000044","diagramId":"00000000-0000-4000-8000-000000000022","baseVersion":4,"seed":42,"durationSeconds":8,"status":"paused"}`, 200},
 		{studioFixturePath, "GET", `null`, `{"error":"Open the opted-in Studio development workspace to use Studio commands.","code":"STUDIO_COMMAND_UNAVAILABLE"}`, 404},
 		{studioFixturePath, "GET", `null`, `{"error":"Studio commands are available only in local diagrams outside an active collaboration room.","code":"STUDIO_SHARED_UNSUPPORTED"}`, 403},
 		{studioFixturePath + "/commands", "POST", studioSceneBatch, `{"error":"The diagram version changed.","code":"VERSION_CONFLICT"}`, 409},
@@ -256,6 +258,7 @@ func TestStudioWritesKeepOriginalBrowserReceiptIdentity(t *testing.T) {
 		{studioFixturePath + "/runs/00000000-0000-4000-8000-000000000044/controls", `{"kind":"physics-command","command":{"kind":"impulse","bodyId":"00000000-0000-4000-8000-000000000055","x":4,"y":0}}`, `{"kind":"reset"}`, `{"id":"00000000-0000-4000-8000-000000000044","acceptedPhysicsTick":50}`, 200},
 		{studioFixtureActivationRun + "/controls", studioFixtureActivationInput, `{"kind":"sprite-activate","spriteId":"00000000-0000-4000-8000-000000000077"}`, studioFixtureActivationAck, 200},
 		{studioFixtureActivationRun + "/controls", studioFixtureChartActivationInput, `{"kind":"chart-activate","nodeId":"00000000-0000-4000-8000-000000000077"}`, studioFixtureActivationAck, 200},
+		{studioFixtureActivationRun + "/controls", studioFixtureGuardedSignal, `{"kind":"signal","signal":"continue","arrivalOrdinal":3}`, `{"id":"00000000-0000-4000-8000-000000000044","status":"paused"}`, 200},
 	} {
 		started := startOperationForward(handler, ctx, entry.path, "POST", entry.input, "")
 		initial := readOperationCommand(t, conn)

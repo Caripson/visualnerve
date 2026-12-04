@@ -295,49 +295,27 @@ JS
 
 ## Create the checkout presentation through MCP
 
-Create an ordinary process simulator diagram using `POST /diagrams` with `{"name":"Checkout from MCP","type":"process-simulator"}`. Read the resulting graph and its current version with `GET /diagrams/{diagramId}`. Set the simulator model with `PUT /diagrams/{diagramId}/simulation` at that version. From the repository root, the following emits the request data using the synthetic checkout model. Pass the JSON as the MCP `data` argument or REST body.
+With **Read + write**, create an ordinary process simulator diagram using `POST /diagrams` with `{"name":"Checkout from MCP","type":"process-simulator"}`. The diagram starts with the simulator's starter model and an empty Studio document. Read the diagram version with `GET /diagrams/{diagramId}` and the empty Studio document with `GET /diagrams/{diagramId}/studio`.
+
+From the repository root, use `DIAGRAM_VERSION` from the saved graph to prepare the synthetic checkout model. Send the JSON as MCP `data` or the REST body for `PUT /diagrams/{diagramId}/simulation`. This replaces the starter model. The diagram gets its own node and connection IDs, so you can repeat the recipe on another diagram in the same workspace.
 
 ```bash
-jq --argjson version "$DIAGRAM_VERSION" \
-  '{baseVersion:$version, model:.graph.simulation}' \
-  frontend/tests/fixtures/studio/queue-behaviors.json
+node scripts/studio-checkout-batch.mjs --model "$DIAGRAM_VERSION"
 ```
 
-Read `GET /diagrams/{diagramId}/studio` for the new base version. From the repository root, set `STUDIO_BASE_VERSION` to that response's `baseVersion` and build an atomic authoring batch from the fixture's presentation data. This authors the shared Cast, two independently configured checkout sprites, markers, cues and source attachments through the same commands used by the UI.
+Read `GET /diagrams/{diagramId}/studio` again and set `STUDIO_BASE_VERSION` to that response's `baseVersion`. Generate the authoring batch once for validation and commit.
 
 ```bash
-node --input-type=module - "$STUDIO_BASE_VERSION" <<'JS'
-import { readFileSync } from 'node:fs';
-const { graph } = JSON.parse(readFileSync('frontend/tests/fixtures/studio/queue-behaviors.json', 'utf8'));
-const project = graph.diagram.settings.studio;
-const actions = [
-  ...project.cast.map(member => ({ type: 'cast.upsert', member })),
-  ...project.sprites.map(({ id: spriteId, castId, name, transform }) => {
-    const { xPx, yPx, widthPx, heightPx } = transform;
-    return { type: 'sprite.place', spriteId, castId, name, position: { xPx, yPx, widthPx, heightPx } };
-  }),
-  ...project.scenes.map(scene => ({ type: 'scene.upsert', scene })),
-  ...project.channels.map(channel => ({ type: 'channel.upsert', channel })),
-  ...project.spans.map(span => ({ type: 'span.upsert', span })),
-  ...project.markers.map(marker => ({ type: 'marker.upsert', marker })),
-  ...project.cues.map(cue => ({ type: 'cue.upsert', cue })),
-  ...graph.diagram.settings.behaviors.definitions.filter(({ version }) => version === 4).map(definition => ({
-    type: 'behavior.definition.upsert',
-    scope: project.frameBehaviors.some(({ definitionId }) => definitionId === definition.id) ? 'frame' : 'sprite',
-    definition,
-  })),
-  ...project.behaviorInstances.map(({ spriteId, spanId, ...binding }) => ({
-    type: 'behavior.binding.upsert', target: spanId ? { spanId } : { spriteId }, binding,
-  })),
-  ...project.frameBehaviors.map(({ sceneId, frame, ...binding }) => ({ type: 'behavior.binding.upsert', target: { sceneId, frame }, binding })),
-];
-process.stdout.write(JSON.stringify({ baseVersion: Number(process.argv[2]), actions }));
-JS
+node scripts/studio-checkout-batch.mjs "$STUDIO_BASE_VERSION" > checkout-studio-batch.json
 ```
 
-Call `visual_nerve_request` with `{"path":"/operations","method":"POST","data":{}}` and use the returned `operationId` for a commit, run start, or live run control. For REST, pass `X-Visual-Nerve-Operation-Id`. On `OPERATION_OUTCOME_UNKNOWN`, inspect `GET /operations/{operationId}` or retry the exact original path, method and JSON with the same ID. Reusing the ID for a different request returns `OPERATION_CONFLICT`. A reload or revoked grant may remove receipt recovery. Read saved state before issuing fresh work. [Operation receipts](MCP.md)
+Send the JSON object as `data` with `visual_nerve_request`, method `POST` and path `/diagrams/{diagramId}/studio/commands/validate`. Omit `operationId` for validation. Commit the same object with method `POST` and path `/diagrams/{diagramId}/studio/commands` at the validated revision. The ordered batch creates shared Cast members, independently configured checkout sprites, Score scenes and spans, markers, cues and v4 source attachments. [Checkout batch script](../scripts/studio-checkout-batch.mjs)
 
-Open the diagram in the browser. Select **Checkout staff A** and choose **Checkout staff opacity** in **Saved Behavior** in Inspector. Open **Code** from **Window**, set **Frame for code** to 60 and choose **Present the rush** in **Saved Behavior**. Use **Review saved source** and **Allow saved source** for both definitions. The second staff sprite uses the reviewed source with its own parameter value. The source save, attachment and write grant confer no execution approval.
+To reserve a receipt for a commit, run start or live run control, call `visual_nerve_request` with `{"path":"/operations","method":"POST","data":{}}` and use the returned `operationId` on that write. For REST, send the same JSON as the body at `/api/v1` and pass the reserved ID in `X-Visual-Nerve-Operation-Id` for those writes. On `OPERATION_OUTCOME_UNKNOWN`, inspect `GET /operations/{operationId}` or retry the exact original path, method and JSON with the same ID. Reusing the ID for a different request returns `OPERATION_CONFLICT`. A reload or revoked grant may remove receipt recovery. Read saved state before issuing fresh work. [Operation receipts](MCP.md)
+
+Open the diagram in the browser. Select **Checkout staff A** on Stage. To check a round trip through the editor, change **Sprite name** in Inspector to **Lead checkout cashier**. Wait for **Saved** and read the updated sprite and revision through `GET /diagrams/{diagramId}/studio`.
+
+With that sprite selected, choose **Checkout staff opacity** in **Saved Behavior** in Inspector. Open **Code** from **Window**, set **Frame for code** to 60 and choose **Present the rush** in **Saved Behavior**. Use **Review saved source** and **Allow saved source** for both definitions. The second staff sprite uses the reviewed source with its own parameter value. Execution requires this separate local source approval.
 
 Call `POST /diagrams/{diagramId}/studio/runs` with the current version and the same playback inputs. Then call `POST /diagrams/{diagramId}/studio/runs/{runId}/controls` with `{"kind":"play"}`. The body below uses `4` as an example `baseVersion`. Replace it with the current value returned by `GET /studio`.
 
@@ -357,9 +335,17 @@ Call `POST /diagrams/{diagramId}/studio/runs` with the current version and the s
 
 Run creation can include a saved simulation `scenarioId`. Omit it to use the default model. The run projection carries the selected ID when supplied. Poll the run until completed. Inspect `state.trace` for frame 0, the queue signal and arrival at frame 60, the frame source's `present-rush` signal and arrival at frame 30, then the lower crossing back to frame 0. `state.behaviors.trace` identifies the two sprite attachments and their distinct opacity proposals plus the frame source and code location. To compare a separate UI run, keep a copy of the first observation, then start the same scenario in the browser and read its `activeRunId` through `GET /studio`. Compare `baseVersion`, `seed`, `durationSeconds`, any `scenarioId`, `state.inputs`, `state.model` and the ordered traces at equal logical ticks. `state.inputs` retains the executed Score inputs with their assigned tick and sequence. `pendingInputs` counts accepted inputs awaiting execution. Reset clears the input journal and the controls leave the authored revision intact.
 
+For a control comparison, queue `{"kind":"signal","signal":"checkout-parity-probe"}` while each run is paused at tick zero, then choose Play. In a UI-started run, use Score **Reset** before queuing the signal. The probe appears in the ordered input journal.
+
 Pause a started run or wait for completion and close any Score preview. Choose **Verify replay** in Score or Explore, or send `{"kind":"replay"}` to `/controls`. Explore-only runs support verification without authored Score scenes. The browser rebuilds the original capture with the recorded commands and compares the model, Score, physics, Behavior state and pending inputs before the rebuilt runtime takes over. The original boundary and run ID remain available to **Play**. The control response and later GET include `lastReplay:{version,tick,commandCount,inputCount}`. A running, changed or divergent run returns 409. This history lives in the current browser session and holds up to 16,384 successful playback and control commands per reset. Reset or Stop releases it. The control requires the same write grant and captured source approvals as live playback.
 
 For native shared-staff reinforcement, apply reviewed Work-node Behaviors through the ordinary versioned Behavior commands. Request `useModelBehaviors: true` to capture these bindings with the selected scenario's enabled flags and parameter overrides. Supply `queueSignals.closeReserveNodeId` using the canonical Work ID when the scenario should close that reserve at its lower crossing. Review each exact participating model source separately in the browser. [Behavior commands](BEHAVIOR_LANGUAGE_CONTRACT.md)
+
+## Send a Score signal
+
+Read `state.score.waits` from `GET /studio/runs/{runId}` to find a wait in the current playback since Reset. With **Read + write**, send `{"kind":"signal","signal":"rush","arrivalOrdinal":3}` to that run's `/controls` endpoint to address that occurrence. `arrivalOrdinal` is optional and accepts a positive safe integer. Omit it to address any live wait with the exact signal name.
+
+The worker checks the occurrence at the scheduled boundary. If the run has since left that occurrence, `state.trace` records a signal with `outcome: "ignored"`. A later wait for the same name stays active. Read the waits again after each Reset. An identical retry with the same retained operation ID uses the original receipt.
 
 ## Activate a Stage sprite
 

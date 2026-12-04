@@ -124,6 +124,7 @@ async function studioPreviewFixture() {
     postMessage(command: StudioWorkerCommand) {
       if (command.kind === 'studio-start')
         this.run = new StudioWorkerRun(command.capture, StudioPhysicsRuntime);
+      else if (command.kind === 'studio-input') this.run!.input(command.intent);
       else if (command.kind === 'studio-preview') {
         this.run!.seekPreview(command.position);
         this.ack();
@@ -505,6 +506,83 @@ it('counts a hidden preview startup against the worker limit and cancels it when
     await expect(service.startStudio(fourth)).resolves.toMatchObject({
       diagramId: fourth.diagram.id,
     });
+  } finally {
+    await cleanup();
+  }
+});
+
+it('scopes a bridge signal to the published wait occurrence and keeps unscoped signals compatible', async () => {
+  const { db, service, workers, graph, diagramId, position, cleanup, projectOf } =
+    await studioPreviewFixture();
+  const { simulationService } = await import('../src/simulation/service');
+  const { studioCommand } = await import('../src/storage/studio-commands');
+  const { sceneId } = position;
+  const markerId = crypto.randomUUID();
+  const cueId = crypto.randomUUID();
+  try {
+    const project = projectOf(graph)!;
+    graph.diagram.settings.studio = {
+      ...project,
+      markers: [{ id: markerId, sceneId, frame: 0, name: 'Return to wait' }],
+      cues: [{ id: cueId, sceneId, frame: 0, action: { kind: 'wait', signal: 'continue' } }],
+    };
+    await db.diagrams.put(graph.diagram);
+    await db.settings.put({ key: 'mcp-access', value: 'write' });
+    const { id } = await service.startStudio(graph);
+    vi.spyOn(simulationService, 'studioView').mockImplementation(service.studioView.bind(service));
+    vi.spyOn(simulationService, 'controlStudio').mockImplementation(
+      service.controlStudio.bind(service),
+    );
+    const repo = { getGraph: async () => graph, inspect: vi.fn(), mutate: vi.fn() };
+    const base = `http://browser.local/diagrams/${diagramId}/studio/runs/${id}`;
+    const send = (payload: unknown) =>
+      studioCommand(repo, diagramId, new URL(`${base}/controls`), 'POST', payload, {});
+    const worker = workers[0];
+    const step = (tick: number) => {
+      worker.run!.play();
+      worker.run!.advance(tick);
+      worker.run!.pause();
+      worker.ack();
+      return worker.run!.state();
+    };
+    const [first] = step(0).score.waits;
+    expect(first).toMatchObject({ cueId, arrivalOrdinal: 1 });
+    await send({ kind: 'goto', markerId });
+    const [second] = step(1).score.waits;
+    expect(second).toEqual({ ...first, arrivalOrdinal: 2 });
+    for (const arrivalOrdinal of [0, -1, 1.5, '2', null, Number.MAX_SAFE_INTEGER + 1])
+      await expect(
+        send({ kind: 'signal', signal: 'continue', arrivalOrdinal }),
+      ).rejects.toMatchObject({ status: 422 });
+    expect(worker.run!.state().pendingInputs).toBe(0);
+
+    await send({ kind: 'signal', signal: 'continue', arrivalOrdinal: first.arrivalOrdinal });
+    const ignored = step(2);
+    expect(ignored.score.waits).toEqual([second]);
+    expect(ignored.trace.at(-1)).toMatchObject({
+      kind: 'signal',
+      outcome: 'ignored',
+      arrivalOrdinal: 2,
+    });
+    expect(ignored.inputs.at(-1)?.intent).toEqual({
+      kind: 'signal',
+      signal: 'continue',
+      arrivalOrdinal: 1,
+    });
+
+    await send({ kind: 'signal', signal: 'continue', arrivalOrdinal: second.arrivalOrdinal });
+    const matched = step(3);
+    expect(matched.score.waits).toEqual([]);
+    expect(matched.trace.at(-1)).toMatchObject({ kind: 'signal', outcome: 'matched', cueId });
+
+    await send({ kind: 'goto', markerId });
+    expect(step(4).score.waits).toEqual([{ ...first, arrivalOrdinal: 3 }]);
+    await send({ kind: 'signal', signal: 'continue' });
+    const unscoped = step(5);
+    expect(unscoped.score.waits).toEqual([]);
+    expect(unscoped.trace.at(-1)).toMatchObject({ kind: 'signal', outcome: 'matched', cueId });
+    expect(unscoped.inputs.at(-1)?.intent).toEqual({ kind: 'signal', signal: 'continue' });
+    expect(repo.mutate).not.toHaveBeenCalled();
   } finally {
     await cleanup();
   }

@@ -220,6 +220,7 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
       'nodeId',
       'spriteId',
       'signal',
+      'arrivalOrdinal',
       'position',
       'controlId',
       'value',
@@ -248,9 +249,25 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
         throw new StorageError(422, 'Choose a marker captured by this Studio run.');
       return { kind: 'studio-input', intent: { kind: 'goto', markerId } };
     }
-    case 'signal':
-      fields(payload, ['kind', 'signal'], 'a signal control');
-      return { kind: 'studio-input', intent: { kind: 'signal', signal: signalName(input.signal) } };
+    case 'signal': {
+      fields(payload, ['kind', 'signal', 'arrivalOrdinal'], 'a signal control');
+      const { arrivalOrdinal } = input;
+      if (
+        arrivalOrdinal !== undefined &&
+        (typeof arrivalOrdinal !== 'number' ||
+          !Number.isSafeInteger(arrivalOrdinal) ||
+          arrivalOrdinal < 1)
+      )
+        throw new StorageError(422, 'Arrival ordinal requires a positive whole number.');
+      return {
+        kind: 'studio-input',
+        intent: {
+          kind: 'signal',
+          signal: signalName(input.signal),
+          ...(arrivalOrdinal === undefined ? {} : { arrivalOrdinal }),
+        },
+      };
+    }
     case 'chart-activate': {
       fields(payload, ['kind', 'nodeId'], 'a Chart activation');
       const nodeId = entityId(input.nodeId, 'nodeId');

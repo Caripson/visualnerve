@@ -784,6 +784,36 @@ func TestStudioPhysicsContractDistinguishesBodyTypesAndFixedStepRunCommands(t *t
 	}
 }
 
+func TestStudioScoreSignalCanTargetOnePublishedArrival(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
+	inputs := state["inputs"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	for _, variants := range [][]any{
+		schemas["StudioRunControl"].(map[string]any)["oneOf"].([]any),
+		inputs["intent"].(map[string]any)["oneOf"].([]any),
+	} {
+		found := false
+		for _, raw := range variants {
+			candidate := raw.(map[string]any)
+			fields := candidate["properties"].(map[string]any)
+			if !reflect.DeepEqual(fields["kind"].(map[string]any)["enum"], []any{"signal"}) {
+				continue
+			}
+			found = true
+			ordinal := fields["arrivalOrdinal"].(map[string]any)
+			if candidate["additionalProperties"] != false ||
+				!reflect.DeepEqual(candidate["required"], []any{"kind", "signal"}) ||
+				ordinal["type"] != "integer" || ordinal["minimum"] != float64(1) ||
+				ordinal["maximum"] != float64(9007199254740991) {
+				t.Fatal("Score signals must support an optional safe positive arrival ordinal", candidate)
+			}
+		}
+		if !found {
+			t.Fatal("Missing Studio Score signal variant", variants)
+		}
+	}
+}
+
 func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	properties := func(schema map[string]any) map[string]any {

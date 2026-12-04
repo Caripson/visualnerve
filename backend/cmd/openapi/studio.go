@@ -593,10 +593,13 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"heldForces": activeForces,
 		"stepTicks":  object{"type": "integer", "enum": []int{50}}, "impactThresholdNs": studioNumber(0, 1000000),
 	})
+	signalArrival := clone(ordinal)
+	signalArrival["description"] = "Optional arrival ordinal from state.score.waits in the current playback since Reset. The worker ignores the signal if that occurrence is no longer waiting."
+	scoreSignal := studioShape("signal", []string{"signal"}, object{"signal": signal, "arrivalOrdinal": signalArrival})
 	intent := object{"oneOf": []any{
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("hold", "resume", "next")}),
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
-		studioShape("signal", []string{"signal"}, object{"signal": signal, "arrivalOrdinal": ordinal}),
+		scoreSignal,
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("sprite-activate", []string{"spriteId", "input"}, object{"spriteId": id, "input": activationInput}),
 		studioShape("explore-set", []string{"controlId", "value"}, object{"controlId": id, "value": ref("StudioExploreValue")}),
@@ -668,7 +671,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview")}),
 		replay,
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
-		studioShape("signal", []string{"signal"}, object{"signal": signal}),
+		scoreSignal,
 		studioShape("sprite-activate", []string{"spriteId"}, object{"spriteId": id}),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("preview", []string{"position"}, object{"position": ref("StudioPosition")}),

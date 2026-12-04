@@ -1,7 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
 import type { PresentationRuntimeState } from '../../src/presentation/types';
@@ -6364,6 +6365,351 @@ test('REST and MCP discover Studio templates and make independent editable copie
       expect(document.activeRunId).toBeUndefined();
     }
     expect(await rest<TemplateRecord>(templatePath)).toEqual(template);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('builds the documented checkout from an empty vault and runs it identically in Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  const title = 'Checkout from MCP';
+  const recipe = JSON.parse(
+    await readFile(new URL('../fixtures/studio/queue-behaviors.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const expectedProject = getStudioProject(recipe.graph)!;
+  const { definitions } = recipe.graph.diagram.settings.behaviors!;
+  const spriteBinding = expectedProject.behaviorInstances![0];
+  const frameBinding = expectedProject.frameBehaviors![0];
+  const spriteSource = definitions.find(({ id }) => id === spriteBinding.definitionId)!;
+  const frameSource = definitions.find(({ id }) => id === frameBinding.definitionId)!;
+  const builder = fileURLToPath(
+    new URL('../../../scripts/studio-checkout-batch.mjs', import.meta.url),
+  );
+  const build = (...args: string[]) =>
+    JSON.parse(execFileSync(process.execPath, [builder, ...args], { encoding: 'utf8' }));
+
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    expect(await mcp<Diagram[]>('/diagrams')).toEqual([]);
+    const diagram = await mcp<Diagram>(
+      '/diagrams',
+      'POST',
+      { name: title, type: 'process-simulator' },
+      201,
+    );
+    const graphPath = `/diagrams/${diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const edits = `${studio}/commands`;
+    const runs = `${studio}/runs`;
+    const starter = await mcp<Graph>(graphPath);
+    expect(starter.diagram.metadata.studioTemplate).toBeUndefined();
+    expect(starter.simulation?.nodes.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['Store customers', 'Store sales']),
+    );
+    expect((await mcp<StudioDocument>(studio)).project).toBeNull();
+    const installModel = async (target: Graph) => {
+      const { id, version } = target.diagram;
+      const submitted = build('--model', String(version)) as {
+        baseVersion: number;
+        model: NonNullable<Graph['simulation']>;
+      };
+      const installed = await mcp<Graph>(`/diagrams/${id}/simulation`, 'PUT', submitted);
+      const nodeIds = new Map(installed.nodes.map(({ externalId, id }) => [externalId, id]));
+      const edgeIds = new Map(installed.edges.map(({ externalId, id }) => [externalId, id]));
+      expect(installed.simulation).toEqual({
+        ...submitted.model,
+        nodes: submitted.model.nodes.map((node) => ({ ...node, id: nodeIds.get(node.id) })),
+        edges: submitted.model.edges.map((edge) => ({
+          ...edge,
+          id: edgeIds.get(edge.id),
+          sourceNodeId: nodeIds.get(edge.sourceNodeId),
+          targetNodeId: nodeIds.get(edge.targetNodeId),
+        })),
+      });
+      expect(installed.diagram.version).toBeGreaterThan(version);
+      return installed;
+    };
+    const modelled = await installModel(starter);
+    const model = modelled.simulation!;
+    const original = await mcp<StudioDocument>(studio);
+    expect(original).toMatchObject({ baseVersion: modelled.diagram.version, project: null });
+    const batch = build(String(original.baseVersion)) as {
+      baseVersion: number;
+      actions: unknown[];
+    };
+    expect(await mcp(`${edits}/validate`, 'POST', batch)).toEqual({
+      diagramId: diagram.id,
+      baseVersion: original.baseVersion,
+      actionCount: batch.actions.length,
+    });
+    expect(await rest<StudioDocument>(studio)).toEqual(original);
+    const { operationId } = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const committed = await mcp<AuthoringResult>(edits, 'POST', batch, 200, operationId);
+    expect(committed).toMatchObject({
+      diagramId: diagram.id,
+      baseVersion: original.baseVersion + 1,
+    });
+    expect(committed.results).toHaveLength(batch.actions.length);
+    expect(await rest(edits, 'POST', batch, 200, operationId)).toEqual(committed);
+    expect(await mcp(`/operations/${operationId}`)).toMatchObject({
+      state: 'succeeded',
+      resultAvailable: true,
+      status: 200,
+      result: committed,
+    });
+    const built = await rest<StudioDocument>(studio);
+    expect(built.project).toMatchObject({ ...expectedProject });
+    expect(built.definitions).toEqual([spriteSource, frameSource]);
+
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    const spritePicker = page.getByRole('combobox', { name: 'Stage sprite', exact: true });
+    await spritePicker.selectOption(spriteBinding.spriteId);
+    const staffName = page.getByLabel('Sprite name', { exact: true });
+    const changedName = 'Lead checkout cashier';
+    await staffName.fill(changedName);
+    await staffName.press('Enter');
+    await expect
+      .poll(
+        async () =>
+          (await rest<StudioDocument>(studio)).project?.sprites.find(
+            ({ id }) => id === spriteBinding.spriteId,
+          )?.name,
+      )
+      .toBe(changedName);
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    const edited = await rest<Graph>(graphPath);
+    expect(edited.diagram.version).toBeGreaterThan(committed.baseVersion);
+    expect(edited.simulation).toEqual(model);
+    const startOptions = (baseVersion: number) => ({
+      baseVersion,
+      seed: model.defaults.seed,
+      durationSeconds: model.defaults.durationSeconds,
+      queueSignals: { upper: 20, lower: 10, upSignal: 'rush', downSignal: 'normal' },
+    });
+    expect(await mcp(runs, 'POST', startOptions(edited.diagram.version), 403)).toMatchObject({
+      code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+    });
+    const approve = async (editor: Locator, definition: typeof spriteSource) => {
+      await editor
+        .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+        .selectOption(definition.id);
+      await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+      const review = editor.getByRole('group', { name: `Review ${definition.name}`, exact: true });
+      expect(await review.locator('code').textContent()).toBe(definition.source);
+      await review.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+      await expect(
+        editor.getByRole('button', { name: 'Revoke execution trust', exact: true }),
+      ).toBeVisible();
+    };
+    await approve(
+      page.getByRole('region', { name: `Sprite Behaviors for ${changedName}`, exact: true }),
+      spriteSource,
+    );
+    const firstApproval = await rest<StudioDocument>(studio);
+    expect(await rest(runs, 'POST', startOptions(firstApproval.baseVersion), 403)).toMatchObject({
+      code: 'SIMULATION_BEHAVIOR_NOT_APPROVED',
+    });
+    expect((await rest<StudioDocument>(studio)).activeRunId).toBeUndefined();
+
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    await code.getByLabel('Frame for code', { exact: true }).fill(String(frameBinding.frame));
+    const frame = code.getByRole('region', { name: /Frame Behaviors.*Frame 60/ });
+    await approve(frame, frameSource);
+    await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    const saved = await rest<Graph>(graphPath);
+    const savedProject = getStudioProject(saved)!;
+    const options = startOptions(saved.diagram.version);
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const play = score.getByRole('button', { name: 'Play', exact: true });
+    const reset = score.getByRole('button', { name: 'Reset', exact: true });
+    const input = { kind: 'signal', signal: 'checkout-parity-probe' };
+    const snapshots = [];
+    for (const host of ['ui', 'rest', 'mcp'] as const) {
+      const bridgeCall = host === 'mcp' ? mcp : rest;
+      let runId: string;
+      if (host === 'ui') {
+        await play.click();
+        await expect
+          .poll(async () => (await rest<StudioDocument>(studio)).activeRunId)
+          .toBeDefined();
+        runId = (await rest<StudioDocument>(studio)).activeRunId!;
+        // Normal UI Play starts immediately. Reset the same capture to queue the common input at tick zero.
+        await reset.click();
+      } else {
+        runId = (await bridgeCall<Run>(runs, 'POST', options, 201)).id;
+      }
+      const path = `${runs}/${runId}`;
+      const controls = `${path}/controls`;
+      const read = () => bridgeCall<Run>(path);
+      await expect.poll(read).toMatchObject({
+        id: runId,
+        baseVersion: options.baseVersion,
+        seed: options.seed,
+        durationSeconds: options.durationSeconds,
+        status: 'paused',
+        state: { tick: 0, pendingInputs: 0, inputs: [], score: { started: false } },
+      });
+      const captured = await page.evaluate(async (diagramId) => {
+        const url = performance
+          .getEntriesByType('resource')
+          .map(({ name }) => new URL(name))
+          .filter(({ pathname }) => pathname === '/src/simulation/service.ts')
+          .at(-1);
+        if (!url) throw new Error('The active Studio simulation service was not loaded.');
+        const { simulationService } = (await import(
+          url.href
+        )) as typeof import('../../src/simulation/service');
+        const view = simulationService.studioView(diagramId);
+        return (
+          view && {
+            id: view.id,
+            model: view.model,
+            project: view.project,
+            sources: view.behaviorSources,
+          }
+        );
+      }, diagram.id);
+      expect(captured).toEqual({
+        id: runId,
+        model,
+        project: savedProject,
+        sources: [spriteSource, frameSource],
+      });
+      await bridgeCall(controls, 'POST', input);
+      await expect.poll(async () => (await read()).state?.pendingInputs).toBe(1);
+      if (host === 'ui') await play.click();
+      else await bridgeCall(controls, 'POST', { kind: 'play' });
+      await expect(score.getByText('Completed', { exact: true })).toBeVisible({ timeout: 20_000 });
+      const completed = await read();
+      expect(completed.state?.inputs).toEqual([{ tick: 0, sequence: 1, intent: input }]);
+      snapshots.push(completed.state!);
+      if (host === 'ui') await score.getByRole('button', { name: 'Stop run', exact: true }).click();
+      else await bridgeCall(controls, 'POST', { kind: 'stop' });
+      await expect
+        .poll(async () => (await rest<StudioDocument>(studio)).activeRunId)
+        .toBeUndefined();
+    }
+
+    const [ui, restRun, mcpRun] = snapshots;
+    expect(restRun).toEqual(ui);
+    expect(mcpRun).toEqual(ui);
+    expect(ui.model.metrics.completed).toBeGreaterThan(0);
+    expect(ui.model.events.length).toBeGreaterThan(0);
+    for (const signal of ['rush', 'present-rush', 'normal']) {
+      expect(ui.trace).toContainEqual(
+        expect.objectContaining({ kind: 'signal', signal, outcome: 'matched' }),
+      );
+    }
+    expect(ui.behaviors?.trace).toEqual(
+      expect.arrayContaining([
+        ...expectedProject.behaviorInstances!.map(({ id, parameters }) =>
+          expect.objectContaining({
+            instanceId: id,
+            event: expect.objectContaining({ kind: 'spriteEntered' }),
+            outcome: 'applied',
+            detail: expect.stringContaining(String(parameters.opacity)),
+          }),
+        ),
+        expect.objectContaining({
+          instanceId: frameBinding.id,
+          event: expect.objectContaining({ kind: 'frameEntered', frame: 60 }),
+          outcome: 'applied',
+        }),
+      ]),
+    );
+
+    await test.step('guard the authored rush cue with the same arrival identity as Score', async () => {
+      const { queueSignals: _queueSignals, ...manual } = options;
+      const started = await rest<Run>(runs, 'POST', manual, 201);
+      const path = `${runs}/${started.id}`;
+      const controls = `${path}/controls`;
+      const read = () => mcp<Run>(path);
+      await rest(controls, 'POST', { kind: 'play' });
+      await expect.poll(async () => (await read()).state?.score.waits[0]?.signal).toBe('rush');
+      const firstOrdinal = (await read()).state!.score.waits[0].arrivalOrdinal;
+      const revisit = {
+        kind: 'goto',
+        markerId: expectedProject.markers!.find(({ name }) => name === 'Normalday')!.id,
+      };
+      await mcp(controls, 'POST', revisit);
+      await expect
+        .poll(async () => (await read()).state?.score.waits[0]?.arrivalOrdinal)
+        .toBe(firstOrdinal + 1);
+      await rest(controls, 'POST', { kind: 'pause' });
+      await expect.poll(async () => (await read()).status).toBe('paused');
+      const paused = (await read()).state!;
+      const arrivalOrdinal = paused.score.waits[0].arrivalOrdinal;
+      expect(paused.inputs).toMatchObject([{ intent: revisit, sequence: 1 }]);
+      const stale = { kind: 'signal', signal: 'rush', arrivalOrdinal: firstOrdinal };
+      const current = { ...stale, arrivalOrdinal };
+      await rest(controls, 'POST', stale);
+      await mcp(controls, 'POST', current);
+      await expect.poll(async () => (await read()).state?.pendingInputs).toBe(2);
+      await mcp(controls, 'POST', { kind: 'play' });
+      await expect
+        .poll(async () =>
+          (await read()).state?.trace.filter(
+            (row) => row.kind === 'signal' && row.signal === 'rush',
+          ),
+        )
+        .toMatchObject([
+          { outcome: 'ignored', tick: paused.tick + 1 },
+          { outcome: 'matched', tick: paused.tick + 1 },
+        ]);
+      expect((await read()).state?.inputs).toEqual([
+        ...paused.inputs,
+        ...[stale, current].map((intent, index) => ({
+          tick: paused.tick + 1,
+          sequence: index + 2,
+          intent,
+        })),
+      ]);
+      await rest(controls, 'POST', { kind: 'stop' });
+    });
+    const after = await mcp<Graph>(graphPath);
+    expect(after.diagram.version).toBe(saved.diagram.version);
+    expect(getStudioProject(after)).toEqual(savedProject);
+    expect(after.simulation).toEqual(model);
+
+    await test.step('reuse the documented model recipe in a second simulator in the same vault', async () => {
+      const repeatedTitle = 'Second checkout from MCP';
+      const second = await mcp<Diagram>(
+        '/diagrams',
+        'POST',
+        { name: repeatedTitle, type: 'process-simulator' },
+        201,
+      );
+      const other = await installModel(await mcp<Graph>(`/diagrams/${second.id}`));
+      const originalIds = new Set([...model.nodes, ...model.edges].map(({ id }) => id));
+      expect(
+        [...other.simulation!.nodes, ...other.simulation!.edges].some(({ id }) =>
+          originalIds.has(id),
+        ),
+      ).toBe(false);
+      await page.getByRole('button', { name: repeatedTitle, exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: repeatedTitle, exact: true, level: 1 }),
+      ).toBeVisible();
+      const charts = page.locator('.studio-dock-charts');
+      for (const { name } of model.nodes)
+        await expect(charts.getByText(name, { exact: true })).toBeVisible();
+    });
   } finally {
     await request.dispose();
   }
