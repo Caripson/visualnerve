@@ -379,25 +379,45 @@ function explainPhysicsScenarioIds(steps: readonly StudioExplainStep[] = []) {
   return ids;
 }
 
+function hasPlayableStudioContent(project: StudioProjectV1) {
+  return project.scenes.length > 0 || !!project.exploreControls?.length;
+}
+
+function requirePlayerReserveBehaviors(
+  options: StudioPlayerRunOptions,
+  model: SimulationModel,
+  scenarioId: string | undefined,
+  snapshot: ReturnType<typeof captureSimulationBehaviors>,
+) {
+  if (!options.queueSignals?.closeReserveNodeId || snapshot) return;
+  const name = model.scenarios.find(({ id }) => id === scenarioId)?.name ?? 'Base scenario';
+  throw new StorageError(
+    422,
+    `Player reserve closing needs enabled native Behaviors for “${name}”.`,
+  );
+}
+
 function modelSources(
   graph: Graph,
-  model: SimulationModel | undefined,
+  project: StudioProjectV1,
   options: StudioPlayerRunOptions,
   scenarios: ReadonlySet<string>,
 ) {
   const definitions = new Set<string>();
   const bindings = new Set<string>();
   if (!options.useModelBehaviors) return { definitions, bindings };
+  const model = graph.simulation;
   requireValue(model, 'Player native model Behaviors require a simulation model.');
+  const playable = hasPlayableStudioContent(project);
   for (const scenarioId of [undefined, ...scenarios]) {
     const snapshot = captureSimulationBehaviors(graph, undefined, scenarioId);
+    if (playable || scenarioId === options.scenarioId)
+      requirePlayerReserveBehaviors(options, model, scenarioId, snapshot);
     if (snapshot) {
       initializeSimulationBehaviorSnapshot(snapshot, resolveScenario(model, scenarioId));
       for (const item of snapshot.definitions) definitions.add(item.id);
       for (const item of snapshot.bindings) bindings.add(item.id);
     }
-    if (options.queueSignals?.closeReserveNodeId && scenarioId === options.scenarioId)
-      requireValue(snapshot, 'Player reserve closure requires captured native model Behaviors.');
   }
   return { definitions, bindings };
 }
@@ -726,7 +746,7 @@ export function projectStudioPlayer(
     delete project.bodies;
   }
   const selectedScenarios = scenarioIds(project, run);
-  const nativeSources = modelSources(graph, graph.simulation, run, selectedScenarios);
+  const nativeSources = modelSources(graph, project, run, selectedScenarios);
   const definitions = library.definitions
     .filter(({ id }) => studioSources.used.has(id) || nativeSources.definitions.has(id))
     .map((item) => pick(item, definitionKeys));
@@ -939,7 +959,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
     studio.declaredParameters,
   );
   const publishedScenarios = scenarioIds(project, options);
-  const native = modelSources(graph, graph.simulation, options, publishedScenarios);
+  const native = modelSources(graph, project, options, publishedScenarios);
   const nativeParameters = nativeParameterNames(library.definitions, native.definitions);
   assertDeclaredParameters(library.bindings, nativeParameters);
   for (const definition of library.definitions)
@@ -1004,7 +1024,7 @@ export function createStudioPlayerCapture(
   const { graph, options } = content;
   const project = getStudioProject(graph);
   requireValue(
-    project && (project.scenes.length || project.exploreControls?.length),
+    project && hasPlayableStudioContent(project),
     'Player has no Score or Explore run to start.',
   );
   const model = graph.simulation ?? createEmptySimulationModel();
@@ -1031,10 +1051,7 @@ export function createStudioPlayerCapture(
   const behaviors = native
     ? initializeSimulationBehaviorSnapshot(native, resolveScenario(model, scenarioId))
     : undefined;
-  requireValue(
-    options.queueSignals?.closeReserveNodeId === undefined || behaviors,
-    'Player reserve closing needs enabled native Behaviors in the selected scenario.',
-  );
+  requirePlayerReserveBehaviors(options, model, scenarioId, behaviors);
   const sourceIds = new Set(
     [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])]
       .filter(({ enabled }) => enabled)

@@ -146,6 +146,8 @@ Read `baseVersion` and `capabilities.preparePlayerPackage` through `GET /studio`
 
 The result contains `id`, `diagramId`, `baseVersion`, `archiveBytes` and `runtimeId`. The ZIP is held in the browser tab. `GET /studio` shows its summary as `preparedPlayerPackage` while it is available for that diagram. The workspace owner can open **Window → Review prepared Player package**, inspect the projected content, preview the audience view and download the same ZIP. The saved revision stays pinned if the project is edited after preparation. Preview and download are separate user actions.
 
+With `options.queueSignals.closeReserveNodeId`, a playable package requires enabled native model Behaviors for Base and every published model scenario, including Explain Reset targets. Preparation returns 422 and names the scenario when this check fails.
+
 The tab holds one prepared package. A successful later preparation replaces it, and an operation started while preparation is active returns `409 STUDIO_PLAYER_PREPARATION_BUSY`. A saved revision conflict returns `409 VERSION_CONFLICT`. Retry the identical request with the same operation ID to recover its original summary. Download or **Discard prepared package** consumes the pending review. Closing the dialog allows reopening it. Grant revocation or vault lock releases the ZIP. A retained receipt is historical, so use `GET /studio` to check the current pending review. [Receipts and limits](MCP.md)
 
 ## Export a Stage frame

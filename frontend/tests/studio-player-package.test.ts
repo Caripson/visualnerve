@@ -2,7 +2,7 @@ import { Blob, File } from 'node:buffer';
 import { createHash, webcrypto } from 'node:crypto';
 import { unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getStudioProject } from '../src/studio/document';
+import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
 import { projectStudioPlayer } from '../src/studio/player/document';
 import {
@@ -11,6 +11,7 @@ import {
   openStudioPlayerPackage,
   validateStudioPlayerRuntime,
 } from '../src/studio/player/package';
+import queueFixture from './fixtures/studio/queue-behaviors.json?raw';
 
 const base = new URL('https://static.example.test/project/');
 const text = (value: string) => new TextEncoder().encode(value);
@@ -100,6 +101,56 @@ it('pins the runtime and saved revision in a runnable static bundle and locally 
   const hostedLoads = fetch.mock.calls.length;
   expect(await openStudioPlayerPackage(file(entries), runtime)).toEqual(content);
   expect(fetch).toHaveBeenCalledTimes(hostedLoads);
+});
+
+it('rejects a package with a playable but unsupported Base reserve-closing scenario on review and import', async () => {
+  const { graph } = JSON.parse(queueFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const { id: workId } = graph.simulation!.nodes.find(({ type }) => type === 'work')!;
+  const { bindings } = graph.diagram.settings.behaviors!;
+  const scenario = {
+    id: 'with-watchers',
+    name: 'With watchers',
+    overrides: { behaviors: Object.fromEntries(bindings.map(({ id }) => [id, { enabled: true }])) },
+  };
+  graph.simulation!.scenarios = [scenario];
+  for (const binding of bindings) binding.enabled = false;
+  const selection = { sceneIds: [project.scenes[0].id], explainStepIds: [], controlIds: [] };
+  const options = {
+    seed: 42,
+    durationSeconds: 8,
+    scenarioId: scenario.id,
+    useModelBehaviors: true,
+    queueSignals: { upper: 20, lower: 10, upSignal: 'rush', downSignal: 'normal' },
+  };
+  const closure = {
+    ...options,
+    queueSignals: { ...options.queueSignals, closeReserveNodeId: workId },
+  };
+  const diagnostic = 'Player reserve closing needs enabled native Behaviors for “Base scenario”.';
+  expect(() => projectStudioPlayer(graph, selection, closure)).toThrow(diagnostic);
+
+  const { content } = projectStudioPlayer(graph, selection, options);
+  const { files, descriptor } = displayRuntime();
+  serve(files);
+  const { archive, manifest } = await buildStudioPlayerPackage(content, base);
+  const runtime = await validateStudioPlayerRuntime(descriptor);
+  const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  await expect(openStudioPlayerPackage(file(entries), runtime)).resolves.toEqual(content);
+
+  const invalid = json({
+    ...content,
+    options: { ...content.options, queueSignals: closure.queueSignals },
+  });
+  const altered = {
+    ...entries,
+    'content.json': invalid,
+    'manifest.json': json({
+      ...manifest,
+      content: { ...manifest.content, bytes: invalid.byteLength, sha256: sha(invalid) },
+    }),
+  };
+  await expect(openStudioPlayerPackage(file(altered), runtime)).rejects.toThrow(diagnostic);
 });
 
 it('declares the solver in an archive with a published empty physics world', async () => {

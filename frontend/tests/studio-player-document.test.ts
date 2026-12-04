@@ -723,6 +723,51 @@ it('keeps canonical native topology, script-only controls and the selected scena
   expect(capture.behaviorSources?.some(({ source }) => source.includes('signal score'))).toBe(true);
 });
 
+it('validates reserve closing against scenarios retained by published Explain steps', () => {
+  const { graph } = JSON.parse(queueFixture) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const { id: workId } = graph.simulation!.nodes.find(({ type }) => type === 'work')!;
+  const scenario = {
+    id: 'without-watchers',
+    name: 'Without watchers',
+    overrides: {
+      behaviors: Object.fromEntries(
+        graph.diagram.settings.behaviors!.bindings.map(({ id }) => [id, { enabled: false }]),
+      ),
+    },
+  };
+  graph.simulation!.scenarios = [scenario];
+  const step = {
+    id: id(),
+    title: 'Review without watchers',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: project.markers![0].id, mode: 'reset' as const, scenarioId: scenario.id },
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [step];
+  const selection = { sceneIds: [project.scenes[0].id], explainStepIds: [], controlIds: [] };
+  const options = {
+    ...defaultRun,
+    useModelBehaviors: true,
+    queueSignals: {
+      upper: 20,
+      lower: 10,
+      upSignal: 'rush',
+      downSignal: 'normal',
+      closeReserveNodeId: workId,
+    },
+  };
+
+  const { content } = projectStudioPlayer(graph, selection, options);
+  expect(content.graph.simulation?.scenarios).toEqual([]);
+  expect(createStudioPlayerCapture(content, 'base').options.behaviors?.bindings).toHaveLength(2);
+  expect(() =>
+    projectStudioPlayer(graph, { ...selection, explainStepIds: [step.id] }, options),
+  ).toThrow('Player reserve closing needs enabled native Behaviors for “Without watchers”.');
+});
+
 it('pins the whole solver capture including a collider without Stage art and reuses the actual physics worker', () => {
   const graph = createStudioPhysicsExample('bounce');
   const project = getStudioProject(graph)!;
