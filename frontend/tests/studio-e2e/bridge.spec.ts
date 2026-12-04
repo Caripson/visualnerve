@@ -17,6 +17,7 @@ import type {
   StudioBridgeActionResult,
   StudioBridgeProjection,
 } from '../../src/studio/bridge-commands';
+import type { StudioPlayerPackageSummary } from '../../src/studio/player/preparations';
 import type {
   stageFrameExportJobs,
   StageFrameExportJobStatus,
@@ -49,6 +50,7 @@ import { transitionScoreFixture } from './transition-score-fixture';
 
 const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
+const queueBehaviors = new URL('../fixtures/studio/queue-behaviors.json', import.meta.url);
 const operationHeader = 'x-visual-nerve-operation-id';
 
 test.skip(
@@ -6372,6 +6374,105 @@ test('REST and MCP prepare one Player package for local review of the exact save
   }
 });
 
+test('rejects a published reserve scenario through REST and MCP without discarding the prepared Player package', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const fixture = JSON.parse(await readFile(queueBehaviors, 'utf8')) as StudioEnvelope;
+  const { graph } = fixture;
+  const model = graph.simulation!;
+  const project = authored(fixture);
+  const [{ id: sceneId }] = project.scenes;
+  const workId = model.nodes.find(({ type }) => type === 'work')!.id;
+  const scenario = {
+    id: 'without-watchers',
+    name: 'Without watchers',
+    overrides: {
+      behaviors: Object.fromEntries(
+        graph.diagram.settings.behaviors!.bindings.map(({ id }) => [id, { enabled: false }]),
+      ),
+    },
+  };
+  model.scenarios.push(scenario);
+  const step = {
+    id: randomUUID(),
+    title: 'Review without watchers',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: project.markers![0].id, mode: 'reset' as const, scenarioId: scenario.id },
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [step];
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-publication-scenarios.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const path = `/diagrams/${graph.diagram.id}`;
+    const studio = `${path}/studio`;
+    const prepare = `${studio}/player-packages/prepare`;
+    const readStudio = (send: typeof rest) =>
+      send<StudioDocument & { preparedPlayerPackage?: StudioPlayerPackageSummary }>(studio);
+    const saved = await rest<Graph>(path);
+    const before = await readStudio(rest);
+    const proposal = {
+      baseVersion: saved.diagram.version,
+      selection: { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+      options: {
+        seed: 138,
+        durationSeconds: 8,
+        useModelBehaviors: true,
+        queueSignals: {
+          upper: 20,
+          lower: 10,
+          upSignal: 'rush',
+          downSignal: 'normal',
+          closeReserveNodeId: workId,
+        },
+      },
+    };
+    const prepared = await rest<StudioPlayerPackageSummary>(prepare, 'POST', proposal);
+    expect(prepared).toMatchObject({
+      id: expect.any(String),
+      diagramId: saved.diagram.id,
+      baseVersion: proposal.baseVersion,
+    });
+    expect(prepared.archiveBytes).toBeGreaterThan(0);
+    const stateWithPackage = { ...before, preparedPlayerPackage: prepared };
+    expect(await readStudio(mcp)).toEqual(stateWithPackage);
+    const invalid = {
+      ...proposal,
+      selection: { ...proposal.selection, explainStepIds: [step.id] },
+    };
+    const diagnostic = {
+      error: `Player reserve closing needs enabled native Behaviors for “${scenario.name}”.`,
+    };
+    for (const send of [rest, mcp]) {
+      expect(await send(prepare, 'POST', invalid, 422)).toEqual(diagnostic);
+      expect(await readStudio(send)).toEqual(stateWithPackage);
+    }
+    expect(await mcp<Graph>(path)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP share live Explore values, reject invalid inputs, and reset authored defaults without Score', async ({
   page,
   playwright,
@@ -6650,9 +6751,7 @@ test('builds the documented checkout from an empty vault and runs it identically
   test.setTimeout(120_000);
   const bridge = new URL(bridgeOrigin!);
   const title = 'Checkout from MCP';
-  const recipe = JSON.parse(
-    await readFile(new URL('../fixtures/studio/queue-behaviors.json', import.meta.url), 'utf8'),
-  ) as StudioEnvelope;
+  const recipe = JSON.parse(await readFile(queueBehaviors, 'utf8')) as StudioEnvelope;
   const expectedProject = getStudioProject(recipe.graph)!;
   const { definitions } = recipe.graph.diagram.settings.behaviors!;
   const spriteBinding = expectedProject.behaviorInstances![0];
