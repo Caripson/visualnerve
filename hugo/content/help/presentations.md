@@ -169,7 +169,7 @@ In Studio, select a Chart node, then choose a saved marker under **Inspector →
 ## Share a Studio presentation with Player
 
 1. In the local Studio preview, save the project. Open **Window → Export Player package**, choose which Score scenes, Explain steps and Explore controls to publish, and select **Review package**.
-2. Check the revision, settings, included originals, exact script versions and the controls available on each Explain step. Player shows a step’s selected controls when they were also selected for export. Choose **Open audience preview** and try the presentation in the separate Player tab. Use **Behavior sources** to approve each included script for that tab.
+2. Check the revision, settings, included originals, exact script versions and the controls available on each Explain step. If a model description is included, open **Model assumptions** to read the packaged text. Player shows a step’s selected controls when they were also selected for export. Choose **Open audience preview** and try the presentation in the separate Player tab. Use **Behavior sources** to approve each included script for that tab.
 3. Back in the review, choose **Download Player package**. To publish it on a static HTTPS site you control, extract and upload the whole ZIP into one directory. Test that address in a fresh browser session before sharing it.
 
 If the package automatically closes a staffing reserve when a queue drains, review checks the active model Behaviors in every playable scenario. This includes Base and the scenarios used by the published Explain steps. A review error names the scenario to fix.

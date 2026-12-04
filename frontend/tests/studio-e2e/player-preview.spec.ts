@@ -90,6 +90,7 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
   await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
   const dialog = await openExport(page);
   const included = await review(dialog);
+  await expect(included.getByText('Model assumptions', { exact: true })).toHaveCount(0);
   await included.getByText('Included physics bodies (3)', { exact: true }).click();
   await expect(included.getByText(/planck@1\.4\.2 · 50 ticks per physics step/)).toContainText(
     '80 px/m · Gravity 9.81 m/s² downward',
@@ -257,6 +258,8 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   page,
 }) => {
   const graph = createStudioExploreExample('redundancy');
+  const assumptions = graph.simulation!.description!;
+  graph.diagram.description = 'Project notes for the editor';
   const project = getStudioProject(graph)!;
   const [load, primary, reserve] = project.exploreControls!;
   const step = (title: string, exploreControlIds?: string[]): StudioExplainStep => ({
@@ -289,6 +292,11 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   for (const { label } of [load, primary])
     await dialog.getByRole('checkbox', { name: label, exact: true }).check();
   const included = await review(dialog);
+  const reviewedAssumptions = included.getByText(assumptions, { exact: true });
+  await expect(reviewedAssumptions).toBeHidden();
+  await included.getByText('Model assumptions', { exact: true }).press('Enter');
+  await expect(reviewedAssumptions).toBeVisible();
+  await expect(included.getByText(graph.diagram.description, { exact: true })).toHaveCount(0);
   await included.getByText('Explain steps and Explore controls', { exact: true }).click();
   const stepDetails = (title: string) =>
     included.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
@@ -307,6 +315,8 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   );
 
   const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  await player.getByText('Model assumptions', { exact: true }).click();
+  await expect(player.getByText(assumptions, { exact: true })).toBeVisible();
   const controls = player.getByRole('region', { name: 'Explore controls', exact: true });
   const headings = controls.getByRole('heading', { level: 3 });
   const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
@@ -357,6 +367,7 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   const content = JSON.parse(
     new TextDecoder().decode(files['content.json']),
   ) as StudioPlayerContent;
+  expect(content.graph.simulation?.description).toBe(assumptions);
   const packed = getStudioProject(content.graph)!;
   expect(packed.scenes).toEqual([]);
   const [packedLoad, packedPrimary, packedReserve] = packed.exploreControls!;

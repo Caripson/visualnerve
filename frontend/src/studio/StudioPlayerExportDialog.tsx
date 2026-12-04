@@ -407,6 +407,7 @@ export function StudioPlayerExportDialog({
   const receiverControls = [...exposed.values()];
   const internalControls = prepared?.exploreControls?.filter(({ id }) => !exposed.has(id)) ?? [];
   const model = reviewed?.content.graph.simulation;
+  const modelAssumptions = model?.description?.trim();
 
   return (
     <Modal
@@ -493,6 +494,12 @@ export function StudioPlayerExportDialog({
                 {model.scenarios.length > 0 &&
                   ` · ${model.scenarios.map(({ name }) => name).join(', ')}`}
               </p>
+            )}
+            {modelAssumptions && (
+              <details>
+                <summary>Model assumptions</summary>
+                <p>{modelAssumptions}</p>
+              </details>
             )}
             {receiverControls.length > 0 && (
               <p>Viewer controls · {receiverControls.map(({ label }) => label).join(', ')}</p>
