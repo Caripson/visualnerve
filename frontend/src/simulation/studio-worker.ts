@@ -235,7 +235,7 @@ export class StudioWorkerRun {
       model: this.engine.state(),
       score: this.score.snapshot(),
       trace: this.score.trace(),
-      ...(this.behaviors ? { behaviors: this.behaviors.snapshot() } : {}),
+      ...(this.behaviors ? { behaviors: this.behaviors.snapshot(this.tick) } : {}),
       ...(this.physics
         ? {
             physics: {

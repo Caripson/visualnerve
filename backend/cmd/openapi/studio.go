@@ -413,6 +413,7 @@ func addStudioSchemas(schemas object) {
 		"spanBehaviorBindings": object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
 		"behaviorFaultPause":   object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
 		"studioMessages":       object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
+		"spriteHighlights":     object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can show temporary Stage outlines on the simulation clock."},
 	})
 	schemas["StudioCommandBatch"] = strictObject([]string{"baseVersion", "actions"}, object{
 		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": studioActionLimit, "items": ref("StudioAction")},
@@ -558,6 +559,12 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"instanceId": id, "definitionId": behaviorID(), "name": text, "event": ref("StudioBehaviorEvent"),
 		"line": ordinal, "column": ordinal, "message": text,
 	})
+	highlightEnd := behaviorInteger(1)
+	highlightEnd["description"] = "Exclusive tick on the simulation clock. The outline disappears at this tick or when the sprite leaves its active span."
+	schemas["StudioSpriteHighlight"] = strictObject([]string{"spriteId", "spanId", "instanceId", "color", "untilTick"}, object{
+		"spriteId": id, "spanId": spriteReference, "instanceId": id,
+		"color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}, "untilTick": highlightEnd,
+	})
 	schemas["StudioBehaviorRunProjection"] = strictObject([]string{"spriteOpacity", "spriteColor", "instanceProperties", "trace"}, object{
 		"spriteOpacity": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "percent"}, object{
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "percent": object{"type": "integer", "minimum": 0, "maximum": 100},
@@ -565,6 +572,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"spriteColor": behaviorArray(strictObject([]string{"spriteId", "spanId", "instanceId", "color"}, object{
 			"spriteId": id, "spanId": spriteReference, "instanceId": id, "color": object{"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
 		})),
+		"spriteHighlights": behaviorArray(ref("StudioSpriteHighlight")),
 		"instanceProperties": behaviorArray(strictObject([]string{"instanceId", "values"}, object{
 			"instanceId": id, "spriteId": id, "spanId": spriteReference, "values": object{"type": "object", "additionalProperties": scalar},
 		})),

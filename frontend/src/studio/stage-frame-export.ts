@@ -6,6 +6,7 @@ import {
 } from '../export/guard';
 import { attrs, SVG_FONT, svgPaint, SvgTextLayout, SvgWriter, xml } from '../export/svg-native';
 import { svgColor } from '../export/vector-svg';
+import type { StudioSpriteHighlight } from './behavior-runtime';
 import {
   studioStageFrameMaxPixels,
   type StudioAssetV1,
@@ -25,6 +26,7 @@ import {
 } from './sprite-properties';
 import {
   stageButtonFontWeight,
+  stageSpriteHighlightStrokePx,
   stageSpriteIntersectsFrame,
   stageSpritePaint,
 } from './stage-sprite-rendering';
@@ -41,6 +43,7 @@ export interface StudioStageFrameExportSource {
   media?: ReadonlyMap<string, StudioMediaPlayback>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
+  spriteHighlights?: readonly StudioSpriteHighlight[];
   transitionOpacity?: number;
   physics?: StudioPhysicsSnapshot;
 }
@@ -79,8 +82,9 @@ function* visibleArtwork(source: StudioStageFrameExportSource) {
     if (!member) continue;
     const body = sprite.bodyId ? bodies.get(sprite.bodyId) : undefined;
     const bodyPose = body && liveBodies.get(body.id)?.pose;
+    const pose = animation?.get(sprite.id);
     const rendered = projectStudioSpriteProperties(sprite, member.content, {
-      animation: animation?.get(sprite.id),
+      animation: pose,
       binding: source.boundProperties?.get(sprite.id),
       body,
       physics: physics ? { bodyPose, pixelsPerMetre: project.physics?.pixelsPerMetre } : undefined,
@@ -96,7 +100,16 @@ function* visibleArtwork(source: StudioStageFrameExportSource) {
     const cy = yPx + h / 2;
     const transform = `translate(${cx} ${cy}) rotate(${((rotationRad % (2 * Math.PI)) * 180) / Math.PI}) scale(${scale}) translate(${-w / 2} ${-h / 2})`;
     const color = svgPaint(rendered.color, '');
-    yield { sprite, content: member.content, w, h, opacity, transform, color };
+    yield {
+      sprite,
+      content: member.content,
+      spanId: pose?.spanId ?? '',
+      w,
+      h,
+      opacity,
+      transform,
+      color,
+    };
   }
 }
 
@@ -114,6 +127,8 @@ export function studioStageFrameSVG(
   const tints = new Map<string, string>();
   const defs = new SvgWriter();
   const art = new SvgWriter();
+  const outlines = new SvgWriter();
+  const highlights = new Map(source.spriteHighlights?.map((change) => [change.spriteId, change]));
   let textContext: CanvasRenderingContext2D | null | undefined;
   const textLayouts = new Map<string, SvgTextLayout>();
 
@@ -196,7 +211,9 @@ export function studioStageFrameSVG(
     art.add('</text>');
   };
 
-  for (const { sprite, content, w, h, opacity, transform, color } of visibleArtwork(source)) {
+  for (const { sprite, content, spanId, w, h, opacity, transform, color } of visibleArtwork(
+    source,
+  )) {
     let raster: string | undefined;
     if (content.kind === 'asset') {
       const asset = assets.get(content.assetId);
@@ -240,6 +257,23 @@ export function studioStageFrameSVG(
         drawText(nodeTitles.get(sprite.nodeId ?? '') ?? '', w, h, appearance.textStyle);
     }
     art.add('</svg></g>');
+    const highlight = highlights.get(sprite.id);
+    if (highlight?.spanId === spanId) {
+      const stroke = stageSpriteHighlightStrokePx;
+      outlines.add(
+        `<rect ${attrs({
+          'data-highlight-sprite': sprite.id,
+          transform,
+          x: -stroke / 2,
+          y: -stroke / 2,
+          width: w + stroke,
+          height: h + stroke,
+          fill: 'none',
+          stroke: svgPaint(highlight.color, 'none'),
+          'stroke-width': stroke,
+        })}/>`,
+      );
+    }
   }
 
   const svg = new SvgWriter();
@@ -251,7 +285,7 @@ export function studioStageFrameSVG(
   svg.add('</defs><g clip-path="url(#frame)">');
   if (background !== 'transparent')
     svg.add(`<rect ${attrs({ width, height, fill: background })}/>`);
-  const artwork = art.finish();
+  const artwork = art.finish() + outlines.finish();
   svg.add(
     transitionOpacity === 1
       ? artwork

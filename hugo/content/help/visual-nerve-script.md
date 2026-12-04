@@ -198,6 +198,7 @@ These version 4 handlers require the Studio development preview or a compatible 
 | `send "message name" to sprite target [after delay ticks]` | All Studio handlers | Deliver a name to a saved sprite. Bind a required text parameter to the recipient. |
 | `set opacity of sprite to percent` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite opacity to an integer from 0 to 100. |
 | `set color of sprite to color` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Set event sprite fill or tint with a supported hex color. |
+| `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
 | `set velocity x y of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
@@ -212,6 +213,19 @@ Body actions resolve IDs in the captured world. For example, `apply impulse 4 0 
 For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 
 A contact-driven chain can add or remove bodies up to 16 times. If it exceeds that limit, Studio or Player pauses and reports the contact and the source line of the command. Use **Reset** to restart the captured run, or stop and edit the Behavior in Studio before starting a new run.
+
+### Highlight a sprite
+
+**Version 4 · Studio.** Attach the handler to the sprite you want to highlight.
+
+<!-- vn-script: highlight-sprite v4 -->
+```text
+on spriteActivated
+  highlight sprite with "#e59a28" for 1500 ticks
+end
+```
+
+Review the source and activate the sprite during playback. The outline lasts half a second on the Studio clock. A later highlight replaces it. The highlight advances during **Hold Score** and freezes on **Pause**. Leaving the sprite's active span or resetting the run clears it. A highlight requested by `on spriteExited` records a conflict in the trace. The sprite's authored appearance, animation tracks and property bindings keep their own values. To cue a highlight from frame code, send a message to the sprite and put the highlight in its `on spriteMessage` handler.
 
 ### Send a message between sprites
 

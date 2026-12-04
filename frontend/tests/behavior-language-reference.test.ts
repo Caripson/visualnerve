@@ -31,6 +31,7 @@ const examples = Array.from(
 );
 
 const exampleVersions = {
+  'highlight-sprite': 4,
   'send-result-message': 4,
   'receive-result-message': 4,
   'rename-card': 1,
@@ -165,6 +166,23 @@ describe('published Visual Nerve Script reference', () => {
       ok: true,
       actions: [{ kind: 'setSpriteOpacity', spriteId: recipientSpriteId, percent: 60 }],
     });
+  });
+
+  it('executes the Studio highlight example with its documented color and duration', () => {
+    const spriteId = 'result-artwork';
+    const activation: BehaviorStudioEvent = {
+      kind: 'spriteActivated',
+      input: 'keyboard',
+      sceneId: 'result-scene',
+      frame: 0,
+      tick: 20,
+      arrivalOrdinal: 1,
+      spriteId,
+      spanId: '',
+    };
+    expect(execute('highlight-sprite', {}, activation).actions).toMatchObject([
+      { kind: 'highlightSprite', spriteId, color: '#e59a28', durationTicks: 1500 },
+    ]);
   });
 
   it('keeps reference types, operators, handlers and action spellings in step with the registry', () => {

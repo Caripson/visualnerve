@@ -351,6 +351,7 @@ end`;
 on spriteContactBegin
   set hits to hits + 1
   set color of sprite to "#ee5511"
+  highlight sprite with "#ffaa11" for 1000 ticks
 end
 on spriteContactEnd
   set hits to hits + 1
@@ -358,8 +359,16 @@ end`;
     const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
     run.play();
     run.advance(50);
-    const [begin] = run.state().physics!.contacts;
+    const contacted = run.state();
+    const [begin] = contacted.physics!.contacts;
     expect(begin.kind).toBe('begin');
+    expect(contacted.behaviors?.spriteHighlights).toHaveLength(2);
+    expect(contacted.behaviors?.spriteHighlights).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ spriteId: 'sprite', spanId: '', untilTick: 1050 }),
+        expect.objectContaining({ spriteId: 'floor-sprite', spanId: '', untilTick: 1050 }),
+      ]),
+    );
     const remove = {
       kind: 'physics-command',
       command: { kind: 'remove', bodyId: ballId },
@@ -382,6 +391,7 @@ end`;
     ]);
     expect(absent.inputs).toEqual([{ tick: 100, sequence: 1, intent: remove }]);
     expect(absent.behaviors?.spriteColor.map(({ spriteId }) => spriteId)).toEqual(['floor-sprite']);
+    expect(absent.behaviors?.spriteHighlights).toMatchObject([{ spriteId: 'floor-sprite' }]);
     expect(absent.behaviors?.instanceProperties).toMatchObject([
       { spriteId: 'floor-sprite', values: { hits: 2 } },
     ]);
@@ -393,6 +403,9 @@ end`;
       spriteId: 'sprite',
       values: { hits: 1 },
     });
+    expect(run.state().behaviors?.spriteHighlights).toContainEqual(
+      expect.objectContaining({ spriteId: 'sprite', spanId: '', untilTick: 1150 }),
+    );
   });
 
   it.each([

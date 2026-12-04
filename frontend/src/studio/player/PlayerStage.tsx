@@ -97,6 +97,7 @@ export function PlayerStage({
               media={media}
               opacityOverrides={state?.behaviors?.spriteOpacity}
               colorOverrides={state?.behaviors?.spriteColor}
+              spriteHighlights={state?.behaviors?.spriteHighlights}
               transitionOpacity={transitionOpacity}
               physics={physics}
               spriteActivationIds={spriteActivationIds}

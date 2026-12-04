@@ -16,6 +16,7 @@ import {
 import type { StudioSpriteActivationInput } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
+import type { StudioSpriteHighlight } from './behavior-runtime';
 import {
   scriptMenuAnchor,
   StudioScriptMenu,
@@ -42,6 +43,7 @@ import { StudioStageVideo } from './StudioMediaPlayback';
 import type { StudioStageCollider } from './stage-projection';
 import {
   stageButtonFontWeight,
+  stageSpriteHighlightStrokePx,
   stageSpriteIntersectsFrame,
   stageSpritePaint,
 } from './stage-sprite-rendering';
@@ -281,6 +283,7 @@ export function StudioStageSprites({
   media,
   opacityOverrides,
   colorOverrides,
+  spriteHighlights,
   transitionOpacity = 1,
   physics,
   colliderOutline,
@@ -305,6 +308,7 @@ export function StudioStageSprites({
   media?: ReadonlyMap<string, StudioMediaPlayback>;
   opacityOverrides?: readonly StudioSpriteOpacityOverride[];
   colorOverrides?: readonly StudioSpriteColorOverride[];
+  spriteHighlights?: readonly StudioSpriteHighlight[];
   transitionOpacity?: number;
   physics?: StudioPhysicsSnapshot;
   colliderOutline?: StudioStageCollider;
@@ -344,6 +348,10 @@ export function StudioStageSprites({
   const behaviorColor = useMemo(
     () => new Map(colorOverrides?.map((change) => [change.spriteId, change])),
     [colorOverrides],
+  );
+  const behaviorHighlights = useMemo(
+    () => new Map(spriteHighlights?.map((change) => [change.spriteId, change])),
+    [spriteHighlights],
   );
   const bodyDefinitions = useMemo(
     () => new Map(project.bodies?.map((body) => [body.id, body])),
@@ -558,6 +566,7 @@ export function StudioStageSprites({
     });
   }
 
+  const highlights: ReactNode[] = [];
   return (
     <ViewportPortal>
       <div
@@ -608,6 +617,28 @@ export function StudioStageSprites({
               : false;
           const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
           const available = buttonAvailable?.(sprite.id) !== false;
+          const geometry = {
+            left: xPx,
+            top: yPx,
+            width: widthPx,
+            height: heightPx,
+            transform: `rotate(${rotationRad}rad)${scale !== 1 ? ` scale(${scale})` : ''}`,
+          };
+          const highlight = behaviorHighlights.get(sprite.id);
+          if (!invisible && highlight?.spanId === (pose?.spanId ?? '')) {
+            highlights.push(
+              <span
+                key={sprite.id}
+                className="studio-stage-highlight"
+                data-highlight-sprite={sprite.id}
+                aria-hidden="true"
+                style={{
+                  ...geometry,
+                  outline: `${stageSpriteHighlightStrokePx}px solid ${highlight.color}`,
+                }}
+              />,
+            );
+          }
           return (
             <div
               key={sprite.id}
@@ -649,14 +680,7 @@ export function StudioStageSprites({
                     }
                   : undefined
               }
-              style={{
-                left: xPx,
-                top: yPx,
-                width: widthPx,
-                height: heightPx,
-                opacity,
-                transform: `rotate(${rotationRad}rad)${scale !== 1 ? ` scale(${scale})` : ''}`,
-              }}
+              style={{ ...geometry, opacity }}
             >
               <StageSpriteArtwork
                 member={member}
@@ -748,6 +772,7 @@ export function StudioStageSprites({
             </div>
           );
         })}
+        {highlights}
       </div>
       {openScript && activeScriptAnchor && (
         <StudioScriptMenu

@@ -114,6 +114,12 @@ Removing a referenced recipient returns `422 STUDIO_SPRITE_IN_USE`. Retarget or 
 
 Play the run and trigger the sender's authored event. If the sender uses `on spriteActivated`, `sprite-activate` supplies the ordinary Stage input. A message due on the simulation clock can arrive while Score is held. Inspect the same run with `GET /studio/runs/{runId}`. In `state.behaviors.trace`, an optional `message` object records the name, recipient sprite UUID, sender sprite and binding IDs, sequence, send tick, due tick and outcome. Match rows by sequence. `queued` acknowledges scheduling. Delivery reports `handled`, `inactive`, `unhandled` or `faulted`. `beyond-horizon` means the due tick exceeds the captured run duration. Receiver events expose the name and sender IDs as typed v4 fields. Reset releases pending messages, and replay verifies them at the captured boundary.
 
+## Inspect a Stage highlight
+
+`GET /studio` advertises `capabilities.spriteHighlights`. Save and bind a v4 sprite source that uses `highlight sprite with "#e59a28" for 1500 ticks`. Review the saved source before activating the binding. While the outline is active, GET the run and read `state.behaviors.spriteHighlights` for the sprite, active span, attachment, color, and exclusive `untilTick`. A later highlight on that sprite replaces its earlier outline. The existing Behavior trace identifies the applied handler and source location. [Language and lifetime](BEHAVIOR_LANGUAGE_CONTRACT.md#highlight-the-event-sprite)
+
+Hold Score allows the run to advance to the expiry tick. Global Pause freezes the deadline and Reset clears the active outlines. Use the published snapshot ID from the same run to export an active outline through Stage SVG or PNG. A saved-frame export samples the authored artwork.
+
 ## Inspect a Behavior fault
 
 When `GET /studio` reports `capabilities.behaviorFaultPause`, a v4 runtime fault leaves the run `paused` with a structured `state.behaviorFault`. It includes `instanceId`, `definitionId`, `name`, the triggering `event`, `line`, `column` and `message`. The current tick and applied state remain available through `GET /studio/runs/{runId}`. When the fault passed through Score, the same object appears in `state.score.fault.behavior` and the corresponding Score trace row.

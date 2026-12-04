@@ -1087,6 +1087,7 @@ type StudioAuthoringCapabilities struct {
 	ReplacePreview       *bool    `json:"replacePreview,omitempty"`
 	SpanBehaviorBindings bool     `json:"spanBehaviorBindings"`
 	SpriteActivation     bool     `json:"spriteActivation"`
+	SpriteHighlights     *bool    `json:"spriteHighlights,omitempty"`
 	StageFrameExport     *bool    `json:"stageFrameExport,omitempty"`
 	StudioMessages       *bool    `json:"studioMessages,omitempty"`
 	ValidateBatch        bool     `json:"validateBatch"`
@@ -1137,6 +1138,7 @@ type StudioBehaviorMessageTrace struct {
 type StudioBehaviorRunProjection struct {
 	InstanceProperties []StudioBehaviorRunProjectionInstancePropertiesItem `json:"instanceProperties"`
 	SpriteColor        []StudioBehaviorRunProjectionSpriteColorItem        `json:"spriteColor"`
+	SpriteHighlights   *[]StudioSpriteHighlight                            `json:"spriteHighlights,omitempty"`
 	SpriteOpacity      []StudioBehaviorRunProjectionSpriteOpacityItem      `json:"spriteOpacity"`
 	Trace              []StudioBehaviorRunProjectionTraceItem              `json:"trace"`
 }
@@ -2306,6 +2308,14 @@ type StudioSpriteChanges struct {
 	Name      *string                       `json:"name,omitempty"`
 	Opacity   *float64                      `json:"opacity,omitempty"`
 	Transform *StudioSpriteChangesTransform `json:"transform,omitempty"`
+}
+
+type StudioSpriteHighlight struct {
+	Color      string `json:"color"`
+	InstanceID string `json:"instanceId"`
+	SpanID     string `json:"spanId"`
+	SpriteID   string `json:"spriteId"`
+	UntilTick  int64  `json:"untilTick"`
 }
 
 // StudioStageFrame. Authored Stage frame in world pixels with its top-left corner at (0, 0).

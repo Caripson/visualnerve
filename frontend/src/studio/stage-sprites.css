@@ -1,3 +1,8 @@
+.studio-stage-highlight {
+  position: absolute;
+  pointer-events: none;
+}
+
 .studio-stage-sprite > .studio-stage-sprite-control {
   cursor: grab;
   touch-action: none;

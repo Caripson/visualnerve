@@ -2,6 +2,7 @@ import { topicInk } from '../ui/colors';
 import type { CastContent, SpriteInstance, StudioStageFrame } from './document';
 
 export const stageButtonFontWeight = 600;
+export const stageSpriteHighlightStrokePx = 2;
 
 export function stageSpritePaint(
   content: CastContent,

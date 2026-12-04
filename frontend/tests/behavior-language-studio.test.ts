@@ -14,6 +14,7 @@ import {
 import {
   behaviorLanguageContract,
   behaviorLanguageContracts,
+  STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   studioBehaviorLanguageContract,
 } from '../src/behaviors/language-contract';
 
@@ -288,6 +289,95 @@ end`);
       },
     });
     expect(state).toEqual({ changed: false });
+  });
+
+  it('proposes an attributed highlight for the event sprite using typed expressions', () => {
+    const code = program(
+      `parameter ink as text = "#FFAA01"
+parameter duration as number
+on spriteEntered
+  highlight sprite with ink for duration + 1 ticks
+end`,
+      'sprite',
+    );
+    expect(runBehavior(code, { duration: 1499 }, sprite)).toEqual({
+      ok: true,
+      actions: [
+        {
+          kind: 'highlightSprite',
+          spriteId: sprite.spriteId,
+          color: '#ffaa01',
+          durationTicks: 1500,
+          line: 4,
+          column: 3,
+        },
+      ],
+    });
+    expect(runBehavior(code, { duration: 0 }, sprite)).toMatchObject({
+      ok: true,
+      actions: [{ durationTicks: 1 }],
+    });
+    expect(
+      runBehavior(code, { duration: STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS - 1 }, sprite),
+    ).toMatchObject({
+      ok: true,
+      actions: [{ durationTicks: STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS }],
+    });
+    expect(runBehavior(code, { ink: 'blue', duration: 1 }, sprite)).toMatchObject({
+      ok: false,
+      error: { code: 'type', line: 4, column: 25 },
+    });
+    expect(
+      runBehavior(code, { duration: STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS }, sprite),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'limit', line: 4, column: 33 },
+    });
+  });
+
+  it('checks highlight literals and preserves frame and earlier language contexts', () => {
+    const highlight = (color: string, duration: string) =>
+      `on spriteEntered\n  highlight sprite with ${color} for ${duration} ticks\nend`;
+    for (const duration of ['-1', '0', String(STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS + 1)]) {
+      expect(compileStudioBehavior(highlight('"#AA2211"', duration))).toMatchObject({
+        ok: false,
+        error: { code: 'limit', line: 2, column: 39 },
+      });
+    }
+    expect(compileStudioBehavior(highlight('"#123"', '1'))).toMatchObject({
+      ok: false,
+      error: { code: 'type', line: 2, column: 25 },
+    });
+    expect(compileStudioBehavior(highlight('"#123456"', '"1"'))).toMatchObject({
+      ok: false,
+      error: { code: 'type', line: 2, column: 39 },
+    });
+    expect(
+      compileStudioBehavior(
+        highlight('"#123456"', '1').replace('spriteEntered', 'frameEntered'),
+        4,
+        'frame',
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'context', line: 2, column: 3 },
+    });
+    for (const version of [1, 2, 3]) {
+      expect(
+        compileBehavior(
+          highlight('"#123456"', '1').replace('spriteEntered', 'connectionAdded'),
+          version,
+        ),
+      ).toMatchObject({ ok: false, error: { code: 'syntax', line: 2, column: 3 } });
+    }
+    expect(
+      compileStudioBehavior(
+        `parameter highlight as text = "#ff0011"
+on spriteEntered
+  highlight sprite with highlight for 1 ticks
+end`,
+      ).ok,
+    ).toBe(true);
   });
 
   it('applies printable name, handler action, per-tick, total and depth limits to Score signals', () => {

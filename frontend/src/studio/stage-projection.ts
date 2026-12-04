@@ -180,6 +180,7 @@ export function captureStudioStageFrameExport(
     transitionOpacity: effects.transitionOpacity,
     opacityOverrides: effects.behavior?.spriteOpacity,
     colorOverrides: effects.behavior?.spriteColor,
+    spriteHighlights: effects.behavior?.spriteHighlights,
     physics: effects.physics,
     theme: captureStudioStageTheme(themeSource),
   };

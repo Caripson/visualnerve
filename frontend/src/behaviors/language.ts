@@ -2,6 +2,7 @@ import {
   BEHAVIOR_LIMITS,
   BEHAVIOR_PREVIEW_VERSION,
   BEHAVIOR_STUDIO_VERSION,
+  STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
   behaviorLanguageContract,
   studioBehaviorLanguageContract,
   type BehaviorActionKind,
@@ -132,6 +133,7 @@ export type BehaviorStudioAction = BehaviorLocation &
   (
     | { kind: 'setSpriteOpacity'; spriteId: string; percent: number }
     | { kind: 'setSpriteColor'; spriteId: string; color: string }
+    | { kind: 'highlightSprite'; spriteId: string; color: string; durationTicks: number }
     | { kind: 'physics'; command: StudioPhysicsCommand }
     | { kind: 'setExploreControl'; controlId: string; value: boolean | number }
     | { kind: 'signalScore'; signal: string }
@@ -219,6 +221,7 @@ type Statement = BehaviorLocation &
     | { kind: 'exportVideo'; source: Expression }
     | { kind: 'setSpriteOpacity'; percent: Expression }
     | { kind: 'setSpriteColor'; color: Expression }
+    | { kind: 'highlightSprite'; color: Expression; durationTicks: Expression }
     | {
         kind: 'physics';
         command: (typeof physicsCommands)[keyof typeof physicsCommands];
@@ -290,9 +293,15 @@ function fail(code: BehaviorDiagnostic['code'], where: BehaviorLocation, message
   throw new LanguageError(code, where, message);
 }
 
-function integerInRange(value: BehaviorValue, max: number, where: BehaviorLocation, label: string) {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > max)
-    fail('limit', where, `${label} must be an integer from 0 through ${max}.`);
+function integerInRange(
+  value: BehaviorValue,
+  max: number,
+  where: BehaviorLocation,
+  label: string,
+  min = 0,
+) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max)
+    fail('limit', where, `${label} must be an integer from ${min} through ${max}.`);
   return value;
 }
 
@@ -395,6 +404,16 @@ function spriteColor(value: BehaviorValue, where: BehaviorLocation): string {
   if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))
     fail('type', where, 'Sprite color must be a six-digit hexadecimal color.');
   return value.toLowerCase();
+}
+
+function spriteHighlightDuration(value: BehaviorValue, where: BehaviorLocation): number {
+  return integerInRange(
+    value,
+    STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS,
+    where,
+    'Sprite highlight duration in ticks',
+    1,
+  );
 }
 
 function physicsBodyId(value: BehaviorValue, where: BehaviorLocation): string {
@@ -762,6 +781,21 @@ class Parser {
         line.finish();
         return { ...where, kind: 'signalScore', name };
       }
+      case 'highlight': {
+        if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
+        const args = this.actionArguments('highlightSprite', event, start);
+        line.expect('sprite');
+        line.expect('with');
+        const color = this.parseExpression(line, event, args.color);
+        if (color.kind === 'literal') spriteColor(color.value, color);
+        line.expect('for');
+        const durationTicks = this.parseExpression(line, event, args.duration);
+        if (durationTicks.kind === 'literal')
+          spriteHighlightDuration(durationTicks.value, durationTicks);
+        line.expect('ticks');
+        line.finish();
+        return { ...where, kind: 'highlightSprite', color, durationTicks };
+      }
       case 'go': {
         if (this.contract.version !== BEHAVIOR_STUDIO_VERSION) break;
         const args = this.actionArguments('gotoScoreMarker', event, start);
@@ -819,7 +853,7 @@ class Parser {
         fail(
           'syntax',
           start,
-          'Expected if, local, set, repeat, send, signal score, go to marker, apply, add or remove.',
+          'Expected if, local, set, highlight, repeat, send, signal score, go to marker, apply, add or remove.',
         );
       fail('syntax', start, 'Expected if, local, set, repeat, rename, send or open reserve slot.');
     }
@@ -1618,6 +1652,20 @@ export function runBehavior(
             kind: 'setSpriteColor',
             spriteId: event.spriteId,
             color: spriteColor(read(statement.color), statement.color),
+          });
+          break;
+        case 'highlightSprite':
+          if (!('spriteId' in event))
+            fail('context', where, 'A sprite highlight requires a sprite event.');
+          actions.push({
+            ...where,
+            kind: 'highlightSprite',
+            spriteId: event.spriteId,
+            color: spriteColor(read(statement.color), statement.color),
+            durationTicks: spriteHighlightDuration(
+              read(statement.durationTicks),
+              statement.durationTicks,
+            ),
           });
           break;
         case 'physics': {

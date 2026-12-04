@@ -40336,6 +40336,10 @@
             "description": "The connected browser supports the sprite-activate run control.",
             "type": "boolean"
           },
+          "spriteHighlights": {
+            "description": "Reviewed Studio v4 Behaviors can show temporary Stage outlines on the simulation clock.",
+            "type": "boolean"
+          },
           "stageFrameExport": {
             "description": "The connected browser can render Studio Stage frame export jobs.",
             "type": "boolean"
@@ -40685,6 +40689,12 @@
                 "color"
               ],
               "type": "object"
+            },
+            "type": "array"
+          },
+          "spriteHighlights": {
+            "items": {
+              "$ref": "#/components/schemas/StudioSpriteHighlight"
             },
             "type": "array"
           },
@@ -45324,6 +45334,49 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "StudioSpriteHighlight": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "instanceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "spanId": {
+            "oneOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "maxLength": 0,
+                "type": "string"
+              }
+            ]
+          },
+          "spriteId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "untilTick": {
+            "description": "Exclusive tick on the simulation clock. The outline disappears at this tick or when the sprite leaves its active span.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spriteId",
+          "spanId",
+          "instanceId",
+          "color",
+          "untilTick"
+        ],
         "type": "object"
       },
       "StudioStageFrame": {

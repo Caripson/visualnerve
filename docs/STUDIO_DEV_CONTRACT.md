@@ -179,6 +179,8 @@ The browser, REST, MCP and version 4 Studio Behaviors use the same value validat
 
 Studio development builds admit Visual Nerve Script version 4 in **Sprite Behaviors** in **Inspector** and for frame Behaviors in **Code**. Attach one saved definition to several sprites to reuse its source with different parameters. Frame code attaches to one scene and frame. Save a source, choose **Review saved source**, and allow that exact version and source for the open project. Imported definitions need the same local review before an enabled attachment can run. [Visual Nerve Script contract](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+A temporary highlight is an outline drawn above the current sprite artwork. It follows the resolved geometry while color, opacity, and their driver identities retain their normal projection. The run reports the active outline with an exclusive logical deadline. Hold leaves the clock advancing and Pause freezes it. A span exit, removal of the sprite's physical body, or Reset clears the outline. A live Stage snapshot and Player use the same scope and timing. [Stage highlight guide](STUDIO_DEV_MCP.md#inspect-a-stage-highlight)
+
 Studio and Player validate known physics and Explore arguments in enabled attachments before playback. The checks resolve literals and bound parameters against the captured definitions. A body can be defined in the capture and start absent from the physics scenario. Its current membership and values supplied by the live event or state are checked at execution. Invalid host arguments report the saved attachment and source position. [Run start diagnostics](STUDIO_DEV_MCP.md#start-a-studio-run)
 
 ```text

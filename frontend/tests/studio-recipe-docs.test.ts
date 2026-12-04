@@ -105,6 +105,7 @@ function rushRun(graph: Graph) {
 it('compiles every published Script example in the Studio sprite host', () => {
   expect(code.map(({ id }) => id)).toEqual([
     'toggle-dimming',
+    'highlight-sprite',
     'instance-opacity',
     'marker-activation',
     'floor-contact',

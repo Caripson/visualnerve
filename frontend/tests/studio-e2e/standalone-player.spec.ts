@@ -21,6 +21,7 @@ import {
   approveScriptedStageSource,
   decorative,
   futureActor,
+  highlightedStageFixture,
   offstageActor,
   openScriptedStage,
   scriptedStageFixture,
@@ -958,6 +959,89 @@ test('activates scripted Stage artwork from an offline ZIP after reviewing its e
     await activation.press('Enter');
     await expect(sprite).toHaveCSS('opacity', '0.83');
     await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('expires the independent Stage outline on the logical clock in an offline Player ZIP', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  const fixture = highlightedStageFixture();
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, fixture);
+  const archive = await downloadPackage(page);
+  await page.close();
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const status = player.getByLabel('Playback status', { exact: true });
+    const clock = player.getByText(/^Simulation /);
+    const artwork = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
+    const outline = stage.locator(`[data-highlight-sprite="${fixture.spriteId}"]`);
+    const activation = playerButton(stage, `Activate ${actor}`);
+    const expectBase = async () => {
+      await expect(artwork).toHaveCSS('opacity', '0.62');
+      await expect(artwork.locator('.studio-stage-shape')).toHaveCSS(
+        'background-color',
+        'rgb(51, 119, 85)',
+      );
+    };
+
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText(`${fixture.definition.name} · v4`, { exact: true }).click();
+    await expect(
+      sources.getByLabel(`Source for ${fixture.definition.name}`, { exact: true }),
+    ).toHaveJSProperty('textContent', fixture.definition.source);
+    await playerButton(sources, `Allow ${fixture.definition.name}`).click();
+    await playerButton(player, 'Play').click();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expectBase();
+    await expect(outline).toHaveCount(0);
+
+    await activation.click();
+    await expect(outline).toBeVisible();
+    await playerButton(player, 'Pause').click();
+    await expect(status).toHaveText('Paused');
+    const frozenClock = (await clock.textContent())!;
+    await expect(outline).toHaveCSS('outline-color', 'rgb(235, 35, 134)');
+    await expect(outline).toHaveCSS('opacity', '1');
+    await expectBase();
+    await playerButton(player, 'Verify replay').click();
+    await expect(
+      player.getByText(frozenClock.replace('Simulation ', 'Replay verified at '), { exact: true }),
+    ).toBeVisible();
+    await expect(clock).toHaveText(frozenClock);
+    await expect(outline).toBeVisible();
+
+    await playerButton(player, 'Play').click();
+    await expect(outline).toHaveCount(0);
+    await expect(clock).not.toHaveText(frozenClock);
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expectBase();
+    await activation.press('Enter');
+    await expect(outline).toBeVisible();
+    await playerButton(player, 'Reset').click();
+    await expect(outline).toHaveCount(0);
+    await expect(clock).toHaveText('Simulation 0.000 s');
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

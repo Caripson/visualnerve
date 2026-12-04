@@ -49,6 +49,18 @@ end
 
 Bind `destination` to a saved Score marker in that attachment. `go to marker` takes a required text parameter without a source default. Each instance can choose its own destination. The saved binding retains the marker reference on document copies, and a Player export includes the destination scene. Inspect and allow the exact source before playback. The Studio bridge reports `capabilities.spriteActivation` for builds that provide this host operation. [Studio run controls](STUDIO_DEV_MCP.md#activate-a-stage-sprite) · [Player source review](STUDIO_PLAYER_PACKAGE.md)
 
+### Highlight the event sprite
+
+`highlight sprite with COLOR for DURATION ticks` accepts a six-digit hex color and an integer duration of 1 through 180,000 Studio ticks. Both operands can use typed expressions. The interpreter validates literals when compiling and validates evaluated operands when the handler runs. The resulting proposal identifies the event sprite and the source line and column.
+
+```text
+on spriteActivated
+  highlight sprite with "#e59a28" for 1500 ticks
+end
+```
+
+At 3,000 ticks per second, this outline lasts half a second. A later highlight on the same sprite replaces the current one. Expiry is measured at the event tick plus the duration. Score Hold keeps the clock running, and global Pause freezes playback. Leaving the active span, removing the body or resetting the run clears its highlight. A highlight proposed by `on spriteExited` records a conflict in the trace. Frame code can send a message to the sprite and let its `on spriteMessage` handler request the highlight.
+
 ### Test a Studio handler
 
 Open **Behavior diagnostics** from Studio's **Window** menu to inspect the exact source and code position for a captured event. A trial can read the captured attachment parameters or use explicit test values. The trial starts from the source's initial properties, evaluates one handler under the normal language budgets, and reports the observed event, parameters and proposed effects. A compile error, invalid event, missing handler, invalid parameter or evaluation fault is displayed with its diagnostic location. The trial leaves execution approvals, live state and authored revisions intact. [Runnable example](STUDIO_DEV_DEMOS.md)

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
-import { openWorkspace } from './fixtures';
+import { authored, openWorkspace } from './fixtures';
 
 export const title = 'Stage sprite activation';
 export const actor = 'Open details artwork';
@@ -99,9 +99,77 @@ end`,
   };
 }
 
+export function highlightedStageFixture() {
+  const fixture = scriptedStageFixture();
+  const { graph } = fixture.envelope;
+  const project = authored(fixture.envelope);
+  const color = '#eb2386';
+  const durationTicks = 18000;
+  const definition = {
+    ...fixture.definition,
+    name: 'Highlight the artwork',
+    source: `on spriteActivated\n  highlight sprite with "${color}" for ${durationTicks} ticks\nend`,
+  };
+  const binding = { ...fixture.binding, parameters: {} };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  project.behaviorInstances = [binding];
+  const sprite = project.sprites.find(({ id }) => id === fixture.spriteId)!;
+  sprite.opacity = 0.8;
+  project.sprites = [sprite];
+  const spanId = randomUUID();
+  const channelId = project.channels[0].id;
+  project.spans = [{ id: spanId, spriteId: sprite.id, channelId, firstFrame: 0, endFrame: 900 }];
+  const trackId = randomUUID();
+  project.tracks = [
+    {
+      id: trackId,
+      spanId,
+      property: 'opacity',
+      keyframes: [{ id: randomUUID(), frame: 0, value: 0.62 }],
+    },
+  ];
+  project.cues = [project.cues![0]];
+  const bodyId = randomUUID();
+  project.physics = { id: randomUUID(), pixelsPerMetre: 10, gravityMps2: 0 };
+  project.bodies = [
+    {
+      id: bodyId,
+      type: 'kinematic',
+      pose: { xM: 0, yM: 0, rotationRad: 0 },
+      velocity: { xMps: 0, yMps: 0, angularRadps: 0 },
+      collider: { id: randomUUID(), kind: 'rectangle', widthM: 1, heightM: 1 },
+      friction: 0,
+      restitution: 0,
+    },
+  ];
+  const fill = '#337755';
+  const fillBindingId = randomUUID();
+  project.propertyBindings = [
+    {
+      id: fillBindingId,
+      spriteId: sprite.id,
+      source: { kind: 'body', bodyId, metric: 'xM' },
+      min: 0,
+      max: 1,
+      target: { kind: 'color', from: fill, to: '#71a539' },
+    },
+  ];
+  return {
+    ...fixture,
+    binding,
+    definition,
+    spanId,
+    color,
+    durationTicks,
+    fill,
+    fillBindingId,
+    trackId,
+  };
+}
+
 export async function openScriptedStage(
   page: Page,
-  fixture: ReturnType<typeof scriptedStageFixture>,
+  fixture: Pick<ReturnType<typeof scriptedStageFixture>, 'envelope'>,
 ) {
   const password = await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({

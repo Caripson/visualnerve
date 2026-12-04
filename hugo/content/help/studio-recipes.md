@@ -35,6 +35,19 @@ end
 
 Choose **Preview Stage**. Click the sketch, tap it or focus **Activate Checkout sketch** and press Enter. It changes to 40% opacity on the first activation and returns to 100% on the next. **Reset** clears the run's `dimmed` state. If editing the source or attachment, use **Stop run** before starting again. [Stage events](/help/visual-nerve-script/#studio-events)
 
+## Highlight an active sprite
+
+Open **Script** on a sprite in Stage or Score, then choose **New Behavior**. Enter the following source, choose **Save and attach**, and review and enable the new attachment.
+
+<!-- vn-studio-script: highlight-sprite v4 -->
+```text
+on spriteActivated
+  highlight sprite with "#e59a28" for 1500 ticks
+end
+```
+
+In **Preview Stage** or Player, activate the sprite to see the outline for half a second of simulation time. Its color, opacity, and animation continue to come from their existing sources. Global Pause freezes the highlight and Hold Score lets it expire while the Score playhead waits. [Language Reference](/help/visual-nerve-script/)
+
 ## Reuse a parameterized sprite Behavior
 
 Create a fresh **Whiteboard walkthrough** copy and use **Draw rectangle** in Stage to add a second sprite. On **Checkout sketch**, use **New Behavior** to save this source as `Set opacity on click`. Review and attach it as above. Attach the same **Saved Behavior** to the new rectangle in its **Sprite Behaviors** panel.

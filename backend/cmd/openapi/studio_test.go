@@ -548,6 +548,26 @@ func TestStudioBehaviorTargetDistinguishesSpanAndSprite(t *testing.T) {
 	}
 }
 
+func TestStudioHighlightAdvertisesAnOptionalRuntimeProjection(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)["properties"].(map[string]any)
+	if capabilities["spriteHighlights"].(map[string]any)["type"] != "boolean" {
+		t.Fatal("Studio highlight support must be discoverable")
+	}
+	projection := schemas["StudioBehaviorRunProjection"].(map[string]any)
+	if slices.Contains(projection["required"].([]any), "spriteHighlights") {
+		t.Fatal("Runs without an active highlight may omit the projection")
+	}
+	outlines := projection["properties"].(map[string]any)["spriteHighlights"].(map[string]any)
+	if outlines["items"].(map[string]any)["$ref"] != "#/components/schemas/StudioSpriteHighlight" {
+		t.Fatal("Expected a typed highlight projection")
+	}
+	record := schemas["StudioSpriteHighlight"].(map[string]any)
+	if !reflect.DeepEqual(record["required"], []any{"spriteId", "spanId", "instanceId", "color", "untilTick"}) {
+		t.Fatal("Expected outline scope, source, color, and expiry", record)
+	}
+}
+
 func TestStudioPlayerPackagePreparationContract(t *testing.T) {
 	doc := generatedCollaborationDocument(t)
 	paths := doc["paths"].(map[string]any)

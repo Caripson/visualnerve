@@ -246,6 +246,14 @@ export interface StudioSpriteColor {
   color: string;
 }
 
+export interface StudioSpriteHighlight {
+  spriteId: string;
+  spanId: string;
+  instanceId: string;
+  color: string;
+  untilTick: number;
+}
+
 export interface StudioBehaviorProperties {
   instanceId: string;
   spriteId?: string;
@@ -305,6 +313,7 @@ export interface PendingStudioSpriteMessage {
 export interface StudioBehaviorSnapshot {
   spriteOpacity: StudioSpriteOpacity[];
   spriteColor: StudioSpriteColor[];
+  spriteHighlights?: StudioSpriteHighlight[];
   instanceProperties: StudioBehaviorProperties[];
   trace: StudioBehaviorTrace[];
 }
@@ -350,6 +359,7 @@ export class StudioBehaviorRuntime {
   private readonly activeSpans = new Map<string, string>();
   private readonly opacity = new Map<string, StudioSpriteOpacity>();
   private readonly color = new Map<string, StudioSpriteColor>();
+  private readonly highlights = new Map<string, StudioSpriteHighlight>();
   private readonly trace = new BoundedRing<StudioBehaviorTrace>(traceRows);
   private readonly budget = createBehaviorBudget();
   private previousTick = -1;
@@ -412,10 +422,14 @@ export class StudioBehaviorRuntime {
     }
   }
 
-  snapshot(): StudioBehaviorSnapshot {
+  snapshot(tick = this.previousTick): StudioBehaviorSnapshot {
+    const spriteHighlights = this.highlights.size
+      ? [...this.highlights.values()].filter(({ untilTick }) => tick < untilTick)
+      : undefined;
     return {
       spriteOpacity: structuredClone([...this.opacity.values()]),
       spriteColor: structuredClone([...this.color.values()]),
+      ...(spriteHighlights?.length ? { spriteHighlights: structuredClone(spriteHighlights) } : {}),
       instanceProperties: this.propertyBindings.flatMap((entry) => {
         const { binding, spriteId, state } = entry;
         if (spriteId && this.spriteBodyAbsent(spriteId)) return [];
@@ -439,6 +453,7 @@ export class StudioBehaviorRuntime {
     for (const spriteId of this.spritesByBody.get(bodyId) ?? []) {
       this.opacity.delete(spriteId);
       this.color.delete(spriteId);
+      this.highlights.delete(spriteId);
       for (const binding of this.sprites.get(spriteId) ?? [])
         binding.state = createBehaviorInstanceState(binding.program);
     }
@@ -517,6 +532,7 @@ export class StudioBehaviorRuntime {
       const span = this.spans.get(id)!;
       this.opacity.delete(span.spriteId);
       this.color.delete(span.spriteId);
+      this.highlights.delete(span.spriteId);
       this.activeSpans.delete(span.spriteId);
     }
     for (const id of enteredSpanIds) this.activeSpans.set(this.spans.get(id)!.spriteId, id);
@@ -791,6 +807,21 @@ export class StudioBehaviorRuntime {
           } catch (cause) {
             const detail = cause instanceof Error ? cause.message : String(cause);
             return fail(effect, detail);
+          }
+        } else if (effect.kind === 'highlightSprite' && event.kind !== 'frameEntered') {
+          if (event.kind === 'spriteExited') {
+            record('conflict', effect, 'The sprite has left the span.');
+          } else {
+            const { spriteId, color, durationTicks } = effect;
+            const untilTick = event.tick + durationTicks;
+            this.highlights.set(spriteId, {
+              spriteId,
+              spanId: event.spanId,
+              instanceId: entry.binding.id,
+              color,
+              untilTick,
+            });
+            record('applied', effect, `Highlight: ${color} until tick ${untilTick}.`);
           }
         } else if (
           (effect.kind === 'setSpriteOpacity' || effect.kind === 'setSpriteColor') &&

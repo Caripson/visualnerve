@@ -39,6 +39,7 @@ import {
   approveScriptedStageSource,
   decorative,
   futureActor,
+  highlightedStageFixture,
   offstageActor,
   openScriptedStage,
   scriptedStageFixture,
@@ -787,6 +788,194 @@ test('exports exact saved and published Stage frames through REST and MCP', asyn
     await expect(page.getByRole('heading', { name: diagram.name, level: 1 })).toBeVisible();
     await bridgeAccess(page, request, 'read');
     await mcp(`${jobPath(exported)}/result`, 'GET', undefined, 404);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('preserves Stage property owners through a temporary outline, replay, and frame export', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = highlightedStageFixture();
+  const { graph } = fixture.envelope;
+  const { spriteId, sceneId, spanId, binding, durationTicks, color, fill, fillBindingId, trackId } =
+    fixture;
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const exports = `${studio}/frame-exports`;
+    const saved = await rest<Graph>(graphPath);
+    const baseVersion = saved.diagram.version;
+    expect((await rest<StudioDocument>(studio)).capabilities.spriteHighlights).toBe(true);
+    const running = await rest<Run>(
+      `${studio}/runs`,
+      'POST',
+      { baseVersion, durationSeconds: 30 },
+      201,
+    );
+    const run = `${studio}/runs/${running.id}`;
+    const controls = `${run}/controls`;
+    const readRun = () => mcp<Run>(run);
+
+    const stage = page.locator('.studio-stage-viewport');
+    const artwork = stage.locator(`[data-sprite-id="${spriteId}"]`);
+    const outline = stage.locator(`[data-highlight-sprite="${spriteId}"]`);
+    const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    const properties = inspector.getByRole('table', { name: 'Rendered properties', exact: true });
+    const property = (name: string) =>
+      properties
+        .getByRole('row')
+        .filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+        .getByRole('cell');
+    const expectBase = async () => {
+      await expect(property('Opacity')).toHaveText(['62%', 'Animation']);
+      await expect(property('Opacity').last()).toHaveAttribute('title', trackId);
+      await expect(property('Fill or tint')).toHaveText([fill, 'Binding']);
+      await expect(property('Fill or tint').last()).toHaveAttribute('title', fillBindingId);
+      await expect(artwork).toHaveCSS('opacity', '0.62');
+      await expect(artwork.locator('.studio-stage-shape')).toHaveCSS(
+        'background-color',
+        'rgb(51, 119, 85)',
+      );
+    };
+
+    await mcp(controls, 'POST', { kind: 'hold' });
+    await rest(controls, 'POST', { kind: 'play' });
+    const held = { held: true, started: true, position: { sceneId, frame: 0 } };
+    await expect.poll(readRun).toMatchObject({ status: 'running', state: { score: held } });
+    await expectBase();
+    await expect(outline).toHaveCount(0);
+
+    const activate = () => rest<Run>(controls, 'POST', { kind: 'sprite-activate', spriteId });
+    const { acceptedActivationTick } = await activate();
+    expect(acceptedActivationTick).toBeDefined();
+    const untilTick = acceptedActivationTick! + durationTicks;
+    const highlight = { spriteId, spanId, instanceId: binding.id, color, untilTick };
+    await expect
+      .poll(async () => (await readRun()).state?.behaviors?.spriteHighlights)
+      .toEqual([highlight]);
+    await mcp(controls, 'POST', { kind: 'pause' });
+    await expect.poll(async () => (await readRun()).status).toBe('paused');
+    const frozen = await readRun();
+    expect(frozen.state).toMatchObject({
+      score: held,
+      behaviors: { spriteHighlights: [highlight] },
+    });
+    expect(frozen.state!.tick).toBeGreaterThanOrEqual(acceptedActivationTick!);
+    expect(frozen.state!.tick).toBeLessThan(untilTick);
+    await expect(outline).toBeVisible();
+    await expect(outline).toHaveCSS('outline-color', 'rgb(235, 35, 134)');
+    await expect(outline).toHaveCSS('opacity', '1');
+    await expectBase();
+
+    const exportFrame = async (
+      format: 'svg' | 'png',
+      source: StageFrameExportJobStatus['source'],
+    ) => {
+      const { jobId } = await rest<StageFrameExportJobStatus>(
+        exports,
+        'POST',
+        { format, source },
+        201,
+      );
+      const job = `${exports}/${jobId}`;
+      await expect
+        .poll(async () => (await mcp<StageFrameExportJobStatus>(job)).state)
+        .toBe('succeeded');
+      type Result = Awaited<ReturnType<typeof stageFrameExportJobs.result>>;
+      const image = await rest<Result>(`${job}/result`);
+      expect(image.complete).toBe(true);
+      return image.data;
+    };
+    const captured = {
+      kind: 'run' as const,
+      baseVersion,
+      runId: running.id,
+      snapshotId: frozen.snapshotId!,
+    };
+    const svg = Buffer.from(await exportFrame('svg', captured), 'base64').toString();
+    expect(svg).toContain(`data-highlight-sprite="${spriteId}"`);
+    expect(svg).toContain(`stroke="${color}"`);
+    expect(svg).toContain(`fill="${fill}"`);
+    const pristine = Buffer.from(
+      await exportFrame('svg', { kind: 'saved', baseVersion, position: { sceneId, frame: 0 } }),
+      'base64',
+    ).toString();
+    expect(pristine).not.toContain('data-highlight-sprite');
+    const png = await exportFrame('png', captured);
+    const hasOutlinePixels = await page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels.some(
+        (value, index) =>
+          index % 4 === 0 &&
+          value === 235 &&
+          pixels[index + 1] === 35 &&
+          pixels[index + 2] === 134 &&
+          pixels[index + 3] === 255,
+      );
+    }, png);
+    expect(hasOutlinePixels).toBe(true);
+    expect((await readRun()).state).toEqual(frozen.state);
+
+    const preview = { sceneId, frame: 1 };
+    await mcp(controls, 'POST', { kind: 'preview', position: preview });
+    await expect.poll(readRun).toMatchObject({
+      status: 'paused',
+      state: {
+        tick: frozen.state!.tick,
+        preview: { position: preview },
+        behaviors: { spriteHighlights: [highlight] },
+      },
+    });
+    await expect(outline).toHaveCount(0);
+    await mcp(controls, 'POST', { kind: 'leave-preview' });
+    await expect.poll(async () => (await readRun()).state).toEqual(frozen.state);
+    await expect(outline).toBeVisible();
+
+    await rest(controls, 'POST', { kind: 'replay' });
+    await expect.poll(readRun).toMatchObject({ lastReplay: { tick: frozen.state!.tick } });
+    expect((await readRun()).state).toEqual(frozen.state);
+    await expect(outline).toBeVisible();
+    await expectBase();
+
+    await mcp(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await readRun()).state!.tick).toBeGreaterThanOrEqual(untilTick);
+    const expired = await readRun();
+    expect(expired.state!.score).toMatchObject({
+      ...held,
+      arrivalOrdinal: frozen.state!.score.arrivalOrdinal,
+      waits: frozen.state!.score.waits,
+    });
+    expect(expired.state!.behaviors?.spriteHighlights).toBeUndefined();
+    await expect(outline).toHaveCount(0);
+    await expectBase();
+
+    await activate();
+    await expect(outline).toBeVisible();
+    await rest(controls, 'POST', { kind: 'reset' });
+    await expect.poll(readRun).toMatchObject({ status: 'paused', state: { tick: 0 } });
+    await expect(outline).toHaveCount(0);
+    expect((await readRun()).state!.behaviors?.spriteHighlights).toBeUndefined();
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
   } finally {
     await request.dispose();
   }

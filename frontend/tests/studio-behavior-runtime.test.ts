@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createBasicModel } from '../src/simulation/examples';
 import type { StudioRunCapture } from '../src/simulation/protocol';
+import { createEmptySimulationModel } from '../src/simulation/starter';
+import { StudioReplayHistory } from '../src/simulation/studio-replay';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import {
   compileStudioBehaviorBindings,
@@ -8,6 +10,7 @@ import {
   StudioBehaviorRuntime,
 } from '../src/studio/behavior-runtime';
 import { emptyStudioProject } from '../src/studio/document';
+import { studioScoreFrameTicks } from '../src/studio/score-runtime';
 
 const spriteSource = {
   id: 'dim',
@@ -99,6 +102,54 @@ function fixture(): StudioRunCapture {
     queueSignals: { upper: 3, lower: 2, upSignal: 'rush', downSignal: 'normal' },
     behaviorSources: [spriteSource, frameSource],
   };
+}
+
+function highlightCapture() {
+  const capture = fixture();
+  const { project } = capture;
+  capture.model = createEmptySimulationModel();
+  delete capture.queueSignals;
+  delete project.cues;
+  delete project.frameBehaviors;
+  const first = project.spans[0];
+  project.spans.push({ ...first, id: 'later-span', firstFrame: first.endFrame, endFrame: 6 });
+  project.tracks = [{ id: 'authored-color', spanId: first.id, property: 'color', keyframes: [] }];
+  project.behaviorInstances = [
+    { ...project.behaviorInstances![0], spanId: first.id, definitionId: 'earlier', parameters: {} },
+    {
+      id: 'latest',
+      spriteId: first.spriteId,
+      definitionId: 'later',
+      enabled: true,
+      parameters: {},
+    },
+  ];
+  capture.behaviorSources = [
+    {
+      id: 'earlier',
+      name: 'Highlight the first span',
+      version: 4,
+      source: `on spriteEntered
+  set color of sprite to "#111111"
+  highlight sprite with "#ff0000" for 700 ticks
+end
+on spriteActivated
+  highlight sprite with "#cc2200" for 300 ticks
+end
+on spriteExited
+  highlight sprite with "#000000" for 100 ticks
+end`,
+    },
+    {
+      id: 'later',
+      name: 'Highlight an activation',
+      version: 4,
+      source: `on spriteActivated
+  highlight sprite with "#2244ff" for 19 ticks
+end`,
+    },
+  ];
+  return capture;
 }
 
 describe('Studio Behavior run admission', () => {
@@ -236,6 +287,110 @@ describe('Studio Behavior run admission', () => {
 });
 
 describe('Studio Behavior worker integration', () => {
+  it('replays the latest sprite highlight and expires it on a logical tick during Hold', () => {
+    const run = new StudioWorkerRun(highlightCapture());
+    const initial = run.state();
+    const history = new StudioReplayHistory();
+    history.apply(run, { kind: 'studio-play' });
+    expect(run.advance(0)).toBe(true);
+    expect(run.state().behaviors?.spriteHighlights).toEqual([
+      {
+        spriteId: 'a',
+        spanId: 'a-span',
+        instanceId: 'binding-0',
+        color: '#ff0000',
+        untilTick: 700,
+      },
+    ]);
+    expect(run.state().behaviors?.spriteColor).toEqual([]);
+    history.apply(run, { kind: 'studio-input', intent: { kind: 'hold' } });
+    history.apply(run, {
+      kind: 'studio-input',
+      intent: { kind: 'sprite-activate', spriteId: 'a', input: 'keyboard' },
+    });
+    expect(run.advance(10)).toBe(true);
+    history.apply(run, { kind: 'studio-pause' });
+    const paused = run.state();
+    const highlight = {
+      spriteId: 'a',
+      spanId: 'a-span',
+      instanceId: 'latest',
+      color: '#2244ff',
+      untilTick: 20,
+    };
+    expect(paused).toMatchObject({
+      tick: 10,
+      status: 'paused',
+      score: { tick: 1, held: true, position: { frame: 0 } },
+      behaviors: { spriteHighlights: [highlight] },
+    });
+    expect(paused.behaviors?.spriteHighlights).toEqual([highlight]);
+    expect(
+      paused.behaviors?.trace.filter(({ outcome }) => outcome === 'applied').slice(-2),
+    ).toMatchObject([
+      { instanceId: 'binding-0', event: { tick: 1 } },
+      { instanceId: 'latest', event: { tick: 1 } },
+    ]);
+    expect(run.advance(30)).toBe(true);
+    expect(run.state()).toEqual(paused);
+
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let attempt = 0; attempt < 20 && !verified; attempt++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.state()).toEqual(paused);
+    for (const candidate of [run, replay.candidate]) {
+      candidate.play();
+      expect(candidate.advance(19)).toBe(true);
+      expect(candidate.state().behaviors?.spriteHighlights).toEqual([highlight]);
+      expect(candidate.advance(20)).toBe(true);
+      const expired = candidate.state();
+      expect(expired.behaviors?.spriteHighlights).toBeUndefined();
+      expect(expired.score).toEqual(paused.score);
+      expect(expired.trace).toEqual(paused.trace);
+      expect(expired.model).toEqual(paused.model);
+      expect(expired.inputs).toEqual(paused.inputs);
+    }
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+
+    run.input({ kind: 'sprite-activate', spriteId: 'a', input: 'pointer' });
+    expect(run.advance(21)).toBe(true);
+    expect(run.state().behaviors?.spriteHighlights).toEqual([{ ...highlight, untilTick: 40 }]);
+    run.reset();
+    expect(run.state()).toEqual(initial);
+  });
+
+  it('clears highlights when the same sprite leaves its exact Score span', () => {
+    const run = new StudioWorkerRun(highlightCapture());
+    const spanExitTick = 3 * studioScoreFrameTicks;
+    run.play();
+    expect(run.advance(spanExitTick - 1)).toBe(true);
+    expect(run.state().behaviors?.spriteHighlights).toMatchObject([
+      { spanId: 'a-span', color: '#ff0000', untilTick: 700 },
+    ]);
+
+    expect(run.advance(spanExitTick)).toBe(true);
+    const changed = run.state();
+    expect(changed.score.activeSpanIds).toContain('later-span');
+    expect(changed.behaviors?.spriteHighlights).toBeUndefined();
+    expect(changed.behaviors?.trace.at(-1)).toMatchObject({
+      event: { kind: 'spriteExited', spanId: 'a-span' },
+      outcome: 'conflict',
+      detail: 'The sprite has left the span.',
+    });
+    const acceptedTick = run.input({ kind: 'sprite-activate', spriteId: 'a', input: 'pointer' });
+    expect(run.advance(acceptedTick)).toBe(true);
+    expect(run.state().behaviors?.spriteHighlights).toEqual([
+      {
+        spriteId: 'a',
+        spanId: 'later-span',
+        instanceId: 'latest',
+        color: '#2244ff',
+        untilTick: acceptedTick + 19,
+      },
+    ]);
+  });
+
   it('uses the existing native reserve handler and drains at the return threshold with the same model trace', () => {
     const capture = fixture();
     capture.model = createBasicModel({ particles: 24, processingSeconds: 0.1 });

@@ -2281,6 +2281,7 @@ function StudioWorkspaceView({
                 transitionOpacity={transitionOpacity}
                 opacityOverrides={stageBehavior?.spriteOpacity}
                 colorOverrides={stageBehavior?.spriteColor}
+                spriteHighlights={stageBehavior?.spriteHighlights}
                 physics={stagePhysics}
                 colliderOutline={stageCollider}
                 onPhysicsCommand={

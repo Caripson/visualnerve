@@ -3,6 +3,7 @@ export const BEHAVIOR_PREVIEW_VERSION = 1;
 export const BEHAVIOR_DEVELOPMENT_VERSION = 2;
 export const BEHAVIOR_WORKFLOW_VERSION = 3;
 export const BEHAVIOR_STUDIO_VERSION = 4;
+export const STUDIO_SPRITE_HIGHLIGHT_MAX_TICKS = 180_000;
 
 export const BEHAVIOR_LIMITS = {
   sourceLength: 16_384,
@@ -53,6 +54,7 @@ export type BehaviorActionKind =
   | 'exportVideo'
   | 'setSpriteOpacity'
   | 'setSpriteColor'
+  | 'highlightSprite'
   | 'applyImpulse'
   | 'applyForce'
   | 'setBodyVelocity'
@@ -97,6 +99,7 @@ interface ActionArguments {
   exportVideo: 'source';
   setSpriteOpacity: 'percent';
   setSpriteColor: 'color';
+  highlightSprite: 'color' | 'duration';
   applyImpulse: 'x' | 'y' | 'bodyId';
   applyForce: ActionArguments['applyImpulse'];
   setBodyVelocity: ActionArguments['applyImpulse'];
@@ -424,6 +427,12 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       events: studioSpriteEvents,
       arguments: { color: 'text' },
       unavailable: 'Sprite color can only be changed during a sprite event.',
+    },
+    highlightSprite: {
+      syntax: 'highlight sprite with color for duration ticks',
+      events: studioSpriteEvents,
+      arguments: { color: 'text', duration: 'number' },
+      unavailable: 'A sprite highlight requires a sprite event.',
     },
     applyImpulse: {
       syntax: 'apply impulse x y to body bodyId',
