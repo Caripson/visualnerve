@@ -29,6 +29,8 @@ interface StudioPhysicsInspectorProps {
   running?: boolean;
   disabled?: boolean;
   onEnable?: (spriteId: string) => void;
+  bodyChoices?: readonly { id: string; label: string }[];
+  onBodyLinkChange?: (bodyId: string | null) => void;
   onUpdateBody: (bodyId: string, changes: StudioPhysicsBodyChange) => void;
   onUpdateSettings: (changes: StudioPhysicsSettingsChange) => void;
   onPhysicsCommand?: PhysicsSender;
@@ -472,6 +474,8 @@ export function StudioPhysicsInspector({
   running = false,
   disabled = false,
   onEnable,
+  bodyChoices,
+  onBodyLinkChange,
   onUpdateBody,
   onUpdateSettings,
   onPhysicsCommand,
@@ -481,16 +485,22 @@ export function StudioPhysicsInspector({
 }: StudioPhysicsInspectorProps) {
   const heading = useId();
   const dampingHelp = useId();
+  const linkErrorId = useId();
+  const [linkError, setLinkError] = useState('');
   const linked = !sprite || body?.id === sprite.bodyId ? body : undefined;
   const runtime = liveBody ?? linked;
-  if (!runtime && (sprite ? !shape || !onEnable : !settings)) return null;
+  const canEnable = !!sprite && !!shape && !!onEnable;
+  const canLink = !!sprite && !!bodyChoices?.length && !!onBodyLinkChange;
+  if (!runtime && (sprite ? !canEnable && !canLink : !settings)) return null;
   const active = live?.id === runtime?.id ? live : undefined;
   const definition = linked ?? runtime;
   const name = definition
     ? `${bodyTypeNames[definition.type]} ${definition.collider.kind}`
     : shape === 'circle'
       ? 'Dynamic circle'
-      : 'Static rectangle';
+      : shape
+        ? 'Static rectangle'
+        : undefined;
   const collision = linked?.collision ?? studioPhysicsDefaultCollision;
   const gravityField = settings && (
     <PhysicsNumber
@@ -524,20 +534,55 @@ export function StudioPhysicsInspector({
         Physics help
       </a>
       <p className="studio-physics-kind">
-        {(sprite || definition) && <strong>{name}</strong>}
+        {name && (sprite || definition) && <strong>{name}</strong>}
         {settings && <span>{quantity(settings.pixelsPerMetre)} px/m</span>}
       </p>
+      {canLink && (
+        <div>
+          <label className="studio-physics-choice">
+            Linked physics body
+            <select
+              value={sprite.bodyId ?? ''}
+              disabled={disabled}
+              aria-invalid={!!linkError || undefined}
+              aria-describedby={linkError ? linkErrorId : undefined}
+              onChange={(event) => {
+                try {
+                  onBodyLinkChange(event.currentTarget.value || null);
+                  setLinkError('');
+                } catch (issue) {
+                  setLinkError(
+                    issue instanceof Error ? issue.message : 'The physics link could not be saved.',
+                  );
+                }
+              }}
+            >
+              <option value="">No body</option>
+              {bodyChoices.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {linkError && (
+            <small className="studio-physics-error" role="alert" id={linkErrorId}>
+              {linkError}
+            </small>
+          )}
+        </div>
+      )}
       {!linked ? (
         runtime ? (
           <>
             <p className="studio-physics-help">This body is available only in the current run.</p>
             {colliderToggle}
           </>
-        ) : sprite && onEnable ? (
+        ) : canEnable ? (
           <button type="button" disabled={disabled} onClick={() => onEnable(sprite.id)}>
             Enable physics
           </button>
-        ) : (
+        ) : sprite ? null : (
           <fieldset className="studio-physics-fields" disabled={disabled}>
             {gravityField}
             {impactField}

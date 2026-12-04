@@ -80,6 +80,7 @@ import {
   enableStudioSpritePhysics,
   removeStudioPhysicsBody,
   removeStudioPhysicsScenario,
+  setStudioSpritePhysicsBody,
   updateStudioPhysicsBody,
   updateStudioPhysicsGravity,
   updateStudioPhysicsMaterial,
@@ -158,6 +159,7 @@ const actionFields = {
   'behavior.binding.upsert': ['target', 'binding'],
   'behavior.binding.remove': ['target', 'bindingId'],
   'physics.enable': ['spriteId'],
+  'physics.link': ['spriteId', 'bodyId'],
   'physics.body.update': ['bodyId', 'changes'],
   'physics.body.remove': ['bodyId'],
   'physics.world.update': ['changes'],
@@ -783,6 +785,11 @@ function applyAction(
       const id = studioProject(next)?.sprites.find((sprite) => sprite.id === spriteId)?.bodyId;
       if (!id) invalid(`${path}.spriteId`, 'Choose a sprite that can use physics.');
       return done(next, id);
+    }
+    case 'physics.link': {
+      const spriteId = stableId(input.spriteId, `${path}.spriteId`);
+      const bodyId = input.bodyId === null ? null : stableId(input.bodyId, `${path}.bodyId`);
+      return done(setStudioSpritePhysicsBody(graph, spriteId, bodyId), spriteId);
     }
     case 'physics.body.update': {
       const bodyId = stableId(input.bodyId, `${path}.bodyId`);

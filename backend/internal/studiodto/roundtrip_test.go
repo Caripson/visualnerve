@@ -139,6 +139,33 @@ func TestNullableStageFrameAndExplainReset(t *testing.T) {
 	}
 }
 
+func TestPhysicsLinkRoundTripsRequiredNullableBodyID(t *testing.T) {
+	const spriteID = "145b8bca-65ba-4414-bcc3-6886947d2487"
+	const bodyID = "a6bfeebc-5fc0-477e-a9ce-836bfc75dbf8"
+	const action = `{"type":"physics.link","spriteId":"` + spriteID + `"`
+	for _, test := range []struct {
+		name  string
+		input string
+		want  *string
+	}{
+		{"link", action + `,"bodyId":"` + bodyID + `"}`, new(bodyID)},
+		{"detach", action + `,"bodyId":null}`, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var envelope StudioAction
+			roundTrip(t, []byte(test.input), &envelope)
+			decoded, ok := envelope.Value.(*StudioActionPhysicsLink)
+			if !ok || decoded.SpriteID != spriteID || !reflect.DeepEqual(decoded.BodyID, test.want) {
+				t.Fatalf("unexpected physics link %#v", envelope.Value)
+			}
+		})
+	}
+	var missing StudioAction
+	if err := json.Unmarshal([]byte(action+`}`), &missing); err == nil {
+		t.Fatal("a missing bodyId must not become an explicit detach")
+	}
+}
+
 func TestRejectsUnknownWireVariants(t *testing.T) {
 	tests := []struct {
 		name   string

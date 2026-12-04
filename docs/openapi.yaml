@@ -39931,6 +39931,33 @@
           },
           {
             "additionalProperties": false,
+            "description": "Link a saved Stage sprite to an existing physics body in the same project. An explicit null detaches only the sprite. Its saved transform is retained as a visual offset while linked, and body and collider records are preserved. An incompatible transform track or property binding fails validation. The result id is the sprite UUID. Repeating the same link is a no-op. Existing runs retain their captured links.",
+            "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "nullable": true,
+                "type": "string"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "physics.link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId",
+              "bodyId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "bodyId": {
                 "format": "uuid",
@@ -40262,6 +40289,7 @@
                 "behavior.binding.upsert",
                 "behavior.binding.remove",
                 "physics.enable",
+                "physics.link",
                 "physics.body.update",
                 "physics.body.remove",
                 "physics.world.update",

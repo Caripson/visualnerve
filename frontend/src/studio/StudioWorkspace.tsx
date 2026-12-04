@@ -124,6 +124,7 @@ import {
   enableStudioSpritePhysics,
   removeStudioPhysicsBody,
   removeStudioPhysicsScenario,
+  setStudioSpritePhysicsBody,
   updateStudioPhysicsSettings,
   updateStudioPhysicsBody,
   updateStudioSpriteWithBody,
@@ -335,8 +336,8 @@ const removalDescriptions = {
   'physics-scenario': 'This removes the starting-body selection from future runs.',
 };
 
-function physicsBodyLabel(project: StudioProjectV1, body: StudioPhysicsBody) {
-  const linked = project.sprites.filter(({ bodyId }) => bodyId === body.id);
+function physicsBodyLabel(sprites: readonly SpriteInstance[], body: StudioPhysicsBody) {
+  const linked = sprites.filter(({ bodyId }) => bodyId === body.id);
   const kind = body.type[0].toUpperCase() + body.type.slice(1);
   const links =
     linked.length === 1
@@ -354,7 +355,7 @@ function removalName(project: StudioProjectV1, { kind, id }: StudioRemoval) {
     return project.physicsScenarios?.find((scenario) => scenario.id === id)?.name;
   if (kind === 'body') {
     const body = project.bodies?.find((body) => body.id === id);
-    return body && physicsBodyLabel(project, body);
+    return body && physicsBodyLabel(project.sprites, body);
   }
   const span = project.spans.find((item) => item.id === id);
   if (!span) return undefined;
@@ -703,6 +704,16 @@ function StudioWorkspaceView({
   const selectedMember = project?.cast.find((member) => member.id === selected?.castId);
   const selectedCastMember = project?.cast.find((member) => member.id === castId);
   const savedBodies = project?.bodies;
+  const savedSprites = project?.sprites;
+  const physicsBodyChoices = useMemo(
+    () =>
+      savedSprites &&
+      savedBodies?.map((body) => ({
+        id: body.id,
+        label: physicsBodyLabel(savedSprites, body),
+      })),
+    [savedBodies, savedSprites],
+  );
   const capturedPhysicsProject = run?.project;
   const capturedBodies = capturedPhysicsProject?.bodies;
   const capturedOnlyBodies = useMemo(() => {
@@ -978,7 +989,7 @@ function StudioWorkspaceView({
     () =>
       project
         ? studioPropertyBindingSourceOptions(graph.simulation, project.bodies, (body) =>
-            physicsBodyLabel(project, body),
+            physicsBodyLabel(project.sprites, body),
           )
         : [],
     [graph.simulation, project],
@@ -1759,11 +1770,15 @@ function StudioWorkspaceView({
     sprite?: SpriteInstance;
     shape?: StudioShape | 'image';
   }) {
-    const liveBody = capturedBodies?.find(({ id }) => id === bodyId);
+    const displayedBodyId =
+      sprite && capturedPhysicsProject
+        ? capturedPhysicsProject.sprites.find(({ id }) => id === sprite.id)?.bodyId
+        : bodyId;
+    const liveBody = capturedBodies?.find(({ id }) => id === displayedBodyId);
     const report = sprite ? setError : setPhysicsError;
     return (
       <StudioPhysicsInspector
-        key={`${bodyId ?? sprite?.id ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
+        key={`${sprite?.id ?? bodyId ?? 'world'}:${run?.id ?? 'draft'}:${live?.score.position.sceneId ?? ''}`}
         sprite={sprite}
         shape={shape}
         body={body}
@@ -1771,10 +1786,13 @@ function StudioWorkspaceView({
         liveBody={liveBody}
         live={live?.physics?.bodies.find(({ id }) => id === liveBody?.id)}
         disabled={!editable || (!!sprite && !!run)}
-        showCollider={!!bodyId && visibleCollider === bodyId}
+        showCollider={!!displayedBodyId && visibleCollider === displayedBodyId}
         onToggleCollider={
-          bodyId
-            ? () => setVisibleCollider((before) => (before === bodyId ? undefined : bodyId))
+          displayedBodyId
+            ? () =>
+                setVisibleCollider((before) =>
+                  before === displayedBodyId ? undefined : displayedBodyId,
+                )
             : undefined
         }
         onPhysicsCommand={canSendPhysics && liveBody ? sendPhysicsCommand : undefined}
@@ -1788,6 +1806,19 @@ function StudioWorkspaceView({
           editAndReport('Enable sprite physics', (current) => ({
             graph: enableStudioSpritePhysics(current, id),
           }))
+        }
+        bodyChoices={sprite ? physicsBodyChoices : undefined}
+        onBodyLinkChange={
+          sprite
+            ? (nextBodyId) => {
+                edit('Set sprite physics body', (current) => ({
+                  graph: setStudioSpritePhysicsBody(current, sprite.id, nextBodyId),
+                }));
+                setVisibleCollider((before) =>
+                  before && before === sprite.bodyId ? (nextBodyId ?? undefined) : before,
+                );
+              }
+            : undefined
         }
         onUpdateBody={(id, changes) =>
           editAndReport(
@@ -2765,14 +2796,14 @@ function StudioWorkspaceView({
                 >
                   {savedBodies?.map((body) => (
                     <option key={body.id} value={body.id}>
-                      {physicsBodyLabel(project, body)}
+                      {physicsBodyLabel(project.sprites, body)}
                     </option>
                   ))}
                   {capturedPhysicsProject && capturedOnlyBodies.length > 0 && (
                     <optgroup label="Current run only">
                       {capturedOnlyBodies.map((body) => (
                         <option key={body.id} value={body.id}>
-                          {physicsBodyLabel(capturedPhysicsProject, body)}
+                          {physicsBodyLabel(capturedPhysicsProject.sprites, body)}
                         </option>
                       ))}
                     </optgroup>
@@ -2793,7 +2824,7 @@ function StudioWorkspaceView({
             project={project}
             editable={editable}
             picker={physicsScenarioPicker}
-            formatBodyLabel={physicsBodyLabel}
+            formatBodyLabel={(project, body) => physicsBodyLabel(project.sprites, body)}
             onSave={(scenario) =>
               edit('Save physics scenario', (current) => ({
                 graph: upsertStudioPhysicsScenario(current, scenario),

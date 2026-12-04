@@ -9,7 +9,10 @@ import {
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
 import { emptyStudioProject, getStudioProject } from '../src/studio/document';
-import { updateStudioSpriteWithBody } from '../src/studio/physics-authoring';
+import {
+  setStudioSpritePhysicsBody,
+  updateStudioSpriteWithBody,
+} from '../src/studio/physics-authoring';
 
 const feature = vi.hoisted(() => ({ enabled: true }));
 vi.mock(import('../src/studio/feature'), () => ({
@@ -110,6 +113,61 @@ function fixture() {
 }
 
 describe('Studio bridge edits', () => {
+  it('links or detaches an existing body without altering the body or sprite transform', () => {
+    const { graph, actions, chartSprite, second } = fixture();
+    const before = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const project = getStudioProject(before)!;
+    const body = project.bodies![0];
+    const link = (current: Graph, spriteId: string, bodyId: string | null) =>
+      applyStudioBridgeCommands(current, {
+        baseVersion: 9,
+        actions: [{ type: 'physics.link', spriteId, bodyId }],
+      });
+    const linked = link(before, chartSprite, body.id);
+    expect(linked).toEqual({
+      graph: setStudioSpritePhysicsBody(before, chartSprite, body.id),
+      results: [{ type: 'physics.link', id: chartSprite }],
+    });
+    expect(getStudioProject(linked.graph)).toEqual({
+      ...project,
+      sprites: project.sprites.map((sprite) =>
+        sprite.id === chartSprite ? { ...sprite, bodyId: body.id } : sprite,
+      ),
+    });
+    expect(link(linked.graph, chartSprite, body.id).graph).toBe(linked.graph);
+    expect(link(linked.graph, chartSprite, null).graph).toEqual(before);
+    expect(() => link(before, second, id())).toThrow(/Choose a saved physics body/);
+    expect(() =>
+      applyStudioBridgeCommands(before, {
+        baseVersion: 9,
+        actions: [{ type: 'physics.link', spriteId: second }],
+      }),
+    ).toThrow(
+      expect.objectContaining({ issues: [expect.objectContaining({ path: 'actions.0.bodyId' })] }),
+    );
+
+    const span = { ...project.spans[0], id: id(), spriteId: second, firstFrame: 30, endFrame: 60 };
+    const animated = applyStudioBridgeCommands(before, {
+      baseVersion: 9,
+      actions: [
+        { type: 'span.upsert', span },
+        {
+          type: 'keyframe.upsert',
+          spanId: span.id,
+          property: 'scale',
+          keyframe: { id: id(), frame: 0, value: 1.2 },
+        },
+      ],
+    }).graph;
+    expect(() => link(animated, second, body.id)).toThrow(
+      /Physics owns position, scale and rotation/,
+    );
+    expect(
+      getStudioProject(animated)!.sprites.find(({ id }) => id === second)?.bodyId,
+    ).toBeUndefined();
+    expect(getStudioProject(animated)!.tracks).toHaveLength(2);
+  });
+
   it('updates addressed sprite fields through the same locked and physics-aware editor command', () => {
     const { graph, actions, ball } = fixture();
     const source = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;

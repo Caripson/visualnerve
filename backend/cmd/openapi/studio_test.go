@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 52 {
+	if len(actions) != 53 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -95,6 +95,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"audioClip.remove":        {"type", "clipId"},
 		"keyframe.remove":         {"type", "trackId", "keyframeId"},
 		"behavior.binding.remove": {"type", "target", "bindingId"},
+		"physics.link":            {"type", "spriteId", "bodyId"},
 		"physics.body.update":     {"type", "bodyId", "changes"},
 		"physics.body.remove":     {"type", "bodyId"},
 		"physics.scenario.upsert": {"type", "scenario"},
@@ -155,6 +156,10 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			}
 			if name == "behavior.binding.remove" && props["target"].(map[string]any)["$ref"] != "#/components/schemas/StudioBehaviorTarget" {
 				t.Fatal("Behavior removal must use the same target as binding", action)
+			}
+			if name == "physics.link" && (props["spriteId"].(map[string]any)["format"] != "uuid" ||
+				props["bodyId"].(map[string]any)["format"] != "uuid" || props["bodyId"].(map[string]any)["nullable"] != true) {
+				t.Fatal("Physics links must use a saved sprite UUID and a required nullable body UUID", action)
 			}
 			if name == "physics.body.update" && (props["bodyId"].(map[string]any)["format"] != "uuid" || props["changes"].(map[string]any)["$ref"] != "#/components/schemas/StudioPhysicsBodyChanges") {
 				t.Fatal("Body update must use a saved body UUID and strict changes", action)

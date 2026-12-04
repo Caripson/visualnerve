@@ -743,6 +743,7 @@ func (*StudioActionBehaviorDefinitionUpsert) isStudioActionVariant() {}
 func (*StudioActionBehaviorBindingUpsert) isStudioActionVariant()    {}
 func (*StudioActionBehaviorBindingRemove) isStudioActionVariant()    {}
 func (*StudioActionPhysicsEnable) isStudioActionVariant()            {}
+func (*StudioActionPhysicsLink) isStudioActionVariant()              {}
 func (*StudioActionPhysicsBodyUpdate) isStudioActionVariant()        {}
 func (*StudioActionPhysicsBodyRemove) isStudioActionVariant()        {}
 func (*StudioActionPhysicsWorldUpdate) isStudioActionVariant()       {}
@@ -797,6 +798,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "target", "binding"}, path: []string{"type"}, values: []string{"behavior.binding.upsert"}},
 	{token: objectToken, required: []string{"type", "target", "bindingId"}, path: []string{"type"}, values: []string{"behavior.binding.remove"}},
 	{token: objectToken, required: []string{"type", "spriteId"}, path: []string{"type"}, values: []string{"physics.enable"}},
+	{token: objectToken, required: []string{"type", "spriteId", "bodyId"}, path: []string{"type"}, values: []string{"physics.link"}},
 	{token: objectToken, required: []string{"type", "bodyId", "changes"}, path: []string{"type"}, values: []string{"physics.body.update"}},
 	{token: objectToken, required: []string{"type", "bodyId"}, path: []string{"type"}, values: []string{"physics.body.remove"}},
 	{token: objectToken, required: []string{"type", "changes"}, path: []string{"type"}, values: []string{"physics.world.update"}},
@@ -904,18 +906,20 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 	case 44:
 		decoded = new(StudioActionPhysicsEnable)
 	case 45:
-		decoded = new(StudioActionPhysicsBodyUpdate)
+		decoded = new(StudioActionPhysicsLink)
 	case 46:
-		decoded = new(StudioActionPhysicsBodyRemove)
+		decoded = new(StudioActionPhysicsBodyUpdate)
 	case 47:
-		decoded = new(StudioActionPhysicsWorldUpdate)
+		decoded = new(StudioActionPhysicsBodyRemove)
 	case 48:
-		decoded = new(StudioActionPhysicsScenarioUpsert)
+		decoded = new(StudioActionPhysicsWorldUpdate)
 	case 49:
-		decoded = new(StudioActionPhysicsScenarioRemove)
+		decoded = new(StudioActionPhysicsScenarioUpsert)
 	case 50:
-		decoded = new(StudioActionPhysicsMaterialUpdate)
+		decoded = new(StudioActionPhysicsScenarioRemove)
 	case 51:
+		decoded = new(StudioActionPhysicsMaterialUpdate)
+	case 52:
 		decoded = new(StudioActionPhysicsGravityUpdate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1018,20 +1022,22 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 43
 	case *StudioActionPhysicsEnable:
 		expected = 44
-	case *StudioActionPhysicsBodyUpdate:
+	case *StudioActionPhysicsLink:
 		expected = 45
-	case *StudioActionPhysicsBodyRemove:
+	case *StudioActionPhysicsBodyUpdate:
 		expected = 46
-	case *StudioActionPhysicsWorldUpdate:
+	case *StudioActionPhysicsBodyRemove:
 		expected = 47
-	case *StudioActionPhysicsScenarioUpsert:
+	case *StudioActionPhysicsWorldUpdate:
 		expected = 48
-	case *StudioActionPhysicsScenarioRemove:
+	case *StudioActionPhysicsScenarioUpsert:
 		expected = 49
-	case *StudioActionPhysicsMaterialUpdate:
+	case *StudioActionPhysicsScenarioRemove:
 		expected = 50
-	case *StudioActionPhysicsGravityUpdate:
+	case *StudioActionPhysicsMaterialUpdate:
 		expected = 51
+	case *StudioActionPhysicsGravityUpdate:
+		expected = 52
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -2702,6 +2708,13 @@ type StudioActionBehaviorBindingRemove struct {
 type StudioActionPhysicsEnable struct {
 	SpriteID string `json:"spriteId"`
 	Type     string `json:"type"`
+}
+
+// StudioActionPhysicsLink. Link a saved Stage sprite to an existing physics body in the same project. An explicit null detaches only the sprite. Its saved transform is retained as a visual offset while linked, and body and collider records are preserved. An incompatible transform track or property binding fails validation. The result id is the sprite UUID. Repeating the same link is a no-op. Existing runs retain their captured links.
+type StudioActionPhysicsLink struct {
+	BodyID   *string `json:"bodyId"`
+	SpriteID string  `json:"spriteId"`
+	Type     string  `json:"type"`
 }
 
 type StudioActionPhysicsBodyUpdate struct {

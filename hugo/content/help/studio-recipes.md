@@ -94,6 +94,8 @@ Pause and preview a different Score frame. The binding still reads the paused mo
 
 In Inspector, open **Physics world** and choose a **Physics body** to see its collider and live values. If you choose **Remove saved body** during playback, the body remains available under **Current run only** until that run ends. You can still add or remove it within the run.
 
+To share one body across two sprites, select the second sprite and select the first sprite's body under **Linked physics body** in Inspector. Each sprite keeps its own position relative to the body, and both follow the body's motion. Choose **No body** to release that sprite's link and keep the body in the world.
+
 ### Compare starting bodies
 
 In **Inspector → Physics world**, choose **Add physics scenario**, enter a name and check the bodies that should start active. An empty selection starts with all bodies absent. Save, then choose the new **Physics scenario** in Score and press **Play**. **Reset** restores that run's starting set. To start a different scenario in Studio, choose **Stop run** and change the selector. **All bodies** starts the complete saved world.

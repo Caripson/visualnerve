@@ -334,6 +334,10 @@ func addStudioSchemas(schemas object) {
 	setTransitionPoint["description"] = "Create or edit a Stage fade on the Score timeline. Overlapping transitions in one scene return 422 STUDIO_TRANSITION_OVERLAP. Fade in or out changes artwork opacity over the saved background and applies the final opacity until another transition or scene. The model and clocks are unchanged. Existing captures retain their transition track."
 	setPropertyBinding := behaviorAction("propertyBinding.upsert", []string{"binding"}, object{"binding": ref("StudioPropertyBinding")})
 	setPropertyBinding["description"] = "Create or edit a read-only sprite property binding by UUID. An unknown Work node or physics body returns 422 STUDIO_INVALID. Duplicate targets and overlap with physics transform ownership or an animation track return 422 STUDIO_PROPERTY_BINDING_CONFLICT. Reusing an ID on a different sprite returns 409 STUDIO_ID_CONFLICT. The result id is the binding UUID. Existing run captures keep their saved bindings."
+	linkedBodyID := studioUUID()
+	linkedBodyID["nullable"] = true
+	setPhysicsLink := behaviorAction("physics.link", []string{"spriteId", "bodyId"}, object{"spriteId": id, "bodyId": linkedBodyID})
+	setPhysicsLink["description"] = "Link a saved Stage sprite to an existing physics body in the same project. An explicit null detaches only the sprite. Its saved transform is retained as a visual offset while linked, and body and collider records are preserved. An incompatible transform track or property binding fails validation. The result id is the sprite UUID. Repeating the same link is a no-op. Existing runs retain their captured links."
 	mediaMime := behaviorChoice("audio/wav", "video/mp4", "video/webm")
 	actions := []any{
 		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
@@ -381,6 +385,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": ref("StudioBehaviorTarget"), "binding": ref("StudioBindingInput")}),
 		behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id}),
 		behaviorAction("physics.enable", []string{"spriteId"}, object{"spriteId": id}),
+		setPhysicsLink,
 		behaviorAction("physics.body.update", []string{"bodyId", "changes"}, object{"bodyId": id, "changes": ref("StudioPhysicsBodyChanges")}),
 		remove("physics.body.remove", "bodyId", "Remove the saved body, detach all sprite links and remove it from saved physics scenarios in the same edit. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE."),
 		behaviorAction("physics.world.update", []string{"changes"}, object{"changes": ref("StudioPhysicsWorldChanges")}),

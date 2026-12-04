@@ -2466,7 +2466,7 @@ test('REST and MCP validate Studio edits and replay reserved Studio starts, an i
     const runs = `${studio}/runs`;
     const edits = `${studio}/commands`;
     const validate = `${edits}/validate`;
-    const [sceneId, castId, spriteId] = [randomUUID(), randomUUID(), randomUUID()];
+    const [sceneId, castId, spriteId, projectionId] = Array.from({ length: 4 }, () => randomUUID());
     const authored = await rest<AuthoringResult>(edits, 'POST', {
       baseVersion: imported.diagram.version,
       actions: [
@@ -2476,6 +2476,12 @@ test('REST and MCP validate Studio edits and replay reserved Studio starts, an i
           member: { id: castId, name: 'Ball', content: { kind: 'shape', shape: 'ellipse' } },
         },
         { type: 'sprite.place', spriteId, castId, position: { xPx: 20, yPx: 20 } },
+        {
+          type: 'sprite.place',
+          spriteId: projectionId,
+          castId,
+          position: { xPx: 90, yPx: 45, widthPx: 51, heightPx: 23 },
+        },
         { type: 'physics.enable', spriteId },
         { type: 'physics.world.update', changes: { gravityMps2: 0 } },
       ],
@@ -2539,12 +2545,32 @@ test('REST and MCP validate Studio edits and replay reserved Studio starts, an i
         });
         return graph;
       });
+    const linked =
+      await test.step('share one saved physics body through REST and MCP', async () => {
+        const before = getStudioProject(saved)!;
+        const link = { type: 'physics.link', spriteId: projectionId, bodyId };
+        const batch = { baseVersion: saved.diagram.version, actions: [link] };
+        expect(await mcp(validate, 'POST', batch)).toMatchObject({ actionCount: 1 });
+        const committed = await rest<AuthoringResult>(edits, 'POST', batch);
+        expect(committed.results).toEqual([{ type: 'physics.link', id: projectionId }]);
+        const current = await mcp<StudioDocument>(studio);
+        expect(current.capabilities.authoringActions).toContain('physics.link');
+        expect(current.project?.bodies).toEqual(before.bodies);
+        expect(current.project?.sprites[1]).toEqual({ ...before.sprites[1], bodyId });
+        expect(
+          await mcp<AuthoringResult>(edits, 'POST', {
+            ...batch,
+            baseVersion: committed.baseVersion,
+          }),
+        ).toEqual(committed);
+        return committed;
+      });
     const stale = await reserve();
     await mcp(runs, 'POST', { baseVersion: imported.diagram.version }, 409, stale);
     expect((await rest<StudioDocument>(studio)).activeRunId).toBeUndefined();
 
     const startId = await reserve();
-    const start = { baseVersion: saved.diagram.version, durationSeconds: 2, seed: 981 };
+    const start = { baseVersion: linked.baseVersion, durationSeconds: 2, seed: 981 };
     const [started, retriedStart] = await Promise.all([
       rest<Run>(runs, 'POST', start, 201, startId),
       mcp<Run>(runs, 'POST', start, 201, startId),
@@ -2591,6 +2617,17 @@ test('REST and MCP validate Studio edits and replay reserved Studio starts, an i
       });
     expect(await mcp(controls, 'POST', input, 200, impulseId)).toEqual(accepted);
     expect((await rest<Run>(run)).state?.physics?.commands).toHaveLength(1);
+    const detached = await mcp<AuthoringResult>(edits, 'POST', {
+      baseVersion: linked.baseVersion,
+      actions: [{ type: 'physics.link', spriteId: projectionId, bodyId: null }],
+    });
+    expect(detached.results).toEqual([{ type: 'physics.link', id: projectionId }]);
+    const afterDetach = await rest<StudioDocument>(studio);
+    expect(afterDetach.project?.sprites[1]).toEqual(getStudioProject(saved)!.sprites[1]);
+    expect(afterDetach.project?.bodies).toEqual(getStudioProject(saved)!.bodies);
+    expect((await rest<Run>(run)).baseVersion).toBe(linked.baseVersion);
+    const detachedGraph = await rest<Graph>(graphPath);
+    expect(detachedGraph.diagram.version).toBe(detached.baseVersion);
 
     const stopId = await reserve();
     const stopped = await rest(controls, 'POST', { kind: 'stop' }, 200, stopId);
@@ -2598,13 +2635,13 @@ test('REST and MCP validate Studio edits and replay reserved Studio starts, an i
     await rest(run, 'GET', undefined, 404);
     expect((await mcp<StudioDocument>(studio)).activeRunId).toBeUndefined();
     expect(await mcp(controls, 'POST', { kind: 'stop' }, 200, stopId)).toEqual(stopped);
-    expect(await rest<Graph>(graphPath)).toEqual(saved);
+    expect(await rest<Graph>(graphPath)).toEqual(detachedGraph);
 
     await bridgeAccess(page, request, 'read');
     expect(await rest(`/operations/${stopId}`, 'GET', undefined, 409)).toMatchObject({
       code: 'OPERATION_OUTCOME_UNKNOWN',
     });
-    await mcp(validate, 'POST', { ...update, baseVersion: saved.diagram.version }, 403);
+    await mcp(validate, 'POST', { ...update, baseVersion: detached.baseVersion }, 403);
     await mcp(runs, 'POST', start, 403);
   } finally {
     await request.dispose();

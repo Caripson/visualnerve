@@ -385,6 +385,8 @@ An invalid UUID, unknown node or node without a captured binding returns 422. A 
 
 Create an ellipse Cast member and place its sprite, or open a project with an existing placed ellipse. Use `physics.enable` with its sprite UUID. This creates or retains that sprite's linked circle body. Do the same for a rectangle sprite to create the static floor. Use `GET /studio` to inspect `project.physics`, the sprite's `bodyId` and the linked `project.bodies` records. The body ID and collider ID stay stable when material properties change.
 
+Use `{"type":"physics.link","spriteId":"<sprite UUID>","bodyId":"<saved body UUID>"}` to share a saved body with another Stage sprite. The sprite retains its visual transform as an offset from the body. An explicit `bodyId: null` detaches the sprite and keeps both records. Linking returns the sprite UUID and leaves the revision unchanged if the same link is already saved. An incompatible transform track or property binding prevents the edit. Existing runs retain their captured links. In Studio, make the same edit with the sprite's **Linked physics body** selector in Inspector.
+
 Submit the following as `actions` in a batch at the current version, replacing the example UUID with the ellipse sprite's ID. Mass is measured in kilograms and gravity in metres per second squared. The linear damping field applies to dynamic bodies.
 
 ```json

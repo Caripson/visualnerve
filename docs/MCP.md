@@ -504,7 +504,7 @@ The loopback Studio workspace reports available authoring actions through `GET /
 
 Within the Go backend, the generated `studiodto` payload types share the endpoint schemas returned by `visual_nerve_api_docs`. Encode a request type for the `data` field and decode the semantic response body with its documented result or error type. [Go payload types](STUDIO_DEV_MCP.md#go-payload-types)
 
-Use `physics.body.update` with partial `changes.pose` to edit a saved body's starting pose. Use `physics.body.remove` in the same kind of authoring batch to detach its sprites and remove the saved body. A known command target in an attached Behavior must be retargeted or detached first. [Saved physics editing](STUDIO_DEV_MCP.md#inspect-and-edit-a-physical-sprite)
+Use `physics.link {spriteId, bodyId}` to set a saved sprite's body link. Explicit `null` detaches the sprite and retains its previous body. Use `physics.body.update` with partial `changes.pose` to edit a saved body's starting pose. Use `physics.body.remove` in the same kind of authoring batch to detach its sprites and remove the saved body. A known command target in an attached Behavior must be retargeted or detached first. [Saved physics editing](STUDIO_DEV_MCP.md#inspect-and-edit-a-physical-sprite)
 
 Use `physics.scenario.upsert` to save a named initial body set and `physics.scenario.remove` to remove it. Select it with `physicsScenarioId` when starting a Studio run. Player package preparation accepts the default physics scenario in `options` and optional alternative physics scenario IDs in `selection`. [Physics scenario commands](STUDIO_DEV_MCP.md#choose-a-physics-scenario)
 

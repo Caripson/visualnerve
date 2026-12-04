@@ -180,6 +180,25 @@ export function enableStudioSpritePhysics(graph: Graph, spriteId: string): Graph
   });
 }
 
+export function setStudioSpritePhysicsBody(
+  graph: Graph,
+  spriteId: string,
+  bodyId: string | null,
+): Graph {
+  const project = projectOf(graph);
+  const sprite = project.sprites.find(({ id }) => id === spriteId);
+  if (!sprite) throw new StorageError(422, 'Choose a sprite in this project.');
+  if ((sprite.bodyId ?? null) === bodyId) return graph;
+  if (bodyId !== null && !project.bodies?.some(({ id }) => id === bodyId))
+    throw new StorageError(422, 'Choose a saved physics body in this project.');
+  const { bodyId: _previousBodyId, ...visual } = sprite;
+  const next = bodyId === null ? visual : { ...visual, bodyId };
+  return withStudioProject(graph, {
+    ...project,
+    sprites: project.sprites.map((item) => (item === sprite ? next : item)),
+  });
+}
+
 export function updateStudioPhysicsSettings(
   graph: Graph,
   changes: StudioPhysicsSettingsChange,

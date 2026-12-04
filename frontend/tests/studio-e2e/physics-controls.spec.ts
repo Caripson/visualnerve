@@ -54,6 +54,7 @@ async function draw(
   top: number,
   width: number,
   height: number,
+  enablePhysics = true,
 ) {
   await stage(page)
     .getByRole('button', { name: `Draw ${shape}`, exact: true })
@@ -67,7 +68,7 @@ async function draw(
   await page.mouse.move(from.x + width, from.y + height, { steps: 6 });
   await page.mouse.up();
   await surface.press('Escape');
-  await action(physics(page), 'Enable physics').click();
+  if (enablePhysics) await action(physics(page), 'Enable physics').click();
 }
 
 async function setNumber(panel: Locator, name: string, value: string) {
@@ -275,6 +276,74 @@ test('authors a platform, changes its velocity, and applies one uncancelled Stag
   await expect.poll(() => readNumber(velocity)).toBeCloseTo(expected, 2);
   await action(player, 'Stop run').click();
   expect(authored(await exportStudio(page))).toEqual(before);
+});
+
+test('links two drawn sprites to one saved body and retains both visual offsets', async ({
+  page,
+}) => {
+  const password = await createBlank(page, 'Shared physics body');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 72, 44, 44);
+  const inspector = physics(page);
+  await setNumber(inspector, 'Gravity (m/s²)', '0');
+  await draw(page, 'rectangle', 158, 66, 26, false);
+
+  const unlinked = authored(await exportStudio(page));
+  const [body] = unlinked.bodies!;
+  const rectangle = unlinked.sprites.find(({ name }) => name === 'Rectangle')!;
+  const picker = inspector.getByRole('combobox', { name: 'Linked physics body' });
+  await expect(picker).toHaveValue('');
+  await picker.focus();
+  await picker.selectOption(body.id);
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveValue(body.id);
+
+  const linked = authored(await exportStudio(page));
+  expect(linked.bodies).toEqual([body]);
+  expect(linked.sprites).toEqual(
+    unlinked.sprites.map((sprite) =>
+      sprite.id === rectangle.id ? { ...sprite, bodyId: body.id } : sprite,
+    ),
+  );
+  const projections = stage(page).locator(`.studio-stage-sprite[data-body-id="${body.id}"]`);
+  const outline = stage(page).locator(`.studio-stage-collider[data-body-id="${body.id}"]`);
+  await expect(projections).toHaveCount(2);
+  await inspector.getByRole('checkbox', { name: 'Show collider' }).check();
+  await expect(outline).toHaveCount(1);
+
+  await openPanel(page, 'Score');
+  const controls = score(page);
+  await action(controls, 'Play').click();
+  await action(controls, 'Hold Score').click();
+  await action(controls, 'Pause').click();
+  await expect(controls.getByText('Paused · Score held', { exact: true })).toBeVisible();
+  const leftPositions = () =>
+    projections.evaluateAll((elements) =>
+      elements.map((element) => Number.parseFloat((element as HTMLElement).style.left)),
+    );
+  const initial = await leftPositions();
+  const command = inspector.getByRole('form', { name: 'Live physics command', exact: true });
+  await command.getByRole('spinbutton', { name: 'Impulse X (N·s)', exact: true }).fill('1');
+  await action(command, 'Apply impulse').click();
+  await action(controls, 'Play').click();
+  await expect.poll(async () => (await leftPositions())[0] - initial[0]).toBeGreaterThan(5);
+  const moved = await leftPositions();
+  expect(moved[1] - initial[1]).toBeCloseTo(moved[0] - initial[0], 6);
+  await expect(outline).toHaveCount(1);
+  await action(controls, 'Stop run').click();
+  await picker.selectOption('');
+  await expect(projections).toHaveCount(1);
+  expect(authored(await exportStudio(page))).toEqual(unlinked);
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(projections).toHaveCount(2);
+  expect(authored(await exportStudio(page))).toEqual(linked);
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(projections).toHaveCount(2);
+  expect(authored(await exportStudio(page))).toEqual(linked);
 });
 
 test('removes and restores a live body, then releases a held force without changing the saved setup', async ({
