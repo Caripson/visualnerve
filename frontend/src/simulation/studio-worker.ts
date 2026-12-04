@@ -1,6 +1,10 @@
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
-import { StudioBehaviorRuntime, type StudioBehaviorFault } from '../studio/behavior-runtime';
+import {
+  StudioBehaviorRuntime,
+  type StudioBehaviorFault,
+  type StudioPhysicsContactSignal,
+} from '../studio/behavior-runtime';
 import { studioStageButtonMarker } from '../studio/behavior-references';
 import {
   validateStudioExploreValue,
@@ -57,6 +61,7 @@ type QueuedInput = {
   tick: number;
   intent: StudioRuntimeIntent;
   source: StudioExploreChange['source'];
+  contactDepth?: number;
   pauseRelease?: true;
 };
 
@@ -113,6 +118,7 @@ export class StudioWorkerRun {
   private physics: StudioPhysicsRuntime | undefined;
   private physicsTick = 0;
   private physicsScene: string | undefined;
+  private readonly addedBodyContactDepths = new Map<string, number>();
   private contacts = new BoundedRing<StudioPhysicsContact>(limits.physicsContacts);
   private physicsCommands = new BoundedRing<StudioPhysicsCommandChange>(limits.physicsCommands);
   private physicsSequence = 0;
@@ -201,6 +207,8 @@ export class StudioWorkerRun {
       pending: this.pending,
       pressureHigh: this.pressureHigh,
       physicsScene: this.physicsScene,
+      addedBodyContactDepths: [...this.addedBodyContactDepths],
+      pendingAutomaticContactCause: this.score.pendingAutomaticContactCause,
       physicsSequence: this.physicsSequence,
       exploreSequence: this.exploreSequence,
       pauseRequested: this.pauseRequested,
@@ -309,7 +317,11 @@ export class StudioWorkerRun {
     this.pending.sort((left, right) => left.tick - right.tick);
   }
 
-  private queueInput(intent: StudioRuntimeIntent, source: QueuedInput['source']) {
+  private queueInput(
+    intent: StudioRuntimeIntent,
+    source: QueuedInput['source'],
+    contactDepth?: number,
+  ) {
     let tick = (this.boundary?.tick ?? this.completedThrough) + 1;
     let pending = this.pending;
     if (intent.kind === 'physics-command') {
@@ -361,7 +373,12 @@ export class StudioWorkerRun {
     }
     if (tick > this.horizonTick)
       throw new StorageError(409, 'Studio has no remaining input boundaries.');
-    const entry = { tick, intent: structuredClone(intent), source };
+    const entry: QueuedInput = {
+      tick,
+      intent: structuredClone(intent),
+      source,
+      ...(contactDepth === undefined ? {} : { contactDepth }),
+    };
     const reserve = this.pendingForceReleases([...pending, entry]);
     if (pending.length + reserve >= limits.pendingInputs)
       throw new StorageError(409, 'Studio input queue is full.');
@@ -501,6 +518,8 @@ export class StudioWorkerRun {
   dispose() {
     this.engine.stop();
     this.physics = undefined;
+    this.addedBodyContactDepths.clear();
+    this.score.clearPendingAutomaticContactCause();
     this.boundary = undefined;
     this.pending = [];
     this.pauseRequested = false;
@@ -573,12 +592,12 @@ export class StudioWorkerRun {
         : project;
     return new StudioScoreRuntime(program, {
       start: this.capture.start,
-      onArrival: (arrival, depth) => {
+      onArrival: (arrival, depth, contactCause) => {
         const sceneId = arrival.position.sceneId;
         if (this.physicsScene !== undefined && this.physicsScene !== sceneId)
           this.releasePhysicsForces('scene-change');
         this.physicsScene = sceneId;
-        return behaviors?.arrive(arrival, depth) ?? { signals: [] };
+        return behaviors?.arrive(arrival, depth, contactCause) ?? { signals: [] };
       },
       onSpriteActivation: (intent, score) => this.activateSprite(behaviors, intent, score),
     });
@@ -617,7 +636,8 @@ export class StudioWorkerRun {
           sources,
           (controlId, value) =>
             this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
-          (command) => this.queueInput({ kind: 'physics-command', command }, 'behavior'),
+          (command, contactDepth) =>
+            this.queueInput({ kind: 'physics-command', command }, 'behavior', contactDepth),
           (markerId) => {
             if (!this.markers.has(markerId))
               throw new StorageError(422, 'Choose a Score marker captured by this Studio run.');
@@ -773,21 +793,23 @@ export class StudioWorkerRun {
   }
 
   private finishScorePhase({ tick, signals, physics }: Boundary) {
-    const commands = this.pending.flatMap(({ tick: inputTick, intent, source, pauseRelease }) =>
-      inputTick === tick && intent.kind === 'physics-command'
-        ? [{ command: intent.command, source, pauseRelease }]
-        : [],
+    const commands = this.pending.flatMap(
+      ({ tick: inputTick, intent, source, contactDepth, pauseRelease }) =>
+        inputTick === tick && intent.kind === 'physics-command'
+          ? [{ command: intent.command, source, contactDepth, pauseRelease }]
+          : [],
     );
     const journalStart = this.inputs.length;
     const inputs = this.takeScoreInputs(tick);
-    let contactSignals: string[] = [];
+    let contactSignals: StudioPhysicsContactSignal[] = [];
     if (physics && this.physics) {
       const contacts = this.physics.step(
         tick,
         commands.map(({ command }) => command),
       );
       this.physicsTick = tick;
-      for (const { command, source, pauseRelease } of commands) {
+      let membershipDepths: Map<string, number> | undefined;
+      for (const { command, source, contactDepth, pauseRelease } of commands) {
         this.physicsCommands.push({
           tick,
           sequence: ++this.physicsSequence,
@@ -795,12 +817,35 @@ export class StudioWorkerRun {
           command,
           ...(pauseRelease ? { reason: 'pause' } : {}),
         });
-        if (command.kind === 'remove') this.behaviors?.bodyRemoved(command.bodyId);
-        else if (command.kind === 'add') this.behaviors?.bodyAdded(command.bodyId);
+        if (command.kind === 'remove') {
+          this.behaviors?.bodyRemoved(command.bodyId);
+          this.addedBodyContactDepths.delete(command.bodyId);
+          if (contactDepth !== undefined) {
+            membershipDepths ??= new Map();
+            membershipDepths.set(command.bodyId, contactDepth);
+          }
+        } else if (command.kind === 'add') {
+          this.behaviors?.bodyAdded(command.bodyId);
+          if (contactDepth !== undefined)
+            this.addedBodyContactDepths.set(command.bodyId, contactDepth);
+        }
       }
-      for (const contact of contacts) this.contacts.push(contact);
+      for (const contact of contacts) {
+        this.contacts.push(contact);
+        if (this.addedBodyContactDepths.size) {
+          // A newly added body can take several steps to reach its first contact.
+          for (const bodyId of [contact.bodyAId, contact.bodyBId]) {
+            const depth = this.addedBodyContactDepths.get(bodyId);
+            if (depth !== undefined) {
+              membershipDepths ??= new Map();
+              membershipDepths.set(bodyId, depth);
+              this.addedBodyContactDepths.delete(bodyId);
+            }
+          }
+        }
+      }
       const effects = contacts.length
-        ? this.behaviors?.contacts(contacts, this.score.snapshot())
+        ? this.behaviors?.contacts(contacts, this.score.snapshot(), membershipDepths)
         : undefined;
       if (effects?.fault) {
         this.keepAppliedInputs(journalStart, 0);

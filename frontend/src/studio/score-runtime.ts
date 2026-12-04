@@ -1,6 +1,10 @@
 import { BoundedRing } from '../simulation/ring';
 import type { StudioSpriteActivationInput } from '../behaviors/language';
-import type { StudioBehaviorFault } from './behavior-runtime';
+import type {
+  StudioBehaviorFault,
+  StudioPhysicsContactCause,
+  StudioPhysicsContactSignal,
+} from './behavior-runtime';
 import type { Scene, ScoreChannel, ScoreSpan } from './document';
 import {
   indexStudioTempoPoints,
@@ -134,9 +138,12 @@ export interface StudioScoreStep {
 
 export type StudioScoreArrival = Extract<StudioScoreTraceRow, { kind: 'arrival' }>;
 
+type ScoreContactCause = StudioPhysicsContactCause & { automaticArrivalUsed?: true };
+
 type ArrivalHandler = (
   arrival: StudioScoreArrival,
   depth: number,
+  contactCause?: StudioPhysicsContactCause,
 ) => { signals: string[]; fault?: StudioBehaviorFault };
 type ActivationHandler = (
   intent: StudioSpriteActivationIntent,
@@ -153,12 +160,14 @@ type CueJump = {
   cueId: string;
   markerId: string;
   depth: number;
+  contactCause?: ScoreContactCause;
 };
 type BehaviorSignal = {
   kind: 'behavior-signal';
   signal: string;
   depth: number;
   arrivalOrdinal: number;
+  contactCause?: ScoreContactCause;
 };
 
 interface Boundary {
@@ -188,6 +197,7 @@ export class StudioScoreRuntime {
   private arrivalOrdinal = 0;
   private held: boolean;
   private automaticTick: number | undefined;
+  private automaticContactCause: ScoreContactCause | undefined;
   private fault: StudioScoreFault | undefined;
 
   constructor(
@@ -269,6 +279,14 @@ export class StudioScoreRuntime {
     return this.arrivalOrdinal === 0 ? 0 : this.automaticTick;
   }
 
+  get pendingAutomaticContactCause(): StudioPhysicsContactCause | undefined {
+    return this.automaticContactCause;
+  }
+
+  clearPendingAutomaticContactCause() {
+    this.automaticContactCause = undefined;
+  }
+
   snapshot(): StudioScoreSnapshot {
     const nextBoundaryTick = this.nextBoundaryTick();
     return {
@@ -300,6 +318,7 @@ export class StudioScoreRuntime {
     this.arrivalOrdinal = 0;
     this.held = this.initialHold;
     this.automaticTick = undefined;
+    this.clearPendingAutomaticContactCause();
     this.fault = undefined;
     return this.snapshot();
   }
@@ -308,7 +327,7 @@ export class StudioScoreRuntime {
   step(
     tick: number,
     intents: readonly StudioScoreBoundaryIntent[] = [],
-    contactSignals: readonly string[] = [],
+    contactSignals: readonly StudioPhysicsContactSignal[] = [],
   ): StudioScoreStep {
     if (this.fault) return { snapshot: this.snapshot(), events: [], processedIntents: 0 };
     if (!Number.isSafeInteger(tick) || tick < 0 || (this.arrivalOrdinal > 0 && tick <= this.tick)) {
@@ -322,11 +341,12 @@ export class StudioScoreRuntime {
       work: [
         ...intents,
         ...contactSignals.map(
-          (signal): BehaviorSignal => ({
+          ({ signal, cause }): BehaviorSignal => ({
             kind: 'behavior-signal',
             signal,
             depth: 1,
             arrivalOrdinal: this.arrivalOrdinal,
+            contactCause: cause,
           }),
         ),
       ],
@@ -396,6 +416,7 @@ export class StudioScoreRuntime {
   private fail(boundary: Boundary, fault: StudioScoreFault) {
     this.fault = fault;
     this.automaticTick = undefined;
+    this.clearPendingAutomaticContactCause();
     this.record(boundary, { kind: 'error', fault });
   }
 
@@ -426,7 +447,9 @@ export class StudioScoreRuntime {
     position: StudioScorePosition,
     cause: ArrivalCause,
     depth = 0,
+    contactCause?: ScoreContactCause,
   ) {
+    this.clearPendingAutomaticContactCause();
     const previous = this.arrivalOrdinal > 0 ? this.projection.activeSpanIds : [];
     this.projection = this.project(position);
     this.arrivalOrdinal++;
@@ -440,7 +463,7 @@ export class StudioScoreRuntime {
       exitedSpanIds: previous.filter((id) => !activeSet.has(id)),
       enteredSpanIds: active.filter((id) => !previousSet.has(id)),
     });
-    const effects = this.onArrival?.(arrival, depth);
+    const effects = this.onArrival?.(arrival, depth, contactCause);
     if (effects?.fault) {
       this.failBehavior(boundary, effects.fault);
       return;
@@ -473,6 +496,7 @@ export class StudioScoreRuntime {
           cueId: cue.id,
           markerId: action.markerId,
           depth,
+          contactCause,
         });
       }
     }
@@ -482,23 +506,33 @@ export class StudioScoreRuntime {
         signal,
         depth: depth + 1,
         arrivalOrdinal: this.arrivalOrdinal,
+        contactCause,
       });
     this.schedule(boundary);
   }
 
   private advance(boundary: Boundary, via: 'automatic' | 'next') {
     const { sceneId, frame } = this.projection.position;
-    if (frame + 1 < this.scenes.get(sceneId)!)
-      this.arrive(boundary, { sceneId, frame: frame + 1 }, { via });
+    if (frame + 1 < this.scenes.get(sceneId)!) {
+      const contactCause = via === 'automatic' ? this.automaticContactCause : undefined;
+      this.arrive(
+        boundary,
+        { sceneId, frame: frame + 1 },
+        { via },
+        0,
+        contactCause && { ...contactCause, automaticArrivalUsed: true },
+      );
+    }
   }
 
   private jump(
     boundary: Boundary,
     cause: Extract<ArrivalCause, { via: 'goto' | 'loop' | 'signal' }>,
     depth = 0,
+    contactCause?: ScoreContactCause,
   ) {
     const marker = this.markers.get(cause.markerId);
-    if (marker) this.arrive(boundary, marker, cause, depth);
+    if (marker) this.arrive(boundary, marker, cause, depth, contactCause);
     else {
       this.fail(boundary, {
         code: 'invalid-marker',
@@ -572,6 +606,7 @@ export class StudioScoreRuntime {
           boundary,
           { via: intent.via, cueId: intent.cueId, markerId: intent.markerId },
           intent.depth,
+          intent.contactCause,
         );
         break;
       case 'behavior-signal':
@@ -592,13 +627,22 @@ export class StudioScoreRuntime {
           cueId: wait.cueId,
         });
         this.liveWaits = [];
+        const contactCause = intent.kind === 'behavior-signal' ? intent.contactCause : undefined;
         if (wait.markerId !== undefined) {
           this.jump(
             boundary,
             { via: 'signal', markerId: wait.markerId, cueId: wait.cueId },
             intent.kind === 'behavior-signal' ? intent.depth : 0,
+            contactCause,
           );
         } else {
+          const { sceneId, frame } = this.projection.position;
+          if (
+            contactCause &&
+            !contactCause.automaticArrivalUsed &&
+            frame + 1 < this.scenes.get(sceneId)!
+          )
+            this.automaticContactCause = contactCause;
           this.schedule(boundary);
         }
         break;

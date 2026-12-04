@@ -14,7 +14,7 @@ import {
   type BehaviorStudioEvent,
   type StudioSpriteActivationInput,
 } from '../behaviors/language';
-import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { BEHAVIOR_LIMITS, BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import { BoundedRing } from '../simulation/ring';
 import type {
@@ -30,6 +30,16 @@ import type { StudioScoreArrival, StudioScoreSnapshot } from './score-runtime';
 export type StudioBehaviorSource = Pick<BehaviorDefinition, 'id' | 'name' | 'version' | 'source'>;
 export type { StudioPhysicsCommand } from './physics-definition';
 export type { StudioSpriteActivationInput } from '../behaviors/language';
+
+export interface StudioPhysicsContactCause {
+  contact: StudioPhysicsContact;
+  depth: number;
+}
+
+export interface StudioPhysicsContactSignal {
+  signal: string;
+  cause: StudioPhysicsContactCause;
+}
 
 export const studioBehaviorBindingLimit = behaviorDocumentLimits.bindings;
 
@@ -268,7 +278,7 @@ export class StudioBehaviorRuntime {
     project: StudioProjectV1,
     sources: readonly StudioBehaviorSource[],
     private readonly applyExplore?: (id: string, value: boolean | number) => void,
-    private readonly applyPhysics?: (command: StudioPhysicsCommand) => void,
+    private readonly applyPhysics?: (command: StudioPhysicsCommand, contactDepth?: number) => void,
     private readonly applyMarker?: (markerId: string) => void,
   ) {
     this.spans = new Map(project.spans.map((span) => [span.id, span]));
@@ -404,6 +414,7 @@ export class StudioBehaviorRuntime {
   arrive(
     arrival: StudioScoreArrival,
     depth: number,
+    contactCause?: StudioPhysicsContactCause,
   ): { signals: string[]; fault?: StudioBehaviorFault } {
     const { tick, arrivalOrdinal, position, enteredSpanIds, exitedSpanIds } = arrival;
     const context = { ...position, tick, arrivalOrdinal };
@@ -435,6 +446,8 @@ export class StudioBehaviorRuntime {
           spriteEvent(event, span),
           depth,
           signals,
+          undefined,
+          contactCause,
         );
         if (fault) return { signals: [], fault };
       }
@@ -444,6 +457,8 @@ export class StudioBehaviorRuntime {
       { ...context, kind: 'frameEntered' },
       depth,
       signals,
+      undefined,
+      contactCause,
     );
     return fault ? { signals: [], fault } : { signals };
   }
@@ -451,12 +466,19 @@ export class StudioBehaviorRuntime {
   contacts(
     contacts: readonly StudioPhysicsContact[],
     score: StudioScoreSnapshot,
-  ): { signals: string[]; fault?: StudioBehaviorFault } {
+    membershipDepths?: ReadonlyMap<string, number>,
+  ): { signals: StudioPhysicsContactSignal[]; fault?: StudioBehaviorFault } {
     const active = new Map(score.activeSpanIds.map((id) => [this.spans.get(id)!.spriteId, id]));
-    const signals: string[] = [];
+    const signals: StudioPhysicsContactSignal[] = [];
     for (const contact of contacts) {
       const { tick, bodyAId, bodyBId, colliderAId, colliderBId } = contact;
       const { id: contactId, kind: contactKind } = contact;
+      const depth = Math.max(
+        membershipDepths?.get(bodyAId) ?? 0,
+        membershipDepths?.get(bodyBId) ?? 0,
+      );
+      const cause = { contact, depth };
+      const contactSignals: string[] = [];
       const normalImpulseMilliNs =
         contactKind === 'impact'
           ? Math.min(
@@ -491,11 +513,14 @@ export class StudioBehaviorRuntime {
               normalImpulseMilliNs,
             },
             0,
-            signals,
+            contactSignals,
+            undefined,
+            cause,
           );
           if (fault) return { signals: [], fault };
         }
       }
+      for (const signal of contactSignals) signals.push({ signal, cause });
     }
     return { signals };
   }
@@ -512,6 +537,7 @@ export class StudioBehaviorRuntime {
     depth: number,
     signals: string[],
     activationIntents?: StudioSpriteActivationScoreIntent[],
+    contactCause?: StudioPhysicsContactCause,
   ): StudioBehaviorFault | undefined {
     for (const entry of bindings ?? []) {
       if (!matchesSpan(entry, 'spanId' in received ? received.spanId : undefined)) continue;
@@ -575,7 +601,18 @@ export class StudioBehaviorRuntime {
               record('applied', effect, `Explore control: ${effect.controlId} = ${effect.value}`);
             } else if (effect.kind === 'physics') {
               if (!this.applyPhysics) throw new Error('The active run has no physics host.');
-              this.applyPhysics(effect.command);
+              const { command } = effect;
+              if (contactCause && (command.kind === 'add' || command.kind === 'remove')) {
+                if (contactCause.depth >= BEHAVIOR_LIMITS.messageDepth) {
+                  const { id, bodyAId, bodyBId } = contactCause.contact;
+                  throw new Error(
+                    `Physics contact chain exceeds ${BEHAVIOR_LIMITS.messageDepth} body changes. Contact ${id} involved bodies ${bodyAId} and ${bodyBId}.`,
+                  );
+                }
+                this.applyPhysics(command, contactCause.depth + 1);
+              } else {
+                this.applyPhysics(command);
+              }
               record(
                 'applied',
                 effect,

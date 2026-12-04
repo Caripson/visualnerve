@@ -69,6 +69,8 @@ Read `baseVersion` from `GET /studio` before submitting a start. A stale version
 
 When `GET /studio` reports `capabilities.behaviorFaultPause`, a v4 runtime fault leaves the run `paused` with a structured `state.behaviorFault`. It includes `instanceId`, `definitionId`, `name`, the triggering `event`, `line`, `column` and `message`. The current tick and applied state remain available through `GET /studio/runs/{runId}`. When the fault passed through Score, the same object appears in `state.score.fault.behavior` and the corresponding Score trace row.
 
+A contact-driven chain can add or remove bodies up to 16 times. If a handler attempts another body change in the chain, `message` identifies the triggering contact and both body IDs. Use `instanceId`, `line` and `column` to find the rejected command, and `state.physics.contacts` to inspect the solver events that led to it.
+
 Play and live inputs issued against the fault pause return 409. An input already admitted before the fault can have a receipt even if dispatch never reached it. The input journal includes only commands reached by their phase, including the input that triggered the fault. Use read-only preview to inspect another frame, Reset to rebuild the original capture or Stop to release it. Poll GET after reset or stop for the current projection.
 
 ## Prepare a Player package

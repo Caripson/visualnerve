@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BEHAVIOR_LIMITS } from '../src/behaviors/language-contract';
 import type { StudioRunCapture } from '../src/simulation/protocol';
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
@@ -302,6 +303,212 @@ end`;
       values: { hits: 1 },
     });
   });
+
+  it.each([
+    { spawnY: 0.1, gravity: 0, contact: 'immediate' },
+    { spawnY: 0.27, gravity: 9.81, contact: 'delayed' },
+  ])('pauses and attributes a feedback loop with $contact re-contact', ({ spawnY, gravity }) => {
+    const config = capture();
+    const [ball, floor] = config.project.bodies!;
+    ball.pose.yM = spawnY;
+    floor.collision = { categoryBits: 1, maskBits: 65_535, sensor: true };
+    config.project.physics!.gravityMps2 = gravity;
+    config.project.sprites[0].bodyId = floor.id;
+    config.behaviorSources![0].source = `on spriteContactBegin
+  remove body event.otherBodyId
+end
+on spriteContactEnd
+  add body event.otherBodyId
+end`;
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    const initial = run.state();
+    const history = new StudioReplayHistory();
+    history.apply(run, { kind: 'studio-play' });
+    while (!run.advance(5_500)) {}
+
+    const frozen = run.state();
+    const firstContact = frozen.physics!.contacts[0];
+    const lastContact = frozen.physics!.contacts.at(-1)!;
+    const firstContactAfterAdd = frozen.physics!.contacts[2];
+    const firstAdd = frozen.physics!.commands[1];
+    expect(firstContactAfterAdd).toMatchObject({ kind: 'begin', id: firstContact.id });
+    if (gravity) expect(firstContactAfterAdd.tick).toBeGreaterThan(firstAdd.tick);
+    else expect(firstContactAfterAdd.tick).toBe(firstAdd.tick);
+    expect(frozen).toMatchObject({
+      status: 'paused',
+      tick: lastContact.tick,
+      pendingInputs: 0,
+      behaviorFault: {
+        instanceId: 'contact-instance',
+        definitionId: 'contact',
+        event: {
+          kind: 'spriteContactBegin',
+          bodyId: floor.id,
+          otherBodyId: ball.id,
+          contactId: firstContact.id,
+        },
+        line: 2,
+        column: 3,
+        message: expect.stringContaining('Physics contact chain'),
+      },
+    });
+    expect(frozen.physics?.commands).toHaveLength(BEHAVIOR_LIMITS.messageDepth);
+    expect(frozen.behaviors?.trace.at(-1)).toMatchObject({
+      outcome: 'error',
+      event: { contactId: firstContact.id },
+      line: 2,
+    });
+
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+    run.reset();
+    expect(run.state()).toEqual(initial);
+  });
+
+  it('starts an independent contact chain when the viewer restores a body', () => {
+    const config = capture();
+    const [ball, floor] = config.project.bodies!;
+    ball.pose.yM = 0.1;
+    floor.collision = { categoryBits: 1, maskBits: 65_535, sensor: true };
+    config.project.physics!.gravityMps2 = 0;
+    config.project.sprites[0].bodyId = floor.id;
+    config.behaviorSources![0].source = `property exits as number = 0
+on spriteContactBegin
+  remove body event.otherBodyId
+end
+on spriteContactEnd
+  set exits to exits + 1
+end`;
+    const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    run.play();
+    run.advance(100);
+
+    const repeatedRestorations = BEHAVIOR_LIMITS.messageDepth + 1;
+    for (let index = 1; index <= repeatedRestorations; index++) {
+      expect(
+        run.input({ kind: 'physics-command', command: { kind: 'add', bodyId: ball.id } }),
+      ).toBe(100 * index + 50);
+      run.advance(100 * (index + 1));
+    }
+
+    expect(run.state()).toMatchObject({
+      status: 'running',
+      pendingInputs: 0,
+      behaviors: { instanceProperties: [{ values: { exits: repeatedRestorations + 1 } }] },
+    });
+    expect(run.state().behaviorFault).toBeUndefined();
+    expect(run.state().inputs).toHaveLength(repeatedRestorations);
+  });
+
+  it.each([
+    { destination: 'a wait marker', waitMarkerId: 'add', expectedTick: 850 },
+    { destination: 'the next automatic frame', waitMarkerId: undefined, expectedTick: 1650 },
+  ])(
+    'carries contact attribution through a Score wait to $destination',
+    ({ waitMarkerId, expectedTick }) => {
+      const config = capture();
+      const { project } = config;
+      const [ball, floor] = project.bodies!;
+      const sceneId = project.scenes[0].id;
+      ball.pose.yM = 0.1;
+      floor.collision = { categoryBits: 1, maskBits: 65_535, sensor: true };
+      project.physics!.gravityMps2 = 0;
+      project.sprites[0].bodyId = floor.id;
+      config.behaviorSources![0].source = `on spriteContactBegin
+  signal score "present"
+end
+on spriteContactEnd
+  signal score "absent"
+end`;
+      project.markers = [
+        { id: 'relay', sceneId, frame: 1, name: 'Relay' },
+        { id: 'remove', sceneId, frame: 2, name: 'Remove' },
+        { id: 'add', sceneId, frame: 3, name: 'Add' },
+      ];
+      project.cues = [
+        {
+          id: 'start',
+          sceneId,
+          frame: 0,
+          action: { kind: 'wait', signal: 'present', markerId: 'relay' },
+        },
+        { id: 'jump', sceneId, frame: 1, action: { kind: 'goto', markerId: 'remove' } },
+        {
+          id: 'wait-end',
+          sceneId,
+          frame: 2,
+          action: {
+            kind: 'wait',
+            signal: 'absent',
+            ...(waitMarkerId ? { markerId: waitMarkerId } : {}),
+          },
+        },
+        {
+          id: 'wait-begin',
+          sceneId,
+          frame: 3,
+          action: { kind: 'wait', signal: 'present', markerId: 'relay' },
+        },
+      ];
+      project.frameBehaviors = ['remove', 'add'].map((id, index) => ({
+        id: `${id}-frame`,
+        sceneId,
+        frame: index + 2,
+        definitionId: id,
+        enabled: true,
+        parameters: {},
+      }));
+      for (const id of ['remove', 'add']) {
+        config.behaviorSources!.push({
+          id,
+          version: 4,
+          name: id,
+          source: `on frameEntered\n  ${id} body "${ball.id}"\nend`,
+        });
+      }
+      const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+      const history = new StudioReplayHistory();
+      history.apply(run, { kind: 'studio-play' });
+      if (waitMarkerId === undefined) {
+        run.advance(100);
+        history.apply(run, { kind: 'studio-pause' });
+        expect(run.replayProjection().pendingAutomaticContactCause).toMatchObject({
+          contact: { kind: 'end', tick: 100 },
+          depth: 1,
+        });
+        expect(run.state().score.nextBoundaryTick).toBe(200);
+        const replay = history.prepare(run);
+        let verified = false;
+        for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+        expect(verified).toBe(true);
+        expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+        history.apply(run, { kind: 'studio-play' });
+      }
+      while (!run.advance(3_000)) {}
+
+      const frozen = run.state();
+      const contactId = frozen.physics!.contacts[0].id;
+      expect(frozen).toMatchObject({
+        status: 'paused',
+        tick: expectedTick,
+        pendingInputs: 0,
+        behaviorFault: {
+          instanceId: 'remove-frame',
+          event: { kind: 'frameEntered', frame: 2 },
+          line: 2,
+          message: expect.stringContaining(contactId),
+        },
+      });
+      expect(frozen.physics?.commands).toHaveLength(BEHAVIOR_LIMITS.messageDepth);
+      expect(frozen.behaviors?.trace.at(-1)).toMatchObject({
+        outcome: 'error',
+        detail: expect.stringContaining(contactId),
+      });
+    },
+  );
 
   it('releases a held force on Pause and records a stop before the first resumed step', () => {
     const config = capture();

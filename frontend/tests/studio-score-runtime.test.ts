@@ -99,6 +99,49 @@ describe('Studio Score runtime', () => {
     expect(play()).toEqual(first);
   });
 
+  it('only carries contact attribution to one automatic arrival and its immediate work', () => {
+    const observed: number[] = [];
+    const runtime = new StudioScoreRuntime(
+      program([
+        { id: 'await-contact', ...normal(0), action: { kind: 'wait', signal: 'contact' } },
+        { id: 'await-again', ...normal(1), action: { kind: 'wait', signal: 'continue' } },
+      ]),
+      {
+        onArrival: ({ position }, _depth, contactCause) => {
+          if (contactCause) observed.push(position.frame);
+          return { signals: position.frame === 1 ? ['continue'] : [] };
+        },
+      },
+    );
+    runtime.step(0);
+    expect(
+      runtime.step(
+        50,
+        [],
+        [
+          {
+            signal: 'contact',
+            cause: {
+              depth: 1,
+              contact: {
+                kind: 'end',
+                tick: 50,
+                id: 'ball-floor',
+                bodyAId: 'ball',
+                colliderAId: 'circle',
+                bodyBId: 'floor',
+                colliderBId: 'rectangle',
+              },
+            },
+          },
+        ],
+      ).snapshot.nextBoundaryTick,
+    ).toBe(150);
+    expect(runtime.step(150).snapshot.nextBoundaryTick).toBe(250);
+    expect(runtime.step(250).snapshot.position).toEqual(normal(2));
+    expect(observed).toEqual([1]);
+  });
+
   it('suggests enough model-free time for the authored tempo and the last frames', () => {
     const scenes = [
       { id: 'normal', frameCount: 60 },

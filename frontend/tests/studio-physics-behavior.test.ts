@@ -89,7 +89,9 @@ end`,
   ];
   expect(runtime.contacts(contacts.slice(0, 3), score.snapshot())).toEqual({ signals: [] });
   score.step(100);
-  expect(runtime.contacts(contacts.slice(3), score.snapshot())).toEqual({ signals: ['pair'] });
+  expect(runtime.contacts(contacts.slice(3), score.snapshot())).toMatchObject({
+    signals: [{ signal: 'pair', cause: { depth: 0, contact: { id: 'pair' } } }],
+  });
   expect(commands).toEqual([{ kind: 'impulse', bodyId: 'ball', x: 1, y: 4 }]);
   const snapshot = runtime.snapshot();
   expect(snapshot.spriteColor).toEqual([

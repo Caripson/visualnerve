@@ -209,6 +209,8 @@ Body actions resolve IDs in the captured world. For example, `apply impulse 4 0 
 
 For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 
+A contact-driven chain can add or remove bodies up to 16 times. If it exceeds that limit, Studio or Player pauses and reports the contact and the source line of the command. Use **Reset** to restart the captured run, or stop and edit the Behavior in Studio before starting a new run.
+
 ## Studio property ownership
 
 **Inspector → Rendered properties** shows the projected values and their sources. Static values are the authored starting point. Physics owns linked geometry during a run. A saved animation track reserves its property in the active span. A presentation binding reserves its property across the sprite's spans. Painting an exited sprite from `spriteExited` records a conflict in the trace. The project allows one binding per sprite property and rejects a binding on a property already animated or owned by its linked body. Retarget the binding, remove the competing track or change the value at its controlling source. A valid binding maps the live model or body value into a visual range. If the bound value is temporarily unavailable, Studio shows the sprite's authored value. [Bind a sprite to a model value](/help/studio-recipes/#bind-a-sprite-to-a-model-value)
