@@ -1,0 +1,325 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { blankGraph } from '../../src/model/types';
+import type { StudioBridgeProjection } from '../../src/studio/bridge-commands';
+import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
+import type { StudioPlayerPackageSummary } from '../../src/studio/player/preparations';
+import type { StageFrameExportJobStatus } from '../../src/studio/stage-frame-export-jobs';
+import { openWorkspace } from './fixtures';
+
+const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
+const operationHeader = 'x-visual-nerve-operation-id';
+
+test.skip(
+  !bridgeOrigin,
+  'Set VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL to a disposable Go loopback bridge.',
+);
+
+type Command = {
+  path: string;
+  method?: 'GET' | 'POST' | 'DELETE';
+  data?: unknown;
+  operationId?: string;
+};
+
+type StudioDocument = StudioBridgeProjection & {
+  activeRunId?: string;
+  preparedPlayerPackage?: StudioPlayerPackageSummary;
+};
+
+function bridgeClient(request: APIRequestContext, transport: 'rest' | 'mcp') {
+  return async <T>({ path, method = 'GET', data, operationId }: Command) => {
+    if (transport === 'rest') {
+      const response = await request.fetch(`/api/v1${path}`, {
+        method,
+        data,
+        headers: operationId ? { [operationHeader]: operationId } : undefined,
+      });
+      return {
+        status: response.status(),
+        body: (await response.json()) as T,
+        operationId: response.headers()[operationHeader],
+      };
+    }
+    const response = await request.post('/mcp', {
+      data: {
+        jsonrpc: '2.0',
+        id: randomUUID(),
+        method: 'tools/call',
+        params: {
+          name: 'visual_nerve_request',
+          arguments: { path, method, data, operationId },
+        },
+      },
+    });
+    expect(response.ok(), `MCP ${method} ${path}`).toBe(true);
+    const envelope = await response.json();
+    expect(envelope.error, `MCP ${method} ${path}`).toBeUndefined();
+    const result = envelope.result.structuredContent;
+    expect(envelope.result.isError).toBe(result.status >= 400);
+    return {
+      status: result.status as number,
+      body: result.body as T,
+      operationId: result.operationId as string | undefined,
+    };
+  };
+}
+
+test('revokes Studio browser authority across grants, vault lock, unlock, and tab close', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const password = await openWorkspace(page);
+  const graph = blankGraph('Studio grant lifecycle');
+  const project = emptyStudioProject();
+  const scene = { id: randomUUID(), name: 'Saved authority scene', frameCount: 60 };
+  const position = { sceneId: scene.id, frame: 0 };
+  const marker = { id: randomUUID(), name: 'Start here', ...position };
+  const step = {
+    id: randomUUID(),
+    title: 'Audience authority step',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: marker.id, mode: 'reset' as const },
+    pauseForExperiment: true,
+  };
+  const text = 'Saved Stage artwork';
+  const castId = randomUUID();
+  project.scenes = [scene];
+  project.markers = [marker];
+  project.explainSteps = [step];
+  project.stageFrame = { widthPx: 240, heightPx: 120, background: '#ffffff' };
+  project.cast = [{ id: castId, name: text, content: { kind: 'text', text } }];
+  project.sprites = [
+    {
+      id: randomUUID(),
+      castId,
+      name: text,
+      opacity: 1,
+      transform: { xPx: 20, yPx: 20, widthPx: 200, heightPx: 80, rotationRad: 0 },
+    },
+  ];
+  graph.diagram.settings.studio = project;
+  const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'grant-lifecycle.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  const heading = page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 });
+  await expect(heading).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+    timeout: 60_000,
+  });
+  try {
+    const rest = bridgeClient(request, 'rest');
+    const mcp = bridgeClient(request, 'mcp');
+    const studio = { path: `/diagrams/${graph.diagram.id}/studio` };
+    const presentation = { path: '/presentation' };
+    const readStudio = () => rest<StudioDocument>(studio);
+    const settings = () =>
+      page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+    const access = page.getByLabel('MCP access', { exact: true });
+
+    async function closeSettingsAfterAccess(value: 'off' | 'read' | 'write') {
+      await access.selectOption(value);
+      if (value !== 'off') {
+        await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+        await expect
+          .poll(async () => (await rest({ path: '/settings/mcp-access' })).body)
+          .toBe(value);
+      }
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+    }
+    const chooseAccess = async (value: 'off' | 'read' | 'write') => {
+      await settings();
+      await closeSettingsAfterAccess(value);
+    };
+    const waitForDisconnect = () =>
+      expect
+        .poll(async () => (await (await request.get('/api/v1/health')).json()).connected)
+        .toBe(0);
+    async function denied(commands: Command[], status: number, body: object) {
+      for (const command of commands) {
+        const [http, rpc] = await Promise.all([rest(command), mcp(command)]);
+        const label = `${command.method ?? 'GET'} ${command.path}`;
+        expect(http, label).toMatchObject({ status, body });
+        expect(rpc.status, label).toBe(http.status);
+        expect(rpc.body, label).toEqual(http.body);
+      }
+    }
+
+    const stage = (baseVersion: number) => ({
+      path: `${studio.path}/frame-exports`,
+      method: 'POST' as const,
+      data: { format: 'svg', source: { kind: 'saved', baseVersion, position } },
+    });
+    const prepare = (baseVersion: number) => ({
+      path: `${studio.path}/player-packages/prepare`,
+      method: 'POST' as const,
+      data: {
+        baseVersion,
+        selection: { sceneIds: [scene.id], explainStepIds: [step.id], controlIds: [] },
+        options: { seed: 42, durationSeconds: 2 },
+      },
+    });
+    const opening = {
+      path: '/presentation/open',
+      method: 'POST' as const,
+      data: { diagramId: graph.diagram.id, source: 'explain', stepId: step.id },
+    };
+    const frameResult = (job: StageFrameExportJobStatus) => ({
+      path: `${studio.path}/frame-exports/${job.jobId}/result`,
+    });
+    const unavailable = {
+      error: expect.stringMatching(/^No active Visual Nerve browser session\./),
+    };
+    const locked = {
+      error: 'Unlock the workspace in the browser to continue.',
+      code: 'WORKSPACE_LOCKED',
+    };
+    const freshGrant = { error: 'Choose a fresh MCP access grant in browser Settings.' };
+
+    await settings();
+    await page.getByText('Local connection details', { exact: true }).click();
+    await page
+      .getByLabel('Local bridge address', { exact: true })
+      .fill(`ws://${bridge.host}/bridge`);
+    await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+    await expect(
+      page.getByText(/Connection saved with MCP Off|Local connection updated/),
+    ).toBeVisible();
+    await closeSettingsAfterAccess('read');
+
+    const saved = await readStudio();
+    expect(saved).toMatchObject({ status: 200, body: { project: { scenes: [scene] } } });
+    expect(await mcp(studio)).toEqual(saved);
+    const revision = saved.body.baseVersion;
+    const editedScene = { ...scene, name: 'Saved before the next vault lock' };
+    const author = {
+      path: `${studio.path}/commands`,
+      method: 'POST' as const,
+      data: { baseVersion: revision, actions: [{ type: 'scene.upsert', scene: editedScene }] },
+    };
+    const start = {
+      path: `${studio.path}/runs`,
+      method: 'POST' as const,
+      data: { baseVersion: revision, seed: 42, durationSeconds: 2 },
+    };
+    const writes = [author, start, prepare(revision), opening];
+
+    await test.step('Read only permits projection and exact Stage export', async () => {
+      expect(await mcp(presentation)).toMatchObject({ status: 200, body: { open: false } });
+      await denied(writes, 403, {
+        error: 'MCP has read-only access. Enable Read + write to change diagrams.',
+      });
+    });
+    const readOnlyJob = await rest<StageFrameExportJobStatus>(stage(revision));
+    expect(readOnlyJob).toMatchObject({ status: 201, operationId: expect.any(String) });
+    expect(await mcp({ ...stage(revision), operationId: readOnlyJob.operationId })).toEqual(
+      readOnlyJob,
+    );
+    const readOnlyResult = frameResult(readOnlyJob.body);
+    await expect.poll(async () => (await rest(readOnlyResult)).status).toBe(200);
+    const result = await mcp<{ data: string }>(readOnlyResult);
+    expect(result).toMatchObject({
+      status: 200,
+      body: { mimeType: 'image/svg+xml', complete: true },
+    });
+    expect(Buffer.from(result.body.data, 'base64').toString('utf8')).toContain(text);
+    expect(await readStudio()).toEqual(saved);
+
+    await test.step('explicit Off disconnects all representative routes', async () => {
+      await chooseAccess('off');
+      await waitForDisconnect();
+      await denied([studio, ...writes, readOnlyResult], 503, unavailable);
+    });
+
+    await chooseAccess('write');
+    expect(await readStudio()).toEqual(saved);
+    expect(await mcp(readOnlyResult)).toMatchObject({ status: 404 });
+    const committed = await mcp<{ baseVersion: number }>(author);
+    expect(committed).toMatchObject({
+      status: 200,
+      body: { baseVersion: revision + 1 },
+      operationId: expect.any(String),
+    });
+    const editedRevision = committed.body.baseVersion;
+    const opened = await rest(opening);
+    expect(opened).toMatchObject({
+      status: 200,
+      body: { open: true, source: 'explain', explainStepId: step.id, status: 'paused' },
+    });
+    await expect
+      .poll(async () => (await readStudio()).body.activeRunId)
+      .toEqual(expect.any(String));
+    const run = { path: `${studio.path}/runs/${(await readStudio()).body.activeRunId}` };
+    expect(await mcp(run)).toMatchObject({
+      status: 200,
+      body: { status: 'paused', state: { tick: 0 } },
+    });
+    const prepared = await mcp<StudioPlayerPackageSummary>(prepare(editedRevision));
+    expect(prepared).toMatchObject({ status: 200, body: { baseVersion: editedRevision } });
+    const job = await mcp<StageFrameExportJobStatus>(stage(editedRevision));
+    expect(job).toMatchObject({ status: 201 });
+    const jobResult = frameResult(job.body);
+    await expect.poll(async () => (await rest(jobResult)).status).toBe(200);
+    const beforeLock = await readStudio();
+    expect(beforeLock.body.preparedPlayerPackage).toEqual(prepared.body);
+
+    const liveWrite = {
+      path: `${run.path}/controls`,
+      method: 'POST' as const,
+      data: { kind: 'play' },
+    };
+    const probes = [studio, run, author, liveWrite, jobResult, prepare(editedRevision), opening];
+    await test.step('vault lock leaves control transport but blocks content', async () => {
+      expect(await rest({ path: '/workspace/lock', method: 'POST', data: {} })).toMatchObject({
+        status: 200,
+        body: { state: 'locked', cipher: 'AES-256-GCM' },
+      });
+      await expect(
+        page.getByRole('dialog', { name: 'Unlock your workspace', exact: true }),
+      ).toBeVisible();
+      await denied(probes, 423, locked);
+    });
+
+    await test.step('unlock requires a fresh grant and preserves authored work only', async () => {
+      await page.getByLabel('Workspace password', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await expect(heading).toBeVisible();
+      await denied(probes, 403, freshGrant);
+      await settings();
+      await expect(access).toHaveValue('off');
+      await closeSettingsAfterAccess('write');
+      const restored = await readStudio();
+      expect(restored).toMatchObject({
+        status: 200,
+        body: { baseVersion: editedRevision, project: beforeLock.body.project },
+      });
+      expect(await mcp(studio)).toEqual(restored);
+      expect(restored.body.activeRunId).toBeUndefined();
+      expect(restored.body.preparedPlayerPackage).toBeUndefined();
+      expect(await rest(run)).toMatchObject({ status: 404 });
+      expect(await mcp(jobResult)).toMatchObject({ status: 404 });
+      expect(await rest(presentation)).toMatchObject({ status: 200, body: { open: false } });
+      await denied([{ ...author, operationId: committed.operationId }], 409, {
+        code: 'OPERATION_OUTCOME_UNKNOWN',
+      });
+    });
+
+    await test.step('closing the workspace tab stops serving all Studio content', async () => {
+      await page.close();
+      await waitForDisconnect();
+      await denied(probes, 503, unavailable);
+    });
+  } finally {
+    await request.dispose();
+  }
+});
