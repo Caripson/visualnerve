@@ -1,7 +1,11 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mcpSetupNote } from '../src/integration/setup';
-import type { StudioRunCapture, StudioWorkerCommand } from '../src/simulation/protocol';
+import type {
+  StudioRunCapture,
+  StudioWorkerCommand,
+  StudioWorkerUpdate,
+} from '../src/simulation/protocol';
 
 const studioUrl = 'http://127.0.0.1:5183/?studio=1';
 
@@ -105,15 +109,32 @@ it('admits only captured Chart activations without writing the diagram', async (
   const { blankGraph, newNode } = await import('../src/model/types');
   const { WorkspaceDatabase } = await import('../src/storage/database');
   const { SimulationService } = await import('../src/simulation/service');
+  const { StudioWorkerRun } = await import('../src/simulation/studio-worker');
   const { emptyStudioProject } = await import('../src/studio/document');
   const commands: StudioWorkerCommand[] = [];
   vi.stubGlobal(
     'Worker',
     class {
+      onmessage?: (event: MessageEvent<StudioWorkerUpdate>) => void;
+      run?: InstanceType<typeof StudioWorkerRun>;
+
       postMessage(command: StudioWorkerCommand) {
         commands.push(structuredClone(command));
+        if (command.kind === 'studio-start') this.run = new StudioWorkerRun(command.capture);
+        else if (command.kind === 'studio-activation-command') {
+          const tick = this.run!.input(command.intent);
+          const data: StudioWorkerUpdate = {
+            kind: 'studio-activation-result',
+            requestId: command.requestId,
+            tick,
+          };
+          this.onmessage?.(new MessageEvent('message', { data }));
+        }
       }
-      terminate() {}
+
+      terminate() {
+        this.run?.dispose();
+      }
     },
   );
   const db = new WorkspaceDatabase(`studio-activation-runtime-${crypto.randomUUID()}`);
@@ -160,8 +181,12 @@ it('admits only captured Chart activations without writing the diagram', async (
       kind: 'studio-input',
       intent: { kind: 'chart-activate', nodeId: source.id },
     } as const;
-    await service.controlStudio(graph.diagram.id, live.id, activate);
-    expect(commands.at(-1)).toEqual(activate);
+    await expect(service.controlStudio(graph.diagram.id, live.id, activate)).resolves.toBe(0);
+    expect(commands.at(-1)).toEqual({
+      kind: 'studio-activation-command',
+      intent: activate.intent,
+      requestId: expect.any(String),
+    });
     expect(await db.graph(graph.diagram.id)).toEqual(before);
   } finally {
     service.dispose();
