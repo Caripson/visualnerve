@@ -1,6 +1,7 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { BookOpen, Diamond, Download, ScanLine, Settings2 } from 'lucide-react';
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -227,6 +228,8 @@ type ExploreAction =
   | { kind: 'studio-input'; intent: StudioExploreIntent };
 
 const layoutPreference = 'studio-panel-layout';
+// An ordinary Chart still subscribes to editor changes, independently of live Score updates.
+const StudioChartsCanvas = memo(Canvas);
 let openingExploreDiagram: string | undefined;
 
 const layerActions = [
@@ -388,6 +391,15 @@ function StudioWorkspaceView({
 }: StudioWorkspaceProps) {
   const diagramId = graph.diagram.id;
   const project = useMemo(() => getStudioProject(graph), [graph]);
+  const stageSpriteOptions = useMemo(
+    () =>
+      project?.sprites.map(({ id, name }) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      )),
+    [project?.sprites],
+  );
   const template = studioTemplateInfo(graph.diagram.metadata.studioTemplate);
   const [templateGuideOpen, setTemplateGuideOpen] = useState(false);
   useSyncExternalStore(
@@ -3064,11 +3076,7 @@ function StudioWorkspaceView({
           onChange={(event) => chooseSprite(event.currentTarget.value)}
         >
           <option value="">Select a Stage sprite</option>
-          {project.sprites.map((sprite) => (
-            <option key={sprite.id} value={sprite.id}>
-              {sprite.name}
-            </option>
-          ))}
+          {stageSpriteOptions}
         </select>
       )}
       {studioToolsOpen && linkedSprite && (
@@ -3397,7 +3405,7 @@ function StudioWorkspaceView({
               <StudioExploreReadout surface="Charts" facts={exploreReadout.facts} />
             )}
             <div className="studio-charts">
-              <Canvas
+              <StudioChartsCanvas
                 studioDocked
                 studioSimulation={studioSimulation}
                 studioExploreEdges={exploreReadout?.edgeEnabled}
