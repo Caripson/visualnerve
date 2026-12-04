@@ -24,6 +24,8 @@ Open the panels you need from **Window**. Drag a panel's title bar to a marked e
 
 Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to float it. Add **Shift** to move the entire tab group. Choose a panel's **Maximize** button for more room. Press **Escape** or choose **Restore** to return to the saved arrangement with focus on the **Maximize** button.
 
+When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work.
+
 ## Edit on Score, Stage and Cast
 
 - **Transitions.** Click a frame or drag a range on the **Transitions** track. Set the fade direction and duration in the dialog. Click a saved point to edit it.

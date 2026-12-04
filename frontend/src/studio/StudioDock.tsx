@@ -96,6 +96,7 @@ export interface StudioPanelLayoutV1 {
   stageToolsVisible?: boolean;
   surfaceLayout?: SurfaceLayout;
   floatingSurfaces?: FloatingSurfaces;
+  floatingSurfaceFront?: SurfaceId;
 }
 
 export function defaultStudioPanelLayout(): StudioPanelLayoutV1 {
@@ -171,6 +172,16 @@ function parseFloatingSurfaces(value: unknown): FloatingSurfaces | undefined {
     ...(validFloatingRect(charts) ? { charts } : {}),
   };
   return floatingSurfaces.stage || floatingSurfaces.charts ? floatingSurfaces : undefined;
+}
+
+function withFloatingSurfaceFront(
+  layout: StudioPanelLayoutV1,
+  candidate: unknown = layout.floatingSurfaceFront,
+): StudioPanelLayoutV1 {
+  const { floatingSurfaceFront, ...rest } = layout;
+  if ((candidate === 'charts' || candidate === 'stage') && layout.floatingSurfaces?.[candidate])
+    return { ...rest, floatingSurfaceFront: candidate };
+  return rest;
 }
 
 function parseSurfaceLayout(value: unknown): SurfaceLayout | undefined {
@@ -252,19 +263,22 @@ export function parseStudioPanelLayout(value: unknown): StudioPanelLayoutV1 {
   for (const group of tabGroups)
     for (const id of group.panels)
       panels[id] = panelWithGeometry(panels[id], panels[group.panels[0]]);
-  return {
-    schemaVersion: 1,
-    chartsOpen: value.chartsOpen !== false || value.stageOpen === false,
-    stageOpen: value.stageOpen !== false,
-    ...(order ? { order: [...order] } : {}),
-    ...(tabGroups.length ? { tabGroups } : {}),
-    ...(typeof value.stageToolsVisible === 'boolean'
-      ? { stageToolsVisible: value.stageToolsVisible }
-      : {}),
-    ...(surfaceLayout ? { surfaceLayout } : {}),
-    ...(floatingSurfaces ? { floatingSurfaces } : {}),
-    panels,
-  };
+  return withFloatingSurfaceFront(
+    {
+      schemaVersion: 1,
+      chartsOpen: value.chartsOpen !== false || value.stageOpen === false,
+      stageOpen: value.stageOpen !== false,
+      ...(order ? { order: [...order] } : {}),
+      ...(tabGroups.length ? { tabGroups } : {}),
+      ...(typeof value.stageToolsVisible === 'boolean'
+        ? { stageToolsVisible: value.stageToolsVisible }
+        : {}),
+      ...(surfaceLayout ? { surfaceLayout } : {}),
+      ...(floatingSurfaces ? { floatingSurfaces } : {}),
+      panels,
+    },
+    value.floatingSurfaceFront,
+  );
 }
 
 interface StudioDockProps {
@@ -762,6 +776,20 @@ export function StudioDock({
   const chartsFloat = chartsOpen ? floatingRect('charts') : undefined;
   const stageFloat = stageOpen ? floatingRect('stage') : undefined;
   const hasSurfaceFloat = !!(chartsFloat || stageFloat);
+  const savedFrontIsVisible =
+    (layout.floatingSurfaceFront === 'charts' && !!chartsFloat) ||
+    (layout.floatingSurfaceFront === 'stage' && !!stageFloat);
+  const raisedPanel = panelIds.find((id) => id === raised);
+  const transientFront =
+    raised === 'charts'
+      ? !!chartsFloat
+      : raised === 'stage'
+        ? !!stageFloat
+        : raisedPanel &&
+          regular &&
+          view[raisedPanel].placement === 'floating' &&
+          openSlots.includes(raisedPanel);
+  const floatingFront = transientFront ? raised : layout.floatingSurfaceFront;
   const canStackSurfaces = dimensions.height >= 2 * minSplitSurface.height;
   const availableSurfacePlacements: readonly SurfacePlacement[] = canStackSurfaces
     ? surfacePlacements
@@ -874,15 +902,22 @@ export function StudioDock({
     if (split && layout.surfaceLayout?.stagePlacement === stagePlacement) return;
     const remaining = { ...layout.floatingSurfaces };
     delete remaining[id];
-    onChange({
-      ...layout,
-      chartsOpen: audience ? savedChartsOpen : true,
-      stageOpen: audience ? savedStageOpen : true,
-      ...(layout.floatingSurfaces?.[id]
-        ? { floatingSurfaces: remaining.stage || remaining.charts ? remaining : undefined }
-        : {}),
-      surfaceLayout: { stagePlacement, stageSize },
-    });
+    onChange(
+      withFloatingSurfaceFront({
+        ...layout,
+        chartsOpen: audience ? savedChartsOpen : true,
+        stageOpen: audience ? savedStageOpen : true,
+        ...(layout.floatingSurfaces?.[id]
+          ? { floatingSurfaces: remaining.stage || remaining.charts ? remaining : undefined }
+          : {}),
+        surfaceLayout: { stagePlacement, stageSize },
+      }),
+    );
+  };
+
+  const bringSurfaceToFront = (id: SurfaceId) => {
+    setRaised(undefined);
+    if (layout.floatingSurfaceFront !== id) onChange({ ...layout, floatingSurfaceFront: id });
   };
 
   const resizeSurfaces = (size: number) => {
@@ -1014,12 +1049,13 @@ export function StudioDock({
     (id) => layout.panels[id].placement === arrangedPanel.placement,
   );
   const arrangedIndex = arrangedSiblings.indexOf(arrangedSlot);
-  const insertArranged = (target: StudioPanelId, after: boolean) => {
+  const insertArranged = (target: StudioPanelId, after: boolean, takeForeground = false) => {
     const moved = panelOrder.filter((id) => slotOf(id) === arrangedSlot);
     const order = panelOrder.filter((id) => !moved.includes(id));
     order.splice(order.indexOf(target) + Number(after), 0, ...moved);
     setRaised(undefined);
-    onChange({ ...layout, order });
+    const next = { ...layout, order };
+    onChange(takeForeground ? withFloatingSurfaceFront(next, null) : next);
   };
   const moveArranged = (delta: -1 | 1) => {
     const other = arrangedSiblings[arrangedIndex + delta];
@@ -1028,7 +1064,12 @@ export function StudioDock({
   };
 
   const layerArranged = (target: StudioPanelId | undefined, front: boolean) => {
-    if (target && target !== arrangedSlot) insertArranged(target, front);
+    if (!target) return;
+    if (target !== arrangedSlot) insertArranged(target, front, front);
+    else if (front && savedFrontIsVisible) {
+      setRaised(undefined);
+      onChange(withFloatingSurfaceFront(layout, null));
+    }
   };
 
   const showWorkspace = (surface?: 'charts' | 'stage') => {
@@ -1640,7 +1681,7 @@ export function StudioDock({
           top: y,
           width,
           height: folded ? undefined : height,
-          zIndex: raised === slot ? 8 : 3 + panelOrder.indexOf(slot),
+          zIndex: floatingFront === slot ? 8 : 3 + panelOrder.indexOf(slot),
         };
       }
     }
@@ -2046,12 +2087,18 @@ export function StudioDock({
                     )}
                   {arrangedPanel.placement === 'floating' &&
                     arrangedIndex >= 0 &&
-                    arrangedSiblings.length > 1 && (
+                    (arrangedSiblings.length > 1 || savedFrontIsVisible) && (
                       <div className="studio-dock-order-actions">
                         <button
                           type="button"
-                          disabled={arrangedIndex === arrangedSiblings.length - 1}
-                          onClick={() => layerArranged(arrangedSiblings.at(-1), true)}
+                          disabled={
+                            !savedFrontIsVisible && arrangedIndex === arrangedSiblings.length - 1
+                          }
+                          onClick={() => {
+                            const bringToFront = () => layerArranged(arrangedSiblings.at(-1), true);
+                            if (savedFrontIsVisible) runWindowAction(bringToFront);
+                            else bringToFront();
+                          }}
                         >
                           Bring panel to front
                         </button>
@@ -2122,7 +2169,7 @@ export function StudioDock({
                             <button
                               key={id}
                               type="button"
-                              onClick={() => runWindowAction(() => setRaised(id))}
+                              onClick={() => runWindowAction(() => bringSurfaceToFront(id))}
                             >
                               Bring {surfaceNames[id]} to front
                             </button>
@@ -2212,7 +2259,7 @@ export function StudioDock({
             data-covered={chartsCovered}
             data-expanded={surfaceOverlay === 'charts'}
             data-surface-placement={chartsFloat ? 'floating' : oppositePlacement[stagePlacement]}
-            data-floating-raised={chartsFloat && raised === 'charts' ? true : undefined}
+            data-floating-raised={chartsFloat && floatingFront === 'charts' ? true : undefined}
             inert={chartsCovered ? true : undefined}
             style={
               chartsFloat
@@ -2249,7 +2296,7 @@ export function StudioDock({
           data-preview={preview}
           data-split={split}
           data-surface-placement={stageFloat ? 'floating' : stagePlacement}
-          data-floating-raised={stageFloat && raised === 'stage' ? true : undefined}
+          data-floating-raised={stageFloat && floatingFront === 'stage' ? true : undefined}
           inert={stageCovered ? true : undefined}
           style={stageFloat ? surfacePosition(stageFloat) : stageStyle}
           onPointerDownCapture={() => stageFloat && setRaised('stage')}

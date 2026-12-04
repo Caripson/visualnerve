@@ -107,6 +107,86 @@ it('round trips independent floating positions and retains the existing dock lay
   expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(floating)))).toEqual(floating);
 });
 
+it('retains the saved foreground only for a surface with a valid floating position', () => {
+  const layout = defaultStudioPanelLayout();
+  const charts = { x: 32, y: 40, width: 420, height: 310 };
+  const foreground = {
+    ...layout,
+    floatingSurfaces: { charts },
+    floatingSurfaceFront: 'charts',
+  };
+  expect(parseStudioPanelLayout(JSON.parse(JSON.stringify(foreground)))).toEqual(foreground);
+  expect(parseStudioPanelLayout({ ...foreground, chartsOpen: false })).toEqual({
+    ...foreground,
+    chartsOpen: false,
+  });
+  for (const candidate of ['inspector', 'stage', {}, null])
+    expect(parseStudioPanelLayout({ ...foreground, floatingSurfaceFront: candidate })).toEqual({
+      ...layout,
+      floatingSurfaces: { charts },
+    });
+  expect(
+    parseStudioPanelLayout({
+      ...foreground,
+      floatingSurfaces: { charts: { ...charts, width: 0 } },
+    }),
+  ).toEqual(layout);
+});
+
+it('saves explicit floating foreground without saving which window takes focus', () => {
+  const layout = defaultStudioPanelLayout();
+  layout.floatingSurfaces = {
+    stage: { x: 180, y: 64, width: 460, height: 330 },
+    charts: { x: 32, y: 40, width: 420, height: 310 },
+  };
+  layout.panels.inspector.placement = 'floating';
+  const onChange = vi.fn();
+  const { container } = render(<Demo desk initial={layout} onChange={onChange} />);
+  const charts = container.querySelector('.studio-dock-charts');
+  const stage = container.querySelector('.studio-dock-stage');
+  const window = screen.getByRole('button', { name: 'Window' });
+
+  fireEvent.click(window);
+  fireEvent.click(screen.getByText('Arrange surfaces', { selector: 'summary' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bring Charts to front' }));
+  expect(onChange).toHaveBeenLastCalledWith({ ...layout, floatingSurfaceFront: 'charts' });
+  expect(charts).toHaveAttribute('data-floating-raised', 'true');
+  expect(window).toHaveFocus();
+
+  fireEvent.focus(screen.getByRole('textbox', { name: 'Stage selection' }));
+  expect(stage).toHaveAttribute('data-floating-raised', 'true');
+  expect(charts).not.toHaveAttribute('data-floating-raised');
+  expect(onChange).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(window);
+  fireEvent.click(screen.getByRole('button', { name: 'Close Stage' }));
+  expect(charts).toHaveAttribute('data-floating-raised', 'true');
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...layout,
+    floatingSurfaceFront: 'charts',
+    stageOpen: false,
+  });
+
+  fireEvent.click(window);
+  fireEvent.click(screen.getByText('Arrange panels', { selector: 'summary' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Panel to arrange' }), {
+    target: { value: 'inspector' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Bring panel to front' }));
+  expect(onChange).toHaveBeenLastCalledWith({ ...layout, stageOpen: false });
+  expect(charts).not.toHaveAttribute('data-floating-raised');
+  expect(window).toHaveFocus();
+
+  fireEvent.click(window);
+  fireEvent.click(screen.getByRole('button', { name: 'Bring Charts to front' }));
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Move Charts panel' }), {
+    key: 'ArrowLeft',
+    altKey: true,
+  });
+  expect(onChange.mock.lastCall?.[0].floatingSurfaceFront).toBeUndefined();
+  expect(charts).toHaveAttribute('data-surface-placement', 'left');
+});
+
 it.each([
   ['infinite x', { x: Infinity }],
   ['NaN y', { y: NaN }],

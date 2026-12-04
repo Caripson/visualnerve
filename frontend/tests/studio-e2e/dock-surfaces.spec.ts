@@ -656,6 +656,100 @@ test('recovers both floating surfaces from a saved layout after unlock and a com
   expect(await floatingRect(stage)).toEqual(movedStage);
 });
 
+test('restores explicit floating foreground without saving a temporary pointer raise', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  const heading = page.getByRole('heading', { name: title, level: 1 });
+  await expect(heading).toBeVisible();
+
+  const stage = page.locator('.studio-dock-stage');
+  const charts = page.locator('.studio-dock-charts');
+  const stageTitle = stage.getByRole('heading', { name: 'Stage', exact: true });
+  for (const name of ['Charts', 'Stage']) {
+    await openWindowSection(page, 'Arrange surfaces');
+    await page
+      .getByRole('combobox', { name: `${name} placement`, exact: true })
+      .selectOption('floating');
+  }
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'floating');
+
+  const overlapWith = (selector: string, name: string) => () =>
+    charts.evaluate(
+      (chartsPane, { selector, name }) => {
+        const otherPane = chartsPane.closest('.studio-dock-body')!.querySelector(selector)!;
+        const other = otherPane.getBoundingClientRect();
+        const charts = chartsPane.getBoundingClientRect();
+        const left = Math.max(other.left, charts.left);
+        const top = Math.max(other.top, charts.top);
+        const right = Math.min(other.right, charts.right);
+        const bottom = Math.min(other.bottom, charts.bottom);
+        if (left >= right || top >= bottom) return;
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        if (chartsPane.contains(hit)) return 'Charts';
+        if (otherPane.contains(hit)) return name;
+      },
+      { selector, name },
+    );
+  const overlapTarget = overlapWith('.studio-dock-stage', 'Stage');
+  await expect.poll(overlapTarget).toBe('Stage');
+  await openWindowSection(page, 'Arrange surfaces');
+  await page.getByRole('button', { name: 'Bring Charts to front', exact: true }).click();
+  await expect.poll(overlapTarget).toBe('Charts');
+
+  await stageTitle.click();
+  await expect.poll(overlapTarget).toBe('Stage');
+  const name = 'Charts in front';
+  await openWindowSection(page, 'Layout sets');
+  await page.getByRole('button', { name: 'Save current layout', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Layout name', exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Save layout', exact: true }).click();
+  const picker = page.getByRole('combobox', { name: 'Layout', exact: true });
+  await expect(picker).toContainText(name);
+  await page.getByRole('button', { name: 'Reset panels', exact: true }).click();
+  await expectBefore(charts, stage, 'x');
+  await openWindowSection(page, 'Layout sets');
+  await picker.selectOption({ label: name });
+  await page.getByRole('button', { name: 'Apply layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+  await expect.poll(overlapTarget).toBe('Charts');
+
+  await stageTitle.click();
+  await expect.poll(overlapTarget).toBe('Stage');
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(charts).toHaveAttribute('data-surface-placement', 'floating');
+  await expect.poll(overlapTarget).toBe('Charts');
+
+  await test.step('brings a single utility ahead of the saved Charts foreground', async () => {
+    const arrange = () => openWindowSection(page, 'Arrange panels');
+    await arrange();
+    await page.getByRole('combobox', { name: 'Panel to arrange', exact: true }).selectOption({
+      label: 'Inspector',
+    });
+    await page
+      .getByRole('combobox', { name: 'Panel placement', exact: true })
+      .selectOption('floating');
+    const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    await expect(inspector).toHaveAttribute('data-dock', 'floating');
+    await openWindowSection(page, 'Arrange surfaces');
+    await page.getByRole('button', { name: 'Bring Charts to front', exact: true }).click();
+    const overlapInspector = overlapWith(
+      '.studio-dock-panel[aria-label="Inspector panel"]',
+      'Inspector',
+    );
+    await expect.poll(overlapInspector).toBe('Charts');
+    await arrange();
+    await page.getByRole('button', { name: 'Bring panel to front', exact: true }).click();
+    await expect.poll(overlapInspector).toBe('Inspector');
+  });
+});
+
 test('maximizes Stage and Charts inside Studio and restores the original surfaces and focus', async ({
   page,
 }) => {
