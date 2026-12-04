@@ -3168,7 +3168,7 @@ function StudioWorkspaceView({
       <button
         type="button"
         hidden={!!fullscreen.mode}
-        onClick={() => void fullscreen.enter('workspace')}
+        onClick={(event) => void fullscreen.enter('workspace', event.currentTarget)}
       >
         Workspace fullscreen
       </button>
@@ -3593,7 +3593,9 @@ function StudioWorkspaceView({
         stageOnly={stageOnly}
         chartsOnly={(spatial || !editable) && !stageOnly}
         onStageFullscreen={
-          fullscreen.mode === 'workspace' ? undefined : () => void fullscreen.enter('stage')
+          fullscreen.mode === 'workspace'
+            ? undefined
+            : (invoker) => void fullscreen.enter('stage', invoker)
         }
       />
     </section>

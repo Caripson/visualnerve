@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import {
@@ -188,6 +188,69 @@ it('gives the main canvas to Stage when Charts closes and recovers Charts if Sta
   expect(charts).not.toHaveAttribute('inert');
   expect(chartSelection).toHaveValue('Chosen chart');
   expect(score).toBeVisible();
+});
+
+it.each(['Stage', 'Charts'] as const)(
+  'maximizes %s inside Studio and restores both floating windows with Escape',
+  async (name) => {
+    const onChange = vi.fn();
+    const initial: StudioPanelLayoutV1 = {
+      ...defaultStudioPanelLayout(),
+      surfaceLayout: { stagePlacement: 'bottom', stageSize: 45 },
+      floatingSurfaces: {
+        stage: { x: 470, y: 80, width: 420, height: 310 },
+        charts: { x: 32, y: 40, width: 600, height: 450 },
+      },
+    };
+    const { container } = render(<Demo desk initial={initial} onChange={onChange} />);
+    const stage = container.querySelector<HTMLElement>('.studio-dock-stage')!;
+    const charts = container.querySelector<HTMLElement>('.studio-dock-charts')!;
+    const [expanded, covered] = name === 'Stage' ? [stage, charts] : [charts, stage];
+    const stageInput = screen.getByLabelText('Stage selection');
+    const chartInput = screen.getByLabelText('Chart selection');
+    fireEvent.change(stageInput, { target: { value: 'Stage draft' } });
+    fireEvent.change(chartInput, { target: { value: 'Chart draft' } });
+    const originalGeometry = [stage.style.cssText, charts.style.cssText];
+
+    const maximizeLabel = `Maximize ${name} panel`;
+    const maximize = screen.getByRole('button', { name: maximizeLabel });
+    maximize.focus();
+    fireEvent.click(maximize);
+    expect(expanded).toHaveAttribute('data-expanded', 'true');
+    expect(covered).toHaveAttribute('inert');
+    expect(screen.getByText('Score content')).not.toBeVisible();
+
+    const restore = screen.getByRole('button', { name: `Restore ${name} panel` });
+    fireEvent.keyDown(restore, { key: 'Escape' });
+    await waitFor(() => expect(screen.getByRole('button', { name: maximizeLabel })).toHaveFocus());
+    expect(expanded).not.toHaveAttribute('data-expanded', 'true');
+    expect(covered).not.toHaveAttribute('inert');
+    expect([stage.style.cssText, charts.style.cssText]).toEqual(originalGeometry);
+    expect(screen.getByLabelText('Stage selection')).toBe(stageInput);
+    expect(screen.getByLabelText('Chart selection')).toBe(chartInput);
+    expect(stageInput).toHaveValue('Stage draft');
+    expect(chartInput).toHaveValue('Chart draft');
+    expect(screen.getByText('Score content')).toBeVisible();
+    expect(onChange).not.toHaveBeenCalled();
+  },
+);
+
+it('returns focus to Window after restoring a surface maximized from Arrange surfaces', async () => {
+  const onChange = vi.fn();
+  render(<Demo desk onChange={onChange} />);
+  const windowButton = screen.getByRole('button', { name: 'Window' });
+  fireEvent.click(windowButton);
+  fireEvent.click(screen.getByText('Arrange surfaces', { selector: 'summary' }));
+  const maximize = screen.getByRole('button', { name: 'Maximize Stage' });
+  maximize.focus();
+  fireEvent.click(maximize);
+
+  const restore = screen.getByRole('button', { name: 'Restore Stage panel' });
+  fireEvent.click(restore);
+  await waitFor(() => expect(windowButton).toHaveFocus());
+  expect(windowButton).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('button', { name: 'Maximize Stage panel' })).toBeVisible();
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 it('moves Cast between the left workspace and the dock while preserving its DOM and input', () => {

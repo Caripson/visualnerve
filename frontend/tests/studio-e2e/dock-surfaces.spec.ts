@@ -561,6 +561,111 @@ test('recovers both floating surfaces from a saved layout after unlock and a com
   expect(await floatingRect(stage)).toEqual(movedStage);
 });
 
+test('maximizes Stage and Charts inside Studio and restores the original surfaces and focus', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  const heading = page.getByRole('heading', { name: title, level: 1 });
+  await expect(heading).toBeVisible();
+
+  const studio = page.getByRole('region', { name: 'Studio', exact: true });
+  const stage = studio.locator('.studio-dock-stage');
+  const charts = studio.locator('.studio-dock-charts');
+  const stageCanvas = stage.locator('.studio-stage-viewport');
+  const canvases = [stageCanvas, charts.locator('.react-flow')];
+  for (const canvas of canvases)
+    await canvas.evaluate((element) => ((element as HTMLElement).dataset.dockProbe = 'original'));
+
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const span = score.getByRole('button', { name: /^Intake front,/ });
+  await span.press('Enter');
+  const selected = stageCanvas.locator('[data-sprite-id][data-selected="true"]');
+  const selectedId = await selected.getAttribute('data-sprite-id');
+  const stageGrip = stage.getByRole('button', { name: 'Move Stage panel', exact: true });
+  await stageGrip.press('Alt+ArrowLeft');
+  await expectBefore(stage, charts, 'x');
+  const split = [await floatingRect(stage), await floatingRect(charts)];
+  await stageGrip.press('Alt+F');
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+  const floated = [await floatingRect(stage), await floatingRect(charts)];
+
+  const maximizeStage = stage.getByRole('button', { name: 'Maximize Stage panel', exact: true });
+  await maximizeStage.press('Enter');
+  await expect(stage).toHaveAttribute('data-expanded', 'true');
+  await expect(charts).toBeHidden();
+  await expect(score).toBeHidden();
+  await expect(
+    stage.getByRole('button', { name: 'Restore Stage panel', exact: true }),
+  ).toBeFocused();
+  await expect.poll(async () => (await floatingRect(stage))[2]).toBeGreaterThan(floated[0][2]);
+  expect(await page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await expect(studio).not.toHaveAttribute('data-studio-fullscreen', 'stage');
+  await expect(selected).toHaveAttribute('data-sprite-id', selectedId!);
+
+  const stageFullscreen = stage.getByRole('button', { name: 'Stage fullscreen', exact: true });
+  await stageFullscreen.click();
+  await expect(studio).toHaveAttribute('data-studio-fullscreen', 'stage');
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await expect(stage).not.toHaveAttribute('data-expanded', 'true');
+  await studio.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
+  await expect(stage).toHaveAttribute('data-expanded', 'true');
+  await expect(stageFullscreen).toBeFocused();
+
+  await stageCanvas.getByRole('button', { name: /^zoom in$/i }).press('Escape');
+  await expect(stage).not.toHaveAttribute('data-expanded', 'true');
+  await expect(charts).toBeVisible();
+  await expect(maximizeStage).toBeFocused();
+  expect([await floatingRect(stage), await floatingRect(charts)]).toEqual(floated);
+
+  const menu = await openWindowSection(page, 'Arrange surfaces');
+  const maximizeCharts = page.getByRole('button', { name: 'Maximize Charts', exact: true });
+  await maximizeCharts.click();
+  await expect(charts).toHaveAttribute('data-expanded', 'true');
+  await expect(stage).toBeHidden();
+  const restoreCharts = charts.getByRole('button', { name: 'Restore Charts panel', exact: true });
+  await expect(restoreCharts).toBeFocused();
+  expect(await page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await restoreCharts.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(span).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected).toHaveAttribute('data-sprite-id', selectedId!);
+  for (const canvas of canvases)
+    await expect(canvas).toHaveAttribute('data-dock-probe', 'original');
+
+  await openWindowSection(page, 'Arrange surfaces');
+  await maximizeCharts.click();
+  await openWindowSection(page, 'Arrange surfaces');
+  await page.getByRole('button', { name: 'Restore Charts', exact: true }).click();
+  await expect(charts).not.toHaveAttribute('data-expanded', 'true');
+  expect([await floatingRect(stage), await floatingRect(charts)]).toEqual(floated);
+
+  await maximizeStage.press('Enter');
+  await expect(stage).toHaveAttribute('data-expanded', 'true');
+  await stage.getByRole('button', { name: 'Stage settings', exact: true }).click();
+  await expect(stage).not.toHaveAttribute('data-expanded', 'true');
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  expect(await floatingRect(stage)).toEqual(floated[0]);
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  await expect(inspector.getByLabel('Frame width (px)', { exact: true })).toBeVisible();
+  await expect(inspector).toBeFocused();
+
+  await openWindowSection(page, 'Arrange surfaces');
+  await maximizeCharts.click();
+  await expect(charts).toHaveAttribute('data-expanded', 'true');
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+  await expect(charts).not.toHaveAttribute('data-expanded', 'true');
+  expect([await floatingRect(stage), await floatingRect(charts)]).toEqual(floated);
+  await stageGrip.press('Alt+ArrowLeft');
+  await expectBefore(stage, charts, 'x');
+  expect([await floatingRect(stage), await floatingRect(charts)]).toEqual(split);
+});
+
 test.describe('Studio surface touch', () => {
   test.use({ hasTouch: true });
 

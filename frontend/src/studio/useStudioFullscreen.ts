@@ -19,12 +19,11 @@ export function useStudioFullscreen(root: RefObject<HTMLElement | null>) {
     });
   }
 
-  async function enter(next: StudioFullscreenMode) {
+  async function enter(next: StudioFullscreenMode, invoker: HTMLElement) {
     const element = root.current;
     if (!element || owner.current) return;
     owner.current = element;
-    const active = document.activeElement;
-    previousFocus.current = active instanceof HTMLElement ? active : undefined;
+    previousFocus.current = invoker;
     setMode(next);
     try {
       await element.requestFullscreen();

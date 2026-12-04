@@ -1,4 +1,12 @@
-import { ChevronDown, GripHorizontal, Maximize2, Minimize2, RotateCcw, X } from 'lucide-react';
+import {
+  ChevronDown,
+  GripHorizontal,
+  Maximize,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -40,6 +48,7 @@ export type StudioPanelId = (typeof panelIds)[number];
 export type StudioPanelPlacement = (typeof placements)[number];
 type SurfaceId = keyof typeof surfaceNames;
 type SurfacePlacement = (typeof surfacePlacements)[number];
+type SurfaceFocus = SurfaceId | 'window';
 
 interface SurfaceLayout {
   stagePlacement: SurfacePlacement;
@@ -274,7 +283,7 @@ interface StudioDockProps {
   toolbar?: ReactNode;
   chartsOnly?: boolean;
   stageOnly?: boolean;
-  onStageFullscreen?: () => void;
+  onStageFullscreen?: (invoker: HTMLButtonElement) => void;
 }
 
 type Bounds = Pick<FloatingRect, 'width' | 'height'>;
@@ -457,6 +466,8 @@ export function StudioDock({
   const body = useRef<HTMLDivElement>(null);
   const chartsPane = useRef<HTMLDivElement>(null);
   const stagePane = useRef<HTMLDivElement>(null);
+  const surfaceExpandButtons = useRef<Partial<Record<SurfaceId, HTMLButtonElement>>>({});
+  const surfaceFocus = useRef<SurfaceFocus>(undefined);
   const floatingTarget = useRef<HTMLDivElement>(null);
   const switchers = useRef(new Map<StudioPanelId, HTMLButtonElement>());
   const headers = useRef(new Map<Element, StudioPanelId>());
@@ -499,6 +510,10 @@ export function StudioDock({
   const [compactPanel, setCompactPanel] = useState<StudioPanelId>();
   const [compactSurface, setCompactSurface] = useState<'charts' | 'stage'>('charts');
   const [maximized, setMaximized] = useState<StudioPanelId>();
+  const [maximizedSurface, setMaximizedSurface] = useState<{
+    id: SurfaceId;
+    returnFocus: SurfaceFocus;
+  }>();
   const [raised, setRaised] = useState<StudioPanelId | SurfaceId>();
   const [windowOpen, setWindowOpen] = useState(false);
 
@@ -588,8 +603,12 @@ export function StudioDock({
   const overlayId = compact ? compactPanel : maximized;
   const overlay =
     !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
+  const surfaceOverlay =
+    desk && !surfaceOnly && (maximizedSurface?.id === 'stage' ? stageOpen : chartsOpen)
+      ? maximizedSurface?.id
+      : undefined;
   const view = draft ? panelStatesWithGeometry(draft.id, draft.panel) : layout.panels;
-  const regular = !surfaceOnly && !compact && !overlay;
+  const regular = !surfaceOnly && !compact && !overlay && !surfaceOverlay;
   const windowVisible = desk && !surfaceOnly;
   const showSwitcher = !desk || compact || !!overlay || !windowHost || toolbar != null;
   const inlineHost =
@@ -632,6 +651,15 @@ export function StudioDock({
     document.getElementById(`${idPrefix}-tab-${id}`)?.focus();
   });
 
+  useLayoutEffect(() => {
+    const target = surfaceFocus.current;
+    if (!target) return;
+    surfaceFocus.current = undefined;
+    const button =
+      target === 'window' ? windowButton.current : surfaceExpandButtons.current[target];
+    (button ?? windowButton.current)?.focus({ preventScroll: true });
+  });
+
   const requestedPanelOpen = !!(panelRequest && layout.panels[panelRequest.id].open);
   const requestedGroup = panelRequest && groupOf(panelRequest.id);
   const requestedTab = requestedGroup && activeTab(requestedGroup);
@@ -646,6 +674,10 @@ export function StudioDock({
     const { id } = panelRequest;
     const panel = document.getElementById(`${idPrefix}-${id}`);
     if (!panel) return;
+    if (surfaceOverlay) {
+      setMaximizedSurface(undefined);
+      return;
+    }
     if (requestedGroup && (requestedTab !== id || requestedGroup.folded)) {
       onChange({
         ...layout,
@@ -679,11 +711,15 @@ export function StudioDock({
     requestedGroup,
     requestedPanelOpen,
     requestedTab,
+    surfaceOverlay,
     surfaceOnly,
   ]);
 
   const isVisible = (id: StudioPanelId) =>
-    !surfaceOnly && view[id].open && (compact || overlay ? overlay === id : activeAt(id) === id);
+    !surfaceOnly &&
+    !surfaceOverlay &&
+    view[id].open &&
+    (compact || overlay ? overlay === id : activeAt(id) === id);
   const openSlots = panelOrder.filter(
     (id) => slotOf(id) === id && !!activeAt(id) && (groupOf(id) || panelAvailable(id)),
   );
@@ -698,7 +734,8 @@ export function StudioDock({
   const canvasRow = top.length + 1;
   const canvasColumn = left.length + 1;
   const deskColumns = desk && regular;
-  const movableSurfaces = desk && !narrow && !surfaceOnly && !overlay;
+  const movableSurfaces = desk && !narrow && !surfaceOnly && !overlay && !surfaceOverlay;
+  const canMaximizeSurfaces = desk && !surfaceOnly && !narrow;
   const canFloatSurfaces = movableSurfaces && regular;
   const floatingSurfaces = canFloatSurfaces ? layout.floatingSurfaces : undefined;
   const floatingRect = (id: SurfaceId) => {
@@ -975,6 +1012,7 @@ export function StudioDock({
 
   const showWorkspace = (surface?: 'charts' | 'stage') => {
     const previous = overlay;
+    setMaximizedSurface(undefined);
     if (compact) {
       if (surface) setCompactSurface(surface);
       setCompactPanel(undefined);
@@ -1005,6 +1043,7 @@ export function StudioDock({
 
   const toggle = (id: StudioPanelId) => {
     const panel = layout.panels[id];
+    if (surfaceOverlay) setMaximizedSurface(undefined);
     if (groupOf(id) && !isVisible(id)) {
       revealTab(id);
       return;
@@ -1018,7 +1057,7 @@ export function StudioDock({
         else setMaximized(id);
         update(id, { ...panel, open: true });
       }
-    } else if (panel.open) close(id);
+    } else if (panel.open && !surfaceOverlay) close(id);
     else {
       setRaised(id);
       update(id, { ...panel, open: true });
@@ -1542,9 +1581,12 @@ export function StudioDock({
   };
 
   const compactStage = desk && narrow && stageOpen && (!chartsOpen || compactSurface === 'stage');
-  const stageCovered =
-    fullCharts || !!overlay || (!stageOnly && (!stageOpen || (desk && narrow && !compactStage)));
-  const chartsCovered = !fullCharts && (!!overlay || stageOnly || !chartsOpen || compactStage);
+  const stageCovered = surfaceOverlay
+    ? surfaceOverlay !== 'stage'
+    : fullCharts || !!overlay || (!stageOnly && (!stageOpen || (desk && narrow && !compactStage)));
+  const chartsCovered = surfaceOverlay
+    ? surfaceOverlay !== 'charts'
+    : !fullCharts && (!!overlay || stageOnly || !chartsOpen || compactStage);
   const stageFloating = !!stageFloat;
   const chartsFloating = !!chartsFloat;
   useLayoutEffect(() => {
@@ -1575,6 +1617,7 @@ export function StudioDock({
     setCompactPanel(undefined);
     setCompactSurface('charts');
     setMaximized(undefined);
+    setMaximizedSurface(undefined);
     setRaised(undefined);
     cancelDrag();
     onChange(defaultStudioPanelLayout());
@@ -1589,6 +1632,7 @@ export function StudioDock({
     setCompactPanel(undefined);
     setCompactSurface('charts');
     setMaximized(undefined);
+    setMaximizedSurface(undefined);
     setRaised(undefined);
     cancelDrag();
     dismissWindow();
@@ -1599,9 +1643,63 @@ export function StudioDock({
     dismissWindow();
   };
 
+  const restoreSurface = () => {
+    if (!maximizedSurface) return;
+    surfaceFocus.current = maximizedSurface.returnFocus;
+    setMaximizedSurface(undefined);
+  };
+
+  const toggleSurfaceMaximize = (id: SurfaceId, fromWindow = false) => {
+    if (fromWindow) setWindowOpen(false);
+    if (surfaceOverlay === id) {
+      restoreSurface();
+      return;
+    }
+    if (!canMaximizeSurfaces) return;
+    cancelDrag();
+    setMaximized(undefined);
+    setCompactPanel(undefined);
+    surfaceFocus.current = id;
+    setMaximizedSurface({ id, returnFocus: fromWindow ? 'window' : id });
+  };
+
+  const surfaceExpandButton = (id: SurfaceId) => {
+    const expanded = surfaceOverlay === id;
+    if (!canMaximizeSurfaces && !expanded) return null;
+    const label = `${expanded ? 'Restore' : 'Maximize'} ${surfaceNames[id]} panel`;
+    return (
+      <button
+        ref={(button) => {
+          surfaceExpandButtons.current[id] = button ?? undefined;
+        }}
+        type="button"
+        aria-label={label}
+        aria-controls={`${idPrefix}-${id}`}
+        title={label}
+        onClick={() => toggleSurfaceMaximize(id)}
+      >
+        {expanded ? (
+          <Minimize2 size={14} aria-hidden="true" />
+        ) : (
+          <Maximize size={14} aria-hidden="true" />
+        )}
+      </button>
+    );
+  };
+
   const surfaces = [
-    { key: 'charts', label: 'Charts', open: compact ? !chartsCovered : chartsOpen },
-    { key: 'stage', label: 'Stage', open: compact ? !stageCovered : stageOpen },
+    {
+      key: 'charts',
+      label: 'Charts',
+      open: compact || surfaceOverlay ? !chartsCovered : chartsOpen,
+      savedOpen: chartsOpen,
+    },
+    {
+      key: 'stage',
+      label: 'Stage',
+      open: compact || surfaceOverlay ? !stageCovered : stageOpen,
+      savedOpen: stageOpen,
+    },
   ] as const;
 
   const toggleSurface = ({ key, open }: (typeof surfaces)[number]) => {
@@ -1610,6 +1708,7 @@ export function StudioDock({
     const nextChartsOpen = key === 'charts' ? opening : chartsOpen || !opening;
     const nextStageOpen = key === 'stage' ? opening : stageOpen || !opening;
     if (compact) showWorkspace(opening ? key : other);
+    else if (surfaceOverlay) setMaximizedSurface(undefined);
     if (opening && floatingSurfaces?.[key]) setRaised(key);
     if (chartsOpen !== nextChartsOpen || stageOpen !== nextStageOpen)
       onChange({ ...layout, chartsOpen: nextChartsOpen, stageOpen: nextStageOpen });
@@ -1635,7 +1734,7 @@ export function StudioDock({
           cancelDrag();
           return;
         }
-        if (!overlay) return;
+        if (!overlay && !surfaceOverlay) return;
         if (
           event.target instanceof Element &&
           event.target.closest(
@@ -1645,7 +1744,8 @@ export function StudioDock({
           return;
         event.preventDefault();
         event.stopPropagation();
-        showWorkspace();
+        if (surfaceOverlay) restoreSurface();
+        else showWorkspace();
       }}
     >
       {!surfaceOnly && (
@@ -1744,7 +1844,8 @@ export function StudioDock({
                 </button>
               ))}
               {availablePanels.map((id) => {
-                const open = compact || groupOf(id) ? isVisible(id) : view[id].open;
+                const open =
+                  compact || surfaceOverlay || groupOf(id) ? isVisible(id) : view[id].open;
                 return (
                   <button
                     type="button"
@@ -1875,65 +1976,85 @@ export function StudioDock({
                     )}
                 </div>
               </details>
-              <details className="studio-dock-arrange" hidden={!movableSurfaces}>
+              <details
+                className="studio-dock-arrange"
+                hidden={!movableSurfaces && !canMaximizeSurfaces && !surfaceOverlay}
+              >
                 <summary>Arrange surfaces</summary>
-                <div>
-                  {(Object.keys(surfaceNames) as SurfaceId[]).map((id) => (
-                    <label key={id}>
-                      {surfaceNames[id]} placement
-                      <select
-                        value={
-                          floatingSurfaces?.[id]
-                            ? 'floating'
-                            : id === 'stage'
-                              ? stagePlacement
-                              : oppositePlacement[stagePlacement]
-                        }
-                        onChange={(event) => {
-                          const placement = event.target.value as StudioPanelPlacement;
-                          if (placement === 'floating') floatSurface(id);
-                          else arrangeSurface(id, placement);
-                        }}
+                <div className="studio-dock-order-actions">
+                  {surfaces.map(({ key, label, savedOpen }) => {
+                    if (surfaceOverlay !== key && (!canMaximizeSurfaces || !savedOpen)) return null;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-controls={`${idPrefix}-${key}`}
+                        onClick={() => toggleSurfaceMaximize(key, true)}
                       >
-                        {availableSurfacePlacements.map((placement) => (
-                          <option key={placement} value={placement}>
-                            {placementNames[placement]}
-                          </option>
-                        ))}
-                        {canFloatSurfaces && <option value="floating">Floating</option>}
-                      </select>
-                    </label>
-                  ))}
-                  {hasSurfaceFloat && (
-                    <div className="studio-dock-order-actions">
-                      {(Object.keys(surfaceNames) as SurfaceId[])
-                        .filter((id) => (id === 'charts' ? chartsFloat : stageFloat))
-                        .map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => runWindowAction(() => setRaised(id))}
-                          >
-                            Bring {surfaceNames[id]} to front
-                          </button>
-                        ))}
-                    </div>
-                  )}
-                  <label>
-                    Stage split percentage
-                    <input
-                      type="range"
-                      min={stageSizeRange.min}
-                      max={stageSizeRange.max}
-                      step={stageSizeRange.step}
-                      value={stageSize}
-                      disabled={!!floatingSurfaces}
-                      aria-valuetext={`${stageSize}%`}
-                      onChange={(event) => resizeSurfaces(event.currentTarget.valueAsNumber)}
-                    />
-                    <span aria-hidden="true">{stageSize}%</span>
-                  </label>
+                        {surfaceOverlay === key ? 'Restore' : 'Maximize'} {label}
+                      </button>
+                    );
+                  })}
                 </div>
+                {movableSurfaces && (
+                  <div>
+                    {(Object.keys(surfaceNames) as SurfaceId[]).map((id) => (
+                      <label key={id}>
+                        {surfaceNames[id]} placement
+                        <select
+                          value={
+                            floatingSurfaces?.[id]
+                              ? 'floating'
+                              : id === 'stage'
+                                ? stagePlacement
+                                : oppositePlacement[stagePlacement]
+                          }
+                          onChange={(event) => {
+                            const placement = event.target.value as StudioPanelPlacement;
+                            if (placement === 'floating') floatSurface(id);
+                            else arrangeSurface(id, placement);
+                          }}
+                        >
+                          {availableSurfacePlacements.map((placement) => (
+                            <option key={placement} value={placement}>
+                              {placementNames[placement]}
+                            </option>
+                          ))}
+                          {canFloatSurfaces && <option value="floating">Floating</option>}
+                        </select>
+                      </label>
+                    ))}
+                    {hasSurfaceFloat && (
+                      <div className="studio-dock-order-actions">
+                        {(Object.keys(surfaceNames) as SurfaceId[])
+                          .filter((id) => (id === 'charts' ? chartsFloat : stageFloat))
+                          .map((id) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => runWindowAction(() => setRaised(id))}
+                            >
+                              Bring {surfaceNames[id]} to front
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                    <label>
+                      Stage split percentage
+                      <input
+                        type="range"
+                        min={stageSizeRange.min}
+                        max={stageSizeRange.max}
+                        step={stageSizeRange.step}
+                        value={stageSize}
+                        disabled={!!floatingSurfaces}
+                        aria-valuetext={`${stageSize}%`}
+                        onChange={(event) => resizeSurfaces(event.currentTarget.valueAsNumber)}
+                      />
+                      <span aria-hidden="true">{stageSize}%</span>
+                    </label>
+                  </div>
+                )}
               </details>
               {windowOpen && windowOptions?.(dismissLayoutOptions)}
               <button type="button" onClick={() => runWindowAction(reset)}>
@@ -1998,6 +2119,7 @@ export function StudioDock({
             id={`${idPrefix}-charts`}
             className="studio-dock-charts"
             data-covered={chartsCovered}
+            data-expanded={surfaceOverlay === 'charts'}
             data-surface-placement={chartsFloat ? 'floating' : oppositePlacement[stagePlacement]}
             data-floating-raised={chartsFloat && raised === 'charts' ? true : undefined}
             inert={chartsCovered ? true : undefined}
@@ -2019,6 +2141,7 @@ export function StudioDock({
               <h2>
                 <span className="studio-dock-surface-title">Charts</span>
               </h2>
+              {surfaceExpandButton('charts')}
             </header>
             {charts}
             {surfaceSwapTarget('charts')}
@@ -2030,6 +2153,7 @@ export function StudioDock({
           id={`${idPrefix}-stage`}
           className="studio-dock-stage"
           data-covered={stageCovered}
+          data-expanded={surfaceOverlay === 'stage'}
           data-preview={preview}
           data-split={split}
           data-surface-placement={stageFloat ? 'floating' : stagePlacement}
@@ -2051,12 +2175,13 @@ export function StudioDock({
                 <span className="studio-dock-surface-title">Stage</span>
               </h2>
               {stageActions}
+              {surfaceExpandButton('stage')}
               {onStageFullscreen && (
                 <button
                   type="button"
                   aria-label="Stage fullscreen"
                   title="Stage fullscreen"
-                  onClick={onStageFullscreen}
+                  onClick={(event) => onStageFullscreen(event.currentTarget)}
                 >
                   <Maximize2 size={14} aria-hidden="true" />
                 </button>
