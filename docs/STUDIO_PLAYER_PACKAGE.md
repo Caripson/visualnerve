@@ -11,7 +11,7 @@ Package authoring is available in the local Studio development preview. Start th
 3. Choose **Review package**. Check the saved revision and starting Score scene, frame, and marker, when present. Review the included and referenced scenes, Explain steps, audience controls, media, physics, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
 4. Choose **Open audience preview** to open the reviewed package in a separate Player tab. The tab receives the exact ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
 
-Studio waits for Player to validate and open the reviewed ZIP. If the audience tab rejects the archive, the review shows the reason and keeps the same ZIP available for another preview or download.
+Player validates the reviewed ZIP, and Studio confirms the review is still active before allowing the audience tab to open it. **Cancel** during validation ends the pending preview. Once authorized to open, the audience tab runs independently and keeps the reviewed revision until you close it or open a different package. If the audience tab rejects the archive, the review shows the reason and keeps the same ZIP available for another preview or download.
 5. Choose **Download Player package** to save the same reviewed ZIP as `<project>-player.zip`.
 
 The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it.

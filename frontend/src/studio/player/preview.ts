@@ -2,8 +2,11 @@ const channelPrefix = 'visual-nerve-player-preview:';
 const previewId =
   /^#preview=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
 const requestArchive = 'load-reviewed-player-package';
+const verifiedArchive = 'verified-reviewed-player-package';
+const installArchive = 'install-reviewed-player-package';
 const openedArchive = 'opened-reviewed-player-package';
 const rejectedArchive = 'rejected-reviewed-player-package';
+const canceledArchive = 'canceled-reviewed-player-package';
 const maxDiagnosticLength = 320;
 
 interface PreviewExchange {
@@ -18,6 +21,7 @@ function previewExchange(
   id: string,
   signal: AbortSignal,
   start: (exchange: PreviewExchange) => void,
+  notifyAbort?: (channel: BroadcastChannel) => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -42,7 +46,10 @@ function previewExchange(
     const fail = (error: unknown) => {
       if (close()) reject(error);
     };
-    const abort = () => fail(lifetime.reason);
+    const abort = () => {
+      notifyAbort?.(channel);
+      fail(lifetime.reason);
+    };
     const complete = () => {
       if (close()) resolve();
     };
@@ -86,29 +93,54 @@ export function openStudioPlayerPreview(
   const id = crypto.randomUUID();
   const url = new URL('/player-runtime/index.html', location.origin);
   url.hash = `preview=${id}`;
-  return previewExchange(id, signal, ({ channel, signal, waitForValidation, complete, fail }) => {
-    let requested = false;
-    let sent = false;
-    channel.onmessage = ({ data }) => {
-      if (data === requestArchive && !requested) {
-        requested = true;
-        void check()
-          .then(() => {
-            signal.throwIfAborted();
-            channel.postMessage(archive);
-            sent = true;
-            waitForValidation();
-          })
-          .catch(fail);
-      } else if (data === openedArchive && sent) {
-        complete();
-      } else {
-        const diagnostic = rejectionMessage(data);
-        if (diagnostic) fail(new Error(`The audience preview could not be opened. ${diagnostic}`));
-      }
-    };
-    window.open(url.href, '_blank', 'noopener,noreferrer');
-  });
+  let phase: 'request' | 'reading' | 'sent' | 'authorizing' | 'approved' = 'request';
+  const cancelReceiver = (channel: BroadcastChannel) => {
+    if (phase !== 'sent' && phase !== 'authorizing') return;
+    try {
+      channel.postMessage(canceledArchive);
+    } catch {
+      // The creator still ends the local exchange if the cancellation cannot be delivered.
+    }
+  };
+  return previewExchange(
+    id,
+    signal,
+    ({ channel, signal, waitForValidation, complete, fail }) => {
+      channel.onmessage = ({ data }) => {
+        if (data === requestArchive && phase === 'request') {
+          phase = 'reading';
+          void check()
+            .then(() => {
+              signal.throwIfAborted();
+              channel.postMessage(archive);
+              phase = 'sent';
+              waitForValidation();
+            })
+            .catch(fail);
+        } else if (data === verifiedArchive && phase === 'sent') {
+          phase = 'authorizing';
+          void check()
+            .then(() => {
+              signal.throwIfAborted();
+              channel.postMessage(installArchive);
+              phase = 'approved';
+            })
+            .catch((error) => {
+              if (!signal.aborted) cancelReceiver(channel);
+              fail(error);
+            });
+        } else if (data === openedArchive && phase === 'approved') {
+          complete();
+        } else {
+          const diagnostic = rejectionMessage(data);
+          if (diagnostic)
+            fail(new Error(`The audience preview could not be opened. ${diagnostic}`));
+        }
+      };
+      window.open(url.href, '_blank', 'noopener,noreferrer');
+    },
+    cancelReceiver,
+  );
 }
 
 export function takeStudioPlayerPreviewId() {
@@ -117,46 +149,67 @@ export function takeStudioPlayerPreviewId() {
   return id;
 }
 
-export function receiveStudioPlayerPreview<T>(
+export function receiveStudioPlayerPreview<Runtime, Content>(
   id: string,
   signal: AbortSignal,
-  prepare: (signal: AbortSignal) => Promise<T>,
-  install: (archive: Blob, prepared: T, signal: AbortSignal) => Promise<void>,
+  prepare: (signal: AbortSignal) => Promise<Runtime>,
+  verify: (archive: Blob, prepared: Runtime, signal: AbortSignal) => Promise<Content>,
+  install: (content: Content, signal: AbortSignal) => Promise<void>,
 ) {
-  return previewExchange(id, signal, ({ channel, signal, waitForValidation, complete, fail }) => {
-    const reject = (error: unknown) => {
-      if (signal.aborted) return;
-      const message = (error instanceof Error ? error.message : '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, maxDiagnosticLength);
-      try {
-        channel.postMessage({
-          kind: rejectedArchive,
-          message: message || 'The Player could not open the reviewed package.',
-        });
-      } catch {
-        // Keep the Player's diagnostic if the local reply channel fails.
-      }
-      fail(error);
-    };
-    void prepare(signal)
-      .then((prepared) => {
-        signal.throwIfAborted();
-        channel.onmessage = ({ data }) => {
-          if (!(data instanceof Blob)) return;
-          channel.onmessage = null;
-          waitForValidation();
-          void install(data, prepared, signal)
-            .then(() => {
-              signal.throwIfAborted();
-              channel.postMessage(openedArchive);
-              complete();
-            })
-            .catch(reject);
-        };
-        channel.postMessage(requestArchive);
-      })
-      .catch(reject);
-  });
+  const creator = new AbortController();
+  const connected = AbortSignal.any([signal, creator.signal]);
+  return previewExchange(
+    id,
+    connected,
+    ({ channel, signal, waitForValidation, complete, fail }) => {
+      channel.addEventListener('message', ({ data }) => {
+        if (data === canceledArchive)
+          creator.abort(new Error('Studio canceled this audience preview.'));
+      });
+      const reject = (error: unknown) => {
+        if (signal.aborted) return;
+        const message = (error instanceof Error ? error.message : '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, maxDiagnosticLength);
+        try {
+          channel.postMessage({
+            kind: rejectedArchive,
+            message: message || 'The Player could not open the reviewed package.',
+          });
+        } catch {
+          // Keep the Player's diagnostic if the local reply channel fails.
+        }
+        fail(error);
+      };
+      void prepare(signal)
+        .then((prepared) => {
+          signal.throwIfAborted();
+          channel.onmessage = ({ data }) => {
+            if (!(data instanceof Blob)) return;
+            channel.onmessage = null;
+            waitForValidation();
+            void verify(data, prepared, signal)
+              .then((content) => {
+                signal.throwIfAborted();
+                channel.onmessage = ({ data }) => {
+                  if (data !== installArchive) return;
+                  channel.onmessage = null;
+                  void install(content, signal)
+                    .then(() => {
+                      signal.throwIfAborted();
+                      channel.postMessage(openedArchive);
+                      complete();
+                    })
+                    .catch(reject);
+                };
+                channel.postMessage(verifiedArchive);
+              })
+              .catch(reject);
+          };
+          channel.postMessage(requestArchive);
+        })
+        .catch(reject);
+    },
+  );
 }

@@ -405,7 +405,9 @@ export async function openStudioPlayerPackage(
 ) {
   assertPlayerBytes(file.size, packageLimit, 'Player package');
   signal?.throwIfAborted();
-  const zip = new BoundedZip(new Uint8Array(await file.arrayBuffer()), {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  signal?.throwIfAborted();
+  const zip = new BoundedZip(bytes, {
     label: 'Player',
     fileBytes: packageLimit,
     expandedBytes: packageLimit,

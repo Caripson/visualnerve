@@ -917,8 +917,96 @@ test('cancels an audience preview before the Player requests any reviewed bytes'
   await expect(waiting.getByRole('region', { name: 'Studio Player', exact: true })).toHaveCount(0);
   expect(writes).toEqual([]);
   await button(renewed, 'Cancel').click();
+  const completed = tab.getByRole('region', { name: 'Studio Player', exact: true });
+  await expect(completed.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await expect(button(completed, 'Play')).toBeEnabled();
   await waiting.close();
   await tab.close();
+});
+
+test('cancels the audience tab before installing an already transferred ZIP', async ({
+  context,
+  page,
+}) => {
+  type CheckingPreview = Window & {
+    releasePreviewZip?: () => void;
+    releasePreviewCancel?: () => void;
+    verifiedPreview?: boolean;
+  };
+  const { writes } = await auditAudienceTraffic(context, page);
+  await context.addInitScript(() => {
+    if (!location.hash.startsWith('#preview=')) return;
+    const state = window as CheckingPreview;
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      if (this.type === 'application/zip') {
+        Blob.prototype.arrayBuffer = read;
+        await new Promise<void>((release) => {
+          state.releasePreviewZip = release;
+        });
+      }
+      return read.call(this);
+    };
+    const Channel = window.BroadcastChannel;
+    window.BroadcastChannel = class extends Channel {
+      constructor(name: string) {
+        super(name);
+        if (!name.startsWith('visual-nerve-player-preview:')) return;
+        this.addEventListener('message', (message) => {
+          if (message.data !== 'canceled-reviewed-player-package' || state.releasePreviewCancel)
+            return;
+          message.stopImmediatePropagation();
+          state.releasePreviewCancel = () =>
+            this.dispatchEvent(new MessageEvent('message', { data: message.data }));
+        });
+      }
+
+      postMessage(message: unknown) {
+        if (message === 'verified-reviewed-player-package') state.verifiedPreview = true;
+        super.postMessage(message);
+      }
+    };
+  });
+
+  await openStudio(page);
+  const dialog = await openExport(page);
+  await review(dialog);
+  const opened = context.waitForEvent('page');
+  await button(dialog, 'Open audience preview').click();
+  const waiting = await opened;
+  await expect
+    .poll(() => waiting.evaluate(() => typeof (window as CheckingPreview).releasePreviewZip))
+    .toBe('function');
+  expect(
+    await page.evaluate(() => (window as unknown as AuditedWindow).previewArchives.length),
+  ).toBe(1);
+  await expect(dialog.getByRole('status')).toHaveText('Connecting to the Player tab…');
+  try {
+    await button(dialog, 'Cancel').click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(() => waiting.evaluate(() => typeof (window as CheckingPreview).releasePreviewCancel))
+      .toBe('function');
+    await waiting.evaluate(() => (window as CheckingPreview).releasePreviewZip?.());
+    await expect
+      .poll(() => waiting.evaluate(() => (window as CheckingPreview).verifiedPreview))
+      .toBe(true);
+    await expect(waiting.getByRole('status')).toHaveText('Checking Player files…');
+    await expect(waiting.getByRole('region', { name: 'Studio Player', exact: true })).toHaveCount(
+      0,
+    );
+  } finally {
+    await waiting.evaluate(() => {
+      (window as CheckingPreview).releasePreviewZip?.();
+      (window as CheckingPreview).releasePreviewCancel?.();
+    });
+  }
+
+  await expect(waiting.getByRole('alert')).toHaveText('Studio canceled this audience preview.');
+  await expect(waiting.getByRole('region', { name: 'Studio Player', exact: true })).toHaveCount(0);
+  await expect(waiting.getByLabel('Open Player package', { exact: true })).toBeEnabled();
+  expect(writes).toEqual([]);
+  await waiting.close();
 });
 
 test('changes the audience selection and cancels review without downloading or uploading', async ({

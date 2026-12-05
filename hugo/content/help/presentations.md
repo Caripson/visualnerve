@@ -176,7 +176,7 @@ Use **Pause** or **Reset** while a Chart, Stage or Explore action is waiting for
 2. Check the revision, settings, included originals, exact script versions and the controls available on each Explain step. Open **Included Chart content**, **Included model descriptions** and **Included image originals** when present to inspect what the ZIP carries. **Model assumptions** shows the published model description. Player shows a step’s selected controls when they were also selected for export. Choose **Open audience preview** and try the presentation in the separate Player tab. Use **Behavior sources** to approve each included script for that tab.
 3. Back in the review, choose **Download Player package**. To publish it on a static HTTPS site you control, extract and upload the whole ZIP into one directory. Test that address in a fresh browser session before sharing it.
 
-If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download.
+If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download. **Cancel** during validation ends the pending preview. An audience tab that has opened successfully keeps playing the reviewed version independently.
 
 Expand **Included audio and video originals** to play or seek through the complete recordings in the reviewed ZIP. Score timing and volume control what plays during the presentation. The packaged originals include their embedded audio and metadata.
 

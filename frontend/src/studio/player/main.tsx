@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { StudioPlayerContent } from './document';
 import { StudioStandalonePlayer } from './Player';
@@ -26,7 +27,7 @@ function PlayerApp() {
   const main = useRef<HTMLElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
-  function install(content: StudioPlayerContent, signal: AbortSignal) {
+  function install(content: StudioPlayerContent, signal: AbortSignal, { preview = false } = {}) {
     return new Promise<void>((resolve, reject) => {
       signal.throwIfAborted();
       const abort = () => reject(signal.reason);
@@ -36,9 +37,13 @@ function PlayerApp() {
         if (!signal.aborted) resolve();
       };
       if (main.current?.contains(document.activeElement)) picker.current?.focus();
-      setReady((before) =>
-        signal.aborted ? before : { content, key: (before?.key ?? 0) + 1, mounted },
-      );
+      const commit = () =>
+        setReady((before) =>
+          signal.aborted ? before : { content, key: (before?.key ?? 0) + 1, mounted },
+        );
+      // The preview can be canceled until the validated Player is actually committed.
+      if (preview) flushSync(commit);
+      else commit();
     });
   }
 
@@ -79,10 +84,8 @@ function PlayerApp() {
           previewId,
           signal,
           prepareRuntime,
-          async (archive, available, lifetime) => {
-            const content = await openStudioPlayerPackage(archive, available, lifetime);
-            await install(content, lifetime);
-          },
+          openStudioPlayerPackage,
+          (content, lifetime) => install(content, lifetime, { preview: true }),
         );
         return;
       }
