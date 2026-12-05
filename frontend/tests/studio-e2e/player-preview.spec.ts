@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { newNode } from '../../src/model/types';
+import { blankGraph, newNode } from '../../src/model/types';
 import {
+  emptyStudioProject,
   getStudioProject,
   type StudioEnvelope,
   type StudioExplainStep,
@@ -1087,6 +1088,96 @@ test('changes the audience selection and cancels review without downloading or u
   expect(writes).toEqual([]);
   await first.close();
   await second.tab.close();
+});
+
+test('discloses the Chart actions with the exact Score destinations in the reviewed Player ZIP', async ({
+  context,
+  page,
+}) => {
+  await auditAudienceTraffic(context, page);
+  const graph = blankGraph('Reviewed Chart actions');
+  const project = emptyStudioProject();
+  const destinations = [
+    { title: 'Review intake', scene: 'Intake', marker: 'Review', frame: 7 },
+    { title: 'Review outcome', scene: 'Outcome', marker: 'Review', frame: 23 },
+    { title: 'Private review', scene: 'Internal', marker: 'Staff approval', frame: 41 },
+  ];
+  project.chartBindings = destinations.map(({ title, scene, marker, frame }, index) => {
+    const node = newNode(graph.diagram.id, { title, y: index * 110 });
+    const sceneId = crypto.randomUUID();
+    const markerId = crypto.randomUUID();
+    graph.nodes.push(node);
+    project.scenes.push({ id: sceneId, name: scene, frameCount: 60 });
+    (project.markers ??= []).push({ id: markerId, name: marker, sceneId, frame });
+    return {
+      id: crypto.randomUUID(),
+      nodeId: node.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId },
+    };
+  });
+  const explainTitle = 'Public review route';
+  project.explainSteps = [
+    {
+      id: crypto.randomUUID(),
+      title: explainTitle,
+      instruction: '',
+      nodeIds: graph.nodes.slice(0, 2).map(({ id }) => id),
+      edgeIds: [],
+      pauseForExperiment: true,
+    },
+  ];
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'chart-actions-review.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const dialog = await openExport(page);
+  for (const { scene } of destinations.slice(1))
+    await expect(dialog.getByRole('checkbox', { name: scene, exact: true })).not.toBeChecked();
+  await dialog.getByRole('checkbox', { name: explainTitle, exact: true }).check();
+  const included = await review(dialog);
+  await expect(included.getByText('Referenced scenes included · Outcome')).toBeVisible();
+  const disclosure = included.getByText('Chart actions', { exact: true });
+  await expect(disclosure).toBeVisible();
+  await disclosure.press('Enter');
+  const actions = included.getByRole('list', { name: 'Included Chart actions', exact: true });
+  await expect(actions.getByRole('listitem')).toHaveCount(2);
+  for (const { title, scene, marker, frame } of destinations.slice(0, 2)) {
+    const row = actions.getByRole('listitem').filter({ hasText: title });
+    await expect(row.getByText(title, { exact: true })).toBeVisible();
+    await expect(
+      row.getByText(`On click · Go to marker ${marker} · ${scene} · Frame ${frame}`),
+    ).toBeVisible();
+  }
+  await expect(actions).not.toContainText('Private review');
+  await expect(actions).not.toContainText('Staff approval');
+
+  const { tab } = await preview(context, dialog, graph.diagram.name);
+  const digest = await reviewedDigest(page);
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect({ bytes: bytes.length, hash: createHash('sha256').update(bytes).digest('hex') }).toEqual(
+    digest,
+  );
+  const content = JSON.parse(
+    new TextDecoder().decode(unzipSync(bytes)['content.json']),
+  ) as StudioPlayerContent;
+  const packed = getStudioProject(content.graph)!;
+  expect(content.graph.nodes.map(({ title }) => title)).toEqual(
+    destinations.slice(0, 2).map(({ title }) => title),
+  );
+  expect(packed.chartBindings).toEqual(project.chartBindings.slice(0, 2));
+  expect(packed.markers).toEqual(project.markers!.slice(0, 2));
+  expect(packed.scenes).toEqual(project.scenes.slice(0, 2));
+  await tab.close();
 });
 
 test('reviews and previews the selected Explore controls and readout for each Explain step', async ({

@@ -246,6 +246,41 @@ function PackageChartContent({ graph }: { graph: Graph }) {
   );
 }
 
+function PackageChartActions({ graph, project }: { graph: Graph; project: StudioProjectV1 }) {
+  const [open, setOpen] = useState(false);
+  const { chartBindings, markers, scenes } = project;
+  if (!chartBindings?.length) return null;
+
+  const titles = new Map(open ? graph.nodes.map(({ id, title }) => [id, title]) : []);
+  const markersById = new Map(open ? markers?.map((marker) => [marker.id, marker]) : []);
+  const scenesById = new Map(open ? scenes.map(({ id, name }) => [id, name]) : []);
+  return (
+    <details
+      className="studio-player-chart-review"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Chart actions</summary>
+      {open && (
+        <ul aria-label="Included Chart actions">
+          {chartBindings.map(({ id, nodeId, action: { markerId } }) => {
+            const marker = markersById.get(markerId);
+            const scene = marker && scenesById.get(marker.sceneId);
+            return (
+              <li key={id}>
+                <strong>{titles.get(nodeId) ?? nodeId}</strong>
+                <p>
+                  On click · Go to marker {marker?.name ?? markerId}
+                  {marker && scene && ` · ${scene} · Frame ${marker.frame}`}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </details>
+  );
+}
+
 function PackageExploreValues({
   scope,
   controls,
@@ -597,6 +632,7 @@ export function StudioPlayerExportDialog({
               </p>
             )}
             <PackageChartContent graph={reviewed.content.graph} />
+            <PackageChartActions graph={reviewed.content.graph} project={prepared} />
             {modelAssumptions && (
               <details>
                 <summary>Model assumptions</summary>

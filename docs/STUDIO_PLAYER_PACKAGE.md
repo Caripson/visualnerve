@@ -22,6 +22,8 @@ Expand **Model assumptions** in the review to read the model description include
 
 Expand **Included Chart content** to see every Chart node and connection carried in the reviewed ZIP, along with their descriptions and the diagram description. Expand **Included model descriptions** to read retained subprocess, model node and scenario descriptions as well as scenario overrides.
 
+Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.
+
 Expand **Included image originals** to inspect the exact images carried in the ZIP. Each original is listed once with its Cast names, format and dimensions. Image, audio and video originals carry the metadata embedded in their files.
 
 Expand **Included Stage text** to read the exact Cast text and button titles carried in the ZIP. Each item lists its Stage placements and retained Score spans, including text whose saved position is outside the Stage frame or that appears later in a scene. Button titles show their saved target marker.

@@ -180,6 +180,8 @@ Use **Pause** or **Reset** while a Chart, Stage or Explore action is waiting for
 
 In **Score start**, choose a saved marker or choose a scene and enter its **Start frame**, starting at zero. The initial scene and frame appear in the review and the audience preview.
 
+Expand **Chart actions** to review the marker, scene and zero-based frame reached by each published Chart click. In Player, use **Activate** in **Chart as text** when a node is covered or too small to tap on the diagram.
+
 If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download. **Cancel** during validation ends the pending preview. An audience tab that has opened successfully keeps playing the reviewed version independently.
 
 Expand **Included audio and video originals** to play or seek through the complete recordings in the reviewed ZIP. Score timing and volume control what plays during the presentation. The packaged originals include their embedded audio and metadata.
