@@ -6,12 +6,7 @@ import type { WorkspaceDatabase } from '../storage/database';
 import { asWorkspaceStorage } from '../storage/adapter';
 import { type WorkspaceStorage } from '../storage/contracts';
 import { studioDevEnabled } from '../studio/feature';
-import {
-  projectTransferHasStudioOriginals,
-  verifyStudioProjectTransferOriginals,
-} from '../studio/transfer';
 import { historyDigest, historyGraph, historyJsonBytes, historyStorageFailure } from './codec';
-import { compareHistoryGraphs } from './compare';
 import {
   historyLimits,
   type HistoryLimits,
@@ -317,6 +312,7 @@ export class HistoryStore {
     return { snapshot, content };
   }
   async compare(diagramId: string, id: string, to: string = 'current'): Promise<HistoryComparison> {
+    const { compareHistoryGraphs } = await import('./compare');
     return this.db.atomic('r', historyGraphStoreNames, async (scope) => {
       const store = this.scoped(scope);
       const current = await store.current(diagramId);
@@ -356,6 +352,8 @@ export class HistoryStore {
           ['historySnapshots', 'historyContents'],
           (scope) => this.scoped(scope).readArchive(diagramId, id),
         );
+        const { projectTransferHasStudioOriginals, verifyStudioProjectTransferOriginals } =
+          await import('../studio/transfer');
         if (projectTransferHasStudioOriginals(content.graph.diagram))
           await verifyStudioProjectTransferOriginals(content.graph, signal);
         verifiedContentId = snapshot.contentId;
