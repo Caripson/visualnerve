@@ -101,6 +101,55 @@ it('requires exact source review before opening a worker, with approval kept onl
   expect(open).toHaveBeenCalledOnce();
 });
 
+it('disposes a worker that misses its initial response and retries with the same source approval', async () => {
+  vi.useFakeTimers();
+  try {
+    const graph = createStudioPhysicsExample('impulse');
+    const project = getStudioProject(graph)!;
+    const { content } = projectStudioPlayer(
+      graph,
+      { sceneIds: project.scenes.map(({ id }) => id), explainStepIds: [], controlIds: [] },
+      { seed: 1, durationSeconds: 2 },
+    );
+    const { open, commands, dispose } = workers();
+    let deliverOldState!: () => void;
+    const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+      if (open.mock.calls.length) return open(capture, update);
+      return open(capture, (message) => {
+        deliverOldState = () => update(message);
+      });
+    });
+    const [source] = runtime.sources;
+    runtime.approve(source.id, source.version, source.source);
+    const failure = expect(runtime.play()).rejects.toThrow(
+      'The presentation worker did not respond',
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.getState().initializing).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failure;
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(commands).not.toHaveBeenCalled();
+    expect(runtime.getState()).toMatchObject({
+      initializing: false,
+      live: undefined,
+      error: 'The presentation worker did not respond.',
+    });
+
+    await runtime.play();
+    expect(open).toHaveBeenCalledTimes(2);
+    const running = runtime.getState().live;
+    expect(running?.status).toBe('running');
+    deliverOldState();
+    expect(runtime.getState().live).toBe(running);
+    expect(runtime.getState().error).toBeUndefined();
+    expect(runtime.getState().approved.has(source.id)).toBe(true);
+    runtime.clear();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('verifies only the started and paused run, and discards a late verification from a closed run', async () => {
   const graph = createStudioPhysicsExample('bounce');
   const [scene] = getStudioProject(graph)!.scenes;

@@ -34,6 +34,8 @@ An authorized local REST or MCP client can prepare a ZIP from the saved revision
 
 **Local ZIP import.** Open `/player-runtime/` on a host that provides the standalone Player. Use **Open Player package** to select the ZIP from your device. This route uses the Player already loaded in the browser and checks that its runtime identity matches the archive. If it reports a mismatch, host the extracted package with its bundled runtime. In the local Studio development preview, the installed Player is served on the same origin. [Local Player](http://127.0.0.1:5183/player-runtime/)
 
+You can keep using the current presentation while Player checks another ZIP. If the check fails, the current run and its script approvals stay available. Opening a verified ZIP starts a fresh session, even when you reopen the same file. Selecting another ZIP during checking replaces the pending selection.
+
 Once the Player finishes loading and checking the package, keep that tab open to continue playing offline. The package supplies the model, images, and runtime without external content requests during playback. Opening the hosted page in a new tab or reloading it requires access to the hosting origin.
 
 ### Publish on a static HTTPS host
@@ -85,6 +87,8 @@ The package also retains Stage fades in those scenes. Player samples the artwork
 Player also uses the saved property bindings to sample current Work and body values from its run. A binding can change a sprite's position, rotation, scale, fill or tint, or opacity. Before a source publishes a value or if its captured body is absent during the run, Player uses the sprite's authored value.
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection and clears any unsubmitted Explore edits. Open **Model assumptions** beside the experiment when the packaged model includes a description.
+
+If the worker does not respond when opening a run, Player releases that worker. Choose **Play** again to start a fresh run.
 
 If the worker does not confirm an Explore change or a Chart or sprite activation within 10 seconds, Player reports the unconfirmed input and continues processing queued controls. The worker may already have accepted the input. Play can apply a queued activation, and Reset restores the authored values.
 

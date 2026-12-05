@@ -15,11 +15,12 @@ const base = new URL('./', location.href);
 
 function PlayerApp() {
   const [runtime, setRuntime] = useState<StudioPlayerRuntime>();
-  const [content, setContent] = useState<StudioPlayerContent>();
+  const [ready, setReady] = useState<{ content: StudioPlayerContent; key: number }>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const [loadKey, setLoadKey] = useState(0);
   const pending = useRef<AbortController | undefined>(undefined);
+  const main = useRef<HTMLElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   function load(work: (signal: AbortSignal) => Promise<StudioPlayerContent | undefined>) {
     pending.current?.abort();
@@ -28,13 +29,12 @@ function PlayerApp() {
     pending.current = request;
     setBusy(true);
     setError('');
-    setContent(undefined);
     void work(signal)
       .then(
         (next) => {
-          if (signal.aborted) return;
-          setContent(next);
-          setLoadKey((before) => before + 1);
+          if (signal.aborted || !next) return;
+          if (main.current?.contains(document.activeElement)) picker.current?.focus();
+          setReady((before) => ({ content: next, key: (before?.key ?? 0) + 1 }));
         },
         (cause) => {
           if (!signal.aborted)
@@ -70,10 +70,11 @@ function PlayerApp() {
         <label>
           Open Player package
           <input
+            ref={picker}
             aria-label="Open Player package"
             type="file"
             accept=".zip,application/zip"
-            disabled={!runtime || busy}
+            disabled={!runtime}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = '';
@@ -82,18 +83,16 @@ function PlayerApp() {
           />
         </label>
       </header>
-      <main>
-        {busy && (
-          <p className="standalone-player-status" role="status">
-            Checking Player files…
-          </p>
-        )}
+      <main ref={main}>
+        <div role="status">
+          {busy && <p className="standalone-player-status">Checking Player files…</p>}
+        </div>
         {error && (
           <p className="standalone-player-status" role="alert">
             {error}
           </p>
         )}
-        {content && <StudioStandalonePlayer key={loadKey} content={content} />}
+        {ready && <StudioStandalonePlayer key={ready.key} content={ready.content} />}
       </main>
     </>
   );

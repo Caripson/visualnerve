@@ -49,6 +49,16 @@ async function openStudio(page: Page, fixture = queue, title = 'Studio · Normal
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
 }
 
+async function openRedundancyExample(page: Page) {
+  await openStudio(page);
+  await page
+    .getByRole('group', { name: 'Studio mode', exact: true })
+    .getByRole('button', { name: 'Explore', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Open redundancy example', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Redundancy example', level: 1 })).toBeVisible();
+}
+
 async function downloadPackage(
   page: Page,
   {
@@ -1908,13 +1918,7 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
   browserName,
   page,
 }, testInfo) => {
-  await openStudio(page);
-  await page
-    .getByRole('group', { name: 'Studio mode', exact: true })
-    .getByRole('button', { name: 'Explore', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'Open redundancy example', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Redundancy example', level: 1 })).toBeVisible();
+  await openRedundancyExample(page);
   const archive = await downloadPackage(page, {
     controls: ['Offered load', 'Primary route', 'Reserve route'],
   });
@@ -2028,6 +2032,134 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
       charts.getByText('Last route: Waiting for traffic', { exact: true }),
     ).toBeVisible();
     await expect(stage.getByText('Failed deliveries: 0', { exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('keeps the active Player on rejected ZIP replacement and opens only the latest valid ZIP', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  await openRedundancyExample(page);
+  const archive = await downloadPackage(page, {
+    controls: ['Offered load', 'Primary route', 'Reserve route'],
+  });
+  const replacement = await downloadPackage(page, { controls: ['Reserve route'] });
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    const loadZip = (name: string, buffer: Buffer) =>
+      open.setInputFiles({ name, buffer, mimeType: 'application/zip' });
+    const reads = await standalone.evaluateHandle(() => {
+      const readFile = File.prototype.arrayBuffer;
+      let held: { name: string; release: () => void } | undefined;
+      File.prototype.arrayBuffer = async function (this: File) {
+        const bytes = await readFile.call(this);
+        if (this.name.startsWith('delayed-')) {
+          await new Promise<void>((release) => {
+            held = { name: this.name, release };
+          });
+        }
+        return bytes;
+      };
+      return {
+        pending: () => held?.name,
+        release: async () => {
+          held?.release();
+          held = undefined;
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        },
+      };
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const checking = standalone.getByText('Checking Player files…', { exact: true });
+    const error = standalone.getByRole('alert');
+    const status = player.getByLabel('Playback status', { exact: true });
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const controls = player.getByRole('region', { name: 'Explore controls', exact: true });
+    const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
+    const proposal = controls.getByRole('spinbutton', { name: 'Offered load value', exact: true });
+    const slider = controls.getByRole('slider', { name: 'Offered load slider', exact: true });
+    const reserve = controls.getByRole('checkbox', { name: 'Reserve route', exact: true });
+    const charts = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
+    const play = playerButton(player, 'Play');
+    const pause = playerButton(player, 'Pause');
+
+    await loadZip(archive.name, archive.bytes);
+    await expect(status).toHaveText('Ready');
+    const originalPlayer = await player.elementHandle();
+    const workerStarted = standalone.waitForEvent('worker');
+    await play.click();
+    const originalWorker = await workerStarted;
+    await expect(primary).toBeEnabled();
+    await expect(primary).toBeChecked();
+    await primary.press('Space');
+    await expect(primary).not.toBeChecked();
+    await expect(charts.getByText('Last route: Reserve route', { exact: true })).toBeVisible();
+    await pause.click();
+    await expect(status).toHaveText('Paused');
+    const pausedAt = (await clock.textContent())!;
+    await slider.press('End');
+    await expect(proposal).toHaveValue('7200');
+    await proposal.focus();
+
+    const assertPausedPlayer = async () => {
+      await expect(status).toHaveText('Paused');
+      await expect(clock).toHaveText(pausedAt);
+      await expect(primary).not.toBeChecked();
+      await expect(proposal).toHaveValue('7200');
+      await expect(proposal).toBeFocused();
+      expect(
+        await player.evaluate((element, original) => element === original, originalPlayer),
+      ).toBe(true);
+      expect(standalone.workers()).toEqual([originalWorker]);
+    };
+
+    await loadZip('delayed-invalid.zip', Buffer.from('not a ZIP'));
+    await expect(checking).toBeVisible();
+    await expect.poll(() => reads.evaluate((gate) => gate.pending())).toBe('delayed-invalid.zip');
+    await assertPausedPlayer();
+    await reads.evaluate((gate) => gate.release());
+    await expect(error).toHaveText('Invalid or unsupported Player ZIP package.');
+    await expect(checking).toBeHidden();
+    await assertPausedPlayer();
+
+    await play.click();
+    await expect(clock).not.toHaveText(pausedAt);
+    expect(standalone.workers()).toEqual([originalWorker]);
+    await pause.click();
+    await expect(status).toHaveText('Paused');
+    await loadZip('delayed-older.zip', archive.bytes);
+    await expect.poll(() => reads.evaluate((gate) => gate.pending())).toBe('delayed-older.zip');
+    await expect(open).toBeEnabled();
+    await expect(status).toHaveText('Paused');
+    await play.focus();
+
+    await loadZip(replacement.name, replacement.bytes);
+    await expect(status).toHaveText('Ready');
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(reserve).toBeChecked();
+    await expect(primary).toHaveCount(0);
+    await expect(proposal).toHaveCount(0);
+    await expect(open).toBeFocused();
+    expect(await originalPlayer.evaluate((element) => element.isConnected)).toBe(false);
+    await expect.poll(() => standalone.workers().length).toBe(0);
+    await reads.evaluate((gate) => gate.release());
+    await expect(checking).toBeHidden();
+    await expect(error).toHaveCount(0);
+    await expect(reserve).toBeChecked();
+    await expect(primary).toHaveCount(0);
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

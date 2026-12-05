@@ -273,6 +273,15 @@ export class StudioPlayerRuntime {
     run.client.send(message);
   }
 
+  private async waitForInitialState(run: Run, signal?: AbortSignal) {
+    try {
+      await this.wait(run, () => true, signal);
+    } catch (issue) {
+      if (this.run === run && !this.view.live && !signal?.aborted) this.stopRun();
+      throw issue;
+    }
+  }
+
   private async confirmInput(
     signal: AbortSignal,
     timeoutMessage: string,
@@ -308,7 +317,7 @@ export class StudioPlayerRuntime {
         this.run && !ended(this.view.live) && !this.run.workerError
           ? this.run
           : this.start(selection);
-      await this.wait(run, () => true);
+      await this.waitForInitialState(run);
       await this.setPaused(run, false);
     });
   }
@@ -404,7 +413,7 @@ export class StudioPlayerRuntime {
       const signal = requestSignal
         ? AbortSignal.any([requestSignal, run.lifetime.signal])
         : run.lifetime.signal;
-      await this.wait(run, () => true, signal);
+      await this.waitForInitialState(run, signal);
       signal.throwIfAborted();
       const intent = { kind: 'explore-set', controlId: id, value } as const;
       const client = run.client;
@@ -456,7 +465,7 @@ export class StudioPlayerRuntime {
     const signal = requestSignal
       ? AbortSignal.any([requestSignal, run.lifetime.signal])
       : run.lifetime.signal;
-    await this.wait(run, () => true, signal);
+    await this.waitForInitialState(run, signal);
     signal.throwIfAborted();
     if (this.run !== run) throw aborted();
     const { live } = this.view;
@@ -487,7 +496,7 @@ export class StudioPlayerRuntime {
           if (!current && !hasControls) return;
           const run = current ?? this.start(undefined, undefined, signal);
           try {
-            if (!current) await this.wait(run, () => true, signal);
+            if (!current) await this.waitForInitialState(run, signal);
             else if (reason === 'restart') await this.resetRun(run, signal);
             signal.throwIfAborted();
             const status = this.view.live?.status;
@@ -531,7 +540,7 @@ export class StudioPlayerRuntime {
           action.mode === 'reset' ? action.physicsScenarioId : undefined,
           signal,
         );
-        await this.wait(run, () => true, signal);
+        await this.waitForInitialState(run, signal);
         signal.throwIfAborted();
         this.send(run, { kind: 'studio-explain-marker', pause: step.pauseForExperiment });
         await this.wait(
