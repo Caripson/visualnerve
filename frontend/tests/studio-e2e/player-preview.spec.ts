@@ -12,7 +12,7 @@ import {
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
-import { openWorkspace } from './fixtures';
+import { openWorkspace, whiteboard } from './fixtures';
 import { toneWav } from './media-clip-fixtures';
 import {
   auditAudienceTraffic,
@@ -42,7 +42,7 @@ async function allowEditorSource(page: Page) {
   await expect(button(sources, 'Revoke execution trust')).toBeVisible();
 }
 
-test('discloses a body without a sprite and deduplicated audio originals in Player review', async ({
+test('discloses a body without a sprite and deduplicated image and audio originals in Player review', async ({
   page,
 }) => {
   const graph = createStudioPhysicsExample('bounce');
@@ -83,8 +83,58 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
     endFrame: (index + 1) * 30,
     volume: 0.5,
   }));
-  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
   await openWorkspace(page);
+  const [includedImage, omittedImage] = await Promise.all([
+    whiteboard(page, 'reference.png', '#c13453'),
+    whiteboard(page, 'omitted.png', '#214e67'),
+  ]);
+  project.assets = [includedImage, omittedImage].map(({ buffer }) => ({
+    id: crypto.randomUUID(),
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    byteLength: buffer.length,
+    widthPx: 520,
+    heightPx: 320,
+    data: buffer.toString('base64'),
+    sha256: createHash('sha256').update(buffer).digest('hex'),
+  }));
+  const privateScene = { id: crypto.randomUUID(), name: 'Private pictures', frameCount: 60 };
+  const privateChannel = { id: crypto.randomUUID(), sceneId: privateScene.id, name: 'Images' };
+  project.scenes.push(privateScene);
+  project.channels.push(privateChannel);
+  for (const [index, name] of [
+    'Reference artwork',
+    'Off-frame copy',
+    'Unpublished image',
+  ].entries()) {
+    const castId = crypto.randomUUID();
+    const spriteId = crypto.randomUUID();
+    const asset = project.assets[index === 2 ? 1 : 0];
+    project.cast.push({ id: castId, name, content: { kind: 'asset', assetId: asset.id } });
+    project.sprites.push({
+      id: spriteId,
+      castId,
+      name,
+      opacity: 1,
+      transform: {
+        xPx: index === 1 ? 3000 : 24,
+        yPx: 24,
+        widthPx: 130,
+        heightPx: 80,
+        rotationRad: 0,
+      },
+    });
+    if (index === 2)
+      project.spans.push({
+        id: crypto.randomUUID(),
+        spriteId,
+        channelId: privateChannel.id,
+        firstFrame: 0,
+        endFrame: 60,
+      });
+  }
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'review-bodies-and-audio.json',
     mimeType: 'application/json',
@@ -94,7 +144,7 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
   const dialog = await openExport(page);
   const included = await review(dialog);
   await expect(included.getByText('Model assumptions', { exact: true })).toHaveCount(0);
-  await expect(included.getByText('Included descriptions', { exact: true })).toHaveCount(0);
+  await expect(included.getByText('Included Chart content', { exact: true })).toHaveCount(0);
   await expect(included.getByText(/^(Viewer|Internal) controls · /)).toHaveCount(0);
   await included.getByText('Included physics bodies (3)', { exact: true }).click();
   await expect(included.getByText(/planck@1\.4\.2 · 50 ticks per physics step/)).toContainText(
@@ -116,6 +166,22 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
     'Opening tone, Repeated tone · WAV audio · 1 s',
   );
   await expect(included.getByText('Unpublished take', { exact: true })).toHaveCount(0);
+  await included.getByText('Included image originals (1)', { exact: true }).press('Enter');
+  const imageLabel = 'Reference artwork, Off-frame copy';
+  const originalImage = included.getByRole('img', {
+    name: `Included original · ${imageLabel}`,
+    exact: true,
+  });
+  await expect(originalImage).toHaveCount(0);
+  await included
+    .getByText(`${imageLabel} · image/png · 520 × 320 px`, { exact: true })
+    .press('Enter');
+  await expect(originalImage).toBeVisible();
+  await expect
+    .poll(() => originalImage.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+    .toBe(520);
+  const reviewedImage = await originalImage.getAttribute('src');
+  await expect(included.getByText(/Unpublished image/)).toHaveCount(0);
 
   const download = page.waitForEvent('download');
   await button(dialog, 'Download Player package').click();
@@ -127,6 +193,8 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
   expect(published.bodies).toContainEqual(extra);
   expect(published.sprites.some(({ bodyId }) => bodyId === extra.id)).toBe(false);
   expect(published.mediaAssets?.map(({ id }) => id)).toEqual([project.mediaAssets[0].id]);
+  expect(published.assets).toEqual([project.assets[0]]);
+  expect(reviewedImage).toBe(`data:image/png;base64,${published.assets[0].data}`);
 });
 
 test('reviews packaged sprite, span, frame and model Behavior assignments and values', async ({
@@ -750,7 +818,9 @@ test('reports a rejected audience preview and retries the same reviewed package'
     await route.fulfill({ json: descriptor });
   });
   const opened = context.waitForEvent('page');
-  await button(dialog, 'Open audience preview').click();
+  const previewButton = button(dialog, 'Open audience preview');
+  await previewButton.focus();
+  await page.keyboard.press('Enter');
   const failed = await opened;
   const mismatch = 'This package needs its included Player runtime.';
   await expect(failed.getByRole('alert')).toContainText(mismatch);
@@ -759,12 +829,36 @@ test('reports a rejected audience preview and retries the same reviewed package'
   const rejected = await reviewedDigest(page);
   await expect(included.getByText(revision!, { exact: true })).toBeVisible();
   await expect(button(dialog, 'Download Player package')).toBeEnabled();
+  await page.bringToFront();
+  await expect(previewButton).toBeFocused();
   await failed.close();
 
   await context.unroute(runtimePath);
-  const { tab } = await preview(context, dialog, title);
+  let markRequest!: () => void;
+  const requested = new Promise<void>((resolve) => (markRequest = resolve));
+  let releaseRuntime!: () => void;
+  const ready = new Promise<void>((resolve) => (releaseRuntime = resolve));
+  await context.route(runtimePath, async (route) => {
+    markRequest();
+    await ready;
+    await route.continue();
+  });
+  const retry = context.waitForEvent('page');
+  await previewButton.press('Enter');
+  const cancel = button(dialog, 'Cancel');
+  try {
+    await requested;
+    await page.bringToFront();
+    await cancel.focus();
+  } finally {
+    releaseRuntime();
+  }
+  const tab = await retry;
+  await expect(tab.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await context.unroute(runtimePath);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await expect(button(dialog, 'Download Player package')).toBeEnabled();
+  await expect(cancel).toBeFocused();
   expect(await reviewedDigest(page)).toEqual(rejected);
   const downloading = page.waitForEvent('download');
   await button(dialog, 'Download Player package').click();
@@ -849,8 +943,14 @@ test('changes the audience selection and cancels review without downloading or u
     firstReview.getByText('Viewer controls · Primary route', { exact: true }),
   ).toBeVisible();
   await expect(firstReview.getByText(/^Score start · /)).toHaveCount(0);
-  const first = await preview(context, dialog, 'Redundancy example');
-  const firstControls = first.player.getByRole('region', { name: 'Explore controls', exact: true });
+  const previewButton = button(dialog, 'Open audience preview');
+  const opened = context.waitForEvent('page');
+  await previewButton.press('Enter');
+  const first = await opened;
+  await expect(
+    first.getByRole('heading', { name: 'Redundancy example', exact: true }),
+  ).toBeVisible();
+  const firstControls = first.getByRole('region', { name: 'Explore controls', exact: true });
   await expect(
     firstControls.getByRole('checkbox', { name: 'Primary route', exact: true }),
   ).toBeVisible();
@@ -858,7 +958,17 @@ test('changes the audience selection and cancels review without downloading or u
     firstControls.getByRole('checkbox', { name: 'Reserve route', exact: true }),
   ).toHaveCount(0);
 
-  await button(dialog, 'Change selection').click();
+  await page.bringToFront();
+  await expect(previewButton).toBeFocused();
+  const changeSelection = button(dialog, 'Change selection');
+  await changeSelection.focus();
+  await page.keyboard.press('Enter');
+  const selection = dialog.getByRole('group', { name: 'Package selection', exact: true });
+  const firstOption = selection.getByRole('checkbox').first();
+  await expect(firstOption).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(firstOption).toBeChecked();
+  await page.keyboard.press('Space');
   await expect(button(dialog, 'Open audience preview')).toHaveCount(0);
   await expect(button(dialog, 'Download Player package')).toHaveCount(0);
   await primary.uncheck();
@@ -884,7 +994,7 @@ test('changes the audience selection and cancels review without downloading or u
   await expect(dialog).toBeHidden();
   expect(downloads).toEqual([]);
   expect(writes).toEqual([]);
-  await first.tab.close();
+  await first.close();
   await second.tab.close();
 });
 
@@ -991,25 +1101,30 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   await expect(reviewedAssumptions).toBeHidden();
   await included.getByText('Model assumptions', { exact: true }).press('Enter');
   await expect(reviewedAssumptions).toBeVisible();
-  await included.getByText('Included descriptions', { exact: true }).press('Enter');
-  const descriptions = included.locator('details[open]').filter({
-    has: page.getByText('Included descriptions', { exact: true }),
+  const chartSummary = included.getByText('Included Chart content', { exact: true });
+  const inventory = chartSummary.locator('..');
+  const chartNodes = inventory.getByRole('list', { name: 'Included Chart nodes', exact: true });
+  const chartConnections = inventory.getByRole('list', {
+    name: 'Included Chart connections',
+    exact: true,
   });
-  await expect(descriptions.locator('dt')).toHaveText([
-    `Diagram · ${graph.diagram.name}`,
-    `Chart node · ${arrivals.title}`,
-    `Chart connection · ${connection.label} · ${arrivals.title} → ${routing.title}`,
-  ]);
-  await expect(descriptions.locator('dd')).toHaveText([
-    diagramDescription,
-    nodeDescription,
-    connectionDescription,
-  ]);
-  await expect(descriptions.locator('dd').first()).toHaveJSProperty(
+  await expect(chartNodes).toHaveCount(0);
+  await chartSummary.press('Enter');
+  await expect(chartNodes.getByText(routing.title, { exact: true })).toBeVisible();
+  await expect(chartNodes.getByText(nodeDescription, { exact: true })).toBeVisible();
+  await expect(
+    chartConnections.getByText(`${connection.label} · ${arrivals.title} → ${routing.title}`, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(chartConnections.getByText(connectionDescription, { exact: true })).toBeVisible();
+  await expect(inventory.getByText(diagramDescription, { exact: true })).toHaveJSProperty(
     'textContent',
     diagramDescription,
   );
-  await expect(descriptions).not.toContainText(excluded.description!);
+  await expect(inventory).not.toContainText(excluded.description!);
+  await expect(inventory).not.toContainText(excluded.title);
+  const reviewedChartTitles = await chartNodes.locator('li > strong').allTextContents();
   await included.getByText('Explain steps and Explore controls', { exact: true }).click();
   const stepDetails = (title: string) =>
     included.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
@@ -1099,6 +1214,7 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     connectionDescription,
   );
   expect(content.graph.nodes.some(({ title }) => title === excluded.title)).toBe(false);
+  expect(reviewedChartTitles).toEqual(content.graph.nodes.map(({ title }) => title));
   const packed = getStudioProject(content.graph)!;
   expect(packed.scenes).toEqual([]);
   const [packedLoad, packedPrimary, packedReserve, packedStaffing] = packed.exploreControls!;
@@ -1110,4 +1226,110 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     undefined,
   ]);
   await tab.close();
+});
+
+test('discloses the saved model descriptions and scenario overrides in the Player ZIP', async ({
+  page,
+}) => {
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  project.scenes.push({ id: crypto.randomUUID(), name: 'Published Score scene', frameCount: 60 });
+  const model = graph.simulation!;
+  const subprocess = {
+    id: crypto.randomUUID(),
+    name: 'Staging',
+    description: 'Subprocess review text.\n  Indented operating note.',
+  };
+  const source = model.nodes.find(({ type }) => type === 'source')!;
+  const mirrored = model.nodes.find(({ type }) => type === 'work')!;
+  const chartSource = graph.nodes.find(({ id }) => id === source.id)!;
+  const chartMirror = graph.nodes.find(({ id }) => id === mirrored.id)!;
+  source.processId = subprocess.id;
+  source.description = chartSource.description = 'Source node description.';
+  mirrored.description = chartMirror.description = 'Shared Chart and model description.';
+  model.processes = [subprocess];
+  const scenario = {
+    id: 'public-staffing',
+    name: 'Public staffing',
+    description: 'Scenario description.\n  Keep this indentation.',
+    overrides: {
+      processes: {
+        [subprocess.id]: { name: 'Staging override', description: 'Scenario subprocess text.' },
+      },
+      nodes: {
+        [source.id]: { description: 'Scenario node text.\n  With indentation.' },
+        [mirrored.id]: { description: null },
+      },
+    },
+  };
+  const excluded = {
+    id: 'private-staffing',
+    name: 'Private staffing',
+    description: 'Unpublished private scenario description.',
+    overrides: {
+      processes: { [subprocess.id]: { description: 'Unpublished subprocess override.' } },
+      nodes: { [source.id]: { description: 'Unpublished node override.' } },
+    },
+  };
+  model.scenarios = [scenario, excluded];
+
+  await openWorkspace(page);
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'model-description-review.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption(scenario.id);
+  const included = await review(dialog);
+  const heading = included.getByText('Included model descriptions', { exact: true });
+  await heading.press('Enter');
+  const descriptions = included.locator('details[open]').filter({
+    has: page.getByText('Included model descriptions', { exact: true }),
+  });
+  await expect(descriptions.locator('dt')).toHaveText([
+    `Subprocess · ${subprocess.name}`,
+    `Scenario · ${scenario.name}`,
+    `Scenario · ${scenario.name} · Subprocess override · Staging override`,
+    `Scenario · ${scenario.name} · Model node override · ${source.name}`,
+    `Scenario · ${scenario.name} · Model node override · ${mirrored.name}`,
+  ]);
+  const values = [
+    subprocess.description,
+    scenario.description,
+    scenario.overrides.processes[subprocess.id].description,
+    scenario.overrides.nodes[source.id].description!,
+    'Clears the description',
+  ];
+  for (const [index, value] of values.entries()) {
+    await expect(descriptions.locator('dd').nth(index)).toHaveJSProperty('textContent', value);
+  }
+  await expect(descriptions).not.toContainText(chartMirror.description);
+  await expect(descriptions).not.toContainText(chartSource.description);
+  await expect(descriptions).not.toContainText(/Unpublished/);
+  const chartContent = included.getByText('Included Chart content', { exact: true });
+  await expect(chartContent).toBeVisible();
+  await chartContent.press('Enter');
+  await expect(included.getByText(chartMirror.description, { exact: true })).toBeVisible();
+  await expect(included.getByText(chartSource.description, { exact: true })).toBeVisible();
+  await included.getByText('Model assumptions', { exact: true }).press('Enter');
+  await expect(included.getByText(model.description!, { exact: true })).toBeVisible();
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const files = unzipSync(await readFile((await (await downloading).path())!));
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const packed = content.graph.simulation!;
+  expect(packed.processes).toEqual([subprocess]);
+  expect(packed.nodes.find(({ id }) => id === source.id)?.description).toBe(source.description);
+  expect(packed.scenarios).toEqual([scenario]);
+  expect(content.graph.nodes.find(({ id }) => id === mirrored.id)?.description).toBe(
+    chartMirror.description,
+  );
 });

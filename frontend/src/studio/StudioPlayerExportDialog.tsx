@@ -27,6 +27,8 @@ import { openStudioPlayerPreview } from './player/preview';
 import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
 import { suggestedStudioScoreDurationSeconds } from './score-tempo';
 import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
+import { StudioPlayerImageReview } from './StudioPlayerImageReview';
+import { StudioPlayerModelContentReview } from './StudioPlayerModelContentReview';
 import {
   StudioPlayerExplainPlaybackReview,
   StudioPlayerPlaybackReview,
@@ -208,6 +210,7 @@ function PackageMedia({ project }: { project: StudioProjectV1 }) {
   return (
     <details>
       <summary>Included audio and video originals ({originals.length})</summary>
+      <p>The package includes the original files and their embedded metadata.</p>
       <ul>
         {originals.map((asset) => (
           <li key={asset.id}>
@@ -222,51 +225,56 @@ function PackageMedia({ project }: { project: StudioProjectV1 }) {
   );
 }
 
-function PackageDescriptions({ graph }: { graph: Graph }) {
+const connectionMarker = { forward: '→', backward: '←', both: '↔', none: '–' } as const;
+
+function PackageChartContent({ graph }: { graph: Graph }) {
   const [open, setOpen] = useState(false);
   const { diagram, nodes, edges } = graph;
-  const describedNodes = nodes.filter(({ description }) => description?.trim());
-  const describedEdges = edges.filter(({ description }) => description?.trim());
-  if (!diagram.description?.trim() && !describedNodes.length && !describedEdges.length) return null;
-
-  const connectionMarker = { forward: '→', backward: '←', both: '↔', none: '–' };
   const nodeTitles = open ? new Map(nodes.map(({ id, title }) => [id, title])) : undefined;
+  if (!diagram.description?.trim() && !nodes.length && !edges.length) return null;
+
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Included descriptions</summary>
+      <summary>Included Chart content</summary>
       {nodeTitles && (
-        <dl style={{ whiteSpace: 'pre-wrap' }}>
+        <div className="studio-player-chart-review">
           {diagram.description?.trim() && (
             <div>
-              <dt>
-                <strong>Diagram · {diagram.name}</strong>
-              </dt>
-              <dd>{diagram.description}</dd>
+              <h4>Diagram description</h4>
+              <p>{diagram.description}</p>
             </div>
           )}
-          {describedNodes.map(({ id, title, description }) => (
-            <div key={id}>
-              <dt>
-                <strong>Chart node · {title}</strong>
-              </dt>
-              <dd>{description}</dd>
+          {nodes.length > 0 && (
+            <div>
+              <h4>Nodes</h4>
+              <ul aria-label="Included Chart nodes">
+                {nodes.map(({ id, title, description }) => (
+                  <li key={id}>
+                    <strong>{title}</strong>
+                    {description?.trim() && <p>{description}</p>}
+                  </li>
+                ))}
+              </ul>
             </div>
-          ))}
-          {describedEdges.map(
-            ({ id, label, sourceNodeId, targetNodeId, direction, description }) => (
-              <div key={id}>
-                <dt>
-                  <strong>
-                    Chart connection · {label?.trim() ? `${label} · ` : ''}
-                    {nodeTitles.get(sourceNodeId)} {connectionMarker[direction]}{' '}
-                    {nodeTitles.get(targetNodeId)}
-                  </strong>
-                </dt>
-                <dd>{description}</dd>
-              </div>
-            ),
           )}
-        </dl>
+          {edges.length > 0 && (
+            <div>
+              <h4>Connections</h4>
+              <ul aria-label="Included Chart connections">
+                {edges.map(({ id, label, sourceNodeId, targetNodeId, direction, description }) => (
+                  <li key={id}>
+                    <strong>
+                      {label?.trim() ? `${label} · ` : ''}
+                      {nodeTitles.get(sourceNodeId)} {connectionMarker[direction]}{' '}
+                      {nodeTitles.get(targetNodeId)}
+                    </strong>
+                    {description?.trim() && <p>{description}</p>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
     </details>
   );
@@ -337,10 +345,15 @@ export function StudioPlayerExportDialog({
   const [error, setError] = useState('');
   const request = useRef<Request | undefined>(undefined);
   const reviewRegion = useRef<HTMLElement>(null);
+  const selectionRegion = useRef<HTMLFieldSetElement>(null);
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const returnToSelection = useRef(false);
+  const restorePreviewFocus = useRef(false);
 
   function cancel() {
     const active = request.current;
     request.current = undefined;
+    restorePreviewFocus.current = false;
     active?.cancel.abort();
     active?.operation?.dispose();
   }
@@ -364,7 +377,29 @@ export function StudioPlayerExportDialog({
   }, [preparation]);
   useLayoutEffect(() => {
     if (reviewed) reviewRegion.current?.focus();
+    else if (returnToSelection.current) {
+      returnToSelection.current = false;
+      const selection = selectionRegion.current;
+      const firstOption = selection?.querySelector<HTMLElement>('input:enabled, select:enabled');
+      (firstOption ?? selection)?.focus();
+    }
   }, [reviewed]);
+  useLayoutEffect(() => {
+    const trigger = previewButton.current;
+    if (activity || !trigger || !restorePreviewFocus.current) return;
+    const doc = trigger.ownerDocument;
+    const restore = () => {
+      restorePreviewFocus.current = false;
+      if (doc.activeElement === doc.body) trigger.focus({ preventScroll: true });
+    };
+    if (doc.hasFocus()) {
+      restore();
+      return;
+    }
+    const authorWindow = doc.defaultView;
+    authorWindow?.addEventListener('focus', restore, { once: true });
+    return () => authorWindow?.removeEventListener('focus', restore);
+  }, [activity, reviewed]);
 
   function guardFor(active: Request, operation: WorkspaceOperation): ExportGuard {
     const signals = [operation.signal, active.cancel.signal];
@@ -450,6 +485,10 @@ export function StudioPlayerExportDialog({
     const active = request.current;
     if (busy || !reviewed || !active?.operation) return;
     const guard = guardFor(active, active.operation);
+    const trigger = previewButton.current;
+    const doc = trigger?.ownerDocument;
+    restorePreviewFocus.current =
+      !!doc && (doc.activeElement === trigger || doc.activeElement === doc.body);
     setActivity('preview');
     setError('');
     try {
@@ -576,25 +615,18 @@ export function StudioPlayerExportDialog({
                   ` · ${model.scenarios.map(({ name }) => name).join(', ')}`}
               </p>
             )}
-            <PackageDescriptions graph={reviewed.content.graph} />
+            <PackageChartContent graph={reviewed.content.graph} />
             {modelAssumptions && (
               <details>
                 <summary>Model assumptions</summary>
                 <p>{modelAssumptions}</p>
               </details>
             )}
+            <StudioPlayerModelContentReview graph={reviewed.content.graph} />
             <PackageExploreValues scope="Viewer" controls={viewerControls} />
             <PackageExploreValues scope="Internal" controls={internalControls} />
             <StudioPlayerStageTextReview project={prepared} />
-            {!!prepared.assets.length && (
-              <p>
-                Images included · {prepared.assets.length} ·{' '}
-                {prepared.cast
-                  .filter(({ content }) => content.kind === 'asset')
-                  .map(({ name }) => name)
-                  .join(', ')}
-              </p>
-            )}
+            <StudioPlayerImageReview project={prepared} />
             <PackageMedia project={prepared} />
             <PackagePhysics
               project={prepared}
@@ -612,9 +644,11 @@ export function StudioPlayerExportDialog({
           </section>
         ) : !preparation ? (
           <fieldset
+            ref={selectionRegion}
             disabled={busy}
             className="studio-player-export-selection"
             aria-label="Package selection"
+            tabIndex={-1}
           >
             <PickList
               title="Score scenes"
@@ -742,6 +776,7 @@ export function StudioPlayerExportDialog({
               disabled={busy}
               onClick={() => {
                 cancel();
+                returnToSelection.current = true;
                 setReviewed(undefined);
                 setError('');
               }}
@@ -758,7 +793,12 @@ export function StudioPlayerExportDialog({
             Cancel
           </button>
           {reviewed && (
-            <button type="button" disabled={busy} onClick={() => void preview()}>
+            <button
+              ref={previewButton}
+              type="button"
+              disabled={busy}
+              onClick={() => void preview()}
+            >
               Open audience preview
             </button>
           )}

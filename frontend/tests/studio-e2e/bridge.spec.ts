@@ -7466,12 +7466,11 @@ test('REST and MCP prepare one Player package for local review of the exact save
     const mcp = client(request, 'mcp');
     await bridgeAccess(page, request, 'write', bridge);
     const title = 'Studio prepared publication';
-    const initial = await rest<Graph>(
-      '/import',
-      'POST',
-      { format: 'json', data: blankGraph(title) },
-      201,
-    );
+    const graph = blankGraph(title);
+    const includedNode = newNode(graph.diagram.id, { title: 'Linked before review' });
+    const omittedNode = newNode(graph.diagram.id, { title: 'Unlinked Chart note' });
+    graph.nodes.push(includedNode, omittedNode);
+    const initial = await rest<Graph>('/import', 'POST', { format: 'json', data: graph }, 201);
     const graphPath = `/diagrams/${initial.diagram.id}`;
     const studio = `${graphPath}/studio`;
     const prepare = `${studio}/player-packages/prepare`;
@@ -7502,6 +7501,7 @@ test('REST and MCP prepare one Player package for local review of the exact save
           type: 'sprite.place',
           spriteId,
           castId,
+          nodeId: includedNode.id,
           position: { xPx: 20, yPx: 20, widthPx: 80, heightPx: 40 },
         },
         { type: 'span.upsert', span },
@@ -7587,6 +7587,14 @@ test('REST and MCP prepare one Player package for local review of the exact save
         { type: 'span.upsert', span: { ...span, firstFrame: 4, endFrame: 40 } },
       ],
     });
+    const updatedNodeTitle = 'Linked after review';
+    const capturedNode = captured.nodes.find(({ id }) => id === includedNode.id)!;
+    expect(
+      await mcp(`/nodes/${includedNode.id}`, 'PATCH', {
+        version: capturedNode.version,
+        title: updatedNodeTitle,
+      }),
+    ).toMatchObject({ title: updatedNodeTitle });
     expect(await mcp(prepare, 'POST', proposal, 409)).toMatchObject({ code: 'VERSION_CONFLICT' });
     expect(await pendingPackage()).toEqual(prepared);
     await page.getByRole('button', { name: title, exact: true }).click();
@@ -7614,6 +7622,11 @@ test('REST and MCP prepare one Player package for local review of the exact save
     await expect(
       review.getByText(`Scenes included · ${scene.name}`, { exact: true }),
     ).toBeVisible();
+    await review.getByText('Included Chart content', { exact: true }).press('Enter');
+    const chart = review.getByRole('list', { name: 'Included Chart nodes', exact: true });
+    await expect(chart.getByRole('listitem')).toHaveText([includedNode.title]);
+    await expect(chart).not.toContainText(updatedNodeTitle);
+    await expect(chart).not.toContainText(omittedNode.title);
     await review.getByText('Inspect package data and manifest', { exact: true }).click();
     const inspection = JSON.parse((await review.locator('pre').textContent())!);
     expect(inspection).toMatchObject({
@@ -7662,6 +7675,9 @@ test('REST and MCP prepare one Player package for local review of the exact save
       manifest.content.sha256,
     );
     expect(getStudioProject(content.graph)).toMatchObject({ scenes: [scene], spans: [span] });
+    expect(content.graph.nodes.map(({ title }: { title: string }) => title)).toEqual([
+      includedNode.title,
+    ]);
     expect(downloads).toEqual([file.suggestedFilename()]);
     expect(browserWrites).toEqual([]);
     await expect(dialog).toBeHidden();
