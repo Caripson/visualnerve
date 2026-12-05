@@ -95,7 +95,7 @@ test('places Score above Charts from Window and reclaims the bottom area when Sc
   const score = panel(page, 'Score');
   const siteNavigation = page.getByRole('navigation', { name: 'Site', exact: true });
 
-  for (const width of [1024, 1440]) {
+  for (const width of [901, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const window = windowMenu(page).getByRole('button', { name: 'Window', exact: true });
     await window.click();
@@ -111,6 +111,7 @@ test('places Score above Charts from Window and reclaims the bottom area when Sc
         .getByRole('link', { name, exact: true })
         .click({ trial: true, timeout: 2500 });
     }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await window.press('Escape');
   }
 

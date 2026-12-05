@@ -219,6 +219,35 @@ test('compact workspace navigation stays accessible in welcome and in an open di
   expect(errors).toEqual([]);
 });
 
+test.describe('desktop workspace navigation', () => {
+  test.use({ hasTouch: false });
+
+  test('keeps long translated links inline just above the compact breakpoint', async ({ page }) => {
+    await encryptedWorkspace(page);
+    const catalogs = new LocaleCatalogLoader();
+    let active = await catalogs.load('en');
+    for (const locale of ['es', 'fr'] as const) {
+      await page.setViewportSize({ width: 1440, height: 980 });
+      await page.getByRole('button', { name: active['privacy.localBadge.accessibleName'] }).click();
+      active = await catalogs.load(locale);
+      await page.getByTestId('app-language').selectOption(locale);
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      await page.getByRole('dialog').locator('.modal-heading button').click();
+
+      const nav = page.locator('#workspace-site-nav');
+      for (const width of [901, 960]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(nav).toBeInViewport({ ratio: 1 });
+        await expect(nav.getByRole('link')).toHaveCount(7);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        await nav
+          .getByRole('link', { name: active['chrome.apiReference'], exact: true })
+          .click({ trial: true });
+      }
+    }
+  });
+});
+
 test('Help and private API share inline compact links that activate directly by touch and keyboard', async ({
   page,
 }) => {
