@@ -15,6 +15,7 @@ import {
   validateStudioGraph,
 } from './document';
 import { placeStudioImage, studioPlacementTransform, type StudioImagePosition } from './images';
+import { readStudioStillSpanDuration } from './placement-preferences';
 import type { StudioKeyframeInput } from './keyframes';
 import { studioMediaFrameCount } from './media-definition';
 
@@ -22,7 +23,12 @@ const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
 
 export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame'>;
-export type StudioStageScoreTarget = { sceneId?: string; channelId?: string; frame: number };
+export type StudioStageScoreTarget = {
+  sceneId?: string;
+  channelId?: string;
+  frame: number;
+  stillDurationFrames?: number;
+};
 export type StudioSpanRangeEdit = { spanId: string } & ScoreRange;
 export const studioSpanRangeEditLimit = 256;
 export const studioSpriteOrders = ['forward', 'backward', 'front', 'back'] as const;
@@ -227,13 +233,14 @@ export function addStudioSpan(
   spriteId: string,
   channelId: string,
   firstFrame?: number,
+  stillDurationFrames?: number,
 ) {
   const studio = editableProject(graph);
   const channel = studio.channels.find(({ id }) => id === channelId);
   const scene = studio.scenes.find(({ id }) => id === channel?.sceneId);
   if (!scene) throw new StorageError(422, 'Choose a Score channel.');
   const sprite = studio.sprites.find(({ id }) => id === spriteId);
-  const length = videoSpanFrames(studio, sprite) ?? defaultSpanFrames;
+  const length = spriteSpanDuration(studio, sprite, stillDurationFrames) ?? defaultSpanFrames;
   const visibleChannels = new Set(
     studio.channels.filter(({ sceneId }) => sceneId === scene.id).map(({ id }) => id),
   );
@@ -278,11 +285,17 @@ export function addStudioSpan(
   };
 }
 
-function videoSpanFrames(studio: StudioProjectV1, sprite?: SpriteInstance) {
+function spriteSpanDuration(
+  studio: StudioProjectV1,
+  sprite?: SpriteInstance,
+  stillDurationFrames?: number,
+) {
   const member = studio.cast.find(({ id }) => id === sprite?.castId);
   const assetId = member?.content.kind === 'media' ? member.content.assetId : undefined;
   const media = studio.mediaAssets?.find(({ id }) => id === assetId);
-  return media?.kind === 'video' ? studioMediaFrameCount(media) : undefined;
+  return media?.kind === 'video'
+    ? studioMediaFrameCount(media)
+    : readStudioStillSpanDuration(stillDurationFrames);
 }
 
 export function placeStudioSpriteAtPlayhead(
@@ -312,13 +325,13 @@ export function placeStudioSpriteAtPlayhead(
   const channels = channel
     ? studio.channels
     : [...studio.channels, { id: channelId, sceneId: scene.id, name: sprite.name }];
-  const videoFrames = videoSpanFrames(studio, sprite);
+  const duration = spriteSpanDuration(studio, sprite, target.stillDurationFrames);
   const endFrame = studio.spans.reduce(
     (end, item) =>
       item.channelId === channelId && item.firstFrame > frame
         ? Math.min(end, item.firstFrame)
         : end,
-    videoFrames === undefined ? scene.frameCount : Math.min(scene.frameCount, frame + videoFrames),
+    duration === undefined ? scene.frameCount : Math.min(scene.frameCount, frame + duration),
   );
   const span: ScoreSpan = {
     id: crypto.randomUUID(),

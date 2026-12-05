@@ -34,6 +34,7 @@ import { studioCastDragType } from './StudioCastPanel';
 import { ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
+import { readStudioStillSpanDuration } from './placement-preferences';
 import {
   scriptMenuAnchor,
   StudioContextMenu,
@@ -80,6 +81,10 @@ interface StudioScoreProps {
   onRemoveChannel?: (channelId: string) => void;
   onRenameChannel?: (channelId: string, name: string) => void;
   onMoveChannel?: (channelId: string, index: number) => void;
+  placementPreferences?: {
+    stillDurationFrames?: number;
+    save: (frames?: number) => Promise<void>;
+  };
   onToggleChannelHidden?: (channelId: string) => void;
   onToggleChannelSolo?: (channelId: string) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
@@ -529,6 +534,86 @@ function ScoreChannelRenameDialog({
           </button>
           <button type="submit" className="primary">
             Save name
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ScorePlacementPreferences({
+  stillDurationFrames,
+  save,
+  close,
+}: NonNullable<StudioScoreProps['placementPreferences']> & { close: () => void }) {
+  const [draft, setDraft] = useState(stillDurationFrames?.toString() ?? '');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const description = useId();
+  const errorId = `${description}-error`;
+
+  async function submit() {
+    const frames = readStudioStillSpanDuration(Number(draft));
+    if (input.current?.validity.badInput || (draft && frames === undefined)) {
+      setError('Enter a positive whole number of frames or leave the field blank.');
+      input.current?.focus();
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      await save(frames);
+      close();
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'The preference could not be saved.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal title="Score placement preferences" close={close} dismissible={!saving}>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving) void submit();
+        }}
+      >
+        <label className="field">
+          New sprite duration (frames)
+          <input
+            data-modal-initial-focus
+            ref={input}
+            type="number"
+            min={1}
+            step={1}
+            value={draft}
+            readOnly={saving}
+            onChange={(event) => {
+              setDraft(event.currentTarget.value);
+              setError('');
+            }}
+            aria-invalid={!!error || undefined}
+            aria-describedby={error ? `${description} ${errorId}` : description}
+          />
+        </label>
+        <p id={description} className="muted">
+          Applies to new still artwork in this workspace. Leave blank for the usual placement
+          lengths.
+        </p>
+        {error && (
+          <p id={errorId} className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button type="button" disabled={saving} onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={saving}>
+            Save preferences
           </button>
         </div>
       </form>
@@ -1249,6 +1334,7 @@ export function StudioScore({
   onRemoveChannel,
   onRenameChannel,
   onMoveChannel,
+  placementPreferences,
   onToggleChannelHidden,
   onToggleChannelSolo,
   onDropCast,
@@ -1290,6 +1376,7 @@ export function StudioScore({
   const [pointEditor, setPointEditor] = useState<PointEditorSelection>();
   const [selectedChannelId, setSelectedChannelId] = useState<string>();
   const [renamingChannelId, setRenamingChannelId] = useState<string>();
+  const [editingPlacementPreferences, setEditingPlacementPreferences] = useState(false);
   const [selectedAudioId, setSelectedAudioId] = useState<string>();
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
@@ -2398,6 +2485,11 @@ export function StudioScore({
       });
     }
   }
+  if (placementPreferences && activeMenu?.kind === 'edit')
+    menuItems.push({
+      label: 'Placement Preferences',
+      choose: () => setEditingPlacementPreferences(true),
+    });
 
   return (
     <section
@@ -2435,6 +2527,15 @@ export function StudioScore({
           />,
           document.fullscreenElement ?? document.body,
         )}
+      {editingPlacementPreferences &&
+        placementPreferences &&
+        createPortal(
+          <ScorePlacementPreferences
+            {...placementPreferences}
+            close={() => setEditingPlacementPreferences(false)}
+          />,
+          document.fullscreenElement ?? document.body,
+        )}
       <header className="studio-score-header">
         <h2 id={heading}>Score</h2>
         <span className="studio-score-scene" title={scene.name}>
@@ -2444,7 +2545,8 @@ export function StudioScore({
           canEditSequence ||
           canUpdateRanges ||
           onRenameChannel ||
-          onMoveChannel) && (
+          onMoveChannel ||
+          placementPreferences) && (
           <button
             type="button"
             aria-label="Edit Score"

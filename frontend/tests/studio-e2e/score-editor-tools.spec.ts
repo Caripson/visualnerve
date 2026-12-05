@@ -93,6 +93,85 @@ function stageArtwork(page: Page, id: string) {
   return page.locator(`.studio-stage-viewport [data-sprite-id="${id}"]`);
 }
 
+test('saves a workspace default for new still sprite spans and restores automatic lengths', async ({
+  page,
+}) => {
+  const { envelope, parallelChannelId } = scoreFixture();
+  const password = await openScore(page, envelope);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Score placement preferences', exact: true });
+  const duration = dialog.getByRole('spinbutton', {
+    name: 'New sprite duration (frames)',
+    exact: true,
+  });
+  const save = dialog.getByRole('button', { name: 'Save preferences', exact: true });
+  const openPreferences = async () => {
+    await edit.press('Enter');
+    await page.getByRole('menuitem', { name: 'Placement Preferences', exact: true }).press('Enter');
+    await expect(duration).toBeFocused();
+  };
+  const stage = page.locator('.studio-stage');
+  const drawRectangle = async () => {
+    await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+    const tool = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+    await tool.press('Enter');
+    await tool.press('Escape');
+    return authored(await exportStudio(page));
+  };
+  const range = ({ firstFrame, endFrame }: { firstFrame: number; endFrame: number }) => [
+    firstFrame,
+    endFrame,
+  ];
+
+  await openPreferences();
+  await expect(duration).toHaveValue('');
+  await duration.fill('0');
+  await save.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText(/positive whole number/);
+  await expect(duration).toBeFocused();
+  await duration.fill('7');
+  await save.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  const first = await drawRectangle();
+  expect(range(first.spans.at(-1)!)).toEqual([0, 7]);
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await openPreferences();
+  await expect(duration).toHaveValue('7');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  for (let move = 0; move < 3; move++) await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '30');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await cast.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  const channel = cast.getByRole('combobox', { name: 'Score channel', exact: true });
+  await channel.selectOption(parallelChannelId);
+  const place = cast.getByRole('button', { name: 'Place at Score frame', exact: true });
+  await place.press('Enter');
+  const placed = authored(await exportStudio(page));
+  expect(range(placed.spans.at(-1)!)).toEqual([30, 37]);
+  expect(placed.spans.at(-1)!.channelId).toBe(parallelChannelId);
+
+  await openPreferences();
+  await duration.fill('');
+  await save.press('Enter');
+  await expect(dialog).toBeHidden();
+  await ruler.press('PageUp');
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '50');
+  await channel.selectOption(parallelChannelId);
+  await place.press('Enter');
+  const direct = authored(await exportStudio(page));
+  expect(range(direct.spans.at(-1)!)).toEqual([50, 80]);
+  const automatic = await drawRectangle();
+  expect(range(automatic.spans.at(-1)!)).toEqual([50, automatic.scenes[0].frameCount]);
+  expect(automatic.spans.slice(0, -2)).toEqual(placed.spans);
+});
+
 test('renames a Score channel without replacing its spans or animation', async ({ page }) => {
   const { envelope, channelId } = scoreFixture();
   const project = authored(envelope);

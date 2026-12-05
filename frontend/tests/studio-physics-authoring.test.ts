@@ -80,6 +80,26 @@ it('draws into a selected Score gap and places lower channels behind active high
     drawn.spriteId,
     top.spriteId,
   ]);
+  const preferred = draw(later.graph, 'rectangle', {
+    sceneId: scene.id,
+    channelId: middle.id,
+    frame: 17,
+    stillDurationFrames: 8,
+  });
+  expect(getStudioProject(preferred.graph)!.spans.at(-1)).toMatchObject({
+    channelId: middle.id,
+    firstFrame: 17,
+    endFrame: 20,
+  });
+  const nearEnd = draw(later.graph, 'rectangle', {
+    sceneId: scene.id,
+    frame: scene.frameCount - 1,
+    stillDurationFrames: 8,
+  });
+  expect(getStudioProject(nearEnd.graph)!.spans.at(-1)).toMatchObject({
+    firstFrame: scene.frameCount - 1,
+    endFrame: scene.frameCount,
+  });
 });
 
 it('authors an image body with a stable editable collider and saves its filters and world', () => {

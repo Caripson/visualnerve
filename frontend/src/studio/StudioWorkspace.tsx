@@ -210,6 +210,10 @@ import {
   upsertStudioTransitionPoint,
 } from './score-authoring';
 import {
+  readStudioStillSpanDuration,
+  studioStillSpanDurationPreference,
+} from './placement-preferences';
+import {
   addStudioChannel,
   addStudioKeyframe,
   addStudioScene,
@@ -564,6 +568,7 @@ function StudioWorkspaceView({
     () => new Map(),
   );
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
+  const [stillDurationFrames, setStillDurationFrames] = useState<number>();
   const [keyframeEditor, setKeyframeEditor] = useState<StudioKeyframeRequest>();
   const [recordingPosition, setRecordingPosition] = useState<StudioKeyframeRequest>();
   const stageKeyframesButton = useRef<HTMLButtonElement>(null);
@@ -747,6 +752,13 @@ function StudioWorkspaceView({
         .catch(() => {
           if (current === revision) setLayoutSetError('The saved layouts could not be loaded.');
         });
+      void db.settings
+        .get(studioStillSpanDurationPreference)
+        .then((entry) => {
+          if (current === revision)
+            setStillDurationFrames(readStudioStillSpanDuration(entry?.value));
+        })
+        .catch(() => undefined);
     };
     refresh();
     const unsubscribe = db.subscribe(({ stores }) => {
@@ -1285,7 +1297,7 @@ function StudioWorkspaceView({
     const position = validEditorPreview ?? { sceneId: scene?.id, frame: 0 };
     const channelId =
       scoreChannelChoice.current ?? (selection.spanId ? selectedSpan?.channelId : undefined);
-    return { ...position, channelId };
+    return { ...position, channelId, stillDurationFrames };
   }
 
   function editAtStagePlayhead(
@@ -1332,7 +1344,13 @@ function StudioWorkspaceView({
       (current) => {
         const { graph: placed, spriteId } = placeScoreMember(current, id);
         return {
-          ...addStudioSpan(placed, spriteId, target.channelId, target.firstFrame),
+          ...addStudioSpan(
+            placed,
+            spriteId,
+            target.channelId,
+            target.firstFrame,
+            stillDurationFrames,
+          ),
           spriteId,
           openStage: fromCast,
         };
@@ -2961,7 +2979,13 @@ function StudioWorkspaceView({
             scoreVisible && firstChannel
               ? () =>
                   editAndReport('Add sprite to Score', (current) => ({
-                    ...addStudioSpan(current, selected.id, firstChannel.id),
+                    ...addStudioSpan(
+                      current,
+                      selected.id,
+                      firstChannel.id,
+                      undefined,
+                      stillDurationFrames,
+                    ),
                     spriteId: selected.id,
                   }))
               : undefined
@@ -3724,6 +3748,20 @@ function StudioWorkspaceView({
                     (current) => ({ graph: moveStudioChannel(current, id, index) }),
                     setScoreEditError,
                   )
+              : undefined
+          }
+          placementPreferences={
+            editable
+              ? {
+                  stillDurationFrames,
+                  async save(frames) {
+                    await workspace.setPreference(
+                      studioStillSpanDurationPreference,
+                      frames ?? null,
+                    );
+                    setStillDurationFrames(frames);
+                  },
+                }
               : undefined
           }
           onRenameChannel={

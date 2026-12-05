@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest';
 import { blankGraph } from '../src/model/types';
 import { backupGraphIdentity } from '../src/storage/backup-identity';
-import { addStudioSpan, placeStudioMember, withStudioProject } from '../src/studio/authoring';
+import {
+  addStudioSpan,
+  placeStudioMember,
+  placeStudioSpriteAtPlayhead,
+  withStudioProject,
+} from '../src/studio/authoring';
 import {
   applyStudioBridgeCommands,
   readStudioBridgeProjection,
@@ -125,9 +130,16 @@ it('edits video range and volume independently and exposes metadata without byte
     widthPx: 480,
     heightPx: 360,
   });
-  const scheduled = addStudioSpan(sprite.graph, sprite.spriteId, channel.id, 10).graph;
+  const scheduled = addStudioSpan(sprite.graph, sprite.spriteId, channel.id, 10, 2).graph;
   const [span] = getStudioProject(scheduled)!.spans;
   expect(span.endFrame).toBe(16);
+  const stage = placeStudioSpriteAtPlayhead(sprite.graph, sprite.spriteId, {
+    sceneId: scene.id,
+    channelId: channel.id,
+    frame: 10,
+    stillDurationFrames: 2,
+  });
+  expect(getStudioProject(stage.graph)!.spans[0]).toMatchObject({ firstFrame: 10, endFrame: 16 });
   const apply = (current: typeof graph, ...actions: object[]) =>
     applyStudioBridgeCommands(current, { baseVersion: current.diagram.version, actions }).graph;
   const clip: StudioAudioClip = {
