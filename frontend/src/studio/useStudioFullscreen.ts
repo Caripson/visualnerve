@@ -22,7 +22,8 @@ export function useStudioFullscreen(root: RefObject<HTMLElement | null>) {
   async function enter(next: StudioFullscreenMode, invoker: HTMLElement) {
     const workspace = root.current;
     if (!workspace || owner.current || document.fullscreenElement) return;
-    const element = next === 'workspace' ? workspace.ownerDocument.body : workspace;
+    // Both Studio fullscreen modes keep the site header inside the fullscreen element.
+    const element = workspace.ownerDocument.body;
     owner.current = element;
     previousFocus.current = invoker;
     setMode(next);

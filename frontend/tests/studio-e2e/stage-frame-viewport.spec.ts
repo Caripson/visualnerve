@@ -78,7 +78,15 @@ test('edits off-frame sprites in Build and crops the same scene to its fitted au
   await expect(stage).toHaveAttribute('data-stage-frame-mode', 'build');
   await expect.poll(() => camera(stage)).toEqual(manual);
 
+  // Chromium cannot resize its window during native fullscreen.
+  await page.evaluate(() => {
+    document.body.requestFullscreen = () => Promise.reject(new Error('Fullscreen unavailable'));
+  });
   await page.getByRole('button', { name: 'Stage fullscreen', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Studio', exact: true })).toHaveAttribute(
+    'data-fullscreen-fallback',
+    'true',
+  );
   await expect(stage).toHaveAttribute('data-stage-frame-mode', 'presentation');
   await expect(crossing).toHaveAttribute('data-frame-probe', 'original');
   await expect(control).toHaveCount(0);

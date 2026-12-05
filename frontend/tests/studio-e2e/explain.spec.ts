@@ -564,11 +564,20 @@ test('opening Explain clears preview modes and restores the workspace from Stage
   await expect(stagePreview).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('button', { name: 'Diagram player', exact: true }).click();
-  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
-  const explainSource = player.getByRole('button', { name: 'Explain', exact: true });
+  const player = page.getByRole('region', {
+    name: 'Diagram player',
+    exact: true,
+    includeHidden: true,
+  });
+  const explainSource = player.getByRole('button', {
+    name: 'Explain',
+    exact: true,
+    includeHidden: true,
+  });
   const studio = page.getByRole('region', { name: 'Studio', exact: true });
   await page.getByRole('button', { name: 'Stage fullscreen', exact: true }).click();
   await expect(studio).toHaveAttribute('data-studio-fullscreen', 'stage');
+  await expect(player).toBeHidden();
   // The bridge can open Explain while Stage fullscreen covers the player controls.
   await explainSource.evaluate((button: HTMLButtonElement) => button.click());
 
