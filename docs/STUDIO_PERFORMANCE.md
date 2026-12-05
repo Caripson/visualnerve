@@ -80,6 +80,20 @@ I ett separat startprov blev Stage färdig omkring 60 ms tidigare med valvändri
 
 Efter tre Play/Pause/Reset-cykler var medianen för editorns JavaScript-heap efter GC 29,4 → 31,0 MB i referensprojektet och 87,9 → 86,6 MB i det stora projektet. Player låg på 6,4 → 6,4 MB respektive 9,5 → 9,6 MB. [Heap per cykel och försök](acceptance/studio-browser-rendering-after.json)
 
+### Försök med återanvända linjal- och menyelement
+
+Den 5 december jämfördes ett verifierat git-arkiv från `acc7332` med samma arkiv där Score behöll linjaletiketterna och Window återanvände placeringsalternativen under uppspelning. Projektbytes, Player-runtime och seed var identiska. Fem försök per version kördes på Apple M5 Pro med 24 GiB minne och Chrome 158.0.8127.108, 1 440×900, headless, tre sekunders uppspelning och en transportcykel per försök. Tabellen visar stora editorns p95 i millisekunder.
+
+| Försök | Bildrutecallback före → efter | Reset före → efter |
+| ---: | ---: | ---: |
+| 1 | 49,8 → 33,3 | 40,6 → 96,8 |
+| 2 | 33,4 → 49,9 | 34,8 → 62,1 |
+| 3 | 33,4 → 33,4 | 54,2 → 51,6 |
+| 4 | 50,0 → 49,9 | 104,1 → 84,5 |
+| 5 | 50,0 → 33,4 | 71,0 → 91,7 |
+
+Reset försämrades mer än 20 procent i tre av fem par enligt jämförelseverktyget. Försöket lades åt sidan. Stora editorns bildrutetid och kontroll på en svagare fysisk enhet återstår. [CAR-356](https://linear.app/caripson/issue/CAR-356)
+
 ## Körningscykler och fysik
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)

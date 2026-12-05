@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+VN_STUDIO_TEST_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ ! -x "$VN_STUDIO_TEST_ROOT/bin/visual-nerve" || ! -s "$VN_STUDIO_TEST_ROOT/public/openapi.yaml" ]]; then
+  echo 'Run ./build.sh to build the Studio test bridge and its API contract.' >&2
+  exit 1
+fi
+
+export VISUAL_NERVE_STUDIO_TEST_PORT="${VISUAL_NERVE_STUDIO_TEST_PORT:-5295}"
+export VISUAL_NERVE_STUDIO_TEST_BRIDGE_PORT="${VISUAL_NERVE_STUDIO_TEST_BRIDGE_PORT:-19505}"
+
+cd "$VN_STUDIO_TEST_ROOT/frontend"
+exec npm run test:e2e -- --config playwright.studio.config.ts \
+  bridge-concurrency.spec.ts \
+  render-visibility.spec.ts \
+  bridge-lifecycle.spec.ts \
+  cast.spec.ts \
+  cast-behavior-attachments.spec.ts \
+  dock.spec.ts

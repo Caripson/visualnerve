@@ -252,3 +252,100 @@ test('opens Code and Stage independently while Score remains available', async (
   await expect(score).toBeVisible();
   await expect(windowButton(page)).toBeFocused();
 });
+
+test.describe('Process Simulator in the Diagram layout', () => {
+  test.use({ hasTouch: true, viewport: { width: 1440, height: 900 } });
+
+  test('creates and runs three nodes with Cast, Score and Code closed', async ({ page }) => {
+    await openWorkspace(page);
+    await page
+      .getByRole('button', { name: /^New diagram/ })
+      .first()
+      .click();
+    const creation = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    await creation.getByRole('button', { name: /^Process Simulator/ }).click();
+    await creation
+      .getByLabel('New diagram name', { exact: true })
+      .fill('Three-node Studio process');
+    await creation.getByRole('button', { name: 'Create diagram', exact: true }).click();
+    const setup = page.getByRole('dialog', { name: 'Set up your process', exact: true });
+    await setup.getByRole('button', { name: 'Set up later', exact: true }).click();
+
+    const expectClosedTools = async () => {
+      for (const name of ['Cast', 'Score', 'Code']) await expect(panel(page, name)).toBeHidden();
+    };
+    await expectClosedTools();
+    await windowButton(page).press('Enter');
+    for (const name of ['Cast', 'Score', 'Code'])
+      await expect(page.getByRole('button', { name: `Open ${name}`, exact: true })).toBeVisible();
+    await page.getByText('Layout sets', { exact: true }).press('Enter');
+    await page
+      .getByRole('combobox', { name: 'Layout', exact: true })
+      .selectOption({ label: 'Diagram' });
+    await page.getByRole('button', { name: 'Apply layout', exact: true }).press('Enter');
+    await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+    await windowButton(page).press('Escape');
+
+    await page.getByRole('button', { name: 'Start guided setup', exact: true }).click();
+    const next = setup.getByRole('button', { name: 'Continue', exact: true });
+    await setup.getByLabel('Work item name', { exact: true }).fill('Parcel');
+    await setup.getByRole('button', { name: /^A fixed batch/ }).click();
+    await setup.getByLabel('Batch size (items)', { exact: true }).fill('3');
+    await next.click();
+    await setup.getByLabel('Work step name', { exact: true }).fill('Pack parcel');
+    await setup.getByLabel('Processing time (minutes/item)', { exact: true }).fill('1');
+    await next.click();
+    await setup.getByLabel('Revenue per completed item (SEK)', { exact: true }).fill('50');
+    await next.click();
+    await setup.getByRole('button', { name: 'Create process', exact: true }).click();
+    await expect(setup).toBeHidden();
+    const charts = studio(page).locator('.studio-dock-charts');
+    await expect(charts.locator('.react-flow__node')).toHaveCount(3);
+    await expect(charts.locator('.react-flow__edge')).toHaveCount(2);
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    await expectClosedTools();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const simulator = page.getByRole('region', { name: 'Process Simulator', exact: true });
+    const details = simulator.getByRole('button', { name: 'Open simulation details', exact: true });
+    const sheet = page.getByRole('dialog', { name: 'Simulation details', exact: true });
+    const speed = sheet.getByLabel('Simulation speed', { exact: true });
+    const back = sheet.getByRole('button', { name: 'Back to diagram', exact: true });
+    const status = simulator.locator('.simulation-run-status');
+    const clock = simulator.getByLabel('Simulated time', { exact: true });
+    await details.tap();
+    await speed.selectOption('1');
+    await back.tap();
+    await simulator.getByRole('button', { name: 'Play simulation', exact: true }).tap();
+    await expect(status).toHaveText('running');
+    await expect(clock).not.toHaveText('0h 0m 0s');
+    await simulator.getByRole('button', { name: 'Pause simulation', exact: true }).tap();
+    await expect(status).toHaveText('paused');
+    const pausedTime = await clock.textContent();
+
+    for (const viewport of [
+      { width: 768, height: 1024 },
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expect(clock).toHaveText(pausedTime!);
+      await expect(
+        simulator.getByRole('button', { name: 'Resume simulation', exact: true }),
+      ).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+      await expectClosedTools();
+    }
+
+    await details.tap();
+    await sheet.getByRole('button', { name: 'Reset simulation', exact: true }).tap();
+    await expect(clock).toHaveText('0h 0m 0s');
+    await speed.selectOption('max');
+    await back.tap();
+    await simulator.getByRole('button', { name: /^(Play|Resume|Rerun) simulation$/ }).tap();
+    await expect(status).toHaveText('completed');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(simulator.locator('[data-metric="Completed"]')).toHaveText('3');
+    await expectClosedTools();
+  });
+});

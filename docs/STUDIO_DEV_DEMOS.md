@@ -205,6 +205,8 @@ end
 
 Det lokala Chrome-provet körs med `npm exec playwright test -- -c playwright.studio.config.ts` från `frontend`. Installera Chromium för Playwright eller sätt `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` till en lokal Chrome-binär. Demosviten använder disponibla krypterade workspaces. För att inkludera REST- och MCP-provet, kör bryggan lokalt med `--bridge --dev --allowed-origin http://127.0.0.1:5183` och sätt `VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL` till bryggans HTTP-adress.
 
+CI kör `./scripts/test-studio-browser.sh` efter bygget. Kommandot startar en egen Studio-server och en Go-brygga på loopback och testar körstart, replay, Cast-import, paneler och valvlivscykeln. Kör samma kommando lokalt efter `./build.sh`. Portarna kan väljas med `VISUAL_NERVE_STUDIO_TEST_PORT` och `VISUAL_NERVE_STUDIO_TEST_BRIDGE_PORT`.
+
 | Kontroll | Observerat i dev |
 | --- | --- |
 | Skiss, processteg och kö | En låst originalbild och två nya körbara steg med sparade kopplingar. Båda steg slutförde 24 ärenden. Score stod kvar på frame 30 medan kön sjönk, och simuleringen avslutades vid 8,000 sekunder. |
