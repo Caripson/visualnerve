@@ -17,6 +17,7 @@ import { Canvas } from '../canvas/Canvas';
 import { collaborationPermissions } from '../collaboration/access';
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
+import { isWorkspaceFileDrag } from '../imports/fileRouting';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { capturePresentationView } from '../presentation/camera';
@@ -2500,7 +2501,7 @@ function StudioWorkspaceView({
 
   function stageDropKind(dataTransfer: DataTransfer) {
     if (dataTransfer.types.includes(studioCastDragType)) return 'cast';
-    if (dataTransfer.types.includes('Files')) return 'image';
+    if (dataTransfer.types.includes('Files') && !isWorkspaceFileDrag(dataTransfer)) return 'image';
   }
 
   function stageDrop(event: DragEvent<HTMLDivElement>) {

@@ -42,6 +42,8 @@ Open **Window → Behavior diagnostics** to inspect the Studio trace independent
 
 Studio transfer uses the envelope below. Workspace backups containing Studio use `{format: "visual-nerve-studio-workspace", formatVersion: 1, backup: WorkspaceBackup}` inside the usual encrypted backup envelope. Historical clients reject the Studio transfer tag before reading or remapping Graphs. Ordinary Graph documents keep their existing transfer format. The Studio importer unwraps and validates the Graph before using the normal repository import and collision handling. Project import, backup restore and full workspace migration check each supported image original against its saved type, bytes, decoded dimensions and SHA-256 digest before writing. Workspace checks include templates, history and personal Cast collections. The browser applies the same image size limits and PNG chunk checksum validation as a direct Cast import.
 
+Dropping a project or workspace backup file on Stage or Cast uses the workspace import flow. Encrypted backups open their credential prompt and restore review. Dropping artwork or media on the Studio surfaces uses their existing import and placement rules.
+
 Restoring a named history snapshot verifies its Studio image and media originals before saving the safety snapshot and restoring the graph in one transaction. A change to the live revision or the selected snapshot content requires a new review. A failed verification leaves the current graph and history intact. The 32 MiB structural limit for each snapshot excludes the base64 data of valid Studio originals. Their full encoded bytes count toward the 256 MiB workspace history allowance. [History restore](../frontend/src/history/store.ts)
 
 ```ts

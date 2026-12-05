@@ -20,6 +20,7 @@ import { createPortal } from 'react-dom';
 import { behaviorDocumentLimits } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { Modal } from '../components/Modal';
+import { isWorkspaceFileDrag } from '../imports/fileRouting';
 import type { Graph } from '../model/types';
 import { writeStudioBehaviorDrag } from './behavior-drag';
 import {
@@ -294,7 +295,8 @@ export function StudioCastPanel({
     renameButton.current?.focus();
   };
 
-  const acceptsDrop = (event: DragEvent) => event.dataTransfer.types.includes('Files');
+  const acceptsDrop = (event: DragEvent) =>
+    event.dataTransfer.types.includes('Files') && !isWorkspaceFileDrag(event.dataTransfer);
   const claimDrop = (event: DragEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -336,10 +338,11 @@ export function StudioCastPanel({
       }}
       onDrop={(event) => {
         const files = event.dataTransfer.files;
-        if (!acceptsDrop(event) && files.length === 0) return;
-        claimDrop(event);
+        if (!event.dataTransfer.types.includes('Files') && files.length === 0) return;
         dragDepth.current = 0;
         setDraggingFiles(false);
+        if (isWorkspaceFileDrag(event.dataTransfer)) return;
+        claimDrop(event);
         if (busy) return;
         if (files.length !== 1) {
           setDropError('Drop one file at a time.');

@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Graph } from '../../src/model/types';
 import { VaultCrypto } from '../../src/security/vault-crypto';
 import { parseEncryptedVaultBackup } from '../../src/security/vault-schema';
 import type { WorkspaceBackup } from '../../src/storage/database';
 import type { StudioProjectV1 } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 import { authorScoreMedia, mediaScoreFixture, toneWav } from './media-clip-fixtures';
 
 type RestoreFault = 'abort' | 'quota';
@@ -138,6 +139,113 @@ function savedContent({ diagram, ...content }: Graph) {
   const { viewport: _viewport, viewportDevice: _device, ...authoredSettings } = settings;
   return { ...content, diagram: { ...definition, settings: authoredSettings } };
 }
+
+async function dropFile(
+  target: Locator,
+  { name, mimeType, buffer }: { name: string; mimeType: string; buffer: Buffer },
+) {
+  const transfer = await target.page().evaluateHandle(
+    ({ name, mimeType, bytes }) => {
+      const data = Uint8Array.from(atob(bytes), (char) => char.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([data], name, { type: mimeType }));
+      return transfer;
+    },
+    { name, mimeType, bytes: buffer.toString('base64') },
+  );
+  try {
+    const { x, y, width, height } = (await target.boundingBox())!;
+    const event = { dataTransfer: transfer, clientX: x + width / 2, clientY: y + height / 2 };
+    await target.dispatchEvent('dragenter', event);
+    await target.dispatchEvent('dragover', event);
+    await target.dispatchEvent('drop', event);
+  } finally {
+    await transfer.dispose();
+  }
+}
+
+test('routes project and encrypted backup drops through the workspace on Stage and Cast', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  await page
+    .getByLabel('Import file', { exact: true })
+    .setInputFiles(fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url)));
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Shared Cast and two sprites', level: 1 }),
+  ).toBeVisible();
+  const before = await exportStudio(page);
+  const original = authored(before);
+  const stage = page.locator('.studio-stage');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+
+  for (const [target, title, mimeType] of [
+    [stage, 'Stage project copy', ''],
+    [cast, 'Cast project copy', 'application/json'],
+  ] as const) {
+    const envelope = structuredClone(before);
+    envelope.graph.diagram.name = title;
+    await expect(target).toBeVisible();
+    await dropFile(target, {
+      name: `${title}.json`,
+      mimeType,
+      buffer: Buffer.from(JSON.stringify(envelope)),
+    });
+    await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible();
+    const copied = await exportStudio(page);
+    const project = authored(copied);
+    expect(copied.graph.diagram.id).not.toBe(before.graph.diagram.id);
+    expect(project.sprites.map(({ id }) => id)).not.toEqual(original.sprites.map(({ id }) => id));
+    expect(project.sprites).toMatchObject(
+      original.sprites.map(({ name, opacity, transform }) => ({
+        name,
+        opacity,
+        transform,
+        castId: project.cast[0].id,
+        nodeId: copied.graph.nodes[0].id,
+      })),
+    );
+    expect(project.channels).toMatchObject([{ sceneId: project.scenes[0].id }]);
+    expect(project.spans).toMatchObject(
+      original.spans.map(({ firstFrame, endFrame }, index) => ({
+        firstFrame,
+        endFrame,
+        channelId: project.channels[0].id,
+        spriteId: project.sprites[index].id,
+      })),
+    );
+  }
+
+  const artwork = await whiteboard(page, 'Dropped sketch.png', '#214c6d');
+  await dropFile(stage, artwork);
+  await expect(cast.getByRole('button', { name: artwork.name, exact: true })).toBeVisible();
+  await expect(cast.getByRole('button', { name: 'Add media', exact: true })).toBeEnabled();
+  const audio = toneWav();
+  await dropFile(cast, { ...audio, mimeType: '' });
+  await expect(cast.getByRole('button', { name: audio.name, exact: true })).toBeVisible();
+  const changed = await exportStudio(page);
+  const project = authored(changed);
+  const image = project.cast.find(({ name }) => name === artwork.name)!;
+  expect(
+    project.spans.some(({ spriteId }) =>
+      project.sprites.some((sprite) => sprite.id === spriteId && sprite.castId === image.id),
+    ),
+  ).toBe(true);
+  expect(project.mediaAssets).toMatchObject([{ data: audio.buffer.toString('base64') }]);
+
+  const backup = await downloadBackup(page);
+  await page.getByRole('button', { name: 'Add node', exact: true }).click();
+  const current = await exportStudio(page);
+  await dropFile(cast, { name: 'Studio backup.json', mimeType: '', buffer: backup });
+  const unlock = page.getByRole('dialog', { name: 'Unlock encrypted backup', exact: true });
+  await unlock.getByLabel('Backup password', { exact: true }).fill(password);
+  await unlock.getByRole('button', { name: 'Read backup', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Import Visual Nerve backup', exact: true });
+  await expect(review).toBeVisible();
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(review).toBeHidden();
+  expect(savedContent((await exportStudio(page)).graph)).toEqual(savedContent(current.graph));
+});
 
 test('restores encrypted Studio media and rejects undecodable originals before replacing saved work', async ({
   page,

@@ -1,19 +1,30 @@
 import { codeLanguages, supportedCodeFile } from '../code/catalog';
-export const importFileAccept = [
-  ...new Set([
-    '.zip',
-    '.json',
-    '.md',
-    '.markdown',
-    '.csv',
-    '.tsv',
-    '.sql',
-    '.ddl',
-    '.drawio',
-    '.vsdx',
-    ...codeLanguages.flatMap((language) => language.extensions),
-  ]),
-].join(',');
+const importFileExtensions = new Set([
+  '.zip',
+  '.json',
+  '.md',
+  '.markdown',
+  '.csv',
+  '.tsv',
+  '.sql',
+  '.ddl',
+  '.drawio',
+  '.vsdx',
+  ...codeLanguages.flatMap((language) => language.extensions),
+]);
+export const importFileAccept = [...importFileExtensions].join(',');
+
+export function isWorkspaceFileDrag(transfer: DataTransfer): boolean {
+  if (transfer.files.length)
+    return Array.from(transfer.files).some(({ name }) => {
+      const start = name.lastIndexOf('.');
+      return start >= 0 && importFileExtensions.has(name.slice(start).toLowerCase());
+    });
+  // Browsers protect file names until drop. JSON MIME can identify project and backup drags earlier.
+  return Array.from(transfer.items).some(
+    ({ kind, type }) => kind === 'file' && type === 'application/json',
+  );
+}
 
 export type ImportKind = 'sql' | 'csv' | 'code' | 'diagram' | 'diagram-file';
 export function importKind(name: string): ImportKind {
