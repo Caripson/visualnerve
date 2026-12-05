@@ -38,6 +38,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 ## Edit on Score, Stage and Cast
 
+- **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
 - **Layer sprites by Score channel.** New Studio projects use **Inspector → Stage → Stage layer order mode → Score channels**. At the current frame, sprites in lower Score rows appear in front of sprites in higher rows. Move a span to another channel to change its depth. Untimed sprites keep their saved layer slots. Projects with no saved mode use **Saved sprite order**. You can choose either mode for a project. Stage export and Player use the same order as the captured project.
 - **Move a channel.** Select the channel in Score, then choose **Edit → Move Channel Up** or **Move Channel Down**. Its spans move with it and keep their timing. In a new run, simultaneous sprite entry and exit events follow the new channel order.
 - **Rename a channel.** Select the channel in Score, then choose **Edit → Rename Channel** and save its new name.

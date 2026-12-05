@@ -153,20 +153,33 @@ it('imports file picker selections and preserves the replacement target when sel
 });
 
 it('reveals sprite references in compact Cast and keeps rename and deletion on the selected member', () => {
-  const props = { ...panelProps(), compact: true, onRename: vi.fn(), onDelete: vi.fn() };
+  const props = {
+    ...panelProps(),
+    compact: true,
+    onRename: vi.fn(),
+    onDelete: vi.fn(),
+    onRevealUsage: vi.fn(),
+  };
   const { rerender } = render(<StudioCastPanel {...props} selectedCastId={imageId} />);
   const cast = screen.getByRole('complementary', { name: 'Cast' });
   expect(cast).toHaveAttribute('data-compact', 'true');
   const remove = within(cast).getByRole('button', { name: 'Delete' });
   expect(remove).toBeDisabled();
-  expect(remove).toHaveAccessibleDescription('Used by 2 sprites');
+  expect(remove).toHaveAccessibleDescription(
+    'Used by 2 sprites Remove these sprites in Inspector before deleting this Cast member.',
+  );
   fireEvent.click(within(cast).getByText('Used by 2 sprites'));
   const usages = within(cast).getByRole('list', { name: 'Sprites using this Cast member' });
-  expect(
-    within(usages)
-      .getAllByRole('listitem')
-      .map(({ textContent }) => textContent),
-  ).toEqual(['Placed image 1', 'Placed image 2']);
+  expect(within(usages).getAllByRole('listitem')).toHaveLength(2);
+  fireEvent.click(
+    within(usages).getByRole('button', {
+      name: 'Show Placed image 2 in Inspector, Untimed, X 0, Y 0',
+    }),
+  );
+  expect(props.onRevealUsage).toHaveBeenCalledExactlyOnceWith({
+    kind: 'sprite',
+    spriteId: props.project.sprites[1].id,
+  });
   fireEvent.click(remove);
   expect(props.onDelete).not.toHaveBeenCalled();
 

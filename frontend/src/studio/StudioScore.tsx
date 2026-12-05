@@ -48,6 +48,11 @@ import './score.css';
 type SpanEdge = 'start' | 'end';
 type DragMode = 'move' | SpanEdge;
 
+export type StudioScoreUsageRequest = { sceneId: string } & (
+  | { kind: 'span'; spanId: string }
+  | { kind: 'audio'; clipId: string }
+);
+
 interface StudioScoreProps {
   project: StudioProjectV1;
   diagramId?: string;
@@ -56,6 +61,7 @@ interface StudioScoreProps {
   previewFrame?: number;
   selectedSpriteId?: string;
   selectedSpanId?: string;
+  castUsage?: StudioScoreUsageRequest;
   hiddenChannelIds?: ReadonlySet<string>;
   soloChannelId?: string;
   spriteClipboardAvailable?: boolean;
@@ -1223,6 +1229,7 @@ export function StudioScore({
   previewFrame,
   selectedSpriteId,
   selectedSpanId,
+  castUsage,
   hiddenChannelIds,
   soloChannelId,
   spriteClipboardAvailable,
@@ -1329,6 +1336,20 @@ export function StudioScore({
     () => projectAudioClips?.filter((clip) => clip.sceneId === sceneId) ?? [],
     [projectAudioClips, sceneId],
   );
+  const usageInScene = castUsage?.sceneId === sceneId ? castUsage : undefined;
+  const usageSpanId = usageInScene?.kind === 'span' ? usageInScene.spanId : undefined;
+  const usageClipId = usageInScene?.kind === 'audio' ? usageInScene.clipId : undefined;
+  const appliedCastUsage = useRef<StudioScoreUsageRequest>(undefined);
+  useLayoutEffect(() => {
+    if (!usageInScene || appliedCastUsage.current === usageInScene) return;
+    appliedCastUsage.current = usageInScene;
+    setSelectedAudioId(usageClipId);
+    setSelectedChannelId(undefined);
+    setSpanSelection(undefined);
+    setSelectedPoint(undefined);
+    setSelectedKeyframeId(undefined);
+    setSelectionError('');
+  }, [usageClipId, usageInScene]);
   const selectedAudio = audioClips.find(({ id }) => id === selectedAudioId);
   const selectedSprite = selectedSpan && sprites.get(selectedSpan.spriteId);
   const primarySpanId = selectedSpan?.id;
@@ -2177,6 +2198,7 @@ export function StudioScore({
                       aria-expanded={canOpenSpanMenu ? menuSpan?.id === span.id : undefined}
                       aria-describedby={shortcuts}
                       aria-keyshortcuts={spanShortcuts}
+                      data-studio-request-focus={usageSpanId === span.id ? 'cast-usage' : undefined}
                       title={`${name} · [${span.firstFrame}, ${span.endFrame})`}
                       onClick={(event) => channelEvents.current.clickSpan(event, span)}
                       onPointerDown={(event) => channelEvents.current.begin(event, span, 'move')}
@@ -2286,6 +2308,7 @@ export function StudioScore({
     spanShortcuts,
     spansByChannel,
     sprites,
+    usageSpanId,
   ]);
 
   if (!scene) return null;
@@ -2584,6 +2607,7 @@ export function StudioScore({
                       type="button"
                       aria-label={`Audio clip ${clip.name}, frames ${clip.firstFrame} to ${clip.endFrame}`}
                       aria-pressed={selectedAudio?.id === clip.id}
+                      data-studio-request-focus={usageClipId === clip.id ? 'cast-usage' : undefined}
                       onClick={() => {
                         setSelectedAudioId(clip.id);
                         onPreviewFrame?.(clip.firstFrame);

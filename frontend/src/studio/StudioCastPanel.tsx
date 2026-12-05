@@ -27,7 +27,7 @@ import {
   type StudioBehaviorTarget,
 } from './behavior-authoring';
 import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
-import type { SpriteInstance, StudioProjectV1 } from './document';
+import type { ScoreSpan, SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
 import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
 import { isEditableStudioCastContent } from './StudioCastContentEditor';
@@ -36,6 +36,10 @@ import './cast-panel.css';
 
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
 export type { StudioCastBehaviorTarget } from './cast-behaviors';
+export type StudioCastUsageTarget =
+  | { kind: 'sprite'; spriteId: string }
+  | { kind: 'span'; spanId: string }
+  | { kind: 'audio'; clipId: string };
 
 const rasterImages = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
 const mediaFiles = 'audio/wav,audio/x-wav,video/mp4,video/webm,.wav,.mp4,.webm';
@@ -119,6 +123,7 @@ interface StudioCastPanelProps {
   onRename?: (id: string, name: string) => void;
   onEditContent?: (id: string) => void;
   onDelete?: (id: string) => void;
+  onRevealUsage?: (target: StudioCastUsageTarget) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
   onEditScript?: (id?: string) => void;
   onRemoveBehavior?: (id: string) => void;
@@ -128,6 +133,43 @@ interface StudioCastPanelProps {
   compact?: boolean;
   busy: boolean;
   error?: string;
+}
+
+function scoreUsageRange({ firstFrame, endFrame }: Pick<ScoreSpan, 'firstFrame' | 'endFrame'>) {
+  return endFrame === firstFrame + 1
+    ? `frame ${firstFrame}`
+    : `frames ${firstFrame} through ${endFrame - 1}`;
+}
+
+function CastUsageReference({
+  name,
+  context,
+  target,
+  onRevealUsage,
+}: {
+  name: string;
+  context: string[];
+  target: StudioCastUsageTarget;
+  onRevealUsage?: StudioCastPanelProps['onRevealUsage'];
+}) {
+  const content = (
+    <>
+      <span>{name}</span>
+      <small>{context.join(' · ')}</small>
+    </>
+  );
+  if (!onRevealUsage) return <div className="studio-cast-reference">{content}</div>;
+  const panel = target.kind === 'sprite' ? 'Inspector' : 'Score';
+  return (
+    <button
+      type="button"
+      className="studio-cast-reference"
+      aria-label={`Show ${name} in ${panel}, ${context.join(', ')}`}
+      onClick={() => onRevealUsage(target)}
+    >
+      {content}
+    </button>
+  );
 }
 
 export function StudioCastPanel({
@@ -143,6 +185,7 @@ export function StudioCastPanel({
   onRename,
   onEditContent,
   onDelete,
+  onRevealUsage,
   onOpenBehavior,
   onEditScript,
   onRemoveBehavior,
@@ -198,10 +241,31 @@ export function StudioCastPanel({
   const selectedUses = selected ? uses.get(selected.id) : undefined;
   const selectedClips = project?.audioClips?.filter(({ castId }) => castId === selected?.id);
   const hasSelectedUses = !!(selectedUses?.length || selectedClips?.length);
+  const projectScenes = project?.scenes;
+  const projectChannels = project?.channels;
+  const projectSpans = project?.spans;
+  const sceneNames = useMemo(
+    () => new Map(projectScenes?.map(({ id, name }) => [id, name])),
+    [projectScenes],
+  );
+  const channels = useMemo(
+    () => new Map(projectChannels?.map((channel) => [channel.id, channel])),
+    [projectChannels],
+  );
+  const spansBySprite = useMemo(() => {
+    const index = new Map<string, ScoreSpan[]>();
+    for (const span of projectSpans ?? []) {
+      const spans = index.get(span.spriteId);
+      if (spans) spans.push(span);
+      else index.set(span.spriteId, [span]);
+    }
+    return index;
+  }, [projectSpans]);
   const usageCounts = new Map([...uses].map(([id, sprites]) => [id, sprites.length]));
   for (const clip of project?.audioClips ?? [])
     usageCounts.set(clip.castId, (usageCounts.get(clip.castId) ?? 0) + 1);
   const usageId = `${heading}-usage`;
+  const usageHelp = `${usageId}-help`;
   const search = query.trim().toLocaleLowerCase();
   const matchesName = (name: string) => name.toLocaleLowerCase().includes(search);
   const showMembers = castType !== 'behaviors';
@@ -506,16 +570,50 @@ export function StudioCastPanel({
           </button>
         </div>
       )}
-      {showMembers && onDelete && selectedUses && (
+      {showMembers && selectedUses && (
         <details className="studio-cast-usage" key={selected?.id}>
           <summary id={usageId}>
             Used by {selectedUses.length} {selectedUses.length === 1 ? 'sprite' : 'sprites'}
           </summary>
-          <ul aria-label="Sprites using this Cast member">
-            {selectedUses.map(({ id, name }) => (
-              <li key={id}>{name}</li>
-            ))}
+          <ul role="list" aria-label="Sprites using this Cast member">
+            {selectedUses.flatMap(({ id, name, transform: { xPx, yPx } }) => {
+              const spans = spansBySprite.get(id);
+              return spans?.length
+                ? spans.map((span) => {
+                    const channel = channels.get(span.channelId);
+                    const sceneName = channel && sceneNames.get(channel.sceneId);
+                    return (
+                      <li key={`span:${span.id}`}>
+                        <CastUsageReference
+                          name={name}
+                          context={[
+                            sceneName ?? 'Unknown scene',
+                            channel?.name ?? 'Unknown channel',
+                            scoreUsageRange(span),
+                          ]}
+                          target={{ kind: 'span', spanId: span.id }}
+                          onRevealUsage={sceneName ? onRevealUsage : undefined}
+                        />
+                      </li>
+                    );
+                  })
+                : [
+                    <li key={`sprite:${id}`}>
+                      <CastUsageReference
+                        name={name}
+                        context={['Untimed', `X ${xPx}`, `Y ${yPx}`]}
+                        target={{ kind: 'sprite', spriteId: id }}
+                        onRevealUsage={onRevealUsage}
+                      />
+                    </li>,
+                  ];
+            })}
           </ul>
+          {onDelete && (
+            <p id={usageHelp}>
+              Remove these sprites in Inspector before deleting this Cast member.
+            </p>
+          )}
         </details>
       )}
       {showMembers && selectedClips && selectedClips.length > 0 && (
@@ -523,11 +621,24 @@ export function StudioCastPanel({
           <summary id={usageId}>
             Used by {selectedClips.length} Score {selectedClips.length === 1 ? 'clip' : 'clips'}
           </summary>
-          <ul aria-label="Score clips using this Cast member">
-            {selectedClips.map(({ id, name }) => (
-              <li key={id}>{name}</li>
-            ))}
+          <ul role="list" aria-label="Score clips using this Cast member">
+            {selectedClips.map((clip) => {
+              const sceneName = sceneNames.get(clip.sceneId);
+              return (
+                <li key={clip.id}>
+                  <CastUsageReference
+                    name={clip.name}
+                    context={[sceneName ?? 'Unknown scene', scoreUsageRange(clip)]}
+                    target={{ kind: 'audio', clipId: clip.id }}
+                    onRevealUsage={sceneName ? onRevealUsage : undefined}
+                  />
+                </li>
+              );
+            })}
           </ul>
+          {onDelete && (
+            <p id={usageHelp}>Remove these clips in Score before deleting this Cast member.</p>
+          )}
         </details>
       )}
       {showMembers && selectedMedia && (
@@ -676,7 +787,7 @@ export function StudioCastPanel({
             <button
               type="button"
               disabled={busy || !selected || hasSelectedUses}
-              aria-describedby={hasSelectedUses ? usageId : undefined}
+              aria-describedby={hasSelectedUses ? `${usageId} ${usageHelp}` : undefined}
               onClick={() => {
                 if (!selected || hasSelectedUses) return;
                 setRename(undefined);

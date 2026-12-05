@@ -294,7 +294,10 @@ interface StudioDockProps {
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
   windowOptions?: (dismissWindow: () => void) => ReactNode;
-  panelRequest?: { id: 'inspector' | 'code' | 'score' | 'diagnostics' };
+  panelRequest?: {
+    id: 'inspector' | 'code' | 'score' | 'diagnostics';
+    focus?: 'cast-usage';
+  };
   toolbar?: ReactNode;
   chartsOnly?: boolean;
   stageOnly?: boolean;
@@ -801,7 +804,9 @@ export function StudioDock({
     }
     if (panel.hidden) return;
     focusedPanelRequest.current = panelRequest;
-    const editor = panel.querySelector<HTMLElement>('[data-studio-request-focus]:not([disabled])');
+    const editor = panel.querySelector<HTMLElement>(
+      `[data-studio-request-focus="${panelRequest.focus ?? ''}"]:not([disabled])`,
+    );
     if (editor && !editor.closest('[hidden], [inert], details:not([open])')) editor.focus();
     else if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
   }, [

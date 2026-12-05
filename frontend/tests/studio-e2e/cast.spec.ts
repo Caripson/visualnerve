@@ -2,8 +2,173 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import type { StudioEnvelope } from '../../src/studio/document';
+import { blankGraph } from '../../src/model/types';
+import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import { toneWav } from './media-clip-fixtures';
+
+test('opens the exact timed, untimed and audio Cast uses from the compact workspace', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Cast placement references');
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const [opening, closing] = ['Opening', 'Closing'].map((name) => ({
+    id: randomUUID(),
+    name,
+    frameCount: 160,
+  }));
+  project.scenes = [opening, closing];
+  const artwork = { id: randomUUID(), sceneId: opening.id, name: 'Artwork' };
+  const foreground = { id: randomUUID(), sceneId: closing.id, name: 'Foreground' };
+  const echo = { id: randomUUID(), sceneId: closing.id, name: 'Echo' };
+  project.channels = [artwork, foreground, echo];
+  const source = randomUUID();
+  project.cast.push({
+    id: source,
+    name: 'Rectangle source',
+    content: { kind: 'shape', shape: 'rectangle' },
+  });
+  const [repeated, other, untimed] = [10, 50, 88].map((xPx) => ({
+    id: randomUUID(),
+    castId: source,
+    name: 'Shared rectangle',
+    opacity: 1,
+    transform: { xPx, yPx: 20, widthPx: 20, heightPx: 20, rotationRad: 0 },
+  }));
+  project.sprites = [repeated, other, untimed];
+  const first = {
+    id: randomUUID(),
+    spriteId: repeated.id,
+    channelId: artwork.id,
+    firstFrame: 2,
+    endFrame: 7,
+  };
+  const later = {
+    id: randomUUID(),
+    spriteId: repeated.id,
+    channelId: foreground.id,
+    firstFrame: 140,
+    endFrame: 145,
+  };
+  const otherSpan = {
+    id: randomUUID(),
+    spriteId: other.id,
+    channelId: echo.id,
+    firstFrame: 10,
+    endFrame: 15,
+  };
+  project.spans = [first, later, otherSpan];
+
+  const audioId = randomUUID();
+  const wav = toneWav().buffer;
+  const assetId = randomUUID();
+  project.cast.push({ id: audioId, name: 'Sound source', content: { kind: 'media', assetId } });
+  project.mediaAssets = [
+    {
+      id: assetId,
+      formatVersion: 1,
+      kind: 'audio',
+      mime: 'audio/wav',
+      encoding: 'base64',
+      data: wav.toString('base64'),
+      durationMs: 1000,
+      byteLength: wav.length,
+      sha256: createHash('sha256').update(wav).digest('hex'),
+    },
+  ];
+  project.audioClips = [opening, closing].map((scene, index) => ({
+    id: randomUUID(),
+    sceneId: scene.id,
+    castId: audioId,
+    name: 'Shared sound',
+    firstFrame: 2 + index * 80,
+    endFrame: 9 + index * 80,
+    volume: 0.6,
+  }));
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'cast-placement-references.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const saved = authored(await exportStudio(page));
+  await page.setViewportSize({ width: 650, height: 850 });
+
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const openCast = async () => {
+    if (!(await cast.isVisible())) {
+      await page.getByRole('button', { name: 'Window', exact: true }).click();
+      await page.getByRole('button', { name: 'Open Cast', exact: true }).click();
+    }
+    await expect(cast).toBeVisible();
+  };
+  await openCast();
+  await cast.getByRole('button', { name: 'Rectangle source', exact: true }).press('Enter');
+  const usages = cast.getByRole('list', { name: 'Sprites using this Cast member' });
+  await cast.getByText('Used by 3 sprites', { exact: true }).press('Enter');
+  await expect(usages.getByRole('listitem')).toHaveCount(4);
+  await expect(cast.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+  await expect(
+    cast.getByText('Remove these sprites in Inspector before deleting this Cast member.'),
+  ).toBeVisible();
+
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  for (const [label, span] of [
+    ['Closing, Foreground, frames 140 through 144', later],
+    ['Opening, Artwork, frames 2 through 6', first],
+    ['Closing, Echo, frames 10 through 14', otherSpan],
+  ] as const) {
+    await openCast();
+    await usages
+      .getByRole('button', { name: `Show Shared rectangle in Score, ${label}`, exact: true })
+      .press('Enter');
+    const target = score.locator(`[data-span-id="${span.id}"] > button`).first();
+    await expect(target).toHaveAttribute('aria-pressed', 'true');
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+    await expect(playhead).toHaveAttribute('aria-valuenow', String(span.firstFrame));
+  }
+
+  await openCast();
+  await usages
+    .getByRole('button', {
+      name: 'Show Shared rectangle in Inspector, Untimed, X 88, Y 20',
+      exact: true,
+    })
+    .click();
+  const inspector = page.getByRole('complementary', { name: 'Sprite Inspector', exact: true });
+  await expect(inspector.getByRole('spinbutton', { name: 'X (px)', exact: true })).toHaveValue(
+    '88',
+  );
+
+  await openCast();
+  await cast.getByRole('button', { name: 'Sound source', exact: true }).click();
+  await cast.getByText('Used by 2 Score clips', { exact: true }).press('Enter');
+  const clipUsages = cast.getByRole('list', { name: 'Score clips using this Cast member' });
+  await expect(clipUsages.getByRole('listitem')).toHaveCount(2);
+  await clipUsages
+    .getByRole('button', {
+      name: 'Show Shared sound in Score, Closing, frames 82 through 88',
+      exact: true,
+    })
+    .press('Enter');
+  const clip = score.getByRole('button', {
+    name: 'Audio clip Shared sound, frames 82 to 89',
+    exact: true,
+  });
+  await expect(clip).toHaveAttribute('aria-pressed', 'true');
+  await expect(clip).toBeFocused();
+  await expect(playhead).toHaveAttribute('aria-valuenow', '82');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
 
 test('imports, places, replaces, locks and reopens a shared Cast original', async ({ page }) => {
   const password = await openWorkspace(page);

@@ -59,6 +59,7 @@ import {
   StudioCastPanel,
   studioCastDragType,
   type StudioCastBehaviorTarget,
+  type StudioCastUsageTarget,
 } from './StudioCastPanel';
 import { StudioCastCollections } from './StudioCastCollections';
 import { StudioTemplateInstructions } from './StudioTemplateGuide';
@@ -77,7 +78,7 @@ import {
 } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import { StudioChartInteractions } from './StudioChartInteractions';
-import { StudioScore } from './StudioScore';
+import { StudioScore, type StudioScoreUsageRequest } from './StudioScore';
 import { StudioScoreControls } from './StudioScoreControls';
 import {
   StudioPreviewStartDialog,
@@ -618,7 +619,12 @@ function StudioWorkspaceView({
     'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore' | 'physics'
   >(openedFromExplore ? 'explore' : 'sprite');
   const [panelRequest, setPanelRequest] = useState<
-    { id: 'inspector' | 'score' | 'code' } | undefined
+    | {
+        id: 'inspector' | 'score' | 'code';
+        focus?: 'cast-usage';
+        scoreUsage?: StudioScoreUsageRequest;
+      }
+    | undefined
   >(() => (openedFromExplore ? { id: 'inspector' } : undefined));
   const [behaviorRequest, setBehaviorRequest] = useState<
     { definitionId: string } & StudioCastBehaviorTarget
@@ -1620,14 +1626,14 @@ function StudioWorkspaceView({
     useEditor.setState({ focusNode: id });
   }
 
-  function revealPanel(id: 'inspector' | 'score' | 'code') {
+  function revealPanel(id: 'inspector' | 'score' | 'code', scoreUsage?: StudioScoreUsageRequest) {
     const saved = currentLayout.current;
     if (!saved.panels[id].open)
       rearrangePanels({
         ...saved,
         panels: { ...saved.panels, [id]: { ...saved.panels[id], open: true } },
       });
-    setPanelRequest({ id });
+    setPanelRequest(scoreUsage ? { id, focus: 'cast-usage', scoreUsage } : { id });
   }
 
   function openBehaviorLibrary(definitionId?: string) {
@@ -1732,6 +1738,44 @@ function StudioWorkspaceView({
     setCastId(id);
     setInspectorTarget('cast');
     revealPanel('inspector');
+  }
+
+  function revealCastUsage(target: StudioCastUsageTarget) {
+    const active = useEditor.getState().graph;
+    if (active?.diagram.id !== diagramId) return;
+    const authored = getStudioProject(active);
+    const missing = 'This Cast placement is no longer available.';
+    if (target.kind === 'sprite') {
+      if (!authored?.sprites.some(({ id }) => id === target.spriteId)) {
+        setError(missing);
+        return;
+      }
+      setError('');
+      chooseSprite(target.spriteId);
+      revealPanel('inspector');
+      return;
+    }
+
+    const span =
+      target.kind === 'span' ? authored?.spans.find(({ id }) => id === target.spanId) : undefined;
+    const clip =
+      target.kind === 'audio'
+        ? authored?.audioClips?.find(({ id }) => id === target.clipId)
+        : undefined;
+    const placement = span ?? clip;
+    const sceneId =
+      clip?.sceneId ?? authored?.channels.find(({ id }) => id === span?.channelId)?.sceneId;
+    if (!placement || !sceneId) {
+      setError(missing);
+      return;
+    }
+
+    setError('');
+    chooseScoreScene(sceneId);
+    if (span) chooseSprite(span.spriteId, span.id);
+    scoreChannelChoice.current = span?.channelId;
+    if (!run) changeEditorPreview({ sceneId, frame: placement.firstFrame });
+    revealPanel('score', { ...target, sceneId });
   }
 
   function createStageMember(content: StudioEditableCastContent) {
@@ -2671,6 +2715,7 @@ function StudioWorkspaceView({
       compact={!!castHost && !fullscreen.mode && layout.panels.cast.placement === 'left'}
       selectedCastId={castId}
       onSelect={setCastId}
+      onRevealUsage={revealCastUsage}
       onImport={(file, media) => void importAsset(file, { media })}
       onReplace={(id, file, media) => void importAsset(file, { replaceCastId: id, media })}
       onPlace={place}
@@ -3458,6 +3503,7 @@ function StudioWorkspaceView({
           project={project}
           diagramId={diagramId}
           sceneId={scene.id}
+          castUsage={panelRequest?.scoreUsage}
           spriteClipboardAvailable={!!scoreClipboard}
           onCopySprites={editable ? copyScoreSprites : undefined}
           onPasteSprites={editable ? pasteScoreSprites : undefined}
