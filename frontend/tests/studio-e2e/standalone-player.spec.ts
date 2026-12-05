@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import axe from 'axe-core';
@@ -16,7 +17,11 @@ import {
 } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { projectStudioPlayer, type StudioPlayerContent } from '../../src/studio/player/document';
-import { buildStudioPlayerPackage } from '../../src/studio/player/package';
+import {
+  buildStudioPlayerPackage,
+  openStudioPlayerPackage,
+  validateStudioPlayerRuntime,
+} from '../../src/studio/player/package';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 import { authorScoreMedia, mediaScoreFixture, sampleSwatchVideo } from './media-clip-fixtures';
 import {
@@ -42,6 +47,7 @@ const countdown = fileURLToPath(
   new URL('../../src/studio/template-fixtures/countdown.json', import.meta.url),
 );
 const framedStage = new URL('../fixtures/studio/project.json', import.meta.url);
+const reviewedMatrixArchive = process.env.VN_PLAYER_MATRIX_ARCHIVE;
 const types = {
   html: 'text/html',
   js: 'text/javascript',
@@ -216,11 +222,38 @@ async function expectNoAccessibilityViolations(page: Page) {
   expect(violations).toEqual([]);
 }
 
-test('keeps hosted Player playback and its text readouts accessible across viewport sizes', async ({
-  browser,
-  browserName,
-  baseURL,
-}) => {
+async function matrixPackage(baseURL?: string) {
+  if (reviewedMatrixArchive) {
+    const build = process.env.VN_PLAYER_MATRIX_BUILD;
+    if (!build) throw new Error('Set VN_PLAYER_MATRIX_BUILD to the compiled site directory.');
+    const release = JSON.parse(
+      await readFile(join(build, 'downloads/bridge-release.json'), 'utf8'),
+    );
+    expect(release.revision).toMatch(/^[a-f0-9]{40}$/);
+    expect(release.sourceDirty).toBe(false);
+    const runtimeDirectory = join(build, 'player-runtime');
+    const runtimeFile = await readFile(join(runtimeDirectory, 'runtime.json'));
+    const runtime = await validateStudioPlayerRuntime(JSON.parse(runtimeFile.toString('utf8')));
+    const bytes = await readFile(reviewedMatrixArchive);
+    const content = await openStudioPlayerPackage(new Blob([Uint8Array.from(bytes)]), runtime);
+    const files = unzipSync(bytes);
+    expect(Buffer.from(files['runtime.json'])).toEqual(runtimeFile);
+    const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+    for (const { path, sha256 } of runtime.files)
+      expect(digest(await readFile(join(runtimeDirectory, path))), path).toBe(sha256);
+    test.info().annotations.push({
+      type: 'verified Player artifact',
+      description: JSON.stringify({
+        revision: release.revision,
+        sourceDirty: release.sourceDirty,
+        archiveSHA256: digest(bytes),
+        contentSHA256: digest(files['content.json']),
+        runtime,
+      }),
+    });
+    return { files, title: content.graph.diagram.name };
+  }
+
   const { graph } = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
   const project = getStudioProject(graph)!;
   const { content } = projectStudioPlayer(
@@ -242,7 +275,20 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
     },
   );
   const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
-  const hosting = await servePackage(unzipSync(new Uint8Array(await archive.arrayBuffer())), true);
+  return {
+    files: unzipSync(new Uint8Array(await archive.arrayBuffer())),
+    title: graph.diagram.name,
+  };
+}
+
+test('keeps hosted Player playback and its text readouts accessible across viewport sizes', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  test.info().annotations.push({ type: 'browser version', description: browser.version() });
+  const { files, title } = await matrixPackage(baseURL);
+  const hosting = await servePackage(files, true);
   const viewports = [
     { width: 360, height: 800 },
     { width: 390, height: 844 },
@@ -263,11 +309,18 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
         });
         try {
           const page = await viewer.newPage();
+          const offOrigin: string[] = [];
+          await viewer.route(/^https?:/, (route) => {
+            const url = route.request().url();
+            if (new URL(url).origin === new URL(hosting.url).origin) return route.continue();
+            offOrigin.push(url);
+            return route.abort();
+          });
           await page.goto(hosting.url);
           const player = page
             .getByRole('main')
             .getByRole('region', { name: 'Studio Player', exact: true });
-          await expect(player.getByRole('heading', { name: graph.diagram.name })).toBeVisible();
+          await expect(player.getByRole('heading', { name: title })).toBeVisible();
           if (viewport.width === 390 || viewport.width === 1280)
             await expectNoAccessibilityViolations(page);
           const stage = player.getByRole('region', { name: 'Stage', exact: true });
@@ -321,12 +374,50 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth),
           ).toBeLessThanOrEqual(viewport.width);
+          expect(offOrigin).toEqual([]);
         } finally {
           await viewer.close();
         }
       });
     }
   } finally {
+    await hosting.close();
+  }
+});
+
+test('opens the reviewed queue ZIP from disk without HTTP', async ({ browser, browserName }) => {
+  test.skip(!reviewedMatrixArchive, 'Supply a reviewed queue ZIP to test the compiled release.');
+  const path = reviewedMatrixArchive!;
+  const { files, title } = await matrixPackage();
+  const hosting = await servePackage(files, false);
+  const viewer = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    await viewer.route(/^https?:/, (route) =>
+      new URL(route.request().url()).origin === new URL(hosting.url).origin
+        ? route.continue()
+        : route.abort(),
+    );
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles(path);
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title })).toBeVisible();
+    const status = player.getByLabel('Playback status', { exact: true });
+    await expect(status).toHaveText('Ready');
+    await playerButton(player, 'Play').press('Enter');
+    await expect(status).toHaveText('Playing');
+    await expect(player.getByLabel('Queue length', { exact: true })).toHaveText(/^[1-9]\d*$/);
+    await playerButton(player, 'Pause').press('Enter');
+    await expect(status).toHaveText('Paused');
+    await playerButton(player, 'Reset').press('Space');
+    await expect(status).toHaveText('Ready');
+    await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
     await hosting.close();
   }
 });

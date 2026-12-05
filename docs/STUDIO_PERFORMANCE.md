@@ -12,6 +12,15 @@ npx playwright test --config perf/player-matrix.config.ts
 VN_SOAK_OUTPUT_DIR=/tmp/studio-soak npx playwright test --config perf/soak.config.ts
 ```
 
+För att prova en byggd kandidat, importera `tests/fixtures/studio/queue-score.json` i den byggda Studio-versionen. Granska paketet under **Window → Export Player package** och ladda ned ZIP-filen. Kör sedan matrisen med paketet och katalogen från samma bygge.
+
+```sh
+VN_PLAYER_MATRIX_ARCHIVE=/tmp/queue-player.zip VN_PLAYER_MATRIX_BUILD=../public \
+  npx playwright test --config perf/player-matrix.config.ts
+```
+
+Detta kör Chrome, Edge, WebKit och Firefox med det exporterade paketet. Före körningen kontrolleras paketets runtime och filernas SHA-256 mot bygget. Matrisen provar både en separat lokal statisk värd och ZIP-import från disk med HTTP avstängt. Den kontrollerar också att offlineflödet lämnar IndexedDB tom. Om Firefox på macOS saknar en fungerande testprofil, sätt `CFFIXED_USER_HOME` till en tom tillfällig katalog för just provprocessen.
+
 | Profil | Noder | Kopplingar | Sprites |
 | --- | ---: | ---: | ---: |
 | `reference` | 50 | 75 | 25 |
