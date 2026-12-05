@@ -367,7 +367,26 @@ function removalName(project: StudioProjectV1, { kind, id }: StudioRemoval) {
 }
 
 function removalConsequences(project: StudioProjectV1, { kind, id }: StudioRemoval) {
-  if (kind === 'body' || kind === 'physics-scenario') return undefined;
+  if (kind === 'body') {
+    const consequences: string[] = [];
+    const scenarios =
+      project.physicsScenarios?.filter(({ initialBodyIds }) => initialBodyIds.includes(id))
+        .length ?? 0;
+    const bindings =
+      project.propertyBindings?.filter(
+        ({ source }) => source.kind === 'body' && source.bodyId === id,
+      ).length ?? 0;
+    if (scenarios)
+      consequences.push(
+        `This removes the body from the starting selection in ${scenarios} saved physics ${scenarios === 1 ? 'scenario' : 'scenarios'}.`,
+      );
+    if (bindings)
+      consequences.push(
+        `${bindings} presentation property ${bindings === 1 ? 'binding' : 'bindings'} will use authored sprite values in future runs.`,
+      );
+    return consequences;
+  }
+  if (kind === 'physics-scenario') return [];
   const spanField = { sprite: 'spriteId', channel: 'channelId', span: 'id' } as const;
   const spans = new Set(
     project.spans.filter((span) => span[spanField[kind]] === id).map((span) => span.id),
@@ -380,14 +399,19 @@ function removalConsequences(project: StudioProjectV1, { kind, id }: StudioRemov
     project.behaviorInstances?.filter(({ spriteId, spanId }) =>
       kind === 'sprite' ? spriteId === id : spanId !== undefined && spans.has(spanId),
     ).length ?? 0;
+  const bindings =
+    kind === 'sprite'
+      ? (project.propertyBindings?.filter(({ spriteId }) => spriteId === id).length ?? 0)
+      : 0;
   const counts = [
     { count: kind === 'span' ? 0 : spans.size, label: 'Score span' },
     { count: keyframes, label: 'keyframe' },
     { count: attachments, label: 'Behavior attachment' },
+    { count: bindings, label: 'presentation property binding' },
   ]
     .filter(({ count }) => count > 0)
     .map(({ count, label }) => `${count} ${label}${count === 1 ? '' : 's'}`);
-  return counts.length ? new Intl.ListFormat('en').format(counts) : undefined;
+  return counts.length ? [`This also removes ${new Intl.ListFormat('en').format(counts)}.`] : [];
 }
 
 function reusableRun(run?: StudioSimulationView) {
@@ -778,10 +802,10 @@ function StudioWorkspaceView({
   }, [playerExport, reviewedPlayerPreparation]);
   const removalLabel =
     editable && project && removalTarget ? removalName(project, removalTarget) : undefined;
-  const removalDependents =
+  const removalDetails =
     project && removalTarget && removalLabel !== undefined
       ? removalConsequences(project, removalTarget)
-      : undefined;
+      : [];
   useEffect(() => {
     if (removalTarget && removalLabel === undefined) setRemovalTarget(undefined);
   }, [removalLabel, removalTarget]);
@@ -3690,7 +3714,9 @@ function StudioWorkspaceView({
           <p>
             <strong>{removalLabel}</strong>
           </p>
-          {removalDependents && <p>This also removes {removalDependents}.</p>}
+          {removalDetails.map((detail) => (
+            <p key={detail}>{detail}</p>
+          ))}
           <p>{removalDescriptions[removalTarget.kind]}</p>
           {removalError && (
             <p className="notice" role="alert">

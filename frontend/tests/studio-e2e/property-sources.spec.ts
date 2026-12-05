@@ -4,9 +4,53 @@ import { authored, exportStudio } from './fixtures';
 import {
   approveScriptedStageSource,
   decorative,
+  highlightedStageFixture,
   openScriptedStage,
   scriptedStageFixture,
 } from './scripted-stage';
+
+test('lists saved presentation dependencies before removing their sprite or source body', async ({
+  page,
+}) => {
+  const fixture = highlightedStageFixture();
+  const project = authored(fixture.envelope);
+  const [body] = project.bodies!;
+  project.physicsScenarios = [
+    { id: randomUUID(), name: 'Starting layout', initialBodyIds: [body.id] },
+  ];
+  await openScriptedStage(page, fixture);
+
+  await page.getByRole('button', { name: 'Physics world', exact: true }).click();
+  const world = page.getByRole('region', { name: 'Physics world', exact: true });
+  await world.getByRole('combobox', { name: 'Physics body', exact: true }).selectOption(body.id);
+  await world.getByRole('button', { name: 'Remove saved body', exact: true }).click();
+  const removeBody = page.getByRole('dialog', { name: 'Remove saved body', exact: true });
+  await expect(removeBody).toContainText(
+    '1 presentation property binding will use authored sprite values',
+  );
+  await expect(removeBody).toContainText('starting selection in 1 saved physics scenario');
+  await removeBody.getByRole('button', { name: 'Confirm saved body removal', exact: true }).click();
+  const withoutBody = authored(await exportStudio(page));
+  expect(withoutBody.bodies).toEqual([]);
+  expect(withoutBody.propertyBindings).toEqual(project.propertyBindings);
+  expect(withoutBody.physicsScenarios?.[0].initialBodyIds).toEqual([]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(project);
+
+  const sprite = page
+    .locator('.studio-stage')
+    .locator(`[data-sprite-id="${fixture.spriteId}"] .studio-stage-sprite-control`);
+  await sprite.press('Delete');
+  const removeSprite = page.getByRole('dialog', { name: 'Remove sprite', exact: true });
+  await expect(removeSprite).toContainText(
+    'This also removes 1 Score span, 1 keyframe, 1 Behavior attachment, and 1 presentation property binding.',
+  );
+  await removeSprite.getByRole('button', { name: 'Confirm sprite removal', exact: true }).click();
+  const withoutSprite = authored(await exportStudio(page));
+  expect(withoutSprite.sprites).toEqual([]);
+  expect(withoutSprite.propertyBindings).toBeUndefined();
+  expect(withoutSprite.bodies).toEqual(project.bodies);
+});
 
 function propertySourceFixture() {
   const fixture = scriptedStageFixture();
