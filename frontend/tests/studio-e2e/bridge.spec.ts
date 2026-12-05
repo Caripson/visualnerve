@@ -2550,6 +2550,226 @@ test('authors and starts saved physics variants over REST and MCP without changi
   }
 });
 
+test('switches Stage depth and moves Score channels through REST and MCP while runs keep their captures', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const title = 'Captured Stage layer mode';
+  const graph = blankGraph(title);
+  const project = emptyStudioProject();
+  const diagramId = graph.diagram.id;
+  const sceneId = randomUUID();
+  project.stageLayerOrder = 'sprite';
+  project.stageFrame = { widthPx: 140, heightPx: 120, background: '#ffffff' };
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 24 });
+  const layers = [
+    { name: 'Red rectangle', fill: '#e02a3c' },
+    { name: 'Blue rectangle', fill: '#305ce0' },
+  ].map((layer) => ({
+    ...layer,
+    castId: randomUUID(),
+    spriteId: randomUUID(),
+    channelId: randomUUID(),
+  }));
+  const [red, blue] = layers;
+  for (const { name, fill, castId, spriteId, channelId } of layers) {
+    project.cast.push({
+      id: castId,
+      name,
+      content: { kind: 'shape', shape: 'rectangle', style: { fill } },
+    });
+    project.sprites.push({
+      id: spriteId,
+      castId,
+      name,
+      opacity: 1,
+      transform: { xPx: 20, yPx: 20, widthPx: 80, heightPx: 80, rotationRad: 0 },
+    });
+    project.spans.push({ id: randomUUID(), spriteId, channelId, firstFrame: 0, endFrame: 24 });
+  }
+  project.channels.push(
+    { id: blue.channelId, sceneId, name: 'Background' },
+    { id: red.channelId, sceneId, name: 'Foreground' },
+  );
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'captured-stage-layer-mode.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const studio = `/diagrams/${diagramId}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const exports = `${studio}/frame-exports`;
+    const position = { sceneId, frame: 0 };
+    const sprites = page.locator('.studio-dock-stage .studio-stage-sprite');
+    const stageOrder = () =>
+      sprites.evaluateAll((items) => items.map((item) => item.getAttribute('data-sprite-id')));
+    const exportPaintOrder = async (
+      send: typeof rest,
+      source: StageFrameExportJobStatus['source'],
+    ) => {
+      const job = await send<StageFrameExportJobStatus>(
+        exports,
+        'POST',
+        { format: 'svg', source },
+        201,
+      );
+      const path = `${exports}/${job.jobId}`;
+      await expect
+        .poll(() => mcp<StageFrameExportJobStatus>(path))
+        .toMatchObject({ state: 'succeeded', source });
+      type Result = Awaited<ReturnType<typeof stageFrameExportJobs.result>>;
+      const result = await rest<Result>(`${path}/result`);
+      expect(result).toMatchObject({ mimeType: 'image/svg+xml', complete: true });
+      return page.evaluate(
+        ({ svg, fills }) =>
+          Array.from(new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('rect'))
+            .map((rect) => rect.getAttribute('fill'))
+            .filter((fill) => fill !== null && fills.includes(fill)),
+        { svg: Buffer.from(result.data, 'base64').toString('utf8'), fills: [red.fill, blue.fill] },
+      );
+    };
+
+    await bridgeAccess(page, request, 'read', bridge);
+    const baseline = await rest<StudioDocument>(studio);
+    expect(await mcp<StudioDocument>(studio)).toEqual(baseline);
+    expect(baseline.capabilities.authoringActions).toContain('stageLayerOrder.set');
+    expect(baseline.project?.stageLayerOrder).toBe('sprite');
+    const change = (order: string) => ({
+      baseVersion: baseline.baseVersion,
+      actions: [{ type: 'stageLayerOrder.set', order }],
+    });
+    await rest(validate, 'POST', change('score'), 403);
+    await mcp(commands, 'POST', change('score'), 403);
+    expect(await rest<StudioDocument>(studio)).toEqual(baseline);
+
+    await bridgeAccess(page, request, 'write');
+    const badMode = change('arbitrary');
+    const rejected = await rest(validate, 'POST', badMode, 422);
+    expect(rejected).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [{ path: 'actions.0.order' }],
+    });
+    expect(await mcp(commands, 'POST', badMode, 422)).toEqual(rejected);
+    expect(await rest(validate, 'POST', change('score'))).toMatchObject({
+      baseVersion: baseline.baseVersion,
+      actionCount: 1,
+    });
+    expect(await mcp<StudioDocument>(studio)).toEqual(baseline);
+
+    const started = await rest<Run>(
+      `${studio}/runs`,
+      'POST',
+      { baseVersion: baseline.baseVersion, start: position },
+      201,
+    );
+    const runPath = `${studio}/runs/${started.id}`;
+    await expect
+      .poll(() => mcp<Run>(runPath))
+      .toMatchObject({
+        snapshotId: expect.any(Number),
+        baseVersion: baseline.baseVersion,
+        status: 'paused',
+        state: { tick: 0, score: { position } },
+      });
+    const captured = await mcp<Run>(runPath);
+    await expect.poll(stageOrder).toEqual([red.spriteId, blue.spriteId]);
+
+    const changed = await mcp<AuthoringResult>(commands, 'POST', change('score'));
+    expect(changed).toMatchObject({
+      baseVersion: baseline.baseVersion + 1,
+      results: [{ type: 'stageLayerOrder.set', id: diagramId }],
+    });
+    const saved = await rest<StudioDocument>(studio);
+    expect(await mcp<StudioDocument>(studio)).toEqual(saved);
+    expect(saved).toMatchObject({ baseVersion: changed.baseVersion, activeRunId: started.id });
+    expect(saved.project).toEqual({ ...baseline.project, stageLayerOrder: 'score' });
+    expect(await rest<Run>(runPath)).toEqual(captured);
+    expect(await stageOrder()).toEqual([red.spriteId, blue.spriteId]);
+    expect(
+      await exportPaintOrder(rest, { kind: 'saved', baseVersion: changed.baseVersion, position }),
+    ).toEqual([blue.fill, red.fill]);
+    expect(
+      await exportPaintOrder(mcp, {
+        kind: 'run',
+        runId: started.id,
+        baseVersion: baseline.baseVersion,
+        snapshotId: captured.snapshotId!,
+      }),
+    ).toEqual([red.fill, blue.fill]);
+
+    await rest(`${runPath}/controls`, 'POST', { kind: 'stop' });
+    await expect.poll(stageOrder).toEqual([blue.spriteId, red.spriteId]);
+    const after = await mcp<StudioDocument>(studio);
+    expect(after).toEqual(await rest<StudioDocument>(studio));
+    expect(after.activeRunId).toBeUndefined();
+    expect(after.project).toEqual(saved.project);
+
+    expect(after.capabilities.authoringActions).toContain('channel.move');
+    const channelRun = await mcp<Run>(
+      `${studio}/runs`,
+      'POST',
+      { baseVersion: after.baseVersion, start: position },
+      201,
+    );
+    const channelRunPath = `${studio}/runs/${channelRun.id}`;
+    await expect
+      .poll(() => rest<Run>(channelRunPath))
+      .toMatchObject({
+        status: 'paused',
+        snapshotId: expect.any(Number),
+      });
+    const channelSnapshot = await rest<Run>(channelRunPath);
+    const move = (baseVersion: number, index: number) => ({
+      baseVersion,
+      actions: [{ type: 'channel.move', channelId: red.channelId, index }],
+    });
+    const outOfBounds = move(after.baseVersion, 2);
+    expect(await mcp(commands, 'POST', outOfBounds, 422)).toEqual(
+      await rest(validate, 'POST', outOfBounds, 422),
+    );
+    await rest(validate, 'POST', move(after.baseVersion, 0));
+    expect((await rest<StudioDocument>(studio)).baseVersion).toBe(after.baseVersion);
+    const moved = await mcp<AuthoringResult>(commands, 'POST', move(after.baseVersion, 0));
+    expect(moved).toMatchObject({
+      baseVersion: after.baseVersion + 1,
+      results: [{ type: 'channel.move', id: red.channelId }],
+    });
+    const reordered = await rest<StudioDocument>(studio);
+    expect(await mcp<StudioDocument>(studio)).toEqual(reordered);
+    expect(reordered.project).toEqual({
+      ...after.project,
+      channels: [...after.project!.channels].reverse(),
+    });
+    expect(await rest<AuthoringResult>(commands, 'POST', move(moved.baseVersion, 0))).toMatchObject(
+      {
+        baseVersion: moved.baseVersion,
+      },
+    );
+    expect(await rest<Run>(channelRunPath)).toEqual(channelSnapshot);
+    expect(await stageOrder()).toEqual([blue.spriteId, red.spriteId]);
+    expect(
+      await exportPaintOrder(rest, { kind: 'saved', baseVersion: moved.baseVersion, position }),
+    ).toEqual([red.fill, blue.fill]);
+    await mcp(`${channelRunPath}/controls`, 'POST', { kind: 'stop' });
+    await expect.poll(stageOrder).toEqual([red.spriteId, blue.spriteId]);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST, MCP and Inspector reorder Stage layers while an existing run keeps its captured order', async ({
   page,
   playwright,

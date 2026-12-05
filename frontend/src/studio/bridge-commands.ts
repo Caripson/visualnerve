@@ -34,6 +34,7 @@ import {
   emptyStudioProject,
   getStudioProject,
   isStudioKeyframeEasing,
+  isStudioStageLayerOrder,
   isStudioTrackProperty,
   studioAssetLimits,
   studioStageFrameFields,
@@ -91,6 +92,7 @@ import {
   type StudioPhysicsBodyChange,
 } from './physics-authoring';
 import {
+  moveStudioChannel,
   moveStudioScene,
   removeStudioAudioClip,
   removeStudioChannel,
@@ -108,7 +110,7 @@ import {
   upsertStudioTempoPoint,
   upsertStudioTransitionPoint,
 } from './score-authoring';
-import { setStudioStageFrame } from './stage-frame-authoring';
+import { setStudioStageFrame, setStudioStageLayerOrder } from './stage-frame-authoring';
 import {
   upsertStudioPropertyBinding,
   removeStudioPropertyBinding,
@@ -174,6 +176,8 @@ const actionFields = {
   'physics.gravity.update': ['gravityMps2'],
   'span.copy': ['spanIds', 'sceneId', 'channelId', 'frame'],
   'span.reverse': ['spanIds', 'sceneId'],
+  'stageLayerOrder.set': ['order'],
+  'channel.move': ['channelId', 'index'],
 } as const;
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
@@ -380,7 +384,8 @@ function applyAction(
   if (
     graph.diagram.settings.studio === undefined &&
     !type.endsWith('.remove') &&
-    type !== 'stageFrame.set'
+    type !== 'stageFrame.set' &&
+    type !== 'stageLayerOrder.set'
   )
     graph = withStudioProject(graph, project);
   const done = (next: Graph, id: string, trackId?: string) => ({
@@ -396,6 +401,12 @@ function applyAction(
         setStudioStageFrame(graph, frame === null ? undefined : (frame as StudioStageFrame)),
         graph.diagram.id,
       );
+    }
+    case 'stageLayerOrder.set': {
+      const { order } = input;
+      if (!isStudioStageLayerOrder(order))
+        invalid(`${path}.order`, 'Choose sprite or score layer order.');
+      return done(setStudioStageLayerOrder(graph, order), graph.diagram.id);
     }
     case 'cast.upsert': {
       const member = entity<CastMember>(input.member, `${path}.member`, ['name', 'content']);
@@ -547,6 +558,13 @@ function applyAction(
     case 'channel.upsert': {
       const channel = entity<ScoreChannel>(input.channel, `${path}.channel`, ['name', 'sceneId']);
       return done(upsertStudioChannel(graph, channel), channel.id);
+    }
+    case 'channel.move': {
+      const channelId = stableId(input.channelId, `${path}.channelId`);
+      return done(
+        moveStudioChannel(graph, channelId, number(input.index, `${path}.index`)),
+        channelId,
+      );
     }
     case 'channel.remove': {
       const id = stableId(input.channelId, `${path}.channelId`);

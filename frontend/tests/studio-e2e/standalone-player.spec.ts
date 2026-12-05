@@ -939,6 +939,216 @@ test('presents a rectangle drawn on Stage only from its Score frame in an offlin
   }
 });
 
+test('composites overlapping artwork by active Score channel in Studio and the offline Player', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  const title = 'Score controls Stage depth';
+  const graph = blankGraph(title);
+  const project = emptyStudioProject();
+  const sceneId = crypto.randomUUID();
+  const frameCount = 18;
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount });
+  project.stageFrame = { widthPx: 320, heightPx: 180, background: '#ffffff' };
+  project.stageLayerOrder = 'score';
+  const channels = ['Background', 'Lower layer', 'Main layer', 'Foreground'].map((name) => ({
+    id: crypto.randomUUID(),
+    sceneId,
+    name,
+  }));
+  project.channels.push(...channels);
+  const [background, lower, main, foreground] = channels;
+
+  function addRectangle(name: string, fill: string, xPx: number) {
+    const castId = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    project.cast.push({
+      id: castId,
+      name,
+      content: { kind: 'shape', shape: 'rectangle', style: { fill } },
+    });
+    project.sprites.push({
+      id,
+      castId,
+      name,
+      opacity: 1,
+      transform: { xPx, yPx: 35, widthPx: 150, heightPx: 110, rotationRad: 0 },
+    });
+    return id;
+  }
+
+  const red = addRectangle('Red rectangle', '#d02030', 40);
+  const blue = addRectangle('Blue rectangle', '#2070d0', 65);
+  const redPixel = [208, 32, 48, 255];
+  const bluePixel = [32, 112, 208, 255];
+  const redEarly = {
+    id: crypto.randomUUID(),
+    spriteId: red,
+    channelId: foreground.id,
+    firstFrame: 0,
+    endFrame: 6,
+  };
+  const lateFrame = 12;
+  project.spans.push(
+    redEarly,
+    {
+      id: crypto.randomUUID(),
+      spriteId: red,
+      channelId: background.id,
+      firstFrame: 6,
+      endFrame: lateFrame,
+    },
+    {
+      id: crypto.randomUUID(),
+      spriteId: red,
+      channelId: foreground.id,
+      firstFrame: lateFrame,
+      endFrame: frameCount,
+    },
+    {
+      id: crypto.randomUUID(),
+      spriteId: blue,
+      channelId: main.id,
+      firstFrame: 0,
+      endFrame: frameCount,
+    },
+  );
+  project.cues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId,
+      frame: lateFrame,
+      action: { kind: 'wait', signal: 'stay' },
+    },
+  ];
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+
+  async function centerPixel(viewport: Locator) {
+    const frame = viewport.locator('[data-stage-frame]');
+    const [viewportBounds, frameBounds] = await Promise.all([
+      viewport.boundingBox(),
+      frame.boundingBox(),
+    ]);
+    const x = Math.round(frameBounds!.x + frameBounds!.width / 2 - viewportBounds!.x);
+    const y = Math.round(frameBounds!.y + frameBounds!.height / 2 - viewportBounds!.y);
+    const screenshot = await viewport.screenshot({ scale: 'css' });
+    return viewport.page().evaluate(
+      async ({ base64, x, y }) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return [...context.getImageData(x, y, 1, 1).data];
+      },
+      { base64: screenshot.toString('base64'), x, y },
+    );
+  }
+
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'score-stage-depth.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const stage = page.locator('.studio-stage .studio-stage-viewport');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const stageSettings = page.getByRole('button', { name: 'Stage settings', exact: true });
+  const layerMode = page.getByRole('combobox', { name: 'Stage layer order mode', exact: true });
+
+  await ruler.press('Home');
+  await expect.poll(() => centerPixel(stage)).toEqual(redPixel);
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await expect.poll(() => centerPixel(stage)).toEqual(bluePixel);
+
+  await ruler.press('Home');
+  const earlySpan = score.locator(`[data-span-id="${redEarly.id}"]`).getByRole('button');
+  const destination = score.locator(`[data-channel-id="${lower.id}"]`);
+  await destination.scrollIntoViewIfNeeded();
+  await earlySpan.scrollIntoViewIfNeeded();
+  const from = (await earlySpan.boundingBox())!;
+  const x = from.x + from.width / 2;
+  await page.mouse.move(x, from.y + from.height / 2);
+  await page.mouse.down();
+  const to = (await destination.boundingBox())!;
+  await page.mouse.move(x, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(
+    destination.getByRole('button', {
+      name: 'Red rectangle, Lower layer, frames 0 through 5',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect.poll(() => centerPixel(stage)).toEqual(bluePixel);
+  await ruler.press('End');
+  await expect.poll(() => centerPixel(stage)).toEqual(redPixel);
+
+  await stageSettings.click();
+  await expect(layerMode).toHaveValue('score');
+  await layerMode.selectOption({ label: 'Saved sprite order' });
+  await expect.poll(() => centerPixel(stage)).toEqual(bluePixel);
+  await layerMode.selectOption({ label: 'Score channels' });
+  await expect.poll(() => centerPixel(stage)).toEqual(redPixel);
+
+  const saved = authored(await exportStudio(page));
+  expect(saved).toMatchObject({ stageLayerOrder: 'score', sprites: project.sprites });
+  expect(saved.spans).toEqual([{ ...redEarly, channelId: lower.id }, ...project.spans.slice(1)]);
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await stageSettings.click();
+  await expect(layerMode).toHaveValue('score');
+  await ruler.press('Home');
+  await expect.poll(() => centerPixel(stage)).toEqual(bluePixel);
+
+  const archive = await downloadPackage(page);
+  const published = getStudioProject(
+    (JSON.parse(new TextDecoder().decode(archive.files['content.json'])) as StudioPlayerContent)
+      .graph,
+  );
+  expect(published).toMatchObject({
+    stageLayerOrder: 'score',
+    sprites: saved.sprites,
+    spans: saved.spans,
+  });
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player
+      .getByRole('region', { name: 'Stage', exact: true })
+      .locator('.studio-stage-viewport');
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect.poll(() => centerPixel(stage)).toEqual(bluePixel);
+    await playerButton(player, 'Play').click();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(player.getByText(`Live frame ${lateFrame}`, { exact: true })).toBeVisible();
+    await expect.poll(() => centerPixel(stage)).toEqual(redPixel);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('preserves authored layers and clipped interactive Stage artwork in a local Player ZIP', async ({
   browser,
   browserName,

@@ -1,10 +1,15 @@
 import { expect, it } from 'vitest';
 import { emptyStudioProject } from '../src/studio/document';
 import { projectStudioKeyframes } from '../src/studio/keyframes';
-import { projectStudioStage } from '../src/studio/stage-projection';
+import {
+  captureStudioStageFrameExport,
+  projectStudioStage,
+  projectStudioStageEffects,
+} from '../src/studio/stage-projection';
 
 function fixture() {
   const project = emptyStudioProject();
+  delete project.stageLayerOrder;
   project.scenes = [
     { id: 'one', name: 'One', frameCount: 20 },
     { id: 'two', name: 'Two', frameCount: 20 },
@@ -73,4 +78,82 @@ it('isolates the solo channel even if it is hidden and restores the hidden mask 
       ({ id }) => id,
     ),
   ).toEqual(['background', 'untimed']);
+});
+
+it('orders active sprites by their current Score channel and preserves untimed layer slots', () => {
+  const project = fixture();
+  project.stageLayerOrder = 'score';
+  const [shared, background, untimed] = project.sprites;
+  project.sprites = [shared, untimed, background, { ...shared, id: 'foreign' }];
+  const [front, back, other] = project.channels;
+  project.channels = [
+    back,
+    other,
+    front,
+    { id: 'other-front', name: 'Other front', sceneId: 'two' },
+    { id: 'other-only', name: 'Other only', sceneId: 'two' },
+  ];
+  project.spans.push(
+    {
+      id: 'later-background',
+      channelId: 'front',
+      spriteId: 'background',
+      firstFrame: 11,
+      endFrame: 20,
+    },
+    {
+      id: 'other-background',
+      channelId: 'other-front',
+      spriteId: 'background',
+      firstFrame: 0,
+      endFrame: 20,
+    },
+    {
+      id: 'foreign-span',
+      channelId: 'other-only',
+      spriteId: 'foreign',
+      firstFrame: 0,
+      endFrame: 20,
+    },
+  );
+  const before = structuredClone(project);
+  const opening = { sceneId: 'one', frame: 2 };
+  const later = { sceneId: 'one', frame: 12 };
+  const otherScene = { sceneId: 'two', frame: 2 };
+  const openingPose = projectStudioKeyframes(project, opening, false);
+  const ids = (stage: typeof project) => stage.sprites.map(({ id }) => id);
+  const openingOrder = ['background', 'untimed', 'shared'];
+
+  expect(ids(projectStudioStage(project, openingPose))).toEqual(openingOrder);
+  expect(ids(projectStudioStage(project, projectStudioKeyframes(project, later)))).toEqual([
+    'shared',
+    'untimed',
+    'background',
+  ]);
+  expect(projectStudioStage(project, projectStudioKeyframes(project, otherScene))).toBe(project);
+  expect(ids(projectStudioStage(project, undefined, undefined, opening))).toEqual([
+    ...openingOrder,
+    'foreign',
+  ]);
+  const mask = { sceneId: 'one', hiddenChannelIds: new Set(['back']) };
+  expect(ids(projectStudioStage(project, openingPose, mask))).toEqual(['untimed', 'shared']);
+  expect(ids(projectStudioStage(project, openingPose, { ...mask, soloChannelId: 'back' }))).toEqual(
+    ['background'],
+  );
+
+  const capture = captureStudioStageFrameExport(project, {
+    frame: { widthPx: 20, heightPx: 20, background: '#ffffff' },
+    chart: { diagramName: 'Layer order', nodeTitles: new Map() },
+    animation: openingPose,
+    effects: projectStudioStageEffects(project, { position: opening, preview: true }),
+  });
+  expect(ids(capture.project)).toEqual(openingOrder);
+  expect(project).toEqual(before);
+  const legacy = { ...project };
+  delete legacy.stageLayerOrder;
+  const savedOrder = ['shared', 'untimed', 'background'];
+  expect(ids(projectStudioStage(legacy, openingPose))).toEqual(savedOrder);
+  expect(ids(projectStudioStage({ ...legacy, stageLayerOrder: 'sprite' }, openingPose))).toEqual(
+    savedOrder,
+  );
 });

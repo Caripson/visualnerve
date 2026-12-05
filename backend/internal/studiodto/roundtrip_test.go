@@ -196,6 +196,30 @@ func TestPhysicsLinkRoundTripsRequiredNullableBodyID(t *testing.T) {
 	}
 }
 
+func TestStageOrderAndScoreChannelMoveRoundTrip(t *testing.T) {
+	const channelID = "145b8bca-65ba-4414-bcc3-6886947d2487"
+	const input = `{"baseVersion":7,"actions":[{"type":"stageLayerOrder.set","order":"score"},{"type":"channel.move","channelId":"` + channelID + `","index":1}]}`
+	var batch StudioCommandBatch
+	roundTrip(t, []byte(input), &batch)
+	order, ok := batch.Actions[0].Value.(*StudioActionStageLayerOrderSet)
+	if !ok || order.Order != "score" {
+		t.Fatalf("want Score layer order, got %#v", batch.Actions[0].Value)
+	}
+	move, ok := batch.Actions[1].Value.(*StudioActionChannelMove)
+	if !ok || move.ChannelID != channelID || move.Index != 1 {
+		t.Fatalf("want a scene-relative channel move, got %#v", batch.Actions[1].Value)
+	}
+
+	const project = `{"schemaVersion":1,"assets":[],"cast":[],"sprites":[],"scenes":[],"channels":[],"spans":[]`
+	for _, field := range []string{"", `,"stageLayerOrder":"sprite"`, `,"stageLayerOrder":"score"`} {
+		var saved StudioProjectRecord
+		roundTrip(t, []byte(project+field+`}`), &saved)
+		if (field == "") != (saved.StageLayerOrder == nil) {
+			t.Fatalf("want the original optional Stage order, got %#v", saved.StageLayerOrder)
+		}
+	}
+}
+
 func TestPhysicsEnableRoundTripsOptionalBodyID(t *testing.T) {
 	const spriteID = "145b8bca-65ba-4414-bcc3-6886947d2487"
 	const bodyID = "a6bfeebc-5fc0-477e-a9ce-836bfc75dbf8"

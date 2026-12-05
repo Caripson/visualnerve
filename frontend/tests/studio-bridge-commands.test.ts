@@ -9,7 +9,12 @@ import {
   assertStudioBridgeAccess,
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
-import { emptyStudioProject, getStudioProject } from '../src/studio/document';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  getStudioStageLayerOrder,
+  validateStudioGraph,
+} from '../src/studio/document';
 import {
   setStudioSpritePhysicsBody,
   updateStudioSpriteWithBody,
@@ -482,6 +487,93 @@ describe('Studio bridge edits', () => {
       expect.objectContaining({ code: 'STUDIO_INVALID_INPUT' }),
     );
     expect(readStudioBridgeProjection(initialized).project?.stageFrame).toBeUndefined();
+  });
+
+  it('advertises and saves Stage layer order while preserving projects that omit the setting', () => {
+    const { graph, actions, ball } = fixture();
+    const verb = 'stageLayerOrder.set';
+    const send = (current: Graph, order: unknown) =>
+      applyStudioBridgeCommands(current, { baseVersion: 9, actions: [{ type: verb, order }] });
+    const initialized = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const { capabilities, project } = readStudioBridgeProjection(initialized);
+    expect(capabilities.authoringActions).toContain(verb);
+    expect(project?.stageLayerOrder).toBe('score');
+    expect(send(initialized, 'score').graph).toBe(initialized);
+
+    const legacyProject = { ...getStudioProject(initialized)! };
+    delete legacyProject.stageLayerOrder;
+    const legacy = withStudioProject(initialized, legacyProject);
+    expect(getStudioStageLayerOrder(getStudioProject(legacy))).toBe('sprite');
+    expect(readStudioBridgeProjection(legacy).project).not.toHaveProperty('stageLayerOrder');
+    expect(send(legacy, 'sprite').graph).toBe(legacy);
+    const optedIn = send(legacy, 'score');
+    expect(optedIn.results).toEqual([{ type: verb, id: graph.diagram.id }]);
+    expect(getStudioProject(optedIn.graph)).toEqual({ ...legacyProject, stageLayerOrder: 'score' });
+
+    const manual = send(optedIn.graph, 'sprite').graph;
+    expect(readStudioBridgeProjection(manual).project?.stageLayerOrder).toBe('sprite');
+    const reordered = applyStudioBridgeCommands(optedIn.graph, {
+      baseVersion: 9,
+      actions: [{ type: 'sprite.reorder', spriteId: ball, order: 'front' }],
+    }).graph;
+    expect(readStudioBridgeProjection(reordered).project?.stageLayerOrder).toBe('score');
+    expect(getStudioProject(reordered)?.sprites.at(-1)?.id).toBe(ball);
+    expect(() => send(manual, 'auto')).toThrow(
+      expect.objectContaining({
+        status: 422,
+        issues: [expect.objectContaining({ path: 'actions.0.order' })],
+      }),
+    );
+    expect(() =>
+      validateStudioGraph({
+        ...legacy,
+        diagram: {
+          ...legacy.diagram,
+          settings: {
+            ...legacy.diagram.settings,
+            studio: { ...legacyProject, stageLayerOrder: null },
+          },
+        },
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ path: 'diagram.settings.studio.stageLayerOrder' })],
+      }),
+    );
+  });
+
+  it('moves a channel within its scene without changing other scenes or attached spans', () => {
+    const { graph, actions } = fixture();
+    const initialized = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const original = getStudioProject(initialized)!;
+    const [channel] = original.channels;
+    const [span] = original.spans;
+    const otherScene = { id: id(), name: 'Other scene', frameCount: 60 };
+    const other = { id: id(), name: 'Other channel', sceneId: otherScene.id };
+    const third = { id: id(), name: 'Third channel', sceneId: channel.sceneId };
+    const prepared = withStudioProject(initialized, {
+      ...original,
+      scenes: [...original.scenes, otherScene],
+      channels: [channel, other, third],
+    });
+    const move = (current: Graph, index: number, channelId = channel.id) =>
+      applyStudioBridgeCommands(current, {
+        baseVersion: 9,
+        actions: [{ type: 'channel.move', channelId, index }],
+      });
+    expect(readStudioBridgeProjection(prepared).capabilities.authoringActions).toContain(
+      'channel.move',
+    );
+    expect(move(prepared, 0).graph).toBe(prepared);
+    const moved = move(prepared, 1);
+    expect(moved.results).toEqual([{ type: 'channel.move', id: channel.id }]);
+    expect(getStudioProject(moved.graph)?.channels).toEqual([third, other, channel]);
+    expect(getStudioProject(moved.graph)?.spans).toContainEqual(span);
+    expect(getStudioProject(moved.graph)?.tracks).toEqual(original.tracks);
+    expect(move(moved.graph, 1).graph).toBe(moved.graph);
+    expect(() => move(prepared, 2)).toThrow(expect.objectContaining({ status: 422 }));
+    expect(() => move(prepared, 0.5)).toThrow(expect.objectContaining({ status: 422 }));
+    expect(() => move(prepared, 0, id())).toThrow(expect.objectContaining({ status: 422 }));
   });
 
   it('reorders scenes and removes their authored timeline while keeping reusable sprites', () => {

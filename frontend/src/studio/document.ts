@@ -248,6 +248,16 @@ export interface StudioStageFrame {
 export const studioStageFrameMaxPixels = 8192;
 export const studioStageFrameFields = ['widthPx', 'heightPx', 'background'] as const;
 
+export type StudioStageLayerOrder = 'sprite' | 'score';
+
+export function isStudioStageLayerOrder(value: unknown): value is StudioStageLayerOrder {
+  return value === 'sprite' || value === 'score';
+}
+
+export function getStudioStageLayerOrder(project?: StudioProjectV1): StudioStageLayerOrder {
+  return project?.stageLayerOrder ?? 'sprite';
+}
+
 export interface StudioProjectV1 {
   schemaVersion: 1;
   assets: StudioAssetV1[];
@@ -259,6 +269,7 @@ export interface StudioProjectV1 {
   mediaAssets?: StudioMediaAssetV1[];
   audioClips?: StudioAudioClip[];
   stageFrame?: StudioStageFrame;
+  stageLayerOrder?: StudioStageLayerOrder;
   tracks?: StudioTrack[];
   markers?: StudioMarker[];
   cues?: StudioScoreCue[];
@@ -1858,10 +1869,16 @@ export function validateStudioProject(
     value,
     projectPath,
     ['schemaVersion', ...requiredCollections],
-    [...optionalCollections, 'physics', 'stageFrame'],
+    [...optionalCollections, 'physics', 'stageFrame', 'stageLayerOrder'],
   );
   if (Object.hasOwn(project, 'stageFrame'))
     validateStageFrame(project.stageFrame, `${projectPath}.stageFrame`, fields);
+  if (Object.hasOwn(project, 'stageLayerOrder'))
+    requireValue(
+      isStudioStageLayerOrder(project.stageLayerOrder),
+      `${projectPath}.stageLayerOrder`,
+      'Choose sprite or score layer order.',
+    );
   const assets = readCollection<StudioAssetV1>(project.assets, 'assets', asset, fields);
   const mediaAssets = Object.hasOwn(project, 'mediaAssets')
     ? readCollection<StudioMediaAssetV1>(project.mediaAssets, 'mediaAssets', mediaAsset, fields)
@@ -2111,6 +2128,7 @@ export function emptyStudioProject(): StudioProjectV1 {
     scenes: [],
     channels: [],
     spans: [],
+    stageLayerOrder: 'score',
   };
 }
 

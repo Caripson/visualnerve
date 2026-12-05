@@ -754,6 +754,8 @@ func (*StudioActionPhysicsMaterialUpdate) isStudioActionVariant()    {}
 func (*StudioActionPhysicsGravityUpdate) isStudioActionVariant()     {}
 func (*StudioActionSpanCopy) isStudioActionVariant()                 {}
 func (*StudioActionSpanReverse) isStudioActionVariant()              {}
+func (*StudioActionStageLayerOrderSet) isStudioActionVariant()       {}
+func (*StudioActionChannelMove) isStudioActionVariant()              {}
 
 var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "member"}, path: []string{"type"}, values: []string{"cast.upsert"}},
@@ -812,6 +814,8 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "gravityMps2"}, path: []string{"type"}, values: []string{"physics.gravity.update"}},
 	{token: objectToken, required: []string{"type", "spanIds", "sceneId", "channelId", "frame"}, path: []string{"type"}, values: []string{"span.copy"}},
 	{token: objectToken, required: []string{"type", "spanIds", "sceneId"}, path: []string{"type"}, values: []string{"span.reverse"}},
+	{token: objectToken, required: []string{"type", "order"}, path: []string{"type"}, values: []string{"stageLayerOrder.set"}},
+	{token: objectToken, required: []string{"type", "channelId", "index"}, path: []string{"type"}, values: []string{"channel.move"}},
 }
 
 func (value *StudioAction) UnmarshalJSON(data []byte) error {
@@ -933,6 +937,10 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioActionSpanCopy)
 	case 55:
 		decoded = new(StudioActionSpanReverse)
+	case 56:
+		decoded = new(StudioActionStageLayerOrderSet)
+	case 57:
+		decoded = new(StudioActionChannelMove)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioAction: %w", err)
@@ -1056,6 +1064,10 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 54
 	case *StudioActionSpanReverse:
 		expected = 55
+	case *StudioActionStageLayerOrderSet:
+		expected = 56
+	case *StudioActionChannelMove:
+		expected = 57
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -1925,6 +1937,7 @@ type StudioProjectRecord struct {
 	Spans             []StudioSpan                `json:"spans"`
 	Sprites           []StudioSprite              `json:"sprites"`
 	StageFrame        *StudioStageFrame           `json:"stageFrame,omitempty"`
+	StageLayerOrder   *string                     `json:"stageLayerOrder,omitempty"`
 	TempoPoints       *[]StudioTempoPoint         `json:"tempoPoints,omitempty"`
 	Tracks            *[]StudioTrack              `json:"tracks,omitempty"`
 	TransitionPoints  *[]StudioTransitionPoint    `json:"transitionPoints,omitempty"`
@@ -2532,7 +2545,7 @@ type StudioActionSpriteUpdate struct {
 	Type     string              `json:"type"`
 }
 
-// StudioActionSpriteReorder. Change the saved back-to-front drawing order. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order.
+// StudioActionSpriteReorder. Change the saved back-to-front sprite order in either Stage layer-order mode. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order.
 type StudioActionSpriteReorder struct {
 	Order    string `json:"order"`
 	SpriteID string `json:"spriteId"`
@@ -2813,6 +2826,19 @@ type StudioActionSpanReverse struct {
 	SceneID string   `json:"sceneId"`
 	SpanIDs []string `json:"spanIds"`
 	Type    string   `json:"type"`
+}
+
+// StudioActionStageLayerOrderSet. Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture.
+type StudioActionStageLayerOrderSet struct {
+	Order string `json:"order"`
+	Type  string `json:"type"`
+}
+
+// StudioActionChannelMove. Move a channel within its own Score scene. The channel and its spans keep their UUIDs. Simultaneous sprite entry and exit events in new runs follow the new channel order. Active runs keep their captured order. An unchanged position is a no-op. An out-of-range index or unknown channel returns 422. The result id is the channel UUID.
+type StudioActionChannelMove struct {
+	ChannelID string `json:"channelId"`
+	Index     int64  `json:"index"`
+	Type      string `json:"type"`
 }
 
 type StudioBehaviorRunProjectionInstancePropertiesItem struct {

@@ -5,6 +5,7 @@ import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import {
   getStudioProject,
+  getStudioStageLayerOrder,
   emptyStudioProject,
   type StudioAssetV1,
   type StudioEnvelope,
@@ -189,6 +190,22 @@ function projectedFixture() {
     sharedAsset,
   };
 }
+
+it.each(['sprite', 'score', undefined] as const)(
+  'preserves saved Stage layer order %s through Player preparation and capture',
+  (order) => {
+    const { graph, studio, opening } = projectedFixture();
+    if (order === undefined) delete studio.stageLayerOrder;
+    else studio.stageLayerOrder = order;
+    const selection = { sceneIds: [opening.id], explainStepIds: [], controlIds: [] };
+    const { content } = projectStudioPlayer(graph, selection, defaultRun);
+    const opened = validateStudioPlayerContent(content);
+    const { project } = createStudioPlayerCapture(opened, id());
+    expect(project.stageLayerOrder).toBe(order);
+    expect(getStudioStageLayerOrder(project)).toBe(order ?? 'sprite');
+    expect(Object.hasOwn(project, 'stageLayerOrder')).toBe(order !== undefined);
+  },
+);
 
 it('rejects Player selections and opened packages beyond the shared Studio attachment budget', () => {
   const { graph, studio, opening, global } = projectedFixture();

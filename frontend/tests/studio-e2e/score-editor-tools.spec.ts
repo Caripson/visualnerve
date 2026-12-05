@@ -183,6 +183,66 @@ test('renames a Score channel without replacing its spans or animation', async (
   expect(authored(await exportStudio(page))).toEqual(renamed);
 });
 
+test('moves a Score channel up and down with its spans and restores the order after reload', async ({
+  page,
+}) => {
+  const { envelope, primaryId, parallelId } = scoreFixture();
+  const project = authored(envelope);
+  project.stageLayerOrder = 'score';
+  project.sprites[1].transform.xPx = project.sprites[0].transform.xPx;
+  const sceneId = randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Another scene', frameCount: 20 });
+  project.channels.splice(1, 0, { id: randomUUID(), sceneId, name: 'Other scene channel' });
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const menu = page.getByRole('menu', { name: 'Score edit actions', exact: true });
+  const up = menu.getByRole('menuitem', { name: 'Move Channel Up', exact: true });
+  const down = menu.getByRole('menuitem', { name: 'Move Channel Down', exact: true });
+  const channelButtons = score.getByRole('button', { name: /^Select channel / });
+  const editingChannel = score.getByRole('button', { name: `Select channel ${editing}` });
+  const overlappingForeground = page.locator('.studio-stage-artwork [data-sprite-id]').nth(1);
+  const [back, other, front] = initial.channels;
+  const moved = { ...initial, channels: [front, other, back] };
+
+  await expect(channelButtons).toHaveText([parallel, editing]);
+  await expect(overlappingForeground).toHaveAttribute('data-sprite-id', primaryId);
+  await edit.press('Enter');
+  await expect(up).toBeDisabled();
+  await expect(down).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+
+  await editingChannel.press('Enter');
+  await edit.press('Enter');
+  await expect(down).toBeDisabled();
+  await up.press('Enter');
+  await expect(menu).toBeHidden();
+  await expect(edit).toBeFocused();
+  await expect(channelButtons).toHaveText([editing, parallel]);
+  await expect(editingChannel).toHaveAttribute('aria-pressed', 'true');
+  await expect(overlappingForeground).toHaveAttribute('data-sprite-id', parallelId);
+  expect(authored(await exportStudio(page))).toEqual(moved);
+
+  await edit.press('Enter');
+  await expect(up).toBeDisabled();
+  await down.click();
+  await expect(edit).toBeFocused();
+  await expect(channelButtons).toHaveText([parallel, editing]);
+  await expect(overlappingForeground).toHaveAttribute('data-sprite-id', primaryId);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(channelButtons).toHaveText([editing, parallel]);
+  expect(authored(await exportStudio(page))).toEqual(moved);
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(channelButtons).toHaveText([editing, parallel]);
+  expect(authored(await exportStudio(page))).toEqual(moved);
+});
+
 test('drawing on Stage creates a selected Score layer at the editing playhead', async ({
   page,
 }) => {

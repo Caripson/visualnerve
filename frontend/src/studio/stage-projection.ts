@@ -4,7 +4,12 @@ import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import type { StudioRunState } from '../simulation/protocol';
 import type { StudioSimulationView } from '../simulation/service';
-import { getStudioProject, type StudioProjectV1, type StudioStageFrame } from './document';
+import {
+  getStudioProject,
+  getStudioStageLayerOrder,
+  type StudioProjectV1,
+  type StudioStageFrame,
+} from './document';
 import { projectStudioKeyframes, type StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioMedia } from './media-projection';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
@@ -65,12 +70,31 @@ export interface StudioChannelVisibility {
   soloChannelId?: string;
 }
 
+function orderStageLayers(sprites: StudioProjectV1['sprites'], ranks: ReadonlyMap<string, number>) {
+  if (ranks.size < 2) return sprites;
+  const timed = sprites
+    .filter(({ id }) => ranks.has(id))
+    .sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)!);
+  if (timed.length < 2) return sprites;
+  let index = 0;
+  // Only interchange the slots occupied by active scheduled sprites.
+  const ordered = sprites.map((sprite) => (ranks.has(sprite.id) ? timed[index++] : sprite));
+  return ordered.some((sprite, index) => sprite !== sprites[index]) ? ordered : sprites;
+}
+
 export function projectStudioStage(
   project: StudioProjectV1,
   pose: ReadonlyMap<string, StudioSpriteKeyframeProjection> | undefined,
   visibility?: StudioChannelVisibility & { sceneId: string },
+  layerPosition?: StudioScorePosition,
 ): StudioProjectV1 {
-  if (!pose && !visibility) return project;
+  // A stopped editor shows all authored artwork before scrubbing. A layer sample can still
+  // order the active spans without changing that visibility or sampling their animation.
+  const layerPose =
+    getStudioStageLayerOrder(project) === 'score'
+      ? (pose ?? (layerPosition && projectStudioKeyframes(project, layerPosition, false)))
+      : undefined;
+  if (!pose && !visibility && !layerPose?.size) return project;
 
   const sceneChannels = new Set(
     visibility
@@ -81,8 +105,16 @@ export function projectStudioStage(
   const soloChannel = solo && sceneChannels.has(solo) ? solo : undefined;
   const scheduled = new Set<string>();
   const shown = new Map<string, boolean>();
+  const channelRanks = layerPose?.size
+    ? new Map(project.channels.map(({ id }, index) => [id, index]))
+    : undefined;
+  const spriteRanks = new Map<string, number>();
 
   for (const { id, spriteId, channelId } of project.spans) {
+    if (channelRanks && layerPose?.get(spriteId)?.spanId === id) {
+      const rank = channelRanks.get(channelId);
+      if (rank !== undefined) spriteRanks.set(spriteId, rank);
+    }
     if (pose) scheduled.add(spriteId);
     if (!sceneChannels.has(channelId) || (pose && pose.get(spriteId)?.spanId !== id)) continue;
     const visible = soloChannel
@@ -92,11 +124,15 @@ export function projectStudioStage(
     shown.set(spriteId, visible || shown.get(spriteId) === true);
   }
 
-  const sprites = project.sprites.filter(({ id }) => {
+  // Hide and solo remove artwork from the layer order without moving the remaining layers.
+  const ordered = orderStageLayers(project.sprites, spriteRanks);
+  const sprites = ordered.filter(({ id }) => {
     if (pose && scheduled.has(id) && !pose.has(id)) return false;
     return soloChannel ? shown.get(id) === true : shown.get(id) !== false;
   });
-  return sprites.length === project.sprites.length ? project : { ...project, sprites };
+  return ordered === project.sprites && sprites.length === project.sprites.length
+    ? project
+    : { ...project, sprites };
 }
 
 export function projectStudioStageEffects(
@@ -160,12 +196,14 @@ export function captureStudioStageFrameExport(
     frame,
     chart,
     animation,
+    layerPosition,
     effects,
     themeSource,
   }: {
     frame: StudioStageFrame;
     chart: StudioStageChart;
     animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
+    layerPosition?: StudioScorePosition;
     effects: ReturnType<typeof projectStudioStageEffects>;
     themeSource?: HTMLElement;
   },
@@ -173,7 +211,7 @@ export function captureStudioStageFrameExport(
   return {
     frame,
     chart,
-    project: projectStudioStage(project, animation),
+    project: projectStudioStage(project, animation, undefined, layerPosition),
     animation,
     boundProperties: effects.boundProperties,
     media: effects.videos,

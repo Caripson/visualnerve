@@ -685,6 +685,7 @@ export function projectStudioPlayer(
       ? { mediaAssets: original.mediaAssets.filter(({ id }) => mediaIds.has(id)) }
       : {}),
     ...(original.stageFrame ? { stageFrame: original.stageFrame } : {}),
+    ...(original.stageLayerOrder ? { stageLayerOrder: original.stageLayerOrder } : {}),
     ...(original.tracks
       ? { tracks: original.tracks.filter(({ spanId }) => spanIds.has(spanId)) }
       : {}),

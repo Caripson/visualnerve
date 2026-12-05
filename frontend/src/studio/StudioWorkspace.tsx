@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { Canvas } from '../canvas/Canvas';
 import { collaborationPermissions } from '../collaboration/access';
+import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
@@ -43,6 +44,7 @@ import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import {
   emptyStudioProject,
   getStudioProject,
+  getStudioStageLayerOrder,
   studioBodyOwnsTrack,
   studioTrackProperties,
   type CastMember,
@@ -105,7 +107,7 @@ import { StudioStageExportDialog } from './StudioStageExportDialog';
 import { StudioStageFramePanel } from './StudioStageFramePanel';
 import { StudioStageTools, type StudioStageTool } from './StudioStageTools';
 import { StudioStageViewport, type StudioStageCoordinates } from './StudioStageViewport';
-import { setStudioStageFrame } from './stage-frame-authoring';
+import { setStudioStageFrame, setStudioStageLayerOrder } from './stage-frame-authoring';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 import { StudioSpriteInspector } from './StudioSpriteInspector';
 import { StudioBehaviorEditor } from './StudioBehaviorEditor';
@@ -187,6 +189,7 @@ import {
   type StudioScorePosition,
 } from './score-runtime';
 import {
+  moveStudioChannel,
   moveStudioScene,
   placeStudioAudioClip,
   removeStudioAudioClip,
@@ -296,33 +299,41 @@ function StageLayerOrder({
   count,
   editable,
   captured,
+  scoreDriven,
   onReorder,
 }: {
   index: number;
   count: number;
   editable: boolean;
   captured: boolean;
+  scoreDriven: boolean;
   onReorder: (order: StudioSpriteOrder) => void;
 }) {
   return (
     <fieldset className="studio-layer-order" disabled={!editable}>
       <legend>Stage layer order</legend>
-      {layerActions.map(({ order, label, towardFront }) => {
-        const atEdge = towardFront ? index >= count - 1 : index <= 0;
-        return (
-          <button
-            type="button"
-            key={order}
-            aria-disabled={atEdge || undefined}
-            onClick={() => {
-              if (editable && !atEdge) onReorder(order);
-            }}
-          >
-            {label}
-          </button>
-        );
-      })}
-      {captured && editable && <p>Saved order applies to the next run.</p>}
+      {scoreDriven ? (
+        <p>Move this sprite between Score channels to change its depth.</p>
+      ) : (
+        <>
+          {layerActions.map(({ order, label, towardFront }) => {
+            const atEdge = towardFront ? index >= count - 1 : index <= 0;
+            return (
+              <button
+                type="button"
+                key={order}
+                aria-disabled={atEdge || undefined}
+                onClick={() => {
+                  if (editable && !atEdge) onReorder(order);
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+          {captured && editable && <p>Saved order applies to the next run.</p>}
+        </>
+      )}
     </fieldset>
   );
 }
@@ -821,6 +832,7 @@ function StudioWorkspaceView({
   const unsupported = graph.diagram.settings.studio !== undefined && !project;
   const shared = collaborationPermissions.role(diagramId) !== undefined;
   const editable = !unsupported && !shared;
+  const stageLayerOrder = project ? getStudioStageLayerOrder(project) : 'score';
   const availablePlayerPreparation =
     editable &&
     playerPreparation?.summary.diagramId === diagramId &&
@@ -1004,6 +1016,7 @@ function StudioWorkspaceView({
         stageChannelView && stageSceneId
           ? { ...stageChannelView, sceneId: stageSceneId }
           : undefined,
+        stageSceneId ? { sceneId: stageSceneId, frame: 0 } : undefined,
       ),
     [stageSource, stagePose, stageChannelView, stageSceneId],
   );
@@ -2786,6 +2799,7 @@ function StudioWorkspaceView({
               count={project.sprites.length}
               editable={editable}
               captured={capture !== project}
+              scoreDriven={stageLayerOrder === 'score' && selectedSpans.length > 0}
               onReorder={(order) =>
                 editAndReport('Reorder Stage sprite', (current) => ({
                   graph: reorderStudioSprite(current, selected.id, order),
@@ -3156,6 +3170,29 @@ function StudioWorkspaceView({
         </div>
       )}
       <div hidden={target !== 'stage'}>
+        <section className="studio-stage-frame-panel" aria-label="Stage layers">
+          <Field title="Stage layer order mode">
+            <select
+              value={stageLayerOrder}
+              disabled={!editable}
+              onChange={(event) => {
+                const order = event.currentTarget.value === 'score' ? 'score' : 'sprite';
+                editAndReport(
+                  'Set Stage layer order',
+                  (current) => ({ graph: setStudioStageLayerOrder(current, order) }),
+                  setFrameError,
+                );
+              }}
+            >
+              <option value="score">Score channels</option>
+              <option value="sprite">Saved sprite order</option>
+            </select>
+          </Field>
+          {stageLayerOrder === 'score' && <p>Lower Score rows appear in front.</p>}
+          {capture && getStudioStageLayerOrder(capture) !== stageLayerOrder && (
+            <p role="status">Saved order mode applies to the next run.</p>
+          )}
+        </section>
         <StudioStageFramePanel
           key={project?.stageFrame ? JSON.stringify(project.stageFrame) : 'unframed'}
           frame={project?.stageFrame}
@@ -3611,6 +3648,16 @@ function StudioWorkspaceView({
           }
           onRemoveChannel={
             editable ? (id) => requestRemoval({ kind: 'channel', id, origin: 'score' }) : undefined
+          }
+          onMoveChannel={
+            editable
+              ? (id, index) =>
+                  editAndReport(
+                    'Move Score channel',
+                    (current) => ({ graph: moveStudioChannel(current, id, index) }),
+                    setScoreEditError,
+                  )
+              : undefined
           }
           onRenameChannel={
             editable
@@ -4348,6 +4395,9 @@ function StudioWorkspaceView({
                           frame: stageFrame,
                           chart: capturedChart ?? captureStudioStageChart(graph, stageSource),
                           animation: stagePose,
+                          layerPosition: stageSceneId
+                            ? { sceneId: stageSceneId, frame: 0 }
+                            : undefined,
                           effects: stageEffects,
                           themeSource: surface.current ?? undefined,
                         }),

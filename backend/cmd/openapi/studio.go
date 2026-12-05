@@ -272,12 +272,14 @@ func addStudioSchemas(schemas object) {
 	addStudioPhysicsSchemas(schemas)
 	addStudioPropertyBindingSchemas(schemas)
 	sprites := behaviorArray(ref("StudioSprite"))
-	sprites["description"] = "Saved sprite instances in back-to-front drawing order."
+	sprites["description"] = "Saved sprite instances in back-to-front layer order, before applying optional Score ordering to active timed sprites."
+	layerOrder := behaviorChoice("sprite", "score")
+	layerOrder["description"] = "Stage drawing order. Sprite uses the saved sprite order. Score sorts active timed sprites within their saved slots, with later channels in front. Untimed sprites retain their slots. An omitted setting uses sprite order for compatibility. New Studio projects use score order."
 	project := strictObject([]string{"schemaVersion", "assets", "cast", "sprites", "scenes", "channels", "spans"}, object{
 		"schemaVersion": object{"type": "integer", "enum": []int{1}}, "assets": behaviorArray(ref("StudioAssetMetadata")),
 		"cast": behaviorArray(ref("StudioCastMember")), "sprites": sprites,
 		"scenes": behaviorArray(ref("StudioScene")), "channels": behaviorArray(ref("StudioChannel")), "spans": behaviorArray(ref("StudioSpan")),
-		"stageFrame":  ref("StudioStageFrame"),
+		"stageFrame": ref("StudioStageFrame"), "stageLayerOrder": layerOrder,
 		"mediaAssets": behaviorArray(ref("StudioMediaAssetMetadata")), "audioClips": behaviorArray(ref("StudioAudioClip")),
 		"markers": behaviorArray(ref("StudioMarker")), "cues": behaviorArray(ref("StudioCue")), "tracks": behaviorArray(ref("StudioTrack")),
 		"tempoPoints":       behaviorArray(ref("StudioTempoPoint")),
@@ -322,7 +324,14 @@ func addStudioSchemas(schemas object) {
 	spriteOrder := behaviorChoice("forward", "backward", "front", "back")
 	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
 	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
-	reorderSprite["description"] = "Change the saved back-to-front drawing order. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order."
+	reorderSprite["description"] = "Change the saved back-to-front sprite order in either Stage layer-order mode. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order."
+	setLayerOrder := behaviorAction("stageLayerOrder.set", []string{"order"}, object{"order": layerOrder})
+	setLayerOrder["description"] = "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture."
+	moveChannel := behaviorAction("channel.move", []string{"channelId", "index"}, object{
+		"channelId": id,
+		"index":     object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the saved channel's scene."},
+	})
+	moveChannel["description"] = "Move a channel within its own Score scene. The channel and its spans keep their UUIDs. Simultaneous sprite entry and exit events in new runs follow the new channel order. Active runs keep their captured order. An unchanged position is a no-op. An out-of-range index or unknown channel returns 422. The result id is the channel UUID."
 	spanRangeAction := func(kind string) object {
 		return behaviorAction(kind, []string{"sceneId", "edits"}, object{
 			"sceneId": id,
@@ -412,6 +421,8 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
 		copySpans,
 		reverseSpans,
+		setLayerOrder,
+		moveChannel,
 	}
 	schemas["StudioAction"] = object{"oneOf": actions}
 	actionNames := make([]string, 0, len(actions))

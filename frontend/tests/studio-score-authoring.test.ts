@@ -19,6 +19,7 @@ import {
   type StudioTrack,
 } from '../src/studio/document';
 import {
+  moveStudioChannel,
   moveStudioScene,
   removeStudioChannel,
   removeStudioCue,
@@ -29,6 +30,7 @@ import {
   upsertStudioMarker,
   upsertStudioScene,
 } from '../src/studio/score-authoring';
+import { StudioScoreRuntime } from '../src/studio/score-runtime';
 
 const id = () => crypto.randomUUID();
 
@@ -91,6 +93,43 @@ function animationFixture(ranges: readonly (readonly [number, number])[], frameC
     project: { ...project, scenes: [scene], channels: [channel], cast: [member], sprites, spans },
   };
 }
+
+it('moves a whole channel within its scene and preserves the earlier runtime capture', () => {
+  const { graph, sceneId, project } = animationFixture([
+    [0, 5],
+    [0, 5],
+  ]);
+  const [back] = project.channels;
+  const front = { id: id(), sceneId, name: 'Front' };
+  const later = { id: id(), name: 'Later', frameCount: 60 };
+  const other = { id: id(), sceneId: later.id, name: 'Another scene' };
+  const [first, second] = project.spans;
+  const saved = {
+    ...project,
+    scenes: [...project.scenes, later],
+    channels: [back, other, front],
+    spans: [first, { ...second, channelId: front.id }],
+  };
+  const before = withStudioProject(graph, saved);
+  const captured = new StudioScoreRuntime(getStudioProject(before)!);
+
+  const reordered = moveStudioChannel(before, front.id, 0);
+  const current = getStudioProject(reordered)!;
+  expect(current).toEqual({ ...saved, channels: [front, other, back] });
+  expect(getStudioProject(before)).toEqual(saved);
+  expect(moveStudioChannel(reordered, front.id, 0)).toBe(reordered);
+  expect(moveStudioChannel(reordered, front.id, 1).diagram.settings.studio).toEqual(saved);
+  expect(() => moveStudioChannel(before, front.id, 2)).toThrow('within this Score scene');
+  expect(() => moveStudioChannel(before, front.id, 0.5)).toThrow('within this Score scene');
+  expect(() => moveStudioChannel(before, id(), 0)).toThrow('Choose a saved Score channel');
+
+  expect(captured.step(0).events).toMatchObject([
+    { kind: 'arrival', tick: 0, enteredSpanIds: [first.id, second.id] },
+  ]);
+  expect(new StudioScoreRuntime(current).step(0).events).toMatchObject([
+    { kind: 'arrival', tick: 0, enteredSpanIds: [second.id, first.id] },
+  ]);
+});
 
 it('validates group ranges together while retaining span-relative keyframes and other scene edits', () => {
   const { graph } = fixture();

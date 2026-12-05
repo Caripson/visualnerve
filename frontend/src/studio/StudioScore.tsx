@@ -72,6 +72,7 @@ interface StudioScoreProps {
   onRemoveSpan?: (spanId: string) => void;
   onRemoveChannel?: (channelId: string) => void;
   onRenameChannel?: (channelId: string, name: string) => void;
+  onMoveChannel?: (channelId: string, index: number) => void;
   onToggleChannelHidden?: (channelId: string) => void;
   onToggleChannelSolo?: (channelId: string) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
@@ -1238,6 +1239,7 @@ export function StudioScore({
   onRemoveSpan,
   onRemoveChannel,
   onRenameChannel,
+  onMoveChannel,
   onToggleChannelHidden,
   onToggleChannelSolo,
   onDropCast,
@@ -1994,7 +1996,7 @@ export function StudioScore({
   const audioSelected = !!selectedAudio;
   const spanBehaviorPreview =
     behaviorPreview && 'spanId' in behaviorPreview ? behaviorPreview.spanId : undefined;
-  const canSelectChannel = !!(onRemoveChannel || onRenameChannel);
+  const canSelectChannel = !!(onRemoveChannel || onRenameChannel || onMoveChannel);
   const canToggleHidden = !!onToggleChannelHidden;
   const canToggleSolo = !!onToggleChannelSolo;
   const canDropBehavior = !!onDropBehavior;
@@ -2325,6 +2327,23 @@ export function StudioScore({
       disabled: !selectedChannel,
       choose: () => setRenamingChannelId(selectedChannel?.id),
     });
+  if (onMoveChannel && activeMenu?.kind === 'edit') {
+    const index = selectedChannel ? channels.indexOf(selectedChannel) : -1;
+    for (const [label, offset] of [
+      ['Move Channel Up', -1],
+      ['Move Channel Down', 1],
+    ] as const) {
+      const target = index + offset;
+      const available = selectedChannel && target >= 0 && target < channels.length;
+      menuItems.push({
+        label,
+        disabled: !available,
+        choose: () => {
+          if (available) onMoveChannel(selectedChannel.id, target);
+        },
+      });
+    }
+  }
 
   return (
     <section
@@ -2367,7 +2386,7 @@ export function StudioScore({
         <span className="studio-score-scene" title={scene.name}>
           {scene.name}
         </span>
-        {(clipboardEditable || canEditSequence || onRenameChannel) && (
+        {(clipboardEditable || canEditSequence || onRenameChannel || onMoveChannel) && (
           <button
             type="button"
             aria-label="Edit Score"

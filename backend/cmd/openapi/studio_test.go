@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 56 {
+	if len(actions) != 58 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -81,6 +81,8 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"cast.remove":                {"type", "castId"},
 		"sprite.update":              {"type", "spriteId", "changes"},
 		"sprite.reorder":             {"type", "spriteId", "order"},
+		"stageLayerOrder.set":        {"type", "order"},
+		"channel.move":               {"type", "channelId", "index"},
 		"span.copy":                  {"type", "spanIds", "sceneId", "channelId", "frame"},
 		"span.reverse":               {"type", "spanIds", "sceneId"},
 		"span.ranges.update":         {"type", "sceneId", "edits"},
@@ -128,6 +130,16 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			}
 			if name == "sprite.reorder" && (props["spriteId"].(map[string]any)["format"] != "uuid" || !reflect.DeepEqual(props["order"].(map[string]any)["enum"], []any{"forward", "backward", "front", "back"})) {
 				t.Fatal("Sprite reorder must use a saved sprite UUID and exactly four layer commands", action)
+			}
+			if name == "stageLayerOrder.set" && !reflect.DeepEqual(props["order"].(map[string]any)["enum"], []any{"sprite", "score"}) {
+				t.Fatal("Stage layer order must accept exactly the Sprite and Score modes", action)
+			}
+			if name == "channel.move" {
+				index := props["index"].(map[string]any)
+				if props["channelId"].(map[string]any)["format"] != "uuid" || index["type"] != "integer" || index["minimum"] != float64(0) ||
+					!strings.Contains(index["description"].(string), "channel's scene") {
+					t.Fatal("Channel move must use an existing channel and a zero-based scene-relative index", action)
+				}
 			}
 			if name == "propertyBinding.upsert" && props["binding"].(map[string]any)["$ref"] != "#/components/schemas/StudioPropertyBinding" {
 				t.Fatal("Property binding upsert must use the strict saved binding schema", action)
@@ -272,7 +284,12 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	if !foundStageFrame {
 		t.Fatal("missing documented Stage frame command")
 	}
-	projectRecord := schemas["StudioProjectRecord"].(map[string]any)["properties"].(map[string]any)
+	savedProject := schemas["StudioProjectRecord"].(map[string]any)
+	projectRecord := savedProject["properties"].(map[string]any)
+	stageLayerOrder := projectRecord["stageLayerOrder"].(map[string]any)
+	if !reflect.DeepEqual(stageLayerOrder["enum"], []any{"sprite", "score"}) || slices.Contains(savedProject["required"].([]any), "stageLayerOrder") {
+		t.Fatal("Studio layer order must preserve projects without the saved field", savedProject)
+	}
 	stageFrame := schemas["StudioStageFrame"].(map[string]any)
 	if projectRecord["stageFrame"].(map[string]any)["$ref"] != "#/components/schemas/StudioStageFrame" ||
 		!reflect.DeepEqual(stageFrame["required"], []any{"widthPx", "heightPx", "background"}) || stageFrame["nullable"] == true {

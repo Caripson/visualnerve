@@ -39082,7 +39082,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Change the saved back-to-front drawing order. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order.",
+            "description": "Change the saved back-to-front sprite order in either Stage layer-order mode. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order.",
             "properties": {
               "order": {
                 "description": "Move one layer toward the front or back, or move to the frontmost or backmost layer.",
@@ -40235,6 +40235,59 @@
               "sceneId"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture.",
+            "properties": {
+              "order": {
+                "description": "Stage drawing order. Sprite uses the saved sprite order. Score sorts active timed sprites within their saved slots, with later channels in front. Untimed sprites retain their slots. An omitted setting uses sprite order for compatibility. New Studio projects use score order.",
+                "enum": [
+                  "sprite",
+                  "score"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "stageLayerOrder.set"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "order"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Move a channel within its own Score scene. The channel and its spans keep their UUIDs. Simultaneous sprite entry and exit events in new runs follow the new channel order. Active runs keep their captured order. An unchanged position is a no-op. An out-of-range index or unknown channel returns 422. The result id is the channel UUID.",
+            "properties": {
+              "channelId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "index": {
+                "description": "Zero-based position in the saved channel's scene.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "enum": [
+                  "channel.move"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "channelId",
+              "index"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -40405,7 +40458,9 @@
                 "physics.material.update",
                 "physics.gravity.update",
                 "span.copy",
-                "span.reverse"
+                "span.reverse",
+                "stageLayerOrder.set",
+                "channel.move"
               ],
               "type": "string"
             },
@@ -43883,7 +43938,7 @@
             "type": "array"
           },
           "sprites": {
-            "description": "Saved sprite instances in back-to-front drawing order.",
+            "description": "Saved sprite instances in back-to-front layer order, before applying optional Score ordering to active timed sprites.",
             "items": {
               "$ref": "#/components/schemas/StudioSprite"
             },
@@ -43891,6 +43946,14 @@
           },
           "stageFrame": {
             "$ref": "#/components/schemas/StudioStageFrame"
+          },
+          "stageLayerOrder": {
+            "description": "Stage drawing order. Sprite uses the saved sprite order. Score sorts active timed sprites within their saved slots, with later channels in front. Untimed sprites retain their slots. An omitted setting uses sprite order for compatibility. New Studio projects use score order.",
+            "enum": [
+              "sprite",
+              "score"
+            ],
+            "type": "string"
           },
           "tempoPoints": {
             "items": {

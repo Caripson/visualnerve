@@ -4,9 +4,22 @@ import { withStudioProject } from './authoring';
 import {
   emptyStudioProject,
   getStudioProject,
+  getStudioStageLayerOrder,
+  isStudioStageLayerOrder,
   studioStageFrameFields,
   type StudioStageFrame,
+  type StudioStageLayerOrder,
 } from './document';
+
+export function setStudioStageLayerOrder(graph: Graph, order: StudioStageLayerOrder): Graph {
+  if (!isStudioStageLayerOrder(order))
+    throw new StorageError(422, 'Choose sprite or score layer order.');
+  const hasStudio = Object.hasOwn(graph.diagram.settings, 'studio');
+  const project = hasStudio ? getStudioProject(graph) : emptyStudioProject();
+  if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
+  if (hasStudio && getStudioStageLayerOrder(project) === order) return graph;
+  return withStudioProject(graph, { ...project, stageLayerOrder: order });
+}
 
 export function setStudioStageFrame(graph: Graph, frame: StudioStageFrame | undefined): Graph {
   const hasStudio = Object.hasOwn(graph.diagram.settings, 'studio');

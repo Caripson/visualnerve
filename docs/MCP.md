@@ -520,7 +520,9 @@ Use `physics.scenario.upsert` to save a named initial body set and `physics.scen
 
 For `explainStep.upsert` with a Score reset, set `score.physicsScenarioId` to a saved UUID or `null` for all bodies. Omission uses the playback selection. Named physics dependencies follow their published Explain steps. [Explain step authoring](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
-Use `sprite.reorder` with `spriteId` and `order` to change the saved drawing order. The order can be `forward`, `backward`, `front` or `back`. Read `project.sprites` from back to front. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+Use `stageLayerOrder.set` with `order: "score"` to draw active timed sprites in Score channel order within their saved slots. Untimed sprites keep their saved slots. `order: "sprite"` uses the saved sprite order and is the fallback when the setting is absent. Read the setting in `project.stageLayerOrder`. Use `sprite.reorder` with `spriteId` and `order` to edit the saved order in either mode. Choose `forward`, `backward`, `front` or `back`. Read `project.sprites` from back to front. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
+Use `channel.move {channelId, index}` to reorder a channel within its own Score scene. The zero-based position uses that scene's channel order. The channel and its spans keep their IDs. On new runs, simultaneous sprite entry and exit events follow the new order. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 Use `span.ranges.update` with `sceneId` and `edits` to move or trim several saved spans together. Each edit specifies `spanId`, `channelId`, `firstFrame` and `endFrame`. The bridge validates the final ranges as one action and preserves span-relative keyframes. [Score range fields and errors](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 

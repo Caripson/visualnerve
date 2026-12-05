@@ -228,6 +228,26 @@ export function upsertStudioChannel(graph: Graph, channel: ScoreChannel): Graph 
   return withStudioProject(graph, { ...project, channels: upsert(project.channels, channel) });
 }
 
+export function moveStudioChannel(graph: Graph, channelId: string, index: number): Graph {
+  const project = scoreProject(graph);
+  const channel = project.channels.find(({ id }) => id === channelId);
+  if (!channel) throw new StorageError(422, 'Choose a saved Score channel.');
+
+  const sceneChannels = project.channels.filter(({ sceneId }) => sceneId === channel.sceneId);
+  if (!Number.isInteger(index) || index < 0 || index >= sceneChannels.length)
+    throw new StorageError(422, 'Choose a channel position within this Score scene.');
+  const from = sceneChannels.indexOf(channel);
+  if (from === index) return graph;
+
+  sceneChannels.splice(from, 1);
+  sceneChannels.splice(index, 0, channel);
+  let next = 0;
+  const channels = project.channels.map((current) =>
+    current.sceneId === channel.sceneId ? sceneChannels[next++] : current,
+  );
+  return withStudioProject(graph, { ...project, channels });
+}
+
 export function renameStudioChannel(graph: Graph, channelId: string, name: string): Graph {
   const channel = scoreProject(graph).channels.find(({ id }) => id === channelId);
   if (!channel) throw new StorageError(422, 'Choose a saved Score channel.');
