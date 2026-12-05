@@ -11,6 +11,7 @@ export interface StudioTemplateInfo {
 }
 
 export type StudioTemplateKey =
+  | 'studio-blank'
   | 'studio-whiteboard'
   | 'studio-queue'
   | 'studio-countdown'
@@ -19,6 +20,20 @@ export type StudioTemplateKey =
   | 'studio-mass-and-impulse';
 
 export const studioTemplates: readonly StudioTemplateInfo[] = [
+  {
+    key: 'studio-blank',
+    name: 'Blank Studio',
+    type: 'blank',
+    nodes: 0,
+    summary: 'Start with Stage, Cast and Score ready for your artwork.',
+    assumptions: 'Scene 1 is 120 frames long. The 1280 × 720 Stage frame is transparent.',
+    steps: [
+      'Choose Rectangle or Circle in the Stage tools and drag on the Stage.',
+      'Select the new span in Score to change when the sprite appears.',
+    ],
+    result: 'The artwork appears on Stage and is available to reuse from Cast.',
+    edit: 'Use Stage settings to change the frame size or background.',
+  },
   {
     key: 'studio-whiteboard',
     name: 'Whiteboard walkthrough',

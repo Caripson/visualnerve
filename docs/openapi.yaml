@@ -11719,6 +11719,7 @@
                   "properties": {
                     "template": {
                       "enum": [
+                        "studio-blank",
                         "studio-whiteboard",
                         "studio-queue",
                         "studio-countdown",
@@ -11832,6 +11833,7 @@
                   },
                   "template": {
                     "enum": [
+                      "studio-blank",
                       "studio-bouncing-ball",
                       "studio-mass-and-impulse"
                     ],
@@ -11980,6 +11982,7 @@
               "network-multi-site-capacity",
               "energy-power-capacity",
               "datacenter-capacity",
+              "studio-blank",
               "studio-whiteboard",
               "studio-queue",
               "studio-countdown",
@@ -41308,6 +41311,9 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "intrinsicSize": {
+                    "$ref": "#/components/schemas/StudioShapeIntrinsicSize"
+                  },
                   "kind": {
                     "enum": [
                       "shape"
@@ -45392,6 +45398,27 @@
           "position",
           "arrivalOrdinal",
           "kind"
+        ],
+        "type": "object"
+      },
+      "StudioShapeIntrinsicSize": {
+        "additionalProperties": false,
+        "description": "Authored dimensions of a reusable Cast shape. New placements use these dimensions when no explicit size is supplied. Resizing an individual sprite preserves the Cast dimensions.",
+        "properties": {
+          "heightPx": {
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          },
+          "widthPx": {
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "widthPx",
+          "heightPx"
         ],
         "type": "object"
       },

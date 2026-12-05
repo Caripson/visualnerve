@@ -5,9 +5,15 @@ import {
   addStudioKeyframe,
   addStudioSpan,
   placeStudioMember,
+  removeStudioSprite,
+  updateStudioSprite,
   withStudioProject,
 } from '../src/studio/authoring';
 import { addStudioStageMember, updateStudioCastContent } from '../src/studio/cast-authoring';
+import {
+  createStudioCastCollection,
+  importStudioCastCollection,
+} from '../src/studio/cast-collections';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -15,6 +21,7 @@ import {
   type CastContent,
 } from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
+import { drawStudioShape } from '../src/studio/physics-authoring';
 import { removeStudioMarker, removeStudioScene } from '../src/studio/score-authoring';
 import { decodeProjectTransfer, encodeProjectTransfer } from '../src/studio/transfer';
 
@@ -146,6 +153,81 @@ it('keeps exact-frame placement inside the available gap on the selected channel
   expect(getStudioProject(useEditor.getState().graph!)).toEqual(getStudioProject(occupied.graph));
 });
 
+it('reuses the independent original of a drawn shape after resize, removal, and Cast transfer', () => {
+  const intrinsicSize = { widthPx: 65.5, heightPx: 65.5 };
+  const drawn = drawStudioShape(blankGraph('Cast original'), 'circle', {
+    ...position,
+    ...intrinsicSize,
+  });
+  const authored = getStudioProject(drawn.graph)!;
+  const [member] = authored.cast;
+  const [sprite] = authored.sprites;
+  expect(member.content).toEqual({ kind: 'shape', shape: 'ellipse', intrinsicSize });
+
+  const resized = updateStudioSprite(drawn.graph, sprite.id, {
+    transform: { ...sprite.transform, widthPx: 90, heightPx: 110 },
+  });
+  expect(getStudioProject(resized)!.cast).toEqual(authored.cast);
+  const atCenter = { xPx: 100, yPx: 100, anchor: 'center' as const };
+  const second = placeStudioMember(resized, member.id, { ...atCenter, widthPx: 49 });
+  expect(getStudioProject(second.graph)!.sprites.at(-1)?.transform).toEqual({
+    xPx: 75.5,
+    yPx: 67.25,
+    widthPx: 49,
+    heightPx: 65.5,
+    rotationRad: 0,
+  });
+  const removed = removeStudioSprite(resized, sprite.id);
+  const reopened = decodeProjectTransfer(
+    JSON.parse(JSON.stringify(encodeProjectTransfer(removed))),
+  );
+  expect(getStudioProject(reopened)!.cast).toEqual(authored.cast);
+  expect(
+    getStudioProject(placeStudioMember(reopened, member.id, atCenter).graph)!.sprites[0].transform,
+  ).toMatchObject(intrinsicSize);
+
+  const collection = createStudioCastCollection(reopened, 'Reusable circle', {
+    memberIds: [member.id],
+    behaviorIds: [],
+  });
+  const destination = importStudioCastCollection(blankGraph('Another project'), collection, {
+    memberIds: [member.id],
+    behaviorIds: [],
+  }).graph;
+  const [reused] = getStudioProject(destination)!.cast;
+  expect(reused.content).toEqual(member.content);
+  expect(
+    getStudioProject(placeStudioMember(destination, reused.id, atCenter).graph)!.sprites[0]
+      .transform,
+  ).toMatchObject(intrinsicSize);
+});
+
+it('keeps legacy shape placement defaults without inferring an original size', () => {
+  const { graph } = fixture();
+  const original = addStudioStageMember(graph, {
+    name: 'Legacy shape',
+    content: { kind: 'shape', shape: 'rectangle' },
+    position,
+  });
+  const placement = { xPx: 100, yPx: 50 };
+  const second = placeStudioMember(original.graph, original.castId, placement);
+  expect(getStudioProject(second.graph)!.sprites.at(-1)?.transform).toMatchObject({
+    ...placement,
+    widthPx: position.widthPx,
+    heightPx: position.heightPx,
+  });
+  const removed = removeStudioSprite(original.graph, original.spriteId);
+  const withoutReference = getStudioProject(
+    placeStudioMember(removed, original.castId, placement).graph,
+  )!;
+  expect(withoutReference.sprites[0].transform).toMatchObject({
+    ...placement,
+    widthPx: 180,
+    heightPx: 80,
+  });
+  expect(withoutReference.cast[0].content).toEqual({ kind: 'shape', shape: 'rectangle' });
+});
+
 it('keeps Cast buttons on their canonical marker through copy and protects their references during removal', () => {
   const { graph, scene, marker, otherMarker } = fixture();
   const { graph: linked, castId } = addStudioStageMember(graph, {
@@ -193,6 +275,16 @@ it('rejects invalid Cast style values and button targets at their exact fields',
     [{ kind: 'shape', shape: 'ellipse', style: { stroke: 'red' } }, 'style.stroke'],
     [{ kind: 'shape', shape: 'ellipse', style: { strokeWidthPx: -0.5 } }, 'style.strokeWidthPx'],
     [{ kind: 'shape', shape: 'ellipse', style: { strokeWidthPx: 65 } }, 'style.strokeWidthPx'],
+    [{ kind: 'shape', shape: 'ellipse', intrinsicSize: { widthPx: 50 } }, 'intrinsicSize'],
+    [
+      { kind: 'shape', shape: 'ellipse', intrinsicSize: { widthPx: 0, heightPx: 50 } },
+      'intrinsicSize.widthPx',
+    ],
+    [
+      { kind: 'shape', shape: 'ellipse', intrinsicSize: { widthPx: 50, heightPx: Infinity } },
+      'intrinsicSize.heightPx',
+    ],
+    [{ kind: 'shape', shape: 'ellipse', intrinsicSize: null }, 'intrinsicSize'],
     [{ kind: 'button', text: '  ', action: { kind: 'goto', markerId: id() } }, 'text'],
     [{ kind: 'button', text: 'Open', action: { kind: 'loop', markerId: id() } }, 'action.kind'],
     [

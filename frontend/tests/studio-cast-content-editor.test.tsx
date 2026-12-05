@@ -41,12 +41,12 @@ it('preserves legacy theme defaults and saves optional text appearance with shar
   );
 });
 
-it('distinguishes theme defaults, transparency and zero stroke width and rejects an invalid width', async () => {
+it('keeps the original shape size when setting a transparent fill and valid zero stroke width', async () => {
   const onSave = vi.fn();
   const member: CastMember = {
     id: 'circle',
     name: 'Circle',
-    content: { kind: 'shape', shape: 'ellipse' },
+    content: { kind: 'shape', shape: 'ellipse', intrinsicSize: { widthPx: 50, heightPx: 50 } },
   };
   render(<StudioCastContentEditor member={member} onSave={onSave} />);
   const form = screen.getByRole('form', { name: 'Cast content' });
@@ -67,6 +67,7 @@ it('distinguishes theme defaults, transparency and zero stroke width and rejects
     expect(onSave).toHaveBeenCalledExactlyOnceWith({
       kind: 'shape',
       shape: 'ellipse',
+      intrinsicSize: { widthPx: 50, heightPx: 50 },
       style: { fill: 'transparent', strokeWidthPx: 0 },
     }),
   );

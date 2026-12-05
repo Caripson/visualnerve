@@ -100,10 +100,15 @@ export function projectStudioBodySprite(
 export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds) {
   const prepared = ensureStudioScene(graph);
   const project = projectOf(prepared);
+  const { widthPx, heightPx } = bounds;
   const member: CastMember = {
     id: crypto.randomUUID(),
     name: shape === 'circle' ? 'Circle' : 'Rectangle',
-    content: { kind: 'shape', shape: shape === 'circle' ? 'ellipse' : 'rectangle' },
+    content: {
+      kind: 'shape',
+      shape: shape === 'circle' ? 'ellipse' : 'rectangle',
+      intrinsicSize: { widthPx, heightPx },
+    },
   };
   const sprite: SpriteInstance = {
     id: crypto.randomUUID(),

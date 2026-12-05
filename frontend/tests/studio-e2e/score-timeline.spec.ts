@@ -1,8 +1,10 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace } from './fixtures';
+import { toneWav } from './media-clip-fixtures';
 
 async function loadProject(page: Page, file: string, name: string) {
   const password = await openWorkspace(page);
@@ -11,6 +13,105 @@ async function loadProject(page: Page, file: string, name: string) {
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
   return password;
 }
+
+test('collapses Score effects as a workspace view while preserving playback and Cast audio links', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  const source = new URL('../fixtures/studio/queue-score.json', import.meta.url);
+  const fixture = JSON.parse(await readFile(source, 'utf8')) as StudioEnvelope;
+  const project = authored(fixture);
+  const { id: sceneId, name: sceneName } = project.scenes[0];
+  const { id: spanId } = project.spans[0];
+  const title = 'Score effects visibility';
+  fixture.graph.diagram.name = title;
+  project.cues = [
+    { id: randomUUID(), sceneId, frame: 6, action: { kind: 'wait', signal: 'effect-lanes' } },
+  ];
+  project.transitionPoints = [
+    { id: randomUUID(), sceneId, frame: 0, durationFrames: 3, kind: 'fadeIn' },
+  ];
+  const { buffer } = toneWav();
+  const assetId = randomUUID();
+  const castId = randomUUID();
+  const audioName = 'Effects tone';
+  project.mediaAssets = [
+    {
+      id: assetId,
+      kind: 'audio',
+      formatVersion: 1,
+      mime: 'audio/wav',
+      encoding: 'base64',
+      data: buffer.toString('base64'),
+      sha256: createHash('sha256').update(buffer).digest('hex'),
+      byteLength: buffer.length,
+      durationMs: 1000,
+    },
+  ];
+  project.cast.push({ id: castId, name: audioName, content: { kind: 'media', assetId } });
+  project.audioClips = [
+    { id: randomUUID(), name: audioName, sceneId, castId, firstFrame: 0, endFrame: 30, volume: 0 },
+  ];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'score-effects-visibility.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  const heading = page.getByRole('heading', { name: title, exact: true, level: 1 });
+  await expect(heading).toBeVisible();
+  const saved = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const markers = score.getByRole('group', { name: 'Score markers', exact: true });
+  const sideLanes = ['Score cues', 'Score frame code', 'Score tempo', 'Score transitions'].map(
+    (name) => score.getByRole('group', { name, exact: true }),
+  );
+  const sprite = score.locator(`[data-span-id="${spanId}"] > button`).first();
+  const audio = score.getByRole('button', {
+    name: `Audio clip ${audioName}, frames 0 to 30`,
+    exact: true,
+  });
+  for (const lane of [...sideLanes, audio]) await expect(lane).toBeVisible();
+  await sprite.press('Enter');
+
+  await edit.press('Enter');
+  await page.getByRole('menuitem', { name: 'Hide Effects Lanes', exact: true }).press('Enter');
+  await expect(edit).toBeFocused();
+  for (const lane of [...sideLanes, audio]) await expect(lane).toHaveCount(0);
+  await expect(markers).toBeVisible();
+  await expect(ruler).toBeVisible();
+  await expect(sprite).toHaveAttribute('aria-pressed', 'true');
+  expect(authored(await exportStudio(page))).toEqual(saved);
+
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  await controls.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(controls.getByText('Waiting for effect-lanes', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(edit).toBeEnabled();
+  await expect(audio).toHaveCount(0);
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await cast.getByRole('button', { name: audioName, exact: true }).click();
+  await cast.getByText('Used by 1 Score clip', { exact: true }).press('Enter');
+  await cast
+    .getByRole('button', {
+      name: `Show ${audioName} in Score, ${sceneName}, frames 0 through 29`,
+      exact: true,
+    })
+    .press('Enter');
+  await expect(audio).toBeFocused();
+  for (const lane of sideLanes) await expect(lane).toHaveCount(0);
+
+  await edit.press('Enter');
+  await page.getByRole('menuitem', { name: 'Show Effects Lanes', exact: true }).press('Enter');
+  await expect(edit).toBeFocused();
+  for (const lane of [...sideLanes, audio]) await expect(lane).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
 
 test('scrubs while Studio plays and preserves the paused model clock and queue', async ({
   page,

@@ -181,3 +181,55 @@ test('keeps the existing circle collider and its sprite synchronized while sizin
   });
   expect(result.sprites[1]).toEqual(project.sprites[1]);
 });
+
+test('places a drawn circle at its original Cast size after the resized sprite is removed', async ({
+  page,
+}) => {
+  const password = await openProject(page);
+  const stage = page.locator('.studio-stage');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const circleMember = cast.getByRole('button', { name: 'Circle', exact: true });
+  const selectCircle = stage.getByRole('button', { name: 'Select sprite Circle', exact: true });
+  await stage.getByRole('button', { name: 'Draw circle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw circle on Stage', exact: true });
+  await drawing.press('Enter');
+  await drawing.press('Escape');
+  await expect(circleMember).toBeVisible();
+
+  const drawn = authored(await exportStudio(page));
+  const original = drawn.sprites.find(({ name }) => name === 'Circle')!;
+  const { widthPx, heightPx } = original.transform;
+  expect(widthPx).toBe(heightPx);
+  await stage
+    .getByRole('button', { name: 'Resize width of Circle', exact: true })
+    .press('Shift+ArrowRight');
+  const resized = authored(await exportStudio(page));
+  expect(resized.sprites.find(({ id }) => id === original.id)?.transform).toMatchObject({
+    widthPx: widthPx + 10,
+    heightPx,
+  });
+  await selectCircle.press('Delete');
+  await page
+    .getByRole('dialog', { name: 'Remove sprite', exact: true })
+    .getByRole('button', { name: 'Confirm sprite removal', exact: true })
+    .click();
+  await expect(selectCircle).toHaveCount(0);
+  expect(
+    authored(await exportStudio(page)).sprites.some(({ castId }) => castId === original.castId),
+  ).toBe(false);
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await circleMember.click();
+  await cast.getByRole('button', { name: 'Place untimed on Stage', exact: true }).click();
+  const reused = authored(await exportStudio(page));
+  const placement = reused.sprites.find(({ castId }) => castId === original.castId)!;
+  expect(placement.id).not.toBe(original.id);
+  expect(placement.transform).toMatchObject({ widthPx, heightPx });
+  expect(reused.cast.find(({ id }) => id === original.castId)?.content).toEqual({
+    kind: 'shape',
+    shape: 'ellipse',
+    intrinsicSize: { widthPx, heightPx },
+  });
+});

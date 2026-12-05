@@ -4,6 +4,7 @@ import { unzipSync } from 'fflate';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 
 type Template =
+  | 'Blank Studio'
   | 'Whiteboard walkthrough'
   | 'Checkout queue'
   | 'Countdown'
@@ -15,9 +16,9 @@ const markerName = 'Review step';
 const sketchName = 'Walkthrough sketch.png';
 const reviewFrame = 24;
 
-async function createExample(page: Page, template: Template, name: string = template) {
+async function createTemplate(page: Page, template: Template, name: string) {
   await page
-    .getByRole('button', { name: /^New diagram\b/ })
+    .getByRole('button', { name: /^(New diagram\b|Create a diagram$)/ })
     .first()
     .click();
   const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
@@ -26,6 +27,10 @@ async function createExample(page: Page, template: Template, name: string = temp
   await dialog.getByLabel('New diagram name', { exact: true }).fill(name);
   await dialog.getByRole('button', { name: 'Create diagram', exact: true }).click();
   await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
+}
+
+async function createExample(page: Page, template: Template, name: string = template) {
+  await createTemplate(page, template, name);
   await page.getByRole('button', { name: 'Template guide', exact: true }).click();
   const guide = page.getByRole('dialog', { name: `${template} guide`, exact: true });
   await expect(guide.getByText('Assumptions', { exact: true })).toBeVisible();
@@ -76,6 +81,131 @@ async function approveBehavior(editor: Locator) {
     editor.getByRole('button', { name: 'Revoke execution trust', exact: true }),
   ).toBeVisible();
 }
+
+test('starts a blank Studio with the Stage, Cast and Score ready for the first drawing', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openWorkspace(page);
+  const stage = page.locator('.studio-dock-stage');
+  const charts = page.locator('.studio-dock-charts');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+
+  await page
+    .getByRole('button', { name: /^New diagram\b/ })
+    .first()
+    .click();
+  const create = page.getByRole('dialog', { name: 'New diagram', exact: true });
+  await create.getByLabel('New diagram name', { exact: true }).fill('Ordinary blank chart');
+  await create.getByRole('button', { name: 'Create diagram', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Ordinary blank chart', level: 1 })).toBeVisible();
+  await expect(charts).toBeVisible();
+  await expect(stage).toBeHidden();
+  await expect(cast).toBeHidden();
+  await expect(score).toBeHidden();
+
+  await createExample(page, 'Blank Studio', 'First artwork');
+  await expect(stage).toBeVisible();
+  await expect(cast).toBeVisible();
+  await expect(score).toBeVisible();
+  const original = await exportStudio(page);
+  const project = authored(original);
+  expect(project).toMatchObject({
+    cast: [],
+    sprites: [],
+    spans: [],
+    scenes: [{ name: 'Scene 1', frameCount: 120 }],
+    channels: [{ name: 'Channel 1' }],
+    stageFrame: { widthPx: 1280, heightPx: 720, background: 'transparent' },
+  });
+
+  const frame = stage.locator('[data-stage-frame]');
+  const frameBefore = (await frame.boundingBox())!;
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await page.mouse.move(
+    frameBefore.x + frameBefore.width * 0.3,
+    frameBefore.y + frameBefore.height * 0.3,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    frameBefore.x + frameBefore.width * 0.7,
+    frameBefore.y + frameBefore.height * 0.65,
+    { steps: 6 },
+  );
+  await page.mouse.up();
+  await expect(cast.getByRole('button', { name: 'Rectangle', exact: true })).toBeVisible();
+  await expect(
+    score.getByRole('button', { name: 'Rectangle, Channel 1, frames 0 through 119', exact: true }),
+  ).toBeVisible();
+  await expect.poll(async () => (await frame.boundingBox())?.x).toBeCloseTo(frameBefore.x, 0);
+  await drawing.press('Escape');
+
+  const saved = await exportStudio(page);
+  const artwork = authored(saved);
+  expect(saved.graph.nodes).toEqual([]);
+  expect(saved.graph.edges).toEqual([]);
+  expect(artwork.scenes).toEqual(project.scenes);
+  expect(artwork.cast).toMatchObject([
+    { name: 'Rectangle', content: { kind: 'shape', shape: 'rectangle' } },
+  ]);
+  expect(artwork.sprites).toMatchObject([{ name: 'Rectangle', castId: artwork.cast[0].id }]);
+  expect(artwork.spans).toMatchObject([
+    {
+      channelId: project.channels[0].id,
+      spriteId: artwork.sprites[0].id,
+      firstFrame: 0,
+      endFrame: 120,
+    },
+  ]);
+
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Close Cast', exact: true }).click();
+  await expect(cast).toBeHidden();
+  await stage.getByRole('button', { name: 'Draw circle', exact: true }).click();
+  await stage.getByRole('group', { name: 'Draw circle on Stage', exact: true }).press('Enter');
+  await expect(stage.locator('[data-sprite-id]')).toHaveCount(2);
+  await expect(cast).toBeHidden();
+});
+
+test.describe('Blank Studio on touch', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('starts on Stage and keeps the compact Charts and Score switches available', async ({
+    page,
+  }) => {
+    await openWorkspace(page);
+    await createTemplate(page, 'Blank Studio', 'Phone artwork');
+    const switcher = page.getByRole('navigation', { name: 'Studio panels', exact: true });
+    const stageSwitch = switcher.getByRole('button', { name: 'Stage', exact: true });
+    const chartsSwitch = switcher.getByRole('button', { name: 'Charts', exact: true });
+    const stage = page.locator('.studio-dock-stage');
+    await expect(stageSwitch).toHaveAttribute('aria-pressed', 'true');
+    await expect(chartsSwitch).toHaveAttribute('aria-pressed', 'false');
+
+    await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).tap();
+    const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+    await drawing.tap();
+    await expect(stage.locator('[data-sprite-id]')).toHaveCount(1);
+    await drawing.press('Escape');
+
+    await chartsSwitch.tap();
+    await expect(chartsSwitch).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Window', exact: true }).tap();
+    await page.getByRole('button', { name: 'Open Score', exact: true }).tap();
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    await expect(
+      score.getByRole('button', {
+        name: 'Rectangle, Channel 1, frames 0 through 119',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await score.getByRole('button', { name: 'Close Score panel', exact: true }).tap();
+    await expect(chartsSwitch).toHaveAttribute('aria-pressed', 'true');
+    await expect(stageSwitch).toHaveAttribute('aria-pressed', 'false');
+  });
+});
 
 test('makes a shareable explanation from the Whiteboard template and leaves a new copy intact', async ({
   context,

@@ -40,6 +40,7 @@ type Draft =
   | {
       kind: 'shape';
       shape: Shape['shape'];
+      intrinsicSize?: Shape['intrinsicSize'];
       fill?: string;
       stroke?: string;
       strokeWidth: string;
@@ -56,6 +57,7 @@ function draftFrom(content: StudioEditableCastContent): Draft {
       return {
         kind: 'shape',
         shape: content.shape,
+        intrinsicSize: content.intrinsicSize,
         fill: content.style?.fill,
         stroke: content.style?.stroke,
         strokeWidth: String(content.style?.strokeWidthPx ?? ''),
@@ -92,13 +94,18 @@ function authoredContent(
       return { kind, text, ...(style ? { style } : {}) };
     }
     case 'shape': {
-      const { kind, shape, fill, stroke, strokeWidth } = draft;
+      const { kind, shape, intrinsicSize, fill, stroke, strokeWidth } = draft;
       const style = contentStyle({
         fill,
         stroke,
         strokeWidthPx: pixels(strokeWidth, 'Stroke width', 0, maxStrokeWidthPx),
       });
-      return { kind, shape, ...(style ? { style } : {}) };
+      return {
+        kind,
+        shape,
+        ...(intrinsicSize ? { intrinsicSize } : {}),
+        ...(style ? { style } : {}),
+      };
     }
     case 'button':
       if (!draft.text.trim()) throw new Error('Enter a button label.');

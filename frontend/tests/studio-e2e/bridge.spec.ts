@@ -2613,13 +2613,18 @@ test('places visual Cast at the Score playhead through REST and MCP with exact s
     const member = {
       id: randomUUID(),
       name: 'New rectangle',
-      content: { kind: 'shape', shape: 'rectangle', style: { fill: '#266494' } },
+      content: {
+        kind: 'shape',
+        shape: 'rectangle',
+        style: { fill: '#266494' },
+        intrinsicSize: { widthPx: 42.5, heightPx: 22 },
+      },
     };
     const placement = {
       type: 'sprite.placeAtPlayhead',
       spriteId: randomUUID(),
       castId: member.id,
-      position,
+      position: { xPx: position.xPx, yPx: position.yPx },
       sceneId,
       frame: 5,
       spanId: randomUUID(),
@@ -2638,6 +2643,25 @@ test('places visual Cast at the Score playhead through REST and MCP with exact s
       issues: [{ path: 'actions.1.frame' }],
     });
     expect(await mcp(commands, 'POST', invalid, 422)).toEqual(rejected);
+    const invalidSize = {
+      ...batch(placement),
+      actions: [
+        {
+          type: 'cast.upsert',
+          member: {
+            ...member,
+            content: { ...member.content, intrinsicSize: { widthPx: 42.5, heightPx: 0 } },
+          },
+        },
+        placement,
+      ],
+    };
+    const rejectedSize = await rest(validate, 'POST', invalidSize, 422);
+    expect(rejectedSize).toMatchObject({
+      code: 'STUDIO_INVALID',
+      issues: [{ path: 'actions.0.member.content.intrinsicSize.heightPx' }],
+    });
+    expect(await mcp(commands, 'POST', invalidSize, 422)).toEqual(rejectedSize);
     const intended = batch(placement);
     const preflight = await mcp(validate, 'POST', intended);
     expect(preflight).toEqual({
@@ -2670,6 +2694,12 @@ test('places visual Cast at the Score playhead through REST and MCP with exact s
       foreground.id,
       later.id,
     ]);
+    expect(saved.cast.at(-1)).toEqual(member);
+    expect(saved.sprites.find(({ id }) => id === placement.spriteId)?.transform).toEqual({
+      ...placement.position,
+      ...member.content.intrinsicSize,
+      rotationRad: 0,
+    });
     expect(saved.spans.at(-1)).toEqual({
       id: placement.spanId,
       spriteId: placement.spriteId,
@@ -2692,6 +2722,7 @@ test('places visual Cast at the Score playhead through REST and MCP with exact s
       spanId: randomUUID(),
       newChannelId: randomUUID(),
       stillDurationFrames: 3,
+      position: { ...placement.position, widthPx: position.widthPx },
     };
     const keyframe = { id: randomUUID(), frame: 2, value: 0.6 };
     const another = {
@@ -2712,6 +2743,11 @@ test('places visual Cast at the Score playhead through REST and MCP with exact s
     });
     const after = (await rest<StudioDocument>(studio)).project!;
     expect(after.channels.at(-1)).toEqual({ id: full.newChannelId, sceneId, name: member.name });
+    expect(after.sprites.find(({ id }) => id === full.spriteId)?.transform).toEqual({
+      ...full.position,
+      heightPx: member.content.intrinsicSize.heightPx,
+      rotationRad: 0,
+    });
     expect(after.spans.at(-1)).toEqual({
       id: full.spanId,
       spriteId: full.spriteId,
@@ -8539,6 +8575,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
         .map(({ id }) => id)
         .sort(),
     ).toEqual([
+      'studio-blank',
       'studio-bouncing-ball',
       'studio-countdown',
       'studio-mass-and-impulse',
@@ -8612,6 +8649,7 @@ test('REST and MCP discover Studio templates and make independent editable copie
       expect(document.activeRunId).toBeUndefined();
     }
     for (const [templateKey, type] of [
+      ['studio-blank', 'blank'],
       ['studio-queue', 'process-simulator'],
       ['studio-countdown', 'freeform'],
       ['studio-redundancy', 'process-simulator'],
@@ -8628,6 +8666,16 @@ test('REST and MCP discover Studio templates and make independent editable copie
       const document = await rest<StudioDocument>(`/diagrams/${created.id}/studio`);
       expect(document.project).toBeTruthy();
       expect(document.activeRunId).toBeUndefined();
+      if (templateKey === 'studio-blank') {
+        expect(document.project).toMatchObject({
+          cast: [],
+          sprites: [],
+          spans: [],
+          stageFrame: { widthPx: 1280, heightPx: 720, background: 'transparent' },
+          scenes: [{ id: expect.any(String), name: 'Scene 1', frameCount: 120 }],
+          channels: [{ sceneId: document.project?.scenes[0].id, name: 'Channel 1' }],
+        });
+      }
     }
     expect(await rest<TemplateRecord>(templatePath)).toEqual(template);
   } finally {

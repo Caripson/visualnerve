@@ -93,7 +93,12 @@ export const studioCastStyleLimits = {
 export type CastContent =
   | { kind: 'asset'; assetId: UUID }
   | { kind: 'media'; assetId: UUID }
-  | { kind: 'shape'; shape: 'rectangle' | 'ellipse'; style?: StudioShapeStyle }
+  | {
+      kind: 'shape';
+      shape: 'rectangle' | 'ellipse';
+      intrinsicSize?: { widthPx: number; heightPx: number };
+      style?: StudioShapeStyle;
+    }
   | { kind: 'text'; text: string; style?: StudioTextStyle }
   | { kind: 'button'; text: string; action: { kind: 'goto'; markerId: UUID } }
   | { kind: 'chartNode' };
@@ -655,12 +660,23 @@ export function validateStudioCastContent(
       identity(content.assetId, `${path}.assetId`);
       return;
     case 'shape':
-      fields(content, path, ['kind', 'shape'], ['style']);
+      fields(content, path, ['kind', 'shape'], ['intrinsicSize', 'style']);
       requireValue(
         content.shape === 'rectangle' || content.shape === 'ellipse',
         `${path}.shape`,
         'Choose a rectangle or ellipse.',
       );
+      if (Object.hasOwn(content, 'intrinsicSize')) {
+        const sizePath = `${path}.intrinsicSize`;
+        const dimensions = ['widthPx', 'heightPx'] as const;
+        const size = fields(content.intrinsicSize, sizePath, dimensions);
+        for (const dimension of dimensions) {
+          const dimensionPath = `${sizePath}.${dimension}`;
+          const value = size[dimension];
+          finite(value, dimensionPath);
+          requireValue(value > 0, dimensionPath, 'Shape dimensions must be positive.');
+        }
+      }
       if (Object.hasOwn(content, 'style')) shapeStyle(content.style, `${path}.style`, fields);
       return;
     case 'text':

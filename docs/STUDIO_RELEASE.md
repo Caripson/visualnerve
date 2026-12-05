@@ -24,11 +24,13 @@ Kör den lokala alpha-sviten från `frontend` efter ett stagingbygge med Studio 
 
 ```sh
 VN_STUDIO_ALPHA_BUILD=../public VN_STUDIO_ALPHA_REVISION="$(git rev-parse HEAD)" \
-  npx playwright test -c playwright.studio.config.ts tests/studio-e2e/{templates,bridge}.spec.ts --browser chromium
+  npx playwright test -c playwright.studio.config.ts tests/studio-e2e/{templates,stage-sprite-sizing,score-timeline,bridge}.spec.ts --browser chromium
 ```
 
 | Prov | Resultat att jämföra | Reproducerbart underlag |
 | --- | --- | --- |
+| Första formen | Blank Studio öppnar Stage, Cast och Score. Ett drag skapar Cast-medlemmen, spriten och dess spann på samma bildruta. Ett uttryckligt stängt fönster förblir stängt vid nästa form. | [Malltest](../frontend/tests/studio-e2e/templates.spec.ts) |
+| Återanvändning och redigering | En omskalad och borttagen cirkel kan placeras igen från Cast med sina originalmått. Dolda effektspår sparas som arbetsyteval och en dold väntpunkt stoppar fortfarande Score. | [Spriteprov](../frontend/tests/studio-e2e/stage-sprite-sizing.spec.ts) · [Effektspår](../frontend/tests/studio-e2e/score-timeline.spec.ts) |
 | Whiteboard och kö | Samma flöde syns i Charts och i förklaringen. Kön fortsätter under Hold Score, global Pause fryser båda klockorna, och Reset återställer startscenariot. | [Körecept](STUDIO_DEV_DEMOS.md#1-från-skiss-till-normaldag-och-rusning) · [Exempeltest](../frontend/tests/studio-e2e/templates.spec.ts) |
 | Nedräkning | Scrub visar rätt bildruta, Play följer Score-klockan och Exit fullscreen återställer fokus. | [Nedräkningsrecept](STUDIO_DEV_DEMOS.md#2-nedräkning-i-stage-helskärm) · [Scoretest](../frontend/tests/studio-e2e/score-timeline.spec.ts) |
 | Fysisk boll | Godkänd kontaktkälla räknar första golvkontakten. Reset återställer kropp, räknare och väntvillkor. | [Fysikrecept](STUDIO_DEV_DEMOS.md#4-rita-och-studsa-en-boll) · [Fysiktest](../frontend/tests/studio-e2e/physics-controls.spec.ts) |

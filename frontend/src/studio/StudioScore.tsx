@@ -86,6 +86,8 @@ interface StudioScoreProps {
   onRemoveChannel?: (channelId: string) => void;
   onRenameChannel?: (channelId: string, name: string) => void;
   onMoveChannel?: (channelId: string, index: number) => void;
+  effectsLanesHidden?: boolean;
+  onSetEffectsLanesHidden?: (hidden: boolean) => void;
   placementPreferences?: {
     stillDurationFrames?: number;
     save: (frames?: number) => Promise<void>;
@@ -1341,6 +1343,8 @@ export function StudioScore({
   onRemoveChannel,
   onRenameChannel,
   onMoveChannel,
+  effectsLanesHidden = false,
+  onSetEffectsLanesHidden,
   placementPreferences,
   onToggleChannelHidden,
   onToggleChannelSolo,
@@ -1365,6 +1369,8 @@ export function StudioScore({
   const heading = useId();
   const shortcuts = useId();
   const rulerHelp = useId();
+  const scoreEditButton = useRef<HTMLButtonElement>(null);
+  const lastScoreFocus = useRef<HTMLElement>(undefined);
   const addTempoButton = useRef<HTMLButtonElement>(null);
   const eventEditorFocus = useRef<{
     trigger: HTMLButtonElement;
@@ -1385,6 +1391,7 @@ export function StudioScore({
   const [renamingChannelId, setRenamingChannelId] = useState<string>();
   const [editingPlacementPreferences, setEditingPlacementPreferences] = useState(false);
   const [selectedAudioId, setSelectedAudioId] = useState<string>();
+  const [revealedCastAudioId, setRevealedCastAudioId] = useState<string>();
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
   const [localSpanSelection, setLocalSpanSelection] = useState<StudioScoreSpanSelection>();
@@ -1402,6 +1409,16 @@ export function StudioScore({
     scrollport.current.scrollLeft = zoomScroll.current;
     zoomScroll.current = undefined;
   }, [zoom]);
+  useLayoutEffect(() => {
+    const previous = lastScoreFocus.current;
+    if (
+      effectsLanesHidden &&
+      previous &&
+      !previous.isConnected &&
+      document.activeElement === document.body
+    )
+      scoreEditButton.current?.focus({ preventScroll: true });
+  }, [effectsLanesHidden]);
   const { scenes, channels: projectChannels, spans: projectSpans, tracks: projectTracks } = project;
   const timeline = useMemo(
     () => scoreTimeline(scenes, projectChannels, projectSpans, sceneId),
@@ -1449,17 +1466,24 @@ export function StudioScore({
   const usageSpanId = usageInScene?.kind === 'span' ? usageInScene.spanId : undefined;
   const usageClipId = usageInScene?.kind === 'audio' ? usageInScene.clipId : undefined;
   const appliedCastUsage = useRef<StudioScoreUsageRequest>(undefined);
+  // The dock resolves the focus target in the same commit as the incoming Cast request.
+  const revealAudioId =
+    appliedCastUsage.current === usageInScene ? revealedCastAudioId : usageClipId;
   useLayoutEffect(() => {
     if (!usageInScene || appliedCastUsage.current === usageInScene) return;
     appliedCastUsage.current = usageInScene;
     setSelectedAudioId(usageClipId);
+    setRevealedCastAudioId(effectsLanesHidden ? usageClipId : undefined);
     setSelectedChannelId(undefined);
     setSpanSelection(undefined);
     setSelectedPoint(undefined);
     setSelectedKeyframeId(undefined);
     setSelectionError('');
-  }, [usageClipId, usageInScene, setSpanSelection]);
-  const selectedAudio = audioClips.find(({ id }) => id === selectedAudioId);
+  }, [effectsLanesHidden, usageClipId, usageInScene, setSpanSelection]);
+  const visibleAudioClips = effectsLanesHidden
+    ? audioClips.filter(({ id }) => id === revealAudioId)
+    : audioClips;
+  const selectedAudio = visibleAudioClips.find(({ id }) => id === selectedAudioId);
   const selectedSprite = selectedSpan && sprites.get(selectedSpan.spriteId);
   const primarySpanId = selectedSpan?.id;
   const keyframeTracks = useMemo(
@@ -2023,9 +2047,8 @@ export function StudioScore({
     eventEditorFocus.current = undefined;
     setPointEditor(undefined);
     if (removed) setSelectedPoint(undefined);
-    (removed || !focus?.trigger.isConnected ? focus?.addButton : focus.trigger)?.focus({
-      preventScroll: true,
-    });
+    const target = removed || !focus?.trigger.isConnected ? focus?.addButton : focus.trigger;
+    (target?.isConnected ? target : scoreEditButton.current)?.focus({ preventScroll: true });
   };
   const openEventEditor = (
     kind: ScoreEventKind,
@@ -2522,6 +2545,14 @@ export function StudioScore({
       label: 'Placement Preferences',
       choose: () => setEditingPlacementPreferences(true),
     });
+  if (onSetEffectsLanesHidden && activeMenu?.kind === 'edit')
+    menuItems.push({
+      label: effectsLanesHidden ? 'Show Effects Lanes' : 'Hide Effects Lanes',
+      choose: () => {
+        setRevealedCastAudioId(undefined);
+        onSetEffectsLanesHidden(!effectsLanesHidden);
+      },
+    });
 
   return (
     <section
@@ -2531,6 +2562,16 @@ export function StudioScore({
       data-channel-preview={Boolean(onToggleChannelHidden || onToggleChannelSolo) || undefined}
       data-score-clipboard-copy={!!onCopySprites || undefined}
       data-score-clipboard-paste={!!onPasteSprites || undefined}
+      onFocusCapture={(event) => {
+        if (event.target instanceof HTMLElement) lastScoreFocus.current = event.target;
+      }}
+      onBlurCapture={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          lastScoreFocus.current = undefined;
+      }}
       onKeyDown={clipboardEditable ? clipboardShortcut : undefined}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) setBehaviorPreview(undefined);
@@ -2578,8 +2619,10 @@ export function StudioScore({
           canUpdateRanges ||
           onRenameChannel ||
           onMoveChannel ||
+          onSetEffectsLanesHidden ||
           placementPreferences) && (
           <button
+            ref={scoreEditButton}
             type="button"
             aria-label="Edit Score"
             aria-haspopup="menu"
@@ -2715,7 +2758,10 @@ export function StudioScore({
                 )}
               </div>
             </div>
-            {(Object.keys(pointLanes) as PointKind[]).map((kind) => (
+            {(effectsLanesHidden
+              ? (['markers'] as const)
+              : (Object.keys(pointLanes) as PointKind[])
+            ).map((kind) => (
               <ScorePointLane
                 key={kind}
                 kind={kind}
@@ -2765,7 +2811,7 @@ export function StudioScore({
                 }}
               />
             ))}
-            {audioClips.map((clip) => (
+            {visibleAudioClips.map((clip) => (
               <div className="studio-score-row" key={clip.id}>
                 <span className="studio-score-track-label" title={clip.name}>
                   Audio · {clip.name}

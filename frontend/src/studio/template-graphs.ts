@@ -1,16 +1,21 @@
 import { base, blankGraph, newEdge, newNode, type Graph } from '../model/types';
 import { createSimulationGraph } from '../simulation/document';
 import { createBasicModel } from '../simulation/examples';
-import { withStudioProject } from './authoring';
+import { ensureStudioScene, withStudioProject } from './authoring';
 import { emptyStudioProject, type StudioEnvelope, type StudioProjectV1 } from './document';
 import { remapStudioGraph } from './graph-remap';
 import { createStudioExploreExample } from './explore-examples';
 import { createStudioPhysicsExample } from './physics-examples';
+import { defaultStudioStageFrame, setStudioStageFrame } from './stage-frame-authoring';
 import type { StudioTemplateKey } from './template-catalog';
 import whiteboard from './template-fixtures/checkout-whiteboard.png?inline';
 import countdown from './template-fixtures/countdown.json';
 
 const uuid = () => crypto.randomUUID();
+
+function blankStudioGraph(name: string) {
+  return ensureStudioScene(setStudioStageFrame(blankGraph(name), defaultStudioStageFrame));
+}
 
 function whiteboardGraph(name: string) {
   const graph = blankGraph(name, 'flowchart');
@@ -167,6 +172,7 @@ function countdownGraph(name: string) {
 }
 
 const factories: Record<StudioTemplateKey, (name: string) => Graph> = {
+  'studio-blank': blankStudioGraph,
   'studio-whiteboard': whiteboardGraph,
   'studio-queue': checkoutGraph,
   'studio-countdown': countdownGraph,

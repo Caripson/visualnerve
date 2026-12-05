@@ -11,6 +11,7 @@ import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 import { createStudioTemplateGraph } from '../src/studio/template-graphs';
 
 const keys = [
+  'studio-blank',
   'studio-whiteboard',
   'studio-queue',
   'studio-countdown',
@@ -81,6 +82,23 @@ describe('Studio starter projects', () => {
       rootProject.cast[0].name = 'My member edit';
       expect(getStudioProject(second)?.cast[0].name).not.toBe('My member edit');
     }
+  });
+
+  it('starts the blank Studio with an empty Stage and Cast and a ready Score scene', () => {
+    const graph = createStudioTemplateGraph('studio-blank', 'First artwork');
+    const project = getStudioProject(graph)!;
+    expect(graph.nodes).toEqual([]);
+    expect(graph.edges).toEqual([]);
+    expect(graph.simulation).toBeUndefined();
+    expect(project).toMatchObject({
+      assets: [],
+      cast: [],
+      sprites: [],
+      spans: [],
+      scenes: [{ name: 'Scene 1', frameCount: 120 }],
+      channels: [{ name: 'Channel 1', sceneId: project.scenes[0].id }],
+      stageFrame: { widthPx: 1280, heightPx: 720, background: 'transparent' },
+    });
   });
 
   it('starts the whiteboard with an editable two-node flow and the exact sketch original', () => {

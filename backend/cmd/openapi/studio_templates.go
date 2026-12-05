@@ -2,7 +2,7 @@ package main
 
 const studioTemplatePolicy = "Studio templates require a connected and unlocked Studio development workspace with accepted storage and an explicit MCP grant. " + studioWorkspacePolicy + " POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram."
 
-var studioTemplateKeys = []string{"studio-whiteboard", "studio-queue", "studio-countdown", "studio-redundancy", "studio-bouncing-ball", "studio-mass-and-impulse"}
+var studioTemplateKeys = []string{"studio-blank", "studio-whiteboard", "studio-queue", "studio-countdown", "studio-redundancy", "studio-bouncing-ball", "studio-mass-and-impulse"}
 
 func studioTemplateConstraint() object {
 	alternatives := []any{object{"not": object{
@@ -16,7 +16,7 @@ func studioTemplateConstraint() object {
 		{"flowchart", []string{"studio-whiteboard"}},
 		{"process-simulator", []string{"studio-queue", "studio-redundancy"}},
 		{"freeform", []string{"studio-countdown"}},
-		{"blank", []string{"studio-bouncing-ball", "studio-mass-and-impulse"}},
+		{"blank", []string{"studio-blank", "studio-bouncing-ball", "studio-mass-and-impulse"}},
 	} {
 		branch := strictObject([]string{"name", "template"}, object{
 			"name":     object{"type": "string", "minLength": 1, "maxLength": 500, "pattern": `\S`},

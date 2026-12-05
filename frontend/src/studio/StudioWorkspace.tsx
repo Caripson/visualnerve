@@ -298,6 +298,7 @@ type ExploreAction =
   | { kind: 'studio-input'; intent: StudioExploreIntent };
 
 const layoutPreference = 'studio-panel-layout';
+const scoreEffectsLanesPreference = 'studio-score-effects-lanes-hidden';
 // An ordinary Chart still subscribes to editor changes, independently of live Score updates.
 const StudioChartsCanvas = memo(Canvas);
 let openingExploreDiagram: string | undefined;
@@ -586,6 +587,7 @@ function StudioWorkspaceView({
   );
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
   const [stillDurationFrames, setStillDurationFrames] = useState<number>();
+  const [scoreEffectsLanesHidden, setScoreEffectsLanesHidden] = useState(false);
   const [keyframeEditor, setKeyframeEditor] = useState<StudioKeyframeRequest>();
   const [recordingPosition, setRecordingPosition] = useState<StudioKeyframeRequest>();
   const stageKeyframesButton = useRef<HTMLButtonElement>(null);
@@ -782,6 +784,12 @@ function StudioWorkspaceView({
         .then((entry) => {
           if (current === revision)
             setStillDurationFrames(readStudioStillSpanDuration(entry?.value));
+        })
+        .catch(() => undefined);
+      void db.settings
+        .get(scoreEffectsLanesPreference)
+        .then((entry) => {
+          if (current === revision) setScoreEffectsLanesHidden(entry?.value === true);
         })
         .catch(() => undefined);
     };
@@ -3925,6 +3933,13 @@ function StudioWorkspaceView({
                   )
               : undefined
           }
+          effectsLanesHidden={scoreEffectsLanesHidden}
+          onSetEffectsLanesHidden={(hidden) => {
+            void workspace
+              .setPreference(scoreEffectsLanesPreference, hidden)
+              .then(() => setScoreEffectsLanesHidden(hidden))
+              .catch(() => undefined);
+          }}
           placementPreferences={
             editable
               ? {
@@ -4474,6 +4489,7 @@ function StudioWorkspaceView({
       )}
       <StudioDock
         layout={layout}
+        initialCompactSurface={template?.key === 'studio-blank' ? 'stage' : undefined}
         toolbar={workspaceTools}
         windowHost={fullscreen.mode ? null : windowHost}
         windowOptions={(dismissWindow) => (

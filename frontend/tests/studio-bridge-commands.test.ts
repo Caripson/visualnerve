@@ -118,6 +118,43 @@ function fixture() {
   };
 }
 
+it('uses saved Cast shape dimensions for untimed and timed bridge placement', () => {
+  const { graph, actions, member } = fixture();
+  const saved = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+  const before = getStudioProject(saved)!;
+  const intrinsicSize = { widthPx: 76.5, heightPx: 64 };
+  const sized = { ...member, content: { ...member.content, intrinsicSize } };
+  const position = { xPx: 20, yPx: 30 };
+  const untimed = id();
+  const timed = id();
+  const after = getStudioProject(
+    applyStudioBridgeCommands(saved, {
+      baseVersion: 9,
+      actions: [
+        { type: 'cast.upsert', member: sized },
+        { type: 'sprite.place', spriteId: untimed, castId: member.id, position },
+        {
+          type: 'sprite.placeAtPlayhead',
+          spriteId: timed,
+          spanId: id(),
+          castId: member.id,
+          position: { ...position, widthPx: 44 },
+          sceneId: before.scenes[0].id,
+          frame: 4,
+        },
+      ],
+    }).graph,
+  )!;
+  expect(after.cast[0]).toEqual(sized);
+  expect(after.sprites.slice(0, before.sprites.length)).toEqual(before.sprites);
+  expect(after.bodies).toEqual(before.bodies);
+  expect(after.sprites.find(({ id }) => id === untimed)?.transform).toMatchObject(intrinsicSize);
+  expect(after.sprites.find(({ id }) => id === timed)?.transform).toMatchObject({
+    widthPx: 44,
+    heightPx: intrinsicSize.heightPx,
+  });
+});
+
 it('plans a timed Stage placement with fresh IDs and rejects invalid Score coordinates', () => {
   const { graph, actions, member } = fixture();
   const saved = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;

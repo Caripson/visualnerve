@@ -11,6 +11,12 @@ import {
   type StudioStageLayerOrder,
 } from './document';
 
+export const defaultStudioStageFrame = {
+  widthPx: 1280,
+  heightPx: 720,
+  background: 'transparent',
+} as const satisfies StudioStageFrame;
+
 export function setStudioStageLayerOrder(graph: Graph, order: StudioStageLayerOrder): Graph {
   if (!isStudioStageLayerOrder(order))
     throw new StorageError(422, 'Choose sprite or score layer order.');

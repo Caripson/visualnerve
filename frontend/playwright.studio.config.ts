@@ -46,7 +46,7 @@ const webServer = {
 export default defineConfig({
   testDir: './tests/studio-e2e',
   grep: alphaBuild
-    ? /makes a shareable explanation from the Whiteboard template|compares both saved Checkout queue workloads|scrubs the Countdown example|reviews, runs and resets a contact Behavior in the Bouncing ball example|authors markerless redundancy from an ordinary diagram/
+    ? /starts a blank Studio with the Stage, Cast and Score|starts on Stage and keeps the compact Charts and Score switches|places a drawn circle at its original Cast size|collapses Score effects as a workspace view|makes a shareable explanation from the Whiteboard template|compares both saved Checkout queue workloads|scrubs the Countdown example|reviews, runs and resets a contact Behavior in the Bouncing ball example|authors markerless redundancy from an ordinary diagram/
     : undefined,
   outputDir: './test-results/studio',
   reporter: [['list'], ['html', { outputFolder: './playwright-report/studio', open: 'never' }]],

@@ -289,6 +289,7 @@ interface StudioDockProps {
   stage: ReactNode;
   stageActions?: ReactNode;
   audienceSurface?: SurfaceId;
+  initialCompactSurface?: SurfaceId;
   panels: Record<(typeof basePanelIds)[number], ReactNode> &
     Partial<Record<'code' | 'diagnostics', ReactNode>>;
   castHost?: HTMLElement | null;
@@ -494,6 +495,7 @@ export function StudioDock({
   stage,
   stageActions,
   audienceSurface,
+  initialCompactSurface = 'charts',
   panels,
   castHost,
   windowHost,
@@ -554,7 +556,7 @@ export function StudioDock({
   }>();
   const [arrangeId, setArrangeId] = useState<StudioPanelId>('cast');
   const [compactPanel, setCompactPanel] = useState<StudioPanelId>();
-  const [compactSurface, setCompactSurface] = useState<'charts' | 'stage'>('charts');
+  const [compactSurface, setCompactSurface] = useState(initialCompactSurface);
   const [maximized, setMaximized] = useState<StudioPanelId>();
   const [maximizedSurface, setMaximizedSurface] = useState<{
     id: SurfaceId;

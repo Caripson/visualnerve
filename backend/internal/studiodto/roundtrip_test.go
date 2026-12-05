@@ -134,6 +134,11 @@ func TestStudioDecimalAttachmentRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(input), &batch)
 }
 
+func TestCastShapeSizeRoundTrip(t *testing.T) {
+	var batch StudioCommandBatch
+	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"cast.upsert","member":{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","name":"Small rectangle","content":{"kind":"shape","shape":"rectangle","intrinsicSize":{"widthPx":42.5,"heightPx":20}}}}]}`), &batch)
+}
+
 func TestNullableStageFrameAndExplainReset(t *testing.T) {
 	// Clearing the frame is an action with a required null. The saved checkout
 	// document has no authored stageFrame and must round-trip with it omitted.

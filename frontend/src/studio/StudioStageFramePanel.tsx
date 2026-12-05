@@ -1,12 +1,7 @@
 import { useState } from 'react';
 import { Field } from '../components/Field';
 import { studioStageFrameMaxPixels, type StudioStageFrame } from './document';
-
-const defaultFrame: StudioStageFrame = {
-  widthPx: 1280,
-  heightPx: 720,
-  background: 'transparent',
-};
+import { defaultStudioStageFrame } from './stage-frame-authoring';
 
 export function StudioStageFramePanel({
   frame,
@@ -19,7 +14,7 @@ export function StudioStageFramePanel({
   error: string;
   onChange: (frame: StudioStageFrame | undefined) => void;
 }) {
-  const initial = frame ?? defaultFrame;
+  const initial = frame ?? defaultStudioStageFrame;
   const [background, setBackground] = useState(
     initial.background === 'transparent' ? 'transparent' : 'solid',
   );
