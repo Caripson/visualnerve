@@ -8,7 +8,8 @@ import { VaultRecordStorage } from '../src/security/vault-storage';
 import { createSimulationGraph } from '../src/simulation/document';
 import { createBasicModel } from '../src/simulation/examples';
 import { EncryptedWorkspaceDatabase } from '../src/storage/encrypted-database';
-import { migrateWorkspace } from '../src/storage/migration';
+import { migrateWorkspace, verifyPendingMigration } from '../src/storage/migration';
+import { WORKSPACE_MIGRATION_SETTING } from '../src/storage/migration-settings';
 import { Repository } from '../src/storage/repository';
 import { studioCastCollectionsPreference } from '../src/storage/studio-cast-collections-preference';
 import { Workspace } from '../src/storage/workspace';
@@ -90,6 +91,17 @@ function collection(name: string, text = `Private artwork from ${name}`): Studio
   };
 }
 
+async function readCollections(): Promise<StudioCastCollection[]> {
+  return (await workspace.readStudioCastCollections()).collections;
+}
+
+async function updateCollections(
+  change: (stored: StudioCastCollection[]) => StudioCastCollection[],
+): Promise<StudioCastCollection[]> {
+  const { workspaceIdentity } = await workspace.readStudioCastCollections();
+  return workspace.updateStudioCastCollections(workspaceIdentity, change);
+}
+
 async function physicalRecords() {
   const connection = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(physical.name);
@@ -111,8 +123,8 @@ it('retains encrypted, personal collections after lock without exposing their se
   const first = collection('Private team artwork');
   const second = collection('Storyboard cards');
   await Promise.all([
-    workspace.updateStudioCastCollections((current) => [...current, first]),
-    workspace.updateStudioCastCollections((current) => [...current, second]),
+    updateCollections((current) => [...current, first]),
+    updateCollections((current) => [...current, second]),
   ]);
   const records = JSON.stringify(await physicalRecords());
   expect(records).not.toContain(key);
@@ -131,34 +143,34 @@ it('retains encrypted, personal collections after lock without exposing their se
     code: 'WORKSPACE_LOCKED',
   });
   await session.unlock(password);
-  const reopened = await workspace.readStudioCastCollections();
+  const reopened = await readCollections();
   expect(reopened).toHaveLength(2);
   expect(reopened).toEqual(expect.arrayContaining([first, second]));
-  await workspace.updateStudioCastCollections(() => []);
+  await updateCollections(() => []);
   expect(await db.settings.get(key)).toBeUndefined();
 });
 
 it('rejects invalid writes and changes from a locked attempt without altering the prior catalog', async () => {
   const first = collection('Design library');
-  await workspace.updateStudioCastCollections(() => [first]);
+  await updateCollections(() => [first]);
   await expect(
-    workspace.updateStudioCastCollections((current) => [...current, collection('DESIGN library')]),
+    updateCollections((current) => [...current, collection('DESIGN library')]),
   ).rejects.toMatchObject({ status: 409 });
   let locked: Promise<void> | undefined;
   await expect(
-    workspace.updateStudioCastCollections((current) => {
+    updateCollections((current) => {
       locked = session.lock();
       return [...current, collection('Did not save')];
     }),
   ).rejects.toMatchObject({ code: 'WORKSPACE_LOCKED' });
   await locked;
   await session.unlock(password);
-  expect(await workspace.readStudioCastCollections()).toEqual([first]);
+  expect(await readCollections()).toEqual([first]);
 });
 
 it('restores valid Studio backups atomically and preserves divergent copies with new IDs and names', async () => {
   const original = collection('Drawing kit');
-  await workspace.updateStudioCastCollections(() => [original]);
+  await updateCollections(() => [original]);
   const backup = await db.backup();
   const transfer = encodeWorkspaceTransfer(backup);
   expect(transfer.format).toBe('visual-nerve-studio-workspace');
@@ -166,13 +178,13 @@ it('restores valid Studio backups atomically and preserves divergent copies with
     status: 422,
   });
   await repo.restore(decodeWorkspaceTransfer(transfer));
-  expect(await workspace.readStudioCastCollections()).toEqual([original]);
+  expect(await readCollections()).toEqual([original]);
 
   const incoming = { ...collection('DRAWING KIT', 'Updated source'), id: original.id };
   const settings = backup.settings.find((entry) => entry.key === key)!;
   settings.value = { formatVersion: 1, collections: [incoming] };
   await repo.restore(backup);
-  const merged = await workspace.readStudioCastCollections();
+  const merged = await readCollections();
   expect(merged).toHaveLength(2);
   expect(merged[0]).toEqual(original);
   expect(merged[1]).toEqual({ ...incoming, id: expect.any(String), name: 'DRAWING KIT (2)' });
@@ -180,7 +192,7 @@ it('restores valid Studio backups atomically and preserves divergent copies with
 
   settings.value = { formatVersion: 1, collections: [{ ...incoming, approved: true }] };
   await expect(repo.restore(backup, 'replace')).rejects.toMatchObject({ status: 422 });
-  expect(await workspace.readStudioCastCollections()).toEqual(merged);
+  expect(await readCollections()).toEqual(merged);
 });
 
 it('keeps archive-only body identity consistent with unavailable live bindings through backup merge', async () => {
@@ -392,26 +404,114 @@ it.each(['copy', 'foreign identities', 'replace'] as const)(
 it('treats a Cast-only workspace as existing work and validates catalog migration before replacement', async () => {
   const original = collection('Destination title cards');
   const incoming = collection('Source title cards');
-  await workspace.updateStudioCastCollections(() => [original]);
+  await updateCollections(() => [original]);
   const backup = await db.backup();
   const setting = backup.settings.find((entry) => entry.key === key)!;
   setting.value = { formatVersion: 1, collections: [incoming] };
   await expect(migrateWorkspace(db, backup)).rejects.toMatchObject({
     code: 'MIGRATION_REPLACE_CONFIRMATION_REQUIRED',
   });
-  expect(await workspace.readStudioCastCollections()).toEqual([original]);
+  expect(await readCollections()).toEqual([original]);
 
   setting.value = { formatVersion: 2, collections: [incoming] };
   await expect(migrateWorkspace(db, backup, { replaceExisting: true })).rejects.toMatchObject({
     status: 422,
   });
-  expect(await workspace.readStudioCastCollections()).toEqual([original]);
+  expect(await readCollections()).toEqual([original]);
 
   setting.value = { formatVersion: 1, collections: [incoming] };
   await expect(migrateWorkspace(db, backup, { replaceExisting: true })).resolves.toMatchObject({
     status: 'verified',
   });
-  expect(await workspace.readStudioCastCollections()).toEqual([incoming]);
+  expect(await readCollections()).toEqual([incoming]);
+});
+
+it('blocks sibling Cast reads and writes during transfer and rejects a catalog captured before replacement', async () => {
+  const workspaceId = crypto.randomUUID();
+  await db.settings.put({ key: 'workspace-id', value: workspaceId });
+  const graph = await repo.importGraph(blankGraph('Project with stable identity'));
+  const original = collection('Original title cards');
+  const incoming = collection('Transferred title cards');
+  const addition = collection('New title cards');
+  await updateCollections(() => [original]);
+  const backup = await db.backup();
+  backup.settings.find((entry) => entry.key === key)!.value = {
+    formatVersion: 1,
+    collections: [incoming],
+  };
+  const siblingSession = new VaultSession(new VaultRecordStorage(physical.name), cipher);
+  const siblingDb = new EncryptedWorkspaceDatabase(
+    siblingSession,
+    new VaultLogicalRecordCodec(cipher),
+  );
+  const sibling = new Workspace(new Repository(siblingDb));
+  try {
+    await siblingSession.initialize();
+    await siblingSession.unlock(password);
+    expect(siblingSession.getSnapshot().epoch).toBe(session.getSnapshot().epoch);
+    const before = await sibling.readStudioCastCollections();
+    expect(before.collections).toEqual([original]);
+
+    const commit = physical.commit.bind(physical);
+    let commits = 0;
+    const interrupted = vi.spyOn(physical, 'commit').mockImplementation((...args) => {
+      if (++commits === 2) throw new Error('Interrupted before transfer verification.');
+      return commit(...args);
+    });
+    try {
+      await expect(migrateWorkspace(db, backup, { replaceExisting: true })).rejects.toThrow(
+        'Interrupted before transfer verification.',
+      );
+    } finally {
+      interrupted.mockRestore();
+    }
+
+    const marker = await db.settings.get(WORKSPACE_MIGRATION_SETTING);
+    expect(marker?.value).toMatchObject({ state: 'pending-verification' });
+    await expect(sibling.readStudioCastCollections()).rejects.toMatchObject({ status: 409 });
+    const append = vi.fn((current: StudioCastCollection[]) => [...current, addition]);
+    await expect(
+      sibling.updateStudioCastCollections(before.workspaceIdentity, append),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: 'Wait for the encrypted transfer to be verified before using Cast collections.',
+    });
+    expect(append).not.toHaveBeenCalled();
+    expect(await db.settings.get(WORKSPACE_MIGRATION_SETTING)).toEqual(marker);
+    expect(await db.settings.get(key)).toEqual({
+      key,
+      value: { formatVersion: 1, collections: [incoming] },
+    });
+
+    await expect(verifyPendingMigration(db)).resolves.toMatchObject({
+      status: 'verified',
+      firstDiagramId: graph.diagram.id,
+    });
+    expect(await db.settings.get('workspace-id')).toEqual({
+      key: 'workspace-id',
+      value: workspaceId,
+    });
+    await expect(repo.getGraph(graph.diagram.id)).resolves.toEqual(graph);
+    await expect(
+      sibling.updateStudioCastCollections(before.workspaceIdentity, append),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: 'The workspace changed. Reopen Cast collections before saving.',
+    });
+    expect(append).not.toHaveBeenCalled();
+
+    const fresh = await sibling.readStudioCastCollections();
+    expect(fresh.collections).toEqual([incoming]);
+    expect(fresh.workspaceIdentity).not.toBe(before.workspaceIdentity);
+    await expect(
+      sibling.updateStudioCastCollections(fresh.workspaceIdentity, append),
+    ).resolves.toEqual([incoming, addition]);
+    expect(await readCollections()).toEqual([incoming, addition]);
+  } finally {
+    sibling.stop();
+    siblingDb.dispose();
+    await siblingSession.dispose();
+  }
 });
 
 it('verifies raster originals before writing an imported project, backup or migration', async () => {
@@ -445,7 +545,7 @@ it('verifies raster originals before writing an imported project, backup or migr
   });
   const saved = await repo.importGraph(graph);
   const catalog = { ...collection('Drawing kit'), assets: [asset], members: [member] };
-  await workspace.updateStudioCastCollections(() => [catalog]);
+  await updateCollections(() => [catalog]);
   const backup = decodeWorkspaceTransfer(encodeWorkspaceTransfer(await db.backup()));
 
   const forged = structuredClone(saved);
@@ -478,5 +578,5 @@ it('verifies raster originals before writing an imported project, backup or migr
   await session.lock();
   await session.unlock(password);
   expect(await repo.getGraph(saved.diagram.id)).toEqual(saved);
-  expect(await workspace.readStudioCastCollections()).toEqual([catalog]);
+  expect(await readCollections()).toEqual([catalog]);
 });

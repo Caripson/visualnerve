@@ -130,6 +130,25 @@ function workspaceIncarnation(id: unknown, marker: unknown): string {
     ),
   );
 }
+
+export interface StudioCastCollectionCatalog {
+  collections: StudioCastCollection[];
+  workspaceIdentity: string;
+}
+
+async function studioCastWorkspaceIdentity(scope: WorkspaceStorage): Promise<string> {
+  const [identity, migration] = await Promise.all([
+    scope.settings.get('workspace-id'),
+    scope.settings.get(WORKSPACE_MIGRATION_SETTING),
+  ]);
+  if ((migration?.value as { state?: unknown } | undefined)?.state === 'pending-verification')
+    throw new StorageError(
+      409,
+      'Wait for the encrypted transfer to be verified before using Cast collections.',
+    );
+  return workspaceIncarnation(identity?.value, migration?.value);
+}
+
 interface WorkspaceJob {
   operation: WorkspaceOperation;
   repo: Repository;
@@ -1147,7 +1166,7 @@ export class Workspace {
       }),
     );
   }
-  async readStudioCastCollections(): Promise<StudioCastCollection[]> {
+  async readStudioCastCollections(): Promise<StudioCastCollectionCatalog> {
     if (!import.meta.env.DEV && !studioDevEnabled)
       throw new StorageError(404, 'Open the Studio development workspace.');
     return this.withOperation(async (job) => {
@@ -1155,13 +1174,16 @@ export class Workspace {
       await job.check();
       return job.operation.storage.atomic('r', ['settings'], async (scope) => {
         await this.requireStorageConsent(scope);
-        return readStudioCastCollections(
+        const workspaceIdentity = await studioCastWorkspaceIdentity(scope);
+        const collections = readStudioCastCollections(
           (await scope.settings.get(studioCastCollectionsPreference))?.value,
         );
+        return { collections, workspaceIdentity };
       });
     });
   }
   async updateStudioCastCollections(
+    workspaceIdentity: string,
     change: (stored: StudioCastCollection[]) => StudioCastCollection[],
   ): Promise<StudioCastCollection[]> {
     if (!import.meta.env.DEV && !studioDevEnabled)
@@ -1171,6 +1193,12 @@ export class Workspace {
       await job.check();
       return job.operation.storage.atomic('rw', ['settings'], async (scope) => {
         await this.requireStorageConsent(scope);
+        if ((await studioCastWorkspaceIdentity(scope)) !== workspaceIdentity)
+          throw new StorageError(
+            409,
+            'The workspace changed. Reopen Cast collections before saving.',
+          );
+        await job.check();
         const key = studioCastCollectionsPreference;
         const current = readStudioCastCollections((await scope.settings.get(key))?.value);
         const collections = readStudioCastCollections({

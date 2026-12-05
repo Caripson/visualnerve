@@ -3,7 +3,7 @@ import { getBehaviorLibrary, type BehaviorDefinition } from '../behaviors/docume
 import { Field } from '../components/Field';
 import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
-import { workspace } from '../storage/workspace';
+import { workspace, type StudioCastCollectionCatalog } from '../storage/workspace';
 import {
   createStudioCastCollection,
   previewStudioCastCollectionImport,
@@ -305,7 +305,7 @@ export function StudioCastCollections({
   close,
   onImport,
 }: StudioCastCollectionsProps) {
-  const [collections, setCollections] = useState<StudioCastCollection[]>();
+  const [catalog, setCatalog] = useState<StudioCastCollectionCatalog>();
   const [modeChoice, setMode] = useState<Mode>();
   const [pickedCollection, setPickedCollection] = useState<string>();
   const [savedSelection, setSavedSelection] = useState<StudioCastCollectionSelection>(() => ({
@@ -326,7 +326,7 @@ export function StudioCastCollections({
     let active = true;
     void workspace.readStudioCastCollections().then(
       (saved) => {
-        if (active) setCollections(saved);
+        if (active) setCatalog(saved);
       },
       (cause) => {
         if (active) setError(issueText(cause));
@@ -337,6 +337,7 @@ export function StudioCastCollections({
     };
   }, []);
 
+  const collections = catalog?.collections;
   const mode = modeChoice ?? (collections?.length ? 'import' : 'save');
   const collection = collections?.find(({ id }) => id === pickedCollection) ?? collections?.[0];
   const importDraft = useMemo(
@@ -412,19 +413,22 @@ export function StudioCastCollections({
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!count || saving || !collections) return;
+    if (!count || saving || !catalog) return;
     setError('');
     setSavedName('');
     setSaving(true);
     try {
       const saved = createStudioCastCollection(graph, name, selection);
       const key = studioCastCollectionNameKey(saved.name);
-      const next = await workspace.updateStudioCastCollections((current) => {
-        if (current.some((item) => studioCastCollectionNameKey(item.name) === key))
-          throw new Error('A Cast collection with this name already exists.');
-        return [...current, saved];
-      });
-      setCollections(next);
+      const collections = await workspace.updateStudioCastCollections(
+        catalog.workspaceIdentity,
+        (current) => {
+          if (current.some((item) => studioCastCollectionNameKey(item.name) === key))
+            throw new Error('A Cast collection with this name already exists.');
+          return [...current, saved];
+        },
+      );
+      setCatalog({ ...catalog, collections });
       setMode('save');
       setPickedCollection(saved.id);
       setName('');
