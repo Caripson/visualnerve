@@ -460,6 +460,42 @@ export function updateStudioPhysicsMaterial(
   return updateStudioPhysicsBody(graph, bodyId, changes);
 }
 
+function colliderMatchesSpriteSize(
+  collider: StudioPhysicsBody['collider'],
+  { widthPx, heightPx }: Transform,
+  pixelsPerMetre: number,
+) {
+  return collider.kind === 'circle'
+    ? nearlyEqual(collider.radiusM * 2 * pixelsPerMetre, Math.min(widthPx, heightPx))
+    : nearlyEqual(collider.widthM * pixelsPerMetre, widthPx) &&
+        nearlyEqual(collider.heightM * pixelsPerMetre, heightPx);
+}
+
+function resizeKeepsSquare(
+  project: StudioProjectV1,
+  sprite: SpriteInstance,
+  collider: StudioPhysicsBody['collider'],
+) {
+  const content = project.cast.find(({ id }) => id === sprite.castId)?.content;
+  return (
+    collider.kind === 'circle' &&
+    content?.kind === 'shape' &&
+    content.shape === 'ellipse' &&
+    nearlyEqual(sprite.transform.widthPx, sprite.transform.heightPx)
+  );
+}
+
+export function studioSpriteResizeKeepsSquare(project: StudioProjectV1, sprite: SpriteInstance) {
+  if (!project.physics || !sprite.bodyId) return false;
+  const body = project.bodies?.find(({ id }) => id === sprite.bodyId);
+  return (
+    !!body &&
+    !project.sprites.some((other) => other.id !== sprite.id && other.bodyId === body.id) &&
+    colliderMatchesSpriteSize(body.collider, sprite.transform, project.physics.pixelsPerMetre) &&
+    resizeKeepsSquare(project, sprite, body.collider)
+  );
+}
+
 export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, changes: SpriteChanges) {
   const project = projectOf(graph);
   const sprite = project.sprites.find(({ id }) => id === spriteId);
@@ -479,22 +515,8 @@ export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, chang
   const { pixelsPerMetre } = project.physics;
   const { collider } = body;
   const previous = sprite.transform;
-  const matchedSize =
-    collider.kind === 'circle'
-      ? nearlyEqual(
-          collider.radiusM * 2 * pixelsPerMetre,
-          Math.min(previous.widthPx, previous.heightPx),
-        )
-      : nearlyEqual(collider.widthM * pixelsPerMetre, previous.widthPx) &&
-        nearlyEqual(collider.heightM * pixelsPerMetre, previous.heightPx);
-  const content = project.cast.find(({ id }) => id === sprite.castId)?.content;
-  if (
-    matchedSize &&
-    collider.kind === 'circle' &&
-    content?.kind === 'shape' &&
-    content.shape === 'ellipse' &&
-    nearlyEqual(previous.widthPx, previous.heightPx)
-  ) {
+  const matchedSize = colliderMatchesSpriteSize(collider, previous, pixelsPerMetre);
+  if (matchedSize && resizeKeepsSquare(project, sprite, collider)) {
     const side = transform.widthPx !== previous.widthPx ? transform.widthPx : transform.heightPx;
     transform.widthPx = side;
     transform.heightPx = side;

@@ -1,0 +1,183 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { StudioEnvelope } from '../../src/studio/document';
+import { enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
+import { authored, exportStudio, openWorkspace } from './fixtures';
+
+const source = new URL('../fixtures/studio/project.json', import.meta.url);
+const originalTitle = 'Studio · Shared Cast and two sprites';
+
+async function openProject(page: Page, envelope?: StudioEnvelope) {
+  const password = await openWorkspace(page);
+  const fixture = envelope ?? (JSON.parse(await readFile(source, 'utf8')) as StudioEnvelope);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-sizing.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(page.getByRole('heading', { name: originalTitle, level: 1 })).toBeVisible();
+  return password;
+}
+
+async function dragHandle(
+  page: Page,
+  handle: Locator,
+  delta: { xPx: number; yPx: number },
+  finish = true,
+) {
+  const box = (await handle.boundingBox())!;
+  const zoom = await handle.evaluate((element) => {
+    const viewport = element.closest('.react-flow__viewport')!;
+    return new DOMMatrix(getComputedStyle(viewport).transform).a;
+  });
+  const { x, y } = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + delta.xPx * zoom, y + delta.yPx * zoom, { steps: 5 });
+  if (finish) await page.mouse.up();
+}
+
+function stageWidth(artwork: Locator) {
+  return artwork.evaluate((element) => Number.parseFloat(getComputedStyle(element).width));
+}
+
+test('sizes one shared Cast sprite from Stage, with keyboard, cancel, undo and reopen', async ({
+  page,
+}) => {
+  const password = await openProject(page);
+  const before = authored(await exportStudio(page));
+  const sprite = before.sprites[0];
+  const stage = page.locator('.studio-stage');
+  const artwork = stage.locator(`[data-sprite-id="${sprite.id}"]`);
+  const select = stage.getByRole('button', { name: `Select sprite ${sprite.name}`, exact: true });
+  const width = stage.getByRole('button', { name: `Resize width of ${sprite.name}`, exact: true });
+  const height = stage.getByRole('button', {
+    name: `Resize height of ${sprite.name}`,
+    exact: true,
+  });
+  await expect(width).toHaveCount(0);
+  await select.click();
+  await expect(width).toBeVisible();
+  await expect(height).toBeVisible();
+
+  await dragHandle(page, width, { xPx: 32, yPx: 0 });
+  // Browser pointer coordinates can be quantized to whole screen pixels.
+  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(232, 0);
+  const savedWidth = await stageWidth(artwork);
+  const wider = authored(await exportStudio(page));
+  const { widthPx, ...otherGeometry } = wider.sprites[0].transform;
+  expect(widthPx).toBeCloseTo(232, 0);
+  expect(otherGeometry).toEqual({
+    xPx: sprite.transform.xPx,
+    yPx: sprite.transform.yPx,
+    heightPx: sprite.transform.heightPx,
+    rotationRad: sprite.transform.rotationRad,
+  });
+  expect(wider.sprites[1]).toEqual(before.sprites[1]);
+  expect(wider.cast).toEqual(before.cast);
+  expect(wider.channels).toEqual(before.channels);
+  expect(wider.spans).toEqual(before.spans);
+
+  await height.press('Shift+ArrowDown');
+  await expect(artwork).toHaveCSS('height', '90px');
+  await dragHandle(page, width, { xPx: 24, yPx: 0 }, false);
+  await expect.poll(() => stageWidth(artwork)).toBeCloseTo(savedWidth + 24, 0);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(() => stageWidth(artwork)).toBe(savedWidth);
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(wider);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(artwork).toHaveCSS('height', '90px');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  await expect(width).toHaveCount(0);
+  await stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true }).press('Escape');
+  await expect(width).toBeVisible();
+
+  const lock = page.getByRole('checkbox', { name: 'Lock geometry', exact: true });
+  await lock.check();
+  await expect(width).toHaveCount(0);
+  const locked = authored(await exportStudio(page));
+  expect(locked.sprites[0]).toMatchObject({
+    locked: true,
+    transform: { ...sprite.transform, widthPx, heightPx: 90 },
+  });
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect.poll(() => stageWidth(artwork)).toBe(savedWidth);
+  expect(authored(await exportStudio(page))).toEqual(locked);
+});
+
+test('sizes the displayed rotated and scaled sprite without changing its Score keyframe', async ({
+  page,
+}) => {
+  const fixture = JSON.parse(await readFile(source, 'utf8')) as StudioEnvelope;
+  const project = authored(fixture);
+  const sprite = project.sprites[0];
+  sprite.transform.rotationRad = Math.PI / 2;
+  project.tracks = [
+    {
+      id: 'dad10000-0000-4000-8000-000000000101',
+      spanId: project.spans[0].id,
+      property: 'scale',
+      keyframes: [{ id: 'dad10000-0000-4000-8000-000000000102', frame: 0, value: 1.5 }],
+    },
+  ];
+  await openProject(page, fixture);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await score.getByRole('slider', { name: 'Score playhead', exact: true }).press('PageUp');
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: `Select sprite ${sprite.name}`, exact: true }).click();
+  const width = stage.getByRole('button', { name: `Resize width of ${sprite.name}`, exact: true });
+  await dragHandle(page, width, { xPx: 0, yPx: 30 });
+  const result = authored(await exportStudio(page));
+  const widthChange = result.sprites[0].transform.widthPx - sprite.transform.widthPx;
+  expect(widthChange).toBeCloseTo(20, 0);
+  expect(result.sprites[0].transform.heightPx).toBe(sprite.transform.heightPx);
+  expect(result.sprites[0].transform.xPx).toBeCloseTo(sprite.transform.xPx - widthChange / 2);
+  expect(result.sprites[0].transform.yPx).toBeCloseTo(sprite.transform.yPx + widthChange * 0.75);
+  expect(result.sprites[0].transform.rotationRad).toBe(sprite.transform.rotationRad);
+  expect(result.tracks).toEqual(project.tracks);
+  expect(result.spans).toEqual(project.spans);
+
+  const preview = page.getByRole('form', { name: 'Preview Score position', exact: true });
+  await preview.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(width).toHaveCount(0);
+});
+
+test('keeps the existing circle collider and its sprite synchronized while sizing', async ({
+  page,
+}) => {
+  const fixture = JSON.parse(await readFile(source, 'utf8')) as StudioEnvelope;
+  const project = authored(fixture);
+  const sprite = project.sprites[0];
+  project.cast[0].content = { kind: 'shape', shape: 'ellipse' };
+  sprite.transform.widthPx = sprite.transform.heightPx;
+  fixture.graph = enableStudioSpritePhysics(fixture.graph, sprite.id);
+  await openProject(page, fixture);
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: `Select sprite ${sprite.name}`, exact: true }).click();
+  await stage
+    .getByRole('button', { name: `Resize width of ${sprite.name}`, exact: true })
+    .press('Shift+ArrowRight');
+
+  const result = authored(await exportStudio(page));
+  const original = authored(fixture);
+  const body = original.bodies![0];
+  expect(result.sprites[0].transform).toEqual({
+    ...sprite.transform,
+    widthPx: sprite.transform.widthPx + 10,
+    heightPx: sprite.transform.heightPx + 10,
+  });
+  expect(result.sprites[0].bodyId).toBe(body.id);
+  expect(result.bodies?.[0].id).toBe(body.id);
+  expect(result.bodies?.[0].collider).toEqual({
+    id: body.collider.id,
+    kind: 'circle',
+    radiusM: (sprite.transform.widthPx + 10) / (2 * original.physics!.pixelsPerMetre),
+  });
+  expect(result.sprites[1]).toEqual(project.sprites[1]);
+});

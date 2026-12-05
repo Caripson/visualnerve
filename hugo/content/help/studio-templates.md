@@ -32,6 +32,8 @@ With no active run, choose **Scene to edit** in Score to start at frame 0 of a d
 
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
 
+Drag the right or bottom handle of a selected, unlocked sprite to set its width or height. With a handle focused, use its arrow keys for one-pixel steps or hold **Shift** for ten pixels. Press **Escape** during a drag to cancel. Resize changes that sprite and keeps its Score timing. If a keyframe or binding controls its position, enter the dimensions in Inspector.
+
 In Cast, use **Place at Score frame** for keyboard or touch placement. **Automatic** follows the same channel and duration rules as dropping a Cast member on Stage. You can also choose a specific channel. Dropping Cast artwork onto Score or using **Place at Score frame** centers the new sprite in the Stage frame, including when the Stage panel is closed. Use **Place untimed on Stage** for artwork such as a persistent background. To see timed sprites when Score is closed, open **Window → Score**. **Stage fullscreen** keeps **Play**, **Pause** and **Reset** available for a project with a Score.
 
 Use **Score → Edit → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.

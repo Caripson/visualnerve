@@ -133,6 +133,7 @@ import {
   removeStudioPhysicsBody,
   removeStudioPhysicsScenario,
   setStudioSpritePhysicsBody,
+  studioSpriteResizeKeepsSquare,
   updateStudioPhysicsSettings,
   updateStudioPhysicsBody,
   updateStudioSpriteWithBody,
@@ -1460,6 +1461,16 @@ function StudioWorkspaceView({
     }));
   }
 
+  function resizeSprite(id: string, transform: SpriteInstance['transform']) {
+    if (!canAuthorStage || drawingTool || recording || simulationService.studioView(diagramId))
+      return;
+    editAndReport('Resize sprite', (current) => {
+      const sprite = getStudioProject(current)?.sprites.find((item) => item.id === id);
+      if (!sprite || sprite.locked) return { graph: current };
+      return { graph: updateStudioSpriteWithBody(current, id, { transform }) };
+    });
+  }
+
   function moveSprite(id: string, position: StagePosition) {
     if (recording && selectedSpan) {
       editAndReport('Record Stage position keyframe', (current) => {
@@ -2639,6 +2650,10 @@ function StudioWorkspaceView({
                     : undefined
                 }
                 move={moveSprite}
+                resize={canAuthorStage && !drawingTool && !recording ? resizeSprite : undefined}
+                resizeKeepsSquare={
+                  !!(project && selected && studioSpriteResizeKeepsSquare(project, selected))
+                }
                 editorPosition={stageEditPosition}
                 positionRecording={
                   recording && selectedSpan

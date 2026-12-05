@@ -43,6 +43,11 @@ import {
 import { StudioStageVideo } from './StudioMediaPlayback';
 import type { StudioStageCollider } from './stage-projection';
 import {
+  resizeStageSpriteTransform,
+  stageSpriteResizeAmount,
+  type StageSpriteResizeEdge,
+} from './stage-sprite-resize';
+import {
   stageButtonFontWeight,
   stageSpriteHighlightStrokePx,
   stageSpriteIntersectsFrame,
@@ -51,6 +56,7 @@ import {
 import './stage-sprites.css';
 
 type StagePosition = { xPx: number; yPx: number };
+type Transform = SpriteInstance['transform'];
 export type StageActivationInput = Exclude<StudioSpriteActivationInput, 'api'>;
 
 function StageVideoArtwork({ clip, color }: { clip: StudioMediaPlayback; color?: string }) {
@@ -89,8 +95,17 @@ interface Drag {
   bodyId?: string;
   positionKey?: string;
   spanId?: string;
+  sizing?: ResizeHandle & { project: StudioProjectV1; transform: Transform };
 }
 
+type ResizeHandle = {
+  edge: StageSpriteResizeEdge;
+  rotationRad: number;
+  scale: number;
+  keepSquare: boolean;
+};
+
+const resizeEdges = ['right', 'bottom'] as const;
 const dragThresholdPx = 4;
 const arrowOffsets = {
   ArrowUp: { xPx: 0, yPx: -1 },
@@ -300,6 +315,8 @@ export function StudioStageSprites({
   choose,
   interactive,
   move,
+  resize,
+  resizeKeepsSquare = false,
   editorPosition,
   positionRecording,
   animation,
@@ -327,6 +344,8 @@ export function StudioStageSprites({
   choose: (id: string) => void;
   interactive: boolean;
   move: (id: string, position: StagePosition) => void;
+  resize?: (id: string, transform: Transform) => void;
+  resizeKeepsSquare?: boolean;
   editorPosition?: StudioScorePosition;
   positionRecording?: { spriteId: string; key: string };
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
@@ -350,7 +369,11 @@ export function StudioStageSprites({
   const flow = useReactFlow();
   const diagramId = graph.diagram.id;
   const drag = useRef<Drag | undefined>(undefined);
-  const [preview, setPreview] = useState<{ spriteId: string; position: StagePosition }>();
+  const [preview, setPreview] = useState<{
+    spriteId: string;
+    position: StagePosition;
+    size?: Pick<Transform, 'widthPx' | 'heightPx'>;
+  }>();
   const [behaviorDrop, setBehaviorDrop] = useState<string>();
   const [scriptAnchor, setScriptAnchor] = useState<SpriteScriptAnchor>();
   const closeScriptMenu = useCallback(() => setScriptAnchor(undefined), []);
@@ -428,6 +451,11 @@ export function StudioStageSprites({
       if (!hasVisibleArtwork || active.diagramId !== diagramId) return false;
       const sprite = project.sprites.find(({ id }) => id === active.spriteId);
       if (!sprite || sprite.locked) return false;
+      if (
+        active.sizing &&
+        (!resize || selection !== sprite.id || active.sizing.project !== project)
+      )
+        return false;
       return active.bodyId
         ? physicsScope !== undefined &&
             physicsScope === active.positionKey &&
@@ -450,7 +478,9 @@ export function StudioStageSprites({
       movementKey,
       movementOrigin,
       physicsScope,
-      project.sprites,
+      project,
+      resize,
+      selection,
     ],
   );
 
@@ -484,7 +514,12 @@ export function StudioStageSprites({
     return flow.screenToFlowPosition({ x, y }, { snapToGrid: false });
   }
 
-  function start(event: PointerEvent<HTMLButtonElement>, sprite: SpriteInstance, bodyId?: string) {
+  function start(
+    event: PointerEvent<HTMLButtonElement>,
+    sprite: SpriteInstance,
+    bodyId?: string,
+    sizing?: ResizeHandle,
+  ) {
     if (
       event.button !== 0 ||
       (event.ctrlKey && openScript) ||
@@ -498,7 +533,7 @@ export function StudioStageSprites({
     event.stopPropagation();
     const button = event.currentTarget;
     button.focus({ preventScroll: true });
-    if (!recordingKey) choose(sprite.id);
+    if (!recordingKey && !sizing) choose(sprite.id);
     if (!bodyId && !canMovePosition(sprite)) return;
     try {
       button.setPointerCapture?.(event.pointerId);
@@ -519,19 +554,39 @@ export function StudioStageSprites({
       bodyId,
       positionKey: bodyId ? physicsScope : movementKey,
       spanId: animation?.get(sprite.id)?.spanId,
+      ...(sizing && { sizing: { ...sizing, project, transform: sprite.transform } }),
     };
   }
 
-  function dragPosition(active: Drag, event: PointerEvent<HTMLButtonElement>) {
+  function dragDelta(active: Drag, event: PointerEvent<HTMLButtonElement>) {
     if (!active.moving) {
       const { x, y } = active.startScreen;
       if (Math.hypot(event.clientX - x, event.clientY - y) < dragThresholdPx) return;
       active.moving = true;
     }
     const pointer = toFlow(event.clientX, event.clientY);
-    const xPx = active.origin.xPx + (pointer.x - active.startFlow.x);
-    const yPx = active.origin.yPx + (pointer.y - active.startFlow.y);
+    return { x: pointer.x - active.startFlow.x, y: pointer.y - active.startFlow.y };
+  }
+
+  function dragPosition(active: Drag, event: PointerEvent<HTMLButtonElement>) {
+    const delta = dragDelta(active, event);
+    if (!delta) return;
+    const xPx = active.origin.xPx + delta.x;
+    const yPx = active.origin.yPx + delta.y;
     return Number.isFinite(xPx) && Number.isFinite(yPx) ? { xPx, yPx } : undefined;
+  }
+
+  function dragSize(active: Drag, event: PointerEvent<HTMLButtonElement>) {
+    const delta = dragDelta(active, event);
+    const sizing = active.sizing;
+    if (!delta || !sizing) return;
+    return resizeStageSpriteTransform(
+      sizing.transform,
+      sizing.edge,
+      stageSpriteResizeAmount(sizing.edge, delta, sizing),
+      sizing,
+      sizing.keepSquare,
+    );
   }
 
   function activePointer(event: PointerEvent<HTMLButtonElement>) {
@@ -549,6 +604,11 @@ export function StudioStageSprites({
       stop();
       return;
     }
+    if (active.sizing) {
+      const size = dragSize(active, event);
+      if (size) setPreview({ spriteId: active.spriteId, position: size, size });
+      return;
+    }
     const position = dragPosition(active, event);
     if (position && !active.bodyId) setPreview({ spriteId: active.spriteId, position });
   }
@@ -556,7 +616,19 @@ export function StudioStageSprites({
   function finish(event: PointerEvent<HTMLButtonElement>, commit: boolean) {
     const active = activePointer(event);
     if (!active) return;
-    const position = commit && canContinue(active) ? dragPosition(active, event) : undefined;
+    const apply = commit && canContinue(active);
+    if (active.sizing) {
+      const size = apply ? dragSize(active, event) : undefined;
+      stop();
+      if (
+        size &&
+        (size.widthPx !== active.sizing.transform.widthPx ||
+          size.heightPx !== active.sizing.transform.heightPx)
+      )
+        resize?.(active.spriteId, size);
+      return;
+    }
+    const position = apply ? dragPosition(active, event) : undefined;
     stop();
     if (!position || samePosition(position, active.origin)) return;
     if (!active.bodyId) {
@@ -573,6 +645,36 @@ export function StudioStageSprites({
         y: Math.max(min, Math.min(max, (2 * (active.origin.yPx - position.yPx)) / pixelsPerMetre)),
       });
     }
+  }
+
+  function resizeByKey(
+    event: KeyboardEvent<HTMLButtonElement>,
+    sprite: SpriteInstance,
+    sizing: ResizeHandle,
+  ) {
+    if (event.key === 'Escape' && drag.current?.sizing) {
+      event.preventDefault();
+      event.stopPropagation();
+      stop();
+      return;
+    }
+    if (drag.current || event.altKey || event.ctrlKey || event.metaKey) return;
+    const [decrease, increase] =
+      sizing.edge === 'right' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+    const step = event.key === decrease ? -1 : event.key === increase ? 1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const origin = sprite.transform;
+    const size = resizeStageSpriteTransform(
+      origin,
+      sizing.edge,
+      step * (event.shiftKey ? 10 : 1),
+      sizing,
+      sizing.keepSquare,
+    );
+    if (size && (size.widthPx !== origin.widthPx || size.heightPx !== origin.heightPx))
+      resize?.(sprite.id, size);
   }
 
   function onKey(event: KeyboardEvent<HTMLButtonElement>, sprite: SpriteInstance) {
@@ -653,7 +755,8 @@ export function StudioStageSprites({
           if (!rendered) return null;
           const { transform, color, opacity, scale } = rendered;
           const { xPx, yPx } = dragging ? preview.position : transform;
-          const { widthPx, heightPx, rotationRad } = transform;
+          const { widthPx, heightPx } = (dragging && preview.size) || transform;
+          const { rotationRad } = transform;
           const button = content.kind === 'button';
           const activate =
             !interactive && (button || spriteActivationIds?.has(sprite.id))
@@ -667,6 +770,17 @@ export function StudioStageSprites({
               scale,
             );
           const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
+          const sizing =
+            resize &&
+            interactive &&
+            selection === sprite.id &&
+            !sprite.locked &&
+            !recordingKey &&
+            !invisible &&
+            canMovePosition(sprite) &&
+            scale > 0
+              ? { rotationRad, scale, keepSquare: resizeKeepsSquare }
+              : undefined;
           const hiddenArtwork = audienceArtwork && invisible;
           const available = buttonAvailable?.(sprite.id) !== false;
           const geometry = {
@@ -702,7 +816,7 @@ export function StudioStageSprites({
               data-locked={sprite.locked === true}
               data-position-controlled={interactive && !canMovePosition(sprite) ? true : undefined}
               data-selected={interactive && selection === sprite.id}
-              data-dragging={dragging || undefined}
+              data-dragging={(dragging && !preview.size) || undefined}
               data-behavior-drop={behaviorDrop === sprite.id || undefined}
               data-behavior-drop-target={dropBehavior ? '' : undefined}
               aria-hidden={hiddenArtwork ? true : undefined}
@@ -806,6 +920,33 @@ export function StudioStageSprites({
                     }}
                   />
                 )}
+              {sizing &&
+                resizeEdges.map((edge) => {
+                  const handle = { ...sizing, edge };
+                  const dimension = edge === 'right' ? 'width' : 'height';
+                  const shortcuts =
+                    edge === 'right'
+                      ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight'
+                      : 'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown';
+                  return (
+                    <button
+                      key={edge}
+                      type="button"
+                      className="studio-stage-resize-handle nodrag nopan"
+                      data-resize-edge={edge}
+                      aria-label={`Resize ${dimension} of ${sprite.name}`}
+                      aria-keyshortcuts={shortcuts}
+                      title={`Resize ${dimension}`}
+                      onPointerDown={(event) => start(event, sprite, undefined, handle)}
+                      onPointerMove={update}
+                      onPointerUp={(event) => finish(event, true)}
+                      onPointerCancel={(event) => finish(event, false)}
+                      onLostPointerCapture={(event) => finish(event, false)}
+                      onKeyDown={(event) => resizeByKey(event, sprite, handle)}
+                      onClick={(event) => event.stopPropagation()}
+                    />
+                  );
+                })}
               {hasVisibleArtwork &&
                 body?.type === 'dynamic' &&
                 bodyState &&
