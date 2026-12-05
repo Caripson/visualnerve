@@ -94,6 +94,19 @@ Den 5 december jämfördes ett verifierat git-arkiv från `acc7332` med samma ar
 
 Reset försämrades mer än 20 procent i tre av fem par enligt jämförelseverktyget. Försöket lades åt sidan. Stora editorns bildrutetid och kontroll på en svagare fysisk enhet återstår. [CAR-356](https://linear.app/caripson/issue/CAR-356)
 
+### Försök med CSS-förflyttning på Stage
+
+Ett kort diagnosprov använde det frysta arkivet för `6820222`, stor profil, seed 42 och samma Chrome 158.0.8127.108 på Apple M5 Pro med 24 GiB minne. Två försök per version kördes i ordningen baslinje, kandidat, kandidat, baslinje. Varje försök använde en ny kontext vid 1 440×900, headless utan CPU-emulering, tre sekunders uppspelning och en Play/Pause/Reset-cykel. Kandidaten behöll de sparade CSS-positionerna för sprites med positionsspår och flyttade dem med `translate` under uppspelning. CDP mätte layout och stilberäkning under uppspelningsfönstret.
+
+| Försök | Version | p95 mellan bildrutecallbackar, ms | Layout totalt, ms | Stilberäkning totalt, ms | Reset, ms |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Baslinje | 50,0 | 40,1 | 8,7 | 31,4 |
+| 2 | Kandidat | 49,9 | 38,2 | 10,9 | 95,5 |
+| 3 | Kandidat | 49,9 | 38,6 | 11,2 | 51,1 |
+| 4 | Baslinje | 50,0 | 43,2 | 9,5 | 63,4 |
+
+Alla fyra försöken hade 52 layoutberäkningar och cirka 17 synliga Score-uppdateringar per sekund vid cirka 30 logiska bildrutor per sekund. Webbläsarens spritegeometri följde det sparade positionsspåret i båda versionerna. Paus och Reset fungerade, och efter Stopp gick det att välja samma sprite med klick och få tangentbordsfokus. Försöket lades åt sidan eftersom den lilla minskningen i layoutarbete gav samma bildrutetider. Det korta provet är ett diagnostiskt underlag inför nästa ändring. [CAR-356](https://linear.app/caripson/issue/CAR-356)
+
 ## Körningscykler och fysik
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)
