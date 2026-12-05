@@ -8,7 +8,7 @@ import { expect, test, type BrowserContext, type Locator, type Page } from '@pla
 import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
 import { blankGraph } from '../../src/model/types';
-import type { StudioReplayVerification } from '../../src/simulation/protocol';
+import type { StudioReplayVerification, StudioWorkerCommand } from '../../src/simulation/protocol';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -1791,6 +1791,155 @@ test('activates a published Chart binding by touch and keyboard in an offline Pl
     await expect(artwork).toBeVisible();
     await expect(selectedStep).toHaveValue(stepId);
     await expect(step.getByRole('heading', { name: stepTitle, exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('activates a tiny overlapped Chart node from the text view in the reviewed offline ZIP', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  const envelope = JSON.parse(await readFile(framedStage, 'utf8')) as StudioEnvelope;
+  const title = 'Studio · Chart actions in overlapping artwork';
+  envelope.graph.diagram.name = title;
+  const project = getStudioProject(envelope.graph)!;
+  delete project.behaviorInstances;
+  delete envelope.graph.diagram.settings.behaviors;
+  const [intake, review] = envelope.graph.nodes;
+  Object.assign(review, { x: intake.x, y: intake.y, width: intake.width, height: intake.height });
+  const distantId = crypto.randomUUID();
+  envelope.graph.nodes.push({
+    ...review,
+    id: distantId,
+    title: 'Distant reference',
+    x: intake.x + 4_500,
+  });
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Read the complete Chart',
+    instruction: '',
+    nodeIds: [intake.id, review.id, distantId],
+    edgeIds: [],
+    pauseForExperiment: false,
+  };
+  project.explainSteps = [step];
+  const destination = {
+    id: crypto.randomUUID(),
+    sceneId: project.scenes[0].id,
+    frame: 35,
+    name: 'Details',
+  };
+  project.markers = [destination];
+  project.cues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId: destination.sceneId,
+      frame: destination.frame,
+      action: { kind: 'wait', signal: 'stay' },
+    },
+  ];
+  project.chartBindings = [
+    {
+      id: crypto.randomUUID(),
+      nodeId: intake.id,
+      trigger: 'activate',
+      action: { kind: 'goto', markerId: destination.id },
+    },
+  ];
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'overlapping-chart-actions.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const archive = await downloadPackage(page, { explainSteps: [step.title] });
+  const published = JSON.parse(
+    new TextDecoder().decode(archive.files['content.json']),
+  ) as StudioPlayerContent;
+  expect(published.graph.nodes.map(({ id }) => id)).toEqual(step.nodeIds);
+  await page.close();
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    const activations = await standalone.evaluateHandle(() => {
+      const inputs: string[] = [];
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (
+        message: StudioWorkerCommand,
+        transfer?: Transferable[] | StructuredSerializeOptions,
+      ) {
+        if (
+          message?.kind === 'studio-activation-command' &&
+          message.intent?.kind === 'chart-activate'
+        )
+          inputs.push(message.intent.nodeId);
+        Reflect.apply(send, this, [message, transfer]);
+      };
+      return inputs;
+    });
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const charts = player.getByRole('region', { name: 'Charts', exact: true });
+    const actionName = `Activate Chart node ${intake.title}`;
+    const diagramAction = playerButton(charts.locator('.standalone-chart-frame'), actionName);
+    await expect(diagramAction).toBeEnabled();
+    await diagramAction.scrollIntoViewIfNeeded();
+    const point = await diagramAction.evaluate((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      const center = { x: x + width / 2, y: y + height / 2 };
+      const painted = document
+        .elementsFromPoint(center.x, center.y)
+        .map((element) => element.closest('.standalone-chart-node'))
+        .find(Boolean);
+      return { ...center, width, height, paintedId: painted?.getAttribute('data-node-id') };
+    });
+    expect(point.width).toBeLessThan(24);
+    expect(point.height).toBeLessThan(24);
+    expect(point.paintedId).toBe(review.id);
+    await standalone.touchscreen.tap(point.x, point.y);
+    expect(await activations.jsonValue()).toEqual([]);
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+
+    await charts.getByText('Chart as text', { exact: true }).tap();
+    const textView = charts.locator('.standalone-chart-text-content');
+    const textAction = playerButton(textView, actionName);
+    await expect(textView.getByRole('button')).toHaveCount(1);
+    await expect(textAction).toBeEnabled();
+    expect((await textAction.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await textAction.tap();
+    const detail = player.getByText('Live frame 35', { exact: true });
+    await expect(detail).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    expect(await activations.jsonValue()).toEqual([intake.id]);
+
+    await playerButton(player, 'Reset').click();
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await textAction.press('Enter');
+    await expect(detail).toBeVisible();
+    await expect(textAction).toBeFocused();
+    await expect(textAction).toHaveCSS('outline-style', 'solid');
+    expect(await activations.jsonValue()).toEqual([intake.id, intake.id]);
+    expect(await standalone.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

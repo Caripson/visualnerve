@@ -388,3 +388,9 @@
 .standalone-chart-text-content p {
   white-space: pre-wrap;
 }
+
+.standalone-player button.standalone-chart-text-action {
+  display: block;
+  min-height: 2.75rem;
+  margin-block-start: 0.25rem;
+}

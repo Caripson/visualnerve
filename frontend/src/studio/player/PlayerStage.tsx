@@ -444,6 +444,17 @@ export function PlayerCharts({
                       {focusNodes.has(node.id) && ' · Highlighted'}
                       {node.description?.trim() && <p>{node.description}</p>}
                       {values && <p>{values}</p>}
+                      {onActivate && chartActivationIds?.has(node.id) && (
+                        <button
+                          type="button"
+                          className="standalone-chart-text-action"
+                          aria-label={`Activate Chart node ${node.title}`}
+                          disabled={!enabled}
+                          onClick={() => onActivate(node.id)}
+                        >
+                          Activate
+                        </button>
+                      )}
                     </li>
                   );
                 })}

@@ -106,6 +106,8 @@ Use **Play**, **Pause**, and **Reset** to control the run. Depending on the pack
 
 Open **Chart as text** in **Charts** to read the published descriptions, nodes, connections and their direction. The text identifies objects highlighted by the current Explain step, shows whether an Explore-controlled route is open or closed, and includes the live queue and in-service count for each published Work node.
 
+Use **Activate** next to a node in **Chart as text** to run its published action with touch or keyboard. The button remains available when the drawn node is small, obscured, or outside the current Chart view. It follows the same playback and source approval requirements as activation directly on the Chart.
+
 If the worker does not respond when opening a run, Player releases that worker. Choose **Play** again to start a fresh run.
 
 If the worker does not confirm an Explore change or a Chart or sprite activation within 10 seconds, Player reports the unconfirmed input and continues processing queued controls. The worker may already have accepted the input. Play can apply a queued activation, and Reset restores the authored values.
