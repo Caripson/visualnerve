@@ -2838,5 +2838,517 @@
         }
       }
     ]
+  },
+  "resetRenderPressureDiagnostic": {
+    "artifact": {
+      "revision": "6538b96c301b914fe9cf799844ab6e4f6391394c",
+      "sourceDirty": false,
+      "appSHA256": "4b8b0b4a634b142a7dce55fb498830a915e9ab43fe29f8d9413ef4dc2b6dbab9",
+      "appShellSHA256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+      "buildFingerprintSHA256": "5b56d69cb0f8a634e506b16bbf9e7c96dce5bc667023d6e686c941c71b1ce978"
+    },
+    "fixtureSourceSHA256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+    "environment": {
+      "os": "darwin 27.0.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 15,
+      "memoryBytes": 25769803776,
+      "browser": "158.0.8127.108",
+      "browserType": "chromium",
+      "flags": [
+        "--disable-background-networking",
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP * ~NOTFOUND"
+      ],
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "headless": true,
+      "cpuThrottle": 1,
+      "attempts": 2,
+      "cycles": 1,
+      "playbackMs": 3000,
+      "cpuProfiling": false,
+      "navigation": "canonical staging HTTPS origin; all requests fulfilled from static local files or blocked",
+      "readyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock"
+    },
+    "layout": {
+      "charts": {
+        "x": 236,
+        "y": 241,
+        "width": 904,
+        "height": 396
+      },
+      "stage": {
+        "x": 1140,
+        "y": 241,
+        "width": 300,
+        "height": 301
+      },
+      "score": {
+        "x": 236,
+        "y": 637,
+        "width": 904,
+        "height": 232
+      },
+      "nodes": 500,
+      "edges": 750,
+      "sprites": 250
+    },
+    "method": "Same archived artifact and saved layout. Second variant skips layout and paint for Chart renderer descendants using CSS content-visibility. DOM counts and outer Chart/Stage/Score bounds are preserved. Pause and Reset use real trusted input, separated by two animation callbacks after Paused.",
+    "results": [
+      {
+        "attempt": 1,
+        "variant": "all-panes-visible",
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 91,
+          "elapsedMs": 3008.3,
+          "longTasksMs": [],
+          "distinctObservedFrames": 52,
+          "callbackHz": 51.524116610710365,
+          "frameTimeP95Ms": 33.400000000000546,
+          "scoreFramesPerSecond": 30.24964265532028,
+          "observedScoreUpdatesPerSecond": 17.285510088754446
+        },
+        "playbackMetrics": {
+          "LayoutCount": 53,
+          "RecalcStyleCount": 107,
+          "LayoutDuration": 0.0411,
+          "RecalcStyleDuration": 0.008324999999999999,
+          "ScriptDuration": 0.10334900000000002,
+          "TaskDuration": 0.6506600000000002
+        },
+        "pauseMs": 78.5,
+        "resetMs": 28.80000001192093,
+        "revision": 1,
+        "clickToSendMs": 19.099999994039536,
+        "sendToReceiptMs": 2.0999999940395355,
+        "receiptToReadyFrameMs": 7.600000023841858,
+        "priorPauseClickMs": -254.69999998807907,
+        "authorityTransactionOpenedMs": 0.30000001192092896,
+        "authorityGetScheduledMs": 0.30000001192092896,
+        "authorityGetSucceededMs": 18.80000001192093,
+        "authorityTransactionCompleteMs": 19,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.308,
+        "rendererGetIpcReplyMs": 18.737,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 12.552,
+          "duration": 5.924
+        },
+        "localRequestsServed": 64,
+        "workersDuringPlayback": 1
+      },
+      {
+        "attempt": 1,
+        "variant": "chart-renderer-hidden",
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 90,
+          "elapsedMs": 3013.5999999940395,
+          "longTasksMs": [],
+          "distinctObservedFrames": 90,
+          "callbackHz": 60.061056543787494,
+          "frameTimeP95Ms": 16.700000000000728,
+          "scoreFramesPerSecond": 29.864613751054556,
+          "observedScoreUpdatesPerSecond": 29.864613751054556
+        },
+        "playbackMetrics": {
+          "LayoutCount": 91,
+          "RecalcStyleCount": 183,
+          "LayoutDuration": 0.036485000000000004,
+          "RecalcStyleDuration": 0.018852000000000008,
+          "ScriptDuration": 0.194133,
+          "TaskDuration": 0.6391369999999998
+        },
+        "pauseMs": 30.400000005960464,
+        "resetMs": 30.5,
+        "revision": 1,
+        "clickToSendMs": 15.800000011920929,
+        "sendToReceiptMs": 2.2999999821186066,
+        "receiptToReadyFrameMs": 12.400000005960464,
+        "priorPauseClickMs": -99.59999999403954,
+        "authorityTransactionOpenedMs": 0.20000001788139343,
+        "authorityGetScheduledMs": 0.30000001192092896,
+        "authorityGetSucceededMs": 15.5,
+        "authorityTransactionCompleteMs": 15.800000011920929,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.325,
+        "rendererGetIpcReplyMs": 15.516,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 13.47,
+          "duration": 1.829
+        },
+        "localRequestsServed": 64,
+        "workersDuringPlayback": 1
+      },
+      {
+        "attempt": 2,
+        "variant": "chart-renderer-hidden",
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 90,
+          "elapsedMs": 3015.19999999404,
+          "longTasksMs": [],
+          "distinctObservedFrames": 90,
+          "callbackHz": 60.029185460452965,
+          "frameTimeP95Ms": 16.700000000000728,
+          "scoreFramesPerSecond": 29.84876625105396,
+          "observedScoreUpdatesPerSecond": 29.84876625105396
+        },
+        "playbackMetrics": {
+          "LayoutCount": 91,
+          "RecalcStyleCount": 183,
+          "LayoutDuration": 0.034444,
+          "RecalcStyleDuration": 0.016920000000000004,
+          "ScriptDuration": 0.18319300000000005,
+          "TaskDuration": 0.629734
+        },
+        "pauseMs": 31.19999998807907,
+        "resetMs": 33.5,
+        "revision": 1,
+        "clickToSendMs": 17.5,
+        "sendToReceiptMs": 2,
+        "receiptToReadyFrameMs": 14,
+        "priorPauseClickMs": -97.5,
+        "authorityTransactionOpenedMs": 0.19999998807907104,
+        "authorityGetScheduledMs": 0.19999998807907104,
+        "authorityGetSucceededMs": 17.30000001192093,
+        "authorityTransactionCompleteMs": 17.400000005960464,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.277,
+        "rendererGetIpcReplyMs": 17.254,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 15.507,
+          "duration": 1.537
+        },
+        "localRequestsServed": 64,
+        "workersDuringPlayback": 1
+      },
+      {
+        "attempt": 2,
+        "variant": "all-panes-visible",
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 90,
+          "elapsedMs": 3014.2,
+          "longTasksMs": [],
+          "distinctObservedFrames": 51,
+          "callbackHz": 52.750315174839095,
+          "frameTimeP95Ms": 33.40000000000009,
+          "scoreFramesPerSecond": 29.858668966890054,
+          "observedScoreUpdatesPerSecond": 16.91991241457103
+        },
+        "playbackMetrics": {
+          "LayoutCount": 52,
+          "RecalcStyleCount": 105,
+          "LayoutDuration": 0.04052,
+          "RecalcStyleDuration": 0.008293999999999996,
+          "ScriptDuration": 0.10267800000000005,
+          "TaskDuration": 0.6388480000000003
+        },
+        "pauseMs": 49.599999994039536,
+        "resetMs": 26.5,
+        "revision": 1,
+        "clickToSendMs": 14.399999976158142,
+        "sendToReceiptMs": 1.800000011920929,
+        "receiptToReadyFrameMs": 10.300000011920929,
+        "priorPauseClickMs": -155.30000001192093,
+        "authorityTransactionOpenedMs": 0.29999998211860657,
+        "authorityGetScheduledMs": 0.29999998211860657,
+        "authorityGetSucceededMs": 14.199999988079071,
+        "authorityTransactionCompleteMs": 14.399999976158142,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.281,
+        "rendererGetIpcReplyMs": 14.139,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 8.407,
+          "duration": 5.476
+        },
+        "localRequestsServed": 64,
+        "workersDuringPlayback": 1
+      }
+    ],
+    "checks": {
+      "trustedPauseAndReset": true,
+      "workersAfterStop": 0,
+      "missingAppRequests": 0,
+      "externalRequests": 0,
+      "pageErrors": 0
+    }
+  },
+  "visibleChartPaintContainmentDiagnostic": {
+    "artifact": {
+      "revision": "6538b96c301b914fe9cf799844ab6e4f6391394c",
+      "sourceDirty": false,
+      "appSHA256": "4b8b0b4a634b142a7dce55fb498830a915e9ab43fe29f8d9413ef4dc2b6dbab9",
+      "appShellSHA256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+      "buildFingerprintSHA256": "5b56d69cb0f8a634e506b16bbf9e7c96dce5bc667023d6e686c941c71b1ce978"
+    },
+    "fixtureSourceSHA256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+    "environment": {
+      "os": "darwin 27.0.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 15,
+      "memoryBytes": 25769803776,
+      "browser": "158.0.8127.108",
+      "browserType": "chromium",
+      "flags": [
+        "--disable-background-networking",
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP * ~NOTFOUND"
+      ],
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "headless": true,
+      "cpuThrottle": 1,
+      "attempts": 2,
+      "cycles": 1,
+      "playbackMs": 3000,
+      "cpuProfiling": false,
+      "navigation": "canonical staging HTTPS origin; all requests fulfilled from static local files or blocked",
+      "readyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock"
+    },
+    "layout": {
+      "charts": {
+        "x": 236,
+        "y": 241,
+        "width": 904,
+        "height": 396
+      },
+      "stage": {
+        "x": 1140,
+        "y": 241,
+        "width": 300,
+        "height": 301
+      },
+      "score": {
+        "x": 236,
+        "y": 637,
+        "width": 904,
+        "height": 232
+      },
+      "nodes": 500,
+      "edges": 750,
+      "sprites": 250
+    },
+    "chartCardHit": {
+      "index": 0,
+      "rect": {
+        "x": 277,
+        "y": 335.8333435058594,
+        "width": 24.7137451171875,
+        "height": 9.133331298828125
+      },
+      "label": "Chart 001",
+      "viewportTransform": "matrix(0.134314, 0, 0, 0.134314, 41, 64.8333)",
+      "nodeTransform": "matrix(1, 0, 0, 1, 0, 0)"
+    },
+    "compositorLayerSelectors": [
+      ".studio-dock-charts",
+      ".studio-dock-charts .react-flow__renderer",
+      ".studio-dock-charts .react-flow__viewport",
+      ".studio-dock-charts .react-flow__node:nth-child(1)"
+    ],
+    "method": "Same archived artifact, visible Charts, and saved layout. The variant adds contain:paint to the Chart renderer. Both variants verify Chart fit, DOM counts, outer pane bounds, and a Chart card hit target. Pause and Reset use real trusted input, separated by two animation callbacks after Paused.",
+    "results": [
+      {
+        "attempt": 1,
+        "variant": "all-panes-visible",
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 90,
+          "elapsedMs": 3006.100000011921,
+          "longTasksMs": [],
+          "distinctObservedFrames": 52,
+          "callbackHz": 55.88636439218049,
+          "frameTimeP95Ms": 33.30000000000018,
+          "scoreFramesPerSecond": 29.939123781525264,
+          "observedScoreUpdatesPerSecond": 17.298160407103484
+        },
+        "refitWallMs": 135.63929200000075,
+        "compositorLayers": null,
+        "compositorLayersMatchedToChart": 0,
+        "playbackMetrics": {
+          "LayoutCount": 53,
+          "RecalcStyleCount": 107,
+          "LayoutDuration": 0.042092000000000004,
+          "RecalcStyleDuration": 0.008927000000000004,
+          "ScriptDuration": 0.10692100000000004,
+          "TaskDuration": 0.6728970000000003
+        },
+        "pauseMs": 87.7999999821186,
+        "resetMs": 21.099999994039536,
+        "revision": 1,
+        "clickToSendMs": 8,
+        "sendToReceiptMs": 2,
+        "receiptToReadyFrameMs": 11.099999994039536,
+        "priorPauseClickMs": -198.69999998807907,
+        "authorityTransactionOpenedMs": 0.09999999403953552,
+        "authorityGetScheduledMs": 0.09999999403953552,
+        "authorityGetSucceededMs": 7.700000017881393,
+        "authorityTransactionCompleteMs": 7.9000000059604645,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.303,
+        "rendererGetIpcReplyMs": 7.797,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 1.634,
+          "duration": 5.894
+        },
+        "localRequestsServed": 64,
+        "workersDuringPlayback": 1
+      },
+      {
+        "attempt": 1,
+        "variant": "chart-paint-contained",
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 90,
+          "elapsedMs": 3027.4999999880793,
+          "longTasksMs": [],
+          "distinctObservedFrames": 51,
+          "callbackHz": 56.482246077844195,
+          "frameTimeP95Ms": 33.30000000000018,
+          "scoreFramesPerSecond": 29.727497935707472,
+          "observedScoreUpdatesPerSecond": 16.845582163567567
+        },
+        "refitWallMs": 136.2278750000005,
+        "compositorLayers": null,
+        "compositorLayersMatchedToChart": 0,
+        "playbackMetrics": {
+          "LayoutCount": 52,
+          "RecalcStyleCount": 105,
+          "LayoutDuration": 0.04026400000000001,
+          "RecalcStyleDuration": 0.008667999999999995,
+          "ScriptDuration": 0.10352899999999998,
+          "TaskDuration": 0.6587000000000001
+        },
+        "pauseMs": 64.5,
+        "resetMs": 29,
+        "revision": 1,
+        "clickToSendMs": 15.700000017881393,
+        "sendToReceiptMs": 2,
+        "receiptToReadyFrameMs": 11.299999982118607,
+        "priorPauseClickMs": -202.59999999403954,
+        "authorityTransactionOpenedMs": 0.30000001192092896,
+        "authorityGetScheduledMs": 0.4000000059604645,
+        "authorityGetSucceededMs": 15.5,
+        "authorityTransactionCompleteMs": 15.700000017881393,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.29,
+        "rendererGetIpcReplyMs": 15.446,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 10.287,
+          "duration": 4.918
+        },
+        "localRequestsServed": 64,
+        "workersDuringPlayback": 1
+      },
+      {
+        "attempt": 2,
+        "variant": "chart-paint-contained",
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 90,
+          "elapsedMs": 3013.80000000596,
+          "longTasksMs": [],
+          "distinctObservedFrames": 51,
+          "callbackHz": 51.43008826056589,
+          "frameTimeP95Ms": 33.399999999999636,
+          "scoreFramesPerSecond": 29.862631893231807,
+          "observedScoreUpdatesPerSecond": 16.922158072831355
+        },
+        "refitWallMs": 125.51704099999915,
+        "compositorLayers": 4,
+        "compositorLayersMatchedToChart": 0,
+        "playbackMetrics": {
+          "LayoutCount": 52,
+          "RecalcStyleCount": 105,
+          "LayoutDuration": 0.041003,
+          "RecalcStyleDuration": 0.008484999999999993,
+          "ScriptDuration": 0.10262300000000002,
+          "TaskDuration": 0.6587070000000002
+        },
+        "pauseMs": 54.10000002384186,
+        "resetMs": 25.099999994039536,
+        "revision": 1,
+        "clickToSendMs": 12,
+        "sendToReceiptMs": 2.0999999940395355,
+        "receiptToReadyFrameMs": 11,
+        "priorPauseClickMs": -161.7000000178814,
+        "authorityTransactionOpenedMs": 0.19999998807907104,
+        "authorityGetScheduledMs": 0.19999998807907104,
+        "authorityGetSucceededMs": 11.699999988079071,
+        "authorityTransactionCompleteMs": 11.900000005960464,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.282,
+        "rendererGetIpcReplyMs": 11.828,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 5.393,
+          "duration": 6.155
+        },
+        "localRequestsServed": 64,
+        "workersDuringPlayback": 1
+      },
+      {
+        "attempt": 2,
+        "variant": "all-panes-visible",
+        "playback": {
+          "startFrame": 0,
+          "endFrame": 90,
+          "elapsedMs": 3011.1000000000004,
+          "longTasksMs": [],
+          "distinctObservedFrames": 51,
+          "callbackHz": 53.800936534821155,
+          "frameTimeP95Ms": 33.30000000000018,
+          "scoreFramesPerSecond": 29.889409186011754,
+          "observedScoreUpdatesPerSecond": 16.937331872073326
+        },
+        "refitWallMs": 233.96212500000183,
+        "compositorLayers": 4,
+        "compositorLayersMatchedToChart": 0,
+        "playbackMetrics": {
+          "LayoutCount": 52,
+          "RecalcStyleCount": 105,
+          "LayoutDuration": 0.040003,
+          "RecalcStyleDuration": 0.008114999999999997,
+          "ScriptDuration": 0.101514,
+          "TaskDuration": 0.638315
+        },
+        "pauseMs": 30.099999994039536,
+        "resetMs": 34,
+        "revision": 1,
+        "clickToSendMs": 21.30000001192093,
+        "sendToReceiptMs": 2.0999999940395355,
+        "receiptToReadyFrameMs": 10.599999994039536,
+        "priorPauseClickMs": -147.59999999403954,
+        "authorityTransactionOpenedMs": 0.20000001788139343,
+        "authorityGetScheduledMs": 0.30000001192092896,
+        "authorityGetSucceededMs": 21,
+        "authorityTransactionCompleteMs": 21.200000017881393,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.291,
+        "rendererGetIpcReplyMs": 21.029,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 15.664,
+          "duration": 5.119
+        },
+        "localRequestsServed": 64,
+        "workersDuringPlayback": 1
+      }
+    ],
+    "checks": {
+      "trustedPauseAndReset": true,
+      "workersAfterStop": 0,
+      "missingAppRequests": 0,
+      "externalRequests": 0,
+      "pageErrors": 0
+    }
   }
 }
