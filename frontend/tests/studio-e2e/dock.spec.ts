@@ -335,6 +335,28 @@ test('keeps focus and the Code draft when the workspace becomes compact', async 
   await expect(frame).toHaveValue('18');
 });
 
+test('keeps keyboard focus on the chosen surface when the narrow switcher disappears', async ({
+  page,
+}) => {
+  await openStudio(page);
+  const dock = page.locator('.studio-dock');
+  const switcher = dock.getByRole('navigation', { name: 'Studio panels', exact: true });
+  for (const surface of ['Stage', 'Charts']) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const choose = switcher.getByRole('button', { name: surface, exact: true });
+    await choose.press('Enter');
+    await expect(choose).toBeFocused();
+    await expect(choose).toHaveAttribute('aria-pressed', 'true');
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(choose).toBeHidden();
+    await expect(dock.getByRole('button', { name: `Maximize ${surface} panel` })).toBeFocused({
+      timeout: 2500,
+    });
+    await expectDefaultDocks(page);
+  }
+});
+
 test('opens Code and Stage independently while Score remains available', async ({ page }) => {
   await openStudio(page);
   const score = panel(page, 'Score');

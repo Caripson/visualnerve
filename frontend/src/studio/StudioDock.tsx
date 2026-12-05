@@ -498,7 +498,7 @@ export function StudioDock({
   const headers = useRef(new Map<Element, StudioPanelId>());
   const panelExpandButtons = useRef<Partial<Record<StudioPanelId, HTMLButtonElement>>>({});
   const panelFocus = useRef<StudioPanelId>(undefined);
-  const compactFocus = useRef<DockFocus>(undefined);
+  const resizeFocus = useRef<DockFocus>(undefined);
   const tabToFocus = useRef<StudioPanelId>(undefined);
   const windowButton = useRef<HTMLButtonElement>(null);
   const windowPicker = useRef<HTMLDivElement>(null);
@@ -575,8 +575,10 @@ export function StudioDock({
     let previous = initialDockDimensions;
     const dockFocus = (target: EventTarget | null): DockFocus | undefined => {
       if (!(target instanceof HTMLElement)) return undefined;
-      if (stagePane.current?.contains(target)) return { element: target, id: 'stage' };
-      if (chartsPane.current?.contains(target)) return { element: target, id: 'charts' };
+      if (stagePane.current?.contains(target) || surfaceSwitchers.current.stage === target)
+        return { element: target, id: 'stage' };
+      if (chartsPane.current?.contains(target) || surfaceSwitchers.current.charts === target)
+        return { element: target, id: 'charts' };
       const id = panelIds.find((panel) =>
         doc.getElementById(`${idPrefix}-${panel}`)?.contains(target),
       );
@@ -596,21 +598,23 @@ export function StudioDock({
       if (width <= 0 || height <= 0 || (previous.width === width && previous.height === height))
         return;
       const next = { width, height };
-      const enteringCompact = isCompactDock(next) && !isCompactDock(previous);
-      const enteringNarrow = width < narrowDockWidth && previous.width >= narrowDockWidth;
-      if (enteringCompact || enteringNarrow) {
+      const compact = isCompactDock(next);
+      const narrow = width < narrowDockWidth;
+      const changedCompact = compact !== isCompactDock(previous);
+      const changedNarrow = narrow !== previous.width < narrowDockWidth;
+      if (changedCompact || changedNarrow) {
         // A media query can hide a focused desktop control before ResizeObserver runs.
         const focused =
           doc.activeElement === doc.body && lastFocus && !lastFocus.element.getClientRects().length
             ? lastFocus
             : dockFocus(doc.activeElement);
-        if (focused) {
+        if (focused && ((compact && changedCompact) || (narrow && changedNarrow))) {
           if (focused.id === 'stage' || focused.id === 'charts') {
             setCompactPanel(undefined);
             setCompactSurface(focused.id);
           } else setCompactPanel(focused.id);
-          compactFocus.current = focused;
         }
+        resizeFocus.current = focused;
       }
       previous = next;
       setDimensions(next);
@@ -715,8 +719,8 @@ export function StudioDock({
   useLayoutEffect(() => () => windowMount?.remove(), [windowMount]);
 
   useLayoutEffect(() => {
-    const focus = compactFocus.current;
-    compactFocus.current = undefined;
+    const focus = resizeFocus.current;
+    resizeFocus.current = undefined;
     const active = document.activeElement;
     if (!focus || (active !== document.body && active !== focus.element)) return;
     if (focus.element.getClientRects().length && !focus.element.closest('[inert]')) {
@@ -725,10 +729,13 @@ export function StudioDock({
     }
     const fallback =
       focus.id === 'charts' || focus.id === 'stage'
-        ? surfaceSwitchers.current[focus.id]
+        ? (surfaceSwitchers.current[focus.id] ?? surfaceExpandButtons.current[focus.id])
         : document.getElementById(`${idPrefix}-${focus.id}`);
-    if (fallback && !fallback.hidden) fallback.focus({ preventScroll: true });
-    else windowButton.current?.focus({ preventScroll: true });
+    if (fallback?.getClientRects().length && !fallback.closest('[inert]')) {
+      fallback.focus({ preventScroll: true });
+      if (document.activeElement === fallback) return;
+    }
+    windowButton.current?.focus({ preventScroll: true });
   }, [dimensions, idPrefix]);
 
   useLayoutEffect(() => {
