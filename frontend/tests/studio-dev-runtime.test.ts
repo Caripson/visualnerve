@@ -159,8 +159,11 @@ async function studioPreviewFixture() {
     postMessage(command: StudioWorkerCommand) {
       if (command.kind === 'studio-start')
         this.run = new StudioWorkerRun(command.capture, StudioPhysicsRuntime);
-      else if (command.kind === 'studio-input') this.run!.input(command.intent);
-      else if (command.kind === 'studio-reset') {
+      else if (command.kind === 'studio-score-command') {
+        const tick = this.run!.input(command.intent);
+        this.ack();
+        this.emit({ kind: 'studio-score-result', requestId: command.requestId, tick });
+      } else if (command.kind === 'studio-reset') {
         this.run!.reset();
         this.resetRevision++;
         this.ack();

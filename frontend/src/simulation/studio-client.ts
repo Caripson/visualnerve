@@ -10,12 +10,14 @@ import type {
 } from './protocol';
 import { StorageError } from '../model/errors';
 import type { StudioPhysicsCommand } from '../studio/physics-definition';
+import type { StudioScoreIntent } from '../studio/score-runtime';
 
 type AcknowledgedCommand =
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-explain-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-explore-command' }>, 'requestId'>
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-score-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-replay' }>, 'requestId'>;
 
 const delayedDisplayMs = 45;
@@ -286,6 +288,8 @@ export function createStudioSimulationClient(
       sendInput({ kind: 'studio-explain-command', markerId, pause }, signal),
     sendExplore: (intent: StudioExploreIntent, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-explore-command', intent }, signal),
+    sendScore: (intent: StudioScoreIntent, signal?: AbortSignal) =>
+      sendInput({ kind: 'studio-score-command', intent }, signal),
     verifyReplay: async (signal?: AbortSignal, onProgress?: () => void) => {
       const result = await sendAcknowledged(
         onProgress ? { kind: 'studio-replay', reportProgress: true } : { kind: 'studio-replay' },

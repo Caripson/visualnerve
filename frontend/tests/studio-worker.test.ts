@@ -751,6 +751,54 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     return update.state;
   };
 
+  it('confirms ordered Score inputs and leaves a completed run replayable after rejecting more inputs', async () => {
+    const config = capture();
+    config.options.animated = false;
+    send({ kind: 'studio-start', capture: config });
+    const intents = [
+      { kind: 'hold' },
+      { kind: 'resume' },
+      { kind: 'next' },
+      { kind: 'goto', markerId: 'rush' },
+      { kind: 'signal', signal: 'busy' },
+    ] as const;
+    for (const [index, intent] of intents.entries()) {
+      const requestId = `queued-${intent.kind}`;
+      send({ kind: 'studio-score-command', requestId, intent });
+      expect(messages.at(-1)).toEqual({ kind: 'studio-score-result', requestId, tick: 0 });
+      expect(state().pendingInputs).toBe(index + 1);
+    }
+
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    const completed = state();
+    expect(completed.status).toBe('completed');
+    expect(completed.inputs).toEqual(
+      intents.map((intent, index) => ({ tick: 0, sequence: index + 1, intent })),
+    );
+    const firstRejection = messages.length;
+    for (const intent of intents) {
+      const requestId = `late-${intent.kind}`;
+      send({ kind: 'studio-score-command', requestId, intent });
+      expect(messages.at(-1)).toEqual({
+        kind: 'studio-score-result',
+        requestId,
+        error: { status: 409, message: 'Reset this Studio run before sending more inputs.' },
+      });
+    }
+    expect(messages.slice(firstRejection)).toHaveLength(intents.length);
+    expect(state()).toEqual(completed);
+
+    send({ kind: 'studio-replay', requestId: 'still-replayable' });
+    await vi.runAllTimersAsync();
+    expect(messages.at(-1)).toMatchObject({
+      kind: 'studio-replay-result',
+      requestId: 'still-replayable',
+      verification: { version: 1, tick: completed.tick, inputCount: intents.length },
+    });
+    expect(state()).toEqual(completed);
+  });
+
   it('identifies completed Resets even when the previous and current states are both at tick zero', async () => {
     send({ kind: 'studio-start', capture: capture() });
     await vi.waitFor(() => expect(messages).not.toHaveLength(0));

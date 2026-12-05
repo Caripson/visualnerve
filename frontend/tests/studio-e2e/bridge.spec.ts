@@ -5615,8 +5615,15 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
     const panel = page.getByRole('region', { name: 'Score controls', exact: true });
     await panel.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect.poll(async () => (await read()).state?.status).toBe('paused');
-    await mcp(controls, 'POST', { kind: 'signal', signal: 'first-media' });
-    await expect.poll(async () => (await read()).state?.pendingInputs).toBe(1);
+    const acceptedId = (await rest<{ operationId: string }>('/operations', 'POST', {}, 201))
+      .operationId;
+    const release = { kind: 'signal', signal: 'first-media' };
+    const [queued, queueRetry] = await Promise.all([
+      mcp<Run>(controls, 'POST', release, 200, acceptedId),
+      rest<Run>(controls, 'POST', release, 200, acceptedId),
+    ]);
+    expect(queueRetry).toEqual(queued);
+    expect(queued.state?.pendingInputs).toBe(1);
     const paused = (await read()).state!;
     expect(paused.tick).toBeGreaterThan(0);
     expect(paused.inputs).toEqual([
@@ -5663,6 +5670,16 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
     const completed = await mcp<Run>(controls, 'POST', { kind: 'replay' });
     expect(completed.state).toEqual(final);
     expect(completed.lastReplay).toMatchObject({ tick: 6000, inputCount: 2 });
+    const rejectedId = (await rest<{ operationId: string }>('/operations', 'POST', {}, 201))
+      .operationId;
+    const hold = { kind: 'hold' };
+    const rejected = await rest(controls, 'POST', hold, 409, rejectedId);
+    expect(rejected).toEqual({ error: 'Reset this Studio run before sending more inputs.' });
+    expect(await mcp(controls, 'POST', hold, 409, rejectedId)).toEqual(rejected);
+    expect(await read()).toEqual(completed);
+    const replayAfterRejection = await rest<Run>(controls, 'POST', { kind: 'replay' });
+    expect(replayAfterRejection.state).toEqual(final);
+    expect(replayAfterRejection.lastReplay).toEqual(completed.lastReplay);
     expect(await readStudio()).toMatchObject({
       baseVersion: edited.baseVersion,
       activeRunId: started.id,

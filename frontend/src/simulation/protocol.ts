@@ -160,7 +160,8 @@ export type StudioWorkerCommand =
   | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
   | { kind: 'studio-activation-command'; requestId: string; intent: StudioActivationIntent }
   | { kind: 'studio-explain-command'; requestId: string; markerId: string; pause: boolean }
-  | { kind: 'studio-explore-command'; requestId: string; intent: StudioExploreIntent };
+  | { kind: 'studio-explore-command'; requestId: string; intent: StudioExploreIntent }
+  | { kind: 'studio-score-command'; requestId: string; intent: StudioScoreIntent };
 
 export interface StudioReplayVerification {
   version: 1;
@@ -175,7 +176,8 @@ export type StudioAcknowledgedResult =
         | 'studio-physics-result'
         | 'studio-activation-result'
         | 'studio-explain-result'
-        | 'studio-explore-result';
+        | 'studio-explore-result'
+        | 'studio-score-result';
       requestId: string;
       tick: number;
     }

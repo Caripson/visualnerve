@@ -897,31 +897,36 @@ export class SimulationService {
       if (live.view.state?.preview)
         throw new StorageError(409, 'Leave the Score preview before changing Explore controls.');
     }
-    if (
-      command.kind === 'studio-input' &&
-      (command.intent.kind === 'physics-command' ||
-        command.intent.kind === 'sprite-activate' ||
-        command.intent.kind === 'chart-activate' ||
-        command.intent.kind === 'explore-set')
-    ) {
+    if (command.kind === 'studio-input') {
       const { intent } = command;
       if (intent.kind === 'physics-command')
         validateStudioPhysicsCommand(intent.command, live.view.project.bodies ?? []);
       if (live.view.error)
         throw new StorageError(409, 'Reset the Studio run before sending more inputs.');
-      const message =
-        intent.kind === 'physics-command'
-          ? 'The physics command could not be confirmed. It may have been accepted.'
-          : intent.kind === 'explore-set'
-            ? 'The Explore change could not be confirmed. It may have been applied.'
-            : 'The activation could not be confirmed. It may have been accepted.';
-      return confirmInput(message, (confirmation) =>
-        intent.kind === 'physics-command'
-          ? client.sendPhysics(intent.command, confirmation)
-          : intent.kind === 'explore-set'
-            ? client.sendExplore(intent, confirmation)
-            : client.sendActivation(intent, confirmation),
-      );
+      switch (intent.kind) {
+        case 'physics-command':
+          return confirmInput(
+            'The physics command could not be confirmed. It may have been accepted.',
+            (confirmation) => client.sendPhysics(intent.command, confirmation),
+          );
+        case 'explore-set':
+          return confirmInput(
+            'The Explore change could not be confirmed. It may have been applied.',
+            (confirmation) => client.sendExplore(intent, confirmation),
+          );
+        case 'sprite-activate':
+        case 'chart-activate':
+          return confirmInput(
+            'The activation could not be confirmed. It may have been accepted.',
+            (confirmation) => client.sendActivation(intent, confirmation),
+          );
+        default:
+          await confirmInput(
+            'The Score input could not be confirmed. It may have been accepted.',
+            (confirmation) => client.sendScore(intent, confirmation),
+          );
+          return;
+      }
     }
     if (command.kind === 'studio-stop') {
       this.stopStudio(diagramId, id);

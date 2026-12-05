@@ -54,6 +54,7 @@ const studioInputResults = {
   'studio-activation-command': 'studio-activation-result',
   'studio-explain-command': 'studio-explain-result',
   'studio-explore-command': 'studio-explore-result',
+  'studio-score-command': 'studio-score-result',
 } as const;
 function publish(
   final = false,
@@ -303,7 +304,8 @@ function handleStudioCommand(
       case 'studio-physics-command':
       case 'studio-activation-command':
       case 'studio-explain-command':
-      case 'studio-explore-command': {
+      case 'studio-explore-command':
+      case 'studio-score-command': {
         const { requestId } = command;
         const kind = studioInputResults[command.kind];
         try {
@@ -347,7 +349,9 @@ function handleStudioCommand(
         break;
     }
     if (
-      (command.kind === 'studio-input' || command.kind === 'studio-explore-command') &&
+      (command.kind === 'studio-input' ||
+        command.kind === 'studio-score-command' ||
+        command.kind === 'studio-explore-command') &&
       studio.pausedExploreTarget !== undefined
     ) {
       studioTarget = studio.pausedExploreTarget;

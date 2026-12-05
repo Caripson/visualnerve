@@ -532,6 +532,8 @@ On Studio run start and Player preparation, known physics and Explore arguments 
 
 Send `start: {sceneId, frame}` to start a fresh paused Studio run at the saved Score frame. Use `scenarioId` and `physicsScenarioId` for its independent starting conditions. When `capabilities.replacePreview` is available, pass `replacePreview: {runId, snapshotId}` from the current published preview to replace it in place. The original run remains available while the new worker is prepared. The same operation ID works for an identical retry through REST or MCP while its receipt is retained. [Replace a Score preview](STUDIO_DEV_MCP.md#replace-a-score-preview)
 
+Send `hold`, `resume`, `next`, `goto` or `signal` to the run's `/controls` endpoint. Success confirms that the Worker queued the input. A terminal run or exhausted input budget returns 409 and preserves the run. An identical retry with the same retained `operationId` returns the original response. [Score inputs](STUDIO_DEV_MCP.md#send-a-score-signal)
+
 To release one observed Score wait, send `data: {kind: "signal", signal, arrivalOrdinal}` to the run's `/controls` path with **Read + write**. Read both fields from `state.score.waits` in the current playback since Reset. The worker reports `ignored` if that occurrence has ended. Omitting the ordinal matches by signal name. [Send a Score signal](STUDIO_DEV_MCP.md#send-a-score-signal)
 
 Send `sprite-activate` with a saved `spriteId` to the existing Studio run's `/controls` endpoint. The worker returns `acceptedActivationTick` and records API activation in the input journal when executed. The capture still requires the source review performed in the browser. [Stage activation and source review](STUDIO_DEV_MCP.md#activate-a-stage-sprite)
