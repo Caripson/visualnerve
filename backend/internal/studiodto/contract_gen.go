@@ -2543,6 +2543,7 @@ type StudioActionSceneMove struct {
 	Type    string `json:"type"`
 }
 
+// StudioActionSceneRemove. Remove the Score scene and its timeline. Saved marker references and surviving Behavior event comparisons that use a removed scene, span or sender attachment ID return 422 STUDIO_SCENE_IN_USE. Returns the requested UUID as id, including when the target is already absent.
 type StudioActionSceneRemove struct {
 	SceneID string `json:"sceneId"`
 	Type    string `json:"type"`
@@ -2553,7 +2554,7 @@ type StudioActionChannelUpsert struct {
 	Type    string        `json:"type"`
 }
 
-// StudioActionChannelRemove. Remove the Score channel, its spans, their keyframes and span-scoped Behavior bindings. Returns the requested UUID as id, including when the target is already absent.
+// StudioActionChannelRemove. Remove the Score channel, its spans, their keyframes and span-scoped Behavior bindings. A surviving Behavior event comparison using a removed span or sender attachment ID returns 422 STUDIO_CHANNEL_IN_USE. Returns the requested UUID as id, including when the target is already absent.
 type StudioActionChannelRemove struct {
 	ChannelID string `json:"channelId"`
 	Type      string `json:"type"`
@@ -2578,7 +2579,7 @@ type StudioActionSpanRangesScale struct {
 	Type    string                `json:"type"`
 }
 
-// StudioActionSpanRemove. Remove the Score span, its keyframes and span-scoped Behavior bindings. Returns the requested UUID as id, including when the target is already absent.
+// StudioActionSpanRemove. Remove the Score span, its keyframes and span-scoped Behavior bindings. A surviving Behavior event comparison using the span or a removed sender attachment ID returns 422 STUDIO_SPAN_IN_USE. Returns the requested UUID as id, including when the target is already absent.
 type StudioActionSpanRemove struct {
 	SpanID string `json:"spanId"`
 	Type   string `json:"type"`

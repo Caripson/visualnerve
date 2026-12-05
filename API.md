@@ -430,6 +430,8 @@ Studio development batches accept `propertyBinding.upsert` with `binding` and `p
 
 Use `span.ranges.update` with `sceneId` and `edits` to replace up to 256 existing Score ranges in one saved batch action. The final state is validated together, which allows swaps across occupied ranges in one scene. Span and keyframe identities are preserved. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+`scene.remove`, `channel.remove` and `span.remove` protect saved event comparisons in Behaviors that survive the removal. A comparison that uses a removed scene, span, or sender attachment ID returns 422 with `STUDIO_SCENE_IN_USE`, `STUDIO_CHANNEL_IN_USE` or `STUDIO_SPAN_IN_USE` and identifies the affected saved item. Retarget or detach the named Behavior first. Both actions can be in one ordered batch. [Score removal and dependency checks](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 `span.ranges.scale` uses the same fields and saves the proportional keyframe timing change in the same edit. If any two keys on one track would share a frame, the batch returns 422 `STUDIO_KEYFRAME_COLLISION`. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `tempo.upsert` saves a scene's Score tempo point. `tempo.remove` removes it by ID. The captured rate changes automatic presentation timing and leaves the model clock intact. [Score tempo fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)

@@ -2,6 +2,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { BookOpen, Diamond, Download, ScanLine, Settings2 } from 'lucide-react';
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -322,6 +323,16 @@ const removalChanges = {
   body: removeStudioPhysicsBody,
   'physics-scenario': removeStudioPhysicsScenario,
 };
+
+function scoreRemovalBlocker(graph: Graph, kind: 'scene' | 'channel' | 'span', id: string) {
+  try {
+    const remove = kind === 'scene' ? removeStudioScene : removalChanges[kind];
+    remove(graph, id);
+    return '';
+  } catch (cause) {
+    return cause instanceof Error ? cause.message : String(cause);
+  }
+}
 
 const removalNouns = {
   sprite: 'sprite',
@@ -809,6 +820,15 @@ function StudioWorkspaceView({
     project && removalTarget && removalLabel !== undefined
       ? removalConsequences(project, removalTarget)
       : [];
+  const removalBlocker = useMemo(() => {
+    if (removalTarget?.kind === 'channel' || removalTarget?.kind === 'span')
+      return scoreRemovalBlocker(graph, removalTarget.kind, removalTarget.id);
+    return '';
+  }, [graph, removalTarget]);
+  const sceneRemovalBlocker = useCallback(
+    (id: string) => scoreRemovalBlocker(graph, 'scene', id),
+    [graph],
+  );
   useEffect(() => {
     if (removalTarget && removalLabel === undefined) setRemovalTarget(undefined);
   }, [removalLabel, removalTarget]);
@@ -3157,6 +3177,7 @@ function StudioWorkspaceView({
               setScoreEditError,
             )
           }
+          getRemovalBlocker={sceneRemovalBlocker}
           onRemove={(id) => {
             const removed = editAndReport(
               'Remove Score scene',
@@ -3788,16 +3809,21 @@ function StudioWorkspaceView({
             <p key={detail}>{detail}</p>
           ))}
           <p>{removalDescriptions[removalTarget.kind]}</p>
-          {removalError && (
+          {(removalBlocker || removalError) && (
             <p className="notice" role="alert">
-              {removalError}
+              {removalBlocker || removalError}
             </p>
           )}
           <div className="modal-actions">
             <button type="button" onClick={() => setRemovalTarget(undefined)}>
               Cancel
             </button>
-            <button type="button" className="danger" onClick={() => confirmRemoval(removalTarget)}>
+            <button
+              type="button"
+              className="danger"
+              disabled={!!removalBlocker}
+              onClick={() => confirmRemoval(removalTarget)}
+            >
               Confirm {removalNouns[removalTarget.kind]} removal
             </button>
           </div>

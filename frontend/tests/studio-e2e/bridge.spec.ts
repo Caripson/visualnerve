@@ -3423,6 +3423,90 @@ test('REST and MCP remove Studio spans, channels and sprites as undoable edits',
     await expect(page.getByRole('region', { name: 'Score editing', exact: true })).toBeFocused();
     await expect.poll(async () => (await readStudio()).project).toEqual(spanRemoved);
     await undo();
+
+    await test.step('review a surviving Score reference and retarget it in the removal batch', async () => {
+      const filter = {
+        id: randomUUID(),
+        version: 4,
+        name: 'Later placement filter',
+        source: `parameter destination as text = "${laterSpan}"
+on spriteEntered
+  if event.spanId == destination then
+    signal score "later placement"
+  end if
+end`,
+      };
+      const target = { spriteId: primary };
+      const binding = {
+        id: randomUUID(),
+        definitionId: filter.id,
+        enabled: false,
+        parameters: {},
+      };
+      await mcp(edits, 'POST', {
+        baseVersion: (await readStudio()).baseVersion,
+        actions: [
+          { type: 'behavior.definition.upsert', scope: 'sprite', definition: filter },
+          { type: 'behavior.binding.upsert', target, binding },
+        ],
+      });
+      const referenced = await readStudio();
+      const removeSpan = { type: 'span.remove', spanId: laterSpan };
+      for (const [action, code, path] of [
+        [removeSpan, 'STUDIO_SPAN_IN_USE', 'spans.1'],
+        [
+          { type: 'channel.remove', channelId: extraChannel },
+          'STUDIO_CHANNEL_IN_USE',
+          'channels.1',
+        ],
+        [{ type: 'scene.remove', sceneId }, 'STUDIO_SCENE_IN_USE', 'scenes.0'],
+      ] as const) {
+        const batch = { baseVersion: referenced.baseVersion, actions: [action] };
+        const blocked = await mcp(validate, 'POST', batch, 422);
+        expect(blocked).toMatchObject({
+          code,
+          error: expect.stringContaining(filter.name),
+          issues: [{ path: `diagram.settings.studio.${path}` }],
+        });
+        expect(await rest(edits, 'POST', batch, 422)).toEqual(blocked);
+      }
+
+      const scorePanel = page.getByRole('region', { name: 'Score panel', exact: true });
+      await scorePanel.getByText('Scene settings', { exact: true }).click();
+      await scorePanel.getByRole('button', { name: 'Remove scene', exact: true }).click();
+      const sceneConfirmation = scorePanel.getByRole('group', {
+        name: 'Remove Sequence',
+        exact: true,
+      });
+      await expect(sceneConfirmation.getByRole('alert')).toContainText(filter.name);
+      await expect(
+        sceneConfirmation.getByRole('button', { name: 'Confirm scene removal', exact: true }),
+      ).toBeDisabled();
+      await sceneConfirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+      await spanCell(laterSpan).getByRole('button').press('Delete');
+      await expect(confirmation.getByRole('alert')).toContainText(filter.name);
+      await expect(
+        confirmation.getByRole('button', { name: 'Confirm span removal', exact: true }),
+      ).toBeDisabled();
+      expect(await readStudio()).toEqual(referenced);
+      await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+      const retargeted = { ...binding, parameters: { destination: firstSpan } };
+      const batch = {
+        baseVersion: referenced.baseVersion,
+        actions: [{ type: 'behavior.binding.upsert', target, binding: retargeted }, removeSpan],
+      };
+      expect(await mcp(validate, 'POST', batch)).toMatchObject({ actionCount: 2 });
+      expect(await readStudio()).toEqual(referenced);
+      await rest(edits, 'POST', batch);
+      await expect(spanCell(laterSpan)).toHaveCount(0);
+      const after = await readStudio();
+      expect(after.project?.behaviorInstances).toContainEqual({ ...retargeted, spriteId: primary });
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect.poll(async () => (await readStudio()).project).toEqual(referenced.project);
+      await expect(spanCell(laterSpan)).toBeVisible();
+    });
   } finally {
     await request.dispose();
   }

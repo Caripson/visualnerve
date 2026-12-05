@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Scene } from './document';
 
 interface StudioScenePickerProps {
@@ -9,6 +9,7 @@ interface StudioScenePickerProps {
   onAdd: () => void;
   onEdit: (scene: Scene) => void;
   onMove: (id: string, index: number) => void;
+  getRemovalBlocker: (id: string) => string;
   onRemove: (id: string) => boolean;
 }
 
@@ -20,12 +21,17 @@ export function StudioScenePicker({
   onAdd,
   onEdit,
   onMove,
+  getRemovalBlocker,
   onRemove,
 }: StudioScenePickerProps) {
   const [confirmId, setConfirmId] = useState<string>();
   const form = useRef<HTMLFormElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const index = scenes.findIndex(({ id }) => id === scene.id);
+  const removalBlocker = useMemo(
+    () => (confirmId === scene.id ? getRemovalBlocker(scene.id) : ''),
+    [confirmId, getRemovalBlocker, scene.id],
+  );
   useEffect(() => form.current?.reset(), [scene.id, scene.name, scene.frameCount]);
   useEffect(() => {
     if (confirmId === scene.id) cancel.current?.focus();
@@ -110,8 +116,14 @@ export function StudioScenePicker({
               This removes the scene, its timeline and its frame Behaviors. Its Cast members and
               sprites stay in the project.
             </p>
+            {removalBlocker && (
+              <p className="notice" role="alert">
+                {removalBlocker}
+              </p>
+            )}
             <button
               type="button"
+              disabled={!!removalBlocker}
               onClick={() => {
                 if (onRemove(scene.id)) setConfirmId(undefined);
               }}

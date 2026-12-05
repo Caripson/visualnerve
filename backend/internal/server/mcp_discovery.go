@@ -41,6 +41,8 @@ Use span.ranges.update with sceneId and edits to replace 1–256 Score ranges to
 
 Use span.ranges.scale with the same fields to change animation timing as well. Each track's key offsets are mapped proportionally between the old and new first and last included frames. The browser rounds to the nearest frame with ties rounded up. IDs, values and easing stay intact. If two keys on the same track map to one frame, 422 STUDIO_KEYFRAME_COLLISION identifies the span edit and the previous revision is retained.
 
+Use scene.remove, channel.remove and span.remove to clean up their owned Score records. Surviving Behavior comparisons that refer to a removed scene, span or sender attachment return 422 STUDIO_SCENE_IN_USE, STUDIO_CHANNEL_IN_USE or STUDIO_SPAN_IN_USE. Retarget or detach those Behaviors before the removal in the same ordered batch.
+
 Use tempo.upsert with point containing id, sceneId, frame and rate. Choose 0.25, 0.5, 1, 1.25, 2 or 4 times base Score speed. One tempo point is allowed per scene frame. It changes the interval after that frame and persists until the next point in the scene. The simulation and physics clocks keep their own rates. Use tempo.remove with pointId to remove a point. Existing captures retain their authored tempo.
 
 Use transition.upsert with point containing id, sceneId, frame, durationFrames and kind fadeIn or fadeOut. The finish is frame + durationFrames and must be an included frame of that scene. Overlap returns 422 STUDIO_TRANSITION_OVERLAP. Score samples Stage artwork opacity at the displayed frame, over the existing Stage background, with no simulation or physics changes. Use transition.remove with pointId to remove a point.

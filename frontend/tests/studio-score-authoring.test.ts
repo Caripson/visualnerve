@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
 import { blankGraph, newNode } from '../src/model/types';
 import { useEditor } from '../src/state/editor';
 import { WorkspaceDatabase } from '../src/storage/database';
@@ -18,9 +19,11 @@ import {
 } from '../src/studio/document';
 import {
   moveStudioScene,
+  removeStudioChannel,
   removeStudioCue,
   removeStudioMarker,
   removeStudioScene,
+  removeStudioSpan,
   upsertStudioCue,
   upsertStudioMarker,
   upsertStudioScene,
@@ -420,4 +423,129 @@ it('removes a scene and its timeline only after every external reference has bee
   expect(getStudioProject(removed)).toMatchObject({ scenes: [next], markers: [], cues: [] });
   expect(removeStudioScene(removed, marker.sceneId)).toBe(removed);
   expect(removed.nodes).toEqual(graph.nodes);
+});
+
+it.each([
+  ['scene', removeStudioScene, 'STUDIO_SCENE_IN_USE', 'scenes.1'],
+  ['channel', removeStudioChannel, 'STUDIO_CHANNEL_IN_USE', 'channels.1'],
+  ['span', removeStudioSpan, 'STUDIO_SPAN_IN_USE', 'spans.1'],
+] as const)(
+  'protects the event references a Score %s removal would break',
+  (kind, remove, code, path) => {
+    const { graph, project } = animationFixture([[0, 15]]);
+    const originalSpan = project.spans[0];
+    const scene = { id: id(), name: 'Target scene', frameCount: 60 };
+    const channel = { id: id(), sceneId: scene.id, name: 'Target channel' };
+    const span = { ...originalSpan, id: id(), channelId: channel.id };
+    const removedId = kind === 'scene' ? scene.id : span.id;
+    const retainedId = kind === 'scene' ? project.scenes[0].id : originalSpan.id;
+    const eventField = kind === 'scene' ? 'sceneId' : 'spanId';
+    const definition = {
+      id: id(),
+      name: 'Arrival filter',
+      version: 4,
+      source: `parameter destination as text = "${removedId}"
+on spriteEntered
+  local arrived as text = event.${eventField}
+  if arrived == destination then
+    signal score "${removedId}"
+  end if
+end`,
+    };
+    const persistent = {
+      id: id(),
+      definitionId: definition.id,
+      spriteId: originalSpan.spriteId,
+      enabled: false,
+      parameters: {},
+    };
+    const owned = { ...persistent, id: id(), spanId: span.id };
+    const authored = withStudioProject(
+      setBehaviorLibrary(graph, { definitions: [definition], bindings: [] }),
+      {
+        ...project,
+        scenes: [...project.scenes, scene],
+        channels: [...project.channels, channel],
+        spans: [originalSpan, span],
+        behaviorInstances: [persistent, owned],
+      },
+    );
+    const targetId = { scene: scene.id, channel: channel.id, span: span.id }[kind];
+    expect(() => remove(authored, targetId)).toThrow(
+      expect.objectContaining({
+        code,
+        status: 422,
+        issues: [expect.objectContaining({ path: `diagram.settings.studio.${path}` })],
+        message: expect.stringContaining(definition.name),
+      }),
+    );
+
+    const redirected = { ...persistent, parameters: { destination: retainedId } };
+    const ready = withStudioProject(authored, {
+      ...getStudioProject(authored)!,
+      behaviorInstances: [redirected, owned],
+    });
+    const removed = remove(ready, targetId);
+    expect(getStudioProject(removed)).toMatchObject({
+      behaviorInstances: [redirected],
+      spans: [originalSpan],
+    });
+    expect(getBehaviorLibrary(removed).definitions).toEqual([definition]);
+  },
+);
+
+it('guards a surviving receiver that compares the ID of a sender removed with a scene', () => {
+  const { graph, project } = animationFixture([[0, 15]]);
+  const scene = { id: id(), name: 'Sender scene', frameCount: 30 };
+  const marker = { id: id(), sceneId: scene.id, name: 'Sender marker', frame: 4 };
+  const sender = id();
+  const listen = {
+    id: id(),
+    name: 'Accept the scene sender',
+    version: 4,
+    source: `on spriteMessage
+  if event.senderBindingId != "${sender}" then
+    signal score "unexpected sender"
+  end if
+end`,
+  };
+  const signal = {
+    id: id(),
+    name: 'Notify receiver',
+    version: 4,
+    source: 'parameter recipient as text\non frameEntered\n  send "ready" to sprite recipient\nend',
+  };
+  const spriteId = project.sprites[0].id;
+  const receiver = { id: id(), spriteId, definitionId: listen.id, enabled: true, parameters: {} };
+  const authored = withStudioProject(
+    setBehaviorLibrary(graph, { definitions: [listen, signal], bindings: [] }),
+    {
+      ...project,
+      scenes: [...project.scenes, scene],
+      markers: [...(project.markers ?? []), marker],
+      behaviorInstances: [receiver],
+      frameBehaviors: [
+        {
+          id: sender,
+          sceneId: scene.id,
+          frame: 0,
+          definitionId: signal.id,
+          enabled: true,
+          parameters: { recipient: spriteId },
+        },
+      ],
+    },
+  );
+  expect(() => removeStudioScene(authored, scene.id)).toThrow(
+    expect.objectContaining({
+      code: 'STUDIO_SCENE_IN_USE',
+      message: expect.stringContaining(listen.name),
+    }),
+  );
+  const withMarkerReference = setStudioChartBinding(authored, graph.nodes[0].id, marker.id);
+  expect(() => removeStudioScene(withMarkerReference, scene.id)).toThrow(
+    expect.objectContaining({
+      message: expect.stringMatching(new RegExp(`Send for signature.*${listen.name}`)),
+    }),
+  );
 });

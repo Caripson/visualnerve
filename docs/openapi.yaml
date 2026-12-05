@@ -39181,6 +39181,7 @@
           },
           {
             "additionalProperties": false,
+            "description": "Remove the Score scene and its timeline. Saved marker references and surviving Behavior event comparisons that use a removed scene, span or sender attachment ID return 422 STUDIO_SCENE_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "sceneId": {
                 "format": "uuid",
@@ -39220,7 +39221,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the Score channel, its spans, their keyframes and span-scoped Behavior bindings. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the Score channel, its spans, their keyframes and span-scoped Behavior bindings. A surviving Behavior event comparison using a removed span or sender attachment ID returns 422 STUDIO_CHANNEL_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "channelId": {
                 "format": "uuid",
@@ -39322,7 +39323,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Remove the Score span, its keyframes and span-scoped Behavior bindings. Returns the requested UUID as id, including when the target is already absent.",
+            "description": "Remove the Score span, its keyframes and span-scoped Behavior bindings. A surviving Behavior event comparison using the span or a removed sender attachment ID returns 422 STUDIO_SPAN_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "spanId": {
                 "format": "uuid",

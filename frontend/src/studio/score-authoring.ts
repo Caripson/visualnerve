@@ -2,7 +2,15 @@ import { StorageError } from '../model/errors';
 import { getBehaviorLibrary } from '../behaviors/document';
 import type { Graph } from '../model/types';
 import { filterStudioSpans, withStudioProject } from './authoring';
-import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
+import {
+  studioBehaviorEventReferences,
+  type StudioBehaviorEventTarget,
+} from './behavior-reference-remap';
+import {
+  studioMarkerParameters,
+  studioScopedPrograms,
+  studioSpritePrograms,
+} from './behavior-references';
 import {
   getStudioProject,
   StudioDocumentError,
@@ -84,6 +92,105 @@ function markerReferences(
   ];
 }
 
+function removedIds(before: readonly { id: string }[], after: readonly { id: string }[]) {
+  const surviving = new Set(after.map(({ id }) => id));
+  return new Set(before.map(({ id }) => id).filter((id) => !surviving.has(id)));
+}
+
+const scoreRemovalErrors = {
+  scene: { code: 'STUDIO_SCENE_IN_USE', collection: 'scenes' },
+  channel: { code: 'STUDIO_CHANNEL_IN_USE', collection: 'channels' },
+  span: { code: 'STUDIO_SPAN_IN_USE', collection: 'spans' },
+} as const;
+
+function scoreEventReferences(graph: Graph, before: StudioProjectV1, after: StudioProjectV1) {
+  const references = new Set<string>();
+  if (!after.behaviorInstances?.length && !after.frameBehaviors?.length) return references;
+  const removed: Partial<Record<StudioBehaviorEventTarget, ReadonlySet<string>>> = {
+    scenes: removedIds(before.scenes, after.scenes),
+    spans: removedIds(before.spans, after.spans),
+    senderBindings: removedIds(
+      [...(before.behaviorInstances ?? []), ...(before.frameBehaviors ?? [])],
+      [...(after.behaviorInstances ?? []), ...(after.frameBehaviors ?? [])],
+    ),
+  };
+  if (!Object.values(removed).some(({ size }) => size)) return references;
+
+  const definitions = getBehaviorLibrary(graph).definitions;
+  const names = new Map(definitions.map(({ id, name }) => [id, name]));
+  const sprites = new Map(after.sprites.map(({ id, name }) => [id, name]));
+  const scenes = new Map(after.scenes.map(({ id, name }) => [id, name]));
+  for (const [scope, attachments] of [
+    ['sprite', after.behaviorInstances],
+    ['frame', after.frameBehaviors],
+  ] as const) {
+    const programs = studioScopedPrograms(attachments, definitions, scope);
+    const byDefinition = new Map(
+      [...programs].map(([id, program]) => [
+        id,
+        {
+          defaults: new Map(
+            program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
+          ),
+          comparisons: [...studioBehaviorEventReferences(program)].filter(
+            ({ target }) => removed[target]?.size,
+          ),
+        },
+      ]),
+    );
+    for (const attachment of attachments ?? []) {
+      const { definitionId, parameters } = attachment;
+      const program = byDefinition.get(definitionId);
+      if (!program) continue;
+      const hasReference = program.comparisons.some(({ target, literals, parameters: used }) => {
+        const ids = removed[target]!;
+        return (
+          [...literals].some(({ value }) => ids.has(value)) ||
+          [...used].some((name) => {
+            const value = Object.hasOwn(parameters, name)
+              ? parameters[name]
+              : program.defaults.get(name);
+            return typeof value === 'string' && ids.has(value);
+          })
+        );
+      });
+      if (!hasReference) continue;
+      const location =
+        'spriteId' in attachment
+          ? `on sprite “${sprites.get(attachment.spriteId) ?? attachment.spriteId}”`
+          : `at frame ${attachment.frame} in “${scenes.get(attachment.sceneId) ?? attachment.sceneId}”`;
+      references.add(`Behavior “${names.get(definitionId) ?? definitionId}” ${location}`);
+    }
+  }
+  return references;
+}
+
+function protectScoreReferences(
+  graph: Graph,
+  before: StudioProjectV1,
+  after: StudioProjectV1,
+  kind: keyof typeof scoreRemovalErrors,
+  index: number,
+  markerMessage?: string,
+) {
+  const references = scoreEventReferences(graph, before, after);
+  if (!markerMessage && !references.size) return;
+  const { code, collection } = scoreRemovalErrors[kind];
+  const messages = markerMessage ? [markerMessage] : [];
+  if (references.size)
+    messages.push(
+      `This removal would break an event comparison in ${[...references].join(', ')}. Retarget those comparisons or detach the Behaviors first.`,
+    );
+  throw new StudioDocumentError(
+    422,
+    code,
+    references.size
+      ? `diagram.settings.studio.${collection}.${index}`
+      : `diagram.settings.studio.${collection}`,
+    messages.join(' '),
+  );
+}
+
 export function upsertStudioScene(graph: Graph, scene: Scene): Graph {
   const project = scoreProject(graph);
   const previous = project.scenes.find(({ id }) => id === scene.id);
@@ -140,8 +247,9 @@ export function moveStudioScene(graph: Graph, sceneId: string, index: number): G
 export function removeStudioScene(graph: Graph, sceneId: string): Graph {
   if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
   const project = scoreProject(graph);
-  const scene = project.scenes.find(({ id }) => id === sceneId);
-  if (!scene) return graph;
+  const index = project.scenes.findIndex(({ id }) => id === sceneId);
+  if (index < 0) return graph;
+  const scene = project.scenes[index];
 
   const channelIds = new Set(
     project.channels.filter((channel) => channel.sceneId === sceneId).map(({ id }) => id),
@@ -151,19 +259,12 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
     (project.markers ?? []).filter((marker) => marker.sceneId === sceneId).map(({ id }) => id),
   );
   const references = markerReferences(graph, withoutSpans, removedMarkers, sceneId);
-  if (references.length)
-    throw new StudioDocumentError(
-      422,
-      'STUDIO_SCENE_IN_USE',
-      'diagram.settings.studio.scenes',
-      `Markers in “${scene.name}” are used by ${references.join(', ')}. Retarget or remove those references first.`,
-    );
 
   const { tempoPoints, transitionPoints, audioClips, ...remainingProject } = withoutSpans;
   const survivingTempo = tempoPoints?.filter((point) => point.sceneId !== sceneId);
   const survivingTransitions = transitionPoints?.filter((point) => point.sceneId !== sceneId);
   const survivingAudio = audioClips?.filter((clip) => clip.sceneId !== sceneId);
-  return withStudioProject(graph, {
+  const next = {
     ...remainingProject,
     scenes: project.scenes.filter(({ id }) => id !== sceneId),
     channels: project.channels.filter((channel) => channel.sceneId !== sceneId),
@@ -179,25 +280,35 @@ export function removeStudioScene(graph: Graph, sceneId: string): Graph {
           frameBehaviors: project.frameBehaviors.filter((behavior) => behavior.sceneId !== sceneId),
         }
       : {}),
-  });
+  };
+  const markerMessage = references.length
+    ? `Markers in “${scene.name}” are used by ${references.join(', ')}. Retarget or remove those references first.`
+    : undefined;
+  protectScoreReferences(graph, project, next, 'scene', index, markerMessage);
+  return withStudioProject(graph, next);
 }
 
 export function removeStudioChannel(graph: Graph, channelId: string): Graph {
   if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
   const project = scoreProject(graph);
-  const channels = project.channels.filter(({ id }) => id !== channelId);
-  if (channels.length === project.channels.length) return graph;
-  return withStudioProject(graph, {
+  const index = project.channels.findIndex(({ id }) => id === channelId);
+  if (index < 0) return graph;
+  const next = {
     ...filterStudioSpans(project, (span) => span.channelId !== channelId),
-    channels,
-  });
+    channels: project.channels.filter(({ id }) => id !== channelId),
+  };
+  protectScoreReferences(graph, project, next, 'channel', index);
+  return withStudioProject(graph, next);
 }
 
 export function removeStudioSpan(graph: Graph, spanId: string): Graph {
   if (!Object.hasOwn(graph.diagram.settings, 'studio')) return graph;
   const project = scoreProject(graph);
-  const updated = filterStudioSpans(project, ({ id }) => id !== spanId);
-  return updated === project ? graph : withStudioProject(graph, updated);
+  const index = project.spans.findIndex(({ id }) => id === spanId);
+  if (index < 0) return graph;
+  const next = filterStudioSpans(project, ({ id }) => id !== spanId);
+  protectScoreReferences(graph, project, next, 'span', index);
+  return withStudioProject(graph, next);
 }
 
 export function upsertStudioAudioClip(graph: Graph, clip: StudioAudioClip): Graph {
