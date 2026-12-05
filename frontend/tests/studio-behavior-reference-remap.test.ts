@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { compileStudioBehavior } from '../src/behaviors/language';
+import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
+import { compileStudioBehavior, runBehavior } from '../src/behaviors/language';
+import { blankGraph } from '../src/model/types';
+import { withStudioProject } from '../src/studio/authoring';
 import {
   remapStudioBehaviorDefinitionReferences,
-  studioBehaviorReferenceParameters,
   StudioBehaviorReferenceRemapError,
+  studioBehaviorParameterUses,
 } from '../src/studio/behavior-reference-remap';
+import { createStudioIdMap, emptyStudioProject, getStudioProject } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 
 const original = 'a0000000-0000-4000-8000-000000000001';
 const body = 'b0000000-0000-4000-8000-000000000002';
@@ -16,9 +21,51 @@ const span = 'a0000000-0000-4000-8000-000000000007';
 const sender = 'a0000000-0000-4000-8000-000000000008';
 const originalAlternate = 'a0000000-0000-4000-8000-000000000009';
 const bodyAlternate = 'b0000000-0000-4000-8000-000000000010';
+const recipientPath = 'diagram.settings.studio.frameBehaviors.0.parameters.recipient';
 
 function definition(source: string, draftSource?: string) {
   return { id: 'my-behavior', name: 'Copied Behavior', version: 4, source, draftSource };
+}
+
+function boundFrame(source: string, parameters: Record<string, string>, draftSource?: string) {
+  const saved = definition(source, draftSource);
+  const graph = setBehaviorLibrary(blankGraph('Behavior reference copy'), {
+    definitions: [saved],
+    bindings: [],
+  });
+  return withStudioProject(graph, {
+    ...emptyStudioProject(),
+    cast: [{ id: control, name: 'Actor', content: { kind: 'shape', shape: 'rectangle' } }],
+    sprites: [
+      {
+        id: original,
+        name: 'Actor 1',
+        castId: control,
+        opacity: 1,
+        transform: { xPx: 0, yPx: 0, widthPx: 40, heightPx: 40, rotationRad: 0 },
+      },
+    ],
+    scenes: [{ id: scene, name: 'Score', frameCount: 30 }],
+    frameBehaviors: [
+      { id: sender, sceneId: scene, frame: 0, definitionId: saved.id, parameters, enabled: true },
+    ],
+    cues: [{ id: span, sceneId: scene, frame: 1, action: { kind: 'wait', signal: original } }],
+  });
+}
+
+function frameActions(graph: ReturnType<typeof boundFrame>) {
+  const project = getStudioProject(graph)!;
+  const saved = getBehaviorLibrary(graph).definitions[0];
+  const compiled = compileStudioBehavior(saved.source, saved.version, 'frame');
+  if (!compiled.ok) throw new Error(compiled.error.message);
+  const frame = project.frameBehaviors![0];
+  return runBehavior(compiled.program, frame.parameters, {
+    kind: 'frameEntered',
+    sceneId: frame.sceneId,
+    frame: frame.frame,
+    tick: 0,
+    arrivalOrdinal: 1,
+  });
 }
 
 const maps = {
@@ -35,6 +82,191 @@ const maps = {
 };
 
 describe('remapping Studio Behavior source references', () => {
+  it('rejects a copied sprite target that also supplies a saved Score signal', () => {
+    const graph = boundFrame(
+      `parameter recipient as text
+on frameEntered
+  send "ready" to sprite recipient
+  local signalName as text = recipient
+  signal score signalName
+end`,
+      { recipient: original },
+    );
+    const snapshot = structuredClone(graph);
+    expect(frameActions(graph)).toMatchObject({
+      ok: true,
+      actions: [
+        { kind: 'spriteSend', spriteId: original },
+        { kind: 'signalScore', signal: original },
+      ],
+    });
+    const identity = createStudioIdMap();
+    expect(() => remapStudioGraph(graph, new Map(), { clone: true, idMap: identity })).toThrow(
+      expect.objectContaining({
+        status: 409,
+        code: 'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
+        issues: [expect.objectContaining({ path: recipientPath })],
+        message: expect.stringContaining('separate'),
+      }),
+    );
+    expect(graph).toEqual(snapshot);
+    expect(identity).toEqual(createStudioIdMap());
+    const unrelated = createStudioIdMap();
+    unrelated.scenes.set(scene, originalAlternate);
+    expect(frameActions(remapStudioGraph(graph, new Map(), { idMap: unrelated }))).toEqual(
+      frameActions(graph),
+    );
+  });
+
+  it('updates a dedicated target and preserves separately bound Score text with the same value', () => {
+    const source = `parameter recipient as text
+parameter signalName as text
+on frameEntered
+  send "ready" to sprite recipient
+  signal score signalName
+end`;
+    const graph = boundFrame(source, { recipient: original, signalName: original });
+    const copied = remapStudioGraph(graph, new Map(), { clone: true });
+    const project = getStudioProject(copied)!;
+    const newRecipient = project.sprites[0].id;
+    expect(newRecipient).not.toBe(original);
+    expect(project.frameBehaviors![0].parameters).toEqual({
+      recipient: newRecipient,
+      signalName: original,
+    });
+    expect(getBehaviorLibrary(copied).definitions[0].source).toBe(source);
+    expect(project.cues![0].action).toEqual({ kind: 'wait', signal: original });
+    expect(frameActions(copied)).toMatchObject({
+      ok: true,
+      actions: [
+        { kind: 'spriteSend', spriteId: newRecipient },
+        { kind: 'signalScore', signal: original },
+      ],
+    });
+  });
+
+  it('rejects a remapped default whose value also flows through instance state to a signal', () => {
+    const source = `parameter floor as text = "${originalAlternate}"
+property signalName as text = "ready"
+on frameEntered
+  set signalName to floor
+  remove body floor
+  signal score signalName
+end`;
+    const graph = boundFrame(source, {});
+    const withBody = withStudioProject(graph, {
+      ...getStudioProject(graph)!,
+      physics: { id: body, pixelsPerMetre: 10, gravityMps2: 0 },
+      bodies: [
+        {
+          id: originalAlternate,
+          type: 'static',
+          pose: { xM: 0, yM: 0, rotationRad: 0 },
+          collider: { id: collider, kind: 'rectangle', widthM: 1, heightM: 1 },
+          restitution: 0,
+          friction: 0,
+        },
+      ],
+    });
+    expect(() => remapStudioGraph(withBody, new Map(), { clone: true })).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
+        issues: [
+          expect.objectContaining({
+            path: 'diagram.settings.studio.frameBehaviors.0.parameters.floor',
+          }),
+        ],
+        message: expect.stringContaining('(6:16)'),
+      }),
+    );
+  });
+
+  it('rejects a binding change which would alter ordinary text in a compatible draft', () => {
+    const source = `parameter recipient as text
+on frameEntered
+  send "ready" to sprite recipient
+end`;
+    const draft = `parameter recipient as text
+on frameEntered
+  if recipient == "${original}" then
+    signal score "ready"
+  end if
+end`;
+    const graph = boundFrame(source, { recipient: original }, draft);
+    expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
+        issues: [expect.objectContaining({ path: recipientPath })],
+        message: expect.stringContaining('draft (3:6)'),
+      }),
+    );
+  });
+
+  it('updates a safely bound target used by a compatible draft alone', () => {
+    const source = `parameter recipient as text
+on frameEntered
+  signal score "ready"
+end`;
+    const draft = `parameter recipient as text
+on frameEntered
+  send "ready" to sprite recipient
+end`;
+    const graph = boundFrame(source, { recipient: original }, draft);
+    const copied = remapStudioGraph(graph, new Map(), { clone: true });
+    const project = getStudioProject(copied)!;
+    expect(project.frameBehaviors![0].parameters.recipient).toBe(project.sprites[0].id);
+    expect(getBehaviorLibrary(copied).definitions[0]).toMatchObject({ source, draftSource: draft });
+    expect(frameActions(copied)).toEqual(frameActions(graph));
+  });
+
+  it('rejects a moving draft-only target declaration without adding a saved binding', () => {
+    const source = 'on frameEntered\n  signal score "ready"\nend';
+    const draft = `parameter activeScene as text = "${scene}"
+on frameEntered
+  if event.sceneId == activeScene then
+    signal score "ready"
+  end if
+end`;
+    const graph = boundFrame(source, {}, draft);
+    expect(() => remapStudioGraph(graph, new Map(), { clone: true })).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
+        issues: [
+          expect.objectContaining({
+            path: 'diagram.settings.studio.frameBehaviors.0.parameters.activeScene',
+          }),
+        ],
+        message: expect.stringContaining('needs a parameter in the saved source'),
+      }),
+    );
+    expect(getStudioProject(graph)?.frameBehaviors?.[0].parameters).toEqual({});
+
+    const referenceMaps = createStudioIdMap();
+    referenceMaps.sprites.set(original, sprite);
+    const copied = remapStudioGraph(graph, new Map(), { idMap: referenceMaps });
+    expect(getStudioProject(copied)?.frameBehaviors?.[0].parameters).toEqual({});
+    expect(getBehaviorLibrary(copied).definitions[0].draftSource).toBe(draft);
+  });
+
+  it('rejects a parameter whose remapped identity disagrees with an unchanged typed use', () => {
+    const source = `parameter recipient as text
+on frameEntered
+  if event.sceneId == recipient then
+    send "ready" to sprite recipient
+  end if
+end`;
+    const referenceMaps = createStudioIdMap();
+    referenceMaps.sprites.set(original, sprite);
+    const graph = boundFrame(source, { recipient: original });
+    expect(() => remapStudioGraph(graph, new Map(), { idMap: referenceMaps })).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
+        issues: [expect.objectContaining({ path: recipientPath })],
+        message: expect.stringContaining('incompatible'),
+      }),
+    );
+  });
+
   it('only rewrites typed literal tokens and preserves CRLF, whitespace, and UUID escape widths', () => {
     const raw = `\\u0061${original.slice(1)}`;
     const saved = [
@@ -188,14 +420,15 @@ on spriteActivated
 end`;
     const compiled = compileStudioBehavior(source);
     if (!compiled.ok) throw new Error(compiled.error.message);
-    expect(studioBehaviorReferenceParameters(compiled.program)).toEqual(
-      new Map([
-        ['bodies', new Set(['floor'])],
-        ['markers', new Set(['marker'])],
-        ['scenes', new Set(['step'])],
-        ['sprites', new Set(['receiver'])],
-      ]),
-    );
+    const uses = studioBehaviorParameterUses(compiled.program);
+    expect(
+      Object.fromEntries([...uses].map(([name, { targets }]) => [name, [...targets]])),
+    ).toEqual({
+      floor: ['bodies'],
+      marker: ['markers'],
+      step: ['scenes'],
+      receiver: ['sprites'],
+    });
     const saved = definition(source, `on spriteActivated\n  go to marker "${original}"\nend`);
     expect(remapStudioBehaviorDefinitionReferences(saved, maps)).toBe(saved);
   });

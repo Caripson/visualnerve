@@ -236,6 +236,8 @@ In the Checkout Behavior fixture, the upper queue crossing first moves Score to 
 
 Native import, templates and duplication, clipboard, workspace restore and named history restore remap defined references and typed Behavior parameters. A Studio project copy also updates known IDs in script operands for bodies and Explore controls, and in comparisons with Studio event identities. Unrelated text and display labels keep their authored values. If an ID flows through a value with conflicting uses that cannot be separated safely, the copy stops with `409 STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS` and identifies the source location. The existing source review applies in the destination. [Studio graph remapping](../frontend/src/studio/graph-remap.ts) · [Repository import](../frontend/src/storage/repository.ts) · [Templates](../frontend/src/templates/templates.ts) · [History restore](../frontend/src/history/backup.ts)
 
+Use a dedicated text parameter for a saved target and a separate parameter for an ordinary value such as a Score signal. When both parameters carry the same initial string, the copy remaps the target and preserves the signal. If a single bound parameter serves both purposes and its target ID changes, the copy reports the binding and script location before saving anything.
+
 ## Planned entities and runtime ownership
 
 | Entity | Saved reference and runtime owner |

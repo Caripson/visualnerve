@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { createSimulationGraph } from '../../src/simulation/document';
 import { createBasicModel } from '../../src/simulation/examples';
-import { getStudioProject, type StudioEnvelope } from '../../src/studio/document';
+import type { StudioRunState, StudioWorkerUpdate } from '../../src/simulation/protocol';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type StudioEnvelope,
+} from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 
@@ -10,25 +15,29 @@ const originalName = 'Studio · Original literal targets';
 const copiedName = 'Studio · Copied literal targets';
 const sourceName = 'Remove the floor and open capacity';
 
-async function importProject(page: Page, file: StudioEnvelope) {
+async function uploadProject(page: Page, file: StudioEnvelope) {
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'studio-literal-references.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(file)),
   });
+}
+
+async function importProject(page: Page, file: StudioEnvelope) {
+  await uploadProject(page, file);
   await expect(
     page.getByRole('heading', { name: file.graph.diagram.name, exact: true, level: 1 }),
   ).toBeVisible();
 }
 
-async function approveFrameSource(page: Page, source: string) {
+async function approveFrameSource(page: Page, source: string, name = sourceName) {
   const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
   if (!(await cast.getByRole('list', { name: 'Behavior definitions' }).isVisible()))
     await cast.getByText('Behaviors (1)', { exact: true }).click();
-  await cast.getByRole('button', { name: `Open in Code · ${sourceName}`, exact: true }).click();
+  await cast.getByRole('button', { name: `Open in Code · ${name}`, exact: true }).click();
   const code = page.getByRole('region', { name: 'Code panel', exact: true });
   await code.getByRole('button', { name: 'Review saved source', exact: true }).click();
-  const review = code.getByRole('group', { name: `Review ${sourceName}`, exact: true });
+  const review = code.getByRole('group', { name: `Review ${name}`, exact: true });
   expect(await review.locator('code').textContent()).toBe(source);
   await review.getByRole('button', { name: 'Allow saved source', exact: true }).click();
   await expect(
@@ -141,5 +150,115 @@ end`;
     original.graph.diagram.settings.behaviors,
   );
   expect(reopened.graph.simulation).toEqual(original.graph.simulation);
+  expect(authored(reopened)).toEqual(authored(original));
+});
+
+test('rejects a mixed target on copy and preserves a separate Score signal in the copied Worker', async ({
+  page,
+}) => {
+  const graph = createSimulationGraph('Studio · Shared signal parameter', createBasicModel());
+  const sceneId = randomUUID();
+  const controlId = randomUUID();
+  const definitionId = randomUUID();
+  const name = 'Open work and signal Score';
+  const sharedSource = [
+    'parameter target as text',
+    'on frameEntered',
+    '  set control target to 3',
+    '  signal score target',
+    'end',
+  ].join('\n');
+  graph.diagram.settings.studio = {
+    ...emptyStudioProject(),
+    scenes: [{ id: sceneId, name: 'Wait for capacity', frameCount: 60 }],
+    cues: [{ id: randomUUID(), sceneId, frame: 0, action: { kind: 'wait', signal: controlId } }],
+    exploreControls: [
+      {
+        id: controlId,
+        label: 'Work capacity',
+        help: '',
+        unit: 'slots',
+        target: {
+          kind: 'work-capacity',
+          nodeId: graph.simulation!.nodes.find(({ type }) => type === 'work')!.id,
+        },
+        input: { kind: 'number', initial: 1, min: 1, max: 3, step: 1 },
+      },
+    ],
+    frameBehaviors: [
+      {
+        id: randomUUID(),
+        sceneId,
+        frame: 0,
+        definitionId,
+        enabled: true,
+        parameters: { target: controlId },
+      },
+    ],
+  };
+  graph.diagram.settings.behaviors = {
+    definitions: [{ id: definitionId, name, version: 4, source: sharedSource }],
+    bindings: [],
+  };
+
+  await page.addInitScript(() => {
+    const observed = window as Window & { latestStudioState?: StudioRunState };
+    window.Worker = class extends window.Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
+          if (data.kind === 'studio-state') observed.latestStudioState = data.state;
+        });
+      }
+    };
+  });
+  await openWorkspace(page);
+  await importProject(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
+  const original = await exportStudio(page);
+  const candidate = structuredClone(original);
+  candidate.graph.diagram.name = 'Studio · Copied signal parameter';
+  await uploadProject(page, candidate);
+  await expect(page.getByText(/separate .*parameter/i)).toContainText(name);
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: candidate.graph.diagram.name, exact: true }),
+  ).toHaveCount(0);
+
+  const correctedSource = `parameter cue as text\n${sharedSource.replace('signal score target', 'signal score cue')}`;
+  candidate.graph.diagram.settings.behaviors!.definitions[0].source = correctedSource;
+  authored(candidate).frameBehaviors![0].parameters.cue = controlId;
+  await importProject(page, candidate);
+  const copy = await exportStudio(page);
+  const saved = authored(copy);
+  const copyControl = saved.exploreControls![0].id;
+  expect(copyControl).not.toBe(controlId);
+  expect(saved.frameBehaviors![0].parameters).toEqual({ target: copyControl, cue: controlId });
+  expect(saved.cues![0].action).toEqual({ kind: 'wait', signal: controlId });
+  expect(copy.graph.diagram.settings.behaviors!.definitions[0].source).toBe(correctedSource);
+
+  await approveFrameSource(page, correctedSource, name);
+  const mode = page.getByRole('group', { name: 'Studio mode', exact: true });
+  await mode.getByRole('button', { name: 'Explore', exact: true }).click();
+  await page.getByRole('button', { name: 'Play Explore', exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as Window & { latestStudioState?: StudioRunState }).latestStudioState,
+      ),
+    )
+    .toMatchObject({
+      explore: { values: { [copyControl]: 3 } },
+      trace: expect.arrayContaining([
+        expect.objectContaining({ kind: 'signal', signal: controlId, outcome: 'matched' }),
+      ]),
+    });
+  await page.getByRole('button', { name: 'Stop Explore', exact: true }).click();
+
+  await page.getByRole('button', { name: original.graph.diagram.name, exact: true }).click();
+  const reopened = await exportStudio(page);
+  expect(reopened.graph.diagram.id).toBe(original.graph.diagram.id);
+  expect(reopened.graph.diagram.settings.behaviors).toEqual(
+    original.graph.diagram.settings.behaviors,
+  );
   expect(authored(reopened)).toEqual(authored(original));
 });

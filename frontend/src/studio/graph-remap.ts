@@ -4,12 +4,13 @@ import {
   remapBehaviorParameters,
   setBehaviorLibrary,
 } from '../behaviors/document';
+import { compileStudioBehavior } from '../behaviors/language';
 import type { Graph } from '../model/types';
 import {
-  mapStudioBehaviorReference,
   remapStudioBehaviorDefinitionReferences,
+  remapStudioBehaviorParameter,
   StudioBehaviorReferenceRemapError,
-  studioBehaviorReferenceParameters,
+  studioBehaviorParameterUses,
 } from './behavior-reference-remap';
 import { studioScopedPrograms } from './behavior-references';
 import {
@@ -40,8 +41,21 @@ function remapStudioBehaviors(
   ] as const) {
     if (!instances?.length) continue;
     const programs = studioScopedPrograms(instances, library.definitions, scope);
-    const targetParameters = new Map(
-      [...programs].map(([id, program]) => [id, studioBehaviorReferenceParameters(program)]),
+    const parameterUses = new Map(
+      [...programs].map(([id, program]) => {
+        const { source, draftSource, version } = definitions.get(id)!;
+        const draft =
+          draftSource !== undefined && draftSource !== source
+            ? compileStudioBehavior(draftSource, version, scope)
+            : undefined;
+        return [
+          id,
+          {
+            saved: studioBehaviorParameterUses(program),
+            draft: draft?.ok ? studioBehaviorParameterUses(draft.program) : undefined,
+          },
+        ] as const;
+      }),
     );
     for (const [index, instance] of instances.entries()) {
       const { definitionId } = instance;
@@ -51,35 +65,30 @@ function remapStudioBehaviors(
         behaviorReferenceParameters(definition),
         nodeIds,
       );
-      const program = programs.get(definitionId);
-      if (!program) continue;
+      const uses = parameterUses.get(definitionId);
+      if (!uses) continue;
       const updates = new Map<string, string>();
-      for (const [collection, names] of targetParameters.get(definitionId) ?? []) {
-        for (const name of names) {
-          const parameter = program.parameters.find((item) => item.name === name)!;
-          const target = Object.hasOwn(instance.parameters, name)
+      for (const name of new Set([...uses.saved.keys(), ...(uses.draft?.keys() ?? [])])) {
+        try {
+          const value = Object.hasOwn(instance.parameters, name)
             ? instance.parameters[name]
-            : parameter.defaultValue;
-          if (typeof target !== 'string') continue;
-          try {
-            const mapped = mapStudioBehaviorReference(referenceMaps, collection, target, parameter);
-            if (mapped === target) continue;
-            const previous = updates.get(name);
-            if (previous !== undefined && previous !== mapped)
-              throw new StudioBehaviorReferenceRemapError(
-                parameter,
-                `Use a separate parameter for each target instead of sharing “${name}”.`,
-              );
-            updates.set(name, mapped);
-          } catch (error) {
-            if (!(error instanceof StudioBehaviorReferenceRemapError)) throw error;
-            throw new StudioDocumentError(
-              409,
-              'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
-              `diagram.settings.studio.${scope === 'sprite' ? 'behaviorInstances' : 'frameBehaviors'}.${index}.parameters.${name}`,
-              `“${definition.name}” (${error.line}:${error.column}): ${error.message}`,
-            );
-          }
+            : undefined;
+          const mapped = remapStudioBehaviorParameter(
+            value,
+            uses.saved.get(name),
+            uses.draft?.get(name),
+            referenceMaps,
+          );
+          if (mapped !== undefined) updates.set(name, mapped);
+        } catch (error) {
+          if (!(error instanceof StudioBehaviorReferenceRemapError)) throw error;
+          const source = error.field === 'draftSource' ? ' draft' : '';
+          throw new StudioDocumentError(
+            409,
+            'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
+            `diagram.settings.studio.${scope === 'sprite' ? 'behaviorInstances' : 'frameBehaviors'}.${index}.parameters.${name}`,
+            `“${definition.name}”${source} (${error.line}:${error.column}): ${error.message}`,
+          );
         }
       }
       for (const [name, mapped] of updates) instance.parameters[name] = mapped;

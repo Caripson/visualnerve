@@ -2,7 +2,9 @@ import type { BehaviorDefinition } from '../behaviors/document';
 import {
   compileStudioBehavior,
   type BehaviorLocation,
+  type BehaviorParameter,
   type BehaviorProgram,
+  type BehaviorValue,
 } from '../behaviors/language';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { behaviorLineBreak, scanBehaviorLine } from '../behaviors/source-lexer';
@@ -166,59 +168,128 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   return { statements, targets, origins };
 }
 
-/** Includes named values flowing through local and persistent Behavior state. */
-export function studioBehaviorReferenceParameters(
-  program: BehaviorProgram,
-): ReadonlyMap<StudioBehaviorReferenceTarget, ReadonlySet<string>> {
-  const { targets, origins } = analyzeStudioReferences(program);
-  const parameters = new Map<StudioBehaviorReferenceTarget, Set<string>>();
-  for (const [operand, target] of targets) {
-    for (const name of origins(operand).parameters) {
-      const names = parameters.get(target);
-      if (names) names.add(name);
-      else parameters.set(target, new Set([name]));
-    }
-  }
-  return parameters;
-}
-
-export function mapStudioBehaviorReference(
+function mapStudioBehaviorReference(
   maps: ReferenceMaps,
   target: StudioBehaviorReferenceTarget,
   value: string,
   location: BehaviorLocation,
+  field?: StudioBehaviorReferenceRemapError['field'],
 ) {
   if (target !== 'senderBindings') return maps[target]?.get(value) ?? value;
   const sprite = maps.behaviorInstances?.get(value);
   const frame = maps.frameBehaviors?.get(value);
   if (sprite && frame && sprite !== frame)
-    throw new StudioBehaviorReferenceRemapError(location, 'The sender Behavior ID is ambiguous.');
+    throw new StudioBehaviorReferenceRemapError(
+      location,
+      'The sender Behavior ID is ambiguous.',
+      field,
+    );
   return sprite ?? frame ?? value;
 }
 
-/** Find ordinary local/property reads that can observe a source literal. */
-function* aliasReads(value: unknown): Generator<Expression> {
+function* textReads(value: unknown): Generator<Expression> {
   if (!value || typeof value !== 'object') return;
   const expression = value as Expression;
-  if (expression.type === 'text' && aliasKey(expression)) yield expression;
-  else for (const child of Object.values(value)) yield* aliasReads(child);
+  if (expression.type === 'text' && (expression.kind === 'parameter' || aliasKey(expression)))
+    yield expression;
+  else for (const child of Object.values(value)) yield* textReads(child);
 }
 
-function ordinaryLiteralOrigins(
-  analysis: ReturnType<typeof analyzeStudioReferences>,
-): Set<LiteralOrigin> {
-  const { statements, targets, origins } = analysis;
-  const literals = new Set<LiteralOrigin>();
+/** Values observed outside a typed identity operand must retain their text meaning. */
+function* ordinaryTextOperands({
+  statements,
+  targets,
+}: ReturnType<typeof analyzeStudioReferences>): Generator<Expression> {
   for (const statement of statements) {
     if (statement.kind === 'writeLocal' || statement.kind === 'writeProperty') continue;
     for (const [key, value] of Object.entries(statement)) {
       if (key === 'body' || key === 'otherwise') continue;
-      for (const expression of aliasReads(value)) {
-        if (targets.has(expression)) continue;
-        for (const origin of origins(expression).literals) literals.add(origin);
-      }
+      for (const expression of textReads(value)) if (!targets.has(expression)) yield expression;
     }
   }
+}
+
+type ParameterUses = {
+  parameter: BehaviorParameter;
+  targets: Set<StudioBehaviorReferenceTarget>;
+  ordinary?: BehaviorLocation;
+};
+
+/** Includes named values flowing through local and persistent Behavior state. */
+export function studioBehaviorParameterUses(
+  program: BehaviorProgram,
+): ReadonlyMap<string, ParameterUses> {
+  const analysis = analyzeStudioReferences(program);
+  const { targets, origins } = analysis;
+  const parameters = new Map<string, ParameterUses>(
+    program.parameters.map((parameter) => [parameter.name, { parameter, targets: new Set() }]),
+  );
+  for (const [operand, target] of targets)
+    for (const name of origins(operand).parameters) parameters.get(name)!.targets.add(target);
+  for (const operand of ordinaryTextOperands(analysis))
+    for (const name of origins(operand).parameters) parameters.get(name)!.ordinary ??= operand;
+  return parameters;
+}
+
+/** One saved binding value must satisfy every known use in the source and compatible draft. */
+export function remapStudioBehaviorParameter(
+  bound: BehaviorValue | undefined,
+  saved: ParameterUses | undefined,
+  draft: ParameterUses | undefined,
+  maps: ReferenceMaps,
+): string | undefined {
+  if (!saved?.targets.size && !draft?.targets.size) return;
+  const uses = [
+    ['source', saved],
+    ['draftSource', draft],
+  ] as const;
+  const requests: {
+    value: BehaviorValue | undefined;
+    field: StudioBehaviorReferenceRemapError['field'];
+    location: BehaviorLocation;
+    ordinary?: boolean;
+  }[] = [];
+  let replacement: string | undefined;
+  for (const [field, usage] of uses) {
+    if (!usage) continue;
+    const { parameter, ordinary, targets } = usage;
+    const value = bound ?? parameter.defaultValue;
+    if (ordinary || parameter.type !== 'text')
+      requests.push({ value, field, location: ordinary ?? parameter, ordinary: !!ordinary });
+    for (const target of targets) {
+      const desired =
+        typeof value === 'string'
+          ? mapStudioBehaviorReference(maps, target, value, parameter, field)
+          : value;
+      if (typeof desired === 'string' && desired !== value) replacement ??= desired;
+      requests.push({ value: desired, field, location: parameter });
+    }
+  }
+  if (replacement === undefined) return;
+  if (!saved && draft)
+    throw new StudioBehaviorReferenceRemapError(
+      draft.parameter,
+      `The draft target “${draft.parameter.name}” needs a parameter in the saved source before copying.`,
+      'draftSource',
+    );
+  const conflict = requests.find(({ value }) => value !== replacement);
+  if (conflict) {
+    const { name } = (saved ?? draft)!.parameter;
+    throw new StudioBehaviorReferenceRemapError(
+      conflict.location,
+      conflict.ordinary
+        ? `“${name}” is also used as ordinary text. Use a separate parameter for the target before copying.`
+        : `“${name}” uses incompatible values for its references. Use separate parameters before copying.`,
+      conflict.field,
+    );
+  }
+  return replacement;
+}
+
+function ordinaryLiteralOrigins(analysis: ReturnType<typeof analyzeStudioReferences>) {
+  const literals = new Set<LiteralOrigin>();
+  for (const operand of ordinaryTextOperands(analysis))
+    for (const origin of analysis.origins(operand).literals) literals.add(origin);
   return literals;
 }
 
