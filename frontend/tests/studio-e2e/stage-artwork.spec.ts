@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { CastContent } from '../../src/studio/document';
 import { openWorkspace } from './fixtures';
 
@@ -95,6 +95,7 @@ async function openArtwork(page: Page) {
 }
 
 test('styles Stage artwork and activates the native fullscreen button with the keyboard', async ({
+  browserName,
   page,
 }) => {
   const stage = await openArtwork(page);
@@ -128,6 +129,15 @@ test('styles Stage artwork and activates the native fullscreen button with the k
   await expect(clipped).toHaveCSS('pointer-events', 'none');
   await button.focus();
   await page.keyboard.press('Tab');
+  if (
+    browserName === 'webkit' &&
+    process.platform === 'darwin' &&
+    !(await edge.evaluate((element) => element === document.activeElement))
+  ) {
+    // macOS WebKit can require Option+Tab to reach form controls.
+    await button.focus();
+    await page.keyboard.press('Alt+Tab');
+  }
   await expect(edge).toBeFocused();
   await button.press('Space');
   await expect(stage.locator(`[data-sprite-id="${originalFront}"]`)).toBeHidden();
@@ -136,6 +146,129 @@ test('styles Stage artwork and activates the native fullscreen button with the k
 
 test.describe('Stage touch input', () => {
   test.use({ hasTouch: true });
+
+  test('keeps the Stage palette reachable in portrait and scrolls the rail without moving the canvas in landscape', async ({
+    browserName,
+    context,
+    page,
+  }) => {
+    const stage = await openArtwork(page);
+    const palette = page.getByRole('group', { name: 'Stage tools', exact: true });
+    const tools = [
+      'Select and move',
+      'Draw rectangle',
+      'Draw circle',
+      'Add text',
+      'Add button',
+    ].map((name) => palette.getByRole('button', { name, exact: true }));
+    const first = tools[0];
+    const last = tools[tools.length - 1];
+    const centerHit = (control: Locator) =>
+      control.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+    const paletteScroll = () => palette.evaluate((element) => element.scrollTop);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page
+      .getByRole('navigation', { name: 'Studio panels', exact: true })
+      .getByRole('button', { name: 'Stage', exact: true })
+      .tap();
+    await expect(palette).toBeVisible();
+    for (const control of tools) {
+      await expect(control).toBeEnabled();
+      await expect.poll(() => centerHit(control)).toBe(true);
+      const bounds = (await control.boundingBox())!;
+      expect(bounds.width).toBeGreaterThanOrEqual(44);
+      expect(bounds.height).toBeGreaterThanOrEqual(44);
+    }
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(page.locator('.application')).toHaveAttribute('data-compact-layout', 'true');
+    await expect.poll(() => centerHit(first)).toBe(true);
+    await expect.poll(() => centerHit(last)).toBe(false);
+    const canvasBounds = await stage.boundingBox();
+    const canvasTransform = () =>
+      stage
+        .locator('.react-flow__viewport')
+        .evaluate((element) => getComputedStyle(element).transform);
+    const originalTransform = await canvasTransform();
+    const rail = (await palette.boundingBox())!;
+    await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 2);
+    await page.mouse.wheel(0, 360);
+    await expect.poll(paletteScroll).toBeGreaterThan(0);
+    await expect.poll(() => centerHit(last)).toBe(true);
+    expect(await stage.boundingBox()).toEqual(canvasBounds);
+    expect(await canvasTransform()).toBe(originalTransform);
+
+    await first.focus();
+    await expect.poll(() => centerHit(first)).toBe(true);
+    let tab = 'Tab';
+    for (const [index, control] of tools.slice(1).entries()) {
+      await page.keyboard.press(tab);
+      if (
+        index === 0 &&
+        browserName === 'webkit' &&
+        process.platform === 'darwin' &&
+        !(await control.evaluate((element) => element === document.activeElement))
+      ) {
+        // macOS WebKit can require Option+Tab to reach form controls.
+        await first.focus();
+        tab = 'Alt+Tab';
+        await page.keyboard.press(tab);
+      }
+      await expect(control).toBeFocused();
+      await expect.poll(() => centerHit(control)).toBe(true);
+    }
+    expect(await stage.boundingBox()).toEqual(canvasBounds);
+    expect(await canvasTransform()).toBe(originalTransform);
+
+    const text = palette.getByRole('button', { name: 'Add text', exact: true });
+    await text.press('Enter');
+    const textPlacement = page.getByRole('group', { name: 'Place text on Stage', exact: true });
+    await expect(textPlacement).toBeFocused();
+    await textPlacement.press('Escape');
+    await expect(textPlacement).toBeHidden();
+    await expect(text).toBeFocused();
+    await expect.poll(() => centerHit(text)).toBe(true);
+
+    await last.tap();
+    const drawing = page.getByRole('group', { name: 'Place button on Stage', exact: true });
+    await expect(drawing).toBeVisible();
+    const area = (await drawing.boundingBox())!;
+    const from = { x: Math.round(area.x + area.width * 0.26), y: Math.round(area.y + 22) };
+    const to = { x: from.x + 70, y: from.y + 32 };
+    const outline = drawing.locator('.studio-shape-outline');
+    const touch = browserName === 'chromium' ? await context.newCDPSession(page) : undefined;
+    if (touch) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      try {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
+        await expect(outline).toBeVisible();
+      } finally {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
+    } else {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(to.x, to.y, { steps: 4 });
+        await expect(outline).toBeVisible();
+      } finally {
+        await page.mouse.up();
+      }
+    }
+    const dialog = page.getByRole('dialog', { name: 'Add button to Stage', exact: true });
+    await dialog
+      .getByRole('textbox', { name: 'Button label', exact: true })
+      .fill('Landscape action');
+    await dialog.getByRole('button', { name: 'Create content', exact: true }).tap();
+    await expect(dialog).toBeHidden();
+    await expect(
+      stage.getByRole('button', { name: 'Select sprite Landscape action', exact: true }),
+    ).toBeVisible();
+  });
 
   test('keeps a scrubbed button disabled and takes a touch in live fullscreen', async ({
     page,

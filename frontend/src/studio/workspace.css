@@ -140,22 +140,39 @@
 }
 
 .studio-stage-tools {
+  --studio-stage-tool-size: 33px;
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
   gap: 3px;
-  width: 42px;
+  inline-size: max-content;
+  min-block-size: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  touch-action: pan-y;
   padding: 5px 4px;
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   background: var(--surface);
+}
+
+.application[data-compact-layout='true'] .studio-stage-tools {
+  --studio-stage-tool-size: 44px;
+}
+
+@media (any-pointer: coarse) {
+  .studio-stage-tools {
+    --studio-stage-tool-size: 44px;
+  }
 }
 
 .studio-stage-tools button {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 100%;
-  min-width: 0;
-  min-height: 33px;
+  inline-size: var(--studio-stage-tool-size);
+  min-block-size: var(--studio-stage-tool-size);
   padding: 0;
   border-color: transparent;
   background: transparent;
