@@ -69,6 +69,16 @@ type ValueOrigins = {
   parameters: Set<string>;
   fields: Set<string>;
 };
+type EventComparison = {
+  targets: ReadonlySet<StudioBehaviorEventTarget>;
+  identity: ValueOrigins;
+};
+type ReferenceUse = StudioBehaviorReferenceTarget | EventComparison;
+type CrossDomainComparison = {
+  left: ReadonlySet<StudioBehaviorEventTarget>;
+  right: ReadonlySet<StudioBehaviorEventTarget>;
+  location: BehaviorLocation;
+};
 
 function localKey(slot: number) {
   return `local:${slot}`;
@@ -81,6 +91,12 @@ function propertyKey(name: string) {
 function aliasKey(value: Expression) {
   if (value.kind === 'local') return localKey(value.slot);
   if (value.kind === 'property') return propertyKey(value.name);
+}
+
+function referencedEventDomains({ fields }: ValueOrigins) {
+  return new Set(
+    [...fields].map((field) => eventTargets.get(field)).filter((target) => target !== undefined),
+  );
 }
 
 function analyzeStudioReferences(program: BehaviorProgram) {
@@ -136,16 +152,8 @@ function analyzeStudioReferences(program: BehaviorProgram) {
     return result;
   }
 
-  function eventTarget(operand: Expression) {
-    if (operand.type !== 'text') return;
-    const { fields, parameters, literals } = origins(operand);
-    if (parameters.size || literals.size) return;
-    const kinds = new Set([...fields].map((field) => eventTargets.get(field)));
-    if (kinds.size === 1) return kinds.values().next().value;
-  }
-
-  const targets = new Map<Expression, StudioBehaviorReferenceTarget>();
-  const comparisons: { left: Expression; right: Expression }[] = [];
+  const targets = new Map<Expression, ReferenceUse>();
+  const crossDomainComparisons: CrossDomainComparison[] = [];
   for (const statement of statements) {
     switch (statement.kind) {
       case 'physics':
@@ -164,36 +172,31 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       case 'if':
         for (const condition of statement.conditions) {
           if (condition.kind !== 'comparison' || condition.left.type !== 'text') continue;
-          comparisons.push(condition);
-          const left = eventTarget(condition.left);
-          const right = eventTarget(condition.right);
-          if (left && !right) targets.set(condition.right, left);
-          else if (right && !left) targets.set(condition.left, right);
+          const { left, right } = condition;
+          const leftOrigins = origins(left);
+          const rightOrigins = origins(right);
+          const leftDomains = referencedEventDomains(leftOrigins);
+          const rightDomains = referencedEventDomains(rightOrigins);
+          if (leftDomains.size && (rightOrigins.literals.size || rightOrigins.parameters.size))
+            targets.set(right, { targets: leftDomains, identity: leftOrigins });
+          if (rightDomains.size && (leftOrigins.literals.size || leftOrigins.parameters.size))
+            targets.set(left, { targets: rightDomains, identity: rightOrigins });
+          if (leftDomains.size && rightDomains.size)
+            crossDomainComparisons.push({ left: leftDomains, right: rightDomains, location: left });
         }
         break;
     }
   }
-  return { statements, targets, comparisons, origins };
+  return { statements, targets, origins, crossDomainComparisons };
 }
 
 /** A mixed alias can still read the event identity on one path. */
 export function* studioBehaviorEventReferences(program: BehaviorProgram) {
-  const { comparisons, origins } = analyzeStudioReferences(program);
-  for (const { left, right } of comparisons) {
-    for (const [identity, operand] of [
-      [left, right],
-      [right, left],
-    ]) {
-      const targets = new Set(
-        [...origins(identity).fields]
-          .map((field) => eventTargets.get(field))
-          .filter((target) => target !== undefined),
-      );
-      if (!targets.size) continue;
-      const { literals, parameters } = origins(operand);
-      if (!literals.size && !parameters.size) continue;
-      for (const target of targets) yield { target, literals, parameters };
-    }
+  const { targets, origins } = analyzeStudioReferences(program);
+  for (const [operand, use] of targets) {
+    if (typeof use === 'string') continue;
+    const { literals, parameters } = origins(operand);
+    for (const target of use.targets) yield { target, literals, parameters };
   }
 }
 
@@ -238,6 +241,102 @@ function mapStudioBehaviorReference(
   return sprite ?? frame ?? value;
 }
 
+function studioEventIdentityMaps(maps: ReferenceMaps, target: StudioBehaviorEventTarget) {
+  return target === 'senderBindings'
+    ? [maps.behaviorInstances, maps.frameBehaviors]
+    : [maps[target]];
+}
+
+function changesKnownIdentityEquality(
+  leftIds: ReadonlyMap<string, string>,
+  rightIds: ReadonlyMap<string, string>,
+) {
+  const rightIdByNew = new Map([...rightIds].map(([oldId, newId]) => [newId, oldId]));
+  for (const [oldId, newId] of leftIds) {
+    const sameBefore = rightIds.get(oldId);
+    const sameAfter = rightIdByNew.get(newId);
+    if (
+      (sameBefore !== undefined && sameBefore !== newId) ||
+      (sameAfter !== undefined && sameAfter !== oldId)
+    )
+      return true;
+  }
+  return false;
+}
+
+function assertStableEventComparisons(
+  comparisons: readonly CrossDomainComparison[],
+  maps: ReferenceMaps,
+) {
+  const checked = new Set<string>();
+  for (const { left, right, location } of comparisons) {
+    for (const leftDomain of left) {
+      for (const rightDomain of right) {
+        if (leftDomain === rightDomain) continue;
+        const key = [leftDomain, rightDomain].sort().join('/');
+        if (checked.has(key)) continue;
+        checked.add(key);
+        const changes = studioEventIdentityMaps(maps, leftDomain).some(
+          (leftIds) =>
+            leftIds?.size &&
+            studioEventIdentityMaps(maps, rightDomain).some(
+              (rightIds) => rightIds?.size && changesKnownIdentityEquality(leftIds, rightIds),
+            ),
+        );
+        if (changes)
+          throw new StudioBehaviorReferenceRemapError(
+            location,
+            'Copying changes whether IDs from these two event fields can match. Use a comparison within one ID type before copying.',
+          );
+      }
+    }
+  }
+}
+
+function mapStudioTargetValue(
+  maps: ReferenceMaps,
+  completeEventMaps: boolean,
+  use: ReferenceUse,
+  value: string,
+  location: BehaviorLocation,
+  field?: StudioBehaviorReferenceRemapError['field'],
+) {
+  if (typeof use === 'string') return mapStudioBehaviorReference(maps, use, value, location, field);
+  const replacements: string[] = [];
+  const absentDomains: ReadonlyMap<string, string>[] = [];
+  for (const target of use.targets) {
+    const identities = studioEventIdentityMaps(maps, target).filter((map) => map !== undefined);
+    if (completeEventMaps && identities.every((ids) => !ids.has(value))) {
+      absentDomains.push(...identities);
+    } else {
+      replacements.push(mapStudioBehaviorReference(maps, target, value, location, field));
+    }
+  }
+  const replacement = replacements.find((candidate) => candidate !== value) ?? value;
+  if (
+    replacements.some((candidate) => candidate !== replacement) ||
+    absentDomains.some((ids) => [...ids.values()].includes(replacement))
+  )
+    throw new StudioBehaviorReferenceRemapError(
+      location,
+      'This comparison can read different types of event IDs. Use a separate comparison for each type before copying.',
+      field,
+    );
+  if (replacement === value) return value;
+  const { literals, parameters, fields } = use.identity;
+  if (
+    parameters.size ||
+    [...fields].some((name) => !eventTargets.has(name)) ||
+    [...literals].some((origin) => origin.value === value || origin.value === replacement)
+  )
+    throw new StudioBehaviorReferenceRemapError(
+      location,
+      'This comparison can also match ordinary text. Use a separate comparison for the event ID before copying.',
+      field,
+    );
+  return replacement;
+}
+
 function* textReads(value: unknown): Generator<Expression> {
   if (!value || typeof value !== 'object') return;
   const expression = value as Expression;
@@ -262,7 +361,7 @@ function* ordinaryTextOperands({
 
 type ParameterUses = {
   parameter: BehaviorParameter;
-  targets: Set<StudioBehaviorReferenceTarget>;
+  targets: Map<ReferenceUse, BehaviorLocation>;
   ordinary?: BehaviorLocation;
 };
 
@@ -273,10 +372,11 @@ export function studioBehaviorParameterUses(
   const analysis = analyzeStudioReferences(program);
   const { targets, origins } = analysis;
   const parameters = new Map<string, ParameterUses>(
-    program.parameters.map((parameter) => [parameter.name, { parameter, targets: new Set() }]),
+    program.parameters.map((parameter) => [parameter.name, { parameter, targets: new Map() }]),
   );
   for (const [operand, target] of targets)
-    for (const name of origins(operand).parameters) parameters.get(name)!.targets.add(target);
+    for (const name of origins(operand).parameters)
+      parameters.get(name)!.targets.set(target, operand);
   for (const operand of ordinaryTextOperands(analysis))
     for (const name of origins(operand).parameters) parameters.get(name)!.ordinary ??= operand;
   return parameters;
@@ -288,6 +388,7 @@ export function remapStudioBehaviorParameter(
   saved: ParameterUses | undefined,
   draft: ParameterUses | undefined,
   maps: ReferenceMaps,
+  completeEventMaps = false,
 ): string | undefined {
   if (!saved?.targets.size && !draft?.targets.size) return;
   const uses = [
@@ -307,13 +408,13 @@ export function remapStudioBehaviorParameter(
     const value = bound ?? parameter.defaultValue;
     if (ordinary || parameter.type !== 'text')
       requests.push({ value, field, location: ordinary ?? parameter, ordinary: !!ordinary });
-    for (const target of targets) {
+    for (const [target, location] of targets) {
       const desired =
         typeof value === 'string'
-          ? mapStudioBehaviorReference(maps, target, value, parameter, field)
+          ? mapStudioTargetValue(maps, completeEventMaps, target, value, location, field)
           : value;
       if (typeof desired === 'string' && desired !== value) replacement ??= desired;
-      requests.push({ value: desired, field, location: parameter });
+      requests.push({ value: desired, field, location });
     }
   }
   if (replacement === undefined) return;
@@ -394,11 +495,12 @@ function applySourceEdits(source: string, edits: readonly SourceEdit[]) {
   return result;
 }
 
-function remapSource(source: string, maps: ReferenceMaps) {
+function remapSource(source: string, maps: ReferenceMaps, completeEventMaps: boolean) {
   const compiled = compileStudioBehavior(source);
   if (!compiled.ok) return source;
   const analysis = analyzeStudioReferences(compiled.program);
-  const { targets, origins } = analysis;
+  const { targets, origins, crossDomainComparisons } = analysis;
+  assertStableEventComparisons(crossDomainComparisons, maps);
   const edits: SourceEdit[] = [];
   const indirect = new Map<LiteralOrigin, { value: string; location: BehaviorLocation }[]>();
   for (const [operand, target] of targets) {
@@ -410,7 +512,13 @@ function remapSource(source: string, maps: ReferenceMaps) {
       !fields.size &&
       [...literals].every(({ value }) => value === first.value)
     ) {
-      const replacement = mapStudioBehaviorReference(maps, target, first.value, operand);
+      const replacement = mapStudioTargetValue(
+        maps,
+        completeEventMaps,
+        target,
+        first.value,
+        operand,
+      );
       if (operand.kind === 'literal') {
         if (replacement !== first.value) edits.push({ ...operand, replacement, literal: first });
         continue;
@@ -422,7 +530,7 @@ function remapSource(source: string, maps: ReferenceMaps) {
     }
     for (const literal of literals) {
       const edit = {
-        value: mapStudioBehaviorReference(maps, target, literal.value, operand),
+        value: mapStudioTargetValue(maps, completeEventMaps, target, literal.value, operand),
         location: operand,
       };
       const others = indirect.get(literal);
@@ -453,17 +561,21 @@ function remapSource(source: string, maps: ReferenceMaps) {
 export function remapStudioBehaviorDefinitionReferences(
   definition: BehaviorDefinition,
   maps: ReferenceMaps,
+  completeEventMaps = false,
 ): BehaviorDefinition {
   if (
     definition.version !== BEHAVIOR_STUDIO_VERSION ||
     !Object.values(maps).some((map) => map.size)
   )
     return definition;
-  const source = remapSource(definition.source, maps);
+  const source = remapSource(definition.source, maps, completeEventMaps);
   let draftSource = definition.draftSource;
   if (draftSource !== undefined) {
     try {
-      draftSource = draftSource === definition.source ? source : remapSource(draftSource, maps);
+      draftSource =
+        draftSource === definition.source
+          ? source
+          : remapSource(draftSource, maps, completeEventMaps);
     } catch (error) {
       if (error instanceof StudioBehaviorReferenceRemapError)
         throw new StudioBehaviorReferenceRemapError(error, error.message, 'draftSource');

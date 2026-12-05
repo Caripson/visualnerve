@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
+import type { BehaviorDefinition } from '../../src/behaviors/document';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import { authored, openWorkspace } from './fixtures';
@@ -183,7 +184,7 @@ export async function openScriptedStage(
 
 export async function approveScriptedStageSource(
   page: Page,
-  fixture: Pick<ReturnType<typeof scriptedStageFixture>, 'spriteId' | 'definition'>,
+  fixture: { spriteId: string; definition: Pick<BehaviorDefinition, 'id' | 'name' | 'source'> },
   spriteName = actor,
 ) {
   const panel = page.getByRole('region', { name: 'Inspector panel', exact: true });

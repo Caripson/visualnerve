@@ -31,6 +31,7 @@ function remapStudioBehaviors(
   studio: StudioProjectV1,
   nodeIds: ReadonlyMap<string, string>,
   referenceMaps: ReferenceMaps,
+  completeEventMaps: boolean,
 ): Graph {
   const library = getBehaviorLibrary(graph);
   if (!library.definitions.length) return graph;
@@ -78,6 +79,7 @@ function remapStudioBehaviors(
             uses.saved.get(name),
             uses.draft?.get(name),
             referenceMaps,
+            completeEventMaps,
           );
           if (mapped !== undefined) updates.set(name, mapped);
         } catch (error) {
@@ -97,14 +99,15 @@ function remapStudioBehaviors(
 
   const copiedDefinitions = library.definitions.map((definition, index) => {
     try {
-      return remapStudioBehaviorDefinitionReferences(definition, referenceMaps);
+      return remapStudioBehaviorDefinitionReferences(definition, referenceMaps, completeEventMaps);
     } catch (error) {
       if (!(error instanceof StudioBehaviorReferenceRemapError)) throw error;
+      const source = error.field === 'draftSource' ? ' draft' : '';
       throw new StudioDocumentError(
         409,
         'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
         `diagram.settings.behaviors.definitions.${index}.${error.field}`,
-        `“${definition.name}” (${error.line}:${error.column}): ${error.message}`,
+        `“${definition.name}”${source} (${error.line}:${error.column}): ${error.message}`,
       );
     }
   });
@@ -224,17 +227,24 @@ export function remapStudioGraph(
     instance.sceneId = remap('scenes', instance.sceneId);
   const referenceMap = (...keys: (keyof StudioIdMap)[]) =>
     new Map(keys.flatMap((key) => [...(idMap?.[key] ?? []), ...maps[key]]));
-  const updated = remapStudioBehaviors(graph, studio, nodeIds, {
-    bodies: referenceMap('bodies'),
-    exploreControls: referenceMap('exploreControls'),
-    colliders: referenceMap('colliders'),
-    markers: referenceMap('markers'),
-    sprites: referenceMap('sprites'),
-    scenes: referenceMap('scenes'),
-    spans: referenceMap('spans'),
-    behaviorInstances: referenceMap('behaviorInstances'),
-    frameBehaviors: referenceMap('frameBehaviors'),
-  });
+  const updated = remapStudioBehaviors(
+    graph,
+    studio,
+    nodeIds,
+    {
+      bodies: referenceMap('bodies'),
+      exploreControls: referenceMap('exploreControls'),
+      colliders: referenceMap('colliders'),
+      markers: referenceMap('markers'),
+      sprites: referenceMap('sprites'),
+      scenes: referenceMap('scenes'),
+      spans: referenceMap('spans'),
+      behaviorInstances: referenceMap('behaviorInstances'),
+      frameBehaviors: referenceMap('frameBehaviors'),
+    },
+    // A clone enumerates every authored identity, including those from a supplied history map.
+    clone,
+  );
   validateStudioProject(studio, updated);
   if (idMap)
     for (const key of studioIdentityCollections)

@@ -10,6 +10,7 @@ import {
 } from '../src/studio/behavior-reference-remap';
 import { createStudioIdMap, emptyStudioProject, getStudioProject } from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
+import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 
 const original = 'a0000000-0000-4000-8000-000000000001';
 const body = 'b0000000-0000-4000-8000-000000000002';
@@ -362,6 +363,149 @@ end`,
     );
   });
 
+  it('updates a comparison with a finite ordinary fallback and leaves unrelated text intact', () => {
+    const source = `property contact as text = "no contact"
+on spriteContactBegin
+  if event.tick < 3000 then
+    set contact to event.otherColliderId
+  end if
+  if "${original}" == contact then
+    signal score "${original}"
+  end if
+end`;
+    expect(remapStudioBehaviorDefinitionReferences(definition(source), maps).source).toBe(
+      source.replace(`"${original}" == contact`, `"${collider}" == contact`),
+    );
+  });
+
+  it.each([original, collider])('blocks a comparison whose fallback can match %s', (fallback) => {
+    const source = `on spriteContactBegin
+  local contact as text = event.otherColliderId
+  if event.tick > 3000 then
+    set contact to "${fallback}"
+  end if
+  if contact != "${original}" then
+    signal score "contact"
+  end if
+end`;
+    expect(() => remapStudioBehaviorDefinitionReferences(definition(source), maps)).toThrow(
+      expect.objectContaining({ field: 'source', line: 6, column: 17 }),
+    );
+  });
+
+  it('allows several event identity domains only when they agree on the replacement', () => {
+    const source = `on spriteContactBegin
+  local contact as text = event.otherColliderId
+  if event.tick > 3000 then
+    set contact to event.otherBodyId
+  end if
+  if contact == "${original}" then
+    signal score "contact"
+  end if
+end`;
+    expect(() => remapStudioBehaviorDefinitionReferences(definition(source), maps)).toThrow(
+      expect.objectContaining({ field: 'source', line: 6, column: 17 }),
+    );
+    expect(
+      remapStudioBehaviorDefinitionReferences(definition(source), {
+        ...maps,
+        bodies: maps.colliders,
+      }).source,
+    ).toBe(source.replace(original, collider));
+
+    const disjoint = { ...maps, bodies: new Map([[originalAlternate, body]]) };
+    expect(() => remapStudioBehaviorDefinitionReferences(definition(source), disjoint)).toThrow(
+      expect.objectContaining({ field: 'source', line: 6, column: 17 }),
+    );
+    expect(remapStudioBehaviorDefinitionReferences(definition(source), disjoint, true).source).toBe(
+      source.replace(original, collider),
+    );
+    const collision = { ...disjoint, bodies: new Map([[originalAlternate, collider]]) };
+    expect(() =>
+      remapStudioBehaviorDefinitionReferences(definition(source), collision, true),
+    ).toThrow(expect.objectContaining({ field: 'source', line: 6, column: 17 }));
+  });
+
+  it('protects direct cross-domain comparisons when their known equality would change', () => {
+    const saved = definition(`on spriteContactBegin
+  if event.bodyId == event.colliderId then
+    signal score "same ID"
+  end if
+end`);
+    const bodies = new Map([[original, body]]);
+    for (const colliderIds of [
+      new Map([[original, collider]]),
+      new Map([[originalAlternate, body]]),
+    ]) {
+      expect(() =>
+        remapStudioBehaviorDefinitionReferences(saved, { bodies, colliders: colliderIds }),
+      ).toThrow(expect.objectContaining({ field: 'source', line: 2, column: 6 }));
+    }
+    expect(
+      remapStudioBehaviorDefinitionReferences(saved, {
+        bodies,
+        colliders: new Map([[originalAlternate, collider]]),
+      }),
+    ).toBe(saved);
+  });
+
+  it('uses the entire project identity map when a contact alias can hold either kind of ID', () => {
+    const graph = createStudioPhysicsExample('bounce');
+    const floor = getStudioProject(graph)!.bodies!.find(({ type }) => type === 'static')!;
+    const library = getBehaviorLibrary(graph);
+    const source = `on spriteContactBegin
+  local contact as text = event.otherColliderId
+  if event.tick > 3000 then
+    set contact to event.otherBodyId
+  end if
+  if contact == "${floor.collider.id}" then
+    signal score "${floor.collider.id}"
+  end if
+end`;
+    const saved = setBehaviorLibrary(graph, {
+      ...library,
+      definitions: [{ ...library.definitions[0], source }],
+    });
+    const copied = remapStudioGraph(saved, new Map(), { clone: true });
+    const copiedFloor = getStudioProject(copied)!.bodies!.find(({ type }) => type === 'static')!;
+    expect(copiedFloor.collider.id).not.toBe(floor.collider.id);
+    expect(getBehaviorLibrary(copied).definitions[0].source).toBe(
+      source.replace(`== "${floor.collider.id}"`, `== "${copiedFloor.collider.id}"`),
+    );
+  });
+
+  it('remaps a saved binding in a mixed comparison and attributes a conflicting draft', () => {
+    const source = `parameter recipient as text
+on frameEntered
+  local current as text = event.sceneId
+  if event.tick > 3000 then
+    set current to "later"
+  end if
+  if current == recipient then
+    signal score "${scene}"
+  end if
+end`;
+    const identity = createStudioIdMap();
+    identity.scenes.set(scene, originalAlternate);
+    const safe = boundFrame(source, { recipient: scene });
+    const copied = remapStudioGraph(safe, new Map(), { idMap: identity });
+    expect(getStudioProject(copied)!.frameBehaviors![0].parameters.recipient).toBe(
+      originalAlternate,
+    );
+    expect(getBehaviorLibrary(copied).definitions[0].source).toBe(source);
+
+    const draft = source.replace('"later"', `"${scene}"`);
+    const unsafe = boundFrame(source, { recipient: scene }, draft);
+    expect(() => remapStudioGraph(unsafe, new Map(), { idMap: identity })).toThrow(
+      expect.objectContaining({
+        status: 409,
+        code: 'STUDIO_BEHAVIOR_REFERENCE_AMBIGUOUS',
+        issues: [expect.objectContaining({ path: recipientPath })],
+        message: expect.stringContaining('draft'),
+      }),
+    );
+  });
+
   it('remaps finite choices through shared local and persistent assignments when all uses agree', () => {
     const source = `property choice as text = "${original}"
 on frameEntered
@@ -422,7 +566,14 @@ end`;
     if (!compiled.ok) throw new Error(compiled.error.message);
     const uses = studioBehaviorParameterUses(compiled.program);
     expect(
-      Object.fromEntries([...uses].map(([name, { targets }]) => [name, [...targets]])),
+      Object.fromEntries(
+        [...uses].map(([name, { targets }]) => [
+          name,
+          [...targets.keys()].flatMap((use) =>
+            typeof use === 'string' ? [use] : [...use.targets],
+          ),
+        ]),
+      ),
     ).toEqual({
       floor: ['bodies'],
       marker: ['markers'],

@@ -10,6 +10,7 @@ import {
 } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace } from './fixtures';
+import { approveScriptedStageSource } from './scripted-stage';
 
 const originalName = 'Studio · Original literal targets';
 const copiedName = 'Studio · Copied literal targets';
@@ -28,6 +29,24 @@ async function importProject(page: Page, file: StudioEnvelope) {
   await expect(
     page.getByRole('heading', { name: file.graph.diagram.name, exact: true, level: 1 }),
   ).toBeVisible();
+}
+
+async function observeStudioWorker(page: Page) {
+  await page.addInitScript(() => {
+    const observed = window as Window & { latestStudioState?: StudioRunState };
+    window.Worker = class extends window.Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
+          if (data.kind === 'studio-state') observed.latestStudioState = data.state;
+        });
+      }
+    };
+  });
+  return () =>
+    page.evaluate(
+      () => (window as Window & { latestStudioState?: StudioRunState }).latestStudioState,
+    );
 }
 
 async function approveFrameSource(page: Page, source: string, name = sourceName) {
@@ -201,17 +220,7 @@ test('rejects a mixed target on copy and preserves a separate Score signal in th
     bindings: [],
   };
 
-  await page.addInitScript(() => {
-    const observed = window as Window & { latestStudioState?: StudioRunState };
-    window.Worker = class extends window.Worker {
-      constructor(url: string | URL, options?: WorkerOptions) {
-        super(url, options);
-        this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
-          if (data.kind === 'studio-state') observed.latestStudioState = data.state;
-        });
-      }
-    };
-  });
+  const workerState = await observeStudioWorker(page);
   await openWorkspace(page);
   await importProject(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
   const original = await exportStudio(page);
@@ -240,21 +249,105 @@ test('rejects a mixed target on copy and preserves a separate Score signal in th
   const mode = page.getByRole('group', { name: 'Studio mode', exact: true });
   await mode.getByRole('button', { name: 'Explore', exact: true }).click();
   await page.getByRole('button', { name: 'Play Explore', exact: true }).click();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => (window as Window & { latestStudioState?: StudioRunState }).latestStudioState,
-      ),
-    )
-    .toMatchObject({
-      explore: { values: { [copyControl]: 3 } },
-      trace: expect.arrayContaining([
-        expect.objectContaining({ kind: 'signal', signal: controlId, outcome: 'matched' }),
-      ]),
-    });
+  await expect.poll(workerState).toMatchObject({
+    explore: { values: { [copyControl]: 3 } },
+    trace: expect.arrayContaining([
+      expect.objectContaining({ kind: 'signal', signal: controlId, outcome: 'matched' }),
+    ]),
+  });
   await page.getByRole('button', { name: 'Stop Explore', exact: true }).click();
 
   await page.getByRole('button', { name: original.graph.diagram.name, exact: true }).click();
+  const reopened = await exportStudio(page);
+  expect(reopened.graph.diagram.id).toBe(original.graph.diagram.id);
+  expect(reopened.graph.diagram.settings.behaviors).toEqual(
+    original.graph.diagram.settings.behaviors,
+  );
+  expect(authored(reopened)).toEqual(authored(original));
+});
+
+test('copies a mixed contact filter and preserves its Score signal on the actual copied floor contact', async ({
+  page,
+}) => {
+  const graph = createStudioPhysicsExample('bounce');
+  graph.diagram.name = 'Studio · Original branching contact';
+  const project = getStudioProject(graph)!;
+  const floor = project.bodies!.find(({ type }) => type === 'static')!;
+  const colliderId = floor.collider.id;
+  const definition = graph.diagram.settings.behaviors!.definitions[0];
+  const cue = project.cues![0];
+  if (cue.action.kind !== 'wait') throw new Error('Expected the floor contact to release a wait.');
+  cue.action.signal = colliderId;
+  const sourceFor = (target: string, lateText: string) => `on spriteContactBegin
+  local contact as text = event.otherColliderId
+  if event.tick > 3000 then
+    set contact to ${JSON.stringify(lateText)}
+    signal score contact
+  end if
+  if contact == "${target}" then
+    set color of sprite to "#e05d32"
+    signal score "${colliderId}"
+  end if
+end`;
+  definition.source = sourceFor(colliderId, 'late contact');
+
+  const workerState = await observeStudioWorker(page);
+  await openWorkspace(page);
+  await importProject(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
+  const original = await exportStudio(page);
+  const candidate = structuredClone(original);
+  candidate.graph.diagram.name = 'Studio · Copied branching contact';
+  await importProject(page, candidate);
+
+  const copy = await exportStudio(page);
+  const copyProject = authored(copy);
+  const copiedFloor = copyProject.bodies!.find(({ type }) => type === 'static')!;
+  const copiedBall = copyProject.sprites.find(({ name }) => name === 'Ball')!;
+  const copiedDefinition = copy.graph.diagram.settings.behaviors!.definitions[0];
+  const copiedSource = sourceFor(copiedFloor.collider.id, 'late contact');
+  expect(copiedFloor.collider.id).not.toBe(colliderId);
+  expect(copiedDefinition.source).toBe(copiedSource);
+  expect(copyProject.cues![0].action).toMatchObject({ kind: 'wait', signal: colliderId });
+
+  await approveScriptedStageSource(
+    page,
+    { spriteId: copiedBall.id, definition: copiedDefinition },
+    'Ball',
+  );
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await score.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(workerState).toMatchObject({
+    trace: expect.arrayContaining([
+      expect.objectContaining({ kind: 'signal', signal: colliderId, outcome: 'matched' }),
+    ]),
+    physics: {
+      contacts: expect.arrayContaining([
+        expect.objectContaining({ kind: 'begin', tick: expect.any(Number) }),
+      ]),
+    },
+  });
+  await expect(
+    page.locator(`.studio-stage [data-sprite-id="${copiedBall.id}"] .studio-stage-shape`),
+  ).toHaveCSS('background-color', 'rgb(224, 93, 50)');
+
+  const ambiguous = structuredClone(original);
+  ambiguous.graph.diagram.name = 'Studio · Ambiguous branching contact';
+  ambiguous.graph.diagram.settings.behaviors!.definitions[0].draftSource = sourceFor(
+    colliderId,
+    colliderId,
+  );
+  await uploadProject(page, ambiguous);
+  await expect(page.getByText(/comparison can also match ordinary text/i)).toContainText(
+    `“${definition.name}” draft`,
+  );
+  await expect(
+    page.getByRole('heading', { name: candidate.graph.diagram.name, exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: ambiguous.graph.diagram.name, exact: true }),
+  ).toHaveCount(0);
+
+  await page.getByRole('button', { name: graph.diagram.name, exact: true }).click();
   const reopened = await exportStudio(page);
   expect(reopened.graph.diagram.id).toBe(original.graph.diagram.id);
   expect(reopened.graph.diagram.settings.behaviors).toEqual(
