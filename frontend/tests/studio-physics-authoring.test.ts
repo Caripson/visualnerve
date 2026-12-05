@@ -287,3 +287,69 @@ end`,
     getStudioProject(retargeted)!.frameBehaviors,
   );
 });
+
+it.each([
+  ['otherBodyId', true],
+  ['otherColliderId', false],
+] as const)('protects a saved contact predicate on %s', (field, enabled) => {
+  const graph = createStudioPhysicsExample('bounce');
+  const project = getStudioProject(graph)!;
+  const floor = project.bodies!.find(({ type }) => type === 'static')!;
+  const ball = project.bodies!.find(({ type }) => type === 'dynamic')!;
+  const binding = project.behaviorInstances![0];
+  const definition = getBehaviorLibrary(graph).definitions[0];
+  const target = { spriteId: binding.spriteId };
+  const contactId = field === 'otherBodyId' ? floor.id : floor.collider.id;
+  const otherId = field === 'otherBodyId' ? ball.id : ball.collider.id;
+  const condition =
+    field === 'otherBodyId' ? `event.${field} == "${contactId}"` : 'counterpart == filter';
+  const alias =
+    field === 'otherBodyId'
+      ? ''
+      : `  local counterpart as text = event.${field}
+  if event.tick > 3000 then
+    set counterpart to "late contact"
+  end if
+`;
+  const source = `parameter filter as text = "${contactId}"
+on spriteContactBegin
+${alias}  if ${condition} then
+    signal score "${floor.id}"
+  end if
+end`;
+  const saved = saveStudioBehaviorDefinition(graph, 'sprite', { ...definition, source });
+  const attached = setStudioBehaviorBinding(saved, target, { ...binding, enabled });
+
+  expect(() => removeStudioPhysicsBody(attached, floor.id)).toThrow(
+    expect.objectContaining({
+      status: 422,
+      code: 'STUDIO_BODY_IN_USE',
+      message: expect.stringContaining(definition.name),
+      issues: [
+        expect.objectContaining({
+          path: `diagram.settings.studio.bodies.${project.bodies!.indexOf(floor)}`,
+        }),
+      ],
+    }),
+  );
+
+  const retargeted =
+    field === 'otherBodyId'
+      ? saveStudioBehaviorDefinition(attached, 'sprite', {
+          ...definition,
+          source: source.replace(condition, `event.${field} == "${otherId}"`),
+          draftSource: source,
+        })
+      : setStudioBehaviorBinding(attached, target, {
+          ...binding,
+          enabled,
+          parameters: { filter: otherId },
+        });
+  const removed = removeStudioPhysicsBody(retargeted, floor.id);
+
+  expect(getStudioProject(removed)?.bodies).toEqual([ball]);
+  expect(getStudioProject(removed)?.behaviorInstances).toEqual(
+    getStudioProject(retargeted)?.behaviorInstances,
+  );
+  expect(getBehaviorLibrary(removed)).toEqual(getBehaviorLibrary(retargeted));
+});

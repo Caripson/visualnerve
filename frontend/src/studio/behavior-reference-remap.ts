@@ -1,6 +1,7 @@
 import type { BehaviorDefinition } from '../behaviors/document';
 import {
   compileStudioBehavior,
+  type BehaviorBindings,
   type BehaviorLocation,
   type BehaviorParameter,
   type BehaviorProgram,
@@ -139,6 +140,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
   }
 
   const targets = new Map<Expression, StudioBehaviorReferenceTarget>();
+  const comparisons: { left: Expression; right: Expression }[] = [];
   for (const statement of statements) {
     switch (statement.kind) {
       case 'physics':
@@ -157,6 +159,7 @@ function analyzeStudioReferences(program: BehaviorProgram) {
       case 'if':
         for (const condition of statement.conditions) {
           if (condition.kind !== 'comparison' || condition.left.type !== 'text') continue;
+          comparisons.push(condition);
           const left = eventTarget(condition.left);
           const right = eventTarget(condition.right);
           if (left && !right) targets.set(condition.right, left);
@@ -165,7 +168,40 @@ function analyzeStudioReferences(program: BehaviorProgram) {
         break;
     }
   }
-  return { statements, targets, origins };
+  return { statements, targets, comparisons, origins };
+}
+
+/** A mixed alias can still read the event identity on one path. */
+export function studioPhysicsIdentityFilter(
+  program: BehaviorProgram,
+  bodyId: string,
+  colliderId: string,
+): (bindings: BehaviorBindings) => boolean {
+  const { comparisons, origins } = analyzeStudioReferences(program);
+  const referencedParameters: { name: string; id: string }[] = [];
+  for (const { left, right } of comparisons) {
+    for (const [identity, operand] of [
+      [left, right],
+      [right, left],
+    ]) {
+      for (const field of origins(identity).fields) {
+        const target = eventTargets.get(field);
+        const id = target === 'bodies' ? bodyId : target === 'colliders' ? colliderId : undefined;
+        if (id === undefined) continue;
+        const { literals, parameters } = origins(operand);
+        if ([...literals].some(({ value }) => value === id)) return () => true;
+        for (const name of parameters) referencedParameters.push({ name, id });
+      }
+    }
+  }
+  const defaults = new Map(
+    program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
+  );
+  return (bindings) =>
+    referencedParameters.some(
+      ({ name, id }) =>
+        (Object.hasOwn(bindings, name) ? bindings[name] : defaults.get(name)) === id,
+    );
 }
 
 function mapStudioBehaviorReference(

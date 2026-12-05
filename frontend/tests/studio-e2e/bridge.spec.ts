@@ -2287,9 +2287,13 @@ test('REST and MCP edit saved physics bodies and keep live removal separate', as
 
     const definition = {
       id: randomUUID(),
-      name: 'Uses headless body',
+      name: 'Matches headless body contact',
       version: 4,
-      source: `on spriteEntered\n  apply impulse 1 0 to body "${headlessId}"\nend`,
+      source: `on spriteContactBegin
+  if event.otherBodyId == "${headlessId}" then
+    signal score "headless contact"
+  end if
+end`,
     };
     const target = { spriteId: light.id };
     const binding = {
@@ -2309,13 +2313,12 @@ test('REST and MCP edit saved physics bodies and keep live removal separate', as
     const removeHeadless = { type: 'physics.body.remove', bodyId: headlessId };
     const rejected = { baseVersion: bound.baseVersion, actions: [removeHeadless] };
     const inUse = await mcp(validate, 'POST', rejected, 422);
-    expect(inUse).toMatchObject({ code: 'STUDIO_BODY_IN_USE' });
+    expect(inUse).toMatchObject({
+      code: 'STUDIO_BODY_IN_USE',
+      error: expect.stringContaining(definition.name),
+    });
     expect(await rest(edits, 'POST', rejected, 422)).toEqual(inUse);
     expect(await readStudio()).toEqual(referenced);
-    await rest(edits, 'POST', {
-      baseVersion: bound.baseVersion,
-      actions: [{ type: 'behavior.binding.remove', target, bindingId: binding.id }],
-    });
 
     await test.step('select and edit an unprojected saved body in Physics world', async () => {
       const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
@@ -2327,6 +2330,22 @@ test('REST and MCP edit saved physics bodies and keep live removal separate', as
       const world = inspector.getByRole('region', { name: 'Physics world', exact: true });
       const picker = world.getByRole('combobox', { name: 'Physics body', exact: true });
       await picker.selectOption(headlessId);
+      const remove = world.getByRole('button', { name: 'Remove saved body', exact: true });
+      const confirmation = page.getByRole('dialog', { name: 'Remove saved body', exact: true });
+      const confirm = confirmation.getByRole('button', {
+        name: 'Confirm saved body removal',
+        exact: true,
+      });
+      await remove.click();
+      await confirm.click();
+      await expect(confirmation.getByRole('alert')).toContainText(definition.name);
+      expect(await readStudio()).toEqual(referenced);
+      await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await rest(edits, 'POST', {
+        baseVersion: bound.baseVersion,
+        actions: [{ type: 'behavior.binding.remove', target, bindingId: binding.id }],
+      });
+
       await world.getByRole('checkbox', { name: 'Show collider', exact: true }).check();
       const headless = project.bodies!.find(({ id }) => id === headlessId)!;
       const overlay = page.locator(`.studio-stage-collider[data-body-id="${headlessId}"]`);
@@ -2348,12 +2367,9 @@ test('REST and MCP edit saved physics bodies and keep live removal separate', as
       const edited = await readStudio();
       expect(edited.project?.sprites.some(({ bodyId }) => bodyId === headlessId)).toBe(false);
 
-      await world.getByRole('button', { name: 'Remove saved body', exact: true }).click();
-      const confirmation = page.getByRole('dialog', { name: 'Remove saved body', exact: true });
+      await remove.click();
       await expect(overlay).toBeVisible();
-      await confirmation
-        .getByRole('button', { name: 'Confirm saved body removal', exact: true })
-        .click();
+      await confirm.click();
       await expect(overlay).toHaveCount(0);
       await expect
         .poll(async () => (await readStudio()).project)

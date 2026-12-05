@@ -5,6 +5,7 @@ import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { ensureStudioScene, updateStudioSprite, withStudioProject } from './authoring';
+import { studioPhysicsIdentityFilter } from './behavior-reference-remap';
 import { studioBehaviorTargetsBody } from './behavior-references';
 import {
   getStudioProject,
@@ -338,7 +339,8 @@ export function updateStudioPhysicsBody(
   });
 }
 
-function savedBodyBehavior(graph: Graph, project: StudioProjectV1, bodyId: string) {
+function savedBodyBehavior(graph: Graph, project: StudioProjectV1, body: StudioPhysicsBody) {
+  const { id: bodyId, collider } = body;
   const definitions = new Map(
     getBehaviorLibrary(graph).definitions.map((definition) => [definition.id, definition]),
   );
@@ -349,20 +351,35 @@ function savedBodyBehavior(graph: Graph, project: StudioProjectV1, bodyId: strin
     ['sprite', project.behaviorInstances],
     ['frame', project.frameBehaviors],
   ] as const) {
-    const compiled = new Map<string, BehaviorProgram | undefined>();
+    const compiled = new Map<
+      string,
+      | { program: BehaviorProgram; hasFilter: ReturnType<typeof studioPhysicsIdentityFilter> }
+      | undefined
+    >();
     for (const attachment of attachments ?? []) {
       const { definitionId, parameters } = attachment;
       const definition = definitions.get(definitionId);
       if (definition?.version !== BEHAVIOR_STUDIO_VERSION) continue;
       if (!compiled.has(definitionId)) {
         const result = compileStudioBehavior(definition.source, definition.version, scope);
-        compiled.set(definitionId, result.ok ? result.program : undefined);
+        compiled.set(
+          definitionId,
+          result.ok
+            ? {
+                program: result.program,
+                hasFilter: studioPhysicsIdentityFilter(result.program, bodyId, collider.id),
+              }
+            : undefined,
+        );
       }
-      const program = compiled.get(definitionId);
+      const source = compiled.get(definitionId);
+      if (!source) continue;
       const self =
         'spriteId' in attachment && linkedSprites.has(attachment.spriteId) ? bodyId : undefined;
-      if (program && studioBehaviorTargetsBody(program, parameters, bodyId, self))
-        return definition.name;
+      if (studioBehaviorTargetsBody(source.program, parameters, bodyId, self))
+        return `“${definition.name}” targets this body. Retarget the command or remove the Behavior attachment first.`;
+      if (source.hasFilter(parameters))
+        return `“${definition.name}” compares an event identity with this body or its collider. Retarget the comparison or remove the Behavior attachment first.`;
     }
   }
 }
@@ -373,13 +390,13 @@ export function removeStudioPhysicsBody(graph: Graph, bodyId: string): Graph {
   const bodies = project.bodies ?? [];
   const index = bodies.findIndex(({ id }) => id === bodyId);
   if (index < 0) return graph;
-  const behavior = savedBodyBehavior(graph, project, bodyId);
-  if (behavior !== undefined)
+  const reference = savedBodyBehavior(graph, project, bodies[index]);
+  if (reference !== undefined)
     throw new StudioDocumentError(
       422,
       'STUDIO_BODY_IN_USE',
       `diagram.settings.studio.bodies.${index}`,
-      `“${behavior}” targets this body. Retarget the command or remove the Behavior attachment first.`,
+      reference,
     );
   return withStudioProject(graph, {
     ...project,

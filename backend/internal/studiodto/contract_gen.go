@@ -2751,7 +2751,7 @@ type StudioActionPhysicsBodyUpdate struct {
 	Type    string                   `json:"type"`
 }
 
-// StudioActionPhysicsBodyRemove. Remove the saved body, detach all sprite links and remove it from saved physics scenarios in the same edit. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE. Returns the requested UUID as id, including when the target is already absent.
+// StudioActionPhysicsBodyRemove. Remove the saved body, detach all sprite links and remove it from saved physics scenarios in the same edit. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A known command target or event identity comparison referencing the body or its collider in an attached Behavior returns 422 STUDIO_BODY_IN_USE. Returns the requested UUID as id, including when the target is already absent.
 type StudioActionPhysicsBodyRemove struct {
 	BodyID string `json:"bodyId"`
 	Type   string `json:"type"`

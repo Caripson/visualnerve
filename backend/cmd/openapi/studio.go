@@ -392,7 +392,7 @@ func addStudioSchemas(schemas object) {
 		enablePhysics,
 		setPhysicsLink,
 		behaviorAction("physics.body.update", []string{"bodyId", "changes"}, object{"bodyId": id, "changes": ref("StudioPhysicsBodyChanges")}),
-		remove("physics.body.remove", "bodyId", "Remove the saved body, detach all sprite links and remove it from saved physics scenarios in the same edit. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A static reference in an attached Behavior that would be invalidated by removal returns 422 STUDIO_BODY_IN_USE."),
+		remove("physics.body.remove", "bodyId", "Remove the saved body, detach all sprite links and remove it from saved physics scenarios in the same edit. A presentation property binding that reads the removed body remains saved and displays the authored value. Visual instances and existing run captures are preserved. A known command target or event identity comparison referencing the body or its collider in an attached Behavior returns 422 STUDIO_BODY_IN_USE."),
 		behaviorAction("physics.world.update", []string{"changes"}, object{"changes": ref("StudioPhysicsWorldChanges")}),
 		behaviorAction("physics.scenario.upsert", []string{"scenario"}, object{"scenario": ref("StudioPhysicsScenario")}),
 		remove("physics.scenario.remove", "scenarioId", "Remove the saved physics scenario. A referencing Explain reset step returns 422 STUDIO_PHYSICS_SCENARIO_IN_USE. Retarget or remove that step first. Existing runs continue with their original capture."),
