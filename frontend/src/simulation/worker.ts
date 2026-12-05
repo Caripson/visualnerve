@@ -291,7 +291,7 @@ function handleStudioCommand(
         break;
       case 'studio-reset':
         studio.reset();
-        studioResetRevision++;
+        studioResetRevision = command.resetRevision ?? studioResetRevision + 1;
         studioHistory = new StudioReplayHistory();
         studioTarget = 0;
         studioCatchup = false;

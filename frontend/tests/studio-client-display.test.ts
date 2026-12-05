@@ -64,12 +64,13 @@ function displayTransport() {
       {
         status = 'running',
         periodic = true,
-      }: { status?: StudioRunState['status']; periodic?: boolean } = {},
+        resetRevision = 0,
+      }: { status?: StudioRunState['status']; periodic?: boolean; resetRevision?: number } = {},
     ) {
       const snapshot: StudioWorkerViewUpdate = {
         kind: 'studio-state',
         state: { ...initial, status, tick },
-        resetRevision: 0,
+        resetRevision,
         ...(periodic ? { periodic: true } : {}),
       };
       worker.onmessage?.(new MessageEvent('message', { data: snapshot }));
@@ -204,6 +205,61 @@ it('expires only the missing input confirmation and lets the next command receiv
   confirm('2', 23);
   await next;
   expect(completed).toHaveBeenCalledExactlyOnceWith(23);
+  expect(vi.getTimerCount()).toBe(0);
+  client.dispose();
+});
+
+it('confirms overlapping resets only after publishing the matching Worker generations', async () => {
+  const { client, worker, update, publish, paint } = displayTransport();
+  const { signal } = new AbortController();
+  const published = () => update.mock.lastCall?.[0];
+  client.send({ kind: 'studio-reset' });
+  const first = vi.fn(published);
+  const second = vi.fn(published);
+  const firstResult = client.sendReset(signal).then(first);
+  const secondResult = client.sendReset(signal).then(second);
+  expect(worker.postMessage.mock.calls.slice(1)).toEqual([
+    [{ kind: 'studio-reset', resetRevision: 1 }],
+    [{ kind: 'studio-reset', resetRevision: 2 }],
+    [{ kind: 'studio-reset', resetRevision: 3 }],
+  ]);
+  publish(0, { status: 'paused', periodic: false, resetRevision: 1 });
+  await Promise.resolve();
+  expect(first).not.toHaveBeenCalled();
+  expect(second).not.toHaveBeenCalled();
+
+  const reset = publish(0, { status: 'paused', periodic: false, resetRevision: 2 });
+  expect(await firstResult).toBe(reset);
+  expect(second).not.toHaveBeenCalled();
+  const next = publish(1, { resetRevision: 3 });
+  await Promise.resolve();
+  expect(second).not.toHaveBeenCalled();
+  paint();
+  expect(await secondResult).toBe(next);
+  client.dispose();
+});
+
+it('expires or aborts a reset wait without confusing a later reset', async () => {
+  const { client, worker, publish } = displayTransport();
+  const authority = new AbortController();
+  const message = 'Studio Reset could not be confirmed. It may have taken effect.';
+  const reset = () => awaitStudioInputConfirmation(authority.signal, message, client.sendReset);
+  const expired = expect(reset()).rejects.toMatchObject({ status: 504, message });
+  await vi.advanceTimersByTimeAsync(10_000);
+  await expired;
+  expect(worker.terminate).not.toHaveBeenCalled();
+
+  const revoked = new Error('Revoked');
+  const pending = expect(reset()).rejects.toBe(revoked);
+  publish(0, { status: 'paused', periodic: false, resetRevision: 1 });
+  authority.abort(revoked);
+  await pending;
+
+  const current = new AbortController();
+  const earlier = client.sendReset(current.signal);
+  const later = client.sendReset(current.signal);
+  publish(0, { status: 'paused', periodic: false, resetRevision: 4 });
+  await Promise.all([earlier, later]);
   expect(vi.getTimerCount()).toBe(0);
   client.dispose();
 });

@@ -58,9 +58,11 @@ export function createStudioSimulationClient(
       onProgress?: () => void;
     }
   >();
+  const pendingResets = new Map<number, { resolve(): void; reject(reason: unknown): void }>();
   let closed: { reason: unknown } | undefined;
   let runtimeError: StorageError | undefined;
   let sequence = 0;
+  let resetRevision = 0;
   let latestFrame: StudioWorkerViewUpdate | undefined;
   let displayBehind = false;
   let displayRequest: number | undefined;
@@ -75,6 +77,14 @@ export function createStudioSimulationClient(
     hiddenTabFallback = undefined;
     latestFrame = undefined;
     displayBehind = false;
+  }
+  function publish(event: StudioWorkerViewUpdate) {
+    update(event);
+    if (event.kind !== 'studio-state') return;
+    for (const [revision, reset] of pendingResets) {
+      if (revision > event.resetRevision) break;
+      reset.resolve();
+    }
   }
   function flushFrame(frameAt?: number) {
     if (frameAt !== undefined && frameAt < nextDisplayAt) {
@@ -99,7 +109,7 @@ export function createStudioSimulationClient(
       lastDisplayAt = frameAt;
       nextDisplayAt = reducedDisplayUntil ? frameAt + reducedDisplayIntervalMs : 0;
     }
-    update(snapshot);
+    publish(snapshot);
   }
   function requestDisplay() {
     displayRequest ??= requestAnimationFrame(flushFrame);
@@ -107,6 +117,7 @@ export function createStudioSimulationClient(
   }
   const rejectPending = (reason: unknown) => {
     for (const request of pending.values()) request.reject(reason);
+    for (const reset of pendingResets.values()) reset.reject(reason);
   };
   const worker = createWorker();
   worker.onmessage = ({ data: event }: MessageEvent<StudioWorkerUpdate>) => {
@@ -140,7 +151,7 @@ export function createStudioSimulationClient(
       runtimeError = new StorageError(500, event.message);
       rejectPending(runtimeError);
     } else runtimeError = undefined;
-    update(event);
+    publish(event);
   };
   worker.onerror = (event) => failWorker(event.message || 'Simulation worker failed.');
   worker.onmessageerror = () => failWorker('Studio worker sent an unreadable response.');
@@ -166,7 +177,41 @@ export function createStudioSimulationClient(
 
   function send(command: StudioControlCommand) {
     if (closed) throw closed.reason;
-    worker.postMessage(command);
+    worker.postMessage(
+      command.kind === 'studio-reset' ? { ...command, resetRevision: ++resetRevision } : command,
+    );
+  }
+
+  async function sendReset(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (closed) throw closed.reason;
+    const revision = ++resetRevision;
+    return new Promise<void>((resolve, reject) => {
+      function cleanup() {
+        pendingResets.delete(revision);
+        signal.removeEventListener('abort', abort);
+      }
+      function fail(reason: unknown) {
+        cleanup();
+        reject(reason);
+      }
+      function abort() {
+        fail(signal.reason);
+      }
+      pendingResets.set(revision, {
+        resolve() {
+          cleanup();
+          resolve();
+        },
+        reject: fail,
+      });
+      signal.addEventListener('abort', abort, { once: true });
+      try {
+        worker.postMessage({ kind: 'studio-reset', resetRevision: revision });
+      } catch (error) {
+        fail(error);
+      }
+    });
   }
 
   async function sendAcknowledged(
@@ -232,6 +277,7 @@ export function createStudioSimulationClient(
   }
   return {
     send,
+    sendReset,
     sendPhysics: (command: StudioPhysicsCommand, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-physics-command', command }, signal),
     sendActivation: (intent: StudioActivationIntent, signal?: AbortSignal) =>

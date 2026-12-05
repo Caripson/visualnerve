@@ -173,7 +173,8 @@ test('clears Explore drafts on confirmed same-run resets from Score, REST and MC
     const { activeRunId } = (await rest<StudioDocument>({ path: studioPath })).body;
     expect(activeRunId).toBeTruthy();
     const runPath = `${studioPath}/runs/${activeRunId}`;
-    const read = () => rest<{ id: string; state: StudioRunState }>({ path: runPath });
+    type Run = { id: string; state: StudioRunState };
+    const read = () => rest<Run>({ path: runPath });
     const control = { path: `${runPath}/controls`, method: 'POST' as const };
     await draft.fill('5400');
     await apply.click();
@@ -209,21 +210,45 @@ test('clears Explore drafts on confirmed same-run resets from Score, REST and MC
     await test.step('REST Reset clears a focused draft even at the initial boundary', async () => {
       await draft.fill('7200');
       await draft.focus();
-      expect((await rest({ ...control, data: { kind: 'reset' } })).status).toBe(200);
+      expect(await rest<Run>({ ...control, data: { kind: 'reset' } })).toMatchObject({
+        status: 200,
+        body: { id: activeRunId, state: { tick: 0, status: 'paused', inputs: [] } },
+      });
       await assertReset();
       await expect(draft).toBeFocused();
     });
     await test.step('the next Worker publication can confirm MCP Reset when its first reply is delayed', async () => {
+      expect((await rest({ ...control, data: { kind: 'play' } })).status).toBe(200);
+      await expect.poll(async () => (await read()).body.state.tick).toBeGreaterThan(0);
+      await pause.click();
+      await expect(pause).toBeDisabled();
       await draft.fill('7200');
       await draft.focus();
+      const reserved = await rest<{ operationId: string }>({
+        path: '/operations',
+        method: 'POST',
+        data: {},
+      });
+      expect(reserved.status).toBe(201);
+      const { operationId } = reserved.body;
+      const resetCommand = { ...control, operationId, data: { kind: 'reset' } };
       await gate.evaluate((probe) => probe.arm());
-      const reset = mcp({ ...control, data: { kind: 'reset' } });
+      const reset = mcp<Run>(resetCommand);
       try {
         await expect.poll(() => gate.evaluate((probe) => probe.held())).toBe(true);
         await expect(draft).toHaveValue('7200');
         await expect(apply).toBeEnabled();
-        expect((await reset).status).toBe(200);
+        expect((await read()).body.state.tick).toBeGreaterThan(0);
+        expect((await rest({ path: `/operations/${operationId}` })).body).toMatchObject({
+          state: 'running',
+        });
         expect((await rest({ ...control, data: { kind: 'pause' } })).status).toBe(200);
+        const confirmed = await reset;
+        expect(confirmed).toMatchObject({
+          status: 200,
+          body: { id: activeRunId, state: { tick: 0, status: 'paused', inputs: [] } },
+        });
+        expect(await rest<Run>(resetCommand)).toEqual(confirmed);
         await assertReset();
         await expect(draft).toBeFocused();
         await draft.fill('5400');
@@ -233,6 +258,25 @@ test('clears Explore drafts on confirmed same-run resets from Score, REST and MC
       }
       await expect(draft).toHaveValue('5400');
       await expect(draft).toBeFocused();
+    });
+    await test.step('Stop cancels a Reset whose Worker state has not published', async () => {
+      await gate.evaluate((probe) => probe.arm());
+      const reset = rest<Run>({ ...control, data: { kind: 'reset' } });
+      try {
+        await expect.poll(() => gate.evaluate((probe) => probe.held())).toBe(true);
+        expect(await mcp({ ...control, data: { kind: 'stop' } })).toMatchObject({
+          status: 200,
+          body: { id: activeRunId, status: 'stopped' },
+        });
+        expect(await reset).toMatchObject({
+          status: 409,
+          body: { error: 'The Studio runtime ended. Play the current project again.' },
+        });
+      } finally {
+        await gate.evaluate((probe) => probe.release());
+        await reset;
+      }
+      expect((await read()).status).toBe(404);
     });
   } finally {
     await request.dispose();

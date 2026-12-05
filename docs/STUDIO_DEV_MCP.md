@@ -27,7 +27,7 @@ The OpenAPI reference marks preview-only paths with `x-visual-nerve-dev-only`. C
 | `POST /studio/commands` | Apply an ordered 1–32 action batch at `baseVersion`. Returns the resulting `baseVersion` and ordered results with each action's `type` and `id`. Original import and replacement actions also return `assetId`. |
 | `POST /studio/runs` | Start a paused run, pinned to saved inputs at `baseVersion`. Returns 201 with the run ID. |
 | `GET /studio/runs/{runId}` | Read the worker's latest model, Score, traces, and any Behavior, physics or Explore projection. |
-| `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Poll the matching GET for the next projection. Stop releases the worker and subsequent reads of that run return 404. |
+| `POST /studio/runs/{runId}/controls` | Submit one live run control and return the latest available snapshot. Reset waits for the rebuilt run to be published. Poll the matching GET for later projections. Stop releases the worker and subsequent reads of that run return 404. |
 | `POST /studio/player-packages/prepare` | Prepare a Player ZIP from the selected saved revision. Returns a package summary for review in the connected tab. |
 | `POST /studio/frame-exports` | Start a Stage SVG or PNG export job from a saved Score position or a published run snapshot. Returns 201 with the job status. |
 | `GET /studio/frame-exports/{jobId}` | Read a retained Stage frame export job's status, dimensions and outcome. |
@@ -130,7 +130,7 @@ When `GET /studio` reports `capabilities.behaviorFaultPause`, a v4 runtime fault
 
 A contact-driven chain can add or remove bodies up to 16 times. If a handler attempts another body change in the chain, `message` identifies the triggering contact and both body IDs. Use `instanceId`, `line` and `column` to find the rejected command, and `state.physics.contacts` to inspect the solver events that led to it.
 
-Play and live inputs issued against the fault pause return 409. An input already admitted before the fault can have a receipt even if dispatch never reached it. The input journal includes only commands reached by their phase, including the input that triggered the fault. Use read-only preview to inspect another frame, Reset to rebuild the original capture or Stop to release it. Poll GET after reset or stop for the current projection.
+Play and live inputs issued against the fault pause return 409. An input already admitted before the fault can have a receipt even if dispatch never reached it. The input journal includes only commands reached by their phase, including the input that triggered the fault. Use read-only preview to inspect another frame, Reset to rebuild the original capture or Stop to release it. A successful Reset confirms that the rebuilt run has been published, so a client can send Play immediately after the response.
 
 ## Prepare a Player package
 
@@ -528,4 +528,4 @@ Use `{"kind":"remove","bodyId":"<body UUID>"}` or `{"kind":"add","bodyId":"<body
 
 A successful physics control includes `acceptedPhysicsTick` from the worker. Concurrent REST and MCP retries with the same reserved operation ID submit one command and return the same acceptance tick. A malformed command returns 422. A state conflict returns 409 and the run can accept subsequent commands. After an interrupted reply, recover the original receipt before issuing a new operation. [OpenAPI](openapi.yaml)
 
-Physics, Explore and activation requests return 504 when the browser receives no Worker confirmation within 10 seconds. Reset interrupts older live commands still awaiting dispatch or confirmation with 409. An interrupted input may have affected playback before Reset. Recover the original receipt and inspect the current run state or input journal before submitting a fresh operation. Studio's local **Pause**, **Reset**, **Stop** and held-force release can proceed while an input is awaiting confirmation.
+Physics, Explore, activation and Reset requests return 504 when the browser receives no Worker confirmation within 10 seconds. Reset interrupts older live commands still awaiting dispatch or confirmation with 409. An interrupted input may have affected playback before Reset. A Reset may have taken effect before its reply timed out. Recover the original receipt and inspect the current run state or input journal before submitting a fresh operation. Studio's local **Pause**, **Reset**, **Stop** and held-force release can proceed while an input is awaiting confirmation.

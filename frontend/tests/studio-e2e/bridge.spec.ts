@@ -1438,17 +1438,20 @@ test('pauses at a reviewed sprite Behavior fault until Reset', async ({ page, pl
     expect(await captured.locator('pre > code').textContent()).toBe(definition.source);
     await diagnostics.getByRole('button', { name: 'Close Behavior diagnostics panel' }).click();
 
-    await reset.click();
-    await expect.poll(async () => (await readRun()).state?.behaviorFault).toBeUndefined();
-    await expect(warning).toBeHidden();
-    await expect(play).toBeEnabled();
-    const resetRun = await readRun();
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const [resetRun, retry] = await Promise.all([
+      rest<Run>(controls, 'POST', { kind: 'reset' }, 200, operationId),
+      mcp<Run>(controls, 'POST', { kind: 'reset' }, 200, operationId),
+    ]);
+    expect(retry).toEqual(resetRun);
     expect(resetRun).toMatchObject({
       status: 'paused',
       state: { tick: 0, inputs: [], pendingInputs: 0 },
     });
+    expect(resetRun.state?.behaviorFault).toBeUndefined();
     await mcp(controls, 'POST', { kind: 'play' });
     const activation = await rest<Run>(controls, 'POST', safeInput);
+    await expect(warning).toBeHidden();
     await expect
       .poll(async () => (await readRun()).state?.behaviors?.spriteOpacity)
       .toContainEqual(

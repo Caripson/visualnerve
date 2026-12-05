@@ -795,6 +795,7 @@ export class SimulationService {
     command: StudioControlCommand | { kind: 'studio-stop' } | { kind: 'studio-replay' },
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
     requestGrant?: AbortSignal,
+    { confirmReset = false }: { confirmReset?: boolean } = {},
   ) {
     const live = this.studioRuns.get(diagramId);
     if (!live || live.view.id !== id || !live.client)
@@ -851,16 +852,18 @@ export class SimulationService {
     }
     if (live.view.state?.behaviorFault && blockedByStudioBehaviorFault(command.kind))
       throw new StorageError(409, studioBehaviorFaultPauseMessage);
-    const confirmInput = async (
-      message: string,
-      send: (signal: AbortSignal) => Promise<number>,
-    ) => {
-      const signal = AbortSignal.any([
+    const confirmationSignal = () =>
+      AbortSignal.any([
         live.operation.signal,
         ...(controlScope ? [controlScope] : []),
         ...(requestGrant ? [requestGrant] : []),
         ...(live.bridgeGrant ? [live.bridgeGrant] : []),
       ]);
+    const confirmInput = async (
+      message: string,
+      send: (signal: AbortSignal) => Promise<number>,
+    ) => {
+      const signal = confirmationSignal();
       this.cancelStudioStart(diagramId);
       live.replay?.abort(new StudioReplayInterrupted());
       const tick = await awaitStudioInputConfirmation(signal, message, send);
@@ -920,16 +923,30 @@ export class SimulationService {
             : client.sendActivation(intent, confirmation),
       );
     }
-    if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
-    else {
-      this.cancelStudioStart(diagramId);
-      live.replay?.abort(new StudioReplayInterrupted());
+    if (command.kind === 'studio-stop') {
+      this.stopStudio(diagramId, id);
+      return;
+    }
+    this.cancelStudioStart(diagramId);
+    live.replay?.abort(new StudioReplayInterrupted());
+    if (command.kind !== 'studio-reset') {
       client.send(command);
-      if (command.kind === 'studio-reset') {
-        live.controlScope?.abort(new StudioControlReset());
-        live.controlScope = undefined;
-        if (live.view.lastReplay) live.view = { ...live.view, lastReplay: undefined };
-      }
+      return;
+    }
+    const reset = confirmReset
+      ? awaitStudioInputConfirmation(
+          confirmationSignal(),
+          'Studio Reset could not be confirmed. It may have taken effect.',
+          client.sendReset,
+        )
+      : client.send(command);
+    live.controlScope?.abort(new StudioControlReset());
+    live.controlScope = undefined;
+    if (live.view.lastReplay) live.view = { ...live.view, lastReplay: undefined };
+    if (reset) {
+      await reset;
+      await live.operation.check();
+      checkAuthority();
     }
   }
 

@@ -153,7 +153,8 @@ export function blockedByStudioBehaviorFault(
 
 export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
-  | StudioControlCommand
+  | Exclude<StudioControlCommand, { kind: 'studio-reset' }>
+  | { kind: 'studio-reset'; resetRevision?: number }
   | { kind: 'studio-replay'; requestId: string; reportProgress?: true }
   | { kind: 'studio-replay-cancel'; requestId: string }
   | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
