@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { authored, dragStudioItem, exportStudio, openWorkspace } from './fixtures';
 
 const title = 'Cast Behavior attachment targets';
 const sceneName = 'Opening';
@@ -201,7 +201,7 @@ test('attaches Cast Behaviors to artwork, a precise Score span, and a frame', as
     exact: true,
   });
 
-  await spriteAttach.dragTo(sprite);
+  await dragStudioItem(page, spriteAttach, sprite);
   const spriteBinding = await expectOpenedBinding(spriteEditor, spriteBehavior);
   const spriteBindingId = await spriteBinding.getAttribute('data-behavior-binding-id');
   const spriteEnabled = spriteBinding.getByRole('checkbox', { name: 'Enabled', exact: true });
@@ -217,7 +217,7 @@ test('attaches Cast Behaviors to artwork, a precise Score span, and a frame', as
   await spriteEnabled.check();
   await changeParameter(spriteBinding.getByRole('spinbutton', { name: 'amount' }), '41');
 
-  await spriteAttach.dragTo(spanButton(page, late));
+  await dragStudioItem(page, spriteAttach, spanButton(page, late));
   const lateBinding = await expectOpenedBinding(spanEditor(page, late), spriteBehavior);
   const lateId = await lateBinding.getAttribute('data-behavior-binding-id');
   await expect(page.locator(`[data-span-id="${late.id}"]`)).toHaveAttribute(
@@ -238,12 +238,9 @@ test('attaches Cast Behaviors to artwork, a precise Score span, and a frame', as
   await changeParameter(earlyBinding.getByRole('spinbutton', { name: 'amount' }), '27');
 
   const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
-  const rulerBounds = (await ruler.boundingBox())!;
-  await frameAttach.dragTo(ruler, {
-    targetPosition: {
-      x: (rulerBounds.width * (targetFrame + 0.5)) / frameCount,
-      y: rulerBounds.height / 2,
-    },
+  await dragStudioItem(page, frameAttach, ruler, {
+    x: (targetFrame + 0.5) / frameCount,
+    y: 0.5,
   });
   const frameEditor = page.getByRole('region', {
     name: `Frame Behaviors for ${sceneName} · Frame ${targetFrame}`,

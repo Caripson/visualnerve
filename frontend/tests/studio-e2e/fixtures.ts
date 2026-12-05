@@ -15,18 +15,49 @@ export async function openWorkspace(page: Page) {
   return password;
 }
 
-export async function dragCastMemberToStage(page: Page, member: Locator) {
-  const surface = page.locator('.studio-stage-surface');
-  await member.hover();
-  const { x, y, width, height } = (await surface.boundingBox())!;
-  const dropX = Math.round(x + width * 0.65);
-  const dropY = Math.round(y + height * 0.55);
+export function dragCastMemberToStage(page: Page, member: Locator) {
+  return dragStudioItem(page, member, page.locator('.studio-stage-surface'), { x: 0.65, y: 0.55 });
+}
+
+export async function dragStudioItem(
+  page: Page,
+  source: Locator,
+  target: Locator,
+  targetFraction = { x: 0.5, y: 0.5 },
+) {
+  const reveal = (locator: Locator) =>
+    locator.evaluate((element) =>
+      element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }),
+    );
+  const hitPoint = (locator: Locator, fraction: { x: number; y: number }) =>
+    locator.evaluate((element, fraction) => {
+      const bounds = element.getBoundingClientRect();
+      const x = bounds.left + bounds.width * fraction.x;
+      const y = bounds.top + bounds.height * fraction.y;
+      return { x, y, exposed: element.contains(document.elementFromPoint(x, y)) };
+    }, fraction);
+  const endpoints = async () => ({
+    from: await hitPoint(source, { x: 0.5, y: 0.5 }),
+    to: await hitPoint(target, targetFraction),
+  });
+
+  // Reveal both independently scrolling panels before WebKit presses the mouse.
+  await reveal(target);
+  await reveal(source);
+  await expect
+    .poll(async () => {
+      const { from, to } = await endpoints();
+      return from.exposed && to.exposed;
+    })
+    .toBe(true);
+  const { from, to } = await endpoints();
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   try {
-    await page.mouse.move(dropX, dropY, { steps: 20 });
+    await page.mouse.move(to.x, to.y, { steps: 20 });
     // WebKit needs another movement over the drop target to dispatch dragover.
-    await page.mouse.move(dropX + 1, dropY);
-    await page.mouse.move(dropX, dropY);
+    await page.mouse.move(to.x + 1, to.y);
+    await page.mouse.move(to.x, to.y);
   } finally {
     await page.mouse.up();
   }
