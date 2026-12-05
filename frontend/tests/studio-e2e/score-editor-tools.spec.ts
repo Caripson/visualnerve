@@ -86,6 +86,7 @@ async function openScore(page: Page, envelope: StudioEnvelope) {
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
   await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Studio', exact: true })).toBeVisible();
   return password;
 }
 
