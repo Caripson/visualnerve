@@ -127,6 +127,8 @@ Tabellen visar medianen över fem försök. För Play, Pause och Reset är varje
 
 Ett uppföljande diagnosprov delade upp tolv Reset i de två byggena. Från klick till utskick tog det 16,5–55,3 ms, från utskick till Workerns återställda läge 1,7–2,1 ms och från svar till bilden med Ready 2,1–19,5 ms. Mätningen pekar ut fasen före Worker-kommandot som nästa område att undersöka. Det kortare diagnosprovet fastställer ingen orsak till regressionsflaggan. [Reset per fas](acceptance/studio-browser-compiled-staging.json)
 
+Ytterligare sex Reset i det frysta staging-bygget `6538b96` mätte IndexedDB och Chromium samtidigt. Reset köade en lästransaktion för valvets behörighetskontroll 0,2–0,3 ms efter klicket. IndexedDB levererade läsresultatet efter 7,1–47,0 ms. Transaktionen avslutades 0,1–0,2 ms senare och Worker-kommandot skickades efter ytterligare 0,1 ms. Aktivitetsskrivningarna som registrerades under Paus slutfördes före Reset. Chromium tog emot läsbegäran i webbläsarprocessen efter 0,258–0,328 ms och levererade svaret till renderingsprocessen 0,27–0,35 ms efter att ett renderingspass hade delat upp sidan i lager. Tidsordningen lämnar öppet hur mycket av väntan som berodde på IndexedDB, meddelandeschemaläggningen mellan processerna eller renderingen. [Valvets behörighetskontroll vid Reset](acceptance/studio-browser-compiled-staging.json)
+
 ## Körningscykler och fysik
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)

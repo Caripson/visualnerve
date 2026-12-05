@@ -2671,5 +2671,172 @@
         ]
       }
     ]
+  },
+  "resetAuthorityDiagnostic": {
+    "revision": "6538b96c301b914fe9cf799844ab6e4f6391394c",
+    "fixtureSourceSHA256": "417a0e1ca7390ea1963787bf6b93c0e0acad7bc4bd6e40795dd89868da301d69",
+    "environment": {
+      "os": "darwin 27.0.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 15,
+      "memoryBytes": 25769803776,
+      "browser": "158.0.8127.108",
+      "browserType": "chromium",
+      "flags": [
+        "--disable-background-networking",
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP * ~NOTFOUND"
+      ],
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "headless": true,
+      "cpuThrottle": 1,
+      "attempts": 2,
+      "cycles": 3,
+      "playbackMs": 3000,
+      "cpuProfiling": false,
+      "navigation": "canonical staging HTTPS origin; all requests fulfilled from static local files or blocked",
+      "readyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock"
+    },
+    "measurement": "Trusted Score Pause and Reset in two fresh compiled editor contexts. Browser-native IndexedDB transaction/get/put markers and Chromium Mojo/render trace. Timing offsets use Reset click as zero except durations explicitly named otherwise.",
+    "recordedActivityWrites": [
+      {
+        "attempt": 1,
+        "interaction": "Pause",
+        "openedRelativeToFirstResetClickMs": -201,
+        "completedRelativeToFirstResetClickMs": -139.30000001192093
+      },
+      {
+        "attempt": 2,
+        "interaction": "Pause",
+        "openedRelativeToFirstResetClickMs": -148.69999998807907,
+        "completedRelativeToFirstResetClickMs": -140.59999999403954
+      }
+    ],
+    "samples": [
+      {
+        "attempt": 1,
+        "reset": 1,
+        "revision": 1,
+        "clickToSendMs": 47.599999994039536,
+        "sendToReceiptMs": 2.199999988079071,
+        "receiptToReadyFrameMs": 44.099999994039536,
+        "priorPauseClickMs": -200.10000002384186,
+        "authorityTransactionOpenedMs": 0.29999998211860657,
+        "authorityGetScheduledMs": 0.29999998211860657,
+        "authorityGetSucceededMs": 47.29999998211861,
+        "authorityTransactionCompleteMs": 47.5,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.328,
+        "rendererGetIpcReplyMs": 47.173,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 40.317,
+          "duration": 6.529
+        }
+      },
+      {
+        "attempt": 1,
+        "reset": 2,
+        "revision": 2,
+        "clickToSendMs": 41.5,
+        "sendToReceiptMs": 1.7999999821186066,
+        "receiptToReadyFrameMs": 5.100000023841858,
+        "priorPauseClickMs": -70.90000000596046,
+        "authorityTransactionOpenedMs": 0.19999998807907104,
+        "authorityGetScheduledMs": 0.29999998211860657,
+        "authorityGetSucceededMs": 41.19999998807907,
+        "authorityTransactionCompleteMs": 41.400000005960464,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.297,
+        "rendererGetIpcReplyMs": 41.219,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 35.535,
+          "duration": 5.413
+        }
+      },
+      {
+        "attempt": 1,
+        "reset": 3,
+        "revision": 3,
+        "clickToSendMs": 17.400000005960464,
+        "sendToReceiptMs": 1.9000000059604645,
+        "receiptToReadyFrameMs": 15.299999982118607,
+        "priorPauseClickMs": -85.7999999821186,
+        "authorityTransactionOpenedMs": 0.20000001788139343,
+        "authorityGetScheduledMs": 0.20000001788139343,
+        "authorityGetSucceededMs": 17.200000017881393,
+        "authorityTransactionCompleteMs": 17.30000001192093,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.258,
+        "rendererGetIpcReplyMs": 17.218,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 11.452,
+          "duration": 5.496
+        }
+      },
+      {
+        "attempt": 2,
+        "reset": 1,
+        "revision": 1,
+        "clickToSendMs": 7.700000017881393,
+        "sendToReceiptMs": 1.9000000059604645,
+        "receiptToReadyFrameMs": 34.89999997615814,
+        "priorPauseClickMs": -148,
+        "authorityTransactionOpenedMs": 0.30000001192092896,
+        "authorityGetScheduledMs": 0.30000001192092896,
+        "authorityGetSucceededMs": 7.4000000059604645,
+        "authorityTransactionCompleteMs": 7.600000023841858,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.317,
+        "rendererGetIpcReplyMs": 7.477,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 2.047,
+          "duration": 5.079
+        }
+      },
+      {
+        "attempt": 2,
+        "reset": 2,
+        "revision": 2,
+        "clickToSendMs": 19.299999982118607,
+        "sendToReceiptMs": 1.7000000178813934,
+        "receiptToReadyFrameMs": 15.5,
+        "priorPauseClickMs": -63,
+        "authorityTransactionOpenedMs": 0.19999998807907104,
+        "authorityGetScheduledMs": 0.29999998211860657,
+        "authorityGetSucceededMs": 19,
+        "authorityTransactionCompleteMs": 19.19999998807907,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.274,
+        "rendererGetIpcReplyMs": 18.998,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 13.311,
+          "duration": 5.414
+        }
+      },
+      {
+        "attempt": 2,
+        "reset": 3,
+        "revision": 3,
+        "clickToSendMs": 44.400000005960464,
+        "sendToReceiptMs": 1.699999988079071,
+        "receiptToReadyFrameMs": 2.800000011920929,
+        "priorPauseClickMs": -88,
+        "authorityTransactionOpenedMs": 0.20000001788139343,
+        "authorityGetScheduledMs": 0.30000001192092896,
+        "authorityGetSucceededMs": 44.099999994039536,
+        "authorityTransactionCompleteMs": 44.30000001192093,
+        "readwriteTransactionsOverlappingReset": 0,
+        "browserGetIpcReceivedMs": 0.258,
+        "rendererGetIpcReplyMs": 44.074,
+        "lastLayerizeBeforeGetReplyMs": {
+          "start": 38.32,
+          "duration": 5.481
+        }
+      }
+    ]
   }
 }
