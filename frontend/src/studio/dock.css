@@ -265,6 +265,11 @@
   visibility: hidden;
 }
 
+/* Keep the Charts renderer separate while Stage and Score repaint during playback. */
+.studio-dock-charts .react-flow__renderer {
+  will-change: transform;
+}
+
 .studio-dock-stage[data-preview='true'] {
   overflow: auto;
   border-inline-start: 1px solid var(--border);
