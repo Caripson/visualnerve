@@ -248,6 +248,7 @@ func addStudioSchemas(schemas object) {
 	})
 	schemas["StudioTrack"] = strictObject([]string{"id", "spanId", "property", "keyframes"}, object{
 		"id": id, "spanId": id, "property": property, "keyframes": behaviorArray(ref("StudioKeyframe")),
+		"reversedSampling": object{"type": "boolean", "enum": []bool{true}, "description": "A reversed track holds its first key before that key and uses the sprite's current authored value after its last key. Keys and easing still describe increasing Score frames."},
 	})
 	schemas["StudioDefinitionInput"] = strictObject([]string{"id", "name", "version", "source"}, object{
 		"id": behaviorID(), "name": behaviorText(120), "version": object{"type": "integer", "enum": []int{4}}, "source": behaviorText(16384),
@@ -333,11 +334,14 @@ func addStudioSchemas(schemas object) {
 	updateSpanRanges["description"] = "Replace the listed Score ranges together and validate the final scene. The start frame is inclusive and the end frame is exclusive. Each end must be after its start and within the saved scene. Invalid ranges, duplicate span IDs and unknown targets return 422. Spans keep their identities and keyframe tracks. The result id is the scene UUID. Identical ranges are a no-op. Changed ranges join the undoable batch, and existing run captures retain their saved ranges."
 	scaleSpanRanges := spanRangeAction("span.ranges.scale")
 	scaleSpanRanges["description"] = "Replace the listed Score ranges and proportionally retime their span-relative keyframes in the same edit. Frame offsets map between the first and last included frames and round to the nearest frame, with ties rounded up. A key on a one-frame source span stays at offset zero. Track and keyframe IDs, values and easing stay intact. If two keys of one track map to the same frame, the batch returns 422 STUDIO_KEYFRAME_COLLISION. The result id is the scene UUID. Identical ranges are a no-op. Existing run captures retain their saved timing."
+	selectedSpanIDs := object{"type": "array", "minItems": 1, "maxItems": studioSpanRangeEditLimit, "uniqueItems": true, "items": id}
 	copySpans := behaviorAction("span.copy", []string{"spanIds", "sceneId", "channelId", "frame"}, object{
-		"spanIds": object{"type": "array", "minItems": 1, "maxItems": studioSpanRangeEditLimit, "uniqueItems": true, "items": id},
+		"spanIds": selectedSpanIDs,
 		"sceneId": id, "channelId": id, "frame": frame,
 	})
 	copySpans["description"] = "Copy saved spans from one scene to a channel and frame in the same project. Align the earliest frame and topmost selected channel with the destination cell. Preserve the relative placement, duration, keyframes, media volume and attachments. Use fresh IDs while sharing Cast originals and independent model and physics objects. A collision, range error or unresolvable reference rejects the whole edit. The result id is the first new span and spanIds lists all new spans. Read the resulting IDs before using them in later commands."
+	reverseSpans := behaviorAction("span.reverse", []string{"spanIds", "sceneId"}, object{"spanIds": selectedSpanIDs, "sceneId": id})
+	reverseSpans["description"] = "Mirror the selected span ranges across their combined time window and their keyframes across each span. Channels, span and key IDs, durations, source media direction and attachments stay as authored. Ease-in and ease-out exchange roles, and the forward and reversed tracks produce mirrored visual samples. The final ranges are validated as one edit. An overlap rejects the edit with 422. Result id is the scene UUID."
 	setTempoPoint := behaviorAction("tempo.upsert", []string{"point"}, object{"point": ref("StudioTempoPoint")})
 	setTempoPoint["description"] = "Create or edit a Score tempo point using its saved ID. Each scene frame can have one point. A duplicate position returns 422 STUDIO_TEMPO_FRAME_IN_USE. Existing captures retain their tempo. Tempo controls only automatic Score arrivals."
 	setTransitionPoint := behaviorAction("transition.upsert", []string{"point"}, object{"point": ref("StudioTransitionPoint")})
@@ -407,6 +411,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("physics.material.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": material}),
 		behaviorAction("physics.gravity.update", []string{"gravityMps2"}, object{"gravityMps2": studioNumber(0, 100)}),
 		copySpans,
+		reverseSpans,
 	}
 	schemas["StudioAction"] = object{"oneOf": actions}
 	actionNames := make([]string, 0, len(actions))

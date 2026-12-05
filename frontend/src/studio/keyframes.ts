@@ -57,6 +57,12 @@ function easedProgress(progress: number, easing: StudioKeyframeEasing = 'linear'
   }
 }
 
+export function reverseStudioKeyframeEasing(easing: StudioKeyframeEasing | undefined) {
+  if (easing === 'ease-in') return 'ease-out';
+  if (easing === 'ease-out') return 'ease-in';
+  return easing;
+}
+
 export function interpolateStudioColor(from: string, to: string, progress: number): string {
   const left = Number.parseInt(from.slice(1), 16);
   const right = Number.parseInt(to.slice(1), 16);
@@ -68,7 +74,7 @@ export function interpolateStudioColor(from: string, to: string, progress: numbe
     .join('')}`;
 }
 
-/** Frames are span-local. Static values apply before the first keyframe; the final key holds through the span. */
+/** Frames are span-local. Reversal swaps which boundary holds a key and which reads the authored value. */
 export function evaluateStudioTrack(
   track: StudioTrack,
   offset: number,
@@ -80,14 +86,19 @@ export function evaluateStudioTrack(
       if (!before || keyframe.frame > before.frame) before = keyframe;
     } else if (!after || keyframe.frame < after.frame) after = keyframe;
   }
-  if (!before) return undefined;
-  const from = before.value;
-  if (!after || before.frame === offset) return typeof from === 'object' ? { ...from } : from;
-  const to = after.value;
-  const progress = easedProgress(
-    (offset - before.frame) / (after.frame - before.frame),
-    before.easing,
-  );
+  const reversed = track.reversedSampling;
+  if (before?.frame === offset || !before || !after) {
+    const key = before?.frame === offset ? before : reversed ? after : before;
+    const value = key?.value;
+    return typeof value === 'object' ? { ...value } : value;
+  }
+  const duration = after.frame - before.frame;
+  const time = reversed ? after.frame - offset : offset - before.frame;
+  const easing = reversed ? reverseStudioKeyframeEasing(before.easing) : before.easing;
+  // Keep the original argument order for exact RGB rounding after timeline reversal.
+  const from = reversed ? after.value : before.value;
+  const to = reversed ? before.value : after.value;
+  const progress = easedProgress(time / duration, easing);
   if (typeof from === 'number' && typeof to === 'number')
     return interpolateStudioNumber(from, to, progress);
   if (typeof from === 'string' && typeof to === 'string')

@@ -4322,6 +4322,100 @@ test('Score sprite copy uses one saved transaction and returns the same IDs on r
   }
 });
 
+test('Score reversal validates the whole group and retries without reversing it twice', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
+  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  const project = authored(envelope);
+  const [first, second] = project.spans;
+  const [{ id: sceneId }] = project.scenes;
+  const secondChannelId = randomUUID();
+  const blockerId = randomUUID();
+  second.channelId = secondChannelId;
+  project.channels.push({ id: secondChannelId, sceneId, name: 'Comparison' });
+  project.spans.push({ ...first, id: blockerId, firstFrame: 47, endFrame: 56 });
+  const firstKey = { id: randomUUID(), frame: 2, value: 0.4, easing: 'ease-in' } as const;
+  const lastKey = { id: randomUUID(), frame: 15, value: 0.9 };
+  project.tracks = [
+    { id: randomUUID(), spanId: first.id, property: 'opacity', keyframes: [firstKey, lastKey] },
+  ];
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'sequence.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${envelope.graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const validation = `${commands}/validate`;
+    const initial = await rest<StudioDocument>(studio);
+    expect(initial.capabilities.authoringActions).toContain('span.reverse');
+    const reverse = (baseVersion: number) => ({
+      baseVersion,
+      actions: [{ type: 'span.reverse', sceneId, spanIds: [first.id, second.id] }],
+    });
+    const rejected = await mcp(validation, 'POST', reverse(initial.baseVersion), 422);
+    expect(await rest(commands, 'POST', reverse(initial.baseVersion), 422)).toEqual(rejected);
+    expect(await rest<StudioDocument>(studio)).toEqual(initial);
+
+    await rest(commands, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [{ type: 'span.remove', spanId: blockerId }],
+    });
+    const before = await rest<StudioDocument>(studio);
+    const body = reverse(before.baseVersion);
+    expect(await rest(validation, 'POST', body)).toMatchObject({
+      baseVersion: before.baseVersion,
+      actionCount: 1,
+    });
+    expect(await rest<StudioDocument>(studio)).toEqual(before);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const result = await mcp<AuthoringResult>(commands, 'POST', body, 200, operationId);
+    expect(result).toMatchObject({
+      baseVersion: before.baseVersion + 1,
+      results: [{ type: 'span.reverse', id: sceneId }],
+    });
+    expect(await rest(commands, 'POST', body, 200, operationId)).toEqual(result);
+    const reversed = await rest<StudioDocument>(studio);
+    expect(reversed.project).toEqual({
+      ...before.project,
+      spans: [
+        { ...first, firstFrame: 30, endFrame: 60 },
+        { ...second, firstFrame: 0, endFrame: 30 },
+      ],
+      tracks: [
+        {
+          ...project.tracks[0],
+          reversedSampling: true,
+          keyframes: [
+            { id: firstKey.id, frame: 27, value: firstKey.value },
+            { ...lastKey, frame: 14, easing: 'ease-out' },
+          ],
+        },
+      ],
+    });
+    await rest(commands, 'POST', reverse(reversed.baseVersion));
+    expect((await rest<StudioDocument>(studio)).project).toEqual(before.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Score tempo changes presentation arrivals while REST and MCP preserve the native clock', async ({
   page,
   playwright,

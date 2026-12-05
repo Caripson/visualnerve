@@ -167,6 +167,8 @@ export interface StudioTrack {
   spanId: UUID;
   property: StudioTrackProperty;
   keyframes: StudioKeyframe[];
+  /** Reversed curves hold the first key and return to the authored value after the last key. */
+  reversedSampling?: true;
 }
 
 export function isStudioTrackProperty(value: unknown): value is StudioTrackProperty {
@@ -1045,7 +1047,7 @@ function validatePropertyBindingDestinations(
 }
 
 function track(value: unknown, path: string, fields: FieldCheck): asserts value is StudioTrack {
-  const item = fields(value, path, ['id', 'spanId', 'property', 'keyframes']);
+  const item = fields(value, path, ['id', 'spanId', 'property', 'keyframes'], ['reversedSampling']);
   identity(item.id, `${path}.id`);
   identity(item.spanId, `${path}.spanId`);
   const property = item.property;
@@ -1059,6 +1061,12 @@ function track(value: unknown, path: string, fields: FieldCheck): asserts value 
     `${path}.keyframes`,
     'Expected a keyframe collection.',
   );
+  if (Object.hasOwn(item, 'reversedSampling'))
+    requireValue(
+      item.reversedSampling === true,
+      `${path}.reversedSampling`,
+      'Use true for reversed sampling.',
+    );
   for (const [index, entry] of item.keyframes.entries()) {
     const keyframePath = `${path}.keyframes.${index}`;
     const keyframe = fields(entry, keyframePath, ['id', 'frame', 'value'], ['easing']);

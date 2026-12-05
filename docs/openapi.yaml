@@ -40203,6 +40203,38 @@
               "frame"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Mirror the selected span ranges across their combined time window and their keyframes across each span. Channels, span and key IDs, durations, source media direction and attachments stay as authored. Ease-in and ease-out exchange roles, and the forward and reversed tracks produce mirrored visual samples. The final ranges are validated as one edit. An overlap rejects the edit with 422. Result id is the scene UUID.",
+            "properties": {
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "spanIds": {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "enum": [
+                  "span.reverse"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spanIds",
+              "sceneId"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -40372,7 +40404,8 @@
                 "physics.scenario.remove",
                 "physics.material.update",
                 "physics.gravity.update",
-                "span.copy"
+                "span.copy",
+                "span.reverse"
               ],
               "type": "string"
             },
@@ -45608,6 +45641,13 @@
               "opacity"
             ],
             "type": "string"
+          },
+          "reversedSampling": {
+            "description": "A reversed track holds its first key before that key and uses the sprite's current authored value after its last key. Keys and easing still describe increasing Score frames.",
+            "enum": [
+              true
+            ],
+            "type": "boolean"
           },
           "spanId": {
             "format": "uuid",

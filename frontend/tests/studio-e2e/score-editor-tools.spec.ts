@@ -725,3 +725,134 @@ test('copies animated Score sprites as one undoable paste while retaining shared
     }),
   ).toBeFocused();
 });
+
+test('reverses a pasted Score sequence and preserves the source and copied identities', async ({
+  page,
+}) => {
+  const { envelope, primaryId } = scoreFixture();
+  const fixture = authored(envelope);
+  const [originalSpan] = fixture.spans;
+  fixture.tracks = [
+    {
+      id: randomUUID(),
+      spanId: originalSpan.id,
+      property: 'position',
+      keyframes: [
+        { id: randomUUID(), frame: 1, value: { xPx: 40, yPx: 32 }, easing: 'ease-in' },
+        { id: randomUUID(), frame: 4, value: { xPx: 130, yPx: 77 } },
+      ],
+    },
+    {
+      id: randomUUID(),
+      spanId: originalSpan.id,
+      property: 'opacity',
+      keyframes: [
+        { id: randomUUID(), frame: 1, value: 0.2, easing: 'ease-out' },
+        { id: randomUUID(), frame: 4, value: 0.56 },
+      ],
+    },
+  ];
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const editMenu = page.getByRole('menu', { name: 'Score edit actions', exact: true });
+  const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
+  const editAction = async (name: string) => {
+    await edit.press('Enter');
+    await editMenu.getByRole('menuitem', { name, exact: true }).press('Enter');
+  };
+  const seek = async (frame: number) => {
+    await ruler.press('Home');
+    for (let next = 10; next <= frame; next += 10) await ruler.press('PageUp');
+    for (let remainder = frame % 10; remainder > 0; remainder--) await ruler.press('ArrowRight');
+    await expect(ruler).toHaveAttribute('aria-valuenow', String(frame));
+  };
+  const expectSample = async (id: string, x: number, y: number, opacity: number) => {
+    const artwork = stageArtwork(page, id);
+    await expect(artwork).toHaveCSS('left', `${x}px`);
+    await expect(artwork).toHaveCSS('top', `${y}px`);
+    await expect(artwork).toHaveCSS('opacity', String(opacity));
+  };
+
+  await spanButton(originalSpan.id).press('Enter');
+  await editAction('Copy Sprites');
+  await expect(
+    score.getByRole('status').filter({ hasText: 'Copied one sprite span.' }),
+  ).toBeVisible();
+  await seek(30);
+  await editAction('Paste Sprites');
+  await expect(
+    score.getByRole('status').filter({ hasText: 'Pasted one sprite span.' }),
+  ).toBeVisible();
+  const pasted = authored(await exportStudio(page));
+  const copiedSpan = pasted.spans.find(({ id }) => !initial.spans.some((span) => span.id === id))!;
+  expect(copiedSpan.spriteId).not.toBe(primaryId);
+  expect(copiedSpan).toMatchObject({
+    channelId: originalSpan.channelId,
+    firstFrame: 30,
+    endFrame: 36,
+  });
+  const copiedTracks = pasted.tracks!.filter(({ spanId }) => spanId === copiedSpan.id);
+  expect(copiedTracks).toHaveLength(2);
+  for (const track of copiedTracks) {
+    const source = initial.tracks!.find(({ property }) => property === track.property)!;
+    expect(track.id).not.toBe(source.id);
+    for (const { id } of track.keyframes)
+      expect(source.keyframes.some((keyframe) => keyframe.id === id)).toBe(false);
+  }
+
+  await expectSample(copiedSpan.spriteId, 20, 20, 1);
+  await seek(32);
+  await expectSample(copiedSpan.spriteId, 50, 37, 0.4);
+  await seek(35);
+  await expectSample(copiedSpan.spriteId, 130, 77, 0.56);
+
+  const pastedButton = spanButton(copiedSpan.id);
+  await pastedButton.press('Shift+F10');
+  const spanMenu = page.getByRole('menu', { name: 'Score span actions', exact: true });
+  await expect(
+    spanMenu.getByRole('menuitem', { name: 'Reverse Sequence', exact: true }),
+  ).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(pastedButton).toBeFocused();
+  await editAction('Reverse Sequence');
+  await expect(
+    score.getByRole('status').filter({ hasText: 'Reversed the Score sequence.' }),
+  ).toBeVisible();
+  await expect(pastedButton).toHaveAttribute('aria-pressed', 'true');
+
+  await expectSample(copiedSpan.spriteId, 20, 20, 1);
+  await seek(33);
+  await expectSample(copiedSpan.spriteId, 50, 37, 0.4);
+  await seek(30);
+  await expectSample(copiedSpan.spriteId, 130, 77, 0.56);
+  await seek(2);
+  await expectSample(primaryId, 50, 37, 0.4);
+
+  const reversed = authored(await exportStudio(page));
+  expect(reversed.cast).toEqual(pasted.cast);
+  expect(reversed.sprites).toEqual(pasted.sprites);
+  expect(reversed.spans).toEqual(pasted.spans);
+  expect(reversed.tracks!.filter(({ spanId }) => spanId === originalSpan.id)).toEqual(
+    initial.tracks,
+  );
+  for (const track of copiedTracks) {
+    const next = reversed.tracks!.find(({ id }) => id === track.id)!;
+    expect(next).toMatchObject({ spanId: copiedSpan.id, reversedSampling: true });
+    expect(next.keyframes.map(({ id, frame }) => [id, frame])).toEqual(
+      track.keyframes.map(({ id, frame }) => [
+        id,
+        copiedSpan.endFrame - copiedSpan.firstFrame - 1 - frame,
+      ]),
+    );
+  }
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(pasted);
+  await seek(30);
+  await expectSample(copiedSpan.spriteId, 20, 20, 1);
+  await seek(35);
+  await expectSample(copiedSpan.spriteId, 130, 77, 0.56);
+});

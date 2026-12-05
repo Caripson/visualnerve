@@ -753,6 +753,7 @@ func (*StudioActionPhysicsScenarioRemove) isStudioActionVariant()    {}
 func (*StudioActionPhysicsMaterialUpdate) isStudioActionVariant()    {}
 func (*StudioActionPhysicsGravityUpdate) isStudioActionVariant()     {}
 func (*StudioActionSpanCopy) isStudioActionVariant()                 {}
+func (*StudioActionSpanReverse) isStudioActionVariant()              {}
 
 var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "member"}, path: []string{"type"}, values: []string{"cast.upsert"}},
@@ -810,6 +811,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "spriteId", "changes"}, path: []string{"type"}, values: []string{"physics.material.update"}},
 	{token: objectToken, required: []string{"type", "gravityMps2"}, path: []string{"type"}, values: []string{"physics.gravity.update"}},
 	{token: objectToken, required: []string{"type", "spanIds", "sceneId", "channelId", "frame"}, path: []string{"type"}, values: []string{"span.copy"}},
+	{token: objectToken, required: []string{"type", "spanIds", "sceneId"}, path: []string{"type"}, values: []string{"span.reverse"}},
 }
 
 func (value *StudioAction) UnmarshalJSON(data []byte) error {
@@ -929,6 +931,8 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioActionPhysicsGravityUpdate)
 	case 54:
 		decoded = new(StudioActionSpanCopy)
+	case 55:
+		decoded = new(StudioActionSpanReverse)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioAction: %w", err)
@@ -1050,6 +1054,8 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 53
 	case *StudioActionSpanCopy:
 		expected = 54
+	case *StudioActionSpanReverse:
+		expected = 55
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -2357,10 +2363,11 @@ type StudioTextStyle struct {
 }
 
 type StudioTrack struct {
-	ID        string           `json:"id"`
-	Keyframes []StudioKeyframe `json:"keyframes"`
-	Property  string           `json:"property"`
-	SpanID    string           `json:"spanId"`
+	ID               string           `json:"id"`
+	Keyframes        []StudioKeyframe `json:"keyframes"`
+	Property         string           `json:"property"`
+	ReversedSampling *bool            `json:"reversedSampling,omitempty"`
+	SpanID           string           `json:"spanId"`
 }
 
 type StudioTransitionPoint struct {
@@ -2799,6 +2806,13 @@ type StudioActionSpanCopy struct {
 	SceneID   string   `json:"sceneId"`
 	SpanIDs   []string `json:"spanIds"`
 	Type      string   `json:"type"`
+}
+
+// StudioActionSpanReverse. Mirror the selected span ranges across their combined time window and their keyframes across each span. Channels, span and key IDs, durations, source media direction and attachments stay as authored. Ease-in and ease-out exchange roles, and the forward and reversed tracks produce mirrored visual samples. The final ranges are validated as one edit. An overlap rejects the edit with 422. Result id is the scene UUID.
+type StudioActionSpanReverse struct {
+	SceneID string   `json:"sceneId"`
+	SpanIDs []string `json:"spanIds"`
+	Type    string   `json:"type"`
 }
 
 type StudioBehaviorRunProjectionInstancePropertiesItem struct {

@@ -64,6 +64,7 @@ interface StudioScoreProps {
   onOpenSpanScript?: (span: ScoreSpan) => void;
   onCopySprites?: (spanIds: readonly string[]) => boolean | void;
   onPasteSprites?: (channelId: string, frame: number) => readonly string[] | undefined;
+  onReverseSequence?: (spanIds: readonly string[]) => void;
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange, mediaVolume?: number) => void;
   onUpdateSpans?: (edits: StudioSpanRangeEdit[]) => void;
@@ -1166,6 +1167,7 @@ export function StudioScore({
   onOpenSpanScript,
   onCopySprites,
   onPasteSprites,
+  onReverseSequence,
   onAddChannel,
   onUpdateSpan,
   onUpdateSpans,
@@ -1477,8 +1479,9 @@ export function StudioScore({
   };
 
   const clipboardEditable = !!(onCopySprites || onPasteSprites);
+  const canEditSequence = !!onReverseSequence;
   const pasteAvailable = !!(onPasteSprites && spriteClipboardAvailable && channels.length);
-  const copySpanIds = (span?: ScoreSpan): string[] => {
+  const spanIdsForAction = (span?: ScoreSpan): string[] => {
     if (span && !selectedIds.has(span.id)) return [span.id];
     if (!span && selectedAudio) return [];
     return selectedSpans.map(({ id }) => id);
@@ -1525,7 +1528,7 @@ export function StudioScore({
     if (key === 'c' && onCopySprites) {
       const spanId = event.target.closest<HTMLElement>('[data-span-id]')?.dataset.spanId;
       const focusedSpan = spanId ? spans.get(spanId) : undefined;
-      const ids = copySpanIds(menu?.kind === 'span' ? menuSpan : focusedSpan);
+      const ids = spanIdsForAction(menu?.kind === 'span' ? menuSpan : focusedSpan);
       if (ids.length) act = () => onCopySprites(ids);
     } else if (key === 'v' && pasteAvailable) {
       const target = menu && menu.kind !== 'edit' ? menu.target : clipboardTarget(event.target);
@@ -1931,7 +1934,7 @@ export function StudioScore({
   const canDropBehavior = !!onDropBehavior;
   const canRemoveSpan = !!onRemoveSpan;
   const canCopyOnSpan = !!onCopySprites;
-  const canOpenSpanMenu = !!onOpenSpanScript || clipboardEditable;
+  const canOpenSpanMenu = !!onOpenSpanScript || clipboardEditable || canEditSequence;
   const spanShortcuts =
     [
       canRemoveSpan && 'Delete Backspace',
@@ -2222,17 +2225,16 @@ export function StudioScore({
   const menuItems: StudioContextMenuItem[] = [];
   const menuTarget =
     activeMenu && (activeMenu.kind === 'edit' ? clipboardTarget() : activeMenu.target);
-  const defaultCopyIds = copySpanIds();
+  const actionSpanIds = spanIdsForAction(menuSpan);
   if (menuSpan && onOpenSpanScript)
     menuItems.push({ label: 'Script', choose: () => onOpenSpanScript(menuSpan) });
   if (activeMenu && clipboardEditable && (activeMenu.kind !== 'span' || menuSpan)) {
-    const ids = menuSpan ? copySpanIds(menuSpan) : defaultCopyIds;
     menuItems.push(
       {
         label: 'Copy Sprites',
-        disabled: !onCopySprites || !ids.length,
+        disabled: !onCopySprites || !actionSpanIds.length,
         keyShortcuts: 'Control+C Meta+C',
-        choose: () => onCopySprites?.(ids),
+        choose: () => onCopySprites?.(actionSpanIds),
       },
       {
         label: 'Paste Sprites',
@@ -2245,6 +2247,12 @@ export function StudioScore({
       },
     );
   }
+  if (onReverseSequence && (activeMenu?.kind === 'edit' || menuSpan))
+    menuItems.push({
+      label: 'Reverse Sequence',
+      disabled: !actionSpanIds.length,
+      choose: () => onReverseSequence(actionSpanIds),
+    });
 
   return (
     <section
@@ -2276,7 +2284,7 @@ export function StudioScore({
         <span className="studio-score-scene" title={scene.name}>
           {scene.name}
         </span>
-        {clipboardEditable && (
+        {(clipboardEditable || canEditSequence) && (
           <button
             type="button"
             aria-label="Edit Score"

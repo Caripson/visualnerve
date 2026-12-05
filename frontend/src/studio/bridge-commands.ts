@@ -114,6 +114,7 @@ import {
 } from './property-binding-authoring';
 import type { StudioPropertyBinding } from './property-binding-definition';
 import { copyStudioScoreSprites, pasteStudioScoreSprites } from './score-clipboard';
+import { reverseStudioSpanSequence } from './score-sequence';
 
 const actionFields = {
   'cast.upsert': ['member'],
@@ -171,6 +172,7 @@ const actionFields = {
   'physics.material.update': ['spriteId', 'changes'],
   'physics.gravity.update': ['gravityMps2'],
   'span.copy': ['spanIds', 'sceneId', 'channelId', 'frame'],
+  'span.reverse': ['spanIds', 'sceneId'],
 } as const;
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
@@ -257,6 +259,14 @@ function fields(
 function stableId(value: unknown, path: string): string {
   if (typeof value !== 'string' || !uuid.test(value)) invalid(path, 'Provide a stable UUID.');
   return value;
+}
+
+function readSpanIds(value: unknown, path: string): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > studioSpanRangeEditLimit)
+    invalid(path, `Provide 1–${studioSpanRangeEditLimit} saved span IDs.`);
+  const ids = Array.from(value, (id, index) => stableId(id, `${path}.${index}`));
+  if (new Set(ids).size !== ids.length) invalid(path, 'Use distinct span IDs.');
+  return ids;
 }
 
 function identifier(value: unknown, path: string): string {
@@ -581,15 +591,7 @@ function applyAction(
       );
     }
     case 'span.copy': {
-      const { spanIds } = input;
-      if (
-        !Array.isArray(spanIds) ||
-        spanIds.length < 1 ||
-        spanIds.length > studioSpanRangeEditLimit
-      )
-        invalid(`${path}.spanIds`, `Provide 1–${studioSpanRangeEditLimit} saved span IDs.`);
-      const ids = Array.from(spanIds, (id, index) => stableId(id, `${path}.spanIds.${index}`));
-      if (new Set(ids).size !== ids.length) invalid(`${path}.spanIds`, 'Use distinct span IDs.');
+      const ids = readSpanIds(input.spanIds, `${path}.spanIds`);
       const target = {
         sceneId: stableId(input.sceneId, `${path}.sceneId`),
         channelId: stableId(input.channelId, `${path}.channelId`),
@@ -607,6 +609,11 @@ function applyAction(
             : {}),
         } satisfies StudioBridgeActionResult,
       };
+    }
+    case 'span.reverse': {
+      const sceneId = stableId(input.sceneId, `${path}.sceneId`);
+      const spanIds = readSpanIds(input.spanIds, `${path}.spanIds`);
+      return done(reverseStudioSpanSequence(graph, sceneId, spanIds, path), sceneId);
     }
     case 'span.ranges.update':
     case 'span.ranges.scale': {

@@ -229,6 +229,7 @@ import {
   pasteStudioScoreSprites,
   type StudioScoreClipboard,
 } from './score-clipboard';
+import { reverseStudioSpanSequence } from './score-sequence';
 import './workspace.css';
 
 type StagePosition = { xPx: number; yPx: number };
@@ -621,7 +622,7 @@ function StudioWorkspaceView({
   }>();
   const [scoreEditError, setScoreEditError] = useState('');
   const [scoreClipboard, setScoreClipboard] = useState<StudioScoreClipboard>();
-  const [scoreClipboardStatus, setScoreClipboardStatus] = useState<{
+  const [scoreActionStatus, setScoreActionStatus] = useState<{
     text: string;
     needsReview?: boolean;
   }>();
@@ -1315,14 +1316,14 @@ function StudioWorkspaceView({
 
   function copyScoreSprites(spanIds: readonly string[]) {
     setScoreEditError('');
-    setScoreClipboardStatus(undefined);
+    setScoreActionStatus(undefined);
     try {
       const current = useEditor.getState().graph;
       if (current?.diagram.id !== diagramId) throw new Error('Open the source Studio diagram.');
       const copied = copyStudioScoreSprites(current, spanIds);
       setScoreClipboard(copied);
       const count = copied.spanCount === 1 ? 'one sprite span' : `${copied.spanCount} sprite spans`;
-      setScoreClipboardStatus({ text: `Copied ${count}.` });
+      setScoreActionStatus({ text: `Copied ${count}.` });
       return true;
     } catch (cause) {
       setScoreEditError(cause instanceof Error ? cause.message : String(cause));
@@ -1333,7 +1334,7 @@ function StudioWorkspaceView({
   function pasteScoreSprites(channelId: string, frame: number) {
     if (!scoreClipboard || !scene) return;
     setScoreEditError('');
-    setScoreClipboardStatus(undefined);
+    setScoreActionStatus(undefined);
     try {
       let spanIds: readonly string[] = [];
       let rewrittenBehaviorCount = 0;
@@ -1351,12 +1352,34 @@ function StudioWorkspaceView({
       const count = spanIds.length === 1 ? 'one sprite span' : `${spanIds.length} sprite spans`;
       const needsReview = rewrittenBehaviorCount > 0;
       const review = needsReview ? ' Review rewritten Behaviors in Cast before enabling them.' : '';
-      setScoreClipboardStatus({ text: `Pasted ${count}.${review}`, needsReview });
+      setScoreActionStatus({ text: `Pasted ${count}.${review}`, needsReview });
       return spanIds;
     } catch (cause) {
       setScoreEditError(cause instanceof Error ? cause.message : String(cause));
       return undefined;
     }
+  }
+
+  function reverseScoreSequence(spanIds: readonly string[]) {
+    if (!scene) return;
+    setScoreActionStatus(undefined);
+    let changed = false;
+    if (
+      editAndReport(
+        'Reverse Score sequence',
+        (current) => {
+          const next = reverseStudioSpanSequence(current, scene.id, spanIds);
+          changed = next !== current;
+          return { graph: next };
+        },
+        setScoreEditError,
+      )
+    )
+      setScoreActionStatus({
+        text: changed
+          ? 'Reversed the Score sequence.'
+          : 'The selected sequence is already symmetric.',
+      });
   }
 
   function toggleScoreChannel(channelId: string, action: 'hide' | 'solo') {
@@ -3315,10 +3338,10 @@ function StudioWorkspaceView({
           </p>
         )}
         <p
-          className={scoreClipboardStatus?.needsReview ? 'notice' : 'studio-score-clipboard-status'}
+          className={scoreActionStatus?.needsReview ? 'notice' : 'studio-score-action-status'}
           role="status"
         >
-          {scoreClipboardStatus?.text}
+          {scoreActionStatus?.text}
         </p>
         <StudioScoreControls
           project={project}
@@ -3399,6 +3422,7 @@ function StudioWorkspaceView({
           spriteClipboardAvailable={!!scoreClipboard}
           onCopySprites={editable ? copyScoreSprites : undefined}
           onPasteSprites={editable ? pasteScoreSprites : undefined}
+          onReverseSequence={editable ? reverseScoreSequence : undefined}
           onSelectChannel={(id) => {
             scoreChannelChoice.current = id;
           }}
