@@ -1,6 +1,7 @@
 import type { WorkspaceOperation, WorkspaceStorage } from '../storage/contracts';
 
 const cancelled = () => new DOMException('This simulation action was cancelled.', 'AbortError');
+type ActionKind = 'command' | 'pacing' | 'read';
 
 /** UI continuations borrow a session; the engine retains its own run capability. */
 export class SimulationUIAction {
@@ -51,7 +52,7 @@ export class SimulationUIActions {
   private mounted = false;
   private lifetime = 0;
   private diagramId?: string;
-  private actions = new Map<SimulationUIAction, boolean>();
+  private actions = new Map<SimulationUIAction, ActionKind>();
   revision = 0;
 
   constructor(
@@ -82,14 +83,15 @@ export class SimulationUIActions {
     return this.mounted && this.currentDiagram() === diagramId && revision === this.revision;
   }
 
-  cancelPending() {
-    this.revision++;
-    for (const [action, interactive] of this.actions) if (interactive) action.dispose();
+  cancelPending(kind: 'command' | 'pacing' = 'command') {
+    if (kind === 'command') this.revision++;
+    for (const [action, pending] of this.actions) if (kind === pending) action.dispose();
   }
 
-  begin(diagramId: string, interactive = true) {
-    if (interactive)
-      for (const [previous, pending] of this.actions) if (pending) previous.dispose();
+  begin(diagramId: string, kind: ActionKind = 'command') {
+    // Pacing is a preference for the live run and can finish after the details sheet closes.
+    if (kind !== 'read')
+      for (const [previous, pending] of this.actions) if (kind === pending) previous.dispose();
     const lifetime = this.lifetime;
     const revision = this.revision;
     let action!: SimulationUIAction;
@@ -99,10 +101,10 @@ export class SimulationUIActions {
         this.mounted &&
         this.currentDiagram() === diagramId &&
         lifetime === this.lifetime &&
-        (!interactive || revision === this.revision),
+        (kind !== 'command' || revision === this.revision),
       () => this.actions.delete(action),
     );
-    this.actions.set(action, interactive);
+    this.actions.set(action, kind);
     return action;
   }
 }

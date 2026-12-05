@@ -9,6 +9,7 @@ export const simulationTime = (seconds: number) =>
 
 interface ActionProps {
   busy: boolean;
+  pacingBusy?: boolean;
   active: boolean;
   paused: boolean;
   canResume: boolean;
@@ -36,7 +37,7 @@ export function SimulationActions({
               ? t('simulator.run.rerunAccessible')
               : t('simulator.run.playAccessible')
         }
-        disabled={props.busy}
+        disabled={props.busy || props.pacingBusy}
         onClick={props.play}
       >
         <Play size={compact ? 19 : 15} />
@@ -82,7 +83,7 @@ export function SimulationStopActions({
         className={iconOnly ? 'simulation-icon-action' : undefined}
         aria-label={t('simulator.run.resetAccessible')}
         title={t('simulator.run.resetAccessible')}
-        disabled={props.busy || !props.hasRun}
+        disabled={props.busy || props.pacingBusy || !props.hasRun}
         onClick={props.reset}
       >
         <RotateCcw size={15} />

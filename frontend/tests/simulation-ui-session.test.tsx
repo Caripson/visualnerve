@@ -402,6 +402,53 @@ describe('simulation UI originating-session continuations', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('applies the newest live speed after closing Details before resuming the same run', async () => {
+    fixture.compact = true;
+    const runId = currentRun('paused');
+    await mount();
+    const before = JSON.stringify(useEditor.getState().graph);
+    const older = deferred<void>();
+    const latest = deferred<void>();
+    const passedAuthority: unknown[] = [];
+    const applied: unknown[] = [];
+    fixture.setSpeed.mockImplementation(async (_id, speed, beforeWrite, beforeDispatch) => {
+      await beforeWrite(db);
+      passedAuthority.push(speed);
+      await (speed === 'max' ? latest.promise : older.promise);
+      beforeDispatch();
+      applied.push(speed);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open simulation details' }));
+    const select = await screen.findByLabelText('Simulation speed');
+    fireEvent.change(select, { target: { value: '100' } });
+    await waitFor(() => expect(passedAuthority).toEqual([100]));
+    fireEvent.change(select, { target: { value: 'max' } });
+    await waitFor(() => expect(passedAuthority).toEqual([100, 'max']));
+    expect(screen.getByRole('button', { name: 'Stop simulation' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reset simulation' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to diagram' }));
+    const resume = screen.getByRole('button', { name: 'Resume simulation' });
+    expect(resume).toBeDisabled();
+    fireEvent.click(resume);
+    expect(fixture.control).not.toHaveBeenCalled();
+
+    await act(async () => latest.resolve());
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    await waitFor(() =>
+      expect(fixture.control).toHaveBeenCalledWith(runId, 'resume', {
+        origin: 'ui',
+        beforeWrite: expect.any(Function),
+      }),
+    );
+    await act(async () => older.resolve());
+    expect(applied).toEqual(['max']);
+    expect(fixture.start).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(JSON.stringify(useEditor.getState().graph)).toBe(before);
+  });
+
   it.each(['result', 'error'] as const)(
     'does not publish a saved-run %s from the previous unlocked session',
     async (completion) => {
@@ -430,6 +477,7 @@ describe('simulation UI originating-session continuations', () => {
 
   it('preserves resume, pause, stop, reset and live speed controls with initial-session guards', async () => {
     const runId = currentRun('paused');
+    fixture.view!.run.options.speed = 1;
     await mount();
     fixture.control.mockImplementation(async (_id, _action, options) => options.beforeWrite(db));
     fixture.setSpeed.mockImplementation(async (_id, _speed, beforeWrite) => beforeWrite(db));
@@ -444,6 +492,7 @@ describe('simulation UI originating-session continuations', () => {
       expect(screen.getByRole('button', { name: 'Resume simulation' })).toBeEnabled(),
     );
     expect(fixture.start).not.toHaveBeenCalled();
+    expect(fixture.setSpeed).not.toHaveBeenCalled();
     fixture.view = { ...fixture.view!, run: { ...fixture.view!.run, status: 'running' } };
     act(() => useEditor.setState({ message: 'Refresh simulation fixture' }));
     // Changing an observed graph field renders the real controller without changing its identity.
@@ -466,7 +515,12 @@ describe('simulation UI originating-session continuations', () => {
     }
     fireEvent.change(screen.getByLabelText('Simulation speed'), { target: { value: '100' } });
     await waitFor(() =>
-      expect(fixture.setSpeed).toHaveBeenCalledWith(runId, 100, expect.any(Function)),
+      expect(fixture.setSpeed).toHaveBeenCalledWith(
+        runId,
+        100,
+        expect.any(Function),
+        expect.any(Function),
+      ),
     );
     expect(screen.getByLabelText('Simulation speed')).toHaveValue('100');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

@@ -1609,13 +1609,16 @@ export class SimulationService {
     id: string,
     speed: SimulationSpeed,
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+    beforeDispatch?: () => void,
   ) {
     if (![1, 10, 100, 'max'].includes(speed))
       throw new StorageError(422, 'Simulation speed must be 1, 10, 100 or max.');
-    const run = await this.get(id);
+    await this.get(id);
     const live = this.requireLocalRun(id);
     await this.guard(live, live.origin, beforeWrite);
+    beforeDispatch?.();
     live.client?.send({ kind: 'speed', speed });
+    const run = live.view.run;
     live.view = { ...live.view, run: { ...run, options: { ...run.options, speed } } };
     this.emit();
     return structuredClone(live.view.run);

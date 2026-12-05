@@ -388,6 +388,8 @@ test.describe('Process Simulator in the Diagram layout', () => {
     await details.tap();
     await sheet.getByRole('button', { name: 'Reset simulation', exact: true }).tap();
     await expect(clock).toHaveText('0h 0m 0s');
+    await speed.selectOption('10');
+    await speed.selectOption('100');
     await speed.selectOption('max');
     await back.tap();
     await simulator.getByRole('button', { name: /^(Play|Resume|Rerun) simulation$/ }).tap();

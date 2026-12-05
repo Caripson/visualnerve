@@ -325,6 +325,8 @@ A run freezes its model, scenario, seed and options. Later edits do not rewrite 
 
 Changing the structure by adding or removing steps or connections, moving steps between subprocesses, or changing which shared resources they use detaches the old run from the canvas. An active run started with **Play** stops and keeps its actual partial result in **Saved runs**. Completed results stay unchanged; API/MCP runs continue independently against their captured model. Use **Play** to run the changed structure.
 
+On small screens, choose a speed in **Simulation details** and select **Back to diagram**. **Resume** continues the paused run at the selected speed.
+
 Changing speed does not improve business capacity or change the computed outcome. Use the same seed, horizon and finish-workload choice when comparing scenarios.
 
 ## Create a scenario without rewriting the baseline

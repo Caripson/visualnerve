@@ -850,6 +850,29 @@ end`,
     expect(latest().commands.at(-1)).toEqual({ kind: 'speed', speed: 10 });
     await expect(service.setSpeed(run.id, 3 as never)).rejects.toMatchObject({ status: 422 });
   });
+  it('checks whether a UI speed change is still current before sending it to the worker', async () => {
+    const run = await service.start(diagramId, model, { speed: 1 });
+    const cancelled = new DOMException('Another speed was selected.', 'AbortError');
+    await expect(
+      service.setSpeed(run.id, 100, undefined, () => {
+        throw cancelled;
+      }),
+    ).rejects.toBe(cancelled);
+    expect(latest().commands).toHaveLength(1);
+    expect((await service.get(run.id)).options.speed).toBe(1);
+  });
+  it('keeps the terminal result when a run finishes during a speed change', async () => {
+    const run = await service.start(diagramId, model, { speed: 1 });
+    const worker = latest();
+    const updated = await service.setSpeed(run.id, 100, async () => worker.finish());
+    expect(updated).toMatchObject({
+      id: run.id,
+      status: 'completed',
+      result: { status: 'completed' },
+    });
+    expect(worker.commands).toHaveLength(1);
+    expect((await service.get(run.id)).status).toBe('completed');
+  });
   it('reading archived runs does not change UI selection and reload reconstructs results', async () => {
     const a = await service.start(diagramId, model);
     latest().finish();

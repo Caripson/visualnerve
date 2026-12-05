@@ -74,7 +74,8 @@ export function SimulationFeature() {
   const [seed, setSeed] = useState(42);
   const [untilComplete, setUntilComplete] = useState(false);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setCommandBusy] = useState(false);
+  const [pacingBusy, setPacingBusy] = useState(false);
   const [, setControlsRevision] = useState(0);
   const [runs, setRuns] = useState<Awaited<ReturnType<typeof simulationService.list>>>([]);
   const uiActions = useMemo(
@@ -91,7 +92,10 @@ export function SimulationFeature() {
     const unsubscribe = useEditor.subscribe(() => {
       const previous = uiActions.revision;
       uiActions.observeDiagram();
-      if (uiActions.revision !== previous) setControlsRevision(uiActions.revision);
+      if (uiActions.revision !== previous) {
+        setControlsRevision(uiActions.revision);
+        setPacingBusy(false);
+      }
     });
     return () => {
       unsubscribe();
@@ -106,7 +110,8 @@ export function SimulationFeature() {
     setSettings(false);
     setScenarioId('');
     setError('');
-    setBusy(false);
+    setCommandBusy(false);
+    setPacingBusy(false);
     setRuns([]);
     setDetails(false);
     setMetricsOpen(true);
@@ -137,7 +142,7 @@ export function SimulationFeature() {
   }, [graph?.diagram.id, graph?.simulation?.nodes.length]);
   useEffect(() => {
     if (!graph?.simulation || !uiActions.isCurrent(graph.diagram.id)) return;
-    const action = uiActions.begin(graph.diagram.id, false);
+    const action = uiActions.begin(graph.diagram.id, 'read');
     void (async () => {
       await action.check();
       const saved = await simulationService.list(graph.diagram.id);
@@ -199,16 +204,18 @@ export function SimulationFeature() {
     // Selecting the same value can make every assumption setter a React no-op.
     // The rendered callbacks must still receive the newly invalidated revision.
     setControlsRevision(uiActions.revision);
-    setBusy(false);
+    setCommandBusy(false);
     change();
     return true;
   };
   async function perform(
     action: (job: SimulationUIAction) => Promise<unknown>,
     actionRevision = revision,
+    kind: 'command' | 'pacing' = 'command',
   ) {
     if (!uiActions.isCurrent(diagramId, actionRevision)) return;
-    const job = uiActions.begin(diagramId);
+    const job = uiActions.begin(diagramId, kind);
+    const setBusy = kind === 'pacing' ? setPacingBusy : setCommandBusy;
     setError('');
     setBusy(true);
     try {
@@ -296,6 +303,7 @@ export function SimulationFeature() {
   };
   const actions = {
     busy,
+    pacingBusy,
     active,
     paused,
     canResume,
@@ -306,11 +314,14 @@ export function SimulationFeature() {
       void perform((job) =>
         simulationService.control(view.run.id, 'pause', { origin: 'ui', beforeWrite: job.check }),
       ),
-    stop: () =>
-      view &&
+    stop: () => {
+      if (!view || !uiActions.isCurrent(diagramId, revision)) return;
+      uiActions.cancelPending('pacing');
+      setPacingBusy(false);
       void perform((job) =>
         simulationService.control(view.run.id, 'stop', { origin: 'ui', beforeWrite: job.check }),
-      ),
+      );
+    },
     reset: () =>
       view &&
       void perform((job) =>
@@ -325,8 +336,9 @@ export function SimulationFeature() {
         if (!changeControls(() => setSpeed(next))) return;
         if (view && active)
           void perform(
-            (job) => simulationService.setSpeed(view.run.id, next, job.check),
+            (job) => simulationService.setSpeed(view.run.id, next, job.check, job.assertCurrent),
             uiActions.revision,
+            'pacing',
           );
       }}
       duration={duration}
@@ -463,7 +475,7 @@ export function SimulationFeature() {
             >
               <SimulationWorkbench
                 close={() => changeControls(() => setDetails(false))}
-                busy={busy}
+                busy={busy || pacingBusy}
                 play={play}
                 runSettings={
                   <>
