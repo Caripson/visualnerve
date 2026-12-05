@@ -2492,6 +2492,7 @@ type StoryboardViewValue3d struct {
 	Mode   string        `json:"mode"`
 }
 
+// StudioActionCastUpsert. Create or edit shared Cast content by member UUID. A superseded image or media original is released if the final Cast has no reference to it. A later action in the same batch can reuse the original. Project size limits are checked per action before this cleanup.
 type StudioActionCastUpsert struct {
 	Member StudioCastMember `json:"member"`
 	Type   string           `json:"type"`

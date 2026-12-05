@@ -932,6 +932,58 @@ describe('Studio bridge edits', () => {
     expect(graph.diagram.settings.studio).toEqual({ schemaVersion: 8, opaque: 'preserve' });
   });
 
+  it('releases only superseded Cast originals absent from the final ordered batch', () => {
+    const { graph } = fixture();
+    const assets = ['AA==', 'AQ==', 'Ag=='].map((data, index) => ({
+      id: id(),
+      formatVersion: 1 as const,
+      encoding: 'base64' as const,
+      mime: 'image/png' as const,
+      byteLength: 1,
+      widthPx: 1,
+      heightPx: 1,
+      sha256: String(index).repeat(64),
+      data,
+    }));
+    const [first, second, unrelated] = assets;
+    const cast = [first, second].map(({ id: assetId }, index) => ({
+      id: id(),
+      name: `Image ${index}`,
+      content: { kind: 'asset' as const, assetId },
+    }));
+    const native = withStudioProject(graph, { ...emptyStudioProject(), assets, cast });
+    const assign = (member: (typeof cast)[number], assetId: string) => ({
+      type: 'cast.upsert',
+      member: { ...member, content: { kind: 'asset', assetId } },
+    });
+    const edit = (current: Graph, actions: unknown[]) =>
+      applyStudioBridgeCommands(current, { baseVersion: 9, actions }).graph;
+    expect(edit(native, [assign(cast[0], first.id)])).toBe(native);
+
+    const swap = [assign(cast[0], second.id), assign(cast[1], first.id)];
+    const swapped = edit(native, swap);
+    expect(getStudioProject(swapped)?.cast.map(({ content }) => content)).toEqual([
+      { kind: 'asset', assetId: second.id },
+      { kind: 'asset', assetId: first.id },
+    ]);
+    expect(getStudioProject(swapped)?.assets).toEqual(assets);
+    const shared = edit(swapped, [assign(cast[1], second.id)]);
+    expect(getStudioProject(shared)?.assets).toEqual([second, unrelated]);
+
+    const shape = (member: (typeof cast)[number]) => ({
+      type: 'cast.upsert',
+      member: { ...member, content: { kind: 'shape', shape: 'rectangle' } },
+    });
+    const kept = edit(shared, [shape(cast[0])]);
+    expect(getStudioProject(kept)?.assets).toEqual([second, unrelated]);
+    expect(getStudioProject(edit(kept, [shape(cast[1])]))?.assets).toEqual([unrelated]);
+    expect(() => edit(native, [...swap, assign(cast[1], id())])).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+    expect(getStudioProject(native)?.assets).toEqual(assets);
+    expect(getStudioProject(native)?.cast).toEqual(cast);
+  });
+
   it('checks the dev opt-in and denies active room owners as well as read-only roles', () => {
     const { graph } = fixture();
     feature.enabled = false;

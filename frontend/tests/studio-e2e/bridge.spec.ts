@@ -3433,6 +3433,108 @@ test('REST and MCP import, deduplicate, and replace Cast images shared by Stage 
   }
 });
 
+test('Cast upserts can exchange originals and release the last reference in encrypted storage', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const password = await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const images = await Promise.all([
+      whiteboard(page, 'First sketch.png', '#385a78'),
+      whiteboard(page, 'Second sketch.png', '#a04d67'),
+    ]);
+    const title = 'Cast original exchange';
+    const graph = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph(title) },
+      201,
+    );
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const edits = `${studio}/commands`;
+    const castIds = images.map(() => randomUUID());
+    const imported = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: graph.diagram.version,
+      actions: [
+        ...images.map(({ name, buffer }, index) => ({
+          type: 'cast.image.import',
+          castId: castIds[index],
+          name,
+          data: buffer.toString('base64'),
+        })),
+        {
+          type: 'sprite.place',
+          castId: castIds[0],
+          spriteId: randomUUID(),
+          position: { xPx: 20, yPx: 20 },
+        },
+      ],
+    });
+    const originalId = imported.results[0].assetId!;
+    const replacementId = imported.results[1].assetId!;
+    const heading = page.getByRole('heading', { name: title, exact: true, level: 1 });
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(heading).toBeVisible();
+    const before = authored(await exportStudio(page));
+    expect(before.assets.map(({ data }) => data)).toEqual(
+      images.map(({ buffer }) => buffer.toString('base64')),
+    );
+    const repoint = (member: (typeof before.cast)[number], assetId: string) => ({
+      type: 'cast.upsert',
+      member: { ...member, content: { kind: 'asset', assetId } },
+    });
+    const [first, second] = before.cast;
+    const current = await rest<StudioDocument>(studio);
+    const swap = {
+      baseVersion: current.baseVersion,
+      actions: [repoint(first, replacementId), repoint(second, originalId)],
+    };
+    expect(await rest(`${edits}/validate`, 'POST', swap)).toMatchObject({
+      baseVersion: swap.baseVersion,
+      actionCount: 2,
+    });
+    const swapped = await mcp<AuthoringResult>(edits, 'POST', swap);
+    const exchanged = authored(await exportStudio(page));
+    expect(exchanged.assets).toEqual(before.assets);
+    expect(exchanged.cast.map(({ content }) => content)).toEqual([
+      { kind: 'asset', assetId: replacementId },
+      { kind: 'asset', assetId: originalId },
+    ]);
+    const released = await rest<AuthoringResult>(edits, 'POST', {
+      baseVersion: swapped.baseVersion,
+      actions: [repoint(second, replacementId)],
+    });
+    expect(released.baseVersion).toBe(swapped.baseVersion + 1);
+    const after = authored(await exportStudio(page));
+    expect(after.assets).toEqual(before.assets.filter(({ id }) => id === replacementId));
+    expect(after.cast.map(({ content }) => content)).toEqual([
+      { kind: 'asset', assetId: replacementId },
+      { kind: 'asset', assetId: replacementId },
+    ]);
+    expect(after.sprites).toEqual(before.sprites);
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(exchanged);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(after);
+    await page.reload();
+    await page.getByLabel('Workspace password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(heading).toBeVisible();
+    expect(authored(await exportStudio(page))).toEqual(after);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP remove Studio spans, channels and sprites as undoable edits', async ({
   page,
   playwright,

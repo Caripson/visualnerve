@@ -364,8 +364,10 @@ func addStudioSchemas(schemas object) {
 	setPhysicsLink := behaviorAction("physics.link", []string{"spriteId", "bodyId"}, object{"spriteId": id, "bodyId": linkedBodyID})
 	setPhysicsLink["description"] = "Link a saved Stage sprite to an existing physics body in the same project. An explicit null detaches only the sprite. Its saved transform is retained as a visual offset while linked, and body and collider records are preserved. An incompatible transform track or property binding fails validation. The result id is the sprite UUID. Repeating the same link is a no-op. Existing runs retain their captured links."
 	mediaMime := behaviorChoice("audio/wav", "video/mp4", "video/webm")
+	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
+	upsertCast["description"] = "Create or edit shared Cast content by member UUID. A superseded image or media original is released if the final Cast has no reference to it. A later action in the same batch can reuse the original. Project size limits are checked per action before this cleanup."
 	actions := []any{
-		behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")}),
+		upsertCast,
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
 		behaviorAction("cast.image.import", []string{"castId", "name", "data"}, object{"castId": id, "name": name, "data": ref("StudioImageData")}),
 		behaviorAction("cast.image.replace", []string{"castId", "data"}, object{"castId": id, "data": ref("StudioImageData")}),

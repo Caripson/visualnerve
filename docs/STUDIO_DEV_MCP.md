@@ -250,6 +250,8 @@ Create an Explore run with the saved `baseVersion` at `POST /diagrams/{diagramId
 
 Use `cast.upsert` with the member UUID to edit shared content. Text content can include `style` with `color`, `fontSizePx`, `fontWeight`, `fontStyle` and `textAlign`. Shape content can include `style` with `fill`, `stroke` and `strokeWidthPx`. For a button use `{"kind":"button","text":"Open details","action":{"kind":"goto","markerId":"<marker UUID>"}}` as the member's `content`. Save the target marker earlier in the batch or use a marker from `GET /studio`. Marker or scene removal reports any Cast buttons that still target its markers. Use `sprite.place` with this Cast UUID to add a first instance or reuse that content on Stage.
 
+If `cast.upsert` changes which image or media original a Cast member references, the batch releases the superseded original from the current revision when the final Cast has no remaining reference. You can exchange two existing members' originals in the same batch. The project size limits are checked at each action before this cleanup. To make room for a new file at the project limit, commit the edit releasing the old reference before importing the file.
+
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
 
 ## Play and navigate Explain

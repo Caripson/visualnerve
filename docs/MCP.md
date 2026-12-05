@@ -558,6 +558,8 @@ Use the same grant and operation receipt for `POST /diagrams/{diagramId}/studio/
 
 To import or replace a Cast image, call `visual_nerve_request` with method `POST`, path `/diagrams/{diagramId}/studio/commands`, and `data: {baseVersion, actions}`. The batch action's own `data` field carries the original PNG, JPEG or WebP as bare, padded standard base64. Use `cast.image.import` with a new Cast UUID and name, or `cast.image.replace` with an existing image member's UUID. Both actions report the Cast `id` and the stored `assetId` on commit. Reuse the same batch and operation ID on retry. [Image action fields, limits and batch example](STUDIO_DEV_MCP.md#import-and-replace-cast-images)
 
+Assign an existing original with `cast.upsert`. If the edit supersedes an original and no Cast member in the final batch refers to it, the commit releases it. A later action in the same batch can reuse the previous original. [Cast authoring actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 ## Parallel cases and background exports
 
 Bridge 0.11.0 bundles discoverable fork/join and asynchronous SVG contracts. The live browser must also be current. Inspect `GET /simulation/capabilities` and `GET /exports/capabilities`; transport health lists software, not grants. All supported MCP clients use the same `visual_nerve_request` tool and semantic endpoints.

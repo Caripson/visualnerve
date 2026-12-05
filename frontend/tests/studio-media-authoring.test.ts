@@ -6,7 +6,7 @@ import {
   applyStudioBridgeCommands,
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
-import { deleteStudioCastMember } from '../src/studio/cast-authoring';
+import { deleteStudioCastMember, updateStudioCastContent } from '../src/studio/cast-authoring';
 import { emptyStudioProject, getStudioProject, type StudioAudioClip } from '../src/studio/document';
 import { remapStudioGraph } from '../src/studio/graph-remap';
 import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
@@ -97,6 +97,25 @@ it('keeps named audio tracks and their shared original coherent through scene ed
   const withoutCast = deleteStudioCastMember(withoutScene, audio.id);
   expect(getStudioProject(withoutCast)?.audioClips).toBeUndefined();
   expect(getStudioProject(withoutCast)?.mediaAssets?.map(({ kind }) => kind)).toEqual(['video']);
+});
+
+it('releases an unplaced media original after its last Cast reference changes', () => {
+  const { graph, scene, audio, video } = fixture();
+  const project = getStudioProject(graph)!;
+  const alias = { ...audio, id: crypto.randomUUID(), name: 'Audio alias' };
+  const shared = withStudioProject(graph, { ...project, cast: [...project.cast, alias] });
+  const shape = { kind: 'shape', shape: 'rectangle' } as const;
+  const changed = updateStudioCastContent(shared, audio.id, shape);
+  expect(getStudioProject(changed)?.mediaAssets).toEqual(project.mediaAssets);
+  const released = updateStudioCastContent(changed, alias.id, video.content);
+  expect(getStudioProject(released)?.mediaAssets).toEqual([project.mediaAssets![1]]);
+  expect(updateStudioCastContent(released, alias.id, video.content)).toBe(released);
+
+  const placed = placeStudioAudioClip(graph, audio.id, scene.id, 0);
+  expect(() => updateStudioCastContent(placed, audio.id, shape)).toThrow(
+    expect.objectContaining({ status: 422 }),
+  );
+  expect(getStudioProject(placed)?.mediaAssets).toEqual(project.mediaAssets);
 });
 
 it('edits video range and volume independently and exposes metadata without bytes', () => {

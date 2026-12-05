@@ -13,6 +13,34 @@ import {
 import { removeUnusedStudioAsset } from './images';
 import { removeUnusedStudioMediaAsset } from './media-assets';
 
+export type StudioCastOriginalReference = Extract<CastContent, { kind: 'asset' | 'media' }>;
+
+function releaseStudioCastOriginals(
+  project: StudioProjectV1,
+  originals: readonly StudioCastOriginalReference[],
+): StudioProjectV1 {
+  let { assets, mediaAssets } = project;
+  for (const { kind, assetId } of originals) {
+    if (kind === 'asset' && assets.some(({ id }) => id === assetId))
+      assets = removeUnusedStudioAsset(assets, project.cast, assetId);
+    if (kind === 'media' && mediaAssets?.some(({ id }) => id === assetId))
+      mediaAssets = removeUnusedStudioMediaAsset(mediaAssets, project.cast, assetId);
+  }
+  if (assets === project.assets && mediaAssets === project.mediaAssets) return project;
+  return { ...project, assets, ...(mediaAssets ? { mediaAssets } : {}) };
+}
+
+export function pruneReleasedStudioCastOriginals(
+  graph: Graph,
+  originals: readonly StudioCastOriginalReference[],
+): Graph {
+  if (!originals.length) return graph;
+  const project = getStudioProject(graph);
+  if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
+  const next = releaseStudioCastOriginals(project, originals);
+  return next === project ? graph : withStudioProject(graph, next);
+}
+
 function castMember(graph: Graph, id: string) {
   const project = getStudioProject(graph);
   const member = project?.cast.find((item) => item.id === id);
@@ -20,7 +48,12 @@ function castMember(graph: Graph, id: string) {
   return { project, member };
 }
 
-function saveCastMember(graph: Graph, project: StudioProjectV1, member: CastMember): Graph {
+function saveCastMember(
+  graph: Graph,
+  project: StudioProjectV1,
+  member: CastMember,
+  deferredReleases?: StudioCastOriginalReference[],
+): Graph {
   const index = project.cast.findIndex(({ id }) => id === member.id);
   validateStudioCastContent(
     member.content,
@@ -35,13 +68,27 @@ function saveCastMember(graph: Graph, project: StudioProjectV1, member: CastMemb
   const cast = [...project.cast];
   if (index < 0) cast.push(structuredClone(member));
   else cast[index] = structuredClone(member);
-  return withStudioProject(graph, { ...project, cast });
+  const next = { ...project, cast };
+  const original = previous?.content;
+  if (
+    (original?.kind === 'asset' || original?.kind === 'media') &&
+    (member.content.kind !== original.kind || member.content.assetId !== original.assetId)
+  ) {
+    if (!deferredReleases)
+      return withStudioProject(graph, releaseStudioCastOriginals(next, [original]));
+    deferredReleases.push(original);
+  }
+  return withStudioProject(graph, next);
 }
 
-export function upsertStudioCastMember(graph: Graph, member: CastMember): Graph {
+export function upsertStudioCastMember(
+  graph: Graph,
+  member: CastMember,
+  deferredReleases?: StudioCastOriginalReference[],
+): Graph {
   const project = getStudioProject(graph);
   if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
-  return saveCastMember(graph, project, member);
+  return saveCastMember(graph, project, member, deferredReleases);
 }
 
 export function updateStudioCastContent(graph: Graph, id: string, content: CastContent): Graph {
