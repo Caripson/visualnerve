@@ -12,7 +12,8 @@
   cursor: grabbing;
 }
 
-.studio-stage-sprite[data-locked='true'] > .studio-stage-sprite-control {
+.studio-stage-sprite[data-locked='true'] > .studio-stage-sprite-control,
+.studio-stage-sprite[data-position-controlled='true'] > .studio-stage-sprite-control {
   cursor: default;
 }
 

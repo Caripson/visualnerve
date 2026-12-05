@@ -495,6 +495,87 @@ test('draws a rectangle in the newly selected Score scene after scrubbing anothe
   );
 });
 
+test('selects and moves Stage artwork at the stopped Score playhead', async ({ page }) => {
+  const { envelope, parallelId } = scoreFixture();
+  const project = authored(envelope);
+  const animatedSpan = project.spans.find(({ spriteId }) => spriteId === parallelId)!;
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: animatedSpan.id,
+      property: 'position',
+      keyframes: [
+        { id: randomUUID(), frame: 0, value: { xPx: 112, yPx: 20 } },
+        { id: randomUUID(), frame: 20, value: { xPx: 151, yPx: 20 } },
+      ],
+    },
+  ];
+  await openScore(page, envelope);
+  const stage = page.locator('.studio-stage');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+
+  const animated = stageArtwork(page, parallelId);
+  const selectAnimated = animated.getByRole('button', { name: 'Select sprite Concurrent drawing' });
+  await selectAnimated.press('Enter');
+  await expect(animated).toHaveAttribute('data-selected', 'true');
+  await expect(
+    score.locator(`[data-span-id="${animatedSpan.id}"]`).getByRole('button'),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(animated).toHaveCSS('left', '131.5px');
+  await selectAnimated.press('ArrowRight');
+  await expect(animated).toHaveCSS('left', '131.5px');
+  const before = authored(await exportStudio(page));
+  expect(before.sprites.find(({ id }) => id === parallelId)?.transform.xPx).toBe(112);
+  expect(before.tracks).toEqual(project.tracks);
+
+  await stage.getByRole('button', { name: 'Draw circle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw circle on Stage', exact: true });
+  await drawing.press('Enter');
+  await drawing.press('v');
+  const drawn = authored(await exportStudio(page));
+  const circle = drawn.sprites.find(
+    ({ id }) => !before.sprites.some((sprite) => sprite.id === id),
+  )!;
+  const span = drawn.spans.find(({ spriteId }) => spriteId === circle.id)!;
+  expect(span.firstFrame).toBe(10);
+  const artwork = stageArtwork(page, circle.id);
+  const selectCircle = artwork.getByRole('button', { name: 'Select sprite Circle', exact: true });
+  await selectCircle.press('Shift+ArrowRight');
+  await expect(artwork).toHaveCSS('left', `${circle.transform.xPx + 10}px`);
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await expect(score.locator(`[data-span-id="${span.id}"]`).getByRole('button')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  const after = authored(await exportStudio(page));
+  expect(after.sprites.find(({ id }) => id === circle.id)?.transform).toEqual({
+    ...circle.transform,
+    xPx: circle.transform.xPx + 10,
+  });
+  expect(after.spans).toEqual(drawn.spans);
+
+  await selectCircle.hover();
+  const bounds = (await selectCircle.boundingBox())!;
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 24, y, { steps: 4 });
+  await page.mouse.up();
+  const dragged = authored(await exportStudio(page));
+  const moved = dragged.sprites.find(({ id }) => id === circle.id)!;
+  expect(moved.transform.xPx).toBeCloseTo(
+    circle.transform.xPx + 10 + (24 * circle.transform.widthPx) / bounds.width,
+    1,
+  );
+  expect(moved.transform.yPx).toBe(circle.transform.yPx);
+  expect(dragged.spans).toEqual(drawn.spans);
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+});
+
 test('ends selected sprite spans on the playhead with one undoable edit', async ({ page }) => {
   const { envelope } = scoreFixture();
   await openScore(page, envelope);

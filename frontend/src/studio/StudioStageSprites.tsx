@@ -34,6 +34,7 @@ import type { StudioMediaPlayback } from './media-projection';
 import { studioPhysicsLimits, type StudioPhysicsCommand } from './physics-definition';
 import type { StudioPhysicsSnapshot } from './physics-runtime';
 import type { StudioBoundSpriteProperties } from './property-bindings';
+import type { StudioScorePosition } from './score-runtime';
 import {
   projectStudioSpriteProperties,
   type StudioSpriteColorOverride,
@@ -298,8 +299,8 @@ export function StudioStageSprites({
   selection,
   choose,
   interactive,
-  showSelectionAtPlayhead = false,
   move,
+  editorPosition,
   positionRecording,
   animation,
   boundProperties,
@@ -325,8 +326,8 @@ export function StudioStageSprites({
   selection: string;
   choose: (id: string) => void;
   interactive: boolean;
-  showSelectionAtPlayhead?: boolean;
   move: (id: string, position: StagePosition) => void;
+  editorPosition?: StudioScorePosition;
   positionRecording?: { spriteId: string; key: string };
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
   boundProperties?: ReadonlyMap<string, StudioBoundSpriteProperties>;
@@ -390,6 +391,8 @@ export function StudioStageSprites({
   );
   const recordingSprite = positionRecording?.spriteId;
   const recordingKey = positionRecording?.key;
+  const movementKey =
+    recordingKey ?? (editorPosition && `${editorPosition.sceneId}/${editorPosition.frame}`);
   const openScript = hasVisibleArtwork && interactive && !recordingKey ? onOpenScript : undefined;
   const activeScriptAnchor =
     openScript &&
@@ -412,6 +415,12 @@ export function StudioStageSprites({
         : sprite.transform,
     [animation, recordingSprite],
   );
+  const canMovePosition = useCallback(
+    (sprite: SpriteInstance) =>
+      sprite.id === recordingSprite ||
+      (!animation?.get(sprite.id)?.drivers.position && !boundProperties?.get(sprite.id)?.position),
+    [animation, boundProperties, recordingSprite],
+  );
 
   const physicsScope = physicsInput?.scope;
   const canContinue = useCallback(
@@ -426,19 +435,22 @@ export function StudioStageSprites({
             sprite.bodyId === active.bodyId &&
             bodyStates.has(active.bodyId)
         : interactive &&
-            recordingKey === active.positionKey &&
+            movementKey === active.positionKey &&
+            animation?.get(sprite.id)?.spanId === active.spanId &&
+            canMovePosition(sprite) &&
             samePosition(movementOrigin(sprite), active.origin);
     },
     [
       animation,
       bodyStates,
+      canMovePosition,
       diagramId,
       hasVisibleArtwork,
       interactive,
+      movementKey,
       movementOrigin,
       physicsScope,
       project.sprites,
-      recordingKey,
     ],
   );
 
@@ -487,6 +499,7 @@ export function StudioStageSprites({
     const button = event.currentTarget;
     button.focus({ preventScroll: true });
     if (!recordingKey) choose(sprite.id);
+    if (!bodyId && !canMovePosition(sprite)) return;
     try {
       button.setPointerCapture?.(event.pointerId);
     } catch {
@@ -504,8 +517,8 @@ export function StudioStageSprites({
       origin: { xPx, yPx },
       moving: false,
       bodyId,
-      positionKey: bodyId ? physicsScope : recordingKey,
-      spanId: bodyId ? animation?.get(sprite.id)?.spanId : undefined,
+      positionKey: bodyId ? physicsScope : movementKey,
+      spanId: animation?.get(sprite.id)?.spanId,
     };
   }
 
@@ -572,6 +585,7 @@ export function StudioStageSprites({
     if (
       !interactive ||
       sprite.locked ||
+      !canMovePosition(sprite) ||
       drag.current ||
       event.altKey ||
       event.ctrlKey ||
@@ -686,7 +700,8 @@ export function StudioStageSprites({
               data-span-id={pose?.spanId}
               data-body-id={body?.id}
               data-locked={sprite.locked === true}
-              data-selected={(interactive || showSelectionAtPlayhead) && selection === sprite.id}
+              data-position-controlled={interactive && !canMovePosition(sprite) ? true : undefined}
+              data-selected={interactive && selection === sprite.id}
               data-dragging={dragging || undefined}
               data-behavior-drop={behaviorDrop === sprite.id || undefined}
               data-behavior-drop-target={dropBehavior ? '' : undefined}

@@ -111,6 +111,7 @@ test('clips animated sprites in preview, Stage playback, SVG and PNG', async ({ 
   await expect(
     viewport.getByRole('button', { name: 'Select sprite Intake front', exact: true }),
   ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Draw rectangle', exact: true })).toHaveCount(0);
   const svg = (await exportFrame(page, 'svg')).toString('utf8');
   expect(svg).toContain('viewBox="0 0 300 240"');
   expect(svg).toContain('#123456');

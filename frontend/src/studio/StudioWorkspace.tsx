@@ -556,7 +556,10 @@ function StudioWorkspaceView({
         : undefined,
     [graph.simulation, live, run],
   );
-  const [editorPreview, setEditorPreview] = useState<StudioScorePosition>();
+  const [editorPreview, setEditorPreview] = useState<{
+    position: StudioScorePosition;
+    mode: 'edit' | 'preview';
+  }>();
   const [previewStart, setPreviewStart] = useState<{
     request: StudioPreviewStartRequest;
     error?: string;
@@ -592,15 +595,17 @@ function StudioWorkspaceView({
   const lastShape = useRef<StudioShape>('rectangle');
   const preview = live?.preview;
   const editingScene = project?.scenes.find(({ id }) => id === editingSceneId);
+  const editorPosition = editorPreview?.position;
   const validEditorPreview =
     !run &&
-    editorPreview &&
-    (!editingScene || editorPreview.sceneId === editingScene.id) &&
+    editorPosition &&
+    (!editingScene || editorPosition.sceneId === editingScene.id) &&
     project?.scenes.some(
-      ({ id, frameCount }) => id === editorPreview.sceneId && editorPreview.frame < frameCount,
+      ({ id, frameCount }) => id === editorPosition.sceneId && editorPosition.frame < frameCount,
     )
-      ? editorPreview
+      ? editorPosition
       : undefined;
+  const stageEditPosition = editorPreview?.mode === 'edit' ? validEditorPreview : undefined;
   const previewPosition = preview?.position ?? validEditorPreview;
   const livePosition = previewPosition ?? live?.score.position;
   const [runError, setRunError] = useState('');
@@ -933,9 +938,9 @@ function StudioWorkspaceView({
       !!stageActivationIndex.bySprite.size ||
       !!capture?.cast.some(({ content }) => content.kind === 'button'));
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
-  const canEditStage = editable && !stageAudience && !previewPosition;
-  const canDraw = editable && !stageAudience && !run;
-  const drawingTool = canDraw ? shapeTool : undefined;
+  const canEditStage = editable && !stageAudience && (!previewPosition || !!stageEditPosition);
+  const canAuthorStage = canEditStage && !run;
+  const drawingTool = canAuthorStage ? shapeTool : undefined;
   const legacyBehaviorIds = new Set(
     behaviorDefinitions
       .filter(({ version }) => version !== BEHAVIOR_STUDIO_VERSION)
@@ -1588,8 +1593,7 @@ function StudioWorkspaceView({
     if (
       !event.shiftKey &&
       !event.nativeEvent.isComposing &&
-      canEditStage &&
-      !livePosition &&
+      canAuthorStage &&
       (key === 'delete' || key === 'backspace') &&
       event.target.matches('.studio-stage-sprite-control')
     ) {
@@ -1602,12 +1606,12 @@ function StudioWorkspaceView({
       return;
     }
     if (event.repeat) return;
-    if (key === 't' && !event.shiftKey && canDraw) {
+    if (key === 't' && !event.shiftKey && canAuthorStage) {
       event.preventDefault();
       chooseStageTool('text');
       return;
     }
-    if (key === 'u' && canDraw) {
+    if (key === 'u' && canAuthorStage) {
       event.preventDefault();
       const current = lastShape.current;
       chooseStageTool(
@@ -1835,15 +1839,15 @@ function StudioWorkspaceView({
     if (!run && id && id !== scene?.id && editorPreview) changeEditorPreview();
   }
 
-  function changeEditorPreview(position?: StudioScorePosition) {
+  function changeEditorPreview(position?: StudioScorePosition, mode: 'edit' | 'preview' = 'edit') {
     scorePreviewRevision.current++;
-    setEditorPreview(position);
+    setEditorPreview(position ? { position, mode } : undefined);
   }
 
-  function previewScore(position: StudioScorePosition) {
+  function previewScore(position: StudioScorePosition, mode: 'edit' | 'preview' = 'preview') {
     setScoreEditError('');
     if (!run) {
-      changeEditorPreview(position);
+      changeEditorPreview(position, mode);
       return;
     }
     const capturedScene = run.project.scenes.find(({ id }) => id === position.sceneId);
@@ -2511,7 +2515,7 @@ function StudioWorkspaceView({
     if (!kind) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!canDraw || recording || busy) return;
+    if (!canAuthorStage || recording || busy) return;
     const position = stagePosition(event.clientX, event.clientY);
     if (kind === 'cast') {
       const id = dataTransfer.getData(studioCastDragType);
@@ -2582,7 +2586,7 @@ function StudioWorkspaceView({
       ref={stageCanvas}
       className="studio-stage"
       data-stage-player={stageTransport || undefined}
-      tabIndex={canEditStage || canDraw || recording ? 0 : undefined}
+      tabIndex={canEditStage || recording ? 0 : undefined}
       aria-label="Stage canvas"
       onKeyDown={stageShortcut}
       onDragOver={(event) => {
@@ -2590,15 +2594,15 @@ function StudioWorkspaceView({
         if (stageDropKind(event.dataTransfer)) {
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = canDraw && !recording && !busy ? 'copy' : 'none';
+          event.dataTransfer.dropEffect = canAuthorStage && !recording && !busy ? 'copy' : 'none';
         }
       }}
       onDrop={stageDrop}
     >
-      {(canEditStage || canDraw) && !recording && layout.stageToolsVisible !== false && (
+      {canEditStage && !recording && layout.stageToolsVisible !== false && (
         <StudioStageTools
           shape={drawingTool}
-          disabled={!canDraw}
+          disabled={!canAuthorStage}
           buttonEnabled={!!project?.markers?.length}
           onChange={chooseStageTool}
         />
@@ -2611,7 +2615,7 @@ function StudioWorkspaceView({
             stageOnly={stageOnly}
             frame={stageFrame}
             collider={stageCollider}
-            presentation={stageAudience || (!!previewPosition && !recording)}
+            presentation={stageAudience || (!!previewPosition && !stageEditPosition && !recording)}
             drawing={!!drawingTool}
           >
             {stageProject && (
@@ -2620,18 +2624,22 @@ function StudioWorkspaceView({
                 chartTitles={capturedChart?.nodeTitles}
                 project={stageProject}
                 selection={selection.spriteId}
-                choose={chooseSprite}
-                interactive={!!recording || (canEditStage && !livePosition)}
-                showSelectionAtPlayhead={canDraw && !!validEditorPreview}
-                onOpenScript={
-                  canEditStage && !livePosition && !recording ? openSpriteScripts : undefined
+                choose={(id) =>
+                  chooseSprite(
+                    id,
+                    stageEditPosition ? stagePose?.get(id)?.spanId : undefined,
+                    'sprite',
+                  )
                 }
+                interactive={!!recording || canAuthorStage}
+                onOpenScript={canAuthorStage && !recording ? openSpriteScripts : undefined}
                 onDropBehavior={
-                  canEditStage && !livePosition && !recording
+                  canAuthorStage && !recording
                     ? (definitionId, spriteId) => attachDroppedBehavior(definitionId, { spriteId })
                     : undefined
                 }
                 move={moveSprite}
+                editorPosition={stageEditPosition}
                 positionRecording={
                   recording && selectedSpan
                     ? {
@@ -2751,7 +2759,7 @@ function StudioWorkspaceView({
       onPlace={place}
       onPlaceAudio={editable ? placeAudio : undefined}
       scorePlacement={
-        editable && (sceneChannels.length > 0 || canDraw)
+        editable && (sceneChannels.length > 0 || canAuthorStage)
           ? {
               sceneId: scene?.id,
               sceneName: scene?.name ?? 'New scene',
@@ -3555,7 +3563,7 @@ function StudioWorkspaceView({
             live?.score.position.sceneId === scene.id ? live.score.position.frame : undefined
           }
           previewFrame={previewPosition?.sceneId === scene.id ? previewPosition.frame : undefined}
-          onPreviewFrame={(frame) => previewScore({ sceneId: scene.id, frame })}
+          onPreviewFrame={(frame) => previewScore({ sceneId: scene.id, frame }, 'edit')}
           onUpsertMarker={editable ? saveScoreMarker : undefined}
           onRemoveMarker={editable ? removeScoreMarker : undefined}
           onUpsertCue={editable ? saveScoreCue : undefined}
@@ -4225,7 +4233,7 @@ function StudioWorkspaceView({
             create
             markers={project?.markers}
             scenes={project?.scenes ?? []}
-            disabled={!canDraw}
+            disabled={!canAuthorStage}
             onSave={createStageMember}
             onCancel={() => setStageMemberDraft(undefined)}
           />
