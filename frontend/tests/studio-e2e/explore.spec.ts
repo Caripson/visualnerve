@@ -189,6 +189,30 @@ end`,
   const fault = page.getByRole('region', { name: 'Behavior fault', exact: true });
   await expect(fault.getByRole('alert')).toContainText(diagnostic);
   await expect(controlValue(exploreControls(page), updatedRate)).toBeVisible();
+  await button(fault, 'Inspect fault source').press('Enter');
+  const inspected = page.getByRole('dialog', { name: 'Captured Behavior fault', exact: true });
+  await expect(inspected.getByText(/Saved revision \d+/)).toBeVisible();
+  await expect(inspected.getByText('Line 6, column 5', { exact: true })).toBeVisible();
+  const code = inspected.getByLabel(`${definition.name} source`, { exact: true });
+  await expect(code).toHaveText(definition.source);
+  await expect(code.locator('[aria-current="location"]')).toHaveText(
+    'set control target to offStep',
+  );
+  const help = inspected.getByRole('link', { name: 'Recovery help', exact: true });
+  const openingHelp = page.waitForEvent('popup');
+  await help.press('Enter');
+  const recovery = await openingHelp;
+  await recovery.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    recovery.getByRole('heading', { name: 'Studio diagnostics and recovery' }),
+  ).toBeVisible();
+  await expect(recovery).toHaveURL(/#studio-diagnostics-and-recovery$/);
+  await recovery.close();
+  await button(inspected, 'Open target').press('Enter');
+  await expect(inspected).toBeHidden();
+  const openedBinding = inspector(page).locator(`[data-behavior-binding-id="${binding.id}"]`);
+  await expect(openedBinding).toBeFocused();
+  await button(inspector(page), 'Explore controls').click();
   await button(fault, 'Reset faulted run').click();
   await expect(fault).toBeHidden();
   await expect(controlValue(exploreControls(page), initialRate)).toBeVisible();

@@ -7,9 +7,88 @@ import { blankGraph } from '../src/model/types';
 import { createSimulationGraph } from '../src/simulation/document';
 import { createBasicModel } from '../src/simulation/examples';
 import { withStudioProject } from '../src/studio/authoring';
+import type { StudioBehaviorFault } from '../src/studio/behavior-runtime';
 import { emptyStudioProject } from '../src/studio/document';
 import { StudioBehaviorEditor } from '../src/studio/StudioBehaviorEditor';
+import { StudioBehaviorFaultNotice } from '../src/studio/StudioBehaviorFaultNotice';
 import { StudioModelBehaviors } from '../src/studio/StudioModelBehaviors';
+
+it('keeps the captured fault source when its exact frame attachment is moved or removed', () => {
+  const definition = {
+    id: 'command',
+    name: 'Change the state',
+    version: 4,
+    source: 'on frameEntered\n  signal score "change"\nend',
+  };
+  const binding = {
+    id: 'frame-cue',
+    definitionId: definition.id,
+    sceneId: 'published-scene',
+    frame: 2,
+    parameters: {},
+    enabled: true,
+  };
+  const capturedProject = {
+    ...emptyStudioProject(),
+    scenes: [{ id: binding.sceneId, name: 'Captured scene', frameCount: 15 }],
+    frameBehaviors: [binding],
+  };
+  const fault: StudioBehaviorFault = {
+    instanceId: binding.id,
+    definitionId: definition.id,
+    name: definition.name,
+    line: 2,
+    column: 3,
+    message: 'Score signal chain is too deep.',
+    event: {
+      kind: 'frameEntered',
+      sceneId: binding.sceneId,
+      frame: binding.frame,
+      tick: 20,
+      arrivalOrdinal: 5,
+    },
+  };
+  const onOpenTarget = vi.fn();
+  const props = {
+    fault,
+    capture: { diagramVersion: 4, project: capturedProject, behaviorSources: [definition] },
+    onOpenTarget,
+    onReset: vi.fn(),
+    onStop: vi.fn(),
+  };
+  const { rerender } = render(
+    <StudioBehaviorFaultNotice {...props} savedProject={capturedProject} />,
+  );
+  const inspect = screen.getByRole('button', { name: 'Inspect fault source' });
+  fireEvent.click(inspect);
+  const dialog = within(screen.getByRole('dialog', { name: 'Captured Behavior fault' }));
+  const source = dialog.getByLabelText(`${definition.name} source`);
+  expect(source.textContent).toBe(definition.source);
+  expect(dialog.getByText('Line 2, column 3')).toBeVisible();
+  fireEvent.click(dialog.getByRole('button', { name: 'Open target' }));
+  expect(onOpenTarget).toHaveBeenCalledWith(definition.id, {
+    kind: 'frame',
+    sceneId: binding.sceneId,
+    frame: binding.frame,
+    bindingId: binding.id,
+  });
+  fireEvent.click(inspect);
+  for (const frameBehaviors of [[{ ...binding, frame: 9 }], []]) {
+    rerender(
+      <StudioBehaviorFaultNotice
+        {...props}
+        savedProject={{ ...capturedProject, frameBehaviors }}
+      />,
+    );
+    const reopened = within(screen.getByRole('dialog', { name: 'Captured Behavior fault' }));
+    expect(reopened.queryByRole('button', { name: 'Open target' })).toBeNull();
+    expect(reopened.getByLabelText(`${definition.name} source`).textContent).toBe(
+      definition.source,
+    );
+    expect(reopened.getByText('Line 2, column 3')).toBeVisible();
+  }
+  expect(onOpenTarget).toHaveBeenCalledTimes(1);
+});
 
 it('selects and focuses the requested saved Behavior and allows later manual selection', () => {
   const [first, second] = ['first', 'second'].map((id) => ({

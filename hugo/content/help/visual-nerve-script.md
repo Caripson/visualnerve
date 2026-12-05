@@ -276,6 +276,8 @@ Hold Score in the checkout recipe and watch the waiting queue drain. Pause stops
 
 ## Studio diagnostics and recovery
 
+When playback pauses on a Behavior fault, choose **Inspect fault source** in the notice. Studio shows the saved revision used by the run and highlights the failing line in that revision's source. **Open target** selects the related sprite, span or frame attachment when it still has the same saved identity. Use **Reset faulted run** to rewind the reviewed capture, or **Stop faulted run** to start again from a corrected saved revision.
+
 Open **Window → Behavior diagnostics** to filter the trace by source, target or event. **Inspect source** opens the captured revision at the recorded line and column. **Open target** selects the related sprite, span or frame when it still exists. **Handler trial** starts from the source's declared properties and proposes effects in isolation. Use a trace event or enter a test event to try the same parameters.
 
 | Symptom | Recovery |

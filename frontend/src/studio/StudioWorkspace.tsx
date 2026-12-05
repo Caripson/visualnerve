@@ -114,6 +114,7 @@ import { StudioSpriteInspector } from './StudioSpriteInspector';
 import { StudioBehaviorEditor } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
+import { StudioBehaviorFaultNotice } from './StudioBehaviorFaultNotice';
 import { StudioModelBehaviors } from './StudioModelBehaviors';
 import { StudioPhysicsInspector } from './StudioPhysicsInspector';
 import { StudioPhysicsScenariosPanel } from './StudioPhysicsScenariosPanel';
@@ -4090,18 +4091,19 @@ function StudioWorkspaceView({
           Exit fullscreen
         </button>
       )}
-      {behaviorFault && (
-        <section className="notice error-notice" aria-label="Behavior fault">
-          <span role="alert">
-            <strong>Paused on Behavior fault.</strong> {behaviorFault.message}
-          </span>
-          <button type="button" onClick={() => runControl({ kind: 'studio-reset' })}>
-            Reset faulted run
-          </button>
-          <button type="button" onClick={stopRun}>
-            Stop faulted run
-          </button>
-        </section>
+      {behaviorFault && run && (
+        <StudioBehaviorFaultNotice
+          key={`${run.id}:${run.resetRevision}:${behaviorFault.instanceId}`}
+          fault={behaviorFault}
+          capture={run}
+          savedProject={editable && !spatial ? project : undefined}
+          onOpenTarget={(definitionId, target) => {
+            if (stageOnly) fullscreen.exit();
+            openCastBehavior(definitionId, target);
+          }}
+          onReset={() => runControl({ kind: 'studio-reset' })}
+          onStop={stopRun}
+        />
       )}
       {!panelOpen && error && (
         <p className="notice" role="alert">
