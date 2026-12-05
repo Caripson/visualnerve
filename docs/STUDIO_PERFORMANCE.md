@@ -184,8 +184,10 @@ Rendererheapen steg vid start och varierade sedan inom intervallen ovan. En del 
 | Edge 158.0.4370.45 | Sex vyer, tangentbord, touch, reducerad rörelse och Axe |
 | Playwright WebKit 26.6 | Sex vyer, tangentbord, touch, reducerad rörelse och Axe |
 | Playwright Firefox 155.0 | Sex vyer, tangentbord, touch, reducerad rörelse, Axe och fristående offlinepaket |
-| Safari 27.0.1 | WebDriver krävde lokal inställning för fjärrautomation |
+| Safari 27.0.1 | Player-vyn och textvärden verifierade vid 390×844 på ett tidigare paket. WebDriver krävde aktiverad fjärrautomation. |
 
 Matrisen körde ett exporterat köexempel vid 360×800, 390×844, 768×1024, 844×390 i liggande läge, 1280×800 och 1920×1080. Chrome, Edge, WebKit och Firefox verifierade synligt tangentbordsfokus, Play/Pause/Reset, kövärdet som text och aktivering med touch i liggande läge. Axe rapporterade inga WCAG A/AA-träffar i de två provade kombinationerna 390 px i mörkt tema och 1280 px i ljust tema. Matrisen använder Playwrights touch- och viewportemulering. Releasekontrollen omfattar också Safari, verklig mobil och en fysisk svagare värd.
 
 Firefox-provet kördes med Playwright 1.63.0 på Apple M5 Pro, 24 GiB minne och macOS 27.0.1. En tillfällig, isolerad katalog för webbläsarens appdata lät Firefox starta sin testprofil. Den testade Player-runtimens ID `a70f59494d951794eda93574965a52ac7f24515bccc1a3a48ca149aaa2e5eb9c` matchade produktionsbygget från `54d33db`. Sju browserfall passerade, däribland kö, nedräkning, nätverksredundans och fysik i fristående offlinepaket.
+
+Installerad Safari på samma Mac öppnade det oförändrade redundanspaketet med Player-runtime från `54d33db` på en lokal testadress. Provet läste **Ready**, den erbjudna belastningen på 3 600 objekt per timme och status för båda rutterna. Testytan var 390×844. Safari rapporterade sidan som `hidden` under provet. Uppspelning, paus och återställning i Safari återstår, liksom prov där på den nyare kandidaten `e893e60`.
