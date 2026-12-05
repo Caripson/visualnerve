@@ -45,6 +45,8 @@ Det lokala stagingbygget `41d8818a99d0be76e19a90ecdc1c32c5b62d5ff5` passerade ni
 
 Revision `6229bc78ae4c294473b2c7cc5a72ec4150e55611` passerade 15 alpha-flöden i Chromium från samma lokala byggkedja och ett rent källunderlag. De sex nya fallen täckte rörelsebanans aktiva spann, direktredigering och Undo samt opacitet och geometrilås för flerval med mus, tangentbord och touch. Återgång passerade i Chromium och WebKit. Den granskade Player-filen passerade 24 visningsstorleksprov samt fyra offlineprov i Chrome, Edge, Playwright WebKit och Firefox. [Återgång](acceptance/studio-release-rollback.md) · [Player-resultat](acceptance/studio-player-browser-matrix-6229bc7.json)
 
+Revision `59daafa4b4ad34ce81bab8a34fe6fc1fffc148d5` passerade 18 alpha-flöden i Chromium med rent källunderlag och den lokala stagingbyggkedjan. En Score-dialog stängdes före helskärmen, sen kvittens kunde inte häva en bekräftad paus och Play mot en avslutad körning bevarade ögonblicksbilden och tidigare replay. Bryggproven använde de kompilerade filerna och den lokala Go-bryggan via TLS. Återgång passerade i Chromium och WebKit. Player gick igenom 24 visningsstorleksprov och fyra offlineprov för samma granskade ZIP. [Återgång](acceptance/studio-release-rollback.md) · [Player-resultat](acceptance/studio-player-browser-matrix-59daafa.json)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
