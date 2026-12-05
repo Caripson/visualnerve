@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { blankGraph } from '../../src/model/types';
-import type { StudioRunState, StudioWorkerUpdate } from '../../src/simulation/protocol';
+import { blankGraph, type Graph } from '../../src/model/types';
+import type {
+  StudioRunState,
+  StudioWorkerCommand,
+  StudioWorkerUpdate,
+} from '../../src/simulation/protocol';
 import type { StudioBridgeProjection } from '../../src/studio/bridge-commands';
 import {
   emptyStudioProject,
@@ -12,6 +16,12 @@ import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import type { StudioPlayerPackageSummary } from '../../src/studio/player/preparations';
 import type { StageFrameExportJobStatus } from '../../src/studio/stage-frame-export-jobs';
 import { openWorkspace } from './fixtures';
+import {
+  actor,
+  approveScriptedStageSource,
+  openScriptedStage,
+  scriptedStageFixture,
+} from './scripted-stage';
 
 const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
 const operationHeader = 'x-visual-nerve-operation-id';
@@ -74,12 +84,161 @@ function bridgeClient(request: APIRequestContext, transport: 'rest' | 'mcp') {
 async function openBridgeSettings(page: Page, bridge: URL) {
   await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
   await page.getByText('Local connection details', { exact: true }).click();
-  await page.getByLabel('Local bridge address', { exact: true }).fill(`ws://${bridge.host}/bridge`);
+  const scheme = bridge.protocol === 'https:' ? 'wss' : 'ws';
+  await page
+    .getByLabel('Local bridge address', { exact: true })
+    .fill(`${scheme}://${bridge.host}/bridge`);
   await page.getByRole('button', { name: 'Save connection', exact: true }).click();
   await expect(
     page.getByText(/Connection saved with MCP Off|Local connection updated/),
   ).toBeVisible();
 }
+
+function delayActivationAcknowledgement(page: Page) {
+  return page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    let armed = false;
+    let requestId: string | undefined;
+    let deliver: (() => void) | undefined;
+    let acceptedTick: number | undefined;
+    let playCommands = 0;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', (message: MessageEvent<StudioWorkerUpdate>) => {
+          const result = message.data;
+          if (
+            !requestId ||
+            result.kind !== 'studio-activation-result' ||
+            result.requestId !== requestId
+          )
+            return;
+          requestId = undefined;
+          acceptedTick = 'tick' in result ? result.tick : undefined;
+          message.stopImmediatePropagation();
+          deliver = () => this.onmessage?.call(this, message);
+        });
+      }
+
+      postMessage(
+        message: StudioWorkerCommand,
+        options?: Transferable[] | StructuredSerializeOptions,
+      ) {
+        if (message.kind === 'studio-play' || message.kind === 'studio-play-command')
+          playCommands++;
+        if (armed && message.kind === 'studio-activation-command') {
+          armed = false;
+          requestId = message.requestId;
+        }
+        if (Array.isArray(options)) super.postMessage(message, options);
+        else super.postMessage(message, options);
+      }
+    };
+    return {
+      arm: () => {
+        armed = true;
+      },
+      acceptedTick: () => acceptedTick,
+      playCommands: () => playCommands,
+      release: async () => {
+        const held = deliver;
+        deliver = undefined;
+        held?.();
+        await new Promise<void>((ready) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => ready())),
+        );
+      },
+    };
+  });
+}
+
+test('a later confirmed bridge Pause keeps a queued Stage activation paused after its delayed reply', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, fixture);
+  const gate = await delayActivationAcknowledgement(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = bridgeClient(request, 'rest');
+    const mcp = bridgeClient(request, 'mcp');
+    await openBridgeSettings(page, bridge);
+    await page.getByLabel('MCP access', { exact: true }).selectOption('write');
+    await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    type Run = { id: string; status: StudioRunState['status']; state: StudioRunState };
+    const diagram = `/diagrams/${fixture.envelope.graph.diagram.id}`;
+    const studio = `${diagram}/studio`;
+    const savedGraph = await rest<Graph>({ path: diagram });
+    expect(savedGraph.status).toBe(200);
+    const saved = await rest<StudioDocument>({ path: studio });
+    expect(saved.status).toBe(200);
+    const started = await rest<Run>({
+      path: `${studio}/runs`,
+      method: 'POST',
+      data: { baseVersion: saved.body.baseVersion, start: { sceneId: fixture.sceneId, frame: 0 } },
+    });
+    expect(started).toMatchObject({ status: 201, body: { status: 'paused' } });
+    const path = `${studio}/runs/${started.body.id}`;
+    const read = () => rest<Run>({ path });
+    const control = { path: `${path}/controls`, method: 'POST' as const };
+    await expect.poll(read).toMatchObject({
+      status: 200,
+      body: { state: { status: 'paused', tick: 0, pendingInputs: 0 } },
+    });
+    await page.getByRole('button', { name: 'Preview Stage', exact: true }).click();
+    const stage = page.locator('.studio-stage-viewport');
+    const sprite = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
+    const activation = stage.getByRole('button', { name: `Activate ${actor}`, exact: true });
+    await gate.evaluate((hold) => hold.arm());
+    await activation.click();
+    await expect.poll(() => gate.evaluate((hold) => hold.acceptedTick())).toBe(0);
+    const pending = { status: 'paused', tick: 0, pendingInputs: 1, inputs: [] };
+    await expect.poll(read).toMatchObject({ status: 200, body: { state: pending } });
+
+    const paused = await mcp<Run>({ ...control, data: { kind: 'pause' } });
+    expect(paused).toMatchObject({ status: 200, body: { id: started.body.id, state: pending } });
+    await gate.evaluate((hold) => hold.release());
+    expect(
+      await gate.evaluate((hold) => hold.playCommands()),
+      'Play sent by the older Stage input',
+    ).toBe(0);
+    expect((await read()).body.state).toEqual(paused.body.state);
+    await expect(sprite).toHaveCSS('opacity', '1');
+
+    const play = await rest<Run>({ ...control, data: { kind: 'play' } });
+    expect(play).toMatchObject({ status: 200, body: { id: started.body.id, status: 'running' } });
+    await expect(sprite).toHaveCSS('opacity', '0.31');
+    const played = await read();
+    expect(played.body.state).toMatchObject({
+      pendingInputs: 0,
+      inputs: [
+        {
+          tick: 0,
+          sequence: 1,
+          intent: { kind: 'sprite-activate', spriteId: fixture.spriteId, input: 'pointer' },
+        },
+      ],
+      behaviors: {
+        instanceProperties: expect.arrayContaining([
+          expect.objectContaining({ instanceId: fixture.binding.id, values: { calls: 1 } }),
+        ]),
+      },
+    });
+    expect(await gate.evaluate((hold) => hold.playCommands())).toBe(1);
+    expect(await rest<Graph>({ path: diagram })).toEqual(savedGraph);
+  } finally {
+    await request.dispose();
+  }
+});
 
 test('clears Explore drafts on confirmed same-run resets from Score, REST and MCP', async ({
   page,

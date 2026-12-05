@@ -37,8 +37,10 @@ import type {
 } from './types';
 import {
   blockedByStudioBehaviorFault,
+  isStudioRunTerminal,
   studioBehaviorFaultPauseMessage,
   studioPreviewScoreInputMessage,
+  studioTerminalPlayMessage,
   type ExecutionOptions,
   type SimulationSpeed,
   type StudioControlCommand,
@@ -150,6 +152,7 @@ interface LiveStudioRun {
   bridgeGrant?: AbortSignal;
   replay?: AbortController;
   controlScope?: AbortController;
+  automaticPlay?: AbortController;
   abort: () => void;
 }
 
@@ -160,6 +163,18 @@ export class StudioControlReset extends StorageError {
       'The Studio run was reset before this command completed. It may have affected the prior playback state.',
     );
   }
+}
+
+export class StudioAutomaticPlayInterrupted extends Error {
+  constructor() {
+    super('A newer Studio control superseded automatic Play.');
+  }
+}
+
+function interruptStudioAutomaticPlay(live: LiveStudioRun) {
+  const automaticPlay = live.automaticPlay;
+  live.automaticPlay = undefined;
+  automaticPlay?.abort(new StudioAutomaticPlayInterrupted());
 }
 interface LiveRun {
   view: SimulationView;
@@ -876,6 +891,13 @@ export class SimulationService {
     return (live.controlScope ??= new AbortController()).signal;
   }
 
+  studioAutomaticPlaySignal(diagramId: string, id: string) {
+    const live = this.studioRuns.get(diagramId);
+    if (!live || live.view.id !== id)
+      throw new StorageError(409, 'The Studio runtime ended. Play the current project again.');
+    return (live.automaticPlay ??= new AbortController()).signal;
+  }
+
   async controlStudio(
     diagramId: string,
     id: string,
@@ -939,6 +961,15 @@ export class SimulationService {
     }
     if (live.view.state?.behaviorFault && blockedByStudioBehaviorFault(command.kind))
       throw new StorageError(409, studioBehaviorFaultPauseMessage);
+    if (command.kind === 'studio-play' && isStudioRunTerminal(live.view.state?.status))
+      throw new StorageError(409, studioTerminalPlayMessage);
+    if (
+      command.kind === 'studio-pause' ||
+      command.kind === 'studio-preview' ||
+      command.kind === 'studio-reset' ||
+      (command.kind === 'studio-explain-marker' && command.pause)
+    )
+      interruptStudioAutomaticPlay(live);
     const confirmationSignal = () =>
       AbortSignal.any([
         live.operation.signal,
@@ -1079,6 +1110,7 @@ export class SimulationService {
     live.replay?.abort(
       live.operation.signal.reason ?? live.bridgeGrant?.reason ?? new StudioReplayInterrupted(),
     );
+    interruptStudioAutomaticPlay(live);
     live.client?.dispose(live.operation.signal.reason ?? live.bridgeGrant?.reason);
     live.ownership?.release();
     live.operation.dispose();

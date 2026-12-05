@@ -150,6 +150,12 @@ export type StudioControlCommand =
 export const studioBehaviorFaultPauseMessage =
   'Studio is paused on a Behavior fault. Reset or stop the run before continuing.';
 
+export const studioTerminalPlayMessage = 'Reset this Studio run or start a new one before playing.';
+
+export function isStudioRunTerminal(status: StudioRunState['status'] | undefined) {
+  return status === 'completed' || status === 'failed';
+}
+
 export const studioPreviewScoreInputMessage =
   'Leave the Score preview before sending live Score commands.';
 

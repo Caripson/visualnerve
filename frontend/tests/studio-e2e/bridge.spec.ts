@@ -5791,7 +5791,7 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  expect(bridge.origin).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   const fixture = await mediaScoreFixture(true);
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
@@ -5804,6 +5804,7 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
   ).toBeVisible();
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
@@ -5896,6 +5897,15 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
     expect(rejected).toEqual({ error: 'Reset this Studio run before sending more inputs.' });
     expect(await mcp(controls, 'POST', hold, 409, rejectedId)).toEqual(rejected);
     expect(await read()).toEqual(completed);
+    const rejectedPlayId = (await mcp<{ operationId: string }>('/operations', 'POST', {}, 201))
+      .operationId;
+    const play = { kind: 'play' };
+    const rejectedPlay = await rest(controls, 'POST', play, 409, rejectedPlayId);
+    expect(rejectedPlay).toEqual({
+      error: 'Reset this Studio run or start a new one before playing.',
+    });
+    expect(await mcp(controls, 'POST', play, 409, rejectedPlayId)).toEqual(rejectedPlay);
+    expect(await read()).toEqual(completed);
     const replayAfterRejection = await rest<Run>(controls, 'POST', { kind: 'replay' });
     expect(replayAfterRejection.state).toEqual(final);
     expect(replayAfterRejection.lastReplay).toEqual(completed.lastReplay);
@@ -5906,6 +5916,8 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
     await rest(controls, 'POST', { kind: 'reset' });
     await expect.poll(async () => (await read()).state?.tick).toBe(0);
     expect(await read()).not.toHaveProperty('lastReplay');
+    expect(await mcp(controls, 'POST', play, 409, rejectedPlayId)).toEqual(rejectedPlay);
+    expect((await rest<Run>(controls, 'POST', play)).id).toBe(started.id);
     await rest(controls, 'POST', { kind: 'stop' });
   } finally {
     await request.dispose();

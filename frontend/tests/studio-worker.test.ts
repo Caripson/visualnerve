@@ -1006,11 +1006,26 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     expect(state()).toEqual(completed);
 
     send({ kind: 'studio-replay', requestId: 'still-replayable' });
+    const afterReplayRequest = messages.length;
+    send({ kind: 'studio-play-command', requestId: 'play-after-completion' });
+    send({ kind: 'studio-play' });
+    expect(messages.slice(afterReplayRequest)).toEqual([
+      {
+        kind: 'studio-play-result',
+        requestId: 'play-after-completion',
+        error: { status: 409, message: 'Reset this Studio run or start a new one before playing.' },
+      },
+    ]);
     await vi.runAllTimersAsync();
     expect(messages.at(-1)).toMatchObject({
       kind: 'studio-replay-result',
       requestId: 'still-replayable',
-      verification: { version: 1, tick: completed.tick, inputCount: intents.length },
+      verification: {
+        version: 1,
+        tick: completed.tick,
+        inputCount: intents.length,
+        commandCount: intents.length + 1,
+      },
     });
     expect(state()).toEqual(completed);
   });

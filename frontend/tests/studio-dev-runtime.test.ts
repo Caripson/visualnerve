@@ -254,6 +254,43 @@ async function studioPreviewFixture() {
   };
 }
 
+it('lets authorized Pause and preview supersede automatic Play without ending the input scope', async () => {
+  const { graph, diagramId, position, service, workers, cleanup } = await studioPreviewFixture();
+  const { StorageError } = await import('../src/model/errors');
+  try {
+    const run = await service.startStudio(graph, {});
+    workers[0].ack();
+    const sent = vi.spyOn(workers[0], 'postMessage');
+    const inputScope = service.studioControlSignal(diagramId, run.id);
+    const automaticPlay = service.studioAutomaticPlaySignal(diagramId, run.id);
+    const denied = new StorageError(403, 'Pause access denied.');
+    await expect(
+      service.controlStudio(diagramId, run.id, { kind: 'studio-pause' }, async () => {
+        throw denied;
+      }),
+    ).rejects.toBe(denied);
+    expect(automaticPlay.aborted).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+
+    await service.controlStudio(diagramId, run.id, { kind: 'studio-pause' });
+    expect(automaticPlay.aborted).toBe(true);
+    await expect(
+      service.controlStudio(diagramId, run.id, { kind: 'studio-play' }, undefined, automaticPlay),
+    ).rejects.toBe(automaticPlay.reason);
+    expect(inputScope.aborted).toBe(false);
+    expect(sent.mock.calls).toEqual([[{ kind: 'studio-pause' }]]);
+
+    const afterPause = service.studioAutomaticPlaySignal(diagramId, run.id);
+    expect(afterPause.aborted).toBe(false);
+    await service.controlStudio(diagramId, run.id, { kind: 'studio-preview', position });
+    expect(afterPause.aborted).toBe(true);
+    expect(inputScope.aborted).toBe(false);
+    expect(service.studioView(diagramId)?.state?.preview?.position).toEqual(position);
+  } finally {
+    await cleanup();
+  }
+});
+
 it('keeps the original Score preview through worker failure and transfers its lease after a confirmed start', async () => {
   const {
     db,

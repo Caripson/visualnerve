@@ -218,11 +218,46 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     await more.press('Escape');
     await expect(apiReference).toBeHidden();
     await expect(root).toHaveAttribute('data-studio-fullscreen', mode.toLowerCase());
-    await root.getByRole('button', { name: 'Exit fullscreen', exact: true }).press('Enter');
+    await expect(more).toBeFocused();
+    await more.press('Escape');
     await expect(root).not.toHaveAttribute('data-studio-fullscreen', mode.toLowerCase());
     await expect(invoker).toBeFocused();
   });
 }
+
+test('dismisses the Score modal before exiting Workspace fullscreen fallback with Escape', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await page.evaluate(() => {
+    HTMLElement.prototype.requestFullscreen = () =>
+      Promise.reject(new Error('Fullscreen unavailable'));
+  });
+  const root = studio(page);
+  const invoker = root.getByRole('button', { name: 'Workspace fullscreen', exact: true });
+  const edit = panel(page, 'Score').getByRole('button', { name: 'Edit Score', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Score placement preferences', exact: true });
+  const duration = dialog.getByRole('spinbutton', {
+    name: 'New sprite duration (frames)',
+    exact: true,
+  });
+
+  await invoker.click();
+  await expect(root).toHaveAttribute('data-fullscreen-fallback', 'true');
+  expect(await page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await edit.press('Enter');
+  await page.getByRole('menuitem', { name: 'Placement Preferences', exact: true }).press('Enter');
+  await expect(duration).toBeFocused();
+
+  await duration.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(root).toHaveAttribute('data-studio-fullscreen', 'workspace');
+  await expect(edit).toBeFocused();
+
+  await edit.press('Escape');
+  await expect(root).not.toHaveAttribute('data-studio-fullscreen');
+  await expect(invoker).toBeFocused();
+});
 
 test('switches between Charts, Stage and individual panels in a compact workspace', async ({
   page,

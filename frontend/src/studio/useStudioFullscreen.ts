@@ -67,15 +67,18 @@ export function useStudioFullscreen(root: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!fallback) return;
     const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing)
+        return;
+      // The focused modal owns Escape even when its window listener was registered later.
+      if (event.target instanceof Element && event.target.closest('[aria-modal="true"]')) return;
       if (CSS.supports('selector(:popover-open)') && document.querySelector(':popover-open'))
         return;
       event.preventDefault();
       event.stopPropagation();
       restore();
     };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
   }, [fallback]);
 
   return { mode, fallback, enter, exit, ownsNativeFullscreen };

@@ -92,7 +92,7 @@ Read `baseVersion` from `GET /studio` before submitting a start. A stale version
 
 To start at a saved Score position, pass `start: {sceneId, frame}` or `start: {markerId}`. Select the model and physics starting conditions with `scenarioId` and `physicsScenarioId` independently. The new capture starts paused at simulation tick zero. Play runs the destination arrival and its cues. Reset returns to that position and those starting conditions.
 
-`play` returns after the Worker accepts the command. During a Score preview it returns 409 and preserves the published preview and its snapshot ID. Send `leave-preview` before Play to resume the same capture. Missing Play confirmation returns 504 after 10 seconds, and playback may have started. Check the original operation receipt and the current run before issuing a fresh command.
+`play` returns after the Worker accepts the command. A completed or failed run returns 409 and keeps its published snapshot and replay. Send `reset` to rebuild that capture, or start a new run. During a Score preview Play also returns 409 and preserves the published preview and its snapshot ID. Send `leave-preview` before Play to resume the same capture. Missing Play confirmation returns 504 after 10 seconds, and playback may have started. Check the original operation receipt and the current run before issuing a fresh command.
 
 `pause` waits for the current simulation boundary to settle and returns the published paused run and `snapshotId`. Both clocks are frozen. An already completed or failed run returns its terminal state. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Confirmation times out after 10 seconds with 504. The same retained operation ID returns the original response through either transport.
 
@@ -509,6 +509,8 @@ The worker checks the occurrence at the scheduled boundary. If the run has since
 The Studio projection reports `capabilities.spriteActivation` on hosts that support ordered sprite inputs. Start a run with **Read + write** at the saved revision. Any enabled Behavior in the capture requires exact source review in the browser. Send `{"kind":"sprite-activate","spriteId":"<sprite UUID>"}` to the run's `/controls` endpoint via REST or MCP.
 
 The worker returns `acceptedActivationTick`. A globally paused run queues the activation until Play. `state.inputs` records the executed input with `input: "api"` and its actual tick. The same journal uses `pointer`, `touch` and `keyboard` for direct Stage or Player interaction. A sprite that becomes inactive before the assigned boundary records an `inactive` Score trace. The worker applies this check to scripted artwork and Cast buttons that point to a marker. A handled script activation reports the receiving sprite, binding, input and source location in `state.behaviors.trace`.
+
+A direct Stage or Chart activation in Studio can queue its input and start playback. If a later Pause arrives while the activation acknowledgement is pending, the run stays paused. An admitted input remains queued and runs once after Play.
 
 An unknown sprite or a sprite without a captured activation returns 422. A terminal run or a seek preview returns 409. Use an ordinary reserved operation ID for retries, which recover the original acknowledgement. An activation changes the run and its journal. The authored revision and Undo history remain intact. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
 

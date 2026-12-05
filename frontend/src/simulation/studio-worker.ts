@@ -35,6 +35,7 @@ import {
 } from '../studio/score-runtime';
 import { SimulationEngine, type SimulationQueueChange } from './engine';
 import {
+  isStudioRunTerminal,
   studioBehaviorFaultPauseMessage,
   type StudioQueueSignals,
   type StudioExploreChange,
@@ -173,6 +174,10 @@ export class StudioWorkerRun {
     return this.status === 'running';
   }
 
+  get terminal() {
+    return isStudioRunTerminal(this.status);
+  }
+
   get pausedOnBehaviorFault() {
     return this.behaviorFault !== undefined;
   }
@@ -278,7 +283,7 @@ export class StudioWorkerRun {
 
   input(intent: StudioRuntimeIntent) {
     this.requireNoBehaviorFault();
-    if (this.status === 'completed' || this.status === 'failed') {
+    if (this.terminal) {
       throw new StorageError(409, 'Reset this Studio run before sending more inputs.');
     }
     if (intent.kind === 'physics-command') {

@@ -29,6 +29,7 @@ import type { WorkspaceOperation } from '../storage/contracts';
 import { studioLayoutSetsPreference, workspace } from '../storage/workspace';
 import {
   simulationService,
+  StudioAutomaticPlayInterrupted,
   StudioControlReset,
   type StudioSimulationStart,
   type StudioSimulationView,
@@ -2713,6 +2714,10 @@ function StudioWorkspaceView({
   ) {
     const requestSession = playbackSession.current;
     const requestPreview = previewRevision.current;
+    const clickedRun = activation && reusableRun(simulationService.studioView(diagramId));
+    let automaticPlay = clickedRun
+      ? simulationService.studioAutomaticPlaySignal(diagramId, clickedRun.id)
+      : undefined;
     const current = () =>
       requestSession === playbackSession.current &&
       (!activation || requestPreview === previewRevision.current) &&
@@ -2756,6 +2761,8 @@ function StudioWorkspaceView({
         const activationScope = activation
           ? simulationService.studioControlSignal(diagramId, active.id)
           : undefined;
+        if (activation && active.id !== clickedRun?.id)
+          automaticPlay = simulationService.studioAutomaticPlaySignal(diagramId, active.id);
         if (leavePreview && active.state?.preview)
           await simulationService.controlStudio(diagramId, active.id, {
             kind: 'studio-leave-preview',
@@ -2787,16 +2794,32 @@ function StudioWorkspaceView({
           );
           if (!confirmed) return;
         }
-        if (current() && !activationScope?.aborted && active.state?.status !== 'running')
+        // The input can remain queued even when a later Pause supersedes its automatic Play.
+        const playScope =
+          automaticPlay && activationScope
+            ? AbortSignal.any([automaticPlay, activationScope])
+            : activationScope;
+        const latest = simulationService.studioView(diagramId);
+        if (
+          current() &&
+          !playScope?.aborted &&
+          latest?.id === active.id &&
+          (!activation || reusableRun(latest)) &&
+          latest.state?.status !== 'running'
+        )
           await simulationService.controlStudio(
             diagramId,
             active.id,
             { kind: 'studio-play' },
             undefined,
-            activationScope,
+            playScope,
           );
       } catch (cause) {
-        if (current() && !(cause instanceof StudioControlReset))
+        if (
+          current() &&
+          !(cause instanceof StudioControlReset) &&
+          !(cause instanceof StudioAutomaticPlayInterrupted)
+        )
           setRunError(cause instanceof Error ? cause.message : String(cause));
       }
     });

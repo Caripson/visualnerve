@@ -6,6 +6,7 @@ import { studioScoreFrameTicks, studioScoreTicksPerSecond } from '../studio/scor
 import {
   blockedByStudioBehaviorFault,
   studioPreviewScoreInputMessage,
+  studioTerminalPlayMessage,
   type WorkerCommand,
   type WorkerUpdate,
   type StudioInputResult,
@@ -450,6 +451,18 @@ function receiveCommand(
   if (command.kind === 'studio-replay-cancel') {
     if (activeReplay?.requestId === command.requestId)
       cancelReplay('Studio replay verification was canceled.');
+    return;
+  }
+  if (
+    studio?.terminal &&
+    (command.kind === 'studio-play-command' || command.kind === 'studio-play')
+  ) {
+    if (command.kind === 'studio-play-command')
+      post({
+        kind: 'studio-play-result',
+        requestId: command.requestId,
+        error: { status: 409, message: studioTerminalPlayMessage },
+      });
     return;
   }
   if (command.kind !== 'studio-replay')
