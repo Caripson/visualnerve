@@ -294,7 +294,8 @@ export function StudioStageSprites({
   spriteActivationIds,
   onActivateSprite,
   buttonAvailable,
-  interactionFrame,
+  audienceFrame,
+  showHighlightStatus = false,
 }: {
   graph: Graph;
   chartTitles?: ReadonlyMap<string, string>;
@@ -319,7 +320,8 @@ export function StudioStageSprites({
   spriteActivationIds?: ReadonlySet<string>;
   onActivateSprite?: (spriteId: string, input: StageActivationInput) => void;
   buttonAvailable?: (spriteId: string) => boolean;
-  interactionFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
+  audienceFrame?: Pick<StudioStageFrame, 'widthPx' | 'heightPx'>;
+  showHighlightStatus?: boolean;
 }) {
   const flow = useReactFlow();
   const diagramId = graph.diagram.id;
@@ -329,6 +331,7 @@ export function StudioStageSprites({
   const [scriptAnchor, setScriptAnchor] = useState<SpriteScriptAnchor>();
   const closeScriptMenu = useCallback(() => setScriptAnchor(undefined), []);
   const hasVisibleArtwork = transitionOpacity > 0;
+  const audienceArtwork = onActivateSprite !== undefined || audienceFrame !== undefined;
   const dropBehavior = hasVisibleArtwork ? onDropBehavior : undefined;
   const cast = useMemo(
     () => new Map(project.cast.map((member) => [member.id, member])),
@@ -578,7 +581,8 @@ export function StudioStageSprites({
   }
 
   const highlights: ReactNode[] = [];
-  return (
+  const highlightedNames: string[] = [];
+  const artwork = (
     <ViewportPortal>
       <div
         className="studio-stage-layer studio-stage-artwork"
@@ -619,14 +623,14 @@ export function StudioStageSprites({
               ? onActivateSprite
               : undefined;
           const offFrame =
-            activate && interactionFrame
-              ? !stageSpriteIntersectsFrame(
-                  interactionFrame,
-                  { xPx, yPx, widthPx, heightPx, rotationRad },
-                  scale,
-                )
-              : false;
+            audienceFrame &&
+            !stageSpriteIntersectsFrame(
+              audienceFrame,
+              { xPx, yPx, widthPx, heightPx, rotationRad },
+              scale,
+            );
           const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
+          const hiddenArtwork = audienceArtwork && invisible;
           const available = buttonAvailable?.(sprite.id) !== false;
           const geometry = {
             left: xPx,
@@ -637,6 +641,7 @@ export function StudioStageSprites({
           };
           const highlight = behaviorHighlights.get(sprite.id);
           if (!invisible && highlight?.spanId === (pose?.spanId ?? '')) {
+            if (showHighlightStatus) highlightedNames.push(sprite.name);
             highlights.push(
               <span
                 key={sprite.id}
@@ -662,6 +667,8 @@ export function StudioStageSprites({
               data-dragging={dragging || undefined}
               data-behavior-drop={behaviorDrop === sprite.id || undefined}
               data-behavior-drop-target={dropBehavior ? '' : undefined}
+              aria-hidden={hiddenArtwork ? true : undefined}
+              inert={hiddenArtwork ? true : undefined}
               onDragOver={
                 dropBehavior
                   ? (event) => {
@@ -799,6 +806,15 @@ export function StudioStageSprites({
         </div>
       )}
     </ViewportPortal>
+  );
+  if (!showHighlightStatus) return artwork;
+  return (
+    <>
+      {artwork}
+      <p className="studio-stage-highlight-status" role="status" aria-label="Stage highlights">
+        {highlightedNames.length > 0 ? `Highlighted: ${highlightedNames.join(', ')}` : null}
+      </p>
+    </>
   );
 }
 

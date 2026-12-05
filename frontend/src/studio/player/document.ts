@@ -122,13 +122,6 @@ const graphKeys = [
 ] as const;
 const baseKeys = ['id', 'version', 'createdAt', 'updatedAt'] as const;
 const diagramKeys = [...baseKeys, 'name', 'description', 'type', 'notation'] as const;
-const settingsKeys = [
-  'studio',
-  'behaviors',
-  'presentation',
-  'spatialView',
-  'timelineScale',
-] as const;
 const nodeKeys = [
   ...baseKeys,
   'diagramId',
@@ -141,14 +134,9 @@ const nodeKeys = [
   'y',
   'width',
   'height',
-  'status',
   'color',
   'backgroundColor',
-  'startDate',
-  'endDate',
-  'dueDate',
   'parentId',
-  'collapsed',
 ] as const;
 const edgeKeys = [
   ...baseKeys,
@@ -776,7 +764,6 @@ export function projectStudioPlayer(
       tags: [],
       metadata: {},
       settings: {
-        ...pick(graph.diagram.settings, ['spatialView', 'timelineScale']),
         ...(graph.diagram.settings.presentation
           ? { presentation: { ...getPresentation(graph), nodeIds: [] } }
           : {}),
@@ -786,7 +773,13 @@ export function projectStudioPlayer(
     },
     nodes: graph.nodes
       .filter(({ id }) => includedNodes.has(id))
-      .map((node) => ({ ...pick(node, nodeKeys), ownerIds: [], tags: [], metadata: {} })),
+      .map((node) => ({
+        ...pick(node, nodeKeys),
+        collapsed: false,
+        ownerIds: [],
+        tags: [],
+        metadata: {},
+      })),
     edges: graph.edges
       .filter(
         (edge) =>
@@ -853,7 +846,12 @@ function validatePortableGraph(value: unknown): Graph {
     [...diagramKeys, 'favorite', 'tags', 'metadata', 'settings'],
     'Player diagram',
   );
-  const settings = fields(diagram.settings, settingsKeys, 'Player diagram settings');
+  // Previously exported v1 packages can include the editor view and timeline settings.
+  const settings = fields(
+    diagram.settings,
+    ['studio', 'behaviors', 'presentation', 'spatialView', 'timelineScale'],
+    'Player diagram settings',
+  );
   const emptyList = (value: unknown) => Array.isArray(value) && value.length === 0;
   requireValue(
     emptyList(raw.owners) &&
@@ -867,7 +865,21 @@ function validatePortableGraph(value: unknown): Graph {
     'Provide Player nodes and connections.',
   );
   for (const value of raw.nodes) {
-    const node = fields(value, [...nodeKeys, 'ownerIds', 'tags', 'metadata'], 'Player Chart node');
+    const node = fields(
+      value,
+      [
+        ...nodeKeys,
+        'collapsed',
+        'ownerIds',
+        'tags',
+        'metadata',
+        'status',
+        'startDate',
+        'endDate',
+        'dueDate',
+      ],
+      'Player Chart node',
+    );
     requireValue(
       emptyList(node.ownerIds) && emptyList(node.tags) && emptyField(node.metadata),
       'Player Chart nodes cannot contain owners, tags or metadata.',

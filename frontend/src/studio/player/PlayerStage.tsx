@@ -75,8 +75,8 @@ export function PlayerStage({
   );
   return (
     <>
-      <div className="standalone-stage-surface">
-        <ReactFlowProvider>
+      <ReactFlowProvider>
+        <div className="standalone-stage-surface">
           <StudioStageViewport
             coordinates={coordinates}
             sprites={project.sprites}
@@ -84,30 +84,30 @@ export function PlayerStage({
             frame={project.stageFrame}
             drawing={false}
             presentation
-          >
-            <StudioStageSprites
-              graph={graph}
-              project={visible}
-              selection=""
-              choose={noEdit}
-              move={noEdit}
-              interactive={false}
-              animation={pose}
-              boundProperties={boundProperties}
-              media={media}
-              opacityOverrides={state?.behaviors?.spriteOpacity}
-              colorOverrides={state?.behaviors?.spriteColor}
-              spriteHighlights={state?.behaviors?.spriteHighlights}
-              transitionOpacity={transitionOpacity}
-              physics={physics}
-              spriteActivationIds={spriteActivationIds}
-              onActivateSprite={onActivate}
-              buttonAvailable={() => enabled}
-              interactionFrame={project.stageFrame}
-            />
-          </StudioStageViewport>
-        </ReactFlowProvider>
-      </div>
+          />
+        </div>
+        <StudioStageSprites
+          graph={graph}
+          project={visible}
+          selection=""
+          choose={noEdit}
+          move={noEdit}
+          interactive={false}
+          animation={pose}
+          boundProperties={boundProperties}
+          media={media}
+          opacityOverrides={state?.behaviors?.spriteOpacity}
+          colorOverrides={state?.behaviors?.spriteColor}
+          spriteHighlights={state?.behaviors?.spriteHighlights}
+          transitionOpacity={transitionOpacity}
+          physics={physics}
+          spriteActivationIds={spriteActivationIds}
+          onActivateSprite={onActivate}
+          buttonAvailable={() => enabled}
+          audienceFrame={project.stageFrame}
+          showHighlightStatus
+        />
+      </ReactFlowProvider>
       {project.bodies?.length ? (
         <StudioPhysicsReadouts
           project={project}

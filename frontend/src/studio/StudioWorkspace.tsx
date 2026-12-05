@@ -2451,7 +2451,7 @@ function StudioWorkspaceView({
                     : undefined
                 }
                 buttonAvailable={() => !previewPosition && !behaviorFault}
-                interactionFrame={stageAudience ? stageFrame : undefined}
+                audienceFrame={stageAudience ? stageFrame : undefined}
               />
             )}
           </StudioStageViewport>

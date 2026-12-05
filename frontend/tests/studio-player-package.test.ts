@@ -4,7 +4,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
-import { projectStudioPlayer } from '../src/studio/player/document';
+import { createStudioPlayerCapture, projectStudioPlayer } from '../src/studio/player/document';
 import {
   buildStudioPlayerPackage,
   openHostedStudioPlayer,
@@ -56,8 +56,7 @@ function displayRuntime() {
   return { descriptor, files: { ...files, 'runtime.json': json(descriptor) } };
 }
 
-async function bundle() {
-  const graph = createStudioExploreExample('redundancy');
+async function bundle(graph = createStudioExploreExample('redundancy')) {
   const project = getStudioProject(graph)!;
   const { content } = projectStudioPlayer(
     graph,
@@ -101,6 +100,68 @@ it('pins the runtime and saved revision in a runnable static bundle and locally 
   const hostedLoads = fetch.mock.calls.length;
   expect(await openStudioPlayerPackage(file(entries), runtime)).toEqual(content);
   expect(fetch).toHaveBeenCalledTimes(hostedLoads);
+});
+
+it('omits editor-only Chart state from new archives and still opens older v1 archives', async () => {
+  const graph = createStudioExploreExample('redundancy');
+  const editorSettings = {
+    spatialView: {
+      version: 1,
+      mode: '3d',
+      camera: { position: { x: 1, y: 2, z: 3 }, target: { x: 0, y: 0, z: 0 } },
+    },
+    timelineScale: 'quarter',
+  } as const;
+  Object.assign(graph.diagram.settings, editorSettings);
+  const editorNodeState = {
+    status: 'Private deployment gate',
+    startDate: '2026-02-01',
+    endDate: '2026-02-02',
+    dueDate: '2026-02-03',
+    collapsed: true,
+  };
+  const node = graph.nodes[0];
+  Object.assign(node, editorNodeState, { description: 'Public Chart note' });
+
+  const { content, entries, runtime } = await bundle(graph);
+  const packaged = load(entries['content.json']) as typeof content;
+  const packagedNode = packaged.graph.nodes.find(({ id }) => id === node.id)!;
+  expect(packagedNode).toMatchObject({
+    title: node.title,
+    description: node.description,
+    x: node.x,
+    y: node.y,
+    width: node.width,
+    height: node.height,
+    collapsed: false,
+  });
+  for (const key of ['status', 'startDate', 'endDate', 'dueDate'])
+    expect(packagedNode).not.toHaveProperty(key);
+  for (const key of Object.keys(editorSettings))
+    expect(packaged.graph.diagram.settings).not.toHaveProperty(key);
+  expect(node).toMatchObject(editorNodeState);
+  expect(graph.diagram.settings).toMatchObject(editorSettings);
+  await expect(openStudioPlayerPackage(file(entries), runtime)).resolves.toEqual(packaged);
+
+  Object.assign(packaged.graph.diagram.settings, editorSettings);
+  Object.assign(packagedNode, editorNodeState);
+  const legacyBytes = json(packaged);
+  const manifest = load(entries['manifest.json']);
+  const legacyEntries = {
+    ...entries,
+    'content.json': legacyBytes,
+    'manifest.json': json({
+      ...manifest,
+      content: { ...manifest.content, bytes: legacyBytes.byteLength, sha256: sha(legacyBytes) },
+    }),
+  };
+  const opened = await openStudioPlayerPackage(file(legacyEntries), runtime);
+  expect(opened).toEqual(packaged);
+  expect(createStudioPlayerCapture(opened, 'archive')).toEqual(
+    createStudioPlayerCapture(content, 'archive'),
+  );
+  serve(legacyEntries);
+  await expect(openHostedStudioPlayer(base, runtime)).resolves.toEqual(opened);
 });
 
 it('rejects a package with a playable but unsupported Base reserve-closing scenario on review and import', async () => {

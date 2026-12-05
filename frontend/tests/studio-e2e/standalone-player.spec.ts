@@ -811,6 +811,7 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
     name: string,
     content: CastContent,
     [xPx, yPx, widthPx, heightPx]: [number, number, number, number],
+    opacity = 1,
   ) {
     const castId = crypto.randomUUID();
     const id = crypto.randomUUID();
@@ -819,7 +820,7 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
       id,
       castId,
       name,
-      opacity: 1,
+      opacity,
       transform: { xPx, yPx, widthPx, heightPx, rotationRad: 0 },
     });
     return id;
@@ -840,6 +841,11 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
   sprite('Visible control', button('See detail'), [20, 22, 105, 44]);
   const hidden = sprite('Offstage control', button('Beyond frame'), [300, 22, 100, 44]);
   sprite('Edge control', button('At the edge'), [236, 22, 90, 44]);
+  const caption = (text: string): CastContent => ({ kind: 'text', text });
+  sprite('Visible text', caption('Visible caption'), [20, 275, 160, 40]);
+  sprite('Crossing text', caption('Partly clipped caption'), [240, 275, 120, 55]);
+  sprite('Offstage text', caption('Fully clipped caption'), [300, 295, 160, 40]);
+  sprite('Transparent text', caption('Transparent caption'), [20, 325, 160, 30], 0);
 
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
@@ -926,6 +932,12 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
     expect(inside).toEqual([39, 177, 104, 255]);
     expect(outside[3]).toBe(255);
     expect(outside).not.toEqual(inside);
+
+    const artwork = await stage.getByRole('group', { name: 'Stage artwork' }).ariaSnapshot();
+    expect(artwork).toContain('Visible caption');
+    expect(artwork).toContain('Partly clipped caption');
+    expect(artwork).not.toContain('Fully clipped caption');
+    expect(artwork).not.toContain('Transparent caption');
 
     const visible = playerButton(stage, 'See detail');
     const edge = playerButton(stage, 'At the edge');
@@ -1226,6 +1238,7 @@ test('expires the independent Stage outline on the logical clock in an offline P
     const clock = player.getByText(/^Simulation /);
     const artwork = stage.locator(`[data-sprite-id="${fixture.spriteId}"]`);
     const outline = stage.locator(`[data-highlight-sprite="${fixture.spriteId}"]`);
+    const highlight = stage.getByRole('status', { name: 'Stage highlights', exact: true });
     const activation = playerButton(stage, `Activate ${actor}`);
     const expectBase = async () => {
       await expect(artwork).toHaveCSS('opacity', '0.62');
@@ -1246,9 +1259,11 @@ test('expires the independent Stage outline on the logical clock in an offline P
     await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
     await expectBase();
     await expect(outline).toHaveCount(0);
+    await expect(highlight).toHaveText('');
 
-    await activation.click();
+    await activation.press('Enter');
     await expect(outline).toBeVisible();
+    await expect(highlight).toHaveText(`Highlighted: ${actor}`);
     await playerButton(player, 'Pause').click();
     await expect(status).toHaveText('Paused');
     const frozenClock = (await clock.textContent())!;
@@ -1261,17 +1276,21 @@ test('expires the independent Stage outline on the logical clock in an offline P
     ).toBeVisible();
     await expect(clock).toHaveText(frozenClock);
     await expect(outline).toBeVisible();
+    await expect(highlight).toHaveText(`Highlighted: ${actor}`);
 
     await playerButton(player, 'Play').click();
     await expect(outline).toHaveCount(0);
+    await expect(highlight).toHaveText('');
     await expect(clock).not.toHaveText(frozenClock);
     await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
     await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
     await expectBase();
     await activation.press('Enter');
     await expect(outline).toBeVisible();
+    await expect(highlight).toHaveText(`Highlighted: ${actor}`);
     await playerButton(player, 'Reset').click();
     await expect(outline).toHaveCount(0);
+    await expect(highlight).toHaveText('');
     await expect(clock).toHaveText('Simulation 0.000 s');
     await expectOfflineAudience(standalone, requests);
   } finally {

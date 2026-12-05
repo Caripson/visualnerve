@@ -36,7 +36,7 @@ Expand **Included physics bodies** to see the solver, step size, scale and gravi
 
 Choose **Start physics scenario** and select additional variants under **Additional physics scenarios**. The default and variants referenced by published Explain steps are included automatically. **Published physics scenarios** in the review shows each included variant and its starting bodies. The package retains the body definitions so reviewed scripts can add initially absent bodies. In the audience Player, **Physics scenario** in **Free play** offers the package default, explicitly selected alternatives and **All bodies**. A Reset step can specify its own starting bodies or use that Free play choice. A Continue step preserves the current run. The simulation scenario has its own selector.
 
-The archive contains readable project data and any included script source. Workspace keys, permissions, sessions, revision history, and other projects are excluded. Saving the project, reviewing it, opening the audience preview, and downloading the ZIP all keep package content on the author’s device. A hosted URL exists once you publish the extracted files yourself.
+The archive contains readable project data and any included script source. Workspace keys, permissions, sessions, revision history, and other projects are excluded. New exports also omit the editor’s 3D view and timeline settings and Chart node status, dates, and collapsed state. Player retains the published Chart labels, descriptions, and layout. Saving the project, reviewing it, opening the audience preview, and downloading the ZIP all keep package content on the author’s device. A hosted URL exists once you publish the extracted files yourself.
 
 An authorized local REST or MCP client can prepare a ZIP from the saved revision. Open **Window → Review prepared Player package** in the connected Studio tab to inspect that archive and use the same preview and download actions. Closing the review keeps it available for reopening. Download or **Discard prepared package** consumes it. [REST and MCP preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)
 
@@ -92,7 +92,7 @@ The package also includes the referenced WAV audio and MP4/WebM video originals 
 
 Select **Verify replay** after pausing or finishing a run. Player reconstructs the current run from the exact in-memory capture and prior controls. It verifies the clocks, model, Score, physics, effects and pending work before replacing the runtime. In a paused run, **Play** continues at the verified boundary. A reset, new run or closed session releases the recorded history.
 
-The package also retains Stage fades in those scenes. Player samples the artwork opacity for the current Score frame over the saved background.
+The package also retains Stage fades in those scenes. Player samples the artwork opacity for the current Score frame over the saved background. Artwork entirely outside the Stage frame or at zero opacity is hidden from assistive technology. When a Behavior highlights visible artwork, Player also shows the sprite name below Stage and announces the change as a status update.
 
 Player also uses the saved property bindings to sample current Work and body values from its run. A binding can change a sprite's position, rotation, scale, fill or tint, or opacity. Before a source publishes a value or if its captured body is absent during the run, Player uses the sprite's authored value.
 

@@ -233,6 +233,10 @@
   outline-offset: -3px;
 }
 
+.studio-stage-highlight-status:not(:empty) {
+  padding: 0.5rem 0.75rem;
+}
+
 .standalone-player .studio-stage-layer {
   position: absolute;
   inset: 0;
