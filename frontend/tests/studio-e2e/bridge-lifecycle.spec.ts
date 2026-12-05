@@ -82,9 +82,14 @@ function bridgeClient(request: APIRequestContext, transport: 'rest' | 'mcp') {
 }
 
 async function openBridgeSettings(page: Page, bridge: URL) {
+  const secure = bridge.protocol === 'https:';
+  if (secure && page.context().browser()?.browserType().name() === 'chromium')
+    await page.context().grantPermissions(['local-network-access'], {
+      origin: new URL(page.url()).origin,
+    });
   await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
   await page.getByText('Local connection details', { exact: true }).click();
-  const scheme = bridge.protocol === 'https:' ? 'wss' : 'ws';
+  const scheme = secure ? 'wss' : 'ws';
   await page
     .getByLabel('Local bridge address', { exact: true })
     .fill(`${scheme}://${bridge.host}/bridge`);
