@@ -1,5 +1,8 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import type { StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 
 test('imports, places, replaces, locks and reopens a shared Cast original', async ({ page }) => {
@@ -141,16 +144,16 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   expect(authored(await exportStudio(page))).toEqual(original);
 });
 
-type ImportFault = 'abort' | 'quota';
-type ImportProbe = {
+type StudioWriteFault = 'abort' | 'quota';
+type StudioWriteProbe = {
   queuedRecords: number;
   recordSucceeded: boolean;
   aborted: boolean;
   committed: boolean;
 };
-type ImportTestWindow = Window & { castImportProbe?: ImportProbe };
+type StudioWriteTestWindow = Window & { studioWriteProbe?: StudioWriteProbe };
 
-async function injectImportFault(page: Page, fault: ImportFault) {
+async function injectStudioWriteFault(page: Page, fault: StudioWriteFault) {
   await page.evaluate(
     ({ database, fault }) => {
       const prototype = IDBObjectStore.prototype;
@@ -161,13 +164,13 @@ async function injectImportFault(page: Page, fault: ImportFault) {
       function recordFailure(transaction: IDBTransaction, recordSucceeded: boolean) {
         injected = true;
         prototype.put = put;
-        const probe: ImportProbe = {
+        const probe: StudioWriteProbe = {
           queuedRecords: writes.get(transaction)!,
           recordSucceeded,
           aborted: false,
           committed: false,
         };
-        (window as ImportTestWindow).castImportProbe = probe;
+        (window as StudioWriteTestWindow).studioWriteProbe = probe;
         transaction.addEventListener('abort', () => (probe.aborted = true), { once: true });
         transaction.addEventListener('complete', () => (probe.committed = true), { once: true });
       }
@@ -179,10 +182,7 @@ async function injectImportFault(page: Page, fault: ImportFault) {
 
         if (fault === 'quota' && this.name === 'metadata' && writes.has(transaction)) {
           recordFailure(transaction, false);
-          throw new DOMException(
-            'Injected Studio project import quota failure.',
-            'QuotaExceededError',
-          );
+          throw new DOMException('Injected Studio write quota failure.', 'QuotaExceededError');
         }
 
         const request = put.apply(this, args);
@@ -233,13 +233,13 @@ test('preserves the saved project when a valid Studio file import aborts or runs
 
   for (const [fault, diagnostic] of [
     ['abort', 'Encrypted workspace transaction aborted.'],
-    ['quota', 'Injected Studio project import quota failure.'],
+    ['quota', 'Injected Studio write quota failure.'],
   ] as const) {
     await test.step(`native ${fault} during colliding import`, async () => {
-      await injectImportFault(page, fault);
+      await injectStudioWriteFault(page, fault);
       await file.setInputFiles(duplicate);
       await expect(page.getByText(`Import failed: ${diagnostic}`, { exact: true })).toBeVisible();
-      const probe = await page.evaluate(() => (window as ImportTestWindow).castImportProbe);
+      const probe = await page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe);
       expect(probe).toMatchObject({
         aborted: true,
         committed: false,
@@ -301,4 +301,116 @@ test('preserves the saved project when a valid Studio file import aborts or runs
     { spriteId: copied.sprites[0].id, parameters: { recipient: imported.graph.nodes[1].id } },
     { spriteId: copied.sprites[1].id, parameters: { recipient: imported.graph.nodes[0].id } },
   ]);
+});
+
+test('keeps the encrypted shared Cast original after a replacement write aborts or runs out of storage', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  const path = new URL('../fixtures/studio/project.json', import.meta.url);
+  const envelope = JSON.parse(await readFile(path, 'utf8')) as StudioEnvelope;
+  const project = authored(envelope);
+  const original = await whiteboard(page, 'Shared original.png', '#214c6d');
+  const replacement = await whiteboard(page, 'Shared revision.png', '#95671c');
+  const asset = {
+    id: randomUUID(),
+    formatVersion: 1 as const,
+    mime: 'image/png' as const,
+    encoding: 'base64' as const,
+    data: original.buffer.toString('base64'),
+    byteLength: original.buffer.length,
+    sha256: createHash('sha256').update(original.buffer).digest('hex'),
+    widthPx: 520,
+    heightPx: 320,
+  };
+  project.assets = [asset];
+  const member = project.cast[0];
+  member.content = { kind: 'asset', assetId: asset.id };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'shared-cast-fault-fixture.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const heading = page.getByRole('heading', {
+    name: envelope.graph.diagram.name,
+    exact: true,
+    level: 1,
+  });
+  await expect(heading).toBeVisible();
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const chooseOriginal = cast.getByRole('button', { name: member.name, exact: true });
+  const replace = cast.getByRole('button', { name: 'Replace', exact: true });
+  const picker = page.getByLabel('Replacement Cast image', { exact: true });
+  const preview = cast.locator('.studio-cast-image');
+  const originalSrc = `data:image/png;base64,${asset.data}`;
+  await chooseOriginal.click();
+  await expect(preview).toHaveAttribute('src', originalSrc);
+  const before = authored(await exportStudio(page));
+  expect(before.sprites.map(({ castId }) => castId)).toEqual([member.id, member.id]);
+
+  const ciphertext = () =>
+    page.evaluate(async () => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open('visual-nerve-studio-dev-vault');
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      try {
+        return await new Promise<unknown[]>((resolve, reject) => {
+          const records = database
+            .transaction('records', 'readonly')
+            .objectStore('records')
+            .getAll();
+          records.onsuccess = () => resolve(records.result);
+          records.onerror = () => reject(records.error);
+        });
+      } finally {
+        database.close();
+      }
+    });
+
+  for (const [fault, diagnostic] of [
+    ['abort', 'Encrypted workspace transaction aborted.'],
+    ['quota', 'Injected Studio write quota failure.'],
+  ] as const) {
+    await test.step(`native ${fault} during Cast replacement`, async () => {
+      await chooseOriginal.click();
+      await replace.click();
+      const savedRecords = await ciphertext();
+      await injectStudioWriteFault(page, fault);
+      await picker.setInputFiles(replacement);
+      await expect(cast.getByRole('alert')).toHaveText(diagnostic);
+      const probe = await page.evaluate(() => (window as StudioWriteTestWindow).studioWriteProbe);
+      expect(probe).toMatchObject({
+        aborted: true,
+        committed: false,
+        recordSucceeded: fault === 'abort',
+      });
+      expect(probe?.queuedRecords).toBeGreaterThan(0);
+      expect(await ciphertext()).toEqual(savedRecords);
+
+      await page.reload();
+      await page.getByLabel('Workspace password', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await expect(heading).toBeVisible();
+      await expect(preview).toHaveAttribute('src', originalSrc);
+      expect(authored(await exportStudio(page))).toEqual(before);
+    });
+  }
+
+  await chooseOriginal.click();
+  await replace.click();
+  await picker.setInputFiles(replacement);
+  const replacementData = replacement.buffer.toString('base64');
+  await expect(preview).toHaveAttribute('src', `data:image/png;base64,${replacementData}`);
+  const retried = authored(await exportStudio(page));
+  expect(retried.assets).toHaveLength(1);
+  expect(retried.assets[0]).toMatchObject({ data: replacementData });
+  expect(retried.assets[0].id).not.toBe(asset.id);
+  expect(retried.cast).toEqual([
+    { ...member, content: { kind: 'asset', assetId: retried.assets[0].id } },
+  ]);
+  expect(retried.sprites).toEqual(before.sprites);
+  expect(retried.spans).toEqual(before.spans);
+  expect(retried.behaviorInstances).toEqual(before.behaviorInstances);
 });
