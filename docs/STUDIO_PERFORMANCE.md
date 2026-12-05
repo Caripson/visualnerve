@@ -133,7 +133,23 @@ Ett avgränsat diagnosprov på samma frysta bygge jämförde normal visning med 
 
 Ett motsvarande prov behöll Charts synligt och satte `contain: paint` på diagrammets renderingsyta. Nodens träffyta, storlek och position vid anpassning till vyn var desamma. Med `contain: paint` låg p95 mellan bildrutecallbackar kvar på 33,3–33,4 ms och Score visade 16,8–16,9 uppdateringar per sekund mot 16,9–17,3 med ordinarie visning. Provet gav ingen mätbar förbättring av den synliga takten. [Prov med `contain: paint`](acceptance/studio-browser-compiled-staging.json)
 
-I ett nytt prov med Charts synligt fick renderingsytan `will-change: transform`. Fyra försök med ordinarie och ändrad rendering verifierade nodens träffyta och geometri efter anpassning till vyn. P95 mellan bildrutecallbackar gick från 50,0 ms i båda ordinarie körningarna till 16,8 och 16,7 ms. Score visade 17,3 respektive 17,0 uppdateringar per sekund med ordinarie CSS och 30,0 respektive 29,9 med ändringen. Reset varierade mellan 24,9 och 34,0 ms över de fyra försöken. Chromiums lagerdata gav ingen säker förklaring till skillnaden. Ett parat prov på nästa kompilerade bygge återstår för den ordinarie prestandakontrollen. [Prov med `will-change: transform`](acceptance/studio-browser-compiled-staging.json)
+I ett nytt prov med Charts synligt fick renderingsytan `will-change: transform`. Fyra försök med ordinarie och ändrad rendering verifierade nodens träffyta och geometri efter anpassning till vyn. P95 mellan bildrutecallbackar gick från 50,0 ms i båda ordinarie körningarna till 16,8 och 16,7 ms. Score visade 17,3 respektive 17,0 uppdateringar per sekund med ordinarie CSS och 30,0 respektive 29,9 med ändringen. Reset varierade mellan 24,9 och 34,0 ms över de fyra försöken. Chromiums lagerdata gav ingen säker förklaring till skillnaden. [Prov med `will-change: transform`](acceptance/studio-browser-compiled-staging.json)
+
+Fem nya parade försök jämförde de kompilerade byggena från `5c3b9b4` och `310a999` med samma utrustning, stora projekt och tre Play/Pause/Reset-cykler per försök. Charts var synligt och webbläsaren verifierade den byggda CSS-regeln i kandidaten. Varje försök hade en Worker under uppspelning och noll efter Stopp. Tabellen visar medianen över fem försök.
+
+| Mått | `5c3b9b4` | `310a999` |
+| --- | ---: | ---: |
+| Redo, ms | 1 006 | 981 |
+| Callbackar/s | 52,8 | 60,2 |
+| p95 mellan bildrutecallbackar, ms | 33,4 | 16,7 |
+| Synliga Score-uppdateringar/s | 16,9 | 29,9 |
+| Logiska Score-bildrutor/s | 29,8 | 29,9 |
+| Play p95, ms | 1 110,3 | 965,4 |
+| Pause p95, ms | 87,6 | 32,1 |
+| Reset p95, ms | 62,6 | 32,5 |
+| Heap efter tre cykler, MB | 58,58 | 58,82 |
+
+Kandidaten visade omkring 30 Score-uppdateringar per sekund i alla fem försök. Inget uppmätt mått försämrades mer än 20 procent i något försökspar. Provet täcker den stora editorn i Chrome på M5 Pro. Safari, fysisk mobil och en svagare fysisk värd återstår inför stabil release. [Råserier, byggrevisioner och filhashar](acceptance/studio-browser-compiled-staging.json)
 
 ## Körningscykler och fysik
 
