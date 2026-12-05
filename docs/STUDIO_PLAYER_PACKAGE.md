@@ -20,6 +20,8 @@ Expand **Model assumptions** in the review to read the model description include
 
 Expand **Included descriptions** to read the diagram description and the descriptions of the Chart nodes and connections carried in the reviewed ZIP.
 
+Expand **Included Stage text** to read the exact Cast text and button titles carried in the ZIP. Each item lists its Stage placements and retained Score spans, including text whose saved position is outside the Stage frame or that appears later in a scene. Button titles show their saved target marker.
+
 Expand **Included Behavior sources**, then open a source and its assignments to inspect the published Stage sprites, Score spans and frames, or model nodes that use it. The review shows each assignment’s events, enabled state, saved parameter values and source defaults. For model Behaviors, review the enabled state of published scenario overrides and expand enabled overrides to see their effective values. The same disclosure is available for a package prepared through REST or MCP.
 
 When a playable package uses queue-driven reserve closing, the Base scenario and every published model scenario need enabled native model Behaviors. This includes scenarios referenced by published Explain Reset steps. Package review and import identify the affected scenario if this check fails.

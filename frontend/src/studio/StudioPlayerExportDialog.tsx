@@ -28,6 +28,7 @@ import { openStudioPlayerPreview } from './player/preview';
 import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
 import { suggestedStudioScoreDurationSeconds } from './score-tempo';
 import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
+import { StudioPlayerStageTextReview } from './StudioPlayerStageTextReview';
 import './player-export-dialog.css';
 
 type Request = { cancel: AbortController; operation?: WorkspaceOperation };
@@ -589,6 +590,7 @@ export function StudioPlayerExportDialog({
             )}
             <PackageExploreValues scope="Viewer" controls={viewerControls} />
             <PackageExploreValues scope="Internal" controls={internalControls} />
+            <StudioPlayerStageTextReview project={prepared} />
             {!!prepared.assets.length && (
               <p>
                 Images included · {prepared.assets.length} ·{' '}

@@ -32,6 +32,7 @@
   max-block-size: 12rem;
 }
 
+.studio-player-export pre.studio-player-stage-text-value,
 .studio-player-behavior-value {
   white-space: pre-wrap;
 }

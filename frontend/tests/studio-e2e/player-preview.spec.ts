@@ -331,6 +331,142 @@ end`,
   expect(data).not.toMatch(/Excluded .* note/);
 });
 
+test('discloses packaged Cast text outside the frame and before its Score placement is visible', async ({
+  context,
+  page,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  const envelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/queue-score.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const project = getStudioProject(envelope.graph)!;
+  const [scene] = project.scenes;
+  const [marker] = project.markers!;
+  const annotated = { id: crypto.randomUUID(), sceneId: scene.id, name: 'Annotations' };
+  project.stageFrame = { widthPx: 360, heightPx: 220, background: '#ffffff' };
+  const text = 'Printed only when scheduled.\n  This spacing belongs in the package.';
+  const privateText = 'Unpublished-only Cast note';
+  const note = {
+    id: crypto.randomUUID(),
+    name: 'Shared annotation',
+    content: { kind: 'text' as const, text },
+  };
+  const control = {
+    id: crypto.randomUUID(),
+    name: 'Return button',
+    content: {
+      kind: 'button' as const,
+      text: 'Return to opening',
+      action: { kind: 'goto' as const, markerId: marker.id },
+    },
+  };
+  const privateNote = {
+    id: crypto.randomUUID(),
+    name: 'Private annotation',
+    content: { kind: 'text' as const, text: privateText },
+  };
+  const sprite = (castId: string, name: string, xPx: number, yPx: number) => ({
+    id: crypto.randomUUID(),
+    castId,
+    name,
+    opacity: 1,
+    transform: { xPx, yPx, widthPx: 140, heightPx: 42, rotationRad: 0 },
+  });
+  const offFrame = sprite(note.id, 'Off-frame copy', 540, 140);
+  const timed = sprite(note.id, 'Timed copy', 24, 136);
+  const returnButton = sprite(control.id, 'Return control', 24, 12);
+  const unpublished = sprite(privateNote.id, 'Private copy', 24, 136);
+  const privateScene = { id: crypto.randomUUID(), name: 'Private take', frameCount: 90 };
+  const privateChannel = { id: crypto.randomUUID(), sceneId: privateScene.id, name: 'Notes' };
+  const timedSpan = {
+    id: crypto.randomUUID(),
+    spriteId: timed.id,
+    channelId: annotated.id,
+    firstFrame: 40,
+    endFrame: 65,
+  };
+  project.cast.push(note, control, privateNote);
+  project.sprites.push(offFrame, timed, returnButton, unpublished);
+  project.scenes.push(privateScene);
+  project.channels.push(annotated, privateChannel);
+  project.spans.push(timedSpan, {
+    id: crypto.randomUUID(),
+    spriteId: unpublished.id,
+    channelId: privateChannel.id,
+    firstFrame: 0,
+    endFrame: 80,
+  });
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'review-stage-text.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, level: 1 }),
+  ).toBeVisible();
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  const disclosure = included.getByText('Included Stage text (4)', { exact: true });
+  await expect(disclosure).toBeVisible({ timeout: 5000 });
+  await disclosure.press('Enter');
+  const noteReview = included.getByText('Cast text · Shared annotation', { exact: true });
+  await noteReview.press('Enter');
+  const noteDetails = noteReview.locator('..');
+  expect(await noteDetails.locator('pre').textContent()).toBe(text);
+  await expect(noteDetails.getByText('Off-frame copy', { exact: true })).toBeVisible();
+  await expect(noteDetails.getByText('Untimed Stage placement', { exact: true })).toBeVisible();
+  await expect(
+    noteDetails.getByText('Saved position outside Stage frame', { exact: true }),
+  ).toBeVisible();
+  await expect(noteDetails.getByText('Timed copy', { exact: true })).toBeVisible();
+  await expect(
+    noteDetails.getByText('Checkout · Annotations · Frames 40–64', { exact: true }),
+  ).toBeVisible();
+  const buttonReview = included.getByText('Button title · Return button', { exact: true });
+  await buttonReview.click();
+  const buttonDetails = buttonReview.locator('..');
+  await expect(buttonDetails.getByText('Return to opening', { exact: true })).toBeVisible();
+  await expect(
+    buttonDetails.getByText('Go to marker · Normalday · Checkout · Frame 0', { exact: true }),
+  ).toBeVisible();
+  await expect(included.getByText(/Private annotation|Unpublished-only Cast note/)).toHaveCount(0);
+
+  const { tab, player } = await preview(context, dialog, envelope.graph.diagram.name);
+  const stage = player.getByRole('region', { name: 'Stage', exact: true });
+  const clipped = stage.locator(`[data-sprite-id="${offFrame.id}"]`);
+  await expect(clipped).toHaveCount(1);
+  await expect(stage.locator(`[data-sprite-id="${timed.id}"]`)).toHaveCount(0);
+  await expect(button(stage, control.content.text)).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [frame, position] = await Promise.all([
+        stage.locator('[data-stage-frame]').boundingBox(),
+        clipped.boundingBox(),
+      ]);
+      return !!frame && !!position && position.x > frame.x + frame.width;
+    })
+    .toBe(true);
+  const digest = await reviewedDigest(page);
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(digest).toEqual({
+    bytes: bytes.length,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  });
+  const data = new TextDecoder().decode(unzipSync(bytes)['content.json']);
+  const published = getStudioProject((JSON.parse(data) as StudioPlayerContent).graph)!;
+  expect(published.cast).toContainEqual(note);
+  expect(published.cast).toContainEqual(control);
+  expect(published.sprites).toEqual(expect.arrayContaining([offFrame, timed, returnButton]));
+  expect(published.spans).toContainEqual(timedSpan);
+  expect(data).not.toContain(privateText);
+  expect(writes).toEqual([]);
+  await tab.close();
+});
+
 test('previews the reviewed Player ZIP in a detached tab and downloads the same bytes', async ({
   context,
   page,
