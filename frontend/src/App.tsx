@@ -43,6 +43,7 @@ import { useCompactLayout } from './hooks/useCompactLayout';
 import { MobileWorkspacePanel } from './components/mobile/MobileWorkspacePanel';
 import { applyAppearance } from './ui/appearance';
 import { useStarterDemo } from './templates/useStarterDemo';
+import { getStudioProject } from './studio/document';
 import { studioDevEnabled } from './studio/feature';
 import './components/mobile/mobile-workspace.css';
 const canvasToolShortcuts: Partial<Record<string, CanvasTool>> = {
@@ -251,6 +252,10 @@ export function App() {
     reportFailure(() => workspace.setPreference('theme', value), 'error');
   };
   const graph = useEditor((s) => s.graph);
+  const unsupportedStudio = useMemo(
+    () => !!graph && graph.diagram.settings.studio !== undefined && !getStudioProject(graph),
+    [graph],
+  );
   const studioOpen = !!(StudioWorkspace && graph && !graph.diagram.analytics);
   useEffect(() => {
     if (!acknowledged || !studioOpen || compact) return;
@@ -870,6 +875,11 @@ export function App() {
                 />
               )}
               {filters && <FilterBar />}
+              {unsupportedStudio && (
+                <p className="notice" role="status">
+                  Update Visual Nerve to edit this Studio project version.
+                </p>
+              )}
               {status === 'conflict' && (
                 <div className="notice conflict-notice">
                   <span>{message || t('app.conflictFallback')}</span>

@@ -3985,11 +3985,6 @@ function StudioWorkspaceView({
           Exit fullscreen
         </button>
       )}
-      {unsupported && (
-        <p className="notice" role="status">
-          Update Visual Nerve to edit this Studio project version.
-        </p>
-      )}
       {behaviorFault && (
         <section className="notice error-notice" aria-label="Behavior fault">
           <span role="alert">
