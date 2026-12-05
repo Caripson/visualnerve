@@ -774,6 +774,71 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     expect(state().preview).toBeUndefined();
   });
 
+  it('keeps new live Score commands out of a published preview and preserves existing inputs', async () => {
+    const config = capture();
+    config.options.animated = false;
+    send({ kind: 'studio-start', capture: config });
+    const admitted = { kind: 'signal', signal: 'already queued' } as const;
+    send({ kind: 'studio-score-command', requestId: 'live-signal', intent: admitted });
+    const live = state();
+    expect(live.pendingInputs).toBe(1);
+
+    send({ kind: 'studio-preview', position: normal(5) });
+    const preview = state();
+    expect(preview.preview?.position).toEqual(normal(5));
+    const intents = [
+      { kind: 'hold' },
+      { kind: 'resume' },
+      { kind: 'next' },
+      { kind: 'goto', markerId: 'rush' },
+      { kind: 'signal', signal: 'busy' },
+    ] as const;
+    const before = messages.length;
+    for (const intent of intents)
+      send({ kind: 'studio-score-command', requestId: intent.kind, intent });
+    expect(messages.slice(before).map(({ kind }) => kind)).toEqual(
+      intents.map(() => 'studio-score-result'),
+    );
+    expect(messages.slice(before)).toEqual(
+      intents.map(({ kind }) => ({
+        kind: 'studio-score-result',
+        requestId: kind,
+        error: {
+          status: 409,
+          message: 'Leave the Score preview before sending live Score commands.',
+        },
+      })),
+    );
+    expect(state()).toEqual(preview);
+
+    send({ kind: 'studio-leave-preview' });
+    expect(state()).toEqual(live);
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    expect(state().score.position.sceneId).toBe('normal');
+    expect(state().inputs).toEqual([{ tick: 0, sequence: 1, intent: admitted }]);
+  });
+
+  it('lets explicit Explain navigation leave preview and enter its marker', async () => {
+    send({ kind: 'studio-start', capture: capture() });
+    send({ kind: 'studio-preview', position: normal(5) });
+    expect(state().preview?.position).toEqual(normal(5));
+
+    send({ kind: 'studio-explain-command', requestId: 'explain', markerId: 'rush', pause: true });
+    expect(messages.at(-1)).toEqual({
+      kind: 'studio-explain-result',
+      requestId: 'explain',
+      tick: 0,
+    });
+    await vi.runAllTimersAsync();
+    expect(state().preview).toBeUndefined();
+    expect(state()).toMatchObject({
+      status: 'paused',
+      score: { position: rush(4) },
+      inputs: [{ tick: 0, sequence: 1, intent: { kind: 'goto', markerId: 'rush' } }],
+    });
+  });
+
   it('confirms only the preview published after a sliced boundary settles', async () => {
     const config = capture([cueAtNormal(0)], 0);
     config.model = createBasicModel({ particles: 700, processingSeconds: 0.01 });
@@ -791,11 +856,27 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     });
     expect(messages.slice(before)).toEqual([]);
     send({
+      kind: 'studio-score-command',
+      requestId: 'during-pending-preview',
+      intent: { kind: 'goto', markerId: 'rush' },
+    });
+    expect(messages.slice(before)).toEqual([
+      {
+        kind: 'studio-score-result',
+        requestId: 'during-pending-preview',
+        error: {
+          status: 409,
+          message: 'Leave the Score preview before sending live Score commands.',
+        },
+      },
+    ]);
+    const beforeLatest = messages.length;
+    send({
       kind: 'studio-projection-command',
       requestId: 'latest',
       control: { kind: 'studio-preview', position: rush(12) },
     });
-    expect(messages.slice(before)).toEqual([
+    expect(messages.slice(beforeLatest)).toEqual([
       {
         kind: 'studio-projection-result',
         requestId: 'earlier',
@@ -803,7 +884,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
       },
     ]);
     await vi.runAllTimersAsync();
-    expect(messages.slice(before + 1)).toMatchObject([
+    expect(messages.slice(beforeLatest + 1)).toMatchObject([
       {
         kind: 'studio-state',
         state: {
@@ -812,6 +893,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
           preview: { position: rush(12) },
           model: { metrics: { created: 700 } },
           score: { position: normal(0) },
+          pendingInputs: 0,
         },
       },
       { kind: 'studio-projection-result', requestId: 'latest' },

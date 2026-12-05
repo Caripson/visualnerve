@@ -38,6 +38,7 @@ import type {
 import {
   blockedByStudioBehaviorFault,
   studioBehaviorFaultPauseMessage,
+  studioPreviewScoreInputMessage,
   type ExecutionOptions,
   type SimulationSpeed,
   type StudioControlCommand,
@@ -1024,6 +1025,7 @@ export class SimulationService {
             (confirmation) => client.sendActivation(intent, confirmation),
           );
         default:
+          if (live.view.state?.preview) throw new StorageError(409, studioPreviewScoreInputMessage);
           await confirmControl(
             'The Score input could not be confirmed. It may have been accepted.',
             (confirmation) => client.sendScore(intent, confirmation),

@@ -150,6 +150,9 @@ export type StudioControlCommand =
 export const studioBehaviorFaultPauseMessage =
   'Studio is paused on a Behavior fault. Reset or stop the run before continuing.';
 
+export const studioPreviewScoreInputMessage =
+  'Leave the Score preview before sending live Score commands.';
+
 export function blockedByStudioBehaviorFault(
   kind: StudioControlCommand['kind'] | 'studio-stop',
 ): boolean {

@@ -604,6 +604,17 @@ it('counts a hidden preview startup against the worker limit and cancels it when
       status: 409,
       message: expect.stringContaining('At most 4'),
     });
+    await expect(
+      service.controlStudio(diagramId, old.id, {
+        kind: 'studio-input',
+        intent: { kind: 'next' },
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: 'Leave the Score preview before sending live Score commands.',
+    });
+    expect(workers[3].terminated).toBe(false);
+    expect(service.studioView(diagramId)).toEqual(old);
     await service.controlStudio(diagramId, old.id, { kind: 'studio-leave-preview' });
     await cancelled;
     expect(service.studioView(diagramId)?.id).toBe(old.id);

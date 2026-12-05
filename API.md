@@ -476,7 +476,7 @@ To initialize a fresh capture at an exact Score position, send `start: {sceneId,
 
 With `capabilities.behaviorFaultPause`, a Studio v4 runtime fault returns `paused` status and `state.behaviorFault` on the run projection. Play and live inputs return 409 until Reset or Stop. Read-only Score preview remains available. [Inspect a Behavior fault](docs/STUDIO_DEV_MCP.md#inspect-a-behavior-fault)
 
-`hold`, `resume`, `next`, `goto` and `signal` return success after the Worker queues the Score input. Read the run for applied effects. A terminal run, full input queue or exhausted input boundary returns 409 and preserves the run. A missing confirmation returns 504 after 10 seconds, and the input may have been accepted. An identical retry with the same retained operation ID returns the original response. [Score inputs](docs/STUDIO_DEV_MCP.md#send-a-score-signal)
+`hold`, `resume`, `next`, `goto` and `signal` return success after the Worker queues the Score input. Read the run for applied effects. A pending or active Score preview, terminal run, full input queue or exhausted input boundary returns 409 and preserves the run and its existing queue. A missing confirmation returns 504 after 10 seconds, and the input may have been accepted. An identical retry with the same retained operation ID returns the original response. [Score inputs](docs/STUDIO_DEV_MCP.md#send-a-score-signal)
 
 Send `signal` to a run's `/controls` endpoint with the name and optional `arrivalOrdinal` from `state.score.waits`. The ordinal selects the observed occurrence since the last Reset. If that occurrence has ended, the worker records `ignored` and leaves any later wait active. [Send a Score signal](docs/STUDIO_DEV_MCP.md#send-a-score-signal)
 

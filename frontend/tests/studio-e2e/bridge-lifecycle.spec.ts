@@ -283,7 +283,7 @@ test('clears Explore drafts on confirmed same-run resets from Score, REST and MC
   }
 });
 
-test('rejects Play while previewing and keeps the exact capture available for live playback', async ({
+test('rejects Play and live Score commands during preview while preserving the original run', async ({
   page,
   playwright,
 }) => {
@@ -291,7 +291,17 @@ test('rejects Play while previewing and keeps the exact capture available for li
   await openWorkspace(page);
   const graph = createStudioExploreExample('queue');
   const sceneId = randomUUID();
-  getStudioProject(graph)!.scenes.push({ id: sceneId, name: 'Preview check', frameCount: 90 });
+  const alternateSceneId = randomUUID();
+  const markerId = randomUUID();
+  const project = getStudioProject(graph)!;
+  project.scenes.push(
+    { id: sceneId, name: 'Preview check', frameCount: 90 },
+    { id: alternateSceneId, name: 'Alternate scene', frameCount: 90 },
+  );
+  project.markers = [
+    ...(project.markers ?? []),
+    { id: markerId, name: 'Alternate start', sceneId: alternateSceneId, frame: 4 },
+  ];
   const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'play-preview-conflict.json',
@@ -317,12 +327,19 @@ test('rejects Play while previewing and keeps the exact capture available for li
     const started = await rest<Run>({
       path: `${studio}/runs`,
       method: 'POST',
-      data: { baseVersion: saved.body.baseVersion, durationSeconds: 10 },
+      data: {
+        baseVersion: saved.body.baseVersion,
+        durationSeconds: 10,
+        start: { sceneId, frame: 0 },
+      },
     });
     expect(started.status).toBe(201);
     const path = `${studio}/runs/${started.body.id}`;
     const read = () => rest<Run>({ path });
     const control = { path: `${path}/controls`, method: 'POST' as const };
+    const queuedIntent = { kind: 'signal', signal: 'queued before preview' };
+    const queued = await mcp<Run>({ ...control, data: queuedIntent });
+    expect(queued).toMatchObject({ status: 200, body: { state: { pendingInputs: 1 } } });
     const position = { sceneId, frame: 15 };
     const previewOperation = await rest<{ operationId: string }>({
       path: '/operations',
@@ -358,9 +375,19 @@ test('rejects Play while previewing and keeps the exact capture available for li
     expect(await mcp(rejectedPlay)).toEqual(rejected);
     expect(await read()).toMatchObject({ status: 200, body: preview.body });
 
+    const goto = { ...control, data: { kind: 'goto', markerId } };
+    for (const invoke of [rest, mcp]) {
+      const rejectedGoto = await invoke(goto);
+      expect(rejectedGoto.status).toBe(409);
+      expect(rejectedGoto.body).toEqual({
+        error: 'Leave the Score preview before sending live Score commands.',
+      });
+      expect(await read()).toMatchObject({ status: 200, body: preview.body });
+    }
+
     const live = await mcp<Run>({ ...control, data: { kind: 'leave-preview' } });
     expect(live.status).toBe(200);
-    expect(live.body.state.preview).toBeUndefined();
+    expect(live.body.state).toEqual(queued.body.state);
     expect(await read()).toMatchObject({ status: 200, body: live.body });
     const playOperation = await rest<{ operationId: string }>({
       path: '/operations',
@@ -376,6 +403,9 @@ test('rejects Play while previewing and keeps the exact capture available for li
     });
     expect(played.body.state.preview).toBeUndefined();
     expect(await mcp(play)).toEqual(played);
+    await expect
+      .poll(async () => (await read()).body.state.inputs)
+      .toEqual([{ tick: 0, sequence: 1, intent: queuedIntent }]);
 
     const pauseOperation = await rest<{ operationId: string }>({
       path: '/operations',
@@ -391,7 +421,16 @@ test('rejects Play while previewing and keeps the exact capture available for li
     const frozen = await mcp<Run>(pause);
     expect(frozen).toMatchObject({
       status: 200,
-      body: { id: started.body.id, status: 'paused', state: { status: 'paused' } },
+      body: {
+        id: started.body.id,
+        status: 'paused',
+        state: {
+          status: 'paused',
+          pendingInputs: 0,
+          score: { position: { sceneId } },
+          inputs: [{ tick: 0, sequence: 1, intent: queuedIntent }],
+        },
+      },
     });
     expect(frozen.body.snapshotId).toBeGreaterThan(played.body.snapshotId);
     expect(await rest(pause)).toEqual(frozen);

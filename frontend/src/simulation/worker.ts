@@ -5,6 +5,7 @@ import { SimulationEngine } from './engine';
 import { studioScoreFrameTicks, studioScoreTicksPerSecond } from '../studio/score-runtime';
 import {
   blockedByStudioBehaviorFault,
+  studioPreviewScoreInputMessage,
   type WorkerCommand,
   type WorkerUpdate,
   type StudioInputResult,
@@ -361,6 +362,8 @@ function handleStudioCommand(
             inputResult = { kind, requestId, tick };
             break;
           }
+          if (command.kind === 'studio-score-command' && studio.previewing)
+            throw new StorageError(409, studioPreviewScoreInputMessage);
           const intent =
             command.kind === 'studio-physics-command'
               ? ({ kind: 'physics-command', command: command.command } as const)

@@ -544,7 +544,7 @@ Send `pause` to receive the published paused or terminal run and its exact `snap
 
 Send `preview` to the same endpoint to receive the requested Score position and its `snapshotId` in the response. `leave-preview` responds with the live projection. A newer preview change can supersede an earlier pending request with 409. Inspect the active run after a 504, since the preview change may already have taken effect. [Replace a Score preview](STUDIO_DEV_MCP.md#replace-a-score-preview)
 
-Send `hold`, `resume`, `next`, `goto` or `signal` to the run's `/controls` endpoint. Success confirms that the Worker queued the input. A terminal run or exhausted input budget returns 409 and preserves the run. An identical retry with the same retained `operationId` returns the original response. [Score inputs](STUDIO_DEV_MCP.md#send-a-score-signal)
+Send `hold`, `resume`, `next`, `goto` or `signal` to the run's `/controls` endpoint. Success confirms that the Worker queued the input. A pending or active Score preview, terminal run or exhausted input budget returns 409 and preserves the run and its existing queue. An identical retry with the same retained `operationId` returns the original response. [Score inputs](STUDIO_DEV_MCP.md#send-a-score-signal)
 
 To release one observed Score wait, send `data: {kind: "signal", signal, arrivalOrdinal}` to the run's `/controls` path with **Read + write**. Read both fields from `state.score.waits` in the current playback since Reset. The worker reports `ignored` if that occurrence has ended. Omitting the ordinal matches by signal name. [Send a Score signal](STUDIO_DEV_MCP.md#send-a-score-signal)
 
