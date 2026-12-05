@@ -378,6 +378,7 @@ const isCompactDock = ({ width, height }: Bounds) =>
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const stackDock = (placement: StudioPanelPlacement) =>
   placement === 'top' || placement === 'bottom';
+const sideDock = (placement: StudioPanelPlacement) => placement === 'left' || placement === 'right';
 const headerControls = 'button, select, input, textarea, a, [contenteditable]';
 const moveShortcuts: Partial<Record<string, StudioPanelPlacement>> = {
   ArrowLeft: 'left',
@@ -685,10 +686,9 @@ export function StudioDock({
   const regular = !surfaceOnly && !compact && !overlay && !surfaceOverlay;
   const windowVisible = desk && !surfaceOnly;
   const showSwitcher = !desk || compact || !!overlay || !windowHost || toolbar != null;
-  const inlineHost =
-    desk && regular && view.cast.open && view.cast.placement === 'left' && !groupOf('cast')
-      ? castHost
-      : null;
+  const castSidebarHost = (cast: StudioPanelStateV1) =>
+    desk && cast.open && cast.placement === 'left' && !groupOf('cast') ? castHost : null;
+  const inlineHost = regular ? castSidebarHost(view.cast) : null;
 
   useLayoutEffect(() => {
     const target = inlineHost ?? castSlot.current;
@@ -828,14 +828,23 @@ export function StudioDock({
   const openSlots = panelOrder.filter(
     (id) => slotOf(id) === id && !!activeAt(id) && (groupOf(id) || panelAvailable(id)),
   );
-  const inDock = (placement: StudioPanelPlacement) =>
-    regular
-      ? openSlots.filter((id) => view[id].placement === placement && !(id === 'cast' && inlineHost))
-      : [];
+  const slotsAt = (placement: StudioPanelPlacement, states = layout.panels) => {
+    const inlineCast = placement === 'left' && castSidebarHost(states.cast);
+    return openSlots.filter(
+      (id) => states[id].placement === placement && !(id === 'cast' && inlineCast),
+    );
+  };
+  const inDock = (placement: StudioPanelPlacement) => (regular ? slotsAt(placement, view) : []);
   const left = inDock('left');
   const right = inDock('right');
   const top = inDock('top');
   const bottom = inDock('bottom');
+  const sideSiblings = (id: StudioPanelId) => {
+    const placement = view[id].placement;
+    if (!sideDock(placement)) return;
+    const siblings = placement === 'left' ? left : right;
+    if (siblings.length > 1 && siblings.includes(slotOf(id))) return siblings;
+  };
   const canvasRow = top.length + 1;
   const canvasColumn = left.length + 1;
   const deskColumns = desk && regular;
@@ -1120,27 +1129,33 @@ export function StudioDock({
       (!arrangedGroup || groupOf(id) !== arrangedGroup),
   );
   const arrangedSlot = slotOf(arrangeId);
-  const arrangedSiblings = openSlots.filter(
-    (id) => layout.panels[id].placement === arrangedPanel.placement,
-  );
+  const arrangedSiblings = slotsAt(arrangedPanel.placement);
   const arrangedIndex = arrangedSiblings.indexOf(arrangedSlot);
-  const insertArranged = (target: StudioPanelId, after: boolean, takeForeground = false) => {
-    const moved = panelOrder.filter((id) => slotOf(id) === arrangedSlot);
+  const arrangeAcross = sideDock(arrangedPanel.placement);
+  const arrangeAlongDock = arrangeAcross || stackDock(arrangedPanel.placement);
+  const arrangedName = arrangeAcross && arrangedGroup ? 'group' : 'panel';
+  const positionSlot = (
+    slot: StudioPanelId,
+    target: StudioPanelId,
+    after: boolean,
+    takeForeground = false,
+  ) => {
+    const moved = panelOrder.filter((id) => slotOf(id) === slot);
     const order = panelOrder.filter((id) => !moved.includes(id));
     order.splice(order.indexOf(target) + Number(after), 0, ...moved);
     setRaised(undefined);
     const next = { ...layout, order };
     onChange(takeForeground ? withFloatingSurfaceFront(next, null) : next);
   };
-  const moveArranged = (delta: -1 | 1) => {
-    const other = arrangedSiblings[arrangedIndex + delta];
-    if (arrangedIndex < 0 || !other) return;
-    insertArranged(other, delta > 0);
+  const moveSlot = (slot: StudioPanelId, siblings: readonly StudioPanelId[], delta: -1 | 1) => {
+    const index = siblings.indexOf(slot);
+    const other = siblings[index + delta];
+    if (index >= 0 && other) positionSlot(slot, other, delta > 0);
   };
 
   const layerArranged = (target: StudioPanelId | undefined, front: boolean) => {
     if (!target) return;
-    if (target !== arrangedSlot) insertArranged(target, front, front);
+    if (target !== arrangedSlot) positionSlot(arrangedSlot, target, front, front);
     else if (front && savedFrontIsVisible) {
       setRaised(undefined);
       onChange(withFloatingSurfaceFront(layout, null));
@@ -1678,7 +1693,16 @@ export function StudioDock({
     }
     if (!regular || event.altKey) return;
     const panel = layout.panels[id];
-    if (kind === 'panel-move' && panel.placement !== 'floating') return;
+    if (kind === 'panel-move' && panel.placement !== 'floating') {
+      const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+      const siblings = sideSiblings(id);
+      if (step && siblings && !event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        moveSlot(slotOf(id), siblings, step);
+      }
+      return;
+    }
     const vertical = stackDock(panel.placement);
     const delta = event.shiftKey ? 40 : 10;
     const x = event.key === 'ArrowLeft' ? -delta : event.key === 'ArrowRight' ? delta : 0;
@@ -2170,26 +2194,24 @@ export function StudioDock({
                       ))}
                     </select>
                   </label>
-                  {stackDock(arrangedPanel.placement) &&
-                    arrangedIndex >= 0 &&
-                    arrangedSiblings.length > 1 && (
-                      <div className="studio-dock-order-actions">
-                        <button
-                          type="button"
-                          aria-disabled={arrangedIndex === 0 || undefined}
-                          onClick={() => moveArranged(-1)}
-                        >
-                          Move panel up
-                        </button>
-                        <button
-                          type="button"
-                          aria-disabled={arrangedIndex === arrangedSiblings.length - 1 || undefined}
-                          onClick={() => moveArranged(1)}
-                        >
-                          Move panel down
-                        </button>
-                      </div>
-                    )}
+                  {arrangeAlongDock && arrangedIndex >= 0 && arrangedSiblings.length > 1 && (
+                    <div className="studio-dock-order-actions">
+                      <button
+                        type="button"
+                        aria-disabled={arrangedIndex === 0 || undefined}
+                        onClick={() => moveSlot(arrangedSlot, arrangedSiblings, -1)}
+                      >
+                        Move {arrangedName} {arrangeAcross ? 'left' : 'up'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-disabled={arrangedIndex === arrangedSiblings.length - 1 || undefined}
+                        onClick={() => moveSlot(arrangedSlot, arrangedSiblings, 1)}
+                      >
+                        Move {arrangedName} {arrangeAcross ? 'right' : 'down'}
+                      </button>
+                    </div>
+                  )}
                   {arrangedPanel.placement === 'floating' &&
                     arrangedIndex >= 0 &&
                     (arrangedSiblings.length > 1 || savedFrontIsVisible) && (
@@ -2465,6 +2487,19 @@ export function StudioDock({
           const slot = slotOf(id);
           const floating = panel.placement === 'floating';
           const inline = id === 'cast' && !!inlineHost;
+          const canReorderSide = !!sideSiblings(id);
+          const dockShortcuts = 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+F';
+          const tabGroupDockShortcuts =
+            ' Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Alt+Shift+ArrowUp Alt+Shift+ArrowDown Alt+Shift+F';
+          const sideOrderShortcuts = canReorderSide ? ' ArrowLeft ArrowRight' : '';
+          const sideOrderHelp = canReorderSide
+            ? ` Press Left or Right to reorder the ${group ? 'tab group' : 'panel'} within this dock.`
+            : '';
+          const moveHelp = group
+            ? 'Drag this grip to move this tab. Drag the header or add Shift to Alt plus an arrow or F to move the whole group.'
+            : floating
+              ? 'Arrow keys move the floating panel. Alt plus an arrow docks it. Alt+F floats it.'
+              : 'Drag to move the panel. Alt plus an arrow docks it. Alt+F floats it.';
           const { min, max, size } = resizeLimits(id, panel.placement);
           const section = (
             <section
@@ -2506,18 +2541,8 @@ export function StudioDock({
                     type="button"
                     className="studio-dock-drag"
                     aria-label={`Move ${floating ? 'floating ' : ''}${name} panel`}
-                    aria-keyshortcuts={
-                      group
-                        ? 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+F Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Alt+Shift+ArrowUp Alt+Shift+ArrowDown Alt+Shift+F'
-                        : 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+F'
-                    }
-                    aria-description={
-                      group
-                        ? 'Drag this grip to move this tab. Drag the header or add Shift to Alt plus an arrow or F to move the whole group.'
-                        : floating
-                          ? 'Arrow keys move the floating panel. Alt plus an arrow docks it. Alt+F floats it.'
-                          : 'Drag to move the panel. Alt plus an arrow docks it. Alt+F floats it.'
-                    }
+                    aria-keyshortcuts={`${dockShortcuts}${group ? tabGroupDockShortcuts : ''}${sideOrderShortcuts}`}
+                    aria-description={`${moveHelp}${sideOrderHelp}`}
                     title={
                       group
                         ? 'Drag this tab. Drag the header to move the group.'
@@ -2534,8 +2559,8 @@ export function StudioDock({
                     type="button"
                     className="studio-dock-drag studio-dock-group-drag"
                     aria-label="Move tab group"
-                    aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+F"
-                    title="Drag to move the whole tab group. Alt+arrow docks and Alt+F floats."
+                    aria-keyshortcuts={`${dockShortcuts}${sideOrderShortcuts}`}
+                    title={`Drag to move the whole tab group. Alt+arrow docks and Alt+F floats.${sideOrderHelp}`}
                     onPointerDown={(event) =>
                       start(event, id, 'panel-move', event.currentTarget, group)
                     }

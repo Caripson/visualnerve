@@ -112,3 +112,84 @@ test('switches, renames and reopens encrypted workspace layouts without editing 
     },
   });
 });
+
+test('restores a named side-dock order from a compact workspace', async ({ page }) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  const heading = page.getByRole('heading', { name: title, level: 1 });
+  await expect(heading).toBeVisible();
+  const original = await exportStudio(page);
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  await window.press('Enter');
+  await page.getByRole('button', { name: 'Open Code', exact: true }).press('Enter');
+  await window.press('Enter');
+  await page.getByText('Arrange panels', { exact: true }).press('Enter');
+  await page
+    .getByRole('combobox', { name: 'Panel to arrange', exact: true })
+    .selectOption({ label: 'Code' });
+  await page
+    .getByRole('combobox', { name: 'Tab with panel', exact: true })
+    .selectOption({ label: 'Score' });
+  await page
+    .getByRole('combobox', { name: 'Group placement', exact: true })
+    .selectOption({ label: 'Right' });
+  await expect(code).toHaveAttribute('data-dock', 'right');
+  await expect(inspector).toHaveAttribute('data-dock', 'right');
+  await expect(code.getByRole('tab', { name: 'Code', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  const codeComesFirst = async () => {
+    const [codeArea, inspectorArea] = await Promise.all([
+      code.boundingBox(),
+      inspector.boundingBox(),
+    ]);
+    if (!codeArea || !inspectorArea) return undefined;
+    return codeArea.x < inspectorArea.x;
+  };
+  const before = (await codeComesFirst())!;
+  const move = page.getByRole('button', {
+    name: before ? 'Move group right' : 'Move group left',
+    exact: true,
+  });
+  await move.press('Enter');
+  await expect(move).toBeFocused();
+  await expect.poll(codeComesFirst).toBe(!before);
+
+  await openLayoutSets(page);
+  await page.getByRole('button', { name: 'Save current layout', exact: true }).press('Enter');
+  await page
+    .getByRole('textbox', { name: 'Layout name', exact: true })
+    .fill('Side-by-side authoring');
+  await page.getByRole('button', { name: 'Save layout', exact: true }).press('Enter');
+  await applyLayout(page, 'Diagram');
+  await expect(code).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await applyLayout(page, 'Side-by-side authoring');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(codeComesFirst).toBe(!before);
+  await expect(code.getByRole('tab', { name: 'Code', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect.poll(codeComesFirst).toBe(!before);
+  const reopened = await exportStudio(page);
+  expect(reopened.graph).toEqual({
+    ...original.graph,
+    diagram: {
+      ...original.graph.diagram,
+      version: reopened.graph.diagram.version,
+      updatedAt: reopened.graph.diagram.updatedAt,
+    },
+  });
+});

@@ -30,14 +30,20 @@ async function windowAction(page: Page, action: string) {
   await menu.getByRole('button', { name: action, exact: true }).click();
 }
 
-async function arrange(page: Page, name: string, placement: string) {
+async function selectPanelToArrange(page: Page, name: string) {
   const menu = windowMenu(page);
   const button = menu.getByRole('button', { name: 'Window', exact: true });
-  await button.click();
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
   const panelPicker = menu.getByRole('combobox', { name: 'Panel to arrange' });
   if (!(await panelPicker.isVisible()))
     await menu.getByText('Arrange panels', { exact: true }).click();
   await panelPicker.selectOption({ label: name });
+  return button;
+}
+
+async function arrange(page: Page, name: string, placement: string) {
+  const button = await selectPanelToArrange(page, name);
+  const menu = windowMenu(page);
   await menu.getByRole('combobox', { name: 'Panel placement' }).selectOption({ label: placement });
   if ((await button.getAttribute('aria-expanded')) === 'true') await button.press('Escape');
 }
@@ -139,6 +145,85 @@ test('places Score above Charts from Window and reclaims the bottom area when Sc
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
   await expectVerticalPlacement(page, 'Score', 'top');
+});
+
+test('reorders side dock panels and tab groups by their visible left-to-right order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1550, height: 940 });
+  const password = await openStudio(page);
+  const cast = panel(page, 'Cast');
+  const score = panel(page, 'Score');
+  const code = panel(page, 'Code');
+  const inspector = panel(page, 'Inspector');
+  const menu = windowMenu(page);
+  const movePanelLeft = menu.getByRole('button', { name: 'Move panel left', exact: true });
+  const movePanelRight = menu.getByRole('button', { name: 'Move panel right', exact: true });
+  const moveGroupLeft = menu.getByRole('button', { name: 'Move group left', exact: true });
+  const moveGroupRight = menu.getByRole('button', { name: 'Move group right', exact: true });
+  const codeGrip = code.getByRole('button', { name: 'Move Code panel', exact: true });
+  const expectLeftOf = async (left: Locator, right: Locator) => {
+    await expect
+      .poll(async () => {
+        const [from, to] = await Promise.all([left.boundingBox(), right.boundingBox()]);
+        return !!from && !!to && from.x + from.width <= to.x + 1;
+      })
+      .toBe(true);
+  };
+
+  await arrange(page, 'Score', 'Left');
+  await expect(cast).toHaveAttribute('data-inline', 'true');
+  const window = await selectPanelToArrange(page, 'Score');
+  await expect(movePanelLeft).toHaveCount(0);
+  await expect(movePanelRight).toHaveCount(0);
+  await menu.getByRole('combobox', { name: 'Panel placement' }).selectOption({ label: 'Right' });
+  await expectLeftOf(inspector, score);
+  await expect(movePanelRight).toBeDisabled();
+  await movePanelLeft.press('Enter');
+  await expectLeftOf(score, inspector);
+  await expect(movePanelLeft).toBeDisabled();
+  await expect(movePanelLeft).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(window).toBeFocused();
+
+  await selectPanelToArrange(page, 'Code');
+  await menu.getByRole('combobox', { name: 'Tab with panel' }).selectOption({ label: 'Score' });
+  await selectPanelToArrange(page, 'Score');
+  await expect(score).toBeHidden();
+  await expect(moveGroupLeft).toBeDisabled();
+  await moveGroupRight.press('Enter');
+  await expect(moveGroupRight).toBeDisabled();
+  await expect(moveGroupRight).toBeFocused();
+  await expectLeftOf(inspector, code);
+  await page.keyboard.press('Escape');
+
+  await codeGrip.press('ArrowLeft');
+  await expectLeftOf(code, inspector);
+  await expect(codeGrip).toBeFocused();
+  await codeGrip.press('Alt+Shift+ArrowLeft');
+  await expect(code).toHaveAttribute('data-dock', 'left');
+  await inspector.getByRole('combobox', { name: 'Dock Inspector panel' }).selectOption('left');
+  await expectLeftOf(code, inspector);
+  await selectPanelToArrange(page, 'Code');
+  await expect(moveGroupLeft).toBeDisabled();
+  await moveGroupRight.press('Enter');
+  await expectLeftOf(inspector, code);
+  await expect(moveGroupRight).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await windowAction(page, 'Close Code');
+  await expectLeftOf(inspector, score);
+  await expect(score).toHaveAttribute('data-dock', 'left');
+  await windowAction(page, 'Open Code');
+  await expectLeftOf(inspector, code);
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(code).toHaveAttribute('data-dock', 'left');
+  await expectLeftOf(inspector, code);
+  await page.getByRole('tab', { name: 'Score', exact: true }).press('Enter');
+  await expectLeftOf(inspector, score);
 });
 
 test('drags Cast by its title from the sidebar and floats or docks it with the keyboard', async ({
