@@ -323,8 +323,8 @@ export function BehaviorParameter({
       {name}
       <input
         key={currentValue}
-        type={type === 'number' ? 'number' : 'text'}
-        step={type === 'number' ? 1 : undefined}
+        type={type === 'text' ? 'text' : 'number'}
+        step={type === 'number' ? 1 : type === 'decimal' ? 'any' : undefined}
         maxLength={type === 'text' ? behaviorDocumentLimits.parameterText : undefined}
         defaultValue={currentValue}
         onKeyDown={(event) => {
@@ -338,7 +338,12 @@ export function BehaviorParameter({
             onChange(undefined);
             input.value =
               parameter.defaultValue === undefined ? '' : String(parameter.defaultValue);
-          } else if (Number.isSafeInteger(input.valueAsNumber)) onChange(input.valueAsNumber);
+          } else if (
+            type === 'decimal'
+              ? Number.isFinite(input.valueAsNumber)
+              : Number.isSafeInteger(input.valueAsNumber)
+          )
+            onChange(input.valueAsNumber);
           else input.value = currentValue;
         }}
       />

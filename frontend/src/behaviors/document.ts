@@ -63,16 +63,20 @@ function isDefinition(value: unknown): value is BehaviorDefinition {
   );
 }
 
-export function isBehaviorParameters(value: unknown): value is BehaviorParameters {
+export function isBehaviorParameters(
+  value: unknown,
+  scope: 'native' | 'studio' = 'native',
+): value is BehaviorParameters {
   if (!record(value)) return false;
   const entries = Object.entries(value);
+  const validNumber = scope === 'studio' ? Number.isFinite : Number.isSafeInteger;
   return (
     entries.length <= behaviorDocumentLimits.parameters &&
     entries.every(
       ([name, item]) =>
         identifier(name) &&
         ((typeof item === 'string' && item.length <= behaviorDocumentLimits.parameterText) ||
-          (typeof item === 'number' && Number.isSafeInteger(item)) ||
+          (typeof item === 'number' && validNumber(item)) ||
           typeof item === 'boolean'),
     )
   );

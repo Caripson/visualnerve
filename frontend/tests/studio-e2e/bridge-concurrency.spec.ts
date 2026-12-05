@@ -325,15 +325,50 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
     const studio = `${diagram}/studio`;
     const project = await rest<StudioBridgeProjection>(studio);
     expect(project.body.capabilities.exploreAdmission).toBe(true);
+    expect(project.body.capabilities.decimalExploreValues).toBe(true);
     const primary = project.body.project!.exploreControls!.find(
       ({ label }) => label === 'Primary route',
     )!;
+    const offered = project.body.project!.exploreControls!.find(
+      ({ label }) => label === 'Offered load',
+    )!;
+    if (offered.input.kind !== 'number') throw new Error('Expected the offered load slider.');
+    const rate = { ...offered, input: { ...offered.input, step: 0.25 } };
     const scene = { id: randomUUID(), name: 'Score preview', frameCount: 30 };
-    const authored = await rest<{ baseVersion: number }>(`${studio}/commands`, 'POST', {
+    const definition = {
+      id: randomUUID(),
+      name: 'Set offered load',
+      version: 4,
+      source:
+        'parameter target as text\nparameter rate as decimal\non frameEntered\n  set control target to rate\nend',
+    };
+    const binding = {
+      id: randomUUID(),
+      definitionId: definition.id,
+      enabled: false,
+      parameters: { target: rate.id, rate: 1800.5 },
+    };
+    const target = { sceneId: scene.id, frame: 0 };
+    const batch = {
       baseVersion: project.body.baseVersion,
-      actions: [{ type: 'scene.upsert', scene }],
-    });
+      actions: [
+        { type: 'scene.upsert', scene },
+        { type: 'exploreControl.upsert', control: rate },
+        { type: 'behavior.definition.upsert', scope: 'frame', definition },
+        { type: 'behavior.binding.upsert', target, binding },
+      ],
+    };
+    const validation = await rest(`${studio}/commands/validate`, 'POST', batch);
+    expect(validation.status).toBe(200);
+    expect(await mcp(`${studio}/commands/validate`, 'POST', batch)).toEqual(validation);
+    const authored = await mcp<{ baseVersion: number }>(`${studio}/commands`, 'POST', batch);
     expect(authored.status).toBe(200);
+    const authoredProjection = await rest<StudioBridgeProjection>(studio);
+    expect(authoredProjection.body.project?.frameBehaviors).toContainEqual({
+      ...target,
+      ...binding,
+    });
+    expect(await mcp<StudioBridgeProjection>(studio)).toEqual(authoredProjection);
     const saved = await rest<Graph>(diagram);
 
     // Drop only the preview publication. Requests and acknowledgements still travel
@@ -380,6 +415,10 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
       const malformed = await rest(controls, 'POST', { ...close, value: 1 });
       expect(malformed.status).toBe(422);
       expect(await mcp(controls, 'POST', { ...close, value: 1 })).toEqual(malformed);
+      const offStep = { kind: 'explore-set', controlId: rate.id, value: 1800.125 };
+      const rejectedFraction = await rest(controls, 'POST', offStep);
+      expect(rejectedFraction.status).toBe(422);
+      expect(await mcp(controls, 'POST', offStep)).toEqual(rejectedFraction);
       const preview = { kind: 'preview', position: { sceneId: scene.id, frame: 5 } };
       expect((await rest(controls, 'POST', preview)).status).toBe(200);
       await expect.poll(() => gate.evaluate((control) => control.held())).toBe(true);

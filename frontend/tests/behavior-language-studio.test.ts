@@ -120,6 +120,12 @@ end`,
     expect(behaviorLanguageContracts().map(({ version }) => version)).toEqual([1, 2, 3]);
     expect(behaviorLanguageContract(BEHAVIOR_STUDIO_VERSION)).toBeUndefined();
     expect(studioBehaviorLanguageContract().version).toBe(4);
+    expect(studioBehaviorLanguageContract().parameterTypes).toContain('decimal');
+    expect(
+      behaviorLanguageContracts().every(
+        ({ parameterTypes }) => !parameterTypes.includes('decimal'),
+      ),
+    ).toBe(true);
     expect(compileBehavior(source, 4)).toMatchObject({ ok: false, error: { code: 'version' } });
     expect(compileStudioBehavior(source, 3)).toMatchObject({
       ok: false,
@@ -155,6 +161,142 @@ end`,
       compileStudioBehavior('on frameEntered\n  set diagram "grid" to false\nend'),
     ).toMatchObject({ ok: false });
   });
+
+  it('proposes decimal Explore values from literals, a bound parameter and a local alias', () => {
+    const controlId = 'c0bf4708-5cc1-44ed-abff-193068dc6cfe';
+    const code = program(
+      `parameter amount as decimal = 1.25
+on frameEntered
+  local rate as decimal = amount
+  if rate >= 0.0 then
+    set control "${controlId}" to rate
+  end if
+  set control "${controlId}" to 0.125
+end`,
+      'frame',
+    );
+    expect(code.parameters[0]).toMatchObject({
+      name: 'amount',
+      type: 'decimal',
+      defaultValue: 1.25,
+    });
+    for (const [bindings, value] of [
+      [{}, 1.25],
+      [{ amount: 0.75 }, 0.75],
+      [{ amount: 1 }, 1],
+    ] as const) {
+      expect(runBehavior(code, bindings, frame)).toMatchObject({
+        ok: true,
+        actions: [
+          { kind: 'setExploreControl', controlId, value },
+          { kind: 'setExploreControl', controlId, value: 0.125 },
+        ],
+      });
+    }
+    expect(runBehavior(code, { amount: -1.5 }, frame)).toMatchObject({
+      ok: true,
+      actions: [{ kind: 'setExploreControl', controlId, value: 0.125 }],
+    });
+    for (const amount of ['0.75', true, NaN, -Infinity, Infinity]) {
+      expect(runBehavior(code, { amount }, frame)).toEqual({
+        ok: false,
+        error: {
+          code: 'binding',
+          line: 1,
+          column: 11,
+          message: 'Parameter "amount" requires a finite decimal.',
+        },
+      });
+    }
+    expect(
+      runBehavior(
+        program(
+          `on spriteEntered
+  set control "${controlId}" to -0.5
+end`,
+          'sprite',
+        ),
+        {},
+        sprite,
+      ),
+    ).toMatchObject({
+      ok: true,
+      actions: [{ kind: 'setExploreControl', controlId, value: -0.5 }],
+    });
+  });
+
+  it('keeps decimal as an identifier in all existing Studio source', () => {
+    const withParameter = program(`parameter decimal as number = 20
+on spriteEntered
+  set opacity of sprite to decimal + 1
+end`);
+    const withLocal = program(`on spriteEntered
+  local decimal as number = 20
+  set opacity of sprite to decimal + 1
+end`);
+    for (const code of [withParameter, withLocal]) {
+      expect(runBehavior(code, {}, sprite)).toMatchObject({
+        ok: true,
+        actions: [{ kind: 'setSpriteOpacity', percent: 21 }],
+      });
+    }
+  });
+
+  it('preserves integer types for addition, loop bounds, time and physics', () => {
+    const other = 'c0bf4708-5cc1-44ed-abff-193068dc6cfe';
+    for (const body of [
+      `set control "${other}" to amount + 1`,
+      'repeat amount\n  end repeat',
+      'set opacity of sprite to amount',
+      'highlight sprite with "#FF0000" for amount ticks',
+      'send "update" to sprite recipient after amount ticks',
+      'apply force amount 1 to body "body"',
+    ]) {
+      const source = `parameter amount as decimal = 1.5
+parameter recipient as text
+on spriteEntered
+  ${body}
+end`;
+      expect(compileStudioBehavior(source)).toMatchObject({
+        ok: false,
+        error: { code: 'type', line: 4 },
+      });
+    }
+    expect(
+      compileStudioBehavior('parameter amount as number = 1.5\non frameEntered\nend'),
+    ).toMatchObject({ ok: false, error: { code: 'type', line: 1 } });
+    const largeDecimal = '9'.repeat(310) + '.0';
+    expect(
+      compileStudioBehavior(`parameter amount as decimal = ${largeDecimal}\non frameEntered\nend`),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'type', line: 1, message: 'Expected a finite decimal.' },
+    });
+    const integer = program('parameter amount as number\non frameEntered\nend');
+    expect(runBehavior(integer, { amount: 1.5 }, frame)).toMatchObject({
+      ok: false,
+      error: { code: 'binding', line: 1, message: 'Parameter "amount" requires a safe integer.' },
+    });
+  });
+
+  it.each([1, 2, 3])(
+    'retains the original v%i lexical and type gates for decimal syntax',
+    (version) => {
+      const prefix = 'parameter amount as number = 1';
+      expect(compileBehavior(`${prefix}.5\non queueChanged\nend`, version)).toEqual({
+        ok: false,
+        error: {
+          code: 'syntax',
+          line: 1,
+          column: prefix.length + 1,
+          message: 'Unexpected character or unclosed string.',
+        },
+      });
+      expect(
+        compileBehavior('parameter amount as decimal = 1\non queueChanged\nend', version),
+      ).toMatchObject({ ok: false, error: { code: 'type', line: 1 } });
+    },
+  );
 
   it('emits bound-only opacity with distinct scalar parameters and state per sprite', () => {
     const code = program(

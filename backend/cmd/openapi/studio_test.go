@@ -553,6 +553,24 @@ func TestStudioBehaviorTargetDistinguishesSpanAndSprite(t *testing.T) {
 	}
 }
 
+func TestStudioDecimalExploreParametersKeepNativeIntegers(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	parameterSchema := func(name string) map[string]any {
+		fields := schemas[name].(map[string]any)["properties"].(map[string]any)
+		return fields["parameters"].(map[string]any)["additionalProperties"].(map[string]any)
+	}
+	studioValues := parameterSchema("StudioBindingInput")["oneOf"].([]any)
+	nativeValues := parameterSchema("BehaviorBinding")["oneOf"].([]any)
+	if studioValues[1].(map[string]any)["type"] != "number" ||
+		nativeValues[1].(map[string]any)["type"] != "integer" {
+		t.Fatal("Studio accepts decimal attachment values and native bindings retain their integer shape")
+	}
+	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)["properties"].(map[string]any)
+	if capabilities["decimalExploreValues"].(map[string]any)["type"] != "boolean" {
+		t.Fatal("Studio decimal script support must be discoverable")
+	}
+}
+
 func TestStudioHighlightAdvertisesAnOptionalRuntimeProjection(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)["properties"].(map[string]any)

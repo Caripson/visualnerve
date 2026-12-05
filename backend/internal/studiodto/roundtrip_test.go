@@ -114,6 +114,12 @@ func TestExploreReceiptDistinguishesZeroTickFromOmission(t *testing.T) {
 	}
 }
 
+func TestStudioDecimalAttachmentRoundTrip(t *testing.T) {
+	const input = `{"baseVersion":7,"actions":[{"type":"behavior.binding.upsert","target":{"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","frame":0},"binding":{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","definitionId":"decimal-load","enabled":false,"parameters":{"rate":1800.5}}}]}`
+	var batch StudioCommandBatch
+	roundTrip(t, []byte(input), &batch)
+}
+
 func TestNullableStageFrameAndExplainReset(t *testing.T) {
 	// Clearing the frame is an action with a required null. The saved checkout
 	// document has no authored stageFrame and must round-trip with it omitted.

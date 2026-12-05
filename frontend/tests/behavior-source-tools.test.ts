@@ -75,6 +75,33 @@ on run
     expect(suggestions(source + 'end\non connectionAdded\n  connect ', 3)).not.toContain('card');
   });
 
+  it('suggests and highlights v4 decimal Explore operands without reserving the identifier', () => {
+    const source = `parameter target as text
+parameter decimal as decimal = 0.25
+on frameEntered
+`;
+    expect(suggestions('on ', 4)).toContain('frameEntered');
+    expect(suggestions('parameter rate as ', 4)).toContain('decimal');
+    expect(suggestions('parameter rate as ', 3)).not.toContain('decimal');
+    expect(suggestions(source + '  set control target to ', 4)).toEqual([
+      'event.frame',
+      'event.tick',
+      'event.arrivalOrdinal',
+      '0',
+      'decimal',
+      '0.5',
+      'true',
+      'false',
+    ]);
+    expect(suggestions(source + '  if decimal > ', 4)).toEqual(['decimal', '0.5']);
+    expect(suggestions(source + '  set control target to decimal + ', 4)).toEqual([]);
+    const lines = highlightBehaviorSource(source + '  set control target to 0.5', 4);
+    expect(lines[1]).toContainEqual({ kind: 'word', text: 'decimal' });
+    expect(lines[1]).toContainEqual({ kind: 'type', text: 'decimal' });
+    expect(lines[3]).toContainEqual({ kind: 'keyword', text: 'control' });
+    expect(lines[3]).toContainEqual({ kind: 'number', text: '0.5' });
+  });
+
   it('replaces a complete word at the caret and avoids suggestions inside comments and literals', () => {
     const source = 'on connectionAdded\r\n  rename event.targt to "title"\rend';
     const offset = source.indexOf('event.targt') + 8;

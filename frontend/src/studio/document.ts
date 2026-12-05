@@ -1687,7 +1687,7 @@ function validateBehaviorConfiguration(item: Record<string, unknown>, path: stri
   );
   requireValue(typeof item.enabled === 'boolean', `${path}.enabled`, 'Expected a boolean.');
   requireValue(
-    isBehaviorParameters(item.parameters),
+    isBehaviorParameters(item.parameters, 'studio'),
     `${path}.parameters`,
     'Expected valid Behavior parameters.',
   );

@@ -202,6 +202,44 @@ end`);
   );
 });
 
+it('uses decimal defaults and overrides with the captured numeric choice rules', () => {
+  const rateControl = 'ce0c8471-20d1-42b8-853b-11ce65ec4ca9';
+  const choices = createStudioBehaviorHostCatalog({
+    exploreControls: [
+      ...exploreControls,
+      {
+        id: rateControl,
+        label: 'Offered load',
+        unit: 'items/hour',
+        help: '',
+        target: { kind: 'source-rate', nodeId: 'arrivals' },
+        input: {
+          kind: 'choice',
+          initial: 0.25,
+          options: [
+            { label: 'Normal', value: 0.25 },
+            { label: 'High', value: 0.5 },
+          ],
+        },
+      },
+    ],
+  });
+  const program = checks(`parameter target as text = "${rateControl}"
+parameter rate as decimal = 0.25
+on frameEntered
+  set control target to rate
+end`);
+  expect(program.validate({}, choices)).toBeUndefined();
+  expect(program.validate({ rate: 0.5 }, choices)).toBeUndefined();
+  expect(program.validate({ rate: 0.3 }, choices)).toMatchObject({
+    parameter: 'rate',
+    diagnostic: { code: 'binding', line: 4, message: 'Choose a saved option.' },
+  });
+  expect(program.validate({ target: workControl, rate: 1.5 }, choices)).toMatchObject({
+    diagnostic: { message: 'Enter a nonnegative safe integer for work capacity.' },
+  });
+});
+
 it('preserves runtime fallback for dynamic values and reports overflow in an entirely static sum', () => {
   const dynamic = checks(`property control as text = "${workControl}"
 on frameEntered

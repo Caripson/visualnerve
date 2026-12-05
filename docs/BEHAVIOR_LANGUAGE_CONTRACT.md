@@ -22,7 +22,7 @@ The template library stores built-in and workspace-local source revisions. Copyi
 
 ## Studio version 4 Explore input
 
-In the Studio development host, a reviewed sprite or frame Behavior can use `set control ID to VALUE`. Supply the saved Explore control UUID as a text expression and a boolean or number expression that satisfies the control's type, choices or range and increment.
+In the Studio development host, a reviewed sprite or frame Behavior can use `set control ID to VALUE`. Supply the saved Explore control UUID as a text expression and a boolean, integer or decimal expression that satisfies the control's type, choices or range and increment.
 
 ```text
 parameter primaryRoute as text
@@ -35,6 +35,8 @@ end
 The host validates the value against the control captured by the run, then queues it for the next eligible model boundary. The change appears in the live Explore journal with source `behavior`. The saved diagram and the control's initial value remain intact. Reset reinitializes the model from the capture. [Studio host contract](STUDIO_DEV_CONTRACT.md)
 
 Bind the saved UUID to a text parameter for a reusable attachment. The **Explore control** picker in the Behavior editor saves the selected control's ID in that attachment. Copies and imports that assign new Explore control IDs update the matching attachment values, including a target supplied by the parameter's default. Studio preserves the exact source text. An attached Behavior with a known control target prevents removal of that control until the reference is updated or detached.
+
+Studio v4 accepts signed decimal literals with digits on both sides of the point, such as `-0.25` and `2.0`. Use `parameter rate as decimal = 1800.5` for a per-attachment override or `local rate as decimal = 1800.5` inside a handler. Decimal parameters accept finite JSON numbers and can be compared with other decimals. Addition, timing, repeat counts, numeric instance properties and physics operands use the integer type `number`. The Studio bridge reports `capabilities.decimalExploreValues`. [Save an attachment](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 ## Studio version 4 Stage activation
 

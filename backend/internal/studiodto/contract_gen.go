@@ -1081,6 +1081,7 @@ type StudioAuthoringCapabilities struct {
 	AuthoringActions     []string `json:"authoringActions"`
 	BehaviorFaultPause   *bool    `json:"behaviorFaultPause,omitempty"`
 	ChartActivation      *bool    `json:"chartActivation,omitempty"`
+	DecimalExploreValues *bool    `json:"decimalExploreValues,omitempty"`
 	ExplainPlayback      *bool    `json:"explainPlayback,omitempty"`
 	ExploreAdmission     *bool    `json:"exploreAdmission,omitempty"`
 	MaxBatchActions      int64    `json:"maxBatchActions"`
@@ -2821,7 +2822,7 @@ type StudioBindingInputParametersValue struct {
 type StudioBindingInputParametersValueVariant interface{ isStudioBindingInputParametersValueVariant() }
 
 func (*StudioBindingInputParametersValueString) isStudioBindingInputParametersValueVariant()  {}
-func (*StudioBindingInputParametersValueInteger) isStudioBindingInputParametersValueVariant() {}
+func (*StudioBindingInputParametersValueNumber) isStudioBindingInputParametersValueVariant()  {}
 func (*StudioBindingInputParametersValueBoolean) isStudioBindingInputParametersValueVariant() {}
 
 var rulesForStudioBindingInputParametersValue = []variantRule{
@@ -2840,7 +2841,7 @@ func (value *StudioBindingInputParametersValue) UnmarshalJSON(data []byte) error
 	case 0:
 		decoded = new(StudioBindingInputParametersValueString)
 	case 1:
-		decoded = new(StudioBindingInputParametersValueInteger)
+		decoded = new(StudioBindingInputParametersValueNumber)
 	case 2:
 		decoded = new(StudioBindingInputParametersValueBoolean)
 	}
@@ -2856,7 +2857,7 @@ func (value StudioBindingInputParametersValue) MarshalJSON() ([]byte, error) {
 	switch value.Value.(type) {
 	case *StudioBindingInputParametersValueString:
 		expected = 0
-	case *StudioBindingInputParametersValueInteger:
+	case *StudioBindingInputParametersValueNumber:
 		expected = 1
 	case *StudioBindingInputParametersValueBoolean:
 		expected = 2
@@ -3044,7 +3045,7 @@ type StudioFrameBindingParametersValue struct {
 type StudioFrameBindingParametersValueVariant interface{ isStudioFrameBindingParametersValueVariant() }
 
 func (*StudioFrameBindingParametersValueString) isStudioFrameBindingParametersValueVariant()  {}
-func (*StudioFrameBindingParametersValueInteger) isStudioFrameBindingParametersValueVariant() {}
+func (*StudioFrameBindingParametersValueNumber) isStudioFrameBindingParametersValueVariant()  {}
 func (*StudioFrameBindingParametersValueBoolean) isStudioFrameBindingParametersValueVariant() {}
 
 var rulesForStudioFrameBindingParametersValue = []variantRule{
@@ -3063,7 +3064,7 @@ func (value *StudioFrameBindingParametersValue) UnmarshalJSON(data []byte) error
 	case 0:
 		decoded = new(StudioFrameBindingParametersValueString)
 	case 1:
-		decoded = new(StudioFrameBindingParametersValueInteger)
+		decoded = new(StudioFrameBindingParametersValueNumber)
 	case 2:
 		decoded = new(StudioFrameBindingParametersValueBoolean)
 	}
@@ -3079,7 +3080,7 @@ func (value StudioFrameBindingParametersValue) MarshalJSON() ([]byte, error) {
 	switch value.Value.(type) {
 	case *StudioFrameBindingParametersValueString:
 		expected = 0
-	case *StudioFrameBindingParametersValueInteger:
+	case *StudioFrameBindingParametersValueNumber:
 		expected = 1
 	case *StudioFrameBindingParametersValueBoolean:
 		expected = 2
@@ -3615,7 +3616,7 @@ type StudioSpriteBindingParametersValue struct {
 type StudioSpriteBindingParametersValueVariant interface{ isStudioSpriteBindingParametersValueVariant() }
 
 func (*StudioSpriteBindingParametersValueString) isStudioSpriteBindingParametersValueVariant()  {}
-func (*StudioSpriteBindingParametersValueInteger) isStudioSpriteBindingParametersValueVariant() {}
+func (*StudioSpriteBindingParametersValueNumber) isStudioSpriteBindingParametersValueVariant()  {}
 func (*StudioSpriteBindingParametersValueBoolean) isStudioSpriteBindingParametersValueVariant() {}
 
 var rulesForStudioSpriteBindingParametersValue = []variantRule{
@@ -3634,7 +3635,7 @@ func (value *StudioSpriteBindingParametersValue) UnmarshalJSON(data []byte) erro
 	case 0:
 		decoded = new(StudioSpriteBindingParametersValueString)
 	case 1:
-		decoded = new(StudioSpriteBindingParametersValueInteger)
+		decoded = new(StudioSpriteBindingParametersValueNumber)
 	case 2:
 		decoded = new(StudioSpriteBindingParametersValueBoolean)
 	}
@@ -3650,7 +3651,7 @@ func (value StudioSpriteBindingParametersValue) MarshalJSON() ([]byte, error) {
 	switch value.Value.(type) {
 	case *StudioSpriteBindingParametersValueString:
 		expected = 0
-	case *StudioSpriteBindingParametersValueInteger:
+	case *StudioSpriteBindingParametersValueNumber:
 		expected = 1
 	case *StudioSpriteBindingParametersValueBoolean:
 		expected = 2
@@ -3768,7 +3769,7 @@ func (value StudioBehaviorRunProjectionInstancePropertiesItemValuesValue) Marsha
 
 type StudioBindingInputParametersValueString string
 
-type StudioBindingInputParametersValueInteger int64
+type StudioBindingInputParametersValueNumber float64
 
 type StudioBindingInputParametersValueBoolean bool
 
@@ -3942,7 +3943,7 @@ type StudioExploreControlWorkCapacityTarget struct {
 
 type StudioFrameBindingParametersValueString string
 
-type StudioFrameBindingParametersValueInteger int64
+type StudioFrameBindingParametersValueNumber float64
 
 type StudioFrameBindingParametersValueBoolean bool
 
@@ -4269,7 +4270,7 @@ func (value StudioRunStateInputsItemIntent) MarshalJSON() ([]byte, error) {
 
 type StudioSpriteBindingParametersValueString string
 
-type StudioSpriteBindingParametersValueInteger int64
+type StudioSpriteBindingParametersValueNumber float64
 
 type StudioSpriteBindingParametersValueBoolean bool
 

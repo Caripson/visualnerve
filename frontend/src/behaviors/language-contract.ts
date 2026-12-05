@@ -25,7 +25,7 @@ const comparisons = ['==', '!=', '<', '<=', '>', '>='] as const;
 
 const studioContexts = ['studio-sprite', 'studio-frame'] as const;
 export type BehaviorContext = (typeof contexts)[number] | (typeof studioContexts)[number];
-export type BehaviorParameterType = (typeof parameterTypes)[number];
+export type BehaviorParameterType = (typeof parameterTypes)[number] | 'decimal';
 export type BehaviorComparison = (typeof comparisons)[number];
 type OriginalBehaviorEvent = 'connectionAdded' | 'queueChanged' | 'message';
 export type BehaviorEventKind = OriginalBehaviorEvent | 'run';
@@ -105,7 +105,7 @@ interface ActionArguments {
   setBodyVelocity: ActionArguments['applyImpulse'];
   addBody: 'bodyId';
   removeBody: 'bodyId';
-  setExploreControl: 'control';
+  setExploreControl: 'controlId';
   signalScore: 'name';
   gotoScoreMarker: 'target';
 }
@@ -356,7 +356,7 @@ const physicsUnavailable = 'Physics commands are only available during a Studio 
 const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, BehaviorStudioEventKind> = {
   version: BEHAVIOR_STUDIO_VERSION,
   contexts: studioContexts,
-  parameterTypes: ['text', 'number', 'boolean'],
+  parameterTypes: ['text', 'number', 'decimal', 'boolean'],
   keywords: new Set([...developmentContract.keywords, 'signal']),
   comparisons,
   precedence: developmentContract.precedence,
@@ -466,9 +466,9 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       unavailable: physicsUnavailable,
     },
     setExploreControl: {
-      syntax: 'set control id to value',
+      syntax: 'set control controlId to value',
       events: studioEvents,
-      arguments: { control: 'text' },
+      arguments: { controlId: 'text' },
       unavailable: 'Explore controls are only available during a Studio event.',
     },
     signalScore: {

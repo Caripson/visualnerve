@@ -255,8 +255,8 @@ func addStudioSchemas(schemas object) {
 		ref("BehaviorDefinition"), object{"properties": object{"version": object{"type": "integer", "enum": []int{4}}}},
 	}}
 	parameters := object{"type": "object", "maxProperties": 32, "additionalProperties": object{"oneOf": []any{
-		behaviorText(4096), object{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, boolean,
-	}}}
+		behaviorText(4096), number, boolean,
+	}}, "description": "Overrides for the attached Studio v4 source. Decimals are valid for parameters declared as decimal. Parameters declared as number require a safe integer."}
 	binding := object{"id": id, "definitionId": behaviorID(), "enabled": boolean, "parameters": parameters}
 	bindingKeys := []string{"id", "definitionId", "enabled", "parameters"}
 	schemas["StudioBindingInput"] = strictObject(bindingKeys, binding)
@@ -413,6 +413,7 @@ func addStudioSchemas(schemas object) {
 		"replacePreview":       object{"type": "boolean", "description": "The connected browser can atomically replace a non-running Studio run from its exact published Score preview."},
 		"physicsEnableBodyId":  object{"type": "boolean", "description": "The connected browser accepts an optional stable bodyId when enabling physics in an authoring batch."},
 		"exploreAdmission":     object{"type": "boolean", "description": "The connected browser waits for worker admission of explore-set and includes acceptedExploreTick on success."},
+		"decimalExploreValues": object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals as Explore values."},
 		"stageFrameExport":     object{"type": "boolean", "description": "The connected browser can render Studio Stage frame export jobs."},
 		"spanBehaviorBindings": object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
 		"behaviorFaultPause":   object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},

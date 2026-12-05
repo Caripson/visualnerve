@@ -204,13 +204,15 @@ These version 4 handlers require the Studio development preview or a compatible 
 | `set velocity x y of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
 | `add body bodyId` | All Studio handlers | Restore an absent captured body to its saved pose and velocity at a solver step. |
 | `remove body bodyId` | All Studio handlers | Remove an active body at a solver step. |
-| `set control id to value` | All Studio handlers | Change an Explore control at a model boundary. Use its saved UUID and an allowed number or boolean. |
+| `set control controlId to value` | All Studio handlers | Change an Explore control at a model boundary. Use its saved UUID and an allowed boolean, integer or decimal. |
 | `signal score name` | All Studio handlers | Send a named signal to Score. A matching wait can continue or go to its chosen marker. |
 | `go to marker target` | `spriteActivated` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
 
 Body actions resolve IDs in the captured world. For example, `apply impulse 4 0 to body event.bodyId` gives the event sprite's linked dynamic body a horizontal impulse of 4 N·s. The **Mass and impulse** example under **Window → Physics examples** lets you compare the effect at two masses.
 
 For `set control`, use a text parameter and choose a saved target under **Explore control** in the Behavior editor. A diagram copy updates that attachment to use the copied Explore control and preserves the script source. To remove an in-use control, change its target in the relevant Behavior or Explain step first.
+
+Use a decimal literal such as `1800.5` for a fractional arrival rate or choice. To set the rate per attachment, declare `parameter rate as decimal = 1800.5` and use `set control target to rate`. Studio v4 also accepts `local NAME as decimal` and comparisons between two decimals. A decimal literal has digits on both sides of the point. Use `number` for integer addition, loop counts, timing and physics arguments. The saved control defines the allowed range, increments or choices.
 
 For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 

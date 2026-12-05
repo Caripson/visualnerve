@@ -4,6 +4,7 @@ import { BehaviorSourceCode } from '../behaviors/BehaviorSource';
 import type { BehaviorDefinition, BehaviorParameters } from '../behaviors/document';
 import {
   compileStudioBehavior,
+  type BehaviorParameterType,
   type BehaviorStudioEvent,
   type BehaviorStudioScope,
 } from '../behaviors/language';
@@ -126,6 +127,11 @@ function trialValue(value: string, type: TrialValueType) {
   return type === 'number' && value.trim() ? Number(value) : value;
 }
 
+function trialParameterType(type: BehaviorParameterType): TrialValueType {
+  if (type === 'decimal') return 'number';
+  return type === 'number' || type === 'boolean' ? type : 'text';
+}
+
 function TrialResult({ result }: { result: StudioBehaviorTrialResult }) {
   if (!result.ok)
     return (
@@ -235,9 +241,7 @@ function HandlerTrial({
                 ? [[name, initialParameters[name]]]
                 : [];
             if (raw === '' && type !== 'text') return [];
-            return [
-              [name, trialValue(raw, type === 'number' || type === 'boolean' ? type : 'text')],
-            ];
+            return [[name, trialValue(raw, trialParameterType(type))]];
           }),
         );
         setResult(
@@ -343,7 +347,7 @@ function HandlerTrial({
               <ValueField
                 key={name}
                 label={`Parameter ${name}`}
-                type={type === 'number' || type === 'boolean' ? type : 'text'}
+                type={trialParameterType(type)}
                 value={
                   parameterEdits[name] ?? String(initialParameters[name] ?? defaultValue ?? '')
                 }

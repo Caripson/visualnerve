@@ -198,7 +198,7 @@ it('keeps canonical Player state and one clock through 100 play, pause and reset
       'studio-start',
       ...Array.from({ length: 100 }, () => [
         'studio-play',
-        'studio-input',
+        'studio-explore-command',
         'studio-pause',
         'studio-reset',
       ]).flat(),

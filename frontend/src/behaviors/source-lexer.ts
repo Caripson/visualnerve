@@ -8,9 +8,18 @@ export const behaviorIdentifierStart = /^[\p{L}_]/u;
 export const behaviorLineBreak = /\r\n|\r|\n/u;
 
 /** Includes whitespace and invalid spans so uncompiled drafts can still be displayed and edited. */
-export function* scanBehaviorLine(line: string): Generator<BehaviorSourceToken> {
-  const pattern =
-    /\s+|#.*|"(?:[^"\\\x00-\x1f]|\\.)*"|-?\d+|[\p{L}_][\p{L}\p{N}_.]*|==|!=|<=|>=|[=<>+]/uy;
+export function* scanBehaviorLine(
+  line: string,
+  allowDecimals = false,
+): Generator<BehaviorSourceToken> {
+  const pattern = new RegExp(
+    [
+      /\s+|#.*|"(?:[^"\\\x00-\x1f]|\\.)*"/.source,
+      (allowDecimals ? /-?\d+(?:\.\d+)?/ : /-?\d+/).source,
+      /[\p{L}_][\p{L}\p{N}_.]*|==|!=|<=|>=|[=<>+]/u.source,
+    ].join('|'),
+    'uy',
+  );
   while (pattern.lastIndex < line.length) {
     const start = pattern.lastIndex;
     const match = pattern.exec(line);

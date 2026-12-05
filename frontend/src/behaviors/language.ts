@@ -323,9 +323,14 @@ function failure(error: unknown): { ok: false; error: BehaviorDiagnostic } {
   return { ok: false, error: error.diagnostic };
 }
 
-function tokenize(line: string, lineNumber: number, extended: boolean): Token[] {
+function tokenize(
+  line: string,
+  lineNumber: number,
+  extended: boolean,
+  allowDecimals: boolean,
+): Token[] {
   const tokens: Token[] = [];
-  for (const { kind, text, column } of scanBehaviorLine(line)) {
+  for (const { kind, text, column } of scanBehaviorLine(line, allowDecimals)) {
     if (kind === 'comment') break;
     if (kind === 'space') continue;
     if (kind === 'invalid' || (!extended && text === '+'))
@@ -436,8 +441,11 @@ function literal(token: Token): Operand | undefined {
     return { ...location(token), kind: 'literal', type: 'text', value: stringValue(token) };
   if (token.kind === 'number') {
     const value = Number(token.text);
-    if (!Number.isSafeInteger(value)) fail('type', token, 'Expected a safe integer.');
-    return { ...location(token), kind: 'literal', type: 'number', value };
+    const decimal = token.text.includes('.');
+    const valid = decimal ? Number.isFinite(value) : Number.isSafeInteger(value);
+    if (!valid)
+      fail('type', token, decimal ? 'Expected a finite decimal.' : 'Expected a safe integer.');
+    return { ...location(token), kind: 'literal', type: decimal ? 'decimal' : 'number', value };
   }
   if (token.text === 'true' || token.text === 'false') {
     return { ...location(token), kind: 'literal', type: 'boolean', value: token.text === 'true' };
@@ -497,7 +505,14 @@ class Parser {
   private nextLine(): SourceLine | undefined {
     while (this.index < this.lines.length) {
       const source = this.lines[this.index];
-      const line = new SourceLine(tokenize(source, ++this.index, this.extended));
+      const line = new SourceLine(
+        tokenize(
+          source,
+          ++this.index,
+          this.extended,
+          this.contract.version === BEHAVIOR_STUDIO_VERSION,
+        ),
+      );
       if (line.peek().kind !== 'end') return line;
     }
   }
@@ -507,12 +522,7 @@ class Parser {
     if (this.parameters.size >= this.contract.limits.parameters)
       fail('limit', start, 'Too many parameters.');
     const name = line.take();
-    if (
-      name.kind !== 'word' ||
-      name.text.includes('.') ||
-      this.isReservedName(name.text) ||
-      this.contract.parameterTypes.some((type) => type === name.text)
-    ) {
+    if (name.kind !== 'word' || name.text.includes('.') || this.isReservedVariableName(name.text)) {
       fail('syntax', name, 'Expected a parameter name.');
     }
     if (name.text.length > this.contract.limits.parameterNameLength) {
@@ -541,13 +551,17 @@ class Parser {
     this.parameters.set(parameter.name, parameter);
   }
 
-  private isReservedName(name: string) {
-    return this.contract.keywords.has(name);
+  private isReservedVariableName(name: string) {
+    // Decimal is contextual after "as" so existing variables keep their names.
+    return (
+      this.contract.keywords.has(name) ||
+      this.contract.parameterTypes.some((type) => type !== 'decimal' && type === name)
+    );
   }
 
   private parameterTypeMessage() {
     return this.contract.version === BEHAVIOR_STUDIO_VERSION
-      ? 'Expected text, number or boolean.'
+      ? 'Expected text, number, decimal or boolean.'
       : 'Expected text, number, boolean, node or resource.';
   }
 
@@ -924,12 +938,7 @@ class Parser {
   }
 
   private checkVariableName(name: Token, kind: 'local variable' | 'property') {
-    if (
-      name.kind !== 'word' ||
-      name.text.includes('.') ||
-      this.isReservedName(name.text) ||
-      this.contract.parameterTypes.some((type) => type === name.text)
-    )
+    if (name.kind !== 'word' || name.text.includes('.') || this.isReservedVariableName(name.text))
       fail('syntax', name, `Expected a ${kind} name.`);
     if (name.text.length > this.contract.limits.parameterNameLength)
       fail('limit', name, `The ${kind} name is too long.`);
@@ -1001,10 +1010,10 @@ class Parser {
     ) {
       const args = this.actionArguments('setExploreControl', event, start);
       line.take();
-      const control = this.parseExpression(line, event, args.control);
+      const control = this.parseExpression(line, event, args.controlId);
       line.expect('to');
       const value = this.parseExpression(line, event);
-      if (value.type !== 'boolean' && value.type !== 'number')
+      if (value.type !== 'boolean' && value.type !== 'number' && value.type !== 'decimal')
         fail('type', value, 'An Explore control value must be boolean or numeric.');
       line.finish();
       return { ...location(start), kind: 'setExploreControl', control, value };
@@ -1094,8 +1103,19 @@ class Parser {
     }
     line.take();
     const right = this.parseExpression(line, event, left.type);
-    if (operator !== '==' && operator !== '!=' && left.type !== 'number') {
-      fail('type', token, 'Ordering comparisons require number values.');
+    if (
+      operator !== '==' &&
+      operator !== '!=' &&
+      left.type !== 'number' &&
+      left.type !== 'decimal'
+    ) {
+      fail(
+        'type',
+        token,
+        this.contract.version === BEHAVIOR_STUDIO_VERSION
+          ? 'Ordering comparisons require number or decimal values.'
+          : 'Ordering comparisons require number values.',
+      );
     }
     return { kind: 'comparison', operator, left, right };
   }
@@ -1237,6 +1257,10 @@ export function validateBehaviorBindings(
           if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
             fail('binding', parameter, `Parameter "${name}" requires a safe integer.`);
           }
+          break;
+        case 'decimal':
+          if (typeof value !== 'number' || !Number.isFinite(value))
+            fail('binding', parameter, `Parameter "${name}" requires a finite decimal.`);
           break;
         case 'boolean':
           if (typeof value !== 'boolean')

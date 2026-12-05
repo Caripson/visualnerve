@@ -270,6 +270,8 @@ describe('Studio bridge edits', () => {
       spriteHighlights: true,
       replacePreview: true,
       physicsEnableBodyId: true,
+      exploreAdmission: true,
+      decimalExploreValues: true,
       authoringActions: expect.arrayContaining(['sprite.update', ...edits.map(({ type }) => type)]),
     });
   });
@@ -439,6 +441,8 @@ describe('Studio bridge edits', () => {
         spriteHighlights: true,
         replacePreview: true,
         physicsEnableBodyId: true,
+        exploreAdmission: true,
+        decimalExploreValues: true,
       },
       project: null,
       definitions: [],

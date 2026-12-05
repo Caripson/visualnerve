@@ -1,7 +1,20 @@
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
+import { getStudioProject, type StudioExploreControl } from '../../src/studio/document';
+import { createStudioExploreExample } from '../../src/studio/explore-examples';
+import type { StudioPlayerContent } from '../../src/studio/player/document';
 import { studioScoreTicksPerSecond } from '../../src/studio/score-runtime';
 import { authored, exportStudio, openWorkspace } from './fixtures';
+import { button, openExport, review } from './player-preview-fixtures';
+import {
+  actor,
+  approveScriptedStageSource,
+  openScriptedStage,
+  scriptedStageFixture,
+  title as scriptedStageTitle,
+} from './scripted-stage';
 
 const sourceProject = fileURLToPath(
   new URL('../fixtures/studio/queue-score.json', import.meta.url),
@@ -61,6 +74,147 @@ async function metric(surface: Locator, label: string) {
       .trim(),
   );
 }
+
+test('applies a reviewed fractional Explore rate in Studio and an offline Player ZIP', async ({
+  baseURL,
+  browser,
+  page,
+}) => {
+  const stage = scriptedStageFixture();
+  const project = authored(stage.envelope);
+  const graph = createStudioExploreExample('queue');
+  const initialRate = 1800.25;
+  const updatedRate = 1800.5;
+  const control: StudioExploreControl = {
+    ...getStudioProject(graph)!.exploreControls![0],
+    input: { kind: 'number', initial: initialRate, min: 0, max: 3600, step: 0.25 },
+  };
+  const definition = {
+    ...stage.definition,
+    name: 'Set fractional offered load',
+    source: `parameter target as text
+parameter rate as decimal = 1800.75
+on spriteActivated
+  if event.input == "pointer" then
+    local offStep as decimal = 1800.125
+    set control target to offStep
+  else
+    set control target to rate
+  end if
+end`,
+  };
+  const binding = {
+    ...stage.binding,
+    parameters: { target: control.id, rate: updatedRate },
+  };
+  const model = graph.simulation!;
+  graph.simulation = {
+    ...model,
+    nodes: model.nodes.map((node) =>
+      node.type === 'source'
+        ? { ...node, source: { ...node.source, ratePerHour: initialRate } }
+        : node,
+    ),
+  };
+  graph.diagram.name = scriptedStageTitle;
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  project.behaviorInstances = [
+    { ...binding, parameters: { ...binding.parameters, rate: initialRate } },
+  ];
+  project.exploreControls = [control];
+  graph.diagram.settings.studio = project;
+
+  await openScriptedStage(page, { envelope: { ...stage.envelope, graph } });
+  await approveScriptedStageSource(page, { spriteId: stage.spriteId, definition });
+  const rate = inspector(page).getByRole('spinbutton', { name: 'rate', exact: true });
+  await expect(rate).toHaveValue(String(initialRate));
+  await rate.fill(String(updatedRate));
+  await rate.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await button(studioMode(page), 'Explore').click();
+  const activationName = `Activate ${actor}`;
+  const activation = page.getByRole('button', { name: activationName, exact: true });
+  const controlValue = (container: Locator, rate: number) =>
+    container.getByText(`${rate} items/hour`, { exact: true });
+  const updatedReadout = `${control.label}: ${updatedRate} items/hour`;
+  const diagnostic = 'Choose increments of 0.25 from 0.';
+  await expect(controlValue(exploreControls(page), initialRate)).toBeVisible();
+  await runAction(page, 'Play').click();
+  await expect(runAction(page, 'Pause')).toBeEnabled();
+  await activation.press('Enter');
+  await expect(controlValue(exploreControls(page), updatedRate)).toBeVisible();
+  await expectBothReadouts(page, updatedReadout);
+  await page.getByText('Recent Explore changes', { exact: true }).click();
+  await expect(page.getByText(/Offered load: 1800\.5 items\/hour.*Behavior/)).toBeVisible();
+  await activation.click();
+  const fault = page.getByRole('region', { name: 'Behavior fault', exact: true });
+  await expect(fault.getByRole('alert')).toContainText(diagnostic);
+  await expect(controlValue(exploreControls(page), updatedRate)).toBeVisible();
+  await button(fault, 'Reset faulted run').click();
+  await expect(fault).toBeHidden();
+  await expect(controlValue(exploreControls(page), initialRate)).toBeVisible();
+  const saved = await exportStudio(page);
+  expect(authored(saved).exploreControls).toEqual([control]);
+  expect(authored(saved).behaviorInstances).toEqual([binding]);
+
+  const dialog = await openExport(page);
+  await dialog.getByRole('checkbox', { name: control.label, exact: true }).check();
+  const included = await review(dialog);
+  await expect(included.getByText('Viewer controls · Offered load', { exact: true })).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const download = await downloading;
+  const bytes = await readFile((await download.path())!);
+  const published = JSON.parse(
+    new TextDecoder().decode(unzipSync(bytes)['content.json']),
+  ) as StudioPlayerContent;
+  expect(getStudioProject(published.graph)?.exploreControls).toEqual([control]);
+  expect(getStudioProject(published.graph)?.behaviorInstances).toEqual([binding]);
+  await page.close();
+
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(new URL('/player-runtime/', baseURL).href);
+    const input = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(input).toBeEnabled();
+    const network: string[] = [];
+    // Keep File and Blob APIs available while making HTTP inaccessible in both engines.
+    await viewer.route(/^https?:\/\//i, (route) => {
+      network.push(route.request().url());
+      return route.abort();
+    });
+    await input.setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const playerControls = player.getByRole('region', { name: 'Explore controls', exact: true });
+    const playerActivation = button(player, activationName);
+    await expect(controlValue(playerControls, initialRate)).toBeVisible();
+    await expect(playerActivation).toBeDisabled();
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+    await expect(sources.getByLabel(`Source for ${definition.name}`)).toHaveText(definition.source);
+    await button(sources, `Allow ${definition.name}`).click();
+    await expect(playerActivation).toBeEnabled();
+    await playerActivation.press('Enter');
+    await expect(controlValue(playerControls, updatedRate)).toBeVisible();
+    await expectBothReadouts(standalone, updatedReadout);
+    await playerActivation.click();
+    await expect(player.getByRole('alert')).toContainText(diagnostic);
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText(
+      'Paused on Behavior fault',
+    );
+    await expect(controlValue(playerControls, updatedRate)).toBeVisible();
+    await button(player, 'Reset').click();
+    await expect(controlValue(playerControls, initialRate)).toBeVisible();
+    expect(network).toEqual([]);
+  } finally {
+    await viewer.close();
+  }
+});
 
 test('switches real deliveries to reserve, measures an outage, then recovers, verifies replay and resets', async ({
   page,

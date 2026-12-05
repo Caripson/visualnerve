@@ -203,6 +203,7 @@ export interface StudioBridgeProjection {
     replacePreview: boolean;
     physicsEnableBodyId?: boolean;
     exploreAdmission?: boolean;
+    decimalExploreValues?: boolean;
   };
   project:
     | (Omit<StudioProjectV1, 'assets' | 'mediaAssets'> & {
@@ -332,6 +333,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       replacePreview: true,
       physicsEnableBodyId: true,
       exploreAdmission: true,
+      decimalExploreValues: true,
     },
     project: project
       ? {
@@ -776,7 +778,7 @@ function applyAction(
       identifier(binding.definitionId, `${path}.binding.definitionId`);
       if (typeof binding.enabled !== 'boolean')
         invalid(`${path}.binding.enabled`, 'Provide a boolean.');
-      if (!isBehaviorParameters(binding.parameters))
+      if (!isBehaviorParameters(binding.parameters, 'studio'))
         invalid(`${path}.binding.parameters`, 'Provide valid Behavior parameters.');
       return done(setStudioBehaviorBinding(graph, target, binding), binding.id);
     }

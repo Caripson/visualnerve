@@ -1,7 +1,9 @@
 import {
+  BEHAVIOR_STUDIO_VERSION,
   behaviorLanguageContract,
-  type BehaviorEventKind,
+  studioBehaviorLanguageContract,
   type BehaviorLanguageContract,
+  type BehaviorLanguageEventKind,
   type BehaviorParameterType,
 } from './language-contract';
 import type { BehaviorLocation } from './language';
@@ -11,6 +13,14 @@ export type BehaviorSource = Readonly<{ name: string; version: number; source: s
 export type BehaviorSourceSelection = BehaviorSource & {
   location: BehaviorLocation;
 };
+
+type SourceContract = BehaviorLanguageContract<never, BehaviorLanguageEventKind>;
+
+function sourceContract(version: number): SourceContract | undefined {
+  return version === BEHAVIOR_STUDIO_VERSION
+    ? studioBehaviorLanguageContract()
+    : behaviorLanguageContract(version);
+}
 
 export function behaviorSourceOffset(source: string, { line, column }: BehaviorLocation) {
   const starts = [
@@ -22,14 +32,16 @@ export function behaviorSourceOffset(source: string, { line, column }: BehaviorL
   return starts[index] + Math.max(0, Math.min(column - 1, lines[index].length));
 }
 
-function words(line: string) {
-  return [...scanBehaviorLine(line)].filter(({ kind }) => kind !== 'space' && kind !== 'comment');
+function words(line: string, allowDecimals = false) {
+  return [...scanBehaviorLine(line, allowDecimals)].filter(
+    ({ kind }) => kind !== 'space' && kind !== 'comment',
+  );
 }
 
-function handlerEvent(token: BehaviorSourceToken | undefined, contract: BehaviorLanguageContract) {
+function handlerEvent(token: BehaviorSourceToken | undefined, contract: SourceContract) {
   if (token?.kind === 'string' && contract.events.message) return 'message';
   if (token && token.text !== 'message' && Object.hasOwn(contract.events, token.text))
-    return token.text as BehaviorEventKind;
+    return token.text as BehaviorLanguageEventKind;
 }
 
 function actionParts(syntax: string) {
@@ -52,14 +64,14 @@ function actionPrefix(parts: string[], args: object) {
 }
 
 export function highlightBehaviorSource(source: string, version: number) {
-  const contract = behaviorLanguageContract(version);
+  const contract = sourceContract(version);
   if (!contract) return source.split(behaviorLineBreak).map((text) => [{ text }]);
   const types = new Set<string>(contract.parameterTypes);
-  let event: BehaviorEventKind | undefined;
+  let event: BehaviorLanguageEventKind | undefined;
   return source.split(behaviorLineBreak).map((line) => {
-    const tokens = [...scanBehaviorLine(line)];
+    const tokens = [...scanBehaviorLine(line, version === BEHAVIOR_STUDIO_VERSION)];
     const content = tokens.filter(({ kind }) => kind !== 'space' && kind !== 'comment');
-    const [head, second] = content;
+    const [head, second, separator, declaredType] = content;
     if (head?.text === 'on') event = handlerEvent(second, contract);
     const context = event ? contract.events[event] : undefined;
     const commandWords = new Set<BehaviorSourceToken>();
@@ -75,7 +87,11 @@ export function highlightBehaviorSource(source: string, version: number) {
     if (head?.text === 'end' && !second) event = undefined;
     return tokens.map((token) => {
       const { kind, text } = token;
-      if (types.has(text)) return { kind: 'type', text };
+      if (
+        types.has(text) &&
+        (text !== 'decimal' || (separator?.text === 'as' && token === declaredType))
+      )
+        return { kind: 'type', text };
       if (head?.text === 'on' && token === second && context) return { kind: 'event', text };
       if (context && Object.hasOwn(context.fields, text)) return { kind: 'field', text };
       if (contract.keywords.has(text) || commandWords.has(token)) return { kind: 'keyword', text };
@@ -96,7 +112,7 @@ export interface BehaviorCompletion extends Candidate {
 }
 
 interface Scope {
-  event?: BehaviorEventKind;
+  event?: BehaviorLanguageEventKind;
   hasHandler: boolean;
   blocks: {
     kind: 'if' | 'repeat';
@@ -108,7 +124,7 @@ interface Scope {
   properties: Map<string, BehaviorParameterType>;
 }
 
-function readScope(lines: string[], contract: BehaviorLanguageContract): Scope {
+function readScope(lines: string[], contract: SourceContract): Scope {
   const scope: Scope = {
     hasHandler: false,
     blocks: [],
@@ -117,7 +133,7 @@ function readScope(lines: string[], contract: BehaviorLanguageContract): Scope {
     properties: new Map(),
   };
   for (const line of lines) {
-    const tokens = words(line);
+    const tokens = words(line, contract.version === BEHAVIOR_STUDIO_VERSION);
     const [head, second, separator, type] = tokens.map(({ text }) => text);
     if (head === 'on') {
       scope.hasHandler = true;
@@ -191,11 +207,13 @@ const messageChoice: Candidate = {
 const sample: Partial<Record<BehaviorParameterType, Candidate[]>> = {
   text: [{ label: '""', detail: 'Text literal', cursor: 1 }],
   number: [choice('0', 'Number literal')],
+  decimal: [choice('0.5', 'Decimal literal')],
   boolean: [choice('true', 'Boolean literal'), choice('false', 'Boolean literal')],
 };
 
 interface SyntaxValue {
   type: BehaviorParameterType;
+  alternatives?: readonly BehaviorParameterType[];
   message?: boolean;
   preferred?: Candidate[];
   declaration?: boolean;
@@ -206,6 +224,7 @@ function completePattern(
   pattern: (string | SyntaxValue)[],
   operands: (type?: BehaviorParameterType) => Candidate[],
   extended: boolean,
+  operandType?: (token: BehaviorSourceToken) => BehaviorParameterType | undefined,
 ): Candidate[] {
   let index = 0;
   for (const part of pattern) {
@@ -223,9 +242,15 @@ function completePattern(
       if (current.kind !== 'word') return [];
       index += 1;
     } else {
-      if (!current) return [...(part.preferred ?? []), ...operands(part.type)];
+      if (!current)
+        return [
+          ...(part.preferred ?? []),
+          ...[part.type, ...(part.alternatives ?? [])].flatMap((type) => operands(type)),
+        ];
       index += 1;
-      while (extended && part.type === 'number' && tokens[index]?.text === '+') {
+      const integerExpression =
+        part.type === 'number' && (!part.alternatives || operandType?.(current) === 'number');
+      while (extended && integerExpression && tokens[index]?.text === '+') {
         index += 1;
         if (!tokens[index]) return operands('number');
         index += 1;
@@ -238,7 +263,7 @@ function completePattern(
 function candidateList(
   tokens: BehaviorSourceToken[],
   scope: Scope,
-  contract: BehaviorLanguageContract,
+  contract: SourceContract,
 ): Candidate[] {
   const [first, second, third, fourth] = tokens.map(({ text }) => text);
   if (first === 'on') {
@@ -257,7 +282,12 @@ function candidateList(
     if (!second) return [];
     if (!third) return [choice('as')];
     if (third === 'as' && !fourth) return types.map((type) => choice(type, 'Type'));
-    if (tokens[4]?.text === '=' && tokens.length === 5 && first !== 'local')
+    if (
+      tokens[4]?.text === '=' &&
+      tokens.length === 5 &&
+      first !== 'local' &&
+      types.some((type) => type === fourth)
+    )
       return sample[fourth as BehaviorParameterType] ?? [];
   }
   const event = scope.event;
@@ -271,13 +301,30 @@ function candidateList(
     ];
   }
   const extended = contract.keywords.has('local');
+  const usesProperties =
+    currentEvent.context === contract.properties?.context ||
+    contract.properties?.additionalContexts?.includes(currentEvent.context);
   const assignable = new Map([
-    ...(currentEvent.context === contract.properties?.context ? scope.properties : []),
+    ...(usesProperties ? scope.properties : []),
     ...scope.locals,
     ...scope.blocks.flatMap(({ locals }) => [...locals]),
   ]);
   const variables = new Map([...scope.parameters, ...assignable]);
   const fields = Object.entries(currentEvent.fields);
+  const operandType = (token: BehaviorSourceToken): BehaviorParameterType | undefined =>
+    variables.get(token.text) ??
+    (Object.hasOwn(currentEvent.fields, token.text)
+      ? currentEvent.fields[token.text]
+      : undefined) ??
+    (token.kind === 'number'
+      ? token.text.includes('.')
+        ? 'decimal'
+        : 'number'
+      : token.kind === 'string'
+        ? 'text'
+        : ['true', 'false'].includes(token.text)
+          ? 'boolean'
+          : undefined);
   const operands = (type?: BehaviorParameterType) => [
     ...fields
       .filter(([, value]) => !type || value === type)
@@ -285,7 +332,9 @@ function candidateList(
     ...[...variables]
       .filter(([, value]) => !type || value === type)
       .map(([name, value]) => choice(name, value)),
-    ...(type ? (sample[type] ?? []) : Object.values(sample).flat()),
+    ...(type
+      ? (sample[type] ?? [])
+      : contract.parameterTypes.flatMap((candidate) => sample[candidate] ?? [])),
   ];
 
   const actions = Object.values(contract.actions).filter((entry) => entry.events.includes(event));
@@ -324,6 +373,8 @@ function candidateList(
           preferred: [choice('card', 'Name for the new node')],
         };
       }
+      if (entry === contract.actions.setExploreControl && part === 'value')
+        return { type: 'number', alternatives: ['decimal', 'boolean'] };
       if (!argumentAt(parts, index, arguments_)) return part;
       return {
         type: arguments_[part],
@@ -335,7 +386,7 @@ function candidateList(
             : undefined,
       };
     });
-    return completePattern(tokens, pattern, operands, extended);
+    return completePattern(tokens, pattern, operands, extended, operandType);
   });
   if (first === 'set') {
     if (!second)
@@ -369,20 +420,8 @@ function candidateList(
     );
     const last = condition.at(-1);
     if (!last) return operands();
-    if (last.text === '+' && extended) return operands('number');
-    const left = condition[0];
-    const leftType =
-      variables.get(left.text) ??
-      (Object.hasOwn(currentEvent.fields, left.text)
-        ? currentEvent.fields[left.text]
-        : undefined) ??
-      (left.kind === 'number'
-        ? 'number'
-        : left.kind === 'string'
-          ? 'text'
-          : ['true', 'false'].includes(left.text)
-            ? 'boolean'
-            : undefined);
+    const leftType = operandType(condition[0]);
+    if (last.text === '+' && extended) return leftType === 'decimal' ? [] : operands('number');
     const comparison = condition.findIndex(({ text }) =>
       contract.comparisons.some((operator) => operator === text),
     );
@@ -390,7 +429,13 @@ function candidateList(
     if (comparison > 0) return [choice('then'), choice('and')];
     return [
       ...contract.comparisons
-        .filter((operator) => leftType === 'number' || operator === '==' || operator === '!=')
+        .filter(
+          (operator) =>
+            leftType === 'number' ||
+            leftType === 'decimal' ||
+            operator === '==' ||
+            operator === '!=',
+        )
         .map((operator) => choice(operator)),
       ...(leftType === 'boolean' ? [choice('then'), choice('and')] : []),
     ];
@@ -403,13 +448,14 @@ export function behaviorCompletions(
   version: number,
   cursor: number,
 ): BehaviorCompletion[] {
-  const contract = behaviorLanguageContract(version);
+  const contract = sourceContract(version);
   if (!contract) return [];
   const previous = source.slice(0, cursor).split(behaviorLineBreak);
   const before = previous.pop()!;
   const lineStart = cursor - before.length;
   const line = source.slice(lineStart).split(behaviorLineBreak, 1)[0];
-  const lineTokens = [...scanBehaviorLine(line)];
+  const allowDecimals = version === BEHAVIOR_STUDIO_VERSION;
+  const lineTokens = [...scanBehaviorLine(line, allowDecimals)];
   const atCursor = lineTokens.find(
     (token) =>
       token.column - 1 < before.length && token.column - 1 + token.text.length >= before.length,
@@ -427,7 +473,7 @@ export function behaviorCompletions(
   const start = fragment ? fragment.column - 1 : before.length;
   const prefix = before.slice(start);
   const end = fragment ? start + fragment.text.length : before.length;
-  const tokens = words(before.slice(0, start));
+  const tokens = words(before.slice(0, start), allowDecimals);
   const existing = new Set<string>();
   return candidateList(tokens, readScope(previous, contract), contract)
     .filter(({ label }) => {
