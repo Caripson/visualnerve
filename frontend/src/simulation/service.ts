@@ -139,7 +139,17 @@ interface LiveStudioRun {
   behaviorAuthority?: BehaviorAuthority;
   bridgeGrant?: AbortSignal;
   replay?: AbortController;
+  controlScope?: AbortController;
   abort: () => void;
+}
+
+export class StudioControlReset extends StorageError {
+  constructor() {
+    super(
+      409,
+      'The Studio run was reset before this command completed. It may have affected the prior playback state.',
+    );
+  }
 }
 interface LiveRun {
   view: SimulationView;
@@ -763,6 +773,13 @@ export class SimulationService {
     });
   }
 
+  studioControlSignal(diagramId: string, id: string) {
+    const live = this.studioRuns.get(diagramId);
+    if (!live || live.view.id !== id)
+      throw new StorageError(409, 'The Studio runtime ended. Play the current project again.');
+    return (live.controlScope ??= new AbortController()).signal;
+  }
+
   async controlStudio(
     diagramId: string,
     id: string,
@@ -774,12 +791,19 @@ export class SimulationService {
     if (!live || live.view.id !== id || !live.client)
       throw new StorageError(409, 'The Studio runtime ended. Play the current project again.');
     const client = live.client;
+    const controlScope =
+      command.kind === 'studio-reset' ||
+      command.kind === 'studio-stop' ||
+      command.kind === 'studio-replay'
+        ? undefined
+        : this.studioControlSignal(diagramId, id);
     const checkAuthority = () => {
       if (this.studioRuns.get(diagramId) !== live || collaborationPermissions.role(diagramId))
         throw new StorageError(403, 'Studio playback is no longer available for this project.');
       requestGrant?.throwIfAborted();
       live.bridgeGrant?.throwIfAborted();
       if (live.behaviorAuthority) assertBehaviorAuthority(diagramId, live.behaviorAuthority);
+      controlScope?.throwIfAborted();
     };
     await live.operation.check();
     if (beforeWrite) {
@@ -852,6 +876,7 @@ export class SimulationService {
         throw new StorageError(409, 'Reset the Studio run before sending more inputs.');
       const signal = AbortSignal.any([
         live.operation.signal,
+        ...(controlScope ? [controlScope] : []),
         ...(requestGrant ? [requestGrant] : []),
         ...(live.bridgeGrant ? [live.bridgeGrant] : []),
       ]);
@@ -879,8 +904,11 @@ export class SimulationService {
       this.cancelStudioStart(diagramId);
       live.replay?.abort(new StudioReplayInterrupted());
       client.send(command);
-      if (command.kind === 'studio-reset' && live.view.lastReplay)
-        live.view = { ...live.view, lastReplay: undefined };
+      if (command.kind === 'studio-reset') {
+        live.controlScope?.abort(new StudioControlReset());
+        live.controlScope = undefined;
+        if (live.view.lastReplay) live.view = { ...live.view, lastReplay: undefined };
+      }
     }
   }
 

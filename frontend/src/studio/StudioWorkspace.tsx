@@ -26,6 +26,7 @@ import type { WorkspaceOperation } from '../storage/contracts';
 import { studioLayoutSetsPreference, workspace } from '../storage/workspace';
 import {
   simulationService,
+  StudioControlReset,
   type StudioSimulationStart,
   type StudioSimulationView,
 } from '../simulation/service';
@@ -1800,14 +1801,16 @@ function StudioWorkspaceView({
   async function sendPlaybackInput(
     runId: string,
     command: Extract<StudioControlCommand, { kind: 'studio-input' }>,
+    scope?: AbortSignal,
   ) {
     const request = new AbortController();
+    const signal = scope ? AbortSignal.any([request.signal, scope]) : request.signal;
     playbackConfirmation.current = request;
     try {
-      await simulationService.controlStudio(diagramId, runId, command, undefined, request.signal);
+      await simulationService.controlStudio(diagramId, runId, command, undefined, signal);
       return true;
     } catch (issue) {
-      if (!request.signal.aborted) throw issue;
+      if (!request.signal.aborted && !(issue instanceof StudioControlReset)) throw issue;
       return false;
     } finally {
       if (playbackConfirmation.current === request) playbackConfirmation.current = undefined;
@@ -2211,6 +2214,9 @@ function StudioWorkspaceView({
             return;
           }
         }
+        const activationScope = activation
+          ? simulationService.studioControlSignal(diagramId, active.id)
+          : undefined;
         if (leavePreview && active.state?.preview)
           await simulationService.controlStudio(diagramId, active.id, {
             kind: 'studio-leave-preview',
@@ -2219,10 +2225,11 @@ function StudioWorkspaceView({
         if (activation?.kind === 'chart') {
           if (active.state?.preview)
             throw new Error('Return to live Score to use Chart interactions.');
-          const confirmed = await sendPlaybackInput(active.id, {
-            kind: 'studio-input',
-            intent: { kind: 'chart-activate', nodeId: activation.nodeId },
-          });
+          const confirmed = await sendPlaybackInput(
+            active.id,
+            { kind: 'studio-input', intent: { kind: 'chart-activate', nodeId: activation.nodeId } },
+            activationScope,
+          );
           if (!confirmed) return;
         }
         if (activation?.kind === 'stage-sprite') {
@@ -2237,16 +2244,24 @@ function StudioWorkspaceView({
               ? ({ kind: 'goto', markerId } as const)
               : undefined;
           if (!intent) throw new Error('This Stage sprite has no activation in the captured run.');
-          const confirmed = await sendPlaybackInput(active.id, {
-            kind: 'studio-input',
-            intent,
-          });
+          const confirmed = await sendPlaybackInput(
+            active.id,
+            { kind: 'studio-input', intent },
+            activationScope,
+          );
           if (!confirmed) return;
         }
-        if (current() && active.state?.status !== 'running')
-          await simulationService.controlStudio(diagramId, active.id, { kind: 'studio-play' });
+        if (current() && !activationScope?.aborted && active.state?.status !== 'running')
+          await simulationService.controlStudio(
+            diagramId,
+            active.id,
+            { kind: 'studio-play' },
+            undefined,
+            activationScope,
+          );
       } catch (cause) {
-        if (current()) setRunError(cause instanceof Error ? cause.message : String(cause));
+        if (current() && !(cause instanceof StudioControlReset))
+          setRunError(cause instanceof Error ? cause.message : String(cause));
       }
     });
   }

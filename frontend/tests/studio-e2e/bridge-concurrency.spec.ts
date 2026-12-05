@@ -10,6 +10,12 @@ import type {
 import { createEmptySimulationModel } from '../../src/simulation/starter';
 import type { StudioBridgeProjection } from '../../src/studio/bridge-commands';
 import { openWorkspace } from './fixtures';
+import {
+  actor,
+  approveScriptedStageSource,
+  openScriptedStage,
+  scriptedStageFixture,
+} from './scripted-stage';
 
 const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
 const operationHeader = 'x-visual-nerve-operation-id';
@@ -117,6 +123,196 @@ type ActiveRun = {
   status: string;
   state?: { tick: number };
 };
+
+test('MCP Reset supersedes a pending Stage activation from the editor or REST', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = scriptedStageFixture();
+  await openScriptedStage(page, fixture);
+  await approveScriptedStageSource(page, fixture);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  const gate = await page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    let armed = false;
+    let held: { tick: number; deliver: () => void } | undefined;
+    const commands: string[] = [];
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', (message: MessageEvent<StudioWorkerUpdate>) => {
+          const result = message.data;
+          if (!armed || result.kind !== 'studio-activation-result' || !('tick' in result)) return;
+          armed = false;
+          message.stopImmediatePropagation();
+          held = { tick: result.tick, deliver: () => this.onmessage?.call(this, message) };
+        });
+      }
+
+      postMessage(
+        message: { kind: string },
+        options?: Transferable[] | StructuredSerializeOptions,
+      ) {
+        if (message.kind.startsWith('studio-')) commands.push(message.kind);
+        if (Array.isArray(options)) super.postMessage(message, options);
+        else super.postMessage(message, options);
+      }
+    };
+    return {
+      arm: () => {
+        armed = true;
+        held = undefined;
+      },
+      tick: () => held?.tick,
+      commands: () => commands,
+      release: async () => {
+        held?.deliver();
+        held = undefined;
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      },
+    };
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await connectBridge(page, request, bridge);
+    const diagram = `/diagrams/${fixture.envelope.graph.diagram.id}`;
+    const studio = `${diagram}/studio`;
+    const saved = await rest<Graph>(diagram);
+    const stage = page.locator('.studio-dock-stage');
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const activate = stage.getByRole('button', { name: `Activate ${actor}`, exact: true });
+    await stage.getByRole('button', { name: 'Preview Stage', exact: true }).click();
+
+    await gate.evaluate((control) => control.arm());
+    await activate.press('Enter');
+    await expect.poll(() => gate.evaluate((control) => control.tick())).toBe(0);
+    const { activeRunId } = (await rest<{ activeRunId?: string }>(studio)).body;
+    expect(activeRunId).toBeTruthy();
+    const run = `${studio}/runs/${activeRunId}`;
+    const controls = `${run}/controls`;
+    type Run = { id: string; status: string; state: StudioRunState };
+    const read = () => rest<Run>(run);
+    const initial = { tick: 0, pendingInputs: 0, inputs: [] };
+    const reset = async () => {
+      expect(await read()).toMatchObject({
+        status: 200,
+        body: { id: activeRunId, status: 'paused', state: { tick: 0, pendingInputs: 1 } },
+      });
+      expect((await mcp(controls, 'POST', { kind: 'reset' })).status).toBe(200);
+      await expect.poll(read).toMatchObject({
+        status: 200,
+        body: { id: activeRunId, status: 'paused', state: initial },
+      });
+    };
+    await reset();
+    await gate.evaluate((control) => control.release());
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    await expect(score.getByRole('alert')).toHaveCount(0);
+
+    const operationId = await reserve(rest);
+    const input = { kind: 'sprite-activate', spriteId: fixture.spriteId };
+    await gate.evaluate((control) => control.arm());
+    const pending = rest(controls, 'POST', input, operationId);
+    try {
+      await expect.poll(() => gate.evaluate((control) => control.tick())).toBe(0);
+      await reset();
+      const interrupted = await pending;
+      expect(interrupted).toEqual({
+        status: 409,
+        body: {
+          error:
+            'The Studio run was reset before this command completed. It may have affected the prior playback state.',
+        },
+      });
+      expect(await mcp(controls, 'POST', input, operationId)).toEqual(interrupted);
+      expect((await mcp(`/operations/${operationId}`)).body).toMatchObject({
+        state: 'failed',
+        status: 409,
+      });
+    } finally {
+      await gate.evaluate((control) => control.release());
+      await pending;
+    }
+
+    // Let the browser service receive the genuine acknowledgement, then hold
+    // its successful return before the editor can use it to start playback.
+    const confirmed = await page.evaluateHandle(async () => {
+      const path = '/src/simulation/service.ts';
+      const loaded = performance
+        .getEntriesByType('resource')
+        .map(({ name }) => new URL(name))
+        .find(({ pathname }) => pathname === path)?.href;
+      const { simulationService } = (await import(
+        loaded ?? path
+      )) as typeof import('../../src/simulation/service');
+      const original = simulationService.controlStudio;
+      let acceptedTick: number | undefined;
+      let release!: () => void;
+      const parked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      simulationService.controlStudio = async (...args) => {
+        const tick = await original.apply(simulationService, args);
+        const command = args[2];
+        if (
+          command.kind === 'studio-input' &&
+          command.intent.kind === 'sprite-activate' &&
+          command.intent.input === 'keyboard' &&
+          typeof tick === 'number'
+        ) {
+          acceptedTick = tick;
+          await parked;
+        }
+        return tick;
+      };
+      return {
+        tick: () => acceptedTick,
+        release: async () => {
+          simulationService.controlStudio = original;
+          release();
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        },
+      };
+    });
+    try {
+      await activate.press('Enter');
+      await expect.poll(() => confirmed.evaluate((control) => control.tick())).toBe(0);
+      await reset();
+    } finally {
+      await confirmed.evaluate((control) => control.release());
+      await confirmed.dispose();
+    }
+    expect(await mcp(run)).toMatchObject({
+      status: 200,
+      body: { id: activeRunId, status: 'paused', state: initial },
+    });
+    expect(await gate.evaluate((control) => control.commands())).toEqual([
+      'studio-start',
+      'studio-activation-command',
+      'studio-reset',
+      'studio-activation-command',
+      'studio-reset',
+      'studio-activation-command',
+      'studio-reset',
+    ]);
+
+    await activate.press('Enter');
+    await expect(score.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await expect(stage.locator(`[data-sprite-id="${fixture.spriteId}"]`)).toHaveCSS(
+      'opacity',
+      '0.81',
+    );
+    expect(await mcp<Graph>(diagram)).toEqual(saved);
+  } finally {
+    await gate.dispose();
+    await request.dispose();
+  }
+});
 
 test('one distinct Studio start wins and an in-flight stale capture never starts a Worker', async ({
   page,

@@ -504,7 +504,7 @@ The loopback Studio workspace reports available authoring actions through `GET /
 
 A live Studio command such as **Reset** interrupts pending replay verification for that run across MCP and REST. The interrupted replay returns 409 and its retained operation receipt reports that failure. A later successful verification requires a fresh operation ID. [Studio replay controls](STUDIO_DEV_MCP.md#start-a-studio-run)
 
-Studio activation, Explore and physics commands return 504 when Worker confirmation is missing after 10 seconds. Inspect the retained receipt and actual run state before submitting a fresh operation. The original input may have been accepted. [Studio control receipts](STUDIO_DEV_MCP.md#send-live-physics-commands)
+Studio activation, Explore and physics commands return 504 when Worker confirmation is missing after 10 seconds. Reset interrupts older live commands still awaiting dispatch or confirmation with 409. An input may have affected the prior playback state. Inspect the retained receipt and actual run state before submitting a fresh operation. [Studio control receipts](STUDIO_DEV_MCP.md#send-live-physics-commands)
 
 Within the Go backend, the generated `studiodto` payload types share the endpoint schemas returned by `visual_nerve_api_docs`. Encode a request type for the `data` field and decode the semantic response body with its documented result or error type. [Go payload types](STUDIO_DEV_MCP.md#go-payload-types)
 
