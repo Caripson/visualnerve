@@ -9478,6 +9478,104 @@ test('REST and MCP author one editable queue project and share reviewed Studio r
   }
 });
 
+test('shares atomic group sprite properties through the Studio REST and MCP bridge', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = createStudioPhysicsExample('bounce');
+  const project = getStudioProject(graph)!;
+  const [caption] = project.sprites;
+  const ball = project.sprites.find(({ name }) => name === 'Ball')!;
+  const floor = project.sprites.find(({ name }) => name === 'Floor')!;
+  const bindingId = randomUUID();
+  project.propertyBindings = [
+    {
+      id: bindingId,
+      spriteId: floor.id,
+      source: { kind: 'body', bodyId: ball.bodyId!, metric: 'speedMps' },
+      min: 0,
+      max: 1,
+      target: { kind: 'opacity', from: 0.3, to: 1 },
+    },
+  ];
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-group-properties.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const initial = await rest<StudioDocument>(studio);
+    expect(initial.capabilities.authoringActions).toContain('sprite.group.update');
+    const update = {
+      type: 'sprite.group.update',
+      spriteIds: [ball.id, caption.id],
+      changes: { opacity: 0.35, locked: true },
+    };
+    const invalid = {
+      baseVersion: initial.baseVersion,
+      actions: [
+        { type: 'sprite.update', spriteId: caption.id, changes: { name: 'Uncommitted' } },
+        { ...update, spriteIds: [ball.id, floor.id] },
+      ],
+    };
+    const rejection = await rest(validate, 'POST', invalid, 422);
+    expect(rejection).toMatchObject({
+      code: 'STUDIO_INVALID_ACTION',
+      issues: [
+        {
+          path: 'actions.1',
+          message: expect.stringContaining('“Floor” has a saved opacity binding'),
+        },
+      ],
+    });
+    expect(await mcp(commands, 'POST', invalid, 422)).toEqual(rejection);
+    expect(await rest(studio)).toEqual(initial);
+
+    const batch = { baseVersion: initial.baseVersion, actions: [update] };
+    const preflight = await rest(validate, 'POST', batch);
+    expect(await mcp(validate, 'POST', batch)).toEqual(preflight);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const saved = await mcp<AuthoringResult>(commands, 'POST', batch, 200, operationId);
+    expect(await rest(commands, 'POST', batch, 200, operationId)).toEqual(saved);
+    expect(saved).toEqual({
+      diagramId: graph.diagram.id,
+      baseVersion: initial.baseVersion + 1,
+      results: [{ type: update.type, id: graph.diagram.id }],
+    });
+    expect((await rest<StudioDocument>(studio)).project).toEqual({
+      ...initial.project,
+      sprites: initial.project!.sprites.map((sprite) =>
+        update.spriteIds.includes(sprite.id) ? { ...sprite, ...update.changes } : sprite,
+      ),
+    });
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project)
+      .toEqual(initial.project);
+    const restored = await rest<StudioDocument>(studio);
+    await bridgeAccess(page, request, 'read');
+    await mcp(commands, 'POST', { ...batch, baseVersion: restored.baseVersion }, 403);
+    expect(await rest(studio)).toEqual(restored);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('shares the stopped Stage sprite arrangement with REST and MCP', async ({
   page,
   playwright,

@@ -40408,6 +40408,38 @@
               "index"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Set the opacity or geometry lock of several saved sprites together. A saved opacity binding or Score opacity track on any selected sprite rejects the whole opacity edit. The geometry lock affects geometry and can be changed independently. One batch saves one undoable edit and returns the diagram UUID as id. Existing captures keep their settings. An unchanged edit is a no-op.",
+            "properties": {
+              "changes": {
+                "$ref": "#/components/schemas/StudioSpriteGroupChanges"
+              },
+              "spriteIds": {
+                "description": "Distinct saved sprites. A sprite can be included regardless of visibility or Score position.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "minItems": 2,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "enum": [
+                  "sprite.group.update"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteIds",
+              "changes"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -40582,7 +40614,8 @@
                 "span.copy",
                 "span.reverse",
                 "stageLayerOrder.set",
-                "channel.move"
+                "channel.move",
+                "sprite.group.update"
               ],
               "type": "string"
             },
@@ -41553,7 +41586,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Sprite arrangement returns the diagram UUID.",
+                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Sprite arrangement and group update return the diagram UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
@@ -45691,6 +45724,21 @@
               }
             },
             "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "StudioSpriteGroupChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "locked": {
+            "type": "boolean"
+          },
+          "opacity": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
           }
         },
         "type": "object"

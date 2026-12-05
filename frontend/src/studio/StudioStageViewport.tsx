@@ -20,6 +20,7 @@ import {
 import { resizedCanvasViewport } from '../canvas/navigation';
 import type { SpriteInstance, StudioStageFrame } from './document';
 import type { StudioStageCollider } from './stage-projection';
+import { StudioStageMotionPath, type StudioStageMotionPathProps } from './StudioStageMotionPath';
 import './stage-viewport.css';
 
 export type StudioStageCoordinates = (point: { x: number; y: number }) => {
@@ -126,6 +127,7 @@ export function StudioStageViewport({
   frame,
   collider,
   presentation = false,
+  motionPath,
   children,
 }: {
   coordinates: Ref<StudioStageCoordinates>;
@@ -135,6 +137,7 @@ export function StudioStageViewport({
   frame?: StudioStageFrame;
   collider?: StudioStageCollider;
   presentation?: boolean;
+  motionPath?: StudioStageMotionPathProps;
   children?: ReactNode;
 }) {
   const flow = useReactFlow();
@@ -244,6 +247,9 @@ export function StudioStageViewport({
     >
       {frame && <StageFrameSurface background={frame.background} />}
       {children}
+      {motionPath && !presentation && !drawing && !stageOnly && (
+        <StudioStageMotionPath key={motionPath.track.id} {...motionPath} />
+      )}
       {!fixedCamera && !drawing && (
         <Controls
           className="studio-stage-zoom"

@@ -1,10 +1,11 @@
 import { LocateFixed, Plus, Trash2 } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { BehaviorDefinition } from '../behaviors/document';
 import { Field } from '../components/Field';
 import { useI18n } from '../i18n';
 import type { GraphNode } from '../model/types';
 import { statusLabel } from '../ui/editor-labels';
+import type { StudioSpriteGroupChanges } from './authoring';
 import type {
   CastMember,
   SpriteInstance,
@@ -144,6 +145,8 @@ const geometry: readonly {
 function EditField<T extends string | number>({
   label,
   value,
+  type = typeof value === 'number' ? 'number' : 'text',
+  placeholder,
   invalid,
   parse,
   onCommit,
@@ -153,7 +156,9 @@ function EditField<T extends string | number>({
   step,
 }: {
   label: string;
-  value: T;
+  value: T | undefined;
+  type?: 'text' | 'number';
+  placeholder?: string;
   invalid: string;
   parse: (input: HTMLInputElement) => T | undefined;
   onCommit: (value: T) => void;
@@ -181,8 +186,9 @@ function EditField<T extends string | number>({
     <div className="studio-inspector-field">
       <Field title={label}>
         <input
-          type={typeof value === 'number' ? 'number' : 'text'}
-          value={draft ?? value}
+          type={type}
+          value={draft ?? value ?? ''}
+          placeholder={placeholder}
           disabled={disabled}
           min={min}
           max={max}
@@ -215,6 +221,74 @@ function EditField<T extends string | number>({
         </small>
       )}
     </div>
+  );
+}
+
+export function StudioSpriteGroupInspector({
+  sprites,
+  editable,
+  captured,
+  onUpdate,
+}: {
+  sprites: readonly SpriteInstance[];
+  editable: boolean;
+  captured: boolean;
+  onUpdate: (
+    changes: StudioSpriteGroupChanges,
+    reportError: Dispatch<SetStateAction<string>>,
+  ) => void;
+}) {
+  const heading = useId();
+  const [error, setError] = useState('');
+  const commonOpacity = sprites[0]?.opacity;
+  const mixedOpacity = sprites.some(({ opacity }) => opacity !== commonOpacity);
+  const allLocked = sprites.every(({ locked }) => locked === true);
+  const mixedLock = !allLocked && sprites.some(({ locked }) => locked === true);
+
+  return (
+    <aside className="studio-sprite-inspector" aria-labelledby={heading}>
+      <header className="studio-inspector-heading">
+        <h2 id={heading}>Sprite group Inspector</h2>
+        <p>{sprites.length} sprites selected</p>
+      </header>
+      <section>
+        <EditField
+          label="Opacity"
+          type="number"
+          value={mixedOpacity ? undefined : commonOpacity}
+          placeholder={mixedOpacity ? 'Mixed' : undefined}
+          disabled={!editable}
+          min={0}
+          max={1}
+          step={0.01}
+          invalid="Enter an opacity from 0 to 1."
+          parse={(input) => {
+            const value = input.valueAsNumber;
+            return value >= 0 && value <= 1 ? value : undefined;
+          }}
+          onCommit={(opacity) => onUpdate({ opacity }, setError)}
+        />
+        <label className="check-field">
+          <input
+            type="checkbox"
+            checked={allLocked}
+            aria-checked={mixedLock ? 'mixed' : allLocked}
+            ref={(control) => {
+              if (control) control.indeterminate = mixedLock;
+            }}
+            disabled={!editable}
+            onChange={(event) => onUpdate({ locked: event.currentTarget.checked }, setError)}
+          />
+          Lock geometry
+        </label>
+        {error && (
+          <small className="studio-inspector-error" role="alert">
+            {error}
+          </small>
+        )}
+        {captured && <p role="status">Saved changes apply to the next run.</p>}
+      </section>
+    </aside>
   );
 }
 

@@ -15,12 +15,15 @@ import {
   reorderStudioSprite,
   scaleStudioSpanRanges,
   studioSpanRangeEditLimit,
+  studioSpriteGroupLimit,
   studioSpriteOrders,
   updateStudioKeyframe,
+  updateStudioSpriteGroup,
   updateStudioSpan,
   updateStudioSpanVolume,
   updateStudioSpanRanges,
   withStudioProject,
+  type StudioSpriteGroupChanges,
 } from './authoring';
 import {
   removeStudioBehaviorBinding,
@@ -144,6 +147,7 @@ const actionFields = {
   'sprite.place': ['spriteId', 'castId', 'position'],
   'sprite.placeAtPlayhead': ['spriteId', 'castId', 'position', 'sceneId', 'frame', 'spanId'],
   'sprite.update': ['spriteId', 'changes'],
+  'sprite.group.update': ['spriteIds', 'changes'],
   'sprite.arrange': ['operation', 'spriteIds'],
   'sprite.reorder': ['spriteId', 'order'],
   'sprite.remove': ['spriteId'],
@@ -622,6 +626,38 @@ function applyAction(
             changes.transform[key] = number(transform[key], `${transformPath}.${key}`);
       }
       return done(updateStudioSpriteWithBody(graph, id, changes), id);
+    }
+    case 'sprite.group.update': {
+      const idsPath = `${path}.spriteIds`;
+      const { spriteIds } = input;
+      if (
+        !Array.isArray(spriteIds) ||
+        spriteIds.length < 2 ||
+        spriteIds.length > studioSpriteGroupLimit
+      )
+        invalid(idsPath, `Provide 2–${studioSpriteGroupLimit} saved sprite IDs.`);
+      const ids = Array.from(spriteIds, (value, index) => stableId(value, `${idsPath}.${index}`));
+      if (new Set(ids).size !== ids.length) invalid(idsPath, 'Use distinct sprite IDs.');
+      const saved = new Set(project.sprites.map(({ id }) => id));
+      ids.forEach((id, index) => {
+        if (!saved.has(id)) invalid(`${idsPath}.${index}`, 'Choose a saved Studio sprite.');
+      });
+
+      const changesPath = `${path}.changes`;
+      const raw = fields(input.changes, changesPath, [], ['locked', 'opacity']);
+      if (!Object.keys(raw).length) invalid(changesPath, 'Provide at least one sprite change.');
+      const changes: StudioSpriteGroupChanges = {};
+      if (Object.hasOwn(raw, 'locked')) {
+        if (typeof raw.locked !== 'boolean') invalid(`${changesPath}.locked`, 'Choose on or off.');
+        changes.locked = raw.locked;
+      }
+      if (Object.hasOwn(raw, 'opacity')) {
+        const opacityPath = `${changesPath}.opacity`;
+        const opacity = number(raw.opacity, opacityPath);
+        if (opacity < 0 || opacity > 1) invalid(opacityPath, 'Enter an opacity from 0 to 1.');
+        changes.opacity = opacity;
+      }
+      return done(updateStudioSpriteGroup(graph, ids, changes), graph.diagram.id);
     }
     case 'sprite.arrange': {
       const { operation, spriteIds, animationsEnabled } = input;

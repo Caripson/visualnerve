@@ -97,6 +97,56 @@ export function updateStudioSprite(
   return withStudioProject(graph, { ...studio, sprites });
 }
 
+export const studioSpriteGroupLimit = 256;
+export type StudioSpriteGroupChanges = Partial<Pick<SpriteInstance, 'locked' | 'opacity'>>;
+
+/** Edit authored sprite values together while leaving every placement and driver intact. */
+export function updateStudioSpriteGroup(
+  graph: Graph,
+  spriteIds: readonly string[],
+  { locked, opacity }: StudioSpriteGroupChanges,
+): Graph {
+  const project = editableProject(graph);
+  const ids = new Set(spriteIds);
+  if (ids.size !== spriteIds.length || ids.size < 2 || ids.size > studioSpriteGroupLimit)
+    throw new StorageError(422, `Select 2–${studioSpriteGroupLimit} distinct sprites.`);
+  const selected = project.sprites.filter(({ id }) => ids.has(id));
+  if (selected.length !== ids.size)
+    throw new StorageError(409, 'One or more selected sprites are gone. Select them again.');
+
+  if (opacity !== undefined) {
+    if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1)
+      throw new StorageError(422, 'Enter an opacity from 0 to 1.');
+    const opacitySpans = new Set(
+      project.tracks?.filter(({ property }) => property === 'opacity').map(({ spanId }) => spanId),
+    );
+    const animated = new Set(
+      project.spans.filter(({ id }) => opacitySpans.has(id)).map(({ spriteId }) => spriteId),
+    );
+    const bound = new Set(
+      project.propertyBindings
+        ?.filter(({ target }) => target.kind === 'opacity')
+        .map(({ spriteId }) => spriteId),
+    );
+    for (const { id, name } of selected) {
+      if (animated.has(id))
+        throw new StorageError(422, `“${name}” has opacity keyframes in Score.`);
+      if (bound.has(id)) throw new StorageError(422, `“${name}” has a saved opacity binding.`);
+    }
+  }
+
+  let changed = false;
+  const sprites = project.sprites.map((sprite) => {
+    if (!ids.has(sprite.id)) return sprite;
+    const nextOpacity = opacity ?? sprite.opacity;
+    const nextLocked = locked ?? !!sprite.locked;
+    if (nextOpacity === sprite.opacity && nextLocked === !!sprite.locked) return sprite;
+    changed = true;
+    return { ...sprite, opacity: nextOpacity, ...(locked === undefined ? {} : { locked }) };
+  });
+  return changed ? withStudioProject(graph, { ...project, sprites }) : graph;
+}
+
 export function reorderStudioSprite(
   graph: Graph,
   spriteId: string,

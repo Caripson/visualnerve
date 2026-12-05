@@ -5,6 +5,7 @@ const studioPlayerPreparePath = studioPath + "/player-packages/prepare"
 const studioActionLimit = 32
 const studioSpanRangeEditLimit = 256
 const studioStageArrangementLimit = 256
+const studioSpriteGroupLimit = 256
 const studioImageByteLimit = 2 << 20
 const studioImageEncodedLimit = 4 * ((studioImageByteLimit + 2) / 3)
 const studioMediaByteLimit = 8 << 20
@@ -187,6 +188,9 @@ func addStudioSchemas(schemas object) {
 	})
 	spriteChanges["minProperties"] = 1
 	schemas["StudioSpriteChanges"] = spriteChanges
+	spriteGroupChanges := strictObject(nil, object{"locked": boolean, "opacity": studioNumber(0, 1)})
+	spriteGroupChanges["minProperties"] = 1
+	schemas["StudioSpriteGroupChanges"] = spriteGroupChanges
 	schemas["StudioScene"] = strictObject([]string{"id", "name", "frameCount"}, object{"id": id, "name": name, "frameCount": behaviorInteger(1)})
 	schemas["StudioChannel"] = strictObject([]string{"id", "sceneId", "name"}, object{"id": id, "sceneId": id, "name": name})
 	spanEndFrame := behaviorInteger(1)
@@ -343,6 +347,14 @@ func addStudioSchemas(schemas object) {
 		"animationsEnabled": object{"type": "boolean", "default": true, "description": "Sample the saved animation tracks at position. False uses authored geometry. Without position this option has no effect."},
 	})
 	arrangeSprites["description"] = "Arrange an authored Stage selection. Align middle places the sprites' vertical centers at the midpoint of the selection's rendered bounds. Distribute centers spaces their horizontal centers between the two outer centers. Supply the saved Score scene and frame as position to include timed sprites active there. Omit position to arrange only untimed sprites in their authored poses. Locked sprites, position bindings and active span position keyframes prevent the whole edit. The command returns the diagram UUID as id. A changed arrangement is one undoable edit and leaves existing run captures intact. An unchanged arrangement is a no-op."
+	updateSpriteGroup := behaviorAction("sprite.group.update", []string{"spriteIds", "changes"}, object{
+		"spriteIds": object{
+			"type": "array", "minItems": 2, "maxItems": studioSpriteGroupLimit, "uniqueItems": true, "items": id,
+			"description": "Distinct saved sprites. A sprite can be included regardless of visibility or Score position.",
+		},
+		"changes": ref("StudioSpriteGroupChanges"),
+	})
+	updateSpriteGroup["description"] = "Set the opacity or geometry lock of several saved sprites together. A saved opacity binding or Score opacity track on any selected sprite rejects the whole opacity edit. The geometry lock affects geometry and can be changed independently. One batch saves one undoable edit and returns the diagram UUID as id. Existing captures keep their settings. An unchanged edit is a no-op."
 	preferredChannelID, newChannelID := studioUUID(), studioUUID()
 	preferredChannelID["description"] = "An existing channel in sceneId. If occupied at frame, use the first free channel in that scene."
 	newChannelID["description"] = "An optional fresh UUID for the new channel if all existing channels are occupied."
@@ -456,6 +468,7 @@ func addStudioSchemas(schemas object) {
 		reverseSpans,
 		setLayerOrder,
 		moveChannel,
+		updateSpriteGroup,
 	}
 	schemas["StudioAction"] = object{"oneOf": actions}
 	actionNames := make([]string, 0, len(actions))
@@ -486,7 +499,7 @@ func addStudioSchemas(schemas object) {
 	})
 	resultID, assetID := behaviorID(), studioUUID()
 	placedSpanID, placedChannelID := studioUUID(), studioUUID()
-	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Sprite arrangement returns the diagram UUID."
+	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Sprite arrangement and group update return the diagram UUID."
 	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
 	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead."
 	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead."

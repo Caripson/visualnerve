@@ -1,0 +1,65 @@
+.studio-stage-motion-path {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.studio-stage-motion-path svg {
+  position: absolute;
+  overflow: visible;
+  fill: var(--accent);
+}
+
+.studio-motion-path-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+}
+
+.studio-motion-path-waypoint {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.studio-motion-path-waypoint::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.studio-motion-path-waypoint:hover::before,
+.studio-motion-path-waypoint[aria-pressed='true']::before,
+.studio-motion-path-waypoint[data-dragging='true']::before {
+  background: var(--accent);
+}
+
+.studio-motion-path-waypoint:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--accent);
+}
+
+.studio-motion-path-waypoint[data-editable='true'] {
+  cursor: grab;
+}
+
+.studio-motion-path-waypoint[data-dragging='true'] {
+  cursor: grabbing;
+}

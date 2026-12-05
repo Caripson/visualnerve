@@ -43,11 +43,29 @@ const webServer = {
   stderr: 'pipe',
 } as const;
 
+const compiledAlphaCases = new RegExp(
+  [
+    'starts a blank Studio with the Stage, Cast and Score',
+    'starts on Stage and keeps the compact Charts and Score switches',
+    'places a drawn circle at its original Cast size',
+    'collapses Score effects as a workspace view',
+    'follows the exact active position span through one continuous Score scrub',
+    'moves a position key in world coordinates with one Undo',
+    'keeps a locked path read-only',
+    'edits a timed and an untimed Stage sprite together',
+    'deduplicates Score spans, includes inactive sprites',
+    'locks several sprites with the Stage touch selection tool',
+    'makes a shareable explanation from the Whiteboard template',
+    'compares both saved Checkout queue workloads',
+    'scrubs the Countdown example',
+    'reviews, runs and resets a contact Behavior in the Bouncing ball example',
+    'authors markerless redundancy from an ordinary diagram',
+  ].join('|'),
+);
+
 export default defineConfig({
   testDir: './tests/studio-e2e',
-  grep: alphaBuild
-    ? /starts a blank Studio with the Stage, Cast and Score|starts on Stage and keeps the compact Charts and Score switches|places a drawn circle at its original Cast size|collapses Score effects as a workspace view|makes a shareable explanation from the Whiteboard template|compares both saved Checkout queue workloads|scrubs the Countdown example|reviews, runs and resets a contact Behavior in the Bouncing ball example|authors markerless redundancy from an ordinary diagram/
-    : undefined,
+  grep: alphaBuild ? compiledAlphaCases : undefined,
   outputDir: './test-results/studio',
   reporter: [['list'], ['html', { outputFolder: './playwright-report/studio', open: 'never' }]],
   timeout: 60_000,

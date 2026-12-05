@@ -34,11 +34,15 @@ With no active run, choose **Scene to edit** in Score to start at frame 0 of a d
 
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
 
+If the active span has position keyframes, the selected sprite shows its motion path on stopped Stage. Click or tap a key point to see its frame in Score. Drag it to change the sprite's position at that frame. Hold **Shift** to drag along one axis, or press **Escape** to cancel. With a point focused, the arrow keys move one pixel and **Shift** moves ten. The key stays on the same frame and keeps its easing. Locked geometry still lets you select points for inspection.
+
 Drag the right or bottom handle of a selected, unlocked sprite to set its width or height. With a handle focused, use its arrow keys for one-pixel steps or hold **Shift** for ten pixels. Press **Escape** during a drag to cancel. Resize changes that sprite and keeps its Score timing. If a keyframe or binding controls its position, enter the dimensions in Inspector.
 
 Drawn shapes keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member.
 
 On a stopped frame, **Shift-click** sprites in Stage or their spans in Score. With focus on a sprite, use **Shift + Enter** or **Shift + Space** to add it or remove it from the selection. For touch, choose **Window → Align → Select multiple sprites**, then tap the sprites. Under **Align**, use **Align vertical centers** for two or more sprites or **Distribute horizontal centers** for three or more sprites. Distribution keeps the two outer centers in place. Each operation saves one Undo step. Unlock a selected sprite or choose a sprite with a static position if its lock, position keys or a position binding blocks the edit.
+
+With several sprites selected, Inspector shows their shared opacity and geometry lock. **Mixed** means the saved values differ. Enter one opacity or change **Lock geometry** to apply that value to the group in one Undo step. If a selected sprite has opacity keyframes or an opacity binding, Inspector identifies it and keeps the group's current opacity values. You can still change the geometry lock.
 
 In Cast, use **Place at Score frame** for keyboard or touch placement. **Automatic** follows the same channel and duration rules as dropping a Cast member on Stage. You can also choose a specific channel. Dropping Cast artwork onto Score or using **Place at Score frame** centers the new sprite in the Stage frame, including when the Stage panel is closed. Use **Place untimed on Stage** for artwork such as a persistent background. To see timed sprites when Score is closed, open **Window → Score**. **Stage fullscreen** keeps **Play**, **Pause** and **Reset** available for a project with a Score.
 

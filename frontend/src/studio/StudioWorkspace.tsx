@@ -81,6 +81,7 @@ import { removeStudioChartBinding, setStudioChartBinding } from './chart-authori
 import { StudioChartInteractions } from './StudioChartInteractions';
 import {
   StudioScore,
+  type StudioScoreKeyframeSelection,
   type StudioScoreSpanSelection,
   type StudioScoreUsageRequest,
 } from './StudioScore';
@@ -108,6 +109,7 @@ import {
 import { createStudioExploreExample } from './explore-examples';
 import { StudioKeyframesPanel } from './StudioKeyframesPanel';
 import { StudioKeyframeDialog, type StudioKeyframeRequest } from './StudioKeyframeDialog';
+import type { StudioStageMotionWaypoint } from './StudioStageMotionPath';
 import { StudioStageSprites, type StageActivationInput } from './StudioStageSprites';
 import { StudioStageExportDialog } from './StudioStageExportDialog';
 import { StudioStageFramePanel } from './StudioStageFramePanel';
@@ -122,7 +124,7 @@ import {
   type StageSpriteArrangement,
   type StageSpriteArrangementTarget,
 } from './stage-sprite-arrangement';
-import { StudioSpriteInspector } from './StudioSpriteInspector';
+import { StudioSpriteGroupInspector, StudioSpriteInspector } from './StudioSpriteInspector';
 import { StudioBehaviorEditor } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
 import { StudioBehaviorDiagnostics } from './StudioBehaviorDiagnostics';
@@ -243,6 +245,7 @@ import {
   updateStudioSpan,
   updateStudioSpanVolume,
   updateStudioSpanRanges,
+  updateStudioSpriteGroup,
   withStudioProject,
   type StudioSpriteOrder,
   type StudioStageScoreTarget,
@@ -644,6 +647,8 @@ function StudioWorkspaceView({
   }>();
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [scoreSpanSelection, setScoreSpanSelection] = useState<StudioScoreSpanSelection>();
+  const [scoreKeyframeSelection, setScoreKeyframeSelection] =
+    useState<StudioScoreKeyframeSelection>();
   const [untimedStageSelection, setUntimedStageSelection] = useState<readonly string[]>();
   const [stageMultiple, setStageMultiple] = useState(false);
   const [stageArrangementError, setStageArrangementError] = useState('');
@@ -1116,6 +1121,16 @@ function StudioWorkspaceView({
   }
   const activeScoreSelection =
     scoreSpanSelection?.sceneId === scene?.id ? scoreSpanSelection : undefined;
+  const inspectedSprites = useMemo(() => {
+    if (!activeScoreSelection && !untimedStageSelection?.length) return [];
+    const ids = new Set(untimedStageSelection);
+    if (activeScoreSelection) {
+      const selectedSpanIds = new Set(activeScoreSelection.ids);
+      for (const { id, spriteId } of project?.spans ?? [])
+        if (selectedSpanIds.has(id)) ids.add(spriteId);
+    } else if (selected?.id) ids.add(selected.id);
+    return ids.size > 1 ? (project?.sprites.filter(({ id }) => ids.has(id)) ?? []) : [];
+  }, [activeScoreSelection, project?.spans, project?.sprites, selected?.id, untimedStageSelection]);
   const selectedStageTargets = new Map<string, StageSpriteArrangementTarget>();
   if (canAuthorStage && stageProject) {
     if (activeScoreSelection) {
@@ -1135,6 +1150,38 @@ function StudioWorkspaceView({
       if (target && !target.spanId) selectedStageTargets.set(spriteId, target);
     }
   }
+  const activeStageSpanId =
+    canArrangeStage &&
+    selected &&
+    !inspectedSprites.length &&
+    stageProject?.sprites.some(({ id }) => id === selected.id)
+      ? arrangementPose?.get(selected.id)?.spanId
+      : undefined;
+  const motionSpan = activeStageSpanId
+    ? project?.spans.find(({ id }) => id === activeStageSpanId)
+    : undefined;
+  const soloMotionChannel =
+    motionSpan && sceneChannels.find(({ id }) => id === stageChannelView?.soloChannelId);
+  const motionChannelVisible =
+    motionSpan &&
+    (soloMotionChannel
+      ? motionSpan.channelId === soloMotionChannel.id
+      : !stageChannelView?.hiddenChannelIds.has(motionSpan.channelId));
+  const motionTrack =
+    motionChannelVisible &&
+    project?.tracks?.find(
+      ({ spanId, property, keyframes }) =>
+        spanId === motionSpan.id && property === 'position' && keyframes.length > 0,
+    );
+  const motionPath =
+    project &&
+    selected &&
+    arrangementPosition &&
+    motionSpan &&
+    motionTrack &&
+    canAnimateStudioProperty(project, selected, 'position')
+      ? { playhead: arrangementPosition, sprite: selected, span: motionSpan, track: motionTrack }
+      : undefined;
   const stageCollider = projectStudioStageCollider(
     stageProject,
     stagePhysics,
@@ -1216,6 +1263,7 @@ function StudioWorkspaceView({
     userSelected.current = true;
     setSelection(next);
     setScoreSpanSelection(undefined);
+    setScoreKeyframeSelection(undefined);
     setUntimedStageSelection(undefined);
     setStageArrangementError('');
     void workspace.setPreference(selectionKey, next).catch(() => undefined);
@@ -1613,6 +1661,93 @@ function StudioWorkspaceView({
     });
   }
 
+  function readStageMotionWaypoint(current: Graph, waypoint: StudioStageMotionWaypoint) {
+    if (!motionPath || simulationService.studioView(diagramId)) return;
+    const saved = getStudioProject(current);
+    const { playhead, span, track, sprite } = motionPath;
+    const currentSpan = saved?.spans.find(({ id }) => id === span.id);
+    const currentTrack = saved?.tracks?.find(({ id }) => id === track.id);
+    const currentSprite = saved?.sprites.find(({ id }) => id === sprite.id);
+    const channel = saved?.channels.find(({ id }) => id === currentSpan?.channelId);
+    const keyframe = currentTrack?.keyframes.find(({ id }) => id === waypoint.id);
+    if (
+      !saved ||
+      !currentSprite ||
+      !currentTrack ||
+      currentTrack.spanId !== span.id ||
+      currentTrack.property !== 'position' ||
+      currentSpan?.spriteId !== sprite.id ||
+      currentSpan.firstFrame !== span.firstFrame ||
+      currentSpan.endFrame !== span.endFrame ||
+      channel?.sceneId !== playhead.sceneId ||
+      channel.id !== span.channelId ||
+      keyframe?.frame !== waypoint.frame ||
+      typeof keyframe.value !== 'object' ||
+      !canAnimateStudioProperty(saved, currentSprite, 'position')
+    )
+      return;
+    return { currentSprite, currentTrack, currentSpan, keyframe, sceneId: playhead.sceneId };
+  }
+
+  function chooseStageMotionWaypoint(waypoint: StudioStageMotionWaypoint) {
+    const current = useEditor.getState().graph;
+    const target = current?.diagram.id === diagramId && readStageMotionWaypoint(current, waypoint);
+    if (!target) return;
+    const { currentSpan, currentSprite, keyframe, sceneId } = target;
+    if (selection.spriteId !== currentSprite.id || selection.spanId !== currentSpan.id)
+      chooseSprite(currentSprite.id, currentSpan.id, 'sprite');
+    setScoreKeyframeSelection({
+      origin: 'stage',
+      sceneId,
+      spanId: currentSpan.id,
+      keyframeId: keyframe.id,
+    });
+    const frame = currentSpan.firstFrame + keyframe.frame;
+    if (stageEditPosition?.sceneId !== sceneId || stageEditPosition.frame !== frame)
+      changeEditorPreview({ sceneId, frame });
+
+    // Reveal the Score without transferring keyboard focus from the Stage point.
+    const layout = currentLayout.current;
+    const group = layout.tabGroups?.find(({ panels }) => panels.includes('score'));
+    if (!layout.panels.score.open || (group && (group.active !== 'score' || group.folded)))
+      rearrangePanels({
+        ...layout,
+        panels: { ...layout.panels, score: { ...layout.panels.score, open: true } },
+        ...(group && {
+          tabGroups: layout.tabGroups?.map((item) =>
+            item === group ? { ...item, active: 'score', folded: undefined } : item,
+          ),
+        }),
+      });
+  }
+
+  function moveStageMotionWaypoint(waypoint: StudioStageMotionWaypoint, position: StagePosition) {
+    if (
+      editAndReport(
+        'Move Stage position keyframe',
+        (current) => {
+          const target = readStageMotionWaypoint(current, waypoint);
+          if (
+            !target ||
+            target.currentSprite.locked ||
+            typeof target.keyframe.value !== 'object' ||
+            target.keyframe.value.xPx !== waypoint.value.xPx ||
+            target.keyframe.value.yPx !== waypoint.value.yPx
+          )
+            throw new Error('Choose an editable point on the current Stage motion path.');
+          return {
+            graph: updateStudioKeyframe(current, target.currentTrack.id, target.keyframe.id, {
+              ...target.keyframe,
+              value: position,
+            }),
+          };
+        },
+        setStageArrangementError,
+      )
+    )
+      chooseStageMotionWaypoint(waypoint);
+  }
+
   function moveSprite(id: string, position: StagePosition) {
     if (recording && selectedSpan) {
       editAndReport('Record Stage position keyframe', (current) => {
@@ -1995,6 +2130,7 @@ function StudioWorkspaceView({
     setScoreEditError('');
     if (id !== scene?.id) {
       setScoreSpanSelection(undefined);
+      setScoreKeyframeSelection(undefined);
       setUntimedStageSelection(undefined);
       setStageArrangementError('');
     }
@@ -2780,6 +2916,19 @@ function StudioWorkspaceView({
             collider={stageCollider}
             presentation={stageAudience || (!!previewPosition && !stageEditPosition && !recording)}
             drawing={!!drawingTool}
+            motionPath={
+              motionPath && {
+                ...motionPath,
+                editable: !motionPath.sprite.locked,
+                selectedKeyframeId:
+                  scoreKeyframeSelection?.sceneId === motionPath.playhead.sceneId &&
+                  scoreKeyframeSelection.spanId === motionPath.span.id
+                    ? scoreKeyframeSelection.keyframeId
+                    : undefined,
+                choose: chooseStageMotionWaypoint,
+                move: moveStageMotionWaypoint,
+              }
+            }
           >
             {stageProject && (
               <StudioStageSprites
@@ -2994,7 +3143,27 @@ function StudioWorkspaceView({
       ? behaviorRequest
       : undefined;
   const spriteInspector =
-    selected && selectedMember && project ? (
+    inspectedSprites.length > 1 ? (
+      <StudioSpriteGroupInspector
+        key={inspectedSprites.map(({ id }) => id).join('/')}
+        sprites={inspectedSprites}
+        editable={editable}
+        captured={!!run}
+        onUpdate={(changes, reportError) =>
+          editAndReport(
+            'Edit selected sprites',
+            (current) => ({
+              graph: updateStudioSpriteGroup(
+                current,
+                inspectedSprites.map(({ id }) => id),
+                changes,
+              ),
+            }),
+            reportError,
+          )
+        }
+      />
+    ) : selected && selectedMember && project ? (
       <>
         {isEditableStudioCastContent(selectedMember.content) && (
           <div className="studio-edit-cast-actions">
@@ -3843,6 +4012,8 @@ function StudioWorkspaceView({
           selectedSpanId={selection.spanId}
           spanSelection={activeScoreSelection}
           onSpanSelectionChange={chooseScoreSpanGroup}
+          keyframeSelection={scoreKeyframeSelection}
+          onKeyframeSelectionChange={setScoreKeyframeSelection}
           onEditKeyframe={
             editable
               ? (spanId, property, keyframeId, sceneFrame) => {

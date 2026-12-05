@@ -63,11 +63,13 @@ interface StudioScoreProps {
   selectedSpriteId?: string;
   selectedSpanId?: string;
   spanSelection?: StudioScoreSpanSelection;
+  keyframeSelection?: StudioScoreKeyframeSelection;
   castUsage?: StudioScoreUsageRequest;
   hiddenChannelIds?: ReadonlySet<string>;
   soloChannelId?: string;
   spriteClipboardAvailable?: boolean;
   onSelect: (spriteId: string, spanId: string) => void;
+  onKeyframeSelectionChange?: (selection: StudioScoreKeyframeSelection | undefined) => void;
   onSpanSelectionChange?: (
     selection: StudioScoreSpanSelection | undefined,
     additive?: boolean,
@@ -161,6 +163,13 @@ export interface StudioScoreSpanSelection {
   sceneId: string;
   primaryId: string;
   ids: readonly string[];
+}
+
+export interface StudioScoreKeyframeSelection {
+  origin: 'stage' | 'score';
+  sceneId: string;
+  spanId: string;
+  keyframeId: string;
 }
 
 type ScoreClipboardTarget = { channelId: string; frame: number };
@@ -1323,11 +1332,13 @@ export function StudioScore({
   selectedSpriteId,
   selectedSpanId,
   spanSelection: sharedSpanSelection,
+  keyframeSelection: sharedKeyframeSelection,
   castUsage,
   hiddenChannelIds,
   soloChannelId,
   spriteClipboardAvailable,
   onSelect,
+  onKeyframeSelectionChange,
   onSpanSelectionChange,
   onSelectChannel,
   onOpenSpanScript,
@@ -1371,6 +1382,7 @@ export function StudioScore({
   const rulerHelp = useId();
   const scoreEditButton = useRef<HTMLButtonElement>(null);
   const lastScoreFocus = useRef<HTMLElement>(undefined);
+  const appliedStageKeyframe = useRef<StudioScoreKeyframeSelection | undefined>(undefined);
   const addTempoButton = useRef<HTMLButtonElement>(null);
   const eventEditorFocus = useRef<{
     trigger: HTMLButtonElement;
@@ -1392,7 +1404,12 @@ export function StudioScore({
   const [editingPlacementPreferences, setEditingPlacementPreferences] = useState(false);
   const [selectedAudioId, setSelectedAudioId] = useState<string>();
   const [revealedCastAudioId, setRevealedCastAudioId] = useState<string>();
-  const [selectedKeyframeId, setSelectedKeyframeId] = useState<string>();
+  const [localKeyframeSelection, setLocalKeyframeSelection] =
+    useState<StudioScoreKeyframeSelection>();
+  const keyframeSelection = onKeyframeSelectionChange
+    ? sharedKeyframeSelection
+    : localKeyframeSelection;
+  const setKeyframeSelection = onKeyframeSelectionChange ?? setLocalKeyframeSelection;
   const [multiple, setMultiple] = useState(false);
   const [localSpanSelection, setLocalSpanSelection] = useState<StudioScoreSpanSelection>();
   const spanSelection = onSpanSelectionChange ? sharedSpanSelection : localSpanSelection;
@@ -1477,15 +1494,42 @@ export function StudioScore({
     setSelectedChannelId(undefined);
     setSpanSelection(undefined);
     setSelectedPoint(undefined);
-    setSelectedKeyframeId(undefined);
+    setKeyframeSelection(undefined);
     setSelectionError('');
-  }, [effectsLanesHidden, usageClipId, usageInScene, setSpanSelection]);
+  }, [effectsLanesHidden, usageClipId, usageInScene, setKeyframeSelection, setSpanSelection]);
   const visibleAudioClips = effectsLanesHidden
     ? audioClips.filter(({ id }) => id === revealAudioId)
     : audioClips;
   const selectedAudio = visibleAudioClips.find(({ id }) => id === selectedAudioId);
   const selectedSprite = selectedSpan && sprites.get(selectedSpan.spriteId);
   const primarySpanId = selectedSpan?.id;
+  const selectedKeyframeId =
+    keyframeSelection?.sceneId === sceneId && keyframeSelection.spanId === primarySpanId
+      ? keyframeSelection.keyframeId
+      : undefined;
+  useLayoutEffect(() => {
+    const port = scrollport.current;
+    if (keyframeSelection?.origin !== 'stage' || !selectedKeyframeId || !port) return;
+    if (appliedStageKeyframe.current !== keyframeSelection) {
+      appliedStageKeyframe.current = keyframeSelection;
+      setSelectedAudioId(undefined);
+      setSelectedPoint(undefined);
+      setSelectedChannelId(undefined);
+    }
+    const controls = port.querySelectorAll<HTMLButtonElement>('[data-keyframe-id]');
+    const control = [...controls].find(({ dataset }) => dataset.keyframeId === selectedKeyframeId);
+    if (!control) return;
+    const viewport = port.getBoundingClientRect();
+    const target = control.getBoundingClientRect();
+    const label = control.closest('.studio-score-row')?.querySelector('.studio-score-track-label');
+    const left = viewport.left + (label?.getBoundingClientRect().width ?? 0);
+    const dx = target.left < left ? target.left - left : Math.max(0, target.right - viewport.right);
+    const dy =
+      target.top < viewport.top
+        ? target.top - viewport.top
+        : Math.max(0, target.bottom - viewport.bottom);
+    if (dx || dy) port.scrollBy(dx, dy);
+  }, [keyframeSelection, selectedAudioId, selectedKeyframeId]);
   const keyframeTracks = useMemo(
     () => projectTracks?.filter(({ spanId }) => spanId === primarySpanId) ?? [],
     [projectTracks, primarySpanId],
@@ -1532,7 +1576,7 @@ export function StudioScore({
   ) => {
     setSelectedAudioId(undefined);
     setSelectedPoint(undefined);
-    setSelectedKeyframeId(keyframeId);
+    setKeyframeSelection(keyframeId ? { origin: 'score', sceneId, spanId, keyframeId } : undefined);
     if (onEditKeyframe) onEditKeyframe(spanId, property, keyframeId, sceneFrame);
     else if (sceneFrame !== undefined) onPreviewFrame?.(sceneFrame);
   };

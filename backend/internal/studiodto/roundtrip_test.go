@@ -134,6 +134,11 @@ func TestStudioDecimalAttachmentRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(input), &batch)
 }
 
+func TestSpriteGroupChangesRoundTrip(t *testing.T) {
+	var batch StudioCommandBatch
+	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"sprite.group.update","spriteIds":["0cb33c81-b159-49ee-9cfc-2252b6765be0","5046e1bf-19d1-457f-8224-23a5e2896cb0"],"changes":{"opacity":0,"locked":false}}]}`), &batch)
+}
+
 func TestCastShapeSizeRoundTrip(t *testing.T) {
 	var batch StudioCommandBatch
 	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"cast.upsert","member":{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","name":"Small rectangle","content":{"kind":"shape","shape":"rectangle","intrinsicSize":{"widthPx":42.5,"heightPx":20}}}}]}`), &batch)

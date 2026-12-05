@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 60 {
+	if len(actions) != 61 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -80,6 +80,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	addedActions := map[string][]any{
 		"cast.remove":                {"type", "castId"},
 		"sprite.update":              {"type", "spriteId", "changes"},
+		"sprite.group.update":        {"type", "spriteIds", "changes"},
 		"sprite.reorder":             {"type", "spriteId", "order"},
 		"stageLayerOrder.set":        {"type", "order"},
 		"channel.move":               {"type", "channelId", "index"},
@@ -136,6 +137,18 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 				ids["items"].(map[string]any)["format"] != "uuid" || props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPosition" ||
 				animations["type"] != "boolean" || animations["default"] != true {
 				t.Fatal("Stage arrangement must take 2–256 distinct saved sprites, a supported operation, and an optional Score sample", action)
+			}
+		}
+		if name == "sprite.group.update" {
+			ids := props["spriteIds"].(map[string]any)
+			group := schemas["StudioSpriteGroupChanges"].(map[string]any)
+			fields := group["properties"].(map[string]any)
+			opacity := fields["opacity"].(map[string]any)
+			if ids["minItems"] != float64(2) || ids["maxItems"] != float64(256) || ids["uniqueItems"] != true ||
+				ids["items"].(map[string]any)["format"] != "uuid" || props["changes"].(map[string]any)["$ref"] != "#/components/schemas/StudioSpriteGroupChanges" ||
+				group["additionalProperties"] != false || group["minProperties"] != float64(1) || len(fields) != 2 ||
+				fields["locked"].(map[string]any)["type"] != "boolean" || opacity["minimum"] != float64(0) || opacity["maximum"] != float64(1) {
+				t.Fatal("Group Inspector must take 2–256 distinct IDs and at least one of opacity or lock", action)
 			}
 		}
 		if name == "physics.enable" && (!reflect.DeepEqual(action["required"], []any{"type", "spriteId"}) || len(props) != 3 ||

@@ -446,6 +446,8 @@ Use `sprite.placeAtPlayhead` to create a visual Cast sprite and its Score span a
 
 Use `sprite.arrange {operation, spriteIds, position?, animationsEnabled?}` to align vertical centers with `align-middle` or distribute horizontal centers with `distribute-centers`. Supply 2–256 distinct sprite IDs and at least three for distribution. `position: {sceneId, frame}` samples the saved Score frame and admits timed sprites active there. Omit it for untimed artwork in its authored pose. The action returns the diagram UUID as `id`, and changed positions are saved together as one undoable edit. [Saved Studio actions](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+Use `sprite.group.update {spriteIds, changes}` to set saved `opacity` or geometry `locked` on 2–256 distinct sprites. An opacity track or binding on any selected sprite rejects the whole opacity edit. The action returns the diagram UUID as `id` and preserves the sprites, their Cast references and Score spans. [Saved Studio actions](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 Use `span.reverse` with `sceneId` and `spanIds` to reverse a sprite sequence as one saved edit. The selection keeps its overall time window, individual channels, durations and identities. Each animated track keeps its values and mirrors its timing and easing. A collision rejects the entire edit. The action returns the scene UUID. [Sequence reversal fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `tempo.upsert` saves a scene's Score tempo point. `tempo.remove` removes it by ID. The captured rate changes automatic presentation timing and leaves the model clock intact. [Score tempo fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)

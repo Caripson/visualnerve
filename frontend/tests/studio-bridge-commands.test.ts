@@ -275,6 +275,68 @@ it('advertises arrangement and samples the visible Stage geometry at the request
   expect(apply([command], animated.graph).graph).toBe(animated.graph);
 });
 
+it('updates shared sprite fields in one edit and preserves independent geometry and tracks', () => {
+  const { saved, command, apply } = arrangementFixture();
+  const before = getStudioProject(saved)!;
+  const action = {
+    type: 'sprite.group.update',
+    spriteIds: command.spriteIds.slice(0, 2),
+    changes: { opacity: 0, locked: true },
+  };
+  expect(readStudioBridgeProjection(saved).capabilities.authoringActions).toContain(action.type);
+  const { graph, results } = apply([action], saved);
+  const edited = getStudioProject(graph)!;
+  expect(results).toEqual([{ type: action.type, id: saved.diagram.id }]);
+  expect(edited).toEqual({
+    ...before,
+    sprites: before.sprites.map((sprite, index) =>
+      index < 2 ? { ...sprite, opacity: 0, locked: true } : sprite,
+    ),
+  });
+  expect(apply([action], graph).graph).toBe(graph);
+
+  for (const [invalid, path] of [
+    [{ ...action, spriteIds: [command.spriteIds[0], command.spriteIds[0]] }, 'spriteIds'],
+    [{ ...action, spriteIds: [command.spriteIds[0], id()] }, 'spriteIds.1'],
+    [{ ...action, changes: {} }, 'changes'],
+    [{ ...action, changes: { opacity: -0.5 } }, 'changes.opacity'],
+    [{ ...action, changes: { transform: {} } }, 'changes.transform'],
+  ] as const) {
+    expect(() => apply([invalid], graph)).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_INVALID_INPUT',
+        issues: [expect.objectContaining({ path: `actions.0.${path}` })],
+      }),
+    );
+  }
+});
+
+it('rejects a group opacity edit when one saved sprite has an opacity track', () => {
+  const { saved, command, span, apply } = arrangementFixture();
+  const animated = apply(
+    [
+      {
+        type: 'keyframe.upsert',
+        spanId: span.id,
+        property: 'opacity',
+        keyframe: { id: id(), frame: 0, value: 0.6 },
+      },
+    ],
+    saved,
+  ).graph;
+  const before = getStudioProject(animated)!;
+  const action = { type: 'sprite.group.update', spriteIds: command.spriteIds };
+  expect(() => apply([{ ...action, changes: { opacity: 0.5, locked: true } }], animated)).toThrow(
+    /“Artwork” has opacity keyframes in Score/,
+  );
+  expect(getStudioProject(animated)).toEqual(before);
+  const { graph } = apply([{ ...action, changes: { locked: true } }], animated);
+  expect(getStudioProject(graph)).toEqual({
+    ...before,
+    sprites: before.sprites.map((sprite) => ({ ...sprite, locked: true })),
+  });
+});
+
 it('distributes untimed sprites without a position and rejects ambiguous or invisible targets', () => {
   const { saved, command, span, apply } = arrangementFixture();
   const { position, ...untimedCommand } = command;

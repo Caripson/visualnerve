@@ -758,6 +758,7 @@ func (*StudioActionSpanCopy) isStudioActionVariant()                 {}
 func (*StudioActionSpanReverse) isStudioActionVariant()              {}
 func (*StudioActionStageLayerOrderSet) isStudioActionVariant()       {}
 func (*StudioActionChannelMove) isStudioActionVariant()              {}
+func (*StudioActionSpriteGroupUpdate) isStudioActionVariant()        {}
 
 var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "member"}, path: []string{"type"}, values: []string{"cast.upsert"}},
@@ -820,6 +821,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "spanIds", "sceneId"}, path: []string{"type"}, values: []string{"span.reverse"}},
 	{token: objectToken, required: []string{"type", "order"}, path: []string{"type"}, values: []string{"stageLayerOrder.set"}},
 	{token: objectToken, required: []string{"type", "channelId", "index"}, path: []string{"type"}, values: []string{"channel.move"}},
+	{token: objectToken, required: []string{"type", "spriteIds", "changes"}, path: []string{"type"}, values: []string{"sprite.group.update"}},
 }
 
 func (value *StudioAction) UnmarshalJSON(data []byte) error {
@@ -949,6 +951,8 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioActionStageLayerOrderSet)
 	case 59:
 		decoded = new(StudioActionChannelMove)
+	case 60:
+		decoded = new(StudioActionSpriteGroupUpdate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioAction: %w", err)
@@ -1080,6 +1084,8 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 58
 	case *StudioActionChannelMove:
 		expected = 59
+	case *StudioActionSpriteGroupUpdate:
+		expected = 60
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -2363,6 +2369,11 @@ type StudioSpriteChanges struct {
 	Transform *StudioSpriteChangesTransform `json:"transform,omitempty"`
 }
 
+type StudioSpriteGroupChanges struct {
+	Locked  *bool    `json:"locked,omitempty"`
+	Opacity *float64 `json:"opacity,omitempty"`
+}
+
 type StudioSpriteHighlight struct {
 	Color      string `json:"color"`
 	InstanceID string `json:"instanceId"`
@@ -2883,6 +2894,13 @@ type StudioActionChannelMove struct {
 	ChannelID string `json:"channelId"`
 	Index     int64  `json:"index"`
 	Type      string `json:"type"`
+}
+
+// StudioActionSpriteGroupUpdate. Set the opacity or geometry lock of several saved sprites together. A saved opacity binding or Score opacity track on any selected sprite rejects the whole opacity edit. The geometry lock affects geometry and can be changed independently. One batch saves one undoable edit and returns the diagram UUID as id. Existing captures keep their settings. An unchanged edit is a no-op.
+type StudioActionSpriteGroupUpdate struct {
+	Changes   StudioSpriteGroupChanges `json:"changes"`
+	SpriteIDs []string                 `json:"spriteIds"`
+	Type      string                   `json:"type"`
 }
 
 type StudioBehaviorRunProjectionInstancePropertiesItem struct {

@@ -127,6 +127,61 @@ it('opens editing from a keyframe marker or the current playhead in the selected
   expect(screen.getByRole('button', { name: 'Add keyframe at frame 12' })).toBeDisabled();
 });
 
+it('reveals the Stage-selected position keyframe when a Score audio clip was selected', () => {
+  const props = scoreProps();
+  props.project.audioClips = [
+    {
+      id: 'audio-clip',
+      name: 'Narration',
+      sceneId,
+      castId: 'narration-cast',
+      firstFrame: 5,
+      endFrame: 12,
+      volume: 1,
+    },
+  ];
+  props.project.tracks = [
+    {
+      id: 'position',
+      spanId: firstSpan,
+      property: 'position',
+      keyframes: [{ id: 'position-at-eight', frame: 3, value: { xPx: 42, yPx: 16 } }],
+    },
+  ];
+  const score = {
+    ...props,
+    selectedSpanId: firstSpan,
+    onEditKeyframe: vi.fn(),
+    onKeyframeSelectionChange: vi.fn(),
+  };
+  const { rerender } = render(<StudioScore {...score} />);
+  const narration = screen.getByRole('button', { name: 'Audio clip Narration, frames 5 to 12' });
+  fireEvent.click(narration);
+  expect(narration).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('button', { name: 'Edit Position keyframe at frame 8' })).toBeNull();
+
+  rerender(
+    <StudioScore
+      {...score}
+      keyframeSelection={{
+        origin: 'stage',
+        sceneId,
+        spanId: firstSpan,
+        keyframeId: 'position-at-eight',
+      }}
+    />,
+  );
+  const keyframe = screen.getByRole('button', { name: 'Edit Position keyframe at frame 8' });
+  expect(keyframe).toHaveAttribute('aria-pressed', 'true');
+  expect(narration).toHaveAttribute('aria-pressed', 'false');
+  expect(score.onEditKeyframe).not.toHaveBeenCalled();
+  expect(keyframe).not.toHaveFocus();
+
+  fireEvent.click(narration);
+  expect(narration).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('button', { name: 'Edit Position keyframe at frame 8' })).toBeNull();
+});
+
 it('retimes a keyframe only after drop, preserves keyboard focus and cancels abandoned drags', () => {
   const props = scoreProps();
   props.project.tracks = [
