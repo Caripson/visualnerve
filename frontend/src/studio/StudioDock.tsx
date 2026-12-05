@@ -392,6 +392,10 @@ const moveShortcuts: Partial<Record<string, StudioPanelPlacement>> = {
   f: 'floating',
 };
 
+function moveShortcutPlacement({ code, key }: KeyboardEvent) {
+  return moveShortcuts[code === 'KeyF' || key === 'F' ? 'f' : key];
+}
+
 function dropPlacement(bounds: DOMRect, x: number, y: number): StudioPanelPlacement | undefined {
   if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return;
   const side = Math.min(64, bounds.width * 0.2);
@@ -1596,8 +1600,7 @@ export function StudioDock({
   const adjustSurfaceWithKey = (event: KeyboardEvent, id: SurfaceId, resize = false) => {
     if (event.ctrlKey || event.metaKey || (resize && event.altKey)) return;
     if (event.altKey) {
-      const placement =
-        event.code === 'KeyF' ? 'floating' : moveShortcuts[event.key === 'F' ? 'f' : event.key];
+      const placement = moveShortcutPlacement(event);
       if (!placement) return;
       if (
         placement === 'floating'
@@ -1697,7 +1700,7 @@ export function StudioDock({
   ) => {
     if (event.ctrlKey || event.metaKey) return;
     if (kind === 'panel-move' && event.altKey && isVisible(id)) {
-      const placement = moveShortcuts[event.key === 'F' ? 'f' : event.key];
+      const placement = moveShortcutPlacement(event);
       if (placement) {
         event.preventDefault();
         event.stopPropagation();

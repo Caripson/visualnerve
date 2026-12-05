@@ -101,9 +101,19 @@ test('moves a floating tab group along the top edge and docks both tabs after re
   const code = panel(page, 'Code');
   const frame = code.getByLabel('Frame for code', { exact: true });
   await frame.fill('17');
-  await code.getByRole('button', { name: 'Move Code panel', exact: true }).press('Alt+Shift+f');
+  const dockedGrip = code.getByRole('button', { name: 'Move Code panel', exact: true });
+  await dockedGrip.focus();
+  await dockedGrip.dispatchEvent('keydown', {
+    key: 'Ï',
+    code: 'KeyF',
+    altKey: true,
+    shiftKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
   await expect(code).toHaveAttribute('data-dock', 'floating');
   const grip = code.getByRole('button', { name: 'Move floating Code panel', exact: true });
+  await expect(grip).toBeFocused();
   for (let move = 0; move < 4; move++) await grip.press('Shift+ArrowUp');
   await moveAlongTopAndDock(page, code);
   await expect(frame).toHaveValue('17');

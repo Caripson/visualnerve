@@ -243,7 +243,14 @@ test('drags Cast by its title from the sidebar and floats or docks it with the k
   await moveFloating.press('Alt+ArrowUp');
   await expectVerticalPlacement(page, 'Cast', 'top');
   await expect(move).toBeFocused();
-  await move.press('Alt+f');
+  // macOS Option+F can report the resulting character while keeping the physical key code.
+  await move.dispatchEvent('keydown', {
+    key: 'ƒ',
+    code: 'KeyF',
+    altKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
   await expect(cast).toHaveAttribute('data-dock', 'floating');
   await expect(moveFloating).toBeFocused();
 
