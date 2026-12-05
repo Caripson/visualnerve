@@ -5152,12 +5152,15 @@ test('Score transitions fade grouped Stage artwork and exports without altering 
           overlap: pixel(46, 50),
         };
       }, png.toString('base64'));
-      expect(pixels).toEqual({
+      expect(pixels).toMatchObject({
         width: 240,
         height: 160,
         background: [32, 48, 64, 255],
-        overlap: [128, 72, 48, 255],
       });
+      expect(pixels.overlap[3]).toBe(255);
+      // Canvas can round a blended color channel by one byte.
+      for (const [channel, expected] of [128, 72, 48].entries())
+        expect(Math.abs(pixels.overlap[channel] - expected)).toBeLessThanOrEqual(1);
       await checkOpacity(8, '1');
     });
 
