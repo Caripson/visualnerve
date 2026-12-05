@@ -1942,6 +1942,151 @@ test('ignores a delayed Stage activation after changing Explain steps in an offl
   }
 });
 
+test('identifies the frame Behavior stopped by the Score budget and resets offline', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  const graph = blankGraph('Score budget recovery');
+  const project = emptyStudioProject();
+  const sceneId = crypto.randomUUID();
+  const repeat = { id: crypto.randomUUID(), name: 'Repeated cue', sceneId, frame: 12 };
+  const finish = { id: crypto.randomUUID(), name: 'Finish', sceneId, frame: 36 };
+  const definition = {
+    id: crypto.randomUUID(),
+    name: 'Announce repeated cue',
+    version: 4,
+    source: 'parameter name as text\non frameEntered\n  signal score name\nend',
+  };
+  const attachment = {
+    id: crypto.randomUUID(),
+    definitionId: definition.id,
+    sceneId,
+    frame: repeat.frame,
+    enabled: true,
+    parameters: { name: 'repeat' },
+  };
+  project.scenes.push({ id: sceneId, name: 'Cue practice', frameCount: 900 });
+  project.stageFrame = { widthPx: 300, heightPx: 170, background: '#ffffff' };
+  project.markers = [repeat, finish];
+  project.frameBehaviors = [attachment];
+  project.cues = [
+    { id: crypto.randomUUID(), sceneId, frame: 0, action: { kind: 'wait', signal: 'opening' } },
+    {
+      id: crypto.randomUUID(),
+      sceneId,
+      frame: repeat.frame,
+      action: { kind: 'wait', signal: 'repeat', markerId: repeat.id },
+    },
+    {
+      id: crypto.randomUUID(),
+      sceneId,
+      frame: finish.frame,
+      action: { kind: 'wait', signal: 'finish' },
+    },
+  ];
+  for (const [index, marker] of project.markers.entries()) {
+    const castId = crypto.randomUUID();
+    const name = `Go to ${marker.name}`;
+    project.cast.push({
+      id: castId,
+      name,
+      content: { kind: 'button', text: name, action: { kind: 'goto', markerId: marker.id } },
+    });
+    project.sprites.push({
+      id: crypto.randomUUID(),
+      castId,
+      name,
+      opacity: 1,
+      transform: { xPx: 20, yPx: 20 + index * 64, widthPx: 180, heightPx: 46, rotationRad: 0 },
+    });
+  }
+  graph.diagram.settings.studio = project;
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'score-budget-recovery.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const archive = await downloadPackage(page);
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const play = playerButton(player, 'Play');
+    const reset = playerButton(player, 'Reset');
+    const status = player.getByLabel('Playback status', { exact: true });
+    const repeatButton = playerButton(stage, 'Go to Repeated cue');
+    const finishButton = playerButton(stage, 'Go to Finish');
+    await expect(play).toBeDisabled();
+    await expect(repeatButton).toBeDisabled();
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await sources.getByText(`${definition.name} · v4`, { exact: true }).press('Enter');
+    await expect(sources.getByLabel(`Source for ${definition.name}`, { exact: true })).toHaveText(
+      definition.source,
+    );
+    await playerButton(sources, `Allow ${definition.name}`).press('Enter');
+    await play.press('Enter');
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await repeatButton.press('Enter');
+
+    const fault = player.getByRole('region', { name: 'Behavior fault', exact: true });
+    await expect(status).toHaveText('Paused on Behavior fault');
+    const alert = fault.getByRole('alert');
+    await expect(alert).toContainText('Score signal chain is too deep.');
+    await expect(
+      alert.getByText(`${definition.name} · Line 3, column 3`, { exact: true }),
+    ).toBeVisible();
+    await expect(fault.getByText(/^Cue practice · Frame 12 · Tick \d+$/)).toBeVisible();
+    await expect(fault.getByText('frameEntered', { exact: true })).toBeVisible();
+    await expect(fault.getByText(attachment.id, { exact: true })).toBeVisible();
+    await expect(play).toBeDisabled();
+    await expect(finishButton).toBeDisabled();
+    await expect(reset).toBeEnabled();
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const pausedAt = (await clock.textContent())!;
+    await fault.getByText('Inspect fault source', { exact: true }).press('Enter');
+    const code = fault.getByLabel(`${definition.name} source`, { exact: true });
+    await expect(code.locator('[aria-current="location"]')).toBeFocused();
+    await expect(code.locator('[aria-current="location"]')).toHaveText('signal score name');
+    await expect(clock).toHaveText(pausedAt);
+
+    await reset.press('Enter');
+    await expect(fault).toHaveCount(0);
+    await expect(status).toHaveText('Ready');
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect(play).toBeEnabled();
+    await finishButton.press('Enter');
+    await expect(player.getByText(`Live frame ${finish.frame}`, { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(fault).toHaveCount(0);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('delivers a delayed sprite message while Score waits in an offline Player ZIP', async ({
   browser,
   page,

@@ -120,7 +120,7 @@ When the system requests reduced motion, whole-Stage fades switch between visibl
 
 On a paused or completed run, **Verify replay** reconstructs the captured run and compares its result with the displayed state. **Cancel replay** returns to the paused or completed state so you can continue. Player ends the verification after 30 seconds in the foreground without progress or a result. **Stop run** releases the worker and returns the presentation to Ready, including during verification.
 
-A version 4 Behavior fault pauses the current run and shows the failing attachment and code location. Use **Reset** to rebuild the captured scene and scenario, or **Stop run** to end that run.
+A version 4 Behavior fault pauses the current run. Player shows the Behavior name, attachment, triggering event, scene, frame and source location. Choose **Inspect fault source** to open the failing line in the package's copy of the script. Use **Reset** to rebuild the captured scene and scenario, or **Stop run** to end that run.
 
 ## Version and integrity
 

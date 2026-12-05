@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { BehaviorSourceCode } from '../../behaviors/BehaviorSource';
+import type { BehaviorSource } from '../../behaviors/source-tools';
 import { PresentationPlayer } from '../../presentation/runtime';
 import type { PresentationStep } from '../../presentation/sequence';
 import { NarrationClipStore } from '../../presentation/speech/clip-store';
+import type { StudioBehaviorFault } from '../behavior-runtime';
+import type { StudioProjectV1 } from '../document';
 import { projectStudioMedia } from '../media-projection';
 import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
@@ -22,6 +26,55 @@ const statusNames = {
   completed: 'Completed',
   failed: 'Failed',
 } as const;
+
+function PlayerBehaviorFault({
+  fault,
+  project,
+  source,
+}: {
+  fault: StudioBehaviorFault;
+  project: StudioProjectV1;
+  source?: BehaviorSource;
+}) {
+  const [inspect, setInspect] = useState(false);
+  const { event, name, line, column } = fault;
+  const location = useMemo(() => ({ line, column }), [line, column]);
+  const scene = project.scenes.find(({ id }) => id === event.sceneId)?.name ?? event.sceneId;
+  const sprite =
+    'spriteId' in event
+      ? (project.sprites.find(({ id }) => id === event.spriteId)?.name ?? event.spriteId)
+      : undefined;
+  const prefix = `${name} (${line}:${column}): `;
+  const message = fault.message.startsWith(prefix)
+    ? fault.message.slice(prefix.length)
+    : fault.message;
+  return (
+    <section
+      className="standalone-player-source standalone-player-behavior-fault"
+      aria-label="Behavior fault"
+    >
+      <div role="alert">
+        <p>
+          <strong>{name}</strong> · Line {line}, column {column}
+        </p>
+        <p className="standalone-player-error">{message}</p>
+      </div>
+      <p>
+        {scene} · Frame {event.frame}
+        {sprite && ` · ${sprite}`} · Tick {event.tick}
+      </p>
+      <p>
+        Event <code>{event.kind}</code> · Attachment <code>{fault.instanceId}</code>
+      </p>
+      {source && (
+        <details onToggle={(change) => setInspect(change.currentTarget.open)}>
+          <summary>Inspect fault source</summary>
+          {inspect && <BehaviorSourceCode source={source} location={location} />}
+        </details>
+      )}
+    </section>
+  );
+}
 
 function PlayerSession({
   content,
@@ -115,10 +168,7 @@ function PlayerSession({
     live?.score.started &&
     (live.status === 'paused' || live.status === 'completed');
   const errorText =
-    behaviorFault?.message ||
-    error ||
-    state.error ||
-    (explain && player.status === 'error' ? player.message : '');
+    error || state.error || (explain && player.status === 'error' ? player.message : '');
   const start = selection.start ?? options.start;
   const selectedPosition = studioPlayerStartPosition(project, start);
   const position = live?.score.position ?? selectedPosition;
@@ -335,7 +385,15 @@ function PlayerSession({
           </details>
         </section>
       )}
-      {errorText && (
+      {behaviorFault && (
+        <PlayerBehaviorFault
+          key={behaviorFault.instanceId}
+          fault={behaviorFault}
+          project={project}
+          source={runtime.sources.find(({ id }) => id === behaviorFault.definitionId)}
+        />
+      )}
+      {errorText && errorText !== behaviorFault?.message && (
         <p className="standalone-player-error" role="alert">
           {errorText}
         </p>

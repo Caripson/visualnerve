@@ -161,6 +161,15 @@
   color: var(--danger);
 }
 
+.standalone-player-behavior-fault {
+  overflow-wrap: anywhere;
+}
+
+.standalone-player-behavior-fault > * + *,
+.standalone-player-behavior-fault [role='alert'] > * + * {
+  margin-top: 0.5rem;
+}
+
 .standalone-player-surfaces {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));

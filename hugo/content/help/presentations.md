@@ -176,6 +176,8 @@ Pause the run and choose **Verify replay** to check that the same actions reprod
 
 If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download.
 
+If a Studio Behavior stops the run, Player shows the script, attachment, event, frame and code location. Choose **Inspect fault source** to open the failing line or **Reset** to return to the authored starting state.
+
 If the package automatically closes a staffing reserve when a queue drains, review checks the active model Behaviors in every playable scenario. This includes Base and the scenarios used by the published Explain steps. A review error names the scenario to fix.
 
 The ZIP contains a copy of the saved presentation, its included assets and its matching Player runtime. Changes in Studio apply to a new export. If an installed Player reports an unsupported runtime, open the extract with the runtime bundled in the ZIP and keep the manifest, content and files from that export together.
