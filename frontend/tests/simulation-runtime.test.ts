@@ -374,10 +374,32 @@ describe('Process Simulator shared runtime', () => {
     });
     await expect(
       request('/runs', 'POST', options, async (scope) => {
+        const saved = (await scope.simulationModels.get(id))!;
+        await scope.simulationModels.put({
+          ...saved,
+          diagramVersion: saved.diagramVersion + 1,
+          model: { ...saved.model, defaults: { ...saved.model.defaults, seed: 56 } },
+        });
         await scope.diagrams.put({ ...graph.diagram, version: graph.diagram.version + 1 });
       }),
     ).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
     expect((await repo.getGraph(id)).diagram.version).toBe(graph.diagram.version);
+    expect((await repo.getGraph(id)).simulation).toEqual(graph.simulation);
+
+    await expect(
+      request('/runs', 'POST', options, async (scope) => {
+        const library = getBehaviorLibrary(graph);
+        const bindings = library.bindings.map((binding, index) =>
+          index === 0 ? { ...binding, enabled: false } : binding,
+        );
+        await scope.diagrams.put({
+          ...graph.diagram,
+          version: graph.diagram.version + 1,
+          settings: { ...graph.diagram.settings, behaviors: { ...library, bindings } },
+        });
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+    expect(getBehaviorLibrary(await repo.getGraph(id))).toEqual(getBehaviorLibrary(graph));
 
     const leave = collaborationPermissions.bind(id, {
       role: 'editor',
@@ -394,6 +416,37 @@ describe('Process Simulator shared runtime', () => {
     }
     expect(await db.simulationRuns.count()).toBe(0);
     expect(MockWorker.instances).toHaveLength(0);
+  });
+
+  it('keeps the captured Behavior run when only the viewport is saved before admission', async () => {
+    const repo = new Repository(db);
+    const graph = await repo.importGraph(createBehaviorDemo('behaviors-cashier'));
+    const { id, version } = graph.diagram;
+    resetBehaviorTrust(id);
+    for (const definition of getBehaviorLibrary(graph).definitions)
+      approveBehaviorSource(id, definition);
+
+    const viewport = { x: 40, y: 70, zoom: 0.75 };
+    const run = await externalCommands(repo, id)<SimulationRunInfo>(
+      '/runs',
+      'POST',
+      { seed: 42, durationSeconds: 75, animated: false, behaviorsEnabled: true },
+      async (scope) => {
+        await scope.diagrams.put({
+          ...graph.diagram,
+          version: version + 1,
+          settings: { ...graph.diagram.settings, viewport },
+        });
+      },
+    );
+    expect(run.model).toEqual(graph.simulation);
+    expect(run.options.behaviors?.definitions).toEqual(getBehaviorLibrary(graph).definitions);
+    expect((await repo.getGraph(id)).diagram).toMatchObject({
+      version: version + 1,
+      settings: { viewport },
+    });
+    expect(await db.simulationRuns.count()).toBe(1);
+    expect(MockWorker.instances).toHaveLength(1);
   });
 
   it('saves seeded inputs, state, events and comparison for a v2 Behavior scenario and its control', async () => {

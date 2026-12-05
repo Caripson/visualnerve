@@ -414,6 +414,8 @@ Use `visual_nerve_request` to read `GET /behaviors/capabilities` and preview a s
 
 To run approved saved sources in a private Process Simulator diagram, include `behaviorsEnabled:true` in the usual run start after reviewing the sources in the open browser. Use the same seed and scenario for a baseline with `behaviorsEnabled:false`. Inspect the frozen input and compare run results with Read only, including the `events?stream=behavior` trace. Replay and reset use Read + write and the exact captured source approval. [Simulation execution, comparison and replay contract](../API.md#execute-approved-simulator-behaviors)
 
+A saved viewport change during startup preserves the captured run inputs. If the saved model or Behavior configuration changes during startup, read the current document before retrying the `409 VERSION_CONFLICT` response.
+
 ## Present a diagram in numbered order
 
 1. Fetch `/diagrams/{diagramId}` to read current node UUIDs and `diagram.version`.

@@ -228,6 +228,103 @@ test('concurrent REST and MCP starts run and replay the same reviewed scenario i
   );
 });
 
+test('a concurrent camera save keeps a Behavior run valid while a model edit rejects the capture', async ({
+  page,
+  request,
+}) => {
+  await openDemo(page, 'behaviors-cashier');
+  await setBridgeAccess(page, request, 'write');
+  await reviewCheckoutSources(page);
+  const rest = bridgeCall(request, 'rest');
+  const mcp = bridgeCall(request, 'mcp');
+  const [{ id }] = await rest<Graph['diagram'][]>('/diagrams?type=process-simulator');
+  const diagram = `/diagrams/${id}`;
+  const simulation = `${diagram}/simulation`;
+  const runs = `${simulation}/runs`;
+  const options = { seed: 42, durationSeconds: 75, animated: false, behaviorsEnabled: true };
+  const workers: string[] = [];
+  page.on('worker', (worker) => workers.push(worker.url()));
+
+  async function duringAdmission<T>(start: () => Promise<T>, edit: () => Promise<void>) {
+    // Let the real ownership request proceed after committing the other transport's edit.
+    const gate = await page.evaluateHandle(() => {
+      const locks = navigator.locks;
+      const request = locks.request.bind(locks);
+      let held = false;
+      let release!: () => void;
+      const wait = new Promise<void>((done) => {
+        release = done;
+      });
+      Object.defineProperty(locks, 'request', {
+        configurable: true,
+        value: <T>(name: string, options: LockOptions, callback: LockGrantedCallback<T>) => {
+          if (held || !/^visualnerve-simulation-run:[\da-f-]{36}$/i.test(name))
+            return request(name, options, callback);
+          held = true;
+          return wait.then(() => request(name, options, callback));
+        },
+      });
+      return {
+        held: () => held,
+        release: () => {
+          Reflect.deleteProperty(locks, 'request');
+          release();
+        },
+      };
+    });
+    const pending = start();
+    try {
+      await expect.poll(() => gate.evaluate((control) => control.held())).toBe(true);
+      await edit();
+    } finally {
+      await gate.evaluate((control) => control.release());
+      await gate.dispose();
+    }
+    return pending;
+  }
+
+  const current = await rest<Graph>(diagram);
+  const started = await duringAdmission(
+    () => rest<SimulationRunInfo>(runs, 'POST', options, 201),
+    async () => {
+      await page.getByRole('button', { name: 'Zoom In', exact: true }).click();
+      await expect
+        .poll(async () => (await mcp<Graph>(diagram)).diagram.settings.viewport?.zoom)
+        .not.toBe(current.diagram.settings.viewport?.zoom);
+      const zoomed = await mcp<Graph>(diagram);
+      expect(zoomed.diagram.version).toBeGreaterThan(current.diagram.version);
+      expect(zoomed.simulation).toEqual(current.simulation);
+    },
+  );
+  await expect
+    .poll(async () => (await rest<SimulationRunInfo>(`${runs}/${started.id}`)).status)
+    .toBe('completed');
+  const result = await mcp<SimulationResult>(`${runs}/${started.id}/result`);
+  expect(result.metrics.completed).toBe(2);
+  expect(result.behaviorTrace).toEqual(
+    expect.arrayContaining([expect.objectContaining({ kind: 'reserve' })]),
+  );
+  expect(workers).toHaveLength(1);
+
+  const revised = await mcp<Graph>(diagram);
+  const model = revised.simulation!;
+  const changed = { ...model, defaults: { ...model.defaults, seed: 43 } };
+  const rejected = await duringAdmission(
+    () => mcp<{ code: string }>(runs, 'POST', options, 409),
+    async () => {
+      expect(
+        await rest<Graph>(simulation, 'PUT', {
+          baseVersion: revised.diagram.version,
+          model: changed,
+        }),
+      ).toMatchObject({ simulation: changed });
+    },
+  );
+  expect(rejected.code).toBe('VERSION_CONFLICT');
+  expect(await rest<SimulationRunInfo[]>(runs)).toMatchObject([{ id: started.id }]);
+  expect(workers).toHaveLength(1);
+});
+
 test('checkout crosses the threshold with a single reserve allocation across Play, MAX, and deterministic replay', async ({
   page,
 }) => {

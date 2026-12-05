@@ -360,6 +360,7 @@ func addSimulationPaths(add func(string, string, string, string, string, string)
 	runs := base + "/runs"
 	add("GET", runs, "List separately identifiable local runs, captured scenarioName/currency and summary metrics", "", "SimulationRunSummary[]", "200")
 	add("POST", runs, "Start an asynchronous seeded worker run; behaviorsEnabled runs exact browser-reviewed saved sources; write access required", "SimulationRunInput", "SimulationRunInfo", "201")
+	paths[runs].(object)["post"].(object)["description"] = "For behaviorsEnabled:true, a viewport save can advance the document version during startup while the capture stays valid. A concurrent change to the saved model or Behavior configuration returns 409 VERSION_CONFLICT before creating a run."
 	run := runs + "/{runId}"
 	add("GET", run, "Read frozen input, options and run progress/result", "", "SimulationRunInfo", "200")
 	for path, name := range map[string]string{"state": "State", "result": "Result", "metrics": "Metrics", "queues": "Queues"} {

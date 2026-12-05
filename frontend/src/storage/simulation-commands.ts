@@ -9,6 +9,7 @@ import { collaborationPermissions } from '../collaboration/access';
 import { validateSimulationModel, resolveScenario } from '../simulation/schema';
 import { setSimulationModel } from '../simulation/document';
 import { ProcessHierarchy } from '../simulation/process-hierarchy';
+import { stableJson } from '../history/codec';
 
 export interface SimulationRepository {
   getGraph(id: string): Promise<Graph>;
@@ -446,13 +447,23 @@ async function runCommand(
     const guard = options.behaviorsEnabled
       ? async (scope: WorkspaceStorage) => {
           await beforeWrite?.(scope);
-          if ((await scope.diagrams.get(diagramId))?.version !== graph.diagram.version)
-            throw new SimulationCommandError(
-              409,
-              'The saved model or Behavior configuration changed. Read the diagram again before starting the run.',
-              'diagramId',
-              'VERSION_CONFLICT',
-            );
+          const current = await scope.diagrams.get(diagramId);
+          if (current?.type === 'process-simulator') {
+            if (current.version === graph.diagram.version) return;
+            const saved = await scope.simulationModels.get(diagramId);
+            if (
+              stableJson(saved?.model) === stableJson(model) &&
+              stableJson(current.settings.behaviors) ===
+                stableJson(graph.diagram.settings.behaviors)
+            )
+              return;
+          }
+          throw new SimulationCommandError(
+            409,
+            'The saved model or Behavior configuration changed. Read the diagram again before starting the run.',
+            'diagramId',
+            'VERSION_CONFLICT',
+          );
         }
       : beforeWrite;
     return service.start(diagramId, structuredClone(model), {

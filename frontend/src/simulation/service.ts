@@ -1281,7 +1281,13 @@ export class SimulationService {
         throw new StorageError(409, 'Simulation service was closed.');
       await operation.storage.atomic(
         'rw',
-        ['settings', 'diagrams', 'simulationRuns', 'simulationCheckpoints'],
+        [
+          'settings',
+          'diagrams',
+          'simulationRuns',
+          'simulationCheckpoints',
+          ...(input.behaviorsEnabled ? ['simulationModels' as const] : []),
+        ],
         async (scope) => {
           if ((await scope.settings.get('storage-consent'))?.value !== true)
             throw new StorageError(
@@ -1293,8 +1299,9 @@ export class SimulationService {
           await new SimulationRunStore(scope).put(
             run,
             behaviorAuthority || input.behaviorsEnabled
-              ? async (store) => {
-                  await input.beforeWrite?.(store);
+              ? async () => {
+                  // The admission guard can read the saved model in this transaction.
+                  await input.beforeWrite?.(scope);
                   requireSimulationBehaviorPreview(diagramId);
                   if (behaviorAuthority) assertBehaviorAuthority(diagramId, behaviorAuthority);
                 }

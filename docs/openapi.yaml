@@ -70847,6 +70847,7 @@
         "summary": "List separately identifiable local runs, captured scenarioName/currency and summary metrics"
       },
       "post": {
+        "description": "For behaviorsEnabled:true, a viewport save can advance the document version during startup while the capture stays valid. A concurrent change to the saved model or Behavior configuration returns 409 VERSION_CONFLICT before creating a run.",
         "operationId": "post_diagrams_diagramId_simulation_runs",
         "parameters": [
           {
