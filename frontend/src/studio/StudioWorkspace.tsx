@@ -211,6 +211,7 @@ import {
   addStudioSpan,
   ensureStudioScene,
   placeStudioMember,
+  placeStudioSpriteAtPlayhead,
   removeStudioKeyframe,
   removeStudioSprite,
   reorderStudioSprite,
@@ -221,6 +222,7 @@ import {
   updateStudioSpanRanges,
   withStudioProject,
   type StudioSpriteOrder,
+  type StudioStageScoreTarget,
 } from './authoring';
 import './workspace.css';
 
@@ -228,6 +230,7 @@ type StagePosition = { xPx: number; yPx: number };
 type StageMemberDraft = {
   member: CastMember;
   position: StagePosition & { widthPx: number; heightPx: number };
+  target: StudioStageScoreTarget;
 };
 type StudioPreviewActivation =
   | { kind: 'chart'; nodeId: string }
@@ -886,10 +889,7 @@ function StudioWorkspaceView({
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && !previewPosition;
   const canDraw = editable && !stageAudience && !run;
-  const drawingTool =
-    canDraw && (!previewPosition || shapeTool === 'rectangle' || shapeTool === 'circle')
-      ? shapeTool
-      : undefined;
+  const drawingTool = canDraw ? shapeTool : undefined;
   const legacyBehaviorIds = new Set(
     behaviorDefinitions
       .filter(({ version }) => version !== BEHAVIOR_STUDIO_VERSION)
@@ -1186,7 +1186,11 @@ function StudioWorkspaceView({
 
   async function importAsset(
     file: File,
-    action: { position?: StagePosition; replaceCastId?: string; media?: boolean } = {},
+    action: {
+      stage?: { position: StagePosition; target: StudioStageScoreTarget };
+      replaceCastId?: string;
+      media?: boolean;
+    } = {},
   ) {
     if (pending.current) return;
     const cancel = new AbortController();
@@ -1217,10 +1221,14 @@ function StudioWorkspaceView({
           edit('Replace Cast image', (current) =>
             replaceStudioCastImage(current, replaceCastId, image),
           );
-        else
-          edit(action.position ? 'Import image to Stage' : 'Import image to Cast', (current) =>
-            importStudioImage(current, image, { position: action.position }),
+        else if (action.stage) {
+          const { position, target } = action.stage;
+          editAtStagePlayhead(
+            'Import image to Stage',
+            (current) => importStudioImage(current, image, { position }),
+            target,
           );
+        } else edit('Import image to Cast', (current) => importStudioImage(current, image));
       }
       await workspace.settled();
       await operation.check();
@@ -1239,6 +1247,31 @@ function StudioWorkspaceView({
       ...placeStudioMember(current, id, position),
       openStage: true,
     }));
+  }
+
+  function stageScoreTarget(): StudioStageScoreTarget {
+    const position = validEditorPreview ?? { sceneId: scene?.id, frame: 0 };
+    const channelId =
+      scoreChannelChoice.current ?? (selection.spanId ? selectedSpan?.channelId : undefined);
+    return { ...position, channelId };
+  }
+
+  function editAtStagePlayhead(
+    label: string,
+    placeSprite: (current: Graph) => StudioEdit,
+    target = stageScoreTarget(),
+  ) {
+    const saved = editAndReport(label, (current) => {
+      const placed = placeSprite(current);
+      if (!placed.spriteId) throw new Error('The Stage sprite could not be placed.');
+      return {
+        ...placed,
+        ...placeStudioSpriteAtPlayhead(placed.graph, placed.spriteId, target),
+        behaviorScope: 'sprite',
+      };
+    });
+    if (saved && target.sceneId && target.sceneId !== scene?.id) chooseScoreScene(target.sceneId);
+    return saved;
   }
 
   function placeAudio(id: string) {
@@ -1394,17 +1427,11 @@ function StudioWorkspaceView({
           content,
         },
         position,
+        target: stageScoreTarget(),
       });
       return;
     }
-    const target = validEditorPreview ?? { sceneId: scene?.id, frame: 0 };
-    const channelId =
-      scoreChannelChoice.current ?? (selection.spanId ? selectedSpan?.channelId : undefined);
-    const saved = editAndReport(`Draw ${shape}`, (current) => ({
-      ...drawStudioShape(current, shape, position, { ...target, channelId }),
-      behaviorScope: 'sprite',
-    }));
-    if (saved && target.sceneId && target.sceneId !== scene?.id) chooseScoreScene(target.sceneId);
+    editAtStagePlayhead(`Draw ${shape}`, (current) => drawStudioShape(current, shape, position));
   }
 
   function chooseStageTool(shape?: StudioStageTool) {
@@ -1447,7 +1474,7 @@ function StudioWorkspaceView({
       return;
     }
     if (event.repeat) return;
-    if (key === 't' && !event.shiftKey && canDraw && !previewPosition) {
+    if (key === 't' && !event.shiftKey && canDraw) {
       event.preventDefault();
       chooseStageTool('text');
       return;
@@ -1616,7 +1643,7 @@ function StudioWorkspaceView({
 
   function createStageMember(content: StudioEditableCastContent) {
     if (!stageMemberDraft) return false;
-    const { member, position } = stageMemberDraft;
+    const { member, position, target } = stageMemberDraft;
     const name =
       content.kind !== 'shape' && content.text.trim()
         ? content.text
@@ -1624,12 +1651,16 @@ function StudioWorkspaceView({
             .split(/\s*\n\s*/)[0]
             .slice(0, 80)
         : member.name;
-    edit(`Add ${member.name.toLowerCase()} to Stage`, (current) => ({
-      ...addStudioStageMember(current, { name, content, position }),
-      openStage: true,
-    }));
-    setStageMemberDraft(undefined);
-    return true;
+    const saved = editAtStagePlayhead(
+      `Add ${member.name.toLowerCase()} to Stage`,
+      (current) => ({
+        ...addStudioStageMember(current, { name, content, position }),
+        openStage: true,
+      }),
+      target,
+    );
+    if (saved) setStageMemberDraft(undefined);
+    return saved;
   }
 
   function chooseScoreScene(id?: string) {
@@ -2301,19 +2332,27 @@ function StudioWorkspaceView({
     });
   }
 
+  function stageDropKind(dataTransfer: DataTransfer) {
+    if (dataTransfer.types.includes(studioCastDragType)) return 'cast';
+    if (dataTransfer.types.includes('Files')) return 'image';
+  }
+
   function stageDrop(event: DragEvent<HTMLDivElement>) {
     if (claimStudioBehaviorDrag(event, 'none')) return;
-    if (!canEditStage || recording) return;
     const { dataTransfer } = event;
-    const isCast = dataTransfer.types.includes(studioCastDragType);
-    const isFile = dataTransfer.types.includes('Files');
-    if (!isCast && !isFile) return;
+    const kind = stageDropKind(dataTransfer);
+    if (!kind) return;
     event.preventDefault();
     event.stopPropagation();
-    if (busy) return;
+    if (!canDraw || recording || busy) return;
     const position = stagePosition(event.clientX, event.clientY);
-    if (isCast) place(dataTransfer.getData(studioCastDragType), position);
-    else if (dataTransfer.files.length === 1) void importAsset(dataTransfer.files[0], { position });
+    if (kind === 'cast') {
+      const id = dataTransfer.getData(studioCastDragType);
+      editAtStagePlayhead('Place Cast member at Stage playhead', (current) =>
+        placeStudioMember(current, id, position),
+      );
+    } else if (dataTransfer.files.length === 1)
+      void importAsset(dataTransfer.files[0], { stage: { position, target: stageScoreTarget() } });
     else setError('Drop one image at a time.');
   }
 
@@ -2381,15 +2420,10 @@ function StudioWorkspaceView({
       onKeyDown={stageShortcut}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) return;
-        if (
-          canEditStage &&
-          !recording &&
-          (event.dataTransfer.types.includes('Files') ||
-            event.dataTransfer.types.includes(studioCastDragType))
-        ) {
+        if (stageDropKind(event.dataTransfer)) {
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+          event.dataTransfer.dropEffect = canDraw && !recording && !busy ? 'copy' : 'none';
         }
       }}
       onDrop={stageDrop}
@@ -2398,7 +2432,6 @@ function StudioWorkspaceView({
         <StudioStageTools
           shape={drawingTool}
           disabled={!canDraw}
-          canPlaceContent={!previewPosition}
           buttonEnabled={!!project?.markers?.length}
           onChange={chooseStageTool}
         />
@@ -2549,14 +2582,25 @@ function StudioWorkspaceView({
       onPlace={place}
       onPlaceAudio={editable ? placeAudio : undefined}
       scorePlacement={
-        editable && scene
+        editable && (sceneChannels.length > 0 || canDraw)
           ? {
-              sceneId: scene.id,
-              sceneName: scene.name,
+              sceneId: scene?.id,
+              sceneName: scene?.name ?? 'New scene',
               frame: scorePlacementFrame,
               channels: sceneChannels,
-              onPlace: (id, channelId) =>
-                placeInScore(id, { channelId, firstFrame: scorePlacementFrame }, true),
+              onPlace: (id, channelId) => {
+                if (channelId)
+                  placeInScore(id, { channelId, firstFrame: scorePlacementFrame }, true);
+                else
+                  editAtStagePlayhead(
+                    'Place Cast member in Score',
+                    (current) => ({
+                      ...placeStudioMember(current, id, stagePosition()),
+                      openStage: true,
+                    }),
+                    { sceneId: scene?.id, frame: scorePlacementFrame },
+                  );
+              },
             }
           : undefined
       }

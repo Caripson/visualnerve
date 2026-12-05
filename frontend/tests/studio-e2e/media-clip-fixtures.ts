@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { getStudioProject } from '../../src/studio/document';
-import { exportStudio, openWorkspace } from './fixtures';
+import { dragCastMemberToStage, exportStudio, openWorkspace } from './fixtures';
 import { tempoScoreFixture } from './tempo-score-fixture';
 
 const fixtureMuxer = '/node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
@@ -149,6 +149,7 @@ export async function mediaScoreFixture(withWaits = false) {
 export async function authorScoreMedia(
   page: Page,
   fixture: Awaited<ReturnType<typeof mediaScoreFixture>>,
+  { dragVideoToStage = false } = {},
 ) {
   const password = await openWorkspace(page);
   const wav = toneWav();
@@ -181,12 +182,20 @@ export async function authorScoreMedia(
 
   await expect(cast.getByRole('button', { name: 'Add media', exact: true })).toBeEnabled();
   await input.setInputFiles(video);
-  await cast.getByRole('button', { name: video.name, exact: true }).click();
-  const placement = cast.getByRole('group', { name: 'Score placement', exact: true });
-  await placement
-    .getByRole('combobox', { name: 'Score channel', exact: true })
-    .selectOption(fixture.channelId);
-  await placement.getByRole('button', { name: 'Place at Score frame', exact: true }).click();
+  const videoMember = cast.getByRole('button', { name: video.name, exact: true });
+  if (dragVideoToStage) {
+    await score
+      .getByRole('button', { name: `Select channel ${videoChannelName}`, exact: true })
+      .click();
+    await dragCastMemberToStage(page, videoMember);
+  } else {
+    await videoMember.click();
+    const placement = cast.getByRole('group', { name: 'Score placement', exact: true });
+    await placement
+      .getByRole('combobox', { name: 'Score channel', exact: true })
+      .selectOption(fixture.channelId);
+    await placement.getByRole('button', { name: 'Place at Score frame', exact: true }).click();
+  }
   const span = score.getByRole('button', {
     name: `${video.name}, ${videoChannelName}, frames ${firstMediaFrame} through ${endMediaFrame - 1}`,
     exact: true,

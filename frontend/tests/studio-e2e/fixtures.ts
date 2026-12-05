@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { StudioEnvelope, StudioProjectV1 } from '../../src/studio/document';
 
 export async function openWorkspace(page: Page) {
@@ -13,6 +13,23 @@ export async function openWorkspace(page: Page) {
   await page.getByLabel('I accept local storage and offline caching', { exact: true }).check();
   await page.getByRole('button', { name: 'Accept and continue', exact: true }).click();
   return password;
+}
+
+export async function dragCastMemberToStage(page: Page, member: Locator) {
+  const surface = page.locator('.studio-stage-surface');
+  await member.hover();
+  const { x, y, width, height } = (await surface.boundingBox())!;
+  const dropX = Math.round(x + width * 0.65);
+  const dropY = Math.round(y + height * 0.55);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(dropX, dropY, { steps: 20 });
+    // WebKit needs another movement over the drop target to dispatch dragover.
+    await page.mouse.move(dropX + 1, dropY);
+    await page.mouse.move(dropX, dropY);
+  } finally {
+    await page.mouse.up();
+  }
 }
 
 export async function whiteboard(page: Page, name: string, marker: string) {

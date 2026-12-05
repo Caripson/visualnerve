@@ -29,6 +29,9 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   const stage = page.locator('.studio-stage');
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
   await stage.press('t');
   const drawing = page.getByRole('group', { name: 'Place text on Stage', exact: true });
   await expect(drawing).toHaveCSS('cursor', 'text');
@@ -52,6 +55,9 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   const copies = initial.sprites.filter(({ castId }) => castId === member.id);
   expect(copies).toHaveLength(2);
   expect(copies[0].transform).not.toEqual(copies[1].transform);
+  expect(
+    initial.spans.filter(({ spriteId }) => copies.some(({ id }) => id === spriteId)),
+  ).toMatchObject([{ spriteId: copies[0].id, firstFrame: 10 }]);
 
   await cast.getByRole('button', { name: 'Edit content', exact: true }).click();
   const form = inspector.getByRole('form', { name: 'Cast content', exact: true });

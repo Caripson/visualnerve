@@ -45,6 +45,7 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
     original.cast[0].id,
   ]);
   expect(original.sprites[0].transform).not.toEqual(original.sprites[1].transform);
+  expect(original.spans).toMatchObject([{ spriteId: original.sprites[1].id, firstFrame: 0 }]);
 
   const replacement = await whiteboard(page, 'Revision.png', '#95671c');
   await cast.getByRole('button', { name: 'Replace', exact: true }).click();
@@ -65,6 +66,13 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
     `data:image/png;base64,${first.buffer.toString('base64')}`,
   );
 
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Score', exact: true }).click();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+
   const fileDrop = await page.evaluateHandle((bytes) => {
     const data = Uint8Array.from(atob(bytes), (char) => char.charCodeAt(0));
     const transfer = new DataTransfer();
@@ -84,6 +92,11 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   expect(direct.cast.map(({ content }) => content)).toEqual([
     original.cast[0].content,
     original.cast[0].content,
+  ]);
+  const dropped = direct.sprites.find(({ castId }) => castId === direct.cast[1].id)!;
+  expect(direct.spans).toMatchObject([
+    ...original.spans,
+    { spriteId: dropped.id, channelId: direct.channels[1].id, firstFrame: 10, endFrame: 120 },
   ]);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(stage.locator('[data-sprite-id]')).toHaveCount(2);

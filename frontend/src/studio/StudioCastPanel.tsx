@@ -76,11 +76,11 @@ type CastSort = keyof typeof castSortOrders;
 type CastBehavior = ReturnType<typeof studioCastBehaviors>[number];
 
 interface CastScorePlacement {
-  sceneId: string;
+  sceneId?: string;
   sceneName: string;
   frame: number;
   channels: readonly { id: string; name: string }[];
-  onPlace: (castId: string, channelId: string) => void;
+  onPlace: (castId: string, channelId?: string) => void;
 }
 
 const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -693,6 +693,7 @@ export function StudioCastPanel({
               type="button"
               className="primary"
               disabled={busy || !selected}
+              title="Place an untimed sprite on Stage"
               onClick={() => {
                 if (!selected) return;
                 setDropError('');
@@ -815,7 +816,7 @@ function CastScorePlacementControl({
   onPlace,
 }: Pick<CastScorePlacement, 'sceneName' | 'frame' | 'channels'> & {
   busy: boolean;
-  onPlace: (channelId: string) => void;
+  onPlace: (channelId?: string) => void;
 }) {
   const positionId = useId();
   const [channelId, setChannelId] = useState(channels[0]?.id);
@@ -825,6 +826,7 @@ function CastScorePlacementControl({
       <span id={positionId}>
         {sceneName} · Frame {frame}
         {channels.length === 1 && channel && ` · ${channel.name}`}
+        {!channel && ' · New channel'}
       </span>
       {channels.length > 1 && (
         <label>
@@ -842,12 +844,11 @@ function CastScorePlacementControl({
           </select>
         </label>
       )}
-      {!channel && <span>Add a Score channel to place this member.</span>}
       <button
         type="button"
         aria-describedby={positionId}
-        disabled={busy || !channel}
-        onClick={() => channel && onPlace(channel.id)}
+        disabled={busy}
+        onClick={() => onPlace(channel?.id)}
       >
         <Plus size={15} aria-hidden="true" />
         Place at Score frame

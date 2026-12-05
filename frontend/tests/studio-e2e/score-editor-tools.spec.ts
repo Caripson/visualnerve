@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import { authored, dragCastMemberToStage, exportStudio, openWorkspace } from './fixtures';
 
 const title = 'Score editor artwork';
 const sceneName = 'Opening';
@@ -376,6 +376,48 @@ test('hides and solos channels only in the editor even while a Score run is paus
   await expect(primary).toBeVisible();
 });
 
+test('dragging a Cast member onto Stage uses the selected Score cell', async ({ page }) => {
+  const { envelope, channelId, newCastId } = scoreFixture();
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const channel = score.locator(`[data-channel-id="${channelId}"]`);
+  const row = (await channel.boundingBox())!;
+  const [{ frameCount }] = initial.scenes;
+  await channel.click({
+    position: { x: ((targetFrame + 0.5) * row.width) / frameCount, y: row.height / 2 },
+  });
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(targetFrame));
+  await expect(
+    score.getByRole('button', { name: `Select channel ${editing}`, exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  const member = page
+    .getByRole('complementary', { name: 'Cast', exact: true })
+    .getByRole('button', { name: castName, exact: true });
+  await dragCastMemberToStage(page, member);
+  const spanButton = score.getByRole('button', {
+    name: `${castName}, ${editing}, frames ${targetFrame} through ${nextOccupiedFrame - 1}`,
+    exact: true,
+  });
+  await expect(spanButton).toHaveAttribute('aria-pressed', 'true');
+  const placed = authored(await exportStudio(page));
+  const sprite = placed.sprites.find(({ castId }) => castId === newCastId)!;
+  expect(placed.cast).toEqual(initial.cast);
+  expect(placed.channels).toEqual(initial.channels);
+  expect(placed.spans).toMatchObject([
+    ...initial.spans,
+    { spriteId: sprite.id, channelId, firstFrame: targetFrame, endFrame: nextOccupiedFrame },
+  ]);
+  await expect(stageArtwork(page, sprite.id)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(spanButton).toHaveCount(0);
+  await expect(stageArtwork(page, sprite.id)).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+});
+
 test('places a Cast member at a scrubbed Score frame by keyboard and touch', async ({ page }) => {
   const { envelope, channelId, parallelChannelId, newCastId } = scoreFixture();
   const password = await openScore(page, envelope);
@@ -456,4 +498,32 @@ test('places a Cast member at a scrubbed Score frame by keyboard and touch', asy
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(spanButton).toBeVisible();
   expect(authored(await exportStudio(page))).toEqual(touched);
+});
+
+test('creates the first Score layer from Cast by keyboard', async ({ page }) => {
+  const graph = blankGraph(title);
+  const project = emptyStudioProject();
+  const castId = randomUUID();
+  project.cast.push({ id: castId, name: castName, content: { kind: 'shape', shape: 'rectangle' } });
+  graph.diagram.settings.studio = project;
+  await openScore(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await cast.getByRole('button', { name: castName, exact: true }).press('Enter');
+  const place = cast.getByRole('button', { name: 'Place at Score frame', exact: true });
+  await expect(place).toHaveAccessibleDescription('New scene · Frame 0 · New channel');
+  await place.press('Enter');
+
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toEqual(project.cast);
+  expect(saved.scenes).toHaveLength(1);
+  expect(saved.channels).toHaveLength(1);
+  expect(saved.sprites).toMatchObject([{ castId }]);
+  expect(saved.spans).toMatchObject([
+    {
+      spriteId: saved.sprites[0].id,
+      channelId: saved.channels[0].id,
+      firstFrame: 0,
+      endFrame: saved.scenes[0].frameCount,
+    },
+  ]);
 });

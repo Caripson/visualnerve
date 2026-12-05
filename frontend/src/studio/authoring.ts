@@ -22,6 +22,7 @@ const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
 
 export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame'>;
+export type StudioStageScoreTarget = { sceneId?: string; channelId?: string; frame: number };
 export type StudioSpanRangeEdit = { spanId: string } & ScoreRange;
 export const studioSpanRangeEditLimit = 256;
 export const studioSpriteOrders = ['forward', 'backward', 'front', 'back'] as const;
@@ -236,10 +237,7 @@ export function addStudioSpan(
   const scene = studio.scenes.find(({ id }) => id === channel?.sceneId);
   if (!scene) throw new StorageError(422, 'Choose a Score channel.');
   const sprite = studio.sprites.find(({ id }) => id === spriteId);
-  const content = studio.cast.find(({ id }) => id === sprite?.castId)?.content;
-  const mediaId = content?.kind === 'media' ? content.assetId : undefined;
-  const media = studio.mediaAssets?.find(({ id }) => id === mediaId);
-  const length = media?.kind === 'video' ? studioMediaFrameCount(media) : defaultSpanFrames;
+  const length = videoSpanFrames(studio, sprite) ?? defaultSpanFrames;
   const visibleChannels = new Set(
     studio.channels.filter(({ sceneId }) => sceneId === scene.id).map(({ id }) => id),
   );
@@ -280,6 +278,84 @@ export function addStudioSpan(
   };
   return {
     graph: withStudioProject(graph, { ...studio, spans: [...studio.spans, span] }),
+    spanId: span.id,
+  };
+}
+
+function videoSpanFrames(studio: StudioProjectV1, sprite?: SpriteInstance) {
+  const member = studio.cast.find(({ id }) => id === sprite?.castId);
+  const assetId = member?.content.kind === 'media' ? member.content.assetId : undefined;
+  const media = studio.mediaAssets?.find(({ id }) => id === assetId);
+  return media?.kind === 'video' ? studioMediaFrameCount(media) : undefined;
+}
+
+export function placeStudioSpriteAtPlayhead(
+  graph: Graph,
+  spriteId: string,
+  target: StudioStageScoreTarget,
+) {
+  const prepared = ensureStudioScene(graph);
+  const studio = editableProject(prepared);
+  const scene = target.sceneId
+    ? studio.scenes.find(({ id }) => id === target.sceneId)
+    : studio.scenes[0];
+  if (!scene) throw new StorageError(422, 'Choose a Score scene for this sprite.');
+  const sprite = studio.sprites.find(({ id }) => id === spriteId);
+  if (!sprite) throw new StorageError(422, 'Choose a sprite in this project.');
+  const { frame } = target;
+  if (!Number.isSafeInteger(frame) || frame < 0 || frame >= scene.frameCount)
+    throw new StorageError(422, 'Choose a frame within the Score scene.');
+  const sceneChannels = studio.channels.filter(({ sceneId }) => sceneId === scene.id);
+  const active = studio.spans.filter(
+    ({ firstFrame, endFrame }) => firstFrame <= frame && frame < endFrame,
+  );
+  const occupied = new Set(active.map(({ channelId }) => channelId));
+  const available = sceneChannels.filter(({ id }) => !occupied.has(id));
+  const channel = available.find(({ id }) => id === target.channelId) ?? available[0];
+  const channelId = channel?.id ?? crypto.randomUUID();
+  const channels = channel
+    ? studio.channels
+    : [...studio.channels, { id: channelId, sceneId: scene.id, name: sprite.name }];
+  const videoFrames = videoSpanFrames(studio, sprite);
+  const endFrame = studio.spans.reduce(
+    (end, item) =>
+      item.channelId === channelId && item.firstFrame > frame
+        ? Math.min(end, item.firstFrame)
+        : end,
+    videoFrames === undefined ? scene.frameCount : Math.min(scene.frameCount, frame + videoFrames),
+  );
+  const span: ScoreSpan = {
+    id: crypto.randomUUID(),
+    spriteId,
+    channelId,
+    firstFrame: frame,
+    endFrame,
+  };
+  let sprites = studio.sprites;
+  if (channel) {
+    const higherChannels = new Set(
+      sceneChannels.slice(sceneChannels.indexOf(channel) + 1).map(({ id }) => id),
+    );
+    const foreground = new Set(
+      active
+        .filter(({ channelId }) => higherChannels.has(channelId))
+        .map(({ spriteId }) => spriteId),
+    );
+    const before = sprites.findIndex(({ id }) => foreground.has(id));
+    const index = sprites.indexOf(sprite);
+    if (before >= 0 && before < index) {
+      sprites = [...sprites];
+      sprites.splice(index, 1);
+      sprites.splice(before, 0, sprite);
+    }
+  }
+  return {
+    graph: withStudioProject(prepared, {
+      ...studio,
+      sprites,
+      channels,
+      spans: [...studio.spans, span],
+    }),
     spanId: span.id,
   };
 }

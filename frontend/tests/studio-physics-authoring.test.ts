@@ -2,8 +2,14 @@ import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { getBehaviorLibrary } from '../src/behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../src/behaviors/language-contract';
-import { blankGraph } from '../src/model/types';
-import { addStudioChannel, placeStudioMember, withStudioProject } from '../src/studio/authoring';
+import { blankGraph, type Graph } from '../src/model/types';
+import {
+  addStudioChannel,
+  placeStudioMember,
+  placeStudioSpriteAtPlayhead,
+  withStudioProject,
+  type StudioStageScoreTarget,
+} from '../src/studio/authoring';
 import {
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
@@ -25,6 +31,7 @@ import {
   updateStudioPhysicsMaterial,
   updateStudioPhysicsSettings,
   updateStudioSpriteWithBody,
+  type StudioShape,
 } from '../src/studio/physics-authoring';
 import {
   studioPhysicsAdapterVersion,
@@ -35,22 +42,26 @@ import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 const bounds = { xPx: 20, yPx: 30, widthPx: 120, heightPx: 60 };
 
 it('draws into a selected Score gap and places lower channels behind active higher channels', () => {
-  const initial = drawStudioShape(blankGraph('Drawing layers'), 'rectangle', bounds, { frame: 0 });
+  function draw(graph: Graph, shape: StudioShape, target: StudioStageScoreTarget) {
+    const placed = drawStudioShape(graph, shape, bounds);
+    return { ...placed, ...placeStudioSpriteAtPlayhead(placed.graph, placed.spriteId, target) };
+  }
+  const initial = draw(blankGraph('Drawing layers'), 'rectangle', { frame: 0 });
   const project = getStudioProject(initial.graph)!;
   const [scene] = project.scenes;
   const layers = addStudioChannel(addStudioChannel(initial.graph, scene.id), scene.id);
   const [, middle, foreground] = getStudioProject(layers)!.channels;
-  const top = drawStudioShape(layers, 'circle', bounds, {
+  const top = draw(layers, 'circle', {
     sceneId: scene.id,
     channelId: foreground.id,
     frame: 0,
   });
-  const later = drawStudioShape(top.graph, 'rectangle', bounds, {
+  const later = draw(top.graph, 'rectangle', {
     sceneId: scene.id,
     channelId: middle.id,
     frame: 20,
   });
-  const drawn = drawStudioShape(later.graph, 'rectangle', bounds, { sceneId: scene.id, frame: 5 });
+  const drawn = draw(later.graph, 'rectangle', { sceneId: scene.id, frame: 5 });
   const saved = getStudioProject(drawn.graph)!;
   expect(saved.channels.map(({ id }) => id)).toEqual([
     project.channels[0].id,

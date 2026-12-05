@@ -12,7 +12,7 @@ test('authors WAV and video, and follows held, previewed, and reset Score positi
   page,
 }) => {
   const fixture = await mediaScoreFixture(true);
-  const { wav, video, saved } = await authorScoreMedia(page, fixture);
+  const { wav, video, saved } = await authorScoreMedia(page, fixture, { dragVideoToStage: true });
   const project = authored(saved);
   const tone = project.cast.find(({ name }) => name === wav.name)!;
   const swatches = project.cast.find(({ name }) => name === video.name)!;
