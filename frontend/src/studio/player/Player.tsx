@@ -37,6 +37,7 @@ function PlayerSession({
   const [selection, setSelection] = useState<PlayerRunSelection>({});
   const [error, setError] = useState('');
   const [panel, setPanel] = useState<'free' | 'explain'>(canPlayFree ? 'free' : 'explain');
+  const sourceListSummary = useRef<HTMLElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const focusPlayAfterStop = useRef(false);
   const presentation = useMemo(
@@ -184,12 +185,13 @@ function PlayerSession({
 
   function chooseMode(mode: typeof panel) {
     const active = runtime.getState();
-    if (active.replaying || active.live?.behaviorFault) return;
-    runtime.clear();
-    presentation.close();
-    setError('');
-    setPanel(mode);
-    if (mode === 'explain') presentation.open('explain');
+    if (mode === panel || active.replaying || active.live?.behaviorFault) return;
+    void act(() => {
+      runtime.clear();
+      presentation.close();
+      setPanel(mode);
+      if (mode === 'explain') presentation.open('explain');
+    });
   }
 
   function selectRun(pick: PlayerRunSelection) {
@@ -277,7 +279,7 @@ function PlayerSession({
             <button
               type="button"
               aria-pressed={!explain}
-              disabled={!explain || !!behaviorFault || replaying}
+              disabled={explain && (!!behaviorFault || replaying)}
               onClick={() => chooseMode('free')}
             >
               Free play
@@ -285,8 +287,8 @@ function PlayerSession({
             <button
               type="button"
               aria-pressed={explain}
-              disabled={explain || trustNeeded || !!behaviorFault || replaying}
-              onClick={() => void act(() => chooseMode('explain'))}
+              disabled={!explain && (trustNeeded || !!behaviorFault || replaying)}
+              onClick={() => chooseMode('explain')}
             >
               Explain
             </button>
@@ -296,7 +298,7 @@ function PlayerSession({
       {runtime.sources.length > 0 && (
         <section className="standalone-player-source" aria-label="Behavior sources">
           <details open={trustNeeded || undefined}>
-            <summary>Behavior sources</summary>
+            <summary ref={sourceListSummary}>Behavior sources</summary>
             {trustNeeded && <p>Review and allow the included Behavior sources before playing.</p>}
             {runtime.sources.map((definition) => (
               <details key={definition.id}>
@@ -312,10 +314,17 @@ function PlayerSession({
                   <button
                     type="button"
                     aria-label={`Allow ${definition.name}`}
-                    onClick={() =>
-                      void act(() =>
-                        runtime.approve(definition.id, definition.version, definition.source),
-                      )
+                    onClick={({ currentTarget }) =>
+                      void act(() => {
+                        const hadFocus = currentTarget === document.activeElement;
+                        // The source list closes after the last approval.
+                        const summary =
+                          state.approved.size + 1 === runtime.sources.length
+                            ? sourceListSummary.current
+                            : currentTarget.closest('details')?.querySelector('summary');
+                        runtime.approve(definition.id, definition.version, definition.source);
+                        if (hadFocus) summary?.focus();
+                      })
                     }
                   >
                     Allow source

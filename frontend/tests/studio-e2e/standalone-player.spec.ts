@@ -131,6 +131,7 @@ async function keepOffline(context: BrowserContext, allowLocalFileReads = false)
   context.on('request', (request) => {
     if (/^https?:/i.test(request.url())) requests.push(request.url());
   });
+  // WebKit's offline emulation also blocks reading a local ZIP through the file picker.
   if (allowLocalFileReads) await context.route(/^https?:/, (route) => route.abort());
   else await context.setOffline(true);
   return requests;
@@ -280,8 +281,115 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
   }
 });
 
+test('keeps keyboard focus through source approval and Player mode changes', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const { envelope, definition, binding, sceneId, markerId } = scriptedStageFixture();
+  const project = authored(envelope);
+  const second = {
+    ...definition,
+    id: crypto.randomUUID(),
+    name: 'Set artwork opacity',
+    source: 'on spriteActivated\n  set opacity of sprite to 50\nend',
+  };
+  envelope.graph.diagram.settings.behaviors!.definitions.push(second);
+  project.behaviorInstances!.push({
+    ...binding,
+    id: crypto.randomUUID(),
+    definitionId: second.id,
+    parameters: {},
+  });
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Review the artwork',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId, mode: 'reset' as const },
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [step];
+  const { content } = projectStudioPlayer(
+    envelope.graph,
+    { sceneIds: [sceneId], explainStepIds: [step.id], controlIds: [] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({
+    viewport: { width: 360, height: 800 },
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'keyboard-player.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    const sourceList = sources.getByText('Behavior sources', { exact: true });
+    const free = playerButton(player, 'Free play');
+    const explain = playerButton(player, 'Explain');
+    const status = player.getByLabel('Playback status', { exact: true });
+    const openSource = async (item: typeof definition) => {
+      const source = sources.getByText(`${item.name} · v4`, { exact: true });
+      await source.press('Enter');
+      await expect(sources.getByLabel(`Source for ${item.name}`, { exact: true })).toHaveText(
+        item.source,
+      );
+      await playerButton(sources, `Allow ${item.name}`).press('Enter');
+      return source;
+    };
+
+    await expect(explain).toBeDisabled();
+    const first = await openSource(definition);
+    await expect(first).toBeFocused();
+    await expect(explain).toBeDisabled();
+    await openSource(second);
+    await expect(sourceList).toBeFocused();
+    await expect(sourceList).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+    );
+    await expect(playerButton(player, 'Play')).toBeFocused();
+
+    await explain.press('Enter');
+    await expect(explain).toHaveAttribute('aria-pressed', 'true');
+    await expect(explain).toBeFocused();
+    await expect(explain).toHaveCSS('outline-style', 'solid');
+    await expect(player.getByRole('heading', { name: step.title, exact: true })).toBeVisible();
+    await expect(status).toHaveText('Paused');
+    const worker = page.workers()[0];
+    expect(worker).toBeDefined();
+    await page.keyboard.press('Space');
+    await expect(explain).toBeFocused();
+    await expect(status).toHaveText('Paused');
+    expect(page.workers()).toEqual([worker]);
+
+    await free.press('Space');
+    await expect(free).toHaveAttribute('aria-pressed', 'true');
+    await expect(free).toBeFocused();
+    await expect(status).toHaveText('Ready');
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('plays saved Score tempo from an offline Player ZIP without speeding up simulation time', async ({
   browser,
+  browserName,
   page,
 }) => {
   const { envelope, point, seed, durationSeconds, title, scenarioId, scenarioName } =
@@ -309,7 +417,7 @@ test('plays saved Score tempo from an offline Player ZIP without speeding up sim
     await standalone.goto(hosting.url);
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
-    const requests = await keepOffline(viewer);
+    const requests = await keepOffline(viewer, browserName === 'webkit');
     await open.setInputFiles({
       name: archive.name,
       mimeType: 'application/zip',
@@ -338,6 +446,7 @@ test('plays saved Score tempo from an offline Player ZIP without speeding up sim
 
 test('samples presentation bindings from the selected scenario and an unlinked body in an offline ZIP', async ({
   browser,
+  browserName,
   page,
 }) => {
   const fixture = await presentationBindingFixture();
@@ -364,7 +473,7 @@ test('samples presentation bindings from the selected scenario and an unlinked b
     await standalone.goto(hosting.url);
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
-    const requests = await keepOffline(viewer);
+    const requests = await keepOffline(viewer, browserName === 'webkit');
     await open.setInputFiles({
       name: archive.name,
       mimeType: 'application/zip',
@@ -409,6 +518,7 @@ test('samples presentation bindings from the selected scenario and an unlinked b
 
 test('plays saved transition opacity from an offline Player ZIP over the frame background', async ({
   browser,
+  browserName,
   page,
 }) => {
   const { envelope, fadeIn, fadeOut, seed, durationSeconds, title, scenarioId, scenarioName } =
@@ -436,7 +546,7 @@ test('plays saved transition opacity from an offline Player ZIP over the frame b
     await standalone.goto(hosting.url);
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
-    const requests = await keepOffline(viewer);
+    const requests = await keepOffline(viewer, browserName === 'webkit');
     await open.setInputFiles({
       name: archive.name,
       mimeType: 'application/zip',
@@ -463,6 +573,7 @@ test('plays saved transition opacity from an offline Player ZIP over the frame b
 
 test('verifies Score WAV and video originals and plays them from an offline Player ZIP', async ({
   browser,
+  browserName,
   page,
 }) => {
   const fixture = await mediaScoreFixture();
@@ -515,7 +626,7 @@ test('verifies Score WAV and video originals and plays them from an offline Play
     await standalone.goto(hosting.url);
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
-    const requests = await keepOffline(viewer);
+    const requests = await keepOffline(viewer, browserName === 'webkit');
     await open.setInputFiles({
       name: 'changed-recording.zip',
       mimeType: 'application/zip',
@@ -572,6 +683,7 @@ test('verifies Score WAV and video originals and plays them from an offline Play
 
 test('preserves authored layers and clipped interactive Stage artwork in a local Player ZIP', async ({
   browser,
+  browserName,
   page,
 }) => {
   const envelope = JSON.parse(await readFile(framedStage, 'utf8')) as StudioEnvelope;
@@ -655,7 +767,7 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
     await standalone.goto(hosting.url);
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
-    const requests = await keepOffline(viewer);
+    const requests = await keepOffline(viewer, browserName === 'webkit');
     await open.setInputFiles({
       name: archive.name,
       mimeType: 'application/zip',
@@ -719,7 +831,9 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
       '',
     );
     await visible.focus();
-    await standalone.keyboard.press('Tab');
+    await standalone.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+    );
     await expect(edge).toBeFocused();
     await edge.press('Enter');
     const detail = player.getByText('Live frame 35', { exact: true });

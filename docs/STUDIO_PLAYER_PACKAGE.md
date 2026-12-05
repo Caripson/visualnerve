@@ -76,7 +76,7 @@ The automated rehearsal exports two ZIPs through the editor, compares each downl
 
 ## Play and inspect
 
-Open **Behavior sources** when scripts are included. Expand a Behavior to inspect its exact source and version, then use its **Allow** button. The Player enables playback after all included sources are allowed. Approval belongs to the currently opened package in that tab and is cleared by reopening the package or reloading the page. Studio’s authoring approval carries no execution authority into a package.
+Open **Behavior sources** when scripts are included. Expand a Behavior to inspect its exact source and version, then use its **Allow** button. When you approve with the keyboard, focus returns to the source disclosure. The final approval enables playback and returns focus to **Behavior sources**, followed by the playback controls in the tab order. Approval belongs to the currently opened package in that tab and is cleared by reopening the package or reloading the page. Studio’s authoring approval carries no execution authority into a package.
 
 An active sprite with a saved activation can receive a click, tap, Enter or Space inside the presentation frame. At the activation boundary the worker checks that a timed sprite is still in its active span. This applies to Cast buttons that point to a marker and to scripted artwork. The package includes Score scenes reached through marker targets bound to published sprite Behaviors. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
 
