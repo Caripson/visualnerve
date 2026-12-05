@@ -76,7 +76,7 @@ The automated rehearsal exports two ZIPs through the editor, compares each downl
 
 Open **Behavior sources** when scripts are included. Expand a Behavior to inspect its exact source and version, then use its **Allow** button. The Player enables playback after all included sources are allowed. Approval belongs to the currently opened package in that tab and is cleared by reopening the package or reloading the page. Studio’s authoring approval carries no execution authority into a package.
 
-An active sprite with a saved activation can receive a click, tap, Enter or Space inside the presentation frame. A timed sprite must be in its active span. The package includes Score scenes reached through marker targets bound to published sprite Behaviors. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
+An active sprite with a saved activation can receive a click, tap, Enter or Space inside the presentation frame. At the activation boundary the worker checks that a timed sprite is still in its active span. This applies to Cast buttons that point to a marker and to scripted artwork. The package includes Score scenes reached through marker targets bound to published sprite Behaviors. [Stage activation language](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-stage-activation)
 
 A span-scoped attachment travels with that exact retained span. A sprite reused in more than one scene can carry different Behavior parameters in each. The export includes marker dependencies for the scoped bindings that participate in the publication.
 

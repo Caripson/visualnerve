@@ -1,15 +1,19 @@
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { StudioRunState, StudioWorkerUpdate } from '../../src/simulation/protocol';
+import type { StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace } from './fixtures';
+import { openExport, preview, review } from './player-preview-fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
 
 test.use({ hasTouch: true });
 
-async function openStudio(page: Page) {
+async function openStudio(page: Page, file: Parameters<Locator['setInputFiles']>[0] = project) {
   await openWorkspace(page);
-  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(file);
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
 }
 
@@ -106,7 +110,13 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
 test('a Stage button jumps to its saved marker by mouse, touch and keyboard in Preview and Player', async ({
   page,
 }) => {
-  await openStudio(page);
+  const playable = JSON.parse(await readFile(project, 'utf8')) as StudioEnvelope;
+  delete authored(playable).behaviorInstances;
+  await openStudio(page, {
+    name: 'stage-marker-player.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(playable)),
+  });
   const stage = page.locator('.studio-stage');
   const score = page.getByRole('region', { name: 'Score controls', exact: true });
   await score.getByText('Markers and cues', { exact: true }).click();
@@ -161,4 +171,45 @@ test('a Stage button jumps to its saved marker by mouse, touch and keyboard in P
   await expect(score.getByText('Live frame 30', { exact: true })).toBeVisible();
   await score.getByRole('button', { name: 'Stop run', exact: true }).click();
   expect(authored(await exportStudio(page))).toEqual(saved);
+
+  const member = saved.cast.find(({ name }) => name === 'Open review')!;
+  const sprite = saved.sprites.find(({ castId }) => castId === member.id)!;
+  await page.context().addInitScript(() => {
+    const observed = window as Window & { markerButtonState?: StudioRunState };
+    window.Worker = class extends window.Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
+          if (data.kind === 'studio-state') observed.markerButtonState = data.state;
+        });
+      }
+    };
+  });
+  const exportDialog = await openExport(page);
+  await review(exportDialog);
+  const { tab, player } = await preview(page.context(), exportDialog, title);
+  try {
+    await player.getByRole('button', { name: 'Open review', exact: true }).press('Enter');
+    await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        tab.evaluate(
+          () => (window as Window & { markerButtonState?: StudioRunState }).markerButtonState,
+        ),
+      )
+      .toMatchObject({
+        inputs: [{ intent: { kind: 'sprite-activate', spriteId: sprite.id, input: 'keyboard' } }],
+        trace: expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'spriteActivation',
+            spriteId: sprite.id,
+            input: 'keyboard',
+            outcome: 'handled',
+          }),
+        ]),
+      });
+  } finally {
+    await tab.close();
+  }
 });

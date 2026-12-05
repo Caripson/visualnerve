@@ -2234,17 +2234,14 @@ function StudioWorkspaceView({
           if (active.state?.preview)
             throw new Error('Return to live Score to use Stage interactions.');
           const { spriteId, input } = activation;
-          const scripted = active.spriteActivationIds?.has(spriteId);
-          const markerId = scripted ? undefined : studioStageButtonMarker(active.project, spriteId);
-          const intent = scripted
-            ? ({ kind: 'sprite-activate', spriteId, input } as const)
-            : markerId
-              ? ({ kind: 'goto', markerId } as const)
-              : undefined;
-          if (!intent) throw new Error('This Stage sprite has no activation in the captured run.');
+          if (
+            !active.spriteActivationIds?.has(spriteId) &&
+            !studioStageButtonMarker(active.project, spriteId)
+          )
+            throw new Error('This Stage sprite has no activation in the captured run.');
           const confirmed = await sendPlaybackInput(
             active.id,
-            { kind: 'studio-input', intent },
+            { kind: 'studio-input', intent: { kind: 'sprite-activate', spriteId, input } },
             activationScope,
           );
           if (!confirmed) return;

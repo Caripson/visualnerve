@@ -9,6 +9,7 @@ import type {
 } from '../../src/simulation/protocol';
 import { createEmptySimulationModel } from '../../src/simulation/starter';
 import type { StudioBridgeProjection } from '../../src/studio/bridge-commands';
+import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import { openWorkspace } from './fixtures';
 import {
   actor,
@@ -310,6 +311,151 @@ test('MCP Reset supersedes a pending Stage activation from the editor or REST', 
     expect(await mcp<Graph>(diagram)).toEqual(saved);
   } finally {
     await gate.dispose();
+    await request.dispose();
+  }
+});
+
+test('marker-only Stage buttons share the browser and bridge activation boundary', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = blankGraph('Marker-only Stage activation parity');
+  const project = emptyStudioProject();
+  const sceneId = randomUUID();
+  const channelId = randomUUID();
+  const spriteId = randomUUID();
+  const castId = randomUUID();
+  const exit = { id: randomUUID(), sceneId, frame: 15, name: 'Leave the button span' };
+  const target = { id: randomUUID(), sceneId, frame: 30, name: 'Button destination' };
+  project.scenes = [{ id: sceneId, name: 'Button eligibility', frameCount: 900 }];
+  project.channels = [{ id: channelId, sceneId, name: 'Stage button' }];
+  project.cast = [
+    {
+      id: castId,
+      name: 'Continue',
+      content: { kind: 'button', text: 'Continue', action: { kind: 'goto', markerId: target.id } },
+    },
+  ];
+  project.sprites = [
+    {
+      id: spriteId,
+      castId,
+      name: 'Continue',
+      transform: { xPx: 10, yPx: 10, widthPx: 90, heightPx: 30, rotationRad: 0 },
+      opacity: 1,
+    },
+  ];
+  project.spans = [{ id: randomUUID(), spriteId, channelId, firstFrame: 0, endFrame: 10 }];
+  project.markers = [exit, target];
+  project.cues = [0, exit.frame, target.frame].map((frame) => ({
+    id: randomUUID(),
+    sceneId,
+    frame,
+    action: { kind: 'wait', signal: `continue-${frame}` },
+  }));
+  project.stageFrame = { widthPx: 300, heightPx: 170, background: '#ffffff' };
+  graph.diagram.settings.studio = project;
+  const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'marker-button-parity.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    await connectBridge(page, request, bridge);
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const diagram = `/diagrams/${graph.diagram.id}`;
+    const saved = await rest<Graph>(diagram);
+    const stage = page.locator('.studio-dock-stage');
+    await stage.getByRole('button', { name: 'Preview Stage', exact: true }).click();
+    const activate = stage.getByRole('button', { name: 'Continue', exact: true });
+    await activate.press('Enter');
+    const readStudio = () => rest<{ activeRunId?: string }>(`${diagram}/studio`);
+    await expect.poll(async () => (await readStudio()).body.activeRunId).toBeTruthy();
+    const { activeRunId } = (await readStudio()).body;
+    const run = `${diagram}/studio/runs/${activeRunId}`;
+    const controls = `${run}/controls`;
+    type Run = { id: string; state: StudioRunState; acceptedActivationTick?: number };
+    const read = async () => (await rest<Run>(run)).body;
+    const reset = async () => {
+      expect((await mcp(controls, 'POST', { kind: 'reset' })).status).toBe(200);
+      await expect.poll(read).toMatchObject({
+        id: activeRunId,
+        state: { tick: 0, status: 'paused', pendingInputs: 0, inputs: [] },
+      });
+    };
+    const queueExit = async () => {
+      expect((await rest(controls, 'POST', { kind: 'goto', markerId: exit.id })).status).toBe(200);
+      await expect.poll(read).toMatchObject({ state: { status: 'paused', pendingInputs: 1 } });
+    };
+    const observation = async (
+      frame: number,
+      outcome: 'handled' | 'inactive',
+      input: 'keyboard' | 'api',
+    ) => {
+      await expect
+        .poll(async () => (await read()).state)
+        .toMatchObject({
+          score: { position: { sceneId, frame } },
+          trace: expect.arrayContaining([
+            expect.objectContaining({
+              kind: 'spriteActivation',
+              spriteId,
+              input,
+              outcome,
+              tick: 0,
+            }),
+          ]),
+        });
+      const { state } = await read();
+      expect(state.inputs.at(-1)).toMatchObject({
+        tick: 0,
+        intent: { kind: 'sprite-activate', spriteId, input },
+      });
+      return {
+        position: state.score.position,
+        inputs: state.inputs.map((entry) => {
+          if (entry.intent.kind !== 'sprite-activate') return entry;
+          const { input: _input, ...intent } = entry.intent;
+          return { ...entry, intent };
+        }),
+        trace: state.trace.map((row) => {
+          if (row.kind !== 'spriteActivation') return row;
+          const { input: _input, ...event } = row;
+          return event;
+        }),
+      };
+    };
+    const editor = await observation(target.frame, 'handled', 'keyboard');
+    await reset();
+    const input = { kind: 'sprite-activate', spriteId };
+    const accepted = await rest<Run>(controls, 'POST', input);
+    expect(accepted).toMatchObject({ status: 200, body: { acceptedActivationTick: 0 } });
+    expect((await mcp(controls, 'POST', { kind: 'play' })).status).toBe(200);
+    expect(await observation(target.frame, 'handled', 'api')).toEqual(editor);
+
+    await reset();
+    await queueExit();
+    await activate.press('Enter');
+    const inactiveEditor = await observation(exit.frame, 'inactive', 'keyboard');
+    await reset();
+    await queueExit();
+    expect(await mcp<Run>(controls, 'POST', input)).toMatchObject({
+      status: 200,
+      body: { acceptedActivationTick: 0 },
+    });
+    expect((await rest(controls, 'POST', { kind: 'play' })).status).toBe(200);
+    expect(await observation(exit.frame, 'inactive', 'api')).toEqual(inactiveEditor);
+    expect(await mcp<Graph>(diagram)).toEqual(saved);
+  } finally {
     await request.dispose();
   }
 });

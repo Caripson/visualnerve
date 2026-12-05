@@ -529,6 +529,104 @@ it('dispatches only packaged Chart activations and journals the bound marker on 
   runtime.clear();
 });
 
+it('uses the acknowledged Stage input for a marker-only button before and after Reset', async () => {
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const sceneId = crypto.randomUUID();
+  const channelId = crypto.randomUUID();
+  const spriteId = crypto.randomUUID();
+  const castId = crypto.randomUUID();
+  const exit = { id: crypto.randomUUID(), sceneId, frame: 15, name: 'Leave the button span' };
+  const destination = { id: crypto.randomUUID(), sceneId, frame: 30, name: 'Button destination' };
+  project.scenes = [{ id: sceneId, name: 'Marker button', frameCount: 900 }];
+  project.channels = [{ id: channelId, sceneId, name: 'Button channel' }];
+  project.cast = [
+    {
+      id: castId,
+      name: 'Continue',
+      content: {
+        kind: 'button',
+        text: 'Continue',
+        action: { kind: 'goto', markerId: destination.id },
+      },
+    },
+  ];
+  project.sprites = [
+    {
+      id: spriteId,
+      castId,
+      name: 'Continue',
+      transform: { xPx: 10, yPx: 10, widthPx: 90, heightPx: 30, rotationRad: 0 },
+      opacity: 1,
+    },
+  ];
+  project.spans = [{ id: crypto.randomUUID(), spriteId, channelId, firstFrame: 0, endFrame: 10 }];
+  project.markers = [exit, destination];
+  project.cues = [0, exit.frame, destination.frame].map((frame) => ({
+    id: crypto.randomUUID(),
+    sceneId,
+    frame,
+    action: { kind: 'wait', signal: `continue-${frame}` },
+  }));
+  const { content } = projectStudioPlayer(
+    withStudioProject(graph, project),
+    { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const { open } = workers();
+  const acknowledge = vi.fn<(intent: StudioActivationIntent, signal?: AbortSignal) => void>();
+  const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+    const client = open(capture, update);
+    return {
+      ...client,
+      async sendActivation(intent: StudioActivationIntent, signal?: AbortSignal) {
+        signal?.throwIfAborted();
+        acknowledge(intent, signal);
+        client.send({ kind: 'studio-input', intent });
+        return 0;
+      },
+    };
+  });
+  const activate = { kind: 'sprite-activate', spriteId, input: 'keyboard' } as const;
+  await runtime.activateSprite(spriteId, 'keyboard');
+  expect(acknowledge).toHaveBeenCalledExactlyOnceWith(activate, expect.any(AbortSignal));
+  expect(runtime.getState().live).toMatchObject({
+    score: { position: { sceneId, frame: destination.frame } },
+    inputs: [{ intent: activate, tick: 0 }],
+    trace: expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'spriteActivation',
+        spriteId,
+        input: 'keyboard',
+        outcome: 'handled',
+      }),
+    ]),
+  });
+
+  await runtime.reset();
+  const leave = { kind: 'goto', markerId: exit.id } as const;
+  open.mock.results[0]!.value.send({ kind: 'studio-input', intent: leave });
+  await runtime.activateSprite(spriteId, 'keyboard');
+  expect(acknowledge).toHaveBeenCalledTimes(2);
+  expect(open).toHaveBeenCalledOnce();
+  expect(runtime.getState().live).toMatchObject({
+    score: { position: { sceneId, frame: exit.frame } },
+    inputs: [
+      { intent: leave, tick: 0 },
+      { intent: activate, tick: 0 },
+    ],
+    trace: expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'spriteActivation',
+        spriteId,
+        input: 'keyboard',
+        outcome: 'inactive',
+      }),
+    ]),
+  });
+  runtime.clear();
+});
+
 it('continues an Explain run at the next marker and uses a new run for a reset entry', async () => {
   const graph = (JSON.parse(queueFile) as StudioEnvelope).graph;
   const project = getStudioProject(graph)!;

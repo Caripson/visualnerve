@@ -423,15 +423,12 @@ export class StudioPlayerRuntime {
     signal?: AbortSignal,
   ) {
     return this.enqueue(async () => {
-      const scripted = this.spriteActivationIds.has(spriteId);
-      const markerId = scripted ? undefined : studioStageButtonMarker(this.project, spriteId);
-      const intent = scripted
-        ? ({ kind: 'sprite-activate', spriteId, input } as const)
-        : markerId
-          ? ({ kind: 'goto', markerId } as const)
-          : undefined;
-      if (!intent) throw new Error('Choose a saved Stage activation.');
-      await this.activate(intent, selection, signal);
+      if (
+        !this.spriteActivationIds.has(spriteId) &&
+        !studioStageButtonMarker(this.project, spriteId)
+      )
+        throw new Error('Choose a saved Stage activation.');
+      await this.activate({ kind: 'sprite-activate', spriteId, input }, selection, signal);
     }, signal);
   }
 
@@ -444,7 +441,7 @@ export class StudioPlayerRuntime {
   }
 
   private async activate(
-    intent: StudioActivationIntent | { kind: 'goto'; markerId: string },
+    intent: StudioActivationIntent,
     selection?: PlayerRunSelection,
     requestSignal?: AbortSignal,
   ) {
@@ -460,7 +457,7 @@ export class StudioPlayerRuntime {
     if (ended(live)) throw new Error('Reset the presentation before activating an object.');
     if (live?.preview) throw new Error('Return to live Score to use interactions.');
     const client = run.client;
-    if (intent.kind !== 'goto' && client?.sendActivation) {
+    if (client?.sendActivation) {
       await this.confirmInput(
         signal,
         'The activation could not be confirmed. It may have been accepted.',
