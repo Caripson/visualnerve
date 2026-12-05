@@ -273,6 +273,22 @@ test.describe('Stage touch input', () => {
 
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(page.locator('.application')).toHaveAttribute('data-compact-layout', 'true');
+    await expect(page.locator('.studio-dock-stage')).toHaveAttribute('data-split', 'true');
+    // Let the camera center the framed artwork and its rightmost sprite in the split Stage.
+    await expect
+      .poll(() =>
+        stage.evaluate((viewport, spriteId) => {
+          const bounds = viewport.getBoundingClientRect();
+          const frame = viewport.querySelector('[data-stage-frame]')!.getBoundingClientRect();
+          const sprite = viewport
+            .querySelector(`[data-sprite-id="${spriteId}"]`)!
+            .getBoundingClientRect();
+          const horizontal = frame.left - bounds.left - (bounds.right - sprite.right);
+          const vertical = frame.top - bounds.top - (bounds.bottom - frame.bottom);
+          return Math.max(Math.abs(horizontal), Math.abs(vertical));
+        }, stageId(12)),
+      )
+      .toBeLessThan(1);
     await expect.poll(() => centerHit(first)).toBe(true);
     await expect.poll(() => centerHit(last)).toBe(false);
     const canvasBounds = await stage.boundingBox();
