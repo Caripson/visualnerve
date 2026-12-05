@@ -7,6 +7,7 @@ import {
   getStudioProject,
   type StudioEnvelope,
   type StudioExplainStep,
+  type StudioExploreControl,
 } from '../../src/studio/document';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
@@ -94,6 +95,7 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
   const included = await review(dialog);
   await expect(included.getByText('Model assumptions', { exact: true })).toHaveCount(0);
   await expect(included.getByText('Included descriptions', { exact: true })).toHaveCount(0);
+  await expect(included.getByText(/^(Viewer|Internal) controls · /)).toHaveCount(0);
   await included.getByText('Included physics bodies (3)', { exact: true }).click();
   await expect(included.getByText(/planck@1\.4\.2 · 50 ticks per physics step/)).toContainText(
     '80 px/m · Gravity 9.81 m/s² downward',
@@ -286,6 +288,25 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   graph.nodes.push(excluded);
   const project = getStudioProject(graph)!;
   const [load, primary, reserve] = project.exploreControls!;
+  const staffing: StudioExploreControl = {
+    id: crypto.randomUUID(),
+    label: 'Staffing',
+    help: '',
+    unit: 'workers',
+    target: {
+      kind: 'work-capacity',
+      nodeId: graph.nodes.find(({ title }) => title === 'Primary path')!.id,
+    },
+    input: {
+      kind: 'choice',
+      initial: 2,
+      options: [
+        { label: 'One worker', value: 1 },
+        { label: 'Two workers', value: 2 },
+      ],
+    },
+  };
+  project.exploreControls!.push(staffing);
   const step = (title: string, exploreControlIds?: string[]): StudioExplainStep => ({
     id: crypto.randomUUID(),
     title,
@@ -296,7 +317,7 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     ...(exploreControlIds === undefined ? {} : { exploreControlIds }),
   });
   const steps = [
-    step('Try the routes', [reserve.id, primary.id, load.id]),
+    step('Try the routes', [reserve.id, primary.id, load.id, staffing.id]),
     step('Observe only', []),
     step('Inspect the model'),
   ];
@@ -316,9 +337,28 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   const dialog = await openExport(page);
   for (const { title } of steps)
     await dialog.getByRole('checkbox', { name: title, exact: true }).check();
-  for (const { label } of [load, primary])
+  for (const { label } of [load, primary, staffing])
     await dialog.getByRole('checkbox', { name: label, exact: true }).check();
   const included = await review(dialog);
+  const viewerSummary = 'Viewer controls · Offered load, Primary route, Staffing';
+  const internalSummary = 'Internal controls · Reserve route';
+  const values = (summary: string) =>
+    included
+      .locator('details')
+      .filter({ has: page.getByText(summary, { exact: true }) })
+      .locator('dd');
+  await expect(values(viewerSummary).first()).toBeHidden();
+  await expect(values(internalSummary).first()).toBeHidden();
+  await included.getByText(viewerSummary, { exact: true }).press('Enter');
+  await included.getByText(internalSummary, { exact: true }).press('Enter');
+  await expect(values(viewerSummary).first()).toBeVisible();
+  await expect(values(internalSummary).first()).toBeVisible();
+  await expect(values(viewerSummary)).toHaveText([
+    '3600 items/hour',
+    'On',
+    'Two workers (2 workers)',
+  ]);
+  await expect(values(internalSummary)).toHaveText(['On']);
   const reviewedAssumptions = included.getByText(assumptions, { exact: true });
   await expect(reviewedAssumptions).toBeHidden();
   await included.getByText('Model assumptions', { exact: true }).press('Enter');
@@ -346,17 +386,17 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   const stepDetails = (title: string) =>
     included.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
   await expect(stepDetails(steps[0].title)).toContainText(
-    'Explore controls and readout · Primary route, Offered load',
+    'Explore controls and readout · Primary route, Offered load, Staffing',
   );
   await expect(stepDetails(steps[0].title)).toContainText(
-    'Excluded from package controls · Reserve route',
+    'Retained as internal controls · Reserve route',
   );
   await expect(stepDetails(steps[1].title)).toContainText('No viewer Explore controls');
   await expect(stepDetails(steps[1].title)).toContainText(
-    'Hidden in this step · Offered load, Primary route',
+    'Hidden in this step · Offered load, Primary route, Staffing',
   );
   await expect(stepDetails(steps[2].title)).toContainText(
-    'Explore controls and readout · Offered load, Primary route',
+    'Explore controls and readout · Offered load, Primary route, Staffing',
   );
 
   const { tab, player } = await preview(context, dialog, graph.diagram.name);
@@ -365,14 +405,21 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   const controls = player.getByRole('region', { name: 'Explore controls', exact: true });
   const headings = controls.getByRole('heading', { level: 3 });
   const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
-  await expect(headings).toHaveText([load.label, primary.label]);
+  await expect(headings).toHaveText([load.label, primary.label, staffing.label]);
+  await expect(
+    controls.getByRole('spinbutton', { name: 'Offered load value', exact: true }),
+  ).toHaveValue('3600');
+  await expect(controls.getByRole('checkbox', { name: primary.label, exact: true })).toBeChecked();
+  await expect(controls.getByRole('combobox', { name: staffing.label, exact: true })).toHaveValue(
+    '2',
+  );
   await button(player, 'Explain').click();
   const currentStep = player.getByRole('region', { name: 'Current Explain step', exact: true });
   const status = player.getByLabel('Playback status', { exact: true });
   const clock = player.getByText(/^Simulation /);
   await expect(currentStep.getByRole('heading')).toHaveText(steps[0].title);
   await expect(currentStep.getByText('Experiment paused', { exact: true })).toBeVisible();
-  await expect(headings).toHaveText([primary.label, load.label]);
+  await expect(headings).toHaveText([primary.label, load.label, staffing.label]);
   await expect(readout).toContainText('Primary route: On');
   await expect(readout).not.toContainText('Reserve route:');
   await expect(status).toHaveText('Paused');
@@ -380,6 +427,8 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   await button(player, 'Play').click();
   await expect(status).toHaveText('Playing');
   await expect(clock).not.toHaveText('Simulation 0.000 s');
+  await expect(readout).toContainText('Offered load: 3600 items/hour');
+  await expect(readout).toContainText('Staffing: Two workers (2 workers)');
   await button(player, 'Pause').click();
   await expect(status).toHaveText('Paused');
   await controls.getByRole('checkbox', { name: primary.label, exact: true }).click();
@@ -397,7 +446,7 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     .getByRole('combobox', { name: 'Explain step', exact: true })
     .selectOption({ label: steps[2].title });
   await expect(currentStep.getByRole('heading')).toHaveText(steps[2].title);
-  await expect(headings).toHaveText([load.label, primary.label]);
+  await expect(headings).toHaveText([load.label, primary.label, staffing.label]);
   await expect(readout).toContainText('Primary route: Off');
   await expect(readout).not.toContainText('Reserve route:');
   await button(player, 'Reset').click();
@@ -424,10 +473,11 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   expect(content.graph.nodes.some(({ title }) => title === excluded.title)).toBe(false);
   const packed = getStudioProject(content.graph)!;
   expect(packed.scenes).toEqual([]);
-  const [packedLoad, packedPrimary, packedReserve] = packed.exploreControls!;
-  expect(content.exposedControlIds).toEqual([packedLoad.id, packedPrimary.id]);
+  const [packedLoad, packedPrimary, packedReserve, packedStaffing] = packed.exploreControls!;
+  expect(packed.exploreControls!.map(({ input }) => input.initial)).toEqual([3600, true, true, 2]);
+  expect(content.exposedControlIds).toEqual([packedLoad.id, packedPrimary.id, packedStaffing.id]);
   expect(packed.explainSteps?.map(({ exploreControlIds }) => exploreControlIds)).toEqual([
-    [packedReserve.id, packedPrimary.id, packedLoad.id],
+    [packedReserve.id, packedPrimary.id, packedLoad.id, packedStaffing.id],
     [],
     undefined,
   ]);

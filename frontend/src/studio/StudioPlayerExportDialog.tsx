@@ -9,7 +9,8 @@ import type { StudioSimulationStart } from '../simulation/service';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { workspace } from '../storage/workspace';
 import { useEditor } from '../state/editor';
-import { getStudioProject, type StudioProjectV1 } from './document';
+import { getStudioProject, type StudioExploreControl, type StudioProjectV1 } from './document';
+import { formatStudioExploreValue } from './explore-controls';
 import type { StudioMediaMime } from './media-definition';
 import {
   studioPlayerExposedControls,
@@ -266,6 +267,36 @@ function PackageDescriptions({ graph }: { graph: Graph }) {
   );
 }
 
+function PackageExploreValues({
+  scope,
+  controls,
+}: {
+  scope: 'Viewer' | 'Internal';
+  controls: readonly StudioExploreControl[];
+}) {
+  if (!controls.length) return null;
+  return (
+    <details>
+      <summary>
+        {scope} controls · {controls.map(({ label }) => label).join(', ')}
+      </summary>
+      <p>
+        {scope === 'Internal'
+          ? 'Starting values applied internally when a run starts.'
+          : 'Starting values for a fresh run.'}
+      </p>
+      <dl>
+        {controls.map((control) => (
+          <div key={control.id}>
+            <dt>{control.label}</dt>
+            <dd>{formatStudioExploreValue(control, control.input.initial)}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
 export function StudioPlayerExportDialog({
   graph,
   initial = {},
@@ -455,7 +486,7 @@ export function StudioPlayerExportDialog({
     prepared?.exploreControls,
     reviewed?.content.exposedControlIds ?? [],
   );
-  const receiverControls = [...exposed.values()];
+  const viewerControls = [...exposed.values()];
   const internalControls = prepared?.exploreControls?.filter(({ id }) => !exposed.has(id)) ?? [];
   const model = reviewed?.content.graph.simulation;
   const modelAssumptions = model?.description?.trim();
@@ -503,11 +534,11 @@ export function StudioPlayerExportDialog({
                   {prepared.explainSteps.map((step) => {
                     const shown = studioPlayerStepControls(exposed, step);
                     const configured = step.exploreControlIds;
-                    const excluded = configured
+                    const retainedInternal = configured
                       ? internalControls.filter(({ id }) => configured.includes(id))
                       : [];
                     const hidden = configured
-                      ? receiverControls.filter(({ id }) => !configured.includes(id))
+                      ? viewerControls.filter(({ id }) => !configured.includes(id))
                       : [];
                     const resetPhysics = step.score?.physicsScenarioId;
                     return (
@@ -527,10 +558,10 @@ export function StudioPlayerExportDialog({
                             ? `Explore controls and readout · ${shown.map(({ label }) => label).join(', ')}`
                             : 'No viewer Explore controls'}
                         </p>
-                        {excluded.length > 0 && (
+                        {retainedInternal.length > 0 && (
                           <p>
-                            Excluded from package controls ·{' '}
-                            {excluded.map(({ label }) => label).join(', ')}
+                            Retained as internal controls ·{' '}
+                            {retainedInternal.map(({ label }) => label).join(', ')}
                           </p>
                         )}
                         {hidden.length > 0 && (
@@ -556,12 +587,8 @@ export function StudioPlayerExportDialog({
                 <p>{modelAssumptions}</p>
               </details>
             )}
-            {receiverControls.length > 0 && (
-              <p>Viewer controls · {receiverControls.map(({ label }) => label).join(', ')}</p>
-            )}
-            {internalControls.length > 0 && (
-              <p>Internal controls · {internalControls.map(({ label }) => label).join(', ')}</p>
-            )}
+            <PackageExploreValues scope="Viewer" controls={viewerControls} />
+            <PackageExploreValues scope="Internal" controls={internalControls} />
             {!!prepared.assets.length && (
               <p>
                 Images included · {prepared.assets.length} ·{' '}

@@ -12,7 +12,9 @@ Package authoring is available in the local Studio development preview. Start th
 4. Choose **Open audience preview** to open the reviewed package in a separate Player tab. The tab receives the exact ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
 5. Choose **Download Player package** to save the same reviewed ZIP as `<project>-player.zip`.
 
-The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it. Internal Explore controls can be included for model or script dependencies. Only controls selected in the export dialog appear as viewer inputs.
+The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it.
+
+Expand **Viewer controls** and **Internal controls** in the review to see the saved starting value of each Explore control carried in the ZIP. Viewer controls are available for the audience to change. Internal controls still apply their saved values to the model when a run starts and can be used by included scripts.
 
 Expand **Model assumptions** in the review to read the model description included in the prepared revision before you open the audience preview or download the ZIP. The same description is available to the audience even when the package or current Explain step has no Explore controls.
 
@@ -20,7 +22,7 @@ Expand **Included descriptions** to read the diagram description and the descrip
 
 When a playable package uses queue-driven reserve closing, the Base scenario and every published model scenario need enabled native model Behaviors. This includes scenarios referenced by published Explain Reset steps. Package review and import identify the affected scenario if this check fails.
 
-An Explain step can choose its own controls. Player shows the controls selected on that step that you also selected for export. The package review shows the controls available for each step. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.
+An Explain step can choose its own controls. Player shows the controls selected on that step that you also selected for export. The package review shows which viewer controls each step displays and which references it retains as internal controls. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.
 
 A published sprite carries its saved presentation property bindings. A Work metric reads the packaged simulation model, and a body binding keeps the physics world and its bodies even when no published sprite is linked to a body. A retained binding with a missing Work node or body stops package preparation. Retarget or remove that binding in Studio before reviewing the package. [Binding sources and fallback](STUDIO_DEV_CONTRACT.md#presentation-property-bindings)
 
