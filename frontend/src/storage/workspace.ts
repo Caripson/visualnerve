@@ -158,6 +158,7 @@ interface WorkspaceJob {
 interface PreferenceFailure {
   message: string;
   value: unknown;
+  reviewedIncarnation?: string;
 }
 function mutatesDocument(path: string, method: string) {
   if (method === 'GET') return false;
@@ -257,6 +258,7 @@ export class Workspace {
   private observer?: () => void;
   private lifecycle = 0;
   private incarnation?: string;
+  private bridgeIncarnation?: string;
   private versions = new Map<string, number>();
   private pending = new Map<string, QueuedSave>();
   private queuedSaves = new Set<QueuedSave>();
@@ -457,9 +459,18 @@ export class Workspace {
       preferenceError: latest ? { key: latest[0], message: latest[1].message } : null,
     });
   }
-  private preferenceError(key: string, value: unknown, error: unknown) {
+  private preferenceError(
+    key: string,
+    value: unknown,
+    error: unknown,
+    reviewedIncarnation?: string,
+  ) {
     this.preferenceFailures.delete(key);
-    this.preferenceFailures.set(key, { value, message: (error as Error).message });
+    this.preferenceFailures.set(key, {
+      value,
+      message: (error as Error).message,
+      reviewedIncarnation,
+    });
     this.publishPreferenceError();
   }
   private acknowledgePreference(key: string, failure?: PreferenceFailure) {
@@ -469,7 +480,15 @@ export class Workspace {
   }
   async retryPreference(key: string) {
     const failure = this.preferenceFailures.get(key);
-    if (failure) await this.setPreference(key, failure.value);
+    if (!failure) return;
+    if (
+      failure.reviewedIncarnation !== undefined &&
+      failure.reviewedIncarnation !== this.incarnation
+    ) {
+      this.acknowledgePreference(key, failure);
+      return;
+    }
+    await this.setPreference(key, failure.value);
   }
   private async persist(save: QueuedSave) {
     const { graph, revision, sourcesChanged } = save;
@@ -718,6 +737,12 @@ export class Workspace {
       | { state?: unknown }
       | undefined;
     const incarnation = workspaceIncarnation(preferences.get('workspace-id'), migration);
+    const bridgeWorkspaceChanged =
+      this.bridgeIncarnation !== undefined && this.bridgeIncarnation !== incarnation;
+    this.bridgeIncarnation = incarnation;
+    // The transfer keeps the workspace ID. Revoke its previous bridge grant before
+    // a pending read can return, and remember that revocation through verification.
+    if (bridgeWorkspaceChanged) this.revokeBridgeAccess();
     this.incarnation ??= incarnation;
     const originalIncarnation = this.incarnation;
     const replaced = originalIncarnation !== incarnation;
@@ -733,7 +758,8 @@ export class Workspace {
     );
     if (this.lastBridgeUrl !== undefined && this.lastBridgeUrl !== bridgeUrl) {
       // A different tab can change the shared destination, but not this tab's grant/token.
-      this.revokeBridgeDestination();
+      if (bridgeWorkspaceChanged) bridgeSessionToken().clear();
+      else this.revokeBridgeDestination();
     }
     this.lastBridgeUrl = bridgeUrl;
     const theme =
@@ -1142,7 +1168,7 @@ export class Workspace {
       });
     }
   }
-  private revokeBridgeDestination() {
+  private revokeBridgeAccess() {
     this.accessChoice++;
     this.accessCeiling = 'off';
     this.cancelExternalSvgJobs();
@@ -1150,13 +1176,29 @@ export class Workspace {
       bridge.beginAccessChoice();
       bridge.disconnect();
     }
-    bridgeSessionToken().clear();
     useEditor.setState({ mcpAccess: 'off' });
+  }
+  private revokeBridgeDestination() {
+    this.revokeBridgeAccess();
+    bridgeSessionToken().clear();
+  }
+  private async workspaceSettingsWritable(scope: WorkspaceStorage, revokeAccess = false) {
+    const migration = (await scope.settings.get(WORKSPACE_MIGRATION_SETTING))?.value as
+      | { state?: unknown }
+      | undefined;
+    if (migration?.state !== 'pending-verification') return true;
+    // Migration has already stored Off. An explicit local revocation needs no durable change.
+    if (revokeAccess && (await scope.settings.get('mcp-access'))?.value === 'off') return false;
+    throw new StorageError(
+      409,
+      'Wait for the encrypted transfer to be verified before changing workspace settings.',
+    );
   }
   async updateStudioLayoutSets<T>(change: (stored: unknown) => T): Promise<T> {
     return this.withOperation((job) =>
       job.operation.storage.atomic('rw', ['settings'], async (scope) => {
         await this.requireStorageConsent(scope);
+        await this.workspaceSettingsWritable(scope);
         const key = studioLayoutSetsPreference;
         const entry = await scope.settings.get(key);
         const value = change(entry?.value);
@@ -1181,6 +1223,25 @@ export class Workspace {
         return { collections, workspaceIdentity };
       });
     });
+  }
+  async applyStudioCastCollectionImport(workspaceIdentity: string, apply: () => void) {
+    if (!import.meta.env.DEV && !studioDevEnabled)
+      throw new StorageError(404, 'Open the Studio development workspace.');
+    await this.withOperation((job) =>
+      job.operation.storage.atomic('r', ['settings'], async (scope) => {
+        await this.requireStorageConsent(scope);
+        const current = await studioCastWorkspaceIdentity(scope);
+        await job.check();
+        if (current !== workspaceIdentity || this.incarnation !== workspaceIdentity)
+          throw new StorageError(
+            409,
+            'The workspace changed. Reopen Cast collections before importing.',
+          );
+        // The synchronous editor command queues a save with this same incarnation.
+        // Persistence checks it again in the graph write transaction.
+        apply();
+      }),
+    );
   }
   async updateStudioCastCollections(
     workspaceIdentity: string,
@@ -1220,11 +1281,13 @@ export class Workspace {
     if (key === IMPORT_LIMIT_SETTING) assertImportLimitMb(value);
     if (key === PROJECT_SOURCE_FILE_LIMIT_SETTING) assertProjectSourceFileLimit(value);
     if (key === VOICE_SETTING) assertVoiceId(value);
-    if (key === 'mcp-access' && value !== 'off' && this.connectionWrites)
+    const grantingMcpAccess = key === 'mcp-access' && value !== 'off';
+    if (grantingMcpAccess && this.connectionWrites)
       throw new StorageError(
         409,
         'Wait for the connection address to finish saving before granting MCP access.',
       );
+    const reviewedIncarnation = grantingMcpAccess ? this.incarnation : undefined;
     const lifecycle = this.lifecycle;
     this.settingsRevision++;
     this.preferenceWrites++;
@@ -1235,7 +1298,7 @@ export class Workspace {
     const accessValue = changingConnection ? 'off' : value;
     if (changingConnection) this.connectionWrites++;
     let accessChoice: number | undefined;
-    let refreshConnectionAfterConflict = false;
+    let refreshAfterConflict = false;
     // Revocation closes the live grant before a persisted write can wait on IDB.
     if (changingAccess) {
       accessChoice = ++this.accessChoice;
@@ -1261,13 +1324,34 @@ export class Workspace {
           await this.requireStorageConsent(scope);
           await job.check();
           if (changingAccess && accessChoice !== this.accessChoice) return false;
+          const writable = await this.workspaceSettingsWritable(
+            scope,
+            key === 'mcp-access' && value === 'off',
+          );
+          if (changingAccess && accessChoice !== this.accessChoice) return false;
+          if (!writable) return true;
+          if (reviewedIncarnation !== undefined) {
+            const [identity, migration] = await Promise.all([
+              scope.settings.get('workspace-id'),
+              scope.settings.get(WORKSPACE_MIGRATION_SETTING),
+            ]);
+            if (accessChoice !== this.accessChoice) return false;
+            if (workspaceIncarnation(identity?.value, migration?.value) !== reviewedIncarnation) {
+              this.revokeBridgeAccess();
+              refreshAfterConflict = true;
+              throw new StorageError(
+                409,
+                'The workspace changed. Review workspace access before granting MCP access again.',
+              );
+            }
+          }
           if (key === 'mcp-access') {
             const address = await scope.settings.get('bridge-url');
             const savedAccess = await scope.settings.get('mcp-access');
             const reviewedAddress = workspaceBridgeUrl(address?.value, savedAccess !== undefined);
             if (value !== 'off' && reviewedAddress !== previousBridgeUrl) {
               this.revokeBridgeDestination();
-              refreshConnectionAfterConflict = true;
+              refreshAfterConflict = true;
               throw new StorageError(
                 409,
                 'The bridge address changed. Review the current connection in Settings before granting MCP access again.',
@@ -1320,13 +1404,13 @@ export class Workspace {
         !this.stopped &&
         !(error instanceof StorageError && error.status === 423)
       )
-        this.preferenceError(key, value, error);
+        this.preferenceError(key, value, error, reviewedIncarnation);
       throw error;
     } finally {
       if (lifecycle === this.lifecycle) {
         this.preferenceWrites--;
         if (changingConnection) this.connectionWrites--;
-        if (refreshConnectionAfterConflict) {
+        if (refreshAfterConflict) {
           void this.refresh().catch((error) => {
             if (lifecycle === this.lifecycle && !this.stopped) this.error(error);
           });

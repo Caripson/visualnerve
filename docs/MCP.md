@@ -235,6 +235,8 @@ Saved access and connection changes take effect without reloading the browser pa
 
 Commands recheck access after queue waits and before document writes. If saving a lower access level fails, the current running Workspace retains that restriction through unrelated refreshes. An explicit access choice must save successfully before access can increase again. A failed preference write does not persist that choice across reloads.
 
+Workspace replacement revokes grants in other open tabs when they observe the replacement. This applies when a complete encrypted transfer retains the workspace identifier and connection address. Wait for verification and grant access explicitly from each tab you want to reconnect. A failed grant from the previous workspace cannot be retried on the replacement.
+
 Call `visual_nerve_api_docs` first. Its default compact guide and full `{"document":"openapi"}` response describe both canonical definitions and playback. Commands use `visual_nerve_request` with paths that omit `/api/v1`.
 
 To discover one command without reading unrelated schemas, call:

@@ -32,10 +32,11 @@ interface StudioCastCollectionsProps {
   project?: StudioProjectV1;
   selectedCastId?: string;
   onImport: (
+    workspaceIdentity: string,
     collection: StudioCastCollection,
     selection: StudioCastCollectionSelection,
     markerTargets: Readonly<Record<string, string>>,
-  ) => void;
+  ) => Promise<void>;
   close: () => void;
 }
 
@@ -319,7 +320,7 @@ export function StudioCastCollections({
   const [draft, setDraft] = useState<ImportDraft>();
   const [picked, setPicked] = useState<EntryKey>();
   const [name, setName] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [savedName, setSavedName] = useState('');
 
@@ -414,10 +415,10 @@ export function StudioCastCollections({
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!count || saving || !catalog) return;
+    if (!count || submitting || !catalog) return;
     setError('');
     setSavedName('');
-    setSaving(true);
+    setSubmitting(true);
     try {
       const saved = createStudioCastCollection(graph, name, selection);
       const key = studioCastCollectionNameKey(saved.name);
@@ -437,19 +438,22 @@ export function StudioCastCollections({
     } catch (issue) {
       setError(issueText(issue));
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   }
 
-  function importSelection(event: FormEvent) {
+  async function importSelection(event: FormEvent) {
     event.preventDefault();
-    if (!collection || !preview || unresolved) return;
+    if (!catalog || !collection || !preview || unresolved || submitting) return;
     setError('');
+    setSubmitting(true);
     try {
-      onImport(collection, selection, targets);
+      await onImport(catalog.workspaceIdentity, collection, selection, targets);
       close();
     } catch (issue) {
       setError(issueText(issue));
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -458,7 +462,7 @@ export function StudioCastCollections({
       title="Cast collections"
       close={close}
       wide
-      dismissible={!saving}
+      dismissible={!submitting}
       className="studio-cast-collections"
     >
       {collections ? (
@@ -467,7 +471,7 @@ export function StudioCastCollections({
             <button
               type="button"
               aria-pressed={mode === 'import'}
-              disabled={saving}
+              disabled={submitting}
               onClick={() => chooseMode('import')}
             >
               Import from collection
@@ -475,7 +479,7 @@ export function StudioCastCollections({
             <button
               type="button"
               aria-pressed={mode === 'save'}
-              disabled={saving}
+              disabled={submitting}
               onClick={() => chooseMode('save')}
             >
               Save selection
@@ -484,22 +488,14 @@ export function StudioCastCollections({
           {mode === 'import' && !collection ? (
             <p>Save a selection to start your first Cast collection.</p>
           ) : (
-            <form
-              onSubmit={
-                mode === 'save'
-                  ? (event) => {
-                      void save(event);
-                    }
-                  : importSelection
-              }
-            >
+            <form onSubmit={mode === 'save' ? save : importSelection}>
               {mode === 'save' ? (
                 <Field title="Collection name">
                   <input
                     value={name}
                     onChange={(event) => setName(event.currentTarget.value)}
                     maxLength={studioCastCollectionLimits.name}
-                    disabled={saving}
+                    disabled={submitting}
                     required
                   />
                 </Field>
@@ -507,6 +503,7 @@ export function StudioCastCollections({
                 <Field title="Collection">
                   <select
                     value={collection?.id}
+                    disabled={submitting}
                     onChange={(event) => {
                       setPickedCollection(event.currentTarget.value);
                       setDraft(undefined);
@@ -524,7 +521,7 @@ export function StudioCastCollections({
               )}
               {candidates.length || definitions.length ? (
                 <div className="studio-cast-collection-browser">
-                  <div className="studio-cast-collection-lists" inert={saving || undefined}>
+                  <div className="studio-cast-collection-lists" inert={submitting || undefined}>
                     <EntryList
                       kind="memberIds"
                       entries={candidates.map((entry) => ({
@@ -584,11 +581,12 @@ export function StudioCastCollections({
                   className="primary"
                   type="submit"
                   disabled={
-                    mode === 'save' ? !count || !name.trim() || saving : !preview || unresolved
+                    submitting ||
+                    (mode === 'save' ? !count || !name.trim() : !preview || unresolved)
                   }
                 >
                   {mode === 'save'
-                    ? saving
+                    ? submitting
                       ? 'Saving collection…'
                       : 'Save collection'
                     : 'Import selected'}

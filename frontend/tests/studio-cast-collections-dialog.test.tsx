@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { StorageError } from '../src/model/errors';
 import { blankGraph } from '../src/model/types';
 import { workspace } from '../src/storage/workspace';
+import { createStudioCastCollection } from '../src/studio/cast-collections';
 import { emptyStudioProject } from '../src/studio/document';
 import { StudioCastCollections } from '../src/studio/StudioCastCollections';
 
@@ -63,4 +64,36 @@ it('keeps the catalog identity on save and allows a fresh save after reopening',
   expect(await screen.findByText('Saved Title cards.')).toBeInTheDocument();
   expect(updateCatalog).toHaveBeenNthCalledWith(2, 'replaced-workspace', expect.any(Function));
   expect(readCatalog).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the collection open when its original workspace rejects an import', async () => {
+  const graph = blankGraph('Storyboard');
+  const project = emptyStudioProject();
+  const member = {
+    id: crypto.randomUUID(),
+    name: 'Title',
+    content: { kind: 'text' as const, text: 'Storyboard opening' },
+  };
+  project.cast.push(member);
+  graph.diagram.settings.studio = project;
+  const selection = { memberIds: [member.id], behaviorIds: [] };
+  const collection = createStudioCastCollection(graph, 'Title cards', selection);
+  vi.mocked(workspace.readStudioCastCollections).mockResolvedValueOnce({
+    workspaceIdentity: 'original-workspace',
+    collections: [collection],
+  });
+  const close = vi.fn();
+  const message = 'The workspace changed. Reopen Cast collections before importing.';
+  const onImport = vi.fn().mockRejectedValueOnce(new StorageError(409, message));
+  render(
+    <StudioCastCollections graph={graph} project={project} close={close} onImport={onImport} />,
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Import selected' }));
+
+  expect(onImport).toHaveBeenCalledOnce();
+  expect(onImport).toHaveBeenCalledWith('original-workspace', collection, selection, {});
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Import selected' })).toBeEnabled();
 });

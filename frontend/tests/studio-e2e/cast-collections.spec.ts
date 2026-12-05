@@ -178,6 +178,141 @@ async function openCollections(page: Page) {
   return dialog;
 }
 
+test('rejects a stale Cast import after another tab replaces the same project from backup', async ({
+  page,
+  context,
+}) => {
+  const projectName = 'Restore the same Stage project';
+  const memberName = 'Title artwork';
+  const restoredText = 'Saved title in the backup';
+  const staleText = 'An older catalog must not copy this title';
+  const restoredCollection = 'Saved titles';
+  const staleCollection = 'Titles added after the backup';
+  const graph = blankGraph(projectName);
+  const studio = emptyStudioProject();
+  const castId = randomUUID();
+  const spriteId = randomUUID();
+  studio.cast.push({ id: castId, name: memberName, content: { kind: 'text', text: restoredText } });
+  studio.sprites.push({
+    id: spriteId,
+    name: memberName,
+    castId,
+    opacity: 1,
+    transform: { xPx: 20, yPx: 30, widthPx: 240, heightPx: 80, rotationRad: 0 },
+  });
+  graph.diagram.settings.studio = studio;
+  const password = await openWorkspace(page);
+  const workspaceUrl = page.url();
+  await importProject(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
+  const title = (tab: Page) =>
+    tab.locator(`.studio-dock-stage [data-sprite-id="${spriteId}"] .studio-stage-shape`);
+  await expect(title(page)).toHaveText(restoredText);
+
+  const saveCollection = async (name: string) => {
+    await castPanel(page).getByRole('button', { name: memberName, exact: true }).click();
+    const dialog = await openCollections(page);
+    await dialog.getByRole('button', { name: 'Save selection', exact: true }).click();
+    await dialog.getByRole('textbox', { name: 'Collection name', exact: true }).fill(name);
+    await dialog.getByRole('button', { name: 'Save collection', exact: true }).click();
+    await expect(dialog.getByRole('status')).toHaveText(`Saved ${name}.`);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  };
+  await saveCollection(restoredCollection);
+  const settings = (tab: Page) =>
+    tab.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+  await settings(page);
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export all data', exact: true }).click();
+  const backup = await readFile((await (await downloaded).path())!);
+  await expect(page.getByText(/^Encrypted backup downloaded\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+  await castPanel(page).getByRole('button', { name: 'Edit content', exact: true }).click();
+  const content = page.getByRole('form', { name: 'Cast content', exact: true });
+  await content.getByRole('textbox', { name: 'Text', exact: true }).fill(staleText);
+  await content.getByRole('button', { name: 'Save content', exact: true }).click();
+  await expect(title(page)).toHaveText(staleText);
+  await saveCollection(staleCollection);
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  const stale = await openCollections(page);
+  await stale
+    .getByRole('combobox', { name: 'Collection', exact: true })
+    .selectOption({ label: staleCollection });
+  const stalePreview = stale.getByRole('region', { name: 'Collection preview', exact: true });
+  await expect(stalePreview.getByText(staleText, { exact: true })).toBeVisible();
+
+  const sibling = await context.newPage();
+  try {
+    const unlock = async () => {
+      await sibling.getByLabel('Workspace password', { exact: true }).fill(password);
+      await sibling.getByRole('button', { name: 'Unlock', exact: true }).click();
+    };
+    await sibling.goto(workspaceUrl);
+    await unlock();
+    await expect(title(sibling)).toHaveText(staleText);
+    await settings(sibling);
+    await sibling.getByLabel('Restore backup file').setInputFiles({
+      name: 'cast-replacement.json',
+      mimeType: 'application/json',
+      buffer: backup,
+    });
+    const backupDialog = sibling.getByRole('dialog', {
+      name: 'Unlock encrypted backup',
+      exact: true,
+    });
+    await backupDialog.getByLabel('Backup password', { exact: true }).fill(password);
+    await backupDialog.getByRole('button', { name: 'Read backup', exact: true }).click();
+    const restore = sibling.getByRole('dialog', {
+      name: 'Import Visual Nerve backup',
+      exact: true,
+    });
+    await restore.getByLabel('Replace all local data', { exact: true }).check();
+    await restore.getByLabel('Confirm replacement of all local data', { exact: true }).check();
+    await restore.getByRole('button', { name: 'Restore backup', exact: true }).click();
+    await expect(restore).toBeHidden();
+    await expect(title(sibling)).toHaveText(restoredText);
+    await expect(title(page)).toHaveText(restoredText);
+    await expect(stalePreview.getByText(staleText, { exact: true })).toBeVisible();
+    const restored = await exportStudio(sibling);
+    expect(restored.graph.diagram.id).toBe(graph.diagram.id);
+    expect(authored(restored)).toEqual(studio);
+
+    await stale.getByRole('button', { name: 'Import selected', exact: true }).click();
+    const rejection = stale.getByRole('alert');
+    await expect
+      .poll(async () => (await rejection.isVisible()) || !(await stale.isVisible()))
+      .toBe(true);
+    if (!(await stale.isVisible()))
+      await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    expect(authored(await exportStudio(sibling))).toEqual(studio);
+    await expect(rejection).toHaveText(
+      'The workspace changed. Reopen Cast collections before importing.',
+    );
+    await sibling.reload();
+    await unlock();
+    await expect(title(sibling)).toHaveText(restoredText);
+    expect(authored(await exportStudio(sibling))).toEqual(studio);
+
+    await page.keyboard.press('Escape');
+    await expect(stale).toBeHidden();
+    const fresh = await openCollections(page);
+    await expect(
+      fresh.getByRole('option', { name: restoredCollection, exact: true }),
+    ).toHaveJSProperty('selected', true);
+    await expect(fresh.getByRole('option', { name: staleCollection, exact: true })).toHaveCount(0);
+    await fresh.getByRole('button', { name: 'Import selected', exact: true }).click();
+    await expect(fresh).toBeHidden();
+    const imported = authored(await exportStudio(page));
+    expect(imported.cast).toHaveLength(2);
+    expect(byName(imported.cast, `${memberName} (2)`).content).toEqual(studio.cast[0].content);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    expect(authored(await exportStudio(page))).toEqual(studio);
+  } finally {
+    await sibling.close();
+  }
+});
+
 async function approveSource(editor: Locator, definition: BehaviorDefinition) {
   await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
   const review = editor.getByRole('group', { name: `Review ${definition.name}`, exact: true });

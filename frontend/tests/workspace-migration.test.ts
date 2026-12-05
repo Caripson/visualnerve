@@ -7,6 +7,9 @@ import { workspaceStoreNames, type WorkspaceStorage } from '../src/storage/contr
 import { migrateWorkspace, verifyPendingMigration } from '../src/storage/migration';
 import { WORKSPACE_MIGRATION_SETTING } from '../src/storage/migration-settings';
 import { prepareWorkspaceMigration } from '../src/storage/migration-preflight';
+import { studioLayoutSetsPreference, Workspace } from '../src/storage/workspace';
+import { workspaceBridgeUrl } from '../src/integration/access';
+import { useEditor } from '../src/state/editor';
 import {
   migrationCounts,
   migrationDigest,
@@ -404,6 +407,69 @@ describe('exact encrypted workspace transfer', () => {
     expect((await db.settings.get(WORKSPACE_MIGRATION_SETTING))?.value).toMatchObject({
       state: 'verified',
     });
+  });
+
+  it('fences sibling settings writes until transfer verification and lets Off stay a durable no-op', async () => {
+    const graph = await sourceRepo.saveGraph(blankGraph('Settings transfer'), 0);
+    await db.settings.put({ key: 'storage-consent', value: true });
+    const initialEditor = useEditor.getState();
+    const siblingSession = new VaultSession(new VaultRecordStorage(physical.name), cipher);
+    const siblingDb = new EncryptedWorkspaceDatabase(
+      siblingSession,
+      new VaultLogicalRecordCodec(cipher),
+    );
+    const sibling = new Workspace(new Repository(siblingDb));
+    try {
+      await siblingSession.initialize();
+      await siblingSession.unlock(password);
+      expect(siblingSession.getSnapshot().epoch).toBe(session.getSnapshot().epoch);
+      await leavePending(await source.backup());
+      const before = await rawRecords();
+      const layout = vi.fn(() => ({ layouts: ['Editing workspace'] }));
+      const waitForVerification = {
+        status: 409,
+        message:
+          'Wait for the encrypted transfer to be verified before changing workspace settings.',
+      };
+      useEditor.setState({ bridgeUrl: workspaceBridgeUrl(undefined, true) });
+      await expect(sibling.updateStudioLayoutSets(layout)).rejects.toMatchObject(
+        waitForVerification,
+      );
+      expect(layout).not.toHaveBeenCalled();
+      await expect(sibling.setPreference('theme', 'dark')).rejects.toMatchObject(
+        waitForVerification,
+      );
+      await expect(sibling.setPreference('mcp-access', 'write')).rejects.toMatchObject(
+        waitForVerification,
+      );
+
+      useEditor.setState({ mcpAccess: 'write' });
+      const revoke = sibling.setPreference('mcp-access', 'off');
+      expect(useEditor.getState().mcpAccess).toBe('off');
+      await expect(revoke).resolves.toBeUndefined();
+      expect(await db.settings.get('mcp-access')).toEqual({ key: 'mcp-access', value: 'off' });
+      expect(await db.settings.get('bridge-url')).toBeUndefined();
+      expect(await rawRecords()).toEqual(before);
+
+      await expect(verifyPendingMigration(db)).resolves.toMatchObject({
+        status: 'verified',
+        firstDiagramId: graph.diagram.id,
+      });
+      const verifiedLayout = await sibling.updateStudioLayoutSets(layout);
+      expect(await db.settings.get(studioLayoutSetsPreference)).toEqual({
+        key: studioLayoutSetsPreference,
+        value: verifiedLayout,
+      });
+      await sibling.setPreference('theme', 'dark');
+      expect(await db.settings.get('theme')).toEqual({ key: 'theme', value: 'dark' });
+      await sibling.setPreference('mcp-access', 'write');
+      expect(await db.settings.get('mcp-access')).toEqual({ key: 'mcp-access', value: 'write' });
+    } finally {
+      sibling.stop();
+      siblingDb.dispose();
+      await siblingSession.dispose();
+      useEditor.setState(initialEditor);
+    }
   });
 
   it('detects authenticated but changed durable content and leaves the transfer pending', async () => {

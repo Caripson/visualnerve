@@ -51,6 +51,7 @@ const compiledAlphaCases = new RegExp(
     'draws a timed Stage button before it has a marker or a Behavior',
     'drags Cast audio to an exact Score frame without creating a Stage sprite',
     'exports a saved Stage without Score scenes through the editor, REST and MCP',
+    'rejects a stale Cast import after another tab replaces the same project from backup',
     'places a drawn circle at its original Cast size',
     'collapses Score effects as a workspace view',
     'follows the exact active position span through one continuous Score scrub',

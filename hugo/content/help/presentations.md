@@ -138,6 +138,8 @@ Open the destination project and choose **Collections → Import from collection
 
 **References to review** lists IDs used in Behavior event comparisons, including body and collider IDs. **Missing in destination** marks an ID the destination project does not have. Set reference parameters when attaching the copy and update IDs written directly in the source in **Code** before approving and enabling the Behavior. The project export includes copied image originals and exact Behavior sources.
 
+If another tab replaces the workspace from a backup while **Collections** is open, close and reopen it to use the restored collection catalog.
+
 ## Animate a sprite in Studio
 
 In the local Studio development preview, open **Score** and **Stage** from **Window**. Select the sprite's span in Score. Each animated property has its own row. Select a keyframe to edit its value, **Frame offset**, or **Easing to next keyframe**. The ruler displays scene frames. The frame offset is counted from the start of the selected span.

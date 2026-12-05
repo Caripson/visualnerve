@@ -4657,15 +4657,17 @@ function StudioWorkspaceView({
           project={project}
           selectedCastId={castId}
           close={() => setCastCollectionsOpen(false)}
-          onImport={(collection, selection, markerTargets) =>
-            edit('Import Cast collection', (current) => {
-              const copied = importStudioCastCollection(
-                current,
-                collection,
-                selection,
-                markerTargets,
-              );
-              return { graph: copied.graph, castId: copied.memberIds[0] };
+          onImport={(workspaceIdentity, collection, selection, markerTargets) =>
+            workspace.applyStudioCastCollectionImport(workspaceIdentity, () => {
+              edit('Import Cast collection', (current) => {
+                const copied = importStudioCastCollection(
+                  current,
+                  collection,
+                  selection,
+                  markerTargets,
+                );
+                return { graph: copied.graph, castId: copied.memberIds[0] };
+              });
             })
           }
         />

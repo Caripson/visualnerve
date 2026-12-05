@@ -203,6 +203,8 @@ The app validates the complete input before saving. It then writes the destinati
 
 If the tab closes after saving but before verification finishes, the destination keeps a pending-transfer marker. On the next unlock, it verifies that saved copy before initializing the editor or accepting private API/MCP work. **Cancel** also checks for a pending transfer before reopening the editor; it cannot bypass a failed verification. A verification failure keeps the editor closed and leaves the source workspace and transfer file unchanged. Keep those originals so you can investigate or retry without losing your only copy.
 
+Other open tabs wait for verification before saving preferences or Studio layouts. **Off** still disconnects MCP immediately. A tab that held MCP access before the replacement needs a fresh grant in **MCP / API integration** once it has opened the restored workspace.
+
 Browser-local storage acceptance, import limits and connection details remain destination choices. A transfer cannot unlock the destination, accept storage or grant tools permission on your behalf. The source and destination remain independent after success; later changes to either do not appear in the other.
 
 ## Downloaded copies and password changes

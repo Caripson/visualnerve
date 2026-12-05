@@ -79,9 +79,16 @@ intact, keeps destination security/consent choices and integration Off. Ordinary
 Merge/Replace below retains its existing remapping behavior. [Transfer and
 incident key-rotation procedures](../hugo/content/help/settings.md).
 
-Cast Collections waits for an interrupted encrypted transfer to be verified. An
-editor opened before a workspace replacement must reopen Collections before
-saving, even when the replacement carries the same project ID.
+Studio layouts, workspace preferences and Cast Collections wait for an
+interrupted encrypted transfer to be verified. Switching MCP access Off still
+disconnects immediately. The pending copy already has MCP set to Off, so that
+choice can leave its verified records untouched. Open tabs revoke their grants
+when they observe replacement, even when a complete transfer preserves the
+workspace ID. Each tab needs a fresh grant after it adopts the workspace.
+
+A Cast Collections dialog opened before a workspace replacement must reopen
+before saving a selection or importing one into a project, even when the
+replacement carries the same project ID.
 
 Backups use one read transaction across all 14 schema-version-8 stores and include format/schema versions, CSV sources and export date. Diagram JSON includes its primary `dataset` and optional additional `datasets`; older single-source diagrams and backups remain accepted. Import, Merge and Replace remap all source IDs, per-source analyses, relationship endpoints, entity focus, CSV node bindings and saved-view references together. Deleting a diagram deletes every owned source in the same transaction. Malformed imports roll back without partially replacing existing data. They exclude credentials, grants, consent, the browser-local import-byte and ZIP source-file limits, local identity/selection and reminder bookkeeping. See [EXPORT_FORMAT.md](../EXPORT_FORMAT.md).
 
