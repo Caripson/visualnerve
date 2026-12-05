@@ -3,7 +3,7 @@ import type {
   StudioActivationIntent,
   StudioControlCommand,
   StudioExploreIntent,
-  StudioPreviewControl,
+  StudioProjectionControl,
   StudioRunCapture,
   StudioWorkerCommand,
   StudioWorkerUpdate,
@@ -15,7 +15,7 @@ import type { StudioScoreIntent } from '../studio/score-runtime';
 
 type AcknowledgedCommand =
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-play-command' }>, 'requestId'>
-  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-preview-command' }>, 'requestId'>
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-projection-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-explain-command' }>, 'requestId'>
@@ -268,7 +268,7 @@ export function createStudioSimulationClient(
   async function sendInput(
     command: Exclude<
       AcknowledgedCommand,
-      { kind: 'studio-replay' | 'studio-play-command' | 'studio-preview-command' }
+      { kind: 'studio-replay' | 'studio-play-command' | 'studio-projection-command' }
     >,
     signal?: AbortSignal,
   ) {
@@ -291,10 +291,10 @@ export function createStudioSimulationClient(
       if (result.kind !== 'studio-play-result')
         throw new StorageError(500, 'Studio sent an invalid Play response.');
     },
-    sendPreviewControl: async (control: StudioPreviewControl, signal?: AbortSignal) => {
-      const result = await sendAcknowledged({ kind: 'studio-preview-command', control }, signal);
-      if (result.kind !== 'studio-preview-result')
-        throw new StorageError(500, 'Studio sent an invalid preview response.');
+    sendProjectionControl: async (control: StudioProjectionControl, signal?: AbortSignal) => {
+      const result = await sendAcknowledged({ kind: 'studio-projection-command', control }, signal);
+      if (result.kind !== 'studio-projection-result')
+        throw new StorageError(500, 'Studio sent an invalid playback response.');
     },
     sendPhysics: (command: StudioPhysicsCommand, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-physics-command', command }, signal),

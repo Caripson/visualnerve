@@ -93,6 +93,8 @@ To start at a saved Score position, pass `start: {sceneId, frame}` or `start: {m
 
 `play` returns after the Worker accepts the command. During a Score preview it returns 409 and preserves the published preview and its snapshot ID. Send `leave-preview` before Play to resume the same capture. Missing Play confirmation returns 504 after 10 seconds, and playback may have started. Check the original operation receipt and the current run before issuing a fresh command.
 
+`pause` waits for the current simulation boundary to settle and returns the published paused run and `snapshotId`. Both clocks are frozen. An already completed or failed run returns its terminal state. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Confirmation times out after 10 seconds with 504. The same retained operation ID returns the original response through either transport.
+
 ### Replace a Score preview
 
 Check `capabilities.replacePreview` in `GET /studio`. Use **Read + write** to send `preview` with a `position` through the active run's controls. The response includes the published `state.preview.position` and `snapshotId` after the active simulation boundary settles. Use that response's run ID and snapshot ID and read the current saved `baseVersion` from `GET /studio`. Use them in **POST** `/diagrams/{diagramId}/studio/runs`. This body starts at frame 17 of the specified saved scene.

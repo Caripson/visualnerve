@@ -376,6 +376,26 @@ test('rejects Play while previewing and keeps the exact capture available for li
     });
     expect(played.body.state.preview).toBeUndefined();
     expect(await mcp(play)).toEqual(played);
+
+    const pauseOperation = await rest<{ operationId: string }>({
+      path: '/operations',
+      method: 'POST',
+      data: {},
+    });
+    expect(pauseOperation.status).toBe(201);
+    const pause = {
+      ...control,
+      operationId: pauseOperation.body.operationId,
+      data: { kind: 'pause' },
+    };
+    const frozen = await mcp<Run>(pause);
+    expect(frozen).toMatchObject({
+      status: 200,
+      body: { id: started.body.id, status: 'paused', state: { status: 'paused' } },
+    });
+    expect(frozen.body.snapshotId).toBeGreaterThan(played.body.snapshotId);
+    expect(await rest(pause)).toEqual(frozen);
+    expect(await read()).toMatchObject({ status: 200, body: frozen.body });
   } finally {
     await request.dispose();
   }

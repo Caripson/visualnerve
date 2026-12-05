@@ -534,6 +534,8 @@ Send `start: {sceneId, frame}` to start a fresh paused Studio run at the saved S
 
 Send `play` to the run's `/controls` endpoint for confirmed playback. If a Score preview is active, Play returns 409 and preserves the preview. Send `leave-preview` to return to the same live run, then Play. A retry with the same retained `operationId` returns the original response. [Studio run controls](STUDIO_DEV_MCP.md#start-a-studio-run)
 
+Send `pause` to receive the published paused or terminal run and its exact `snapshotId`. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Inspect the active run after a 504 or recover the original operation receipt before issuing a fresh command. [Studio run controls](STUDIO_DEV_MCP.md#start-a-studio-run)
+
 Send `preview` to the same endpoint to receive the requested Score position and its `snapshotId` in the response. `leave-preview` responds with the live projection. A newer preview change can supersede an earlier pending request with 409. Inspect the active run after a 504, since the preview change may already have taken effect. [Replace a Score preview](STUDIO_DEV_MCP.md#replace-a-score-preview)
 
 Send `hold`, `resume`, `next`, `goto` or `signal` to the run's `/controls` endpoint. Success confirms that the Worker queued the input. A terminal run or exhausted input budget returns 409 and preserves the run. An identical retry with the same retained `operationId` returns the original response. [Score inputs](STUDIO_DEV_MCP.md#send-a-score-signal)

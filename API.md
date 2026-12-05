@@ -466,6 +466,8 @@ To initialize a fresh capture at an exact Score position, send `start: {sceneId,
 
 `play` waits for Worker confirmation. Play during a Score preview returns 409 and keeps the preview and its snapshot ID available. Use `leave-preview` to return to the same live run before playing. Missing Play confirmation returns 504 after 10 seconds, and playback may have started. An identical retry with the same retained operation ID returns the original response. [Studio run controls](docs/STUDIO_DEV_MCP.md#start-a-studio-run)
 
+`pause` returns the published paused run and its `snapshotId` after the active simulation boundary settles. A terminal run returns its terminal state. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409. Missing confirmation returns 504 after 10 seconds. [Studio run controls](docs/STUDIO_DEV_MCP.md#start-a-studio-run)
+
 `preview` returns the published Score frame and its `snapshotId`. `leave-preview` returns the published live projection. Both wait for any active simulation boundary to settle. If a newer preview change interrupts an outstanding one, the earlier request returns 409. A missing confirmation returns 504 after 10 seconds. An identical retry with the same retained operation ID returns the original result. [Replace a Score preview](docs/STUDIO_DEV_MCP.md#replace-a-score-preview)
 
 With `capabilities.behaviorFaultPause`, a Studio v4 runtime fault returns `paused` status and `state.behaviorFault` on the run projection. Play and live inputs return 409 until Reset or Stop. Read-only Score preview remains available. [Inspect a Behavior fault](docs/STUDIO_DEV_MCP.md#inspect-a-behavior-fault)

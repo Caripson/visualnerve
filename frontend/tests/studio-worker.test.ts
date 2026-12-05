@@ -785,19 +785,19 @@ describe('Studio mode on the actual simulation worker protocol', () => {
 
     const before = messages.length;
     send({
-      kind: 'studio-preview-command',
+      kind: 'studio-projection-command',
       requestId: 'earlier',
       control: { kind: 'studio-preview', position: normal(5) },
     });
     expect(messages.slice(before)).toEqual([]);
     send({
-      kind: 'studio-preview-command',
+      kind: 'studio-projection-command',
       requestId: 'latest',
       control: { kind: 'studio-preview', position: rush(12) },
     });
     expect(messages.slice(before)).toEqual([
       {
-        kind: 'studio-preview-result',
+        kind: 'studio-projection-result',
         requestId: 'earlier',
         error: { status: 409, message: 'A newer Studio preview command replaced this one.' },
       },
@@ -814,20 +814,75 @@ describe('Studio mode on the actual simulation worker protocol', () => {
           score: { position: normal(0) },
         },
       },
-      { kind: 'studio-preview-result', requestId: 'latest' },
+      { kind: 'studio-projection-result', requestId: 'latest' },
     ]);
     expect(messages.at(-2)).not.toHaveProperty('periodic');
 
     const published = state();
     send({
-      kind: 'studio-preview-command',
+      kind: 'studio-projection-command',
       requestId: 'leave',
       control: { kind: 'studio-leave-preview' },
     });
-    expect(messages.at(-1)).toEqual({ kind: 'studio-preview-result', requestId: 'leave' });
+    expect(messages.at(-1)).toEqual({ kind: 'studio-projection-result', requestId: 'leave' });
     const { preview, ...live } = published;
     expect(preview?.position).toEqual(rush(12));
     expect(state()).toEqual(live);
+  });
+
+  it('confirms Pause and preview at the same completed boundary and reports an interrupted Pause', async () => {
+    const config = capture([cueAtNormal(0)], 0);
+    config.model = createBasicModel({ particles: 700, processingSeconds: 0.01 });
+    config.options.animated = false;
+    send({ kind: 'studio-start', capture: config });
+    send({ kind: 'studio-play' });
+    await vi.advanceTimersToNextTimerAsync();
+    expect(state()).toMatchObject({ status: 'running', model: { metrics: { created: 0 } } });
+
+    const before = messages.length;
+    send({
+      kind: 'studio-projection-command',
+      requestId: 'interrupted',
+      control: { kind: 'studio-pause' },
+    });
+    expect(messages.slice(before)).toEqual([]);
+    send({ kind: 'studio-play' });
+    expect(messages.slice(before)).toEqual([
+      {
+        kind: 'studio-projection-result',
+        requestId: 'interrupted',
+        error: { status: 409, message: 'Studio Play interrupted this pause.' },
+      },
+    ]);
+    send({
+      kind: 'studio-projection-command',
+      requestId: 'pause',
+      control: { kind: 'studio-pause' },
+    });
+    send({
+      kind: 'studio-projection-command',
+      requestId: 'preview',
+      control: { kind: 'studio-preview', position: rush(12) },
+    });
+    expect(messages.slice(before + 1)).toEqual([]);
+    await vi.runAllTimersAsync();
+    expect(messages.slice(before + 1)).toMatchObject([
+      {
+        kind: 'studio-state',
+        state: {
+          status: 'paused',
+          tick: 0,
+          preview: { position: rush(12) },
+          model: { metrics: { created: 700 } },
+          score: { position: normal(0) },
+        },
+      },
+      { kind: 'studio-projection-result', requestId: 'pause' },
+      { kind: 'studio-projection-result', requestId: 'preview' },
+    ]);
+    const paused = state();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(state()).toBe(paused);
   });
 
   it('confirms ordered Score inputs and leaves a completed run replayable after rejecting more inputs', async () => {

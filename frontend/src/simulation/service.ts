@@ -878,10 +878,15 @@ export class SimulationService {
       );
     if (
       confirmProjection &&
-      (command.kind === 'studio-preview' || command.kind === 'studio-leave-preview')
+      (command.kind === 'studio-pause' ||
+        command.kind === 'studio-preview' ||
+        command.kind === 'studio-leave-preview')
     )
-      return confirmControl('The Studio preview change could not be confirmed.', (signal) =>
-        client.sendPreviewControl(command, signal),
+      return confirmControl(
+        command.kind === 'studio-pause'
+          ? 'Studio Pause could not be confirmed. It may have taken effect.'
+          : 'The Studio preview change could not be confirmed.',
+        (signal) => client.sendProjectionControl(command, signal),
       );
     if (command.kind === 'studio-explain-marker' && command.markerId !== undefined) {
       const { markerId, pause } = command;
