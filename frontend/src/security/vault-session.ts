@@ -158,19 +158,34 @@ export class VaultSession {
     for (const listener of this.listeners) listener();
   }
   private publishControl(control: VaultControl) {
-    this.publish({
-      status: 'unlocked',
-      vaultId: control.header.vaultId,
-      keyVersion: control.header.keyVersion,
-      epoch: control.epoch,
-      sessionTimerEnabled: control.policy.sessionTimerEnabled !== false,
-      ...(control.policy.sessionTimerEnabled !== false
-        ? {
-            idleExpiresAt: control.lastActivityAt + control.policy.idleTimeoutMs,
-            absoluteExpiresAt: control.startedAt + control.policy.absoluteTimeoutMs,
-          }
-        : {}),
-    });
+    const { vaultId, keyVersion } = control.header;
+    const { epoch, policy } = control;
+    const sessionTimerEnabled = policy.sessionTimerEnabled !== false;
+    const idleExpiresAt = sessionTimerEnabled
+      ? control.lastActivityAt + policy.idleTimeoutMs
+      : undefined;
+    const absoluteExpiresAt = sessionTimerEnabled
+      ? control.startedAt + policy.absoluteTimeoutMs
+      : undefined;
+    const previous = this.snapshot;
+    if (
+      previous.status !== 'unlocked' ||
+      previous.vaultId !== vaultId ||
+      previous.keyVersion !== keyVersion ||
+      previous.epoch !== epoch ||
+      previous.sessionTimerEnabled !== sessionTimerEnabled ||
+      previous.idleExpiresAt !== idleExpiresAt ||
+      previous.absoluteExpiresAt !== absoluteExpiresAt
+    )
+      this.publish({
+        status: 'unlocked',
+        vaultId,
+        keyVersion,
+        epoch,
+        sessionTimerEnabled,
+        ...(sessionTimerEnabled ? { idleExpiresAt, absoluteExpiresAt } : {}),
+      });
+    // An unchanged view still needs the next durable check, especially without broadcasts.
     this.schedule();
   }
   private schedule() {

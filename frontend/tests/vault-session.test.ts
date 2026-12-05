@@ -32,6 +32,54 @@ afterEach(async () => {
 });
 
 describe('browser-only vault session boundary', () => {
+  it('keeps an unchanged snapshot stable while rechecking durable authority and revision', async () => {
+    await session.unlock('correct horse battery staple');
+    const before = await session.verify();
+    const initial = session.getSnapshot();
+    const changed = vi.fn();
+    const unsubscribe = session.subscribe(changed);
+    const durableCheck = vi.spyOn(storage, 'check');
+    const operation = await session.captureOperation();
+    try {
+      const record = await new VaultRecordCodec(cipher).encode(
+        vault.keys,
+        'settings',
+        'unrelated preference',
+        { value: 'retained' },
+        1,
+      );
+      const nextRevision = await storage.commit(
+        {
+          vaultId: before.header.vaultId,
+          keyVersion: before.header.keyVersion,
+          epoch: before.epoch,
+        },
+        [{ kind: 'put', record, expectedRevision: 0 }],
+        before.revision,
+      );
+      await operation.check();
+      expect(await session.verify()).toMatchObject({
+        revision: nextRevision,
+        lastActivityAt: before.lastActivityAt,
+      });
+      expect(durableCheck).toHaveBeenCalledTimes(3);
+      expect(session.getSnapshot()).toBe(initial);
+      expect(changed).not.toHaveBeenCalled();
+
+      now += 1_000;
+      await session.recordHumanActivity();
+      expect(changed).toHaveBeenCalledOnce();
+      expect(session.getSnapshot()).toEqual({
+        ...initial,
+        idleExpiresAt: initial.idleExpiresAt! + 1_000,
+      });
+      expect((await storage.control())?.lastActivityAt).toBe(now);
+    } finally {
+      operation.dispose();
+      unsubscribe();
+    }
+  });
+
   it('keeps local keys usable when a guarded integration lock loses to a grant change', async () => {
     await session.unlock('correct horse battery staple');
     const operation = await session.captureOperation();
