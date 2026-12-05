@@ -51,6 +51,7 @@ const openWorker: OpenClient = (capture, update) =>
   createStudioSimulationClient(capture, update, () => new PlayerWorker());
 const reviewMessage = 'Review and allow the included Behavior sources before playing.';
 const responseTimeoutMs = 10_000;
+const replayInactivityMs = 30_000;
 const ended = (state?: StudioRunState) =>
   state?.status === 'completed' || state?.status === 'failed';
 const aborted = () => new DOMException('The presentation changed.', 'AbortError');
@@ -68,6 +69,7 @@ export class StudioPlayerRuntime {
   private view: RuntimeView = { approved: new Set(), exploreRevision: 0 };
   private readonly listeners = new Set<() => void>();
   private run?: Run;
+  private replay?: AbortController;
   private preferredPhysicsScenarioId?: string;
   private queue = Promise.resolve();
   private epoch = 0;
@@ -271,6 +273,24 @@ export class StudioPlayerRuntime {
     run.client.send(message);
   }
 
+  private async confirmInput(
+    signal: AbortSignal,
+    timeoutMessage: string,
+    send: (confirmation: AbortSignal) => Promise<unknown>,
+  ) {
+    signal.throwIfAborted();
+    if (this.view.lastReplay) this.publish({ lastReplay: undefined });
+    const deadline = new AbortController();
+    const confirmation = AbortSignal.any([signal, deadline.signal]);
+    const timeout = setTimeout(() => deadline.abort(new Error(timeoutMessage)), responseTimeoutMs);
+    try {
+      await send(confirmation);
+      confirmation.throwIfAborted();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   private async setPaused(run: Run, paused: boolean, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (ended(this.view.live)) return;
@@ -333,18 +353,40 @@ export class StudioPlayerRuntime {
       if (!live?.score.started || live.status === 'failed' || run?.workerError)
         throw new Error('Verify replay after the current run starts successfully.');
       const client = run?.client;
-      if (!client?.verifyReplay) throw new Error('Replay verification is unavailable.');
+      if (!run || !client?.verifyReplay) throw new Error('Replay verification is unavailable.');
+      const replay = new AbortController();
+      this.replay = replay;
+      const verificationSignal = AbortSignal.any([run.lifetime.signal, replay.signal]);
+      const visibility = typeof document === 'undefined' ? undefined : document;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const refreshTimeout = () => {
+        clearTimeout(timeout);
+        if (verificationSignal.aborted || visibility?.visibilityState === 'hidden') return;
+        timeout = setTimeout(() => {
+          if (visibility?.visibilityState === 'hidden') return;
+          replay.abort(new Error('Replay verification did not respond. You can try again.'));
+        }, replayInactivityMs);
+      };
       this.publish({ replaying: true, lastReplay: undefined });
+      visibility?.addEventListener('visibilitychange', refreshTimeout);
       try {
-        const verification = await client.verifyReplay(signal);
-        signal?.throwIfAborted();
+        refreshTimeout();
+        const verification = await client.verifyReplay(verificationSignal, refreshTimeout);
+        verificationSignal.throwIfAborted();
         if (this.run !== run) throw aborted();
         this.publish({ replaying: false, lastReplay: verification });
         return verification;
       } finally {
+        clearTimeout(timeout);
+        visibility?.removeEventListener('visibilitychange', refreshTimeout);
+        if (this.replay === replay) this.replay = undefined;
         if (this.run === run && this.view.replaying) this.publish({ replaying: false });
       }
     }, signal);
+  }
+
+  cancelReplay() {
+    this.replay?.abort(new DOMException('Replay verification was cancelled.', 'AbortError'));
   }
 
   setControl(
@@ -365,23 +407,13 @@ export class StudioPlayerRuntime {
       await this.wait(run, () => true, signal);
       signal.throwIfAborted();
       const intent = { kind: 'explore-set', controlId: id, value } as const;
-      if (run.client?.sendExplore) {
-        if (this.view.lastReplay) this.publish({ lastReplay: undefined });
-        const deadline = new AbortController();
-        const confirmation = AbortSignal.any([signal, deadline.signal]);
-        const timeout = setTimeout(
-          () =>
-            deadline.abort(
-              new Error('The Explore change could not be confirmed. It may have been applied.'),
-            ),
-          responseTimeoutMs,
+      const client = run.client;
+      if (client?.sendExplore) {
+        await this.confirmInput(
+          signal,
+          'The Explore change could not be confirmed. It may have been applied.',
+          (confirmation) => client.sendExplore!(intent, confirmation),
         );
-        try {
-          await run.client.sendExplore(intent, confirmation);
-          confirmation.throwIfAborted();
-        } finally {
-          clearTimeout(timeout);
-        }
       } else {
         this.send(run, { kind: 'studio-input', intent });
       }
@@ -431,9 +463,13 @@ export class StudioPlayerRuntime {
     if (live?.behaviorFault) throw new Error(live.behaviorFault.message);
     if (ended(live)) throw new Error('Reset the presentation before activating an object.');
     if (live?.preview) throw new Error('Return to live Score to use interactions.');
-    if (intent.kind !== 'goto' && run.client?.sendActivation) {
-      if (this.view.lastReplay) this.publish({ lastReplay: undefined });
-      await run.client.sendActivation(intent, signal);
+    const client = run.client;
+    if (intent.kind !== 'goto' && client?.sendActivation) {
+      await this.confirmInput(
+        signal,
+        'The activation could not be confirmed. It may have been accepted.',
+        (confirmation) => client.sendActivation!(intent, confirmation),
+      );
     } else {
       this.send(run, { kind: 'studio-input', intent });
     }

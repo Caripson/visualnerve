@@ -154,7 +154,8 @@ export function blockedByStudioBehaviorFault(
 export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
   | StudioControlCommand
-  | { kind: 'studio-replay'; requestId: string }
+  | { kind: 'studio-replay'; requestId: string; reportProgress?: true }
+  | { kind: 'studio-replay-cancel'; requestId: string }
   | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
   | { kind: 'studio-activation-command'; requestId: string; intent: StudioActivationIntent }
   | { kind: 'studio-explore-command'; requestId: string; intent: StudioExploreIntent };
@@ -186,4 +187,7 @@ export type StudioWorkerViewUpdate =
   | { kind: 'studio-state'; state: StudioRunState; periodic?: true }
   | Extract<WorkerUpdate, { kind: 'error' }>;
 
-export type StudioWorkerUpdate = StudioWorkerViewUpdate | StudioInputResult;
+export type StudioWorkerUpdate =
+  | StudioWorkerViewUpdate
+  | StudioInputResult
+  | { kind: 'studio-replay-progress'; requestId: string };

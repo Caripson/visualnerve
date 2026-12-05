@@ -15,7 +15,7 @@ type AcknowledgedCommand =
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-explore-command' }>, 'requestId'>
-  | { kind: 'studio-replay' };
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-replay' }>, 'requestId'>;
 
 const delayedDisplayMs = 45;
 const reducedDisplayIntervalMs = 64;
@@ -29,7 +29,11 @@ export function createStudioSimulationClient(
 ) {
   const pending = new Map<
     string,
-    { resolve(result: StudioAcknowledgedResult): void; reject(reason: unknown): void }
+    {
+      resolve(result: StudioAcknowledgedResult): void;
+      reject(reason: unknown): void;
+      onProgress?: () => void;
+    }
   >();
   let closed: { reason: unknown } | undefined;
   let runtimeError: StorageError | undefined;
@@ -86,7 +90,8 @@ export function createStudioSimulationClient(
     if (closed) return;
     if ('requestId' in event) {
       const request = pending.get(event.requestId);
-      if ('error' in event)
+      if (event.kind === 'studio-replay-progress') request?.onProgress?.();
+      else if ('error' in event)
         request?.reject(new StorageError(event.error.status, event.error.message));
       else request?.resolve(event);
       return;
@@ -144,6 +149,7 @@ export function createStudioSimulationClient(
   async function sendAcknowledged(
     command: AcknowledgedCommand,
     signal?: AbortSignal,
+    onProgress?: () => void,
   ): Promise<StudioAcknowledgedResult> {
     signal?.throwIfAborted();
     if (closed) throw closed.reason;
@@ -158,14 +164,24 @@ export function createStudioSimulationClient(
         cleanup();
         reject(reason);
       };
-      // Aborting a request stops waiting for its reply. The worker may already have admitted it.
-      const abort = () => fail(signal?.reason);
+      const abort = () => {
+        fail(signal?.reason);
+        // Live inputs may already have been admitted. A replay candidate can still be discarded.
+        if (command.kind === 'studio-replay') {
+          try {
+            worker.postMessage({ kind: 'studio-replay-cancel', requestId });
+          } catch {
+            // End the client wait even if the worker has become unavailable.
+          }
+        }
+      };
       pending.set(requestId, {
         resolve: (result) => {
           cleanup();
           resolve(result);
         },
         reject: fail,
+        onProgress,
       });
       signal?.addEventListener('abort', abort, { once: true });
       try {
@@ -199,8 +215,12 @@ export function createStudioSimulationClient(
       sendInput({ kind: 'studio-activation-command', intent }, signal),
     sendExplore: (intent: StudioExploreIntent, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-explore-command', intent }, signal),
-    verifyReplay: async (signal?: AbortSignal) => {
-      const result = await sendAcknowledged({ kind: 'studio-replay' }, signal);
+    verifyReplay: async (signal?: AbortSignal, onProgress?: () => void) => {
+      const result = await sendAcknowledged(
+        onProgress ? { kind: 'studio-replay', reportProgress: true } : { kind: 'studio-replay' },
+        signal,
+        onProgress,
+      );
       if (result.kind === 'studio-replay-result') return result.verification;
       throw new StorageError(500, 'Studio sent an invalid replay response.');
     },

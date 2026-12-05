@@ -8,6 +8,7 @@ import type {
 import { createStudioSimulationClient } from '../src/simulation/studio-client';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { withStudioProject } from '../src/studio/authoring';
+import { setStudioChartBinding } from '../src/studio/chart-authoring';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
@@ -273,6 +274,128 @@ it('releases queued Pause and Reset when an admitted Explore change loses its re
     expect(host.spawn).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   } finally {
+    runtime.clear();
+  }
+});
+
+it('releases a paused Player when a Chart activation loses its admission receipt', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  const { graph } = JSON.parse(checkout) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const [node] = graph.nodes;
+  const marker = project.markers![1];
+  const { content } = projectStudioPlayer(
+    setStudioChartBinding(graph, node.id, marker.id),
+    { sceneIds: project.scenes.map(({ id }) => id), explainStepIds: [], controlIds: [] },
+    { seed: 1, durationSeconds: 30 },
+  );
+  let releaseReceipt: (() => void) | undefined;
+  const host = await workerTransport((update, deliver) => {
+    if (update.kind === 'studio-activation-result' && 'tick' in update) {
+      expect(releaseReceipt).toBeUndefined();
+      releaseReceipt = deliver;
+    } else deliver();
+  });
+  const runtime = new StudioPlayerRuntime(content, (capture, update) =>
+    createStudioSimulationClient(capture, update, host.spawn),
+  );
+  try {
+    const outcome = runtime.activateChart(node.id).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(releaseReceipt).toBeDefined();
+    const admitted = runtime.getState().live!;
+    expect(admitted).toMatchObject({ status: 'paused', tick: 0, pendingInputs: 1, inputs: [] });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await outcome).toMatchObject({
+      message: 'The activation could not be confirmed. It may have been accepted.',
+    });
+    expect(runtime.getState().live).toBe(admitted);
+    expect(host.commands).toEqual(['studio-start', 'studio-activation-command']);
+    releaseReceipt!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.getState().live).toBe(admitted);
+
+    await runtime.play();
+    await vi.advanceTimersByTimeAsync(250);
+    await runtime.pause();
+    expect(host.commands).toEqual([
+      'studio-start',
+      'studio-activation-command',
+      'studio-play',
+      'studio-pause',
+    ]);
+    expect(runtime.getState().live?.inputs).toEqual([
+      expect.objectContaining({
+        intent: { kind: 'chart-activate', nodeId: node.id },
+        chartActivation: expect.objectContaining({ markerId: marker.id }),
+      }),
+    ]);
+    await runtime.reset();
+    expect(runtime.getState().live).toMatchObject({ tick: 0, inputs: [], pendingInputs: 0 });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    runtime.clear();
+  }
+});
+
+it('extends replay verification on worker progress and times out only in a visible tab', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const { content } = packagedCheckoutAndBounce(30);
+  let reportProgress: (() => void) | undefined;
+  const host = await workerTransport((update, deliver) => {
+    if (update.kind !== 'studio-replay-progress' && update.kind !== 'studio-replay-result')
+      deliver();
+  });
+  const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+    const client = createStudioSimulationClient(capture, update, host.spawn);
+    return {
+      ...client,
+      verifyReplay(signal, onProgress) {
+        reportProgress = onProgress;
+        return client.verifyReplay(signal, onProgress);
+      },
+    };
+  });
+  const [source] = runtime.sources;
+  runtime.approve(source.id, source.version, source.source);
+  try {
+    await runtime.play();
+    await vi.advanceTimersByTimeAsync(250);
+    await runtime.pause();
+    const paused = runtime.getState().live!;
+    const outcome = runtime.verifyReplay().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(runtime.getState().replaying).toBe(true);
+    expect(reportProgress).toBeDefined();
+    reportProgress!();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(runtime.getState().replaying).toBe(true);
+
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runtime.getState().replaying).toBe(true);
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await outcome).toMatchObject({
+      message: 'Replay verification did not respond. You can try again.',
+    });
+    expect(runtime.getState()).toMatchObject({ live: paused, replaying: false });
+    expect(runtime.getState().lastReplay).toBeUndefined();
+    expect(host.commands.filter((kind) => kind === 'studio-replay-cancel')).toEqual([
+      'studio-replay-cancel',
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    visibility.mockRestore();
     runtime.clear();
   }
 });

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
+import type { StudioReplayVerification } from '../../src/simulation/protocol';
 import { getStudioProject, type CastContent, type StudioEnvelope } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { projectStudioPlayer, type StudioPlayerContent } from '../../src/studio/player/document';
@@ -2027,6 +2028,141 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
       charts.getByText('Last route: Waiting for traffic', { exact: true }),
     ).toBeVisible();
     await expect(stage.getByText('Failed deliveries: 0', { exact: true })).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('cancels a delayed Player replay result, verifies again, and stops a pending replay', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  await openStudio(page);
+  const archive = await downloadPackage(page);
+  await page.close();
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    const replay = await standalone.evaluateHandle(() => {
+      const NativeWorker = window.Worker;
+      let delayNext = false;
+      let terminated = 0;
+      let delayed: { result: StudioReplayVerification; deliver: () => void } | undefined;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          this.addEventListener('message', (message) => {
+            if (
+              !delayNext ||
+              message.data.kind !== 'studio-replay-result' ||
+              !message.data.verification
+            )
+              return;
+            delayNext = false;
+            message.stopImmediatePropagation();
+            delayed = {
+              result: message.data.verification,
+              deliver: () => this.onmessage?.call(this, message),
+            };
+          });
+        }
+
+        terminate() {
+          terminated += 1;
+          super.terminate();
+        }
+      };
+      return {
+        arm: () => {
+          delayNext = true;
+        },
+        result: () => delayed?.result,
+        terminated: () => terminated,
+        release: async () => {
+          const held = delayed;
+          delayed = undefined;
+          held?.deliver();
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        },
+      };
+    });
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const play = playerButton(player, 'Play');
+    const pause = playerButton(player, 'Pause');
+    const verify = playerButton(player, 'Verify replay');
+    const cancel = playerButton(player, 'Cancel replay');
+    const stop = playerButton(player, 'Stop run');
+    const status = player.getByLabel('Playback status', { exact: true });
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const frame = player.getByText(/^Live frame \d+$/);
+    const verified = player.getByText(/^Replay verified at /);
+    const beginDelayedReplay = async () => {
+      await replay.evaluate((gate) => gate.arm());
+      await verify.click();
+      await expect
+        .poll(() => replay.evaluate((gate) => gate.result()))
+        .toMatchObject({ version: 1 });
+      await expect(status).toHaveText(/^Verifying replay/);
+      await expect(play).toBeDisabled();
+      await expect(cancel).toBeEnabled();
+      await expect(stop).toBeEnabled();
+    };
+
+    await play.click();
+    await expect(clock).not.toHaveText('Simulation 0.000 s');
+    await pause.click();
+    await expect(status).toHaveText('Paused');
+    const pausedClock = (await clock.textContent())!;
+    const pausedFrame = (await frame.textContent())!;
+
+    await beginDelayedReplay();
+    await cancel.press('Enter');
+    await expect(status).toHaveText('Paused');
+    await expect(play).toBeEnabled();
+    await expect(verify).toBeFocused();
+    await expect(clock).toHaveText(pausedClock);
+    await expect(frame).toHaveText(pausedFrame);
+    await replay.evaluate((gate) => gate.release());
+    await expect(verified).toHaveCount(0);
+
+    await verify.click();
+    await expect(verified).toHaveText(pausedClock.replace(/^Simulation /, 'Replay verified at '));
+    await expect(status).toHaveText('Paused');
+    await expect(clock).toHaveText(pausedClock);
+    await expect(frame).toHaveText(pausedFrame);
+    await play.click();
+    await expect(clock).not.toHaveText(pausedClock);
+    await pause.click();
+    await expect(status).toHaveText('Paused');
+
+    await beginDelayedReplay();
+    const previousTerminations = await replay.evaluate((gate) => gate.terminated());
+    await stop.press('Enter');
+    await expect(status).toHaveText('Ready');
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect
+      .poll(() => replay.evaluate((gate) => gate.terminated()))
+      .toBe(previousTerminations + 1);
+    await replay.evaluate((gate) => gate.release());
+    await expect(status).toHaveText('Ready');
+    await expect(verify).toBeDisabled();
+    await expect(play).toBeEnabled();
+    await expect(play).toBeFocused();
+    await expect(verified).toHaveCount(0);
+    await expect(player.getByRole('alert')).toHaveCount(0);
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

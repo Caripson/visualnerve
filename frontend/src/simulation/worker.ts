@@ -34,6 +34,7 @@ let studioTarget = 0;
 let studioCatchup = false;
 const studioFrameIntervalMs = (1000 * studioScoreFrameTicks) / studioScoreTicksPerSecond;
 const studioMaxWakeGapMs = 100;
+const replayProgressIntervalMs = 500;
 let studioPacing:
   | { anchorAt: number; anchorTick: number; lastWakeAt: number; deadlineAt: number }
   | undefined;
@@ -164,7 +165,7 @@ function cancelReplay(message: string) {
   rejectReplay(active.requestId, message);
 }
 
-function verifyStudioReplay(requestId: string) {
+function verifyStudioReplay(requestId: string, reportProgress?: true) {
   if (!studio) return rejectReplay(requestId, 'Start a Studio run first.');
   if (activeReplay) return rejectReplay(requestId, 'Studio is already verifying replay.');
   const original = studio;
@@ -178,11 +179,19 @@ function verifyStudioReplay(requestId: string) {
       error instanceof StorageError ? error.status : 500,
     );
   }
+  let nextProgressAt = 0;
   const advance = () => {
     if (activeReplay?.replay !== replay) return;
     try {
       if (!replay.advance()) {
         activeReplay.timer = setTimeout(advance, 0);
+        if (reportProgress) {
+          const now = performance.now();
+          if (now >= nextProgressAt) {
+            nextProgressAt = now + replayProgressIntervalMs;
+            post({ kind: 'studio-replay-progress', requestId });
+          }
+        }
         return;
       }
     } catch (error) {
@@ -209,11 +218,11 @@ function verifyStudioReplay(requestId: string) {
 }
 
 function handleStudioCommand(
-  command: StudioWorkerCommand,
+  command: Exclude<StudioWorkerCommand, { kind: 'studio-replay-cancel' }>,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
   if (command.kind === 'studio-replay') {
-    verifyStudioReplay(command.requestId);
+    verifyStudioReplay(command.requestId, command.reportProgress);
     return;
   }
   let inputResult: StudioInputResult | undefined;
@@ -336,6 +345,11 @@ function receiveCommand(
   command: WorkerCommand | StudioWorkerCommand,
   physicsRuntime?: typeof StudioPhysicsRuntime,
 ) {
+  if (command.kind === 'studio-replay-cancel') {
+    if (activeReplay?.requestId === command.requestId)
+      cancelReplay('Studio replay verification was canceled.');
+    return;
+  }
   if (command.kind !== 'studio-replay')
     cancelReplay('The Studio run changed while replay was being verified.');
   try {

@@ -86,7 +86,7 @@ Player also uses the saved property bindings to sample current Work and body val
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection and clears any unsubmitted Explore edits. Open **Model assumptions** beside the experiment when the packaged model includes a description.
 
-If the worker does not confirm an Explore change within 10 seconds, Player reports that the change may have applied and continues processing queued controls. Reset restores the authored values.
+If the worker does not confirm an Explore change or a Chart or sprite activation within 10 seconds, Player reports the unconfirmed input and continues processing queued controls. The worker may already have accepted the input. Play can apply a queued activation, and Reset restores the authored values.
 
 An **Explain** step with published experiment controls can run the model without a Score marker. **Pause for experiment** opens the step with the model paused. Choose **Play** to advance the model. **Reset** returns to the first step and restores its starting values and playback setting.
 
@@ -94,7 +94,9 @@ A Stage or Charts activation can resume the paused Explain step where it was sel
 
 A published Chart node with a saved **Go to marker** action is a playback control. Click or tap the node, or focus it and press Enter or Space. Stage jumps to the marker in the captured run. In **Explain**, the current step stays selected. Player replay includes the Chart input.
 
-A version 4 Behavior fault pauses the current run and shows the failing attachment and code location. Use **Reset** to rebuild the captured scene and scenario, or **Stop** to end that run.
+On a paused or completed run, **Verify replay** reconstructs the captured run and compares its result with the displayed state. **Cancel replay** returns to the paused or completed state so you can continue. Player ends the verification after 30 seconds in the foreground without progress or a result. **Stop run** releases the worker and returns the presentation to Ready, including during verification.
+
+A version 4 Behavior fault pauses the current run and shows the failing attachment and code location. Use **Reset** to rebuild the captured scene and scenario, or **Stop run** to end that run.
 
 ## Version and integrity
 

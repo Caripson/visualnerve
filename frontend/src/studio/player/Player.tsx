@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PresentationPlayer } from '../../presentation/runtime';
 import type { PresentationStep } from '../../presentation/sequence';
 import { NarrationClipStore } from '../../presentation/speech/clip-store';
@@ -49,6 +49,8 @@ function PlayerSession({
   const [selection, setSelection] = useState<PlayerRunSelection>({});
   const [error, setError] = useState('');
   const [panel, setPanel] = useState<'free' | 'explain'>(canPlayFree ? 'free' : 'explain');
+  const playButton = useRef<HTMLButtonElement>(null);
+  const focusPlayAfterStop = useRef(false);
   const presentation = useMemo(
     () =>
       new PresentationPlayer({
@@ -100,8 +102,9 @@ function PlayerSession({
   const live = state.live;
   const behaviorFault = live?.behaviorFault;
   const explain = panel === 'explain';
+  const replaying = !!state.replaying;
   const moving = !!state.initializing || (explain && player.status === 'moving');
-  const playbackBusy = moving || !!state.replaying;
+  const playbackBusy = moving || replaying;
   const canActivate =
     !trustNeeded &&
     !playbackBusy &&
@@ -110,6 +113,13 @@ function PlayerSession({
     live?.status !== 'completed' &&
     live?.status !== 'failed';
   const running = live ? live.status === 'running' : explain && player.status === 'playing';
+  const canPlay = !trustNeeded && !playbackBusy && !running && !behaviorFault;
+  const canStop = !!(live || state.initializing || replaying || (explain && player.open));
+  useEffect(() => {
+    if (!focusPlayAfterStop.current || canStop || !canPlay) return;
+    focusPlayAfterStop.current = false;
+    playButton.current?.focus();
+  }, [canPlay, canStop]);
   const canVerifyReplay =
     !trustNeeded &&
     !playbackBusy &&
@@ -185,7 +195,8 @@ function PlayerSession({
   }
 
   function chooseMode(mode: typeof panel) {
-    if (runtime.getState().live?.behaviorFault) return;
+    const active = runtime.getState();
+    if (active.replaying || active.live?.behaviorFault) return;
     runtime.clear();
     presentation.close();
     setError('');
@@ -194,7 +205,8 @@ function PlayerSession({
   }
 
   function selectRun(pick: PlayerRunSelection) {
-    if (runtime.getState().live?.behaviorFault) return;
+    const active = runtime.getState();
+    if (active.replaying || active.live?.behaviorFault) return;
     runtime.clear();
     setError('');
     setSelection({ ...selection, ...pick });
@@ -210,6 +222,13 @@ function PlayerSession({
     if (explain && !runtime.getState().live?.behaviorFault) return presentation.restart();
     await runtime.reset();
     if (explain) presentation.close();
+  }
+
+  function stop() {
+    focusPlayAfterStop.current = true;
+    presentation.close();
+    runtime.clear();
+    setError('');
   }
 
   async function inAudienceView(change: (signal: AbortSignal) => Promise<void>) {
@@ -270,7 +289,7 @@ function PlayerSession({
             <button
               type="button"
               aria-pressed={!explain}
-              disabled={!explain || !!behaviorFault}
+              disabled={!explain || !!behaviorFault || replaying}
               onClick={() => chooseMode('free')}
             >
               Free play
@@ -278,7 +297,7 @@ function PlayerSession({
             <button
               type="button"
               aria-pressed={explain}
-              disabled={explain || trustNeeded || !!behaviorFault}
+              disabled={explain || trustNeeded || !!behaviorFault || replaying}
               onClick={() => void act(() => chooseMode('explain'))}
             >
               Explain
@@ -326,11 +345,7 @@ function PlayerSession({
       )}
       <div className="standalone-player-transport" role="group" aria-label="Playback">
         <div className="standalone-player-tools">
-          <button
-            type="button"
-            disabled={trustNeeded || playbackBusy || running || !!behaviorFault}
-            onClick={() => void act(play)}
-          >
+          <button ref={playButton} type="button" disabled={!canPlay} onClick={() => void act(play)}>
             Play
           </button>
           <button
@@ -344,7 +359,7 @@ function PlayerSession({
             type="button"
             disabled={
               trustNeeded ||
-              !!state.replaying ||
+              replaying ||
               (!behaviorFault && (moving || (explain ? !player.open : !live)))
             }
             onClick={() => void act(reset)}
@@ -353,30 +368,23 @@ function PlayerSession({
           </button>
           <button
             type="button"
-            disabled={!canVerifyReplay}
-            onClick={() => void act(() => runtime.verifyReplay())}
+            disabled={!replaying && !canVerifyReplay}
+            onClick={() =>
+              void act(() => (replaying ? runtime.cancelReplay() : runtime.verifyReplay()))
+            }
           >
-            {state.replaying ? 'Verifying replay…' : 'Verify replay'}
+            {replaying ? 'Cancel replay' : 'Verify replay'}
           </button>
-          {behaviorFault && (
-            <button
-              type="button"
-              onClick={() => {
-                presentation.close();
-                runtime.clear();
-                setError('');
-              }}
-            >
-              Stop
-            </button>
-          )}
+          <button type="button" disabled={!canStop} onClick={stop}>
+            Stop run
+          </button>
         </div>
         <div className="standalone-player-tools">
           {explain ? (
             <>
               <button
                 type="button"
-                disabled={!!behaviorFault || !!state.replaying || player.index <= 0}
+                disabled={!!behaviorFault || replaying || player.index <= 0}
                 onClick={() => void act(() => presentation.skip(-1))}
               >
                 Previous step
@@ -385,7 +393,7 @@ function PlayerSession({
                 Explain step
                 <select
                   value={player.explainStepId ?? ''}
-                  disabled={trustNeeded || !player.open || !!behaviorFault || !!state.replaying}
+                  disabled={trustNeeded || !player.open || !!behaviorFault || replaying}
                   onChange={(event) =>
                     void act(() => presentation.seekStep(event.currentTarget.value))
                   }
@@ -399,7 +407,7 @@ function PlayerSession({
               </label>
               <button
                 type="button"
-                disabled={!!behaviorFault || !!state.replaying || player.index + 1 >= player.total}
+                disabled={!!behaviorFault || replaying || player.index + 1 >= player.total}
                 onClick={() => void act(() => presentation.skip(1))}
               >
                 Next step
@@ -412,7 +420,7 @@ function PlayerSession({
                   Scene
                   <select
                     value={selectedPosition?.sceneId ?? ''}
-                    disabled={moving || !!behaviorFault}
+                    disabled={playbackBusy || !!behaviorFault}
                     onChange={(event) =>
                       selectRun({ start: { sceneId: event.currentTarget.value, frame: 0 } })
                     }
@@ -430,7 +438,7 @@ function PlayerSession({
                   Scenario
                   <select
                     value={pickedScenario ?? ''}
-                    disabled={moving || !!behaviorFault}
+                    disabled={playbackBusy || !!behaviorFault}
                     onChange={(event) =>
                       selectRun({ scenarioId: event.currentTarget.value || undefined })
                     }
@@ -451,6 +459,7 @@ function PlayerSession({
                     value={physicsScenario?.id ?? ''}
                     disabled={playbackBusy || !!behaviorFault}
                     onChange={(event) => {
+                      if (runtime.getState().replaying) return;
                       setError('');
                       runtime.selectPhysicsScenario(event.currentTarget.value || undefined);
                     }}
@@ -469,7 +478,7 @@ function PlayerSession({
         </div>
       </div>
       <div className="standalone-player-live" aria-label="Playback state">
-        <output aria-label="Playback status">{status}</output>
+        <output aria-label="Playback status">{replaying ? 'Verifying replay…' : status}</output>
         <span>Simulation {((live?.tick ?? 0) / studioScoreTicksPerSecond).toFixed(3)} s</span>
         {graph.simulation && (
           <span aria-label="Active scenario">{activeScenario?.name ?? 'Base scenario'}</span>

@@ -26,7 +26,7 @@ async function workerClock() {
     onmessage: undefined as ((event: MessageEvent<StudioWorkerCommand>) => void) | undefined,
     postMessage(update: StudioWorkerUpdate) {
       if (update.kind === 'error') errors.push(update.message);
-      if ('requestId' in update) replies.push(update);
+      if ('requestId' in update && update.kind !== 'studio-replay-progress') replies.push(update);
       if (update.kind === 'studio-state')
         states.push({ at: now, state: structuredClone(update.state) });
     },
