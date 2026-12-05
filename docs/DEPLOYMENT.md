@@ -60,6 +60,8 @@ The [source repository](https://github.com/Caripson/visualnerve) is public. For 
 4. Wait for build/upload and CloudFront invalidation to complete. The workflow summary identifies the deployed SHA.
 5. Review `https://visualnerve.caripson.com`, `/app/`, public pages, Help, API reference, desktop/mobile layouts and consent behavior.
 
+For a Studio candidate, review the separate encrypted preview and record the results against the staged revision. [Studio release checklist and evidence](STUDIO_RELEASE.md)
+
 The gate reads the latest CI **push** run on main for `GITHUB_SHA`; a PR result or a success for another revision is insufficient. It also requires main's current head to equal that SHA, so rerunning an old workflow cannot publish stale code after main advances. CI history/API failures block deployment. The gate is checked again before publication.
 
 When the optional collaboration source exists, that same gate also requires its relay and browser-cryptography workflows. It rejects missing workflow definitions and failed/pending exact-revision runs. A path-filtered run absent for an unrelated revision may reuse successful validation only after immutable Git trees prove its covered files, file modes and workflow definition unchanged. Changed inputs or unavailable proof block release. Both collaboration workflows can be dispatched manually for current `main`. The manual relay production workflow uses this gate before Cloudflare access, including reviewed staging and owner SHA approval; see [collaboration deployment](COLLABORATION_DEPLOYMENT.md#ci-and-manual-release-authorization).

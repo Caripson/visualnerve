@@ -1,0 +1,46 @@
+# Studio före release
+
+Här samlas vad som har verifierats och vad som behöver provas på den revision som ska publiceras. Den här checklistan följer [CAR-363](https://linear.app/caripson/issue/CAR-363). Beslutet om att gå vidare från utvecklingsdemon finns i [CAR-320](https://linear.app/caripson/issue/CAR-320).
+
+## Verifierade miljöer den 5 december 2026
+
+De publika manifesten nedan rapporterade rena källbyggen med bryggversion `0.11.1`. GitHub Actions visar samma fullständiga revision i respektive publiceringskörning.
+
+| Miljö | Publicerad revision | Studio och Behaviors |
+| --- | --- | --- |
+| [Staging](https://visualnerve.caripson.com/downloads/bridge-release.json) | `874ee6b604d0357f1ef54bf2b23ca8a6960ed41a` · [CI](https://github.com/Caripson/visualnerve/actions/runs/47345894604) · [Deploy S3](https://github.com/Caripson/visualnerve/actions/runs/47512348348) | Behavior-förhandsvisning via `VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW=1` och `?behaviors=1`. Studio-redigeraren är tillgänglig i en separat lokal utvecklingskörning vid den revisionen. |
+| [Publik webbplats](https://www.visualnerve.com/downloads/bridge-release.json) | `b1b1c21b64e357222ff97caea360b6483d92f343` · [Deploy production](https://github.com/Caripson/visualnerve/actions/runs/46913878335) | Startsidan länkar till appens separata domän. |
+| [Krypterad produktionsapp](https://app.visualnerve.com/downloads/bridge-release.json) | `b1b1c21b64e357222ff97caea360b6483d92f343` · [Deploy isolated app](https://github.com/Caripson/visualnerve/actions/runs/46913877800) | `VITE_VISUAL_NERVE_BEHAVIORS=1`. Studio-förhandsvisningen är avstängd. |
+
+Revisionskontrollen i manifestet gäller det publicerade källpaketet. Kontrollera även att webbläsaren laddar den byggda editorn och att funktionerna stämmer med flaggorna, särskilt efter en service worker-uppdatering. [Historisk stagingkontroll](STUDIO_DEV_BASELINE.md#5-december-2026-staging-verification) · [Kontrollerad appuppdatering](DEPLOYMENT.md#controlled-app-update-protocol)
+
+`54f4822cf7ce2020f9320a556b5a86b23c16bad3` förberedde den manuella stagingbyggnaden med `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1`. Den byggda appen provades lokalt under stagingens URL. Länken från startsidan öppnade ett separat krypterat valv. **Bouncing ball** gav golvkontakt, Reset nollställde räknaren och den lokala Go-bryggan gav samma sparade projekt via REST och MCP. Det ordinarie stagingdiagrammet låg kvar i sin arbetsyta. Studio använder runtimeversion `1` och `planck@1.4.2` med ett fast steg på `50` tick. [Stagingtest](../frontend/tests/e2e/app-routing.spec.ts) · [Runtime och fysik](STUDIO_DEV_CONTRACT.md)
+
+## Alpha på den integrerade kandidaten
+
+Kör recepten från två nya webbläsarprofiler, en för redigeraren och en för mottagaren. Spara SHA, byggflaggor, webbläsarversioner och länkar till testresultaten tillsammans med det granskade Player-paketets manifest och SHA-256.
+
+| Prov | Resultat att jämföra | Reproducerbart underlag |
+| --- | --- | --- |
+| Whiteboard och kö | Samma flöde syns i Charts och i förklaringen. Kön fortsätter under Hold Score, global Pause fryser båda klockorna, och Reset återställer startscenariot. | [Körecept](STUDIO_DEV_DEMOS.md#1-från-skiss-till-normaldag-och-rusning) · [Exempeltest](../frontend/tests/studio-e2e/templates.spec.ts) |
+| Nedräkning | Scrub visar rätt bildruta, Play följer Score-klockan och Exit fullscreen återställer fokus. | [Nedräkningsrecept](STUDIO_DEV_DEMOS.md#2-nedräkning-i-stage-helskärm) · [Scoretest](../frontend/tests/studio-e2e/score-timeline.spec.ts) |
+| Fysisk boll | Godkänd kontaktkälla räknar första golvkontakten. Reset återställer kropp, räknare och väntvillkor. | [Fysikrecept](STUDIO_DEV_DEMOS.md#4-rita-och-studsa-en-boll) · [Fysiktest](../frontend/tests/studio-e2e/physics-controls.spec.ts) |
+| MCP och redundans | Skapa projektet via MCP, ändra ett reglage i Studio och följ primär väg, reservväg, avbrott och återhämtning. Samma seed och indata ger samma körresultat i Studio, REST, MCP och Player. | [Exakta anrop](STUDIO_DEV_MCP.md) · [Bryggtest](../frontend/tests/studio-e2e/bridge.spec.ts) |
+| Player och delning | Granskningen, förhandsvisningen och nedladdningen ger samma ZIP. En ny profil kan spela filen offline och granska sina egna Behavior-källor. Prova att ersätta och ta bort samma paket på godkänd testvärd enligt guiden. | [Paket och manuell publicering](STUDIO_PLAYER_PACKAGE.md) · [Player-test](../frontend/tests/studio-e2e/standalone-player.spec.ts) |
+
+Knyt resultatet till [replay och samtidighet](https://linear.app/caripson/issue/CAR-354), [lagring och migration](https://linear.app/caripson/issue/CAR-355) och [prestanda och tillgänglighet](https://linear.app/caripson/issue/CAR-356). [Prestandaproven](STUDIO_PERFORMANCE.md) beskriver körningar, miljöer och gränsen mellan emulering och fysiska enheter.
+
+## Beta med nya användare
+
+Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
+
+Anteckna revision, enhet, webbläsare, genomförda steg och var vägledning behövdes. Fråga vad som fick trafiken att byta väg och hur personen gick tillbaka till startläget. Målet är att minst fyra av fem kan förklara sambandet och återställa utan vägledning. Använd resultatet för att justera produkten och hjälpen. Automatiska webbläsarprov används som separat teknisk evidens. Betaresultat från de fem deltagarna återstår.
+
+## Publicering och återgång
+
+1. Följ [den manuella distributionsordningen](DEPLOYMENT.md) från grön CI på exakt SHA till manuell **Deploy S3** och staginggranskning. Öppna [Studio preview](https://visualnerve.caripson.com/app/?studio=1) efter att den granskade byggnaden är publicerad.
+2. På samma revision, följ vägen från startsidan till mallar, [Studio-hjälp](../hugo/content/help/studio-templates.md), [språkreferens](../hugo/content/help/visual-nerve-script.md) och [API/MCP](MCP.md). Kontrollera vilket projektvalv som faktiskt öppnas och att den vanliga stagingarbetsytan fortfarande går att öppna.
+3. Dokumentera den verifierade stagingkörningen, kandidatens kontrollresultat, beta och [rollbackövningen](acceptance/studio-release-rollback.md) före ägarens beslut. Följ därefter befintlig exakt-SHA-ordning för [webbplatsen](DEPLOYMENT.md#production-approval-is-currently-an-explicit-sha-gate) och [den isolerade appen](APP_ORIGIN_DEPLOYMENT.md). Förhandsvisningen är avstängd i dagens produktionsbygge.
+4. Efter publicering jämför det senaste lyckade arbetsflödet, manifestet och appen som laddas från den publika adressen i en ren profil. Prova hjälplänkar, redigeraren, ett nedladdat Player-paket och den lokala bryggan med uttrycklig behörighet om den ingår i releasen.
+
+En äldre byggnad kan tillfälligt göra Studio-valvet otillgängligt i gränssnittet. Behåll valvet i samma webbläsarprofil och ha projektfil och Player-paket från den granskade revisionen till hands. Prova återgång och återöppning med samma origin i en engångsprofil. Det manuella publiceringsflödet och dess revisionskontroller gäller även en korrigerande release. Ett tidigare publicerat paket har sin egen version och öppnas separat i Player.

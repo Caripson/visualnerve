@@ -1,0 +1,36 @@
+# Studio release rollback exercise
+
+The browser exercise for [CAR-363](https://linear.app/caripson/issue/CAR-363) and [CAR-355](https://linear.app/caripson/issue/CAR-355) switches the files served to one disposable staging browser profile. It uses the two compiled editors at the same HTTPS origin and loads the exported package on a second origin from the ZIP's own files.
+
+| Artifact | Verified identity |
+| --- | --- |
+| Studio staging candidate | `54f4822cf7ce2020f9320a556b5a86b23c16bad3`, editor SHA-256 `bb069e710e44ff7a4d099e7fc8b0bf740cd46ed505e4b423acbd1a28d9758725` |
+| Previous encrypted editor | `b1b1c21b64e357222ff97caea360b6483d92f343`, editor SHA-256 `185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714`, matching the archived production app build manifest |
+| Candidate Player | Runtime descriptor version 1, ID `757fe61623df0dbc47b12faf65012460c5aec182caa127d960b5acd2e2d0360e`, Studio language version 4, physics adapter `planck@1.4.2` |
+
+The candidate was compiled with `VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW=1` and `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1`. The browser opens its encrypted preview at `/app/?studio=1` on the staging origin. The previous editor bundle was built with `VITE_VISUAL_NERVE_BEHAVIORS=1`. The exercise pairs that exact bundle with the older staging HTML so both clients open the ordinary graph at the same origin. Both editor entry hashes were reproduced from Git archives with Node 22.23.5, Hugo 0.148.2 and dependencies from the matching lockfiles. The test only writes synthetic data to a disposable browser profile.
+
+## What the exercise verifies
+
+1. The candidate saves an ordinary graph and a Bouncing ball project in their respective staging stores. Studio exports its saved project and a reviewed Player ZIP.
+2. The browser boots the archived editor and verifies the bytes returned for its entry module. The older editor rejects the candidate Studio JSON with an import error, opens and edits the ordinary graph and leaves the ciphertext of the separate Studio record store byte-for-byte identical.
+3. While the older app is served, a clean audience origin opens the ZIP's own Player. The Ball's contact Behavior requires source approval, then the hit count increases during playback. The audience origin creates no IndexedDB.
+4. The candidate returns, reads the ordinary edit made during rollback, unlocks the existing Studio vault and exports the same Studio content, project identity, chart nodes and connections.
+
+All four steps passed on December 5, 2026 in Chromium (9.2 seconds) and WebKit (12.3 seconds). Both runs verified the same older and candidate editor digests and Player runtime ID. Each run created and verified its own ZIP.
+
+The exercise also passed against the integrated `55dc8990c46c31657f9c9ddd974836af228f9ea7` build in Chromium (8.6 seconds) and WebKit (12.3 seconds), using the same previous encrypted editor. The integrated editor SHA-256 was `9ff9c4aace2f5964d1e8f941ca3f60c1b7a2d6a9c9b7023823bb832287af5ade` and the Player runtime ID was `ef2052d16d5bfcfa9592c936563719d8b11a827d97c42b0a49dc74832b596e22`.
+
+## Reproduce
+
+Use the static staging artifact for the candidate and an archived static root for the earlier editor. Each directory provides `app/index.html` and `editor/app.js`; the candidate also provides `player-runtime/`. To rebuild either artifact from its revision, extract with `git archive` into a disposable directory, install the revision's locked frontend dependencies with `npm ci`, run its frontend asset preparation and build with the flags above, then render Hugo with `HUGO_PARAMS_ENVIRONMENT=staging` and base URL `https://visualnerve.caripson.com/`. For the candidate set `HUGO_STUDIO_PREVIEW=1` at render time. The archived installer and bridge binaries are not needed for this exercise.
+
+```bash
+cd frontend
+export VN_STUDIO_ROLLBACK_CANDIDATE_DIR=/absolute/path/to/candidate/public
+export VN_STUDIO_ROLLBACK_OLDER_DIR=/absolute/path/to/older/staging-root
+npx playwright test -c playwright.studio-rollback.config.ts --browser chromium
+npx playwright test -c playwright.studio-rollback.config.ts --browser webkit
+```
+
+The [browser test](../../frontend/tests/e2e/studio-release-rollback.spec.ts) accepts only the recorded older editor SHA-256 and includes the actual editor digests, ZIP digest and runtime ID in its report. It restarts the browser with the same disposable profile at each revision change to fetch the archived modules. The fixture blocks service workers, serves the static files with `Cache-Control: no-store` and intercepts all HTTP traffic. The production deployment still needs its own live release, cache and service-worker checks.
