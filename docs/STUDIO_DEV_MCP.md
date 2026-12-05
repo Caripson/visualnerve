@@ -1,6 +1,8 @@
 # Studio development through MCP and REST
 
-Run the Studio development frontend from `frontend` and the existing loopback bridge from `backend`. Generate the local OpenAPI file from the same checkout so `visual_nerve_api_docs` can resolve the dev-only shapes. [Studio development contract](STUDIO_DEV_CONTRACT.md) · [Local bridge guide](MCP.md)
+Studio commands work in the opted-in loopback development workspace and the [staging preview](https://visualnerve.caripson.com/app/?studio=1) after a build with `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1` is published. Both use a separate encrypted Studio vault in the browser. The production workspace keeps Studio preview commands disabled. REST and MCP connect to the bridge on your computer. [Studio development contract](STUDIO_DEV_CONTRACT.md) · [Local bridge guide](MCP.md)
+
+For a local checkout, start the frontend from `frontend` and the loopback bridge from `backend`. Generate OpenAPI from the same checkout so `visual_nerve_api_docs` can resolve its command schemas.
 
 ```bash
 # frontend
@@ -12,9 +14,11 @@ go run ./cmd/visual-nerve --bridge --dev --static ../docs --addr 127.0.0.1:4317 
   --allowed-origin http://127.0.0.1:5183
 ```
 
-Open `http://127.0.0.1:5183/?studio=1`. Unlock the development workspace, accept local storage and select **Read + write** in Settings. Point the browser at its loopback bridge and the MCP client at `http://127.0.0.1:4317/mcp`. Use the same token configured for that bridge if it requires one. Use the connected workspace ID in `workspaceId` for MCP or `X-Visual-Nerve-Workspace` for REST when multiple workspaces are connected.
+Open `http://127.0.0.1:5183/?studio=1` for the local frontend. To connect the [staging preview](https://visualnerve.caripson.com/app/?studio=1), allow `https://visualnerve.caripson.com` as the exact browser origin in the loopback bridge, using `--allowed-origin https://visualnerve.caripson.com` for the native binary.
 
-The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api_docs` with `{"document":"endpoint","path":"/diagrams/{diagramId}/studio/commands","method":"POST"}` to read its exact schemas. Call `visual_nerve_request` for commands, passing the actual diagram/run IDs and omitting `/api/v1` in its `path` argument. The same paths use `/api/v1` under REST. [OpenAPI](openapi.yaml)
+Unlock the Studio workspace, accept local storage and give an explicit MCP grant in Settings. Choose **Read + write** for authoring and run control. Point the browser at its loopback bridge and the MCP client at that service’s `/mcp` endpoint, such as `http://127.0.0.1:4317/mcp` for the HTTP example. Use the configured bridge token if required. When multiple workspaces are connected, send the connected workspace ID in `workspaceId` for MCP or `X-Visual-Nerve-Workspace` for REST.
+
+The OpenAPI reference marks preview-only paths with `x-visual-nerve-dev-only`. Call `visual_nerve_api_docs` with `{"document":"endpoint","path":"/diagrams/{diagramId}/studio/commands","method":"POST"}` to read its exact schemas. Call `visual_nerve_request` for commands, passing the actual diagram/run IDs and omitting `/api/v1` in its `path` argument. The same paths use `/api/v1` under REST. [OpenAPI](openapi.yaml)
 
 | Method and suffix under `/diagrams/{diagramId}` | Result |
 | --- | --- |
@@ -30,7 +34,7 @@ The dev-only paths appear in the local OpenAPI reference. Call `visual_nerve_api
 | `DELETE /studio/frame-exports/{jobId}` | Cancel a Stage frame export job and discard its result. Returns the cancelled status. |
 | `GET /studio/frame-exports/{jobId}/result` | Read one independently encoded base64 chunk from a successful job. |
 
-GET and the exact Stage frame export start and cancellation routes permit Read only or Read + write. Studio authoring, run controls and Player package preparation require Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. Capture and commands use the developer Studio workspace only. The Go bridge forwards to the same browser owner used by the UI. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
+GET and the exact Stage frame export start and cancellation routes permit Read only or Read + write. Studio authoring, run controls and Player package preparation require Read + write. The browser rechecks the grant, vault session and collaboration state. A malformed action, dangling reference or stale revision leaves the previous authored project intact. The Go bridge forwards commands to the opted-in Studio workspace that owns the project and run. [Browser workflow](STUDIO_DEV_CONTRACT.md#commands-revisions-and-permissions)
 
 ## Go payload types
 
@@ -52,7 +56,7 @@ Set a pointer to send an optional scalar, including `false` or zero. For an opti
 
 ## Create a Studio template copy
 
-In the connected local Studio workspace, call `GET /templates` to find the same examples as **New diagram → Studio examples**. Use **Read + write** to create a named copy through `POST /diagrams`. Send this request through MCP to create a Checkout queue copy.
+In the connected Studio workspace, call `GET /templates` to find the same examples as **New diagram → Studio examples**. Use **Read + write** to create a named copy through `POST /diagrams`. Send this request through MCP to create a Checkout queue copy.
 
 ```json
 {
@@ -238,7 +242,7 @@ Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"backgroun
 
 ## Play and navigate Explain
 
-Read `GET /diagrams/{diagramId}/studio` for `capabilities.explainPlayback` and the saved IDs in `project.explainSteps`. Playback requires the opted-in, connected private Studio development tab. For MCP, call `visual_nerve_request` with a reserved `operationId` and **Read + write**, for example with `path: "/presentation/open"`, `method: "POST"` and the following `data`.
+Read `GET /diagrams/{diagramId}/studio` for `capabilities.explainPlayback` and the saved IDs in `project.explainSteps`. Playback requires the opted-in, connected private Studio tab. For MCP, call `visual_nerve_request` with a reserved `operationId` and **Read + write**, for example with `path: "/presentation/open"`, `method: "POST"` and the following `data`.
 
 ```json
 {

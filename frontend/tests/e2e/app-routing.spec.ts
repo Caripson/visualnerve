@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { acknowledge } from './fixtures';
 
 const publicURL = 'https://public-app.test:4340';
@@ -14,6 +16,126 @@ async function createMap(page: Page, name: string) {
   await page.getByRole('button', { name: 'Create diagram', exact: true }).click();
   await saved(page);
 }
+
+test('opens the compiled Studio staging preview in an independent encrypted workspace', async ({
+  browser,
+}) => {
+  test.skip(
+    process.env.VITE_VISUAL_NERVE_STUDIO_PREVIEW !== '1',
+    'Requires a Studio staging build',
+  );
+  const staging = 'https://visualnerve.caripson.com';
+  const build = new URL('../../../public/', import.meta.url);
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+  try {
+    const studioModules: string[] = [];
+    // Serve the build locally while the browser sees the exact staging HTTPS origin.
+    await context.route(`${staging}/**`, async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.startsWith('/editor/assets/StudioWorkspace-')) studioModules.push(pathname);
+      const path = fileURLToPath(
+        new URL(`.${pathname}${pathname.endsWith('/') ? 'index.html' : ''}`, build),
+      );
+      try {
+        await route.fulfill({ path });
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
+        await route.fulfill({ status: 404 });
+      }
+    });
+    const page = await context.newPage();
+    await page.goto(`${staging}/app/`);
+    await acknowledge(page);
+    await createMap(page, 'Ordinary staging diagram');
+    await expect(page.getByRole('region', { name: 'Studio', exact: true })).toHaveCount(0);
+    expect(studioModules).toEqual([]);
+
+    await page.goto(staging);
+    await page.getByRole('link', { name: 'Open the Studio preview' }).click();
+    await expect(page).toHaveURL(`${staging}/app/?studio=1`);
+    const password = randomBytes(24).toString('base64url');
+    await page.getByLabel('New workspace password', { exact: true }).fill(password);
+    await page.getByLabel('Confirm new password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Create encrypted workspace', exact: true }).click();
+    await page.getByLabel('I have saved my recovery key in a protected location.').check();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await acknowledge(page);
+    await expect(page.getByText('Ordinary staging diagram', { exact: true })).toHaveCount(0);
+
+    await page
+      .getByRole('button', { name: /^New diagram\b/ })
+      .first()
+      .click();
+    const create = page.getByRole('dialog', { name: 'New diagram', exact: true });
+    await create.getByLabel('Template collection', { exact: true }).selectOption('studio');
+    await create.getByRole('button', { name: /^Bouncing ball\b/ }).click();
+    await create.getByLabel('New diagram name', { exact: true }).fill('Staging ball');
+    await create.getByRole('button', { name: 'Create diagram', exact: true }).click();
+    await page
+      .getByRole('combobox', { name: 'Stage sprite', exact: true })
+      .selectOption({ label: 'Ball' });
+    const behavior = page.getByRole('region', { name: 'Sprite Behaviors for Ball', exact: true });
+    await behavior
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption({ label: 'Floor contact' });
+    await behavior.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    await behavior.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const physics = page.getByRole('region', { name: 'Physics values', exact: true });
+    await score.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(physics.getByText(/^Hits [1-9]\d*$/)).toBeVisible();
+    await score.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(physics.getByText('Hits 0', { exact: true })).toBeVisible();
+    await saved(page);
+    expect(studioModules).toHaveLength(1);
+
+    await page
+      .getByRole('button', { name: 'Local only: storage and privacy', exact: true })
+      .click();
+    await page.getByText('Local connection details', { exact: true }).click();
+    await page
+      .getByLabel('Local bridge address', { exact: true })
+      .fill('wss://127.0.0.1:4329/bridge');
+    await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+    const access = page.getByLabel('MCP access', { exact: true });
+    await expect(access).toHaveValue('off');
+    await context.grantPermissions(['local-network-access'], { origin: staging });
+    await access.selectOption('read');
+    await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+    const bridge = 'https://127.0.0.1:4329';
+    const diagrams = await context.request.get(`${bridge}/api/v1/diagrams`);
+    expect(diagrams.ok()).toBe(true);
+    const [{ id, name }] = await diagrams.json();
+    expect(name).toBe('Staging ball');
+    const path = `/diagrams/${id}/studio`;
+    const rest = await context.request.get(`${bridge}/api/v1${path}`);
+    expect(rest.ok()).toBe(true);
+    const mcp = await context.request.post(`${bridge}/mcp`, {
+      data: {
+        jsonrpc: '2.0',
+        id: 'staging-studio-read',
+        method: 'tools/call',
+        params: { name: 'visual_nerve_request', arguments: { path, method: 'GET' } },
+      },
+    });
+    expect(mcp.ok()).toBe(true);
+    expect((await mcp.json()).result.structuredContent).toMatchObject({
+      status: 200,
+      body: await rest.json(),
+    });
+
+    await page.goto(`${staging}/app/`);
+    await expect(page.getByText('Ordinary staging diagram', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Staging ball', { exact: true })).toHaveCount(0);
+    await page.goto(`${staging}/app/?studio=1`);
+    await page.getByLabel('Workspace password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Staging ball', exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 async function workspace(page: Page) {
   return page.evaluate(
     () =>

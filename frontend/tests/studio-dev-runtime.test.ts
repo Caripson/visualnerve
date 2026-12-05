@@ -9,11 +9,18 @@ import type {
 import type { StudioSimulationStart } from '../src/simulation/service';
 
 const studioUrl = 'http://127.0.0.1:5183/?studio=1';
+const stagingStudioUrl = 'https://visualnerve.caripson.com/app/?studio=1';
 
-function configure(dev: boolean, flag: string | undefined, url: string | undefined) {
+function configure(
+  dev: boolean,
+  flag: string | undefined,
+  url: string | undefined,
+  stagingPreview?: string,
+) {
   vi.resetModules();
   vi.stubEnv('DEV', dev);
   vi.stubEnv('VITE_VISUAL_NERVE_STUDIO_DEV', flag);
+  vi.stubEnv('VITE_VISUAL_NERVE_STUDIO_PREVIEW', stagingPreview);
   vi.stubGlobal('location', url === undefined ? undefined : new URL(url));
 }
 
@@ -49,8 +56,35 @@ it.each([
   expect((await import('../src/studio/feature')).studioDevEnabled).toBe(false);
 });
 
-it('opens and revokes an encrypted Studio vault independently of the ordinary workspace', async () => {
-  configure(true, '1', studioUrl);
+it.each([
+  [stagingStudioUrl, true],
+  ['https://visualnerve.caripson.com/app?studio=1', false],
+  ['https://visualnerve.caripson.com/app/', false],
+  ['https://visualnerve.caripson.com/?studio=1', false],
+  ['http://visualnerve.caripson.com/app/?studio=1', false],
+  ['https://visualnerve.caripson.com:4340/app/?studio=1', false],
+  ['https://app.visualnerve.com/?studio=1', false],
+  ['https://visualnerve.caripson.com.example/app/?studio=1', false],
+  [studioUrl, false],
+] as const)('scopes the compiled staging preview at %s', async (url, enabled) => {
+  configure(false, undefined, url, '1');
+  expect((await import('../src/studio/feature')).studioDevEnabled).toBe(enabled);
+});
+
+it('gives staging Studio the exact opt-in browser URL in MCP setup', () => {
+  const instructions = mcpSetupNote(
+    stagingStudioUrl,
+    'wss://localhost:9443/bridge',
+    true,
+    '?studio=1',
+  );
+  expect(instructions).toContain(`Browser workspace: ${stagingStudioUrl}\n`);
+  expect(instructions).toContain('--allowed-origin https://visualnerve.caripson.com\n');
+});
+
+it.each([studioUrl, stagingStudioUrl])('isolates the Studio vault at %s', async (url) => {
+  const stage = url === stagingStudioUrl;
+  configure(!stage, stage ? undefined : '1', url, stage ? '1' : undefined);
   vi.stubGlobal('crypto', webcrypto);
   const { database } = await import('../src/storage/database');
   const legacyValue = { key: 'isolation-probe', value: 'Ordinary workspace' };

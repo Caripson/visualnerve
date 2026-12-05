@@ -34,7 +34,7 @@ export default defineConfig(({ command, mode }) => ({
         // It remains in the audited initial closure; only the controls are lazy.
         manualChunks: (id) => {
           if (id.endsWith('/src/flowchart/ibm-symbols.ts')) return 'flowchart-symbols';
-          if (/\/src\/studio\/(?:document|transfer)\.ts$/.test(id)) return 'studio-document';
+          if (id.endsWith('/src/studio/document.ts')) return 'studio-document';
           if (/\/src\/model\/(?:types|errors)\.ts$/.test(id)) return 'notation-model';
           if (
             /\/src\/notation\/(?:types|registry|validation|templates|remap|ports|lifecycle|connections|compartments)\.ts$/.test(

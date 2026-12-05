@@ -4,9 +4,13 @@ summary: "Open an editable Studio example or turn a whiteboard sketch into an in
 weight: 2
 ---
 
-In the local Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose **Template guide** in the project toolbar to reopen its instructions.
+In the Studio development preview, choose **New diagram**, set **Template collection** to **Studio examples** and select a template. Enter a name, then choose **Create diagram**. This creates a separate project you can edit freely. Choose **Template guide** in the project toolbar to reopen its instructions.
 
 ## Open Studio
+
+After a Studio-enabled staging build is published, open the [staging preview](https://visualnerve.caripson.com/app/?studio=1). It uses a separate encrypted workspace in your browser. Open the regular staging editor to return to your ordinary staging workspace.
+
+To run Studio from a local checkout:
 
 ```sh
 cd frontend

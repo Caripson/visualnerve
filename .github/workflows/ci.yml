@@ -115,6 +115,7 @@ jobs:
       - name: Test and build the staging-enabled application
         env:
           VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW: '1'
+          VITE_VISUAL_NERVE_STUDIO_PREVIEW: '1'
         run: ./scripts/test.sh --e2e
       - name: Verify Studio concurrency, Cast, layout, and browser lifecycle
         run: ./scripts/test-studio-browser.sh

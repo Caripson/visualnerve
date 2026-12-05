@@ -23,7 +23,8 @@ export function mcpSetupNote(
     requested.hostname,
   );
   const website = production ? 'https://app.visualnerve.com' : requested.origin;
-  const workspace = new URL(production || encryptedSurface ? '/' : '/app/', website);
+  const path = workspaceQuery && /^\/app\/?$/.test(requested.pathname) ? '/app/' : '/';
+  const workspace = new URL(production ? '/' : encryptedSurface ? path : '/app/', website);
   if (!production && encryptedSurface && workspaceQuery) workspace.search = workspaceQuery;
   const reference = new URL('/api/docs/', website).href;
   const bridge = localBridgeUrl(bridgeAddress);

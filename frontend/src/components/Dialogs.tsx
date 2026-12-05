@@ -56,7 +56,7 @@ export function NewDiagram({ close }: { close: () => void }) {
   const [analyticsMode, setAnalyticsMode] = useState<'example' | 'import'>('example');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const showStudio = import.meta.env.DEV && studioDevEnabled;
+  const showStudio = studioDevEnabled;
   const catalog = showStudio ? [...templates, ...studioTemplates] : templates;
   const visibleTemplates = catalog.filter((value) =>
     templateMatches(value, query, collection, templateLabel(translate, value.key, value.name)),

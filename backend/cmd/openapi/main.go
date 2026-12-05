@@ -200,7 +200,7 @@ func main() {
 		"id":   object{"type": "string", "minLength": 1, "description": "Stable template key, such as ibm-flowcharting, process-simulator-blank (guided empty setup) or process-simulator (kiosk example); template keys are not graph UUIDs."},
 		"name": object{"type": "string"}, "builtin": object{"type": "boolean"}, "graph": ref("Graph"),
 	})
-	schemas["TemplateRecord"].(object)["description"] = "Browser-local built-in or user template with its complete reusable native graph. Classic Flowcharting (ibm-flowcharting; Based on the IBM GX20-8020 stencil) retains type flowchart and nodes[].flowchartSymbol; a Process Simulator template includes graph.simulation. In a connected Studio development workspace, the five bundled Studio templates appear as read-only catalog previews. Discovery requires an accepted, connected browser and at least Read only access; records are not stored by the server."
+	schemas["TemplateRecord"].(object)["description"] = "Browser-local built-in or user template with its complete reusable native graph. Classic Flowcharting (ibm-flowcharting; Based on the IBM GX20-8020 stencil) retains type flowchart and nodes[].flowchartSymbol; a Process Simulator template includes graph.simulation. In a connected Studio development workspace, bundled Studio templates appear as read-only catalog previews. Discovery requires an accepted, connected browser and at least Read only access; records are not stored by the server."
 	// CSV source records are validated in the browser and forwarded losslessly by the bridge.
 	schemas["CsvDataset"] = object{
 		"type":                 "object",
@@ -320,7 +320,7 @@ func main() {
 	paths["/flowchart/stencils"].(object)["get"].(object)["description"] = flowchartPolicy
 	add("GET", "/templates/{templateId}", "Read one browser-local template by its stable string key", "", "TemplateRecord", "200")
 	paths["/templates/{templateId}"].(object)["get"].(object)["parameters"] = []any{object{"name": "templateId", "in": "path", "required": true, "schema": object{"type": "string", "minLength": 1}}}
-	paths["/templates/{templateId}"].(object)["get"].(object)["description"] = "A built-in Studio template preview is available only in the enabled Studio development workspace. Create an independent copy through POST /diagrams."
+	paths["/templates/{templateId}"].(object)["get"].(object)["description"] = "A built-in Studio template preview is available in the enabled Studio development workspace. " + studioTemplatePolicy
 	addPresentationPaths(add)
 	addUnderstandingPaths(add, paths)
 	addExplainPlaybackDescriptions(paths)
@@ -334,7 +334,7 @@ func main() {
 	addQuery(paths, "/diagrams", "type", object{"type": "string", "enum": model.DiagramTypes}, false)
 	addAnalyticsDiscovery(schemas, paths)
 	add("POST", "/diagrams", "Create a diagram", "DiagramInput", "Diagram", "201")
-	paths["/diagrams"].(object)["post"].(object)["description"] = "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. Use the connected private Studio development workspace to create an available Studio template copy or run Studio authoring commands. " + flowchartPolicy + " " + notationPolicy
+	paths["/diagrams"].(object)["post"].(object)["description"] = "An explicit settings.studio returns 422 before creating a diagram, including with null or a template. Ordinary settings are accepted. " + studioTemplatePolicy + " " + flowchartPolicy + " " + notationPolicy
 	add("POST", "/spatial-diagrams", "Create and open a 3D diagram with independent 2D layout", "SpatialDiagramInput", "Graph", "201")
 	add("POST", "/sql/preview", "Preview a SELECT/WITH query or DDL without saving; allowed with read-only access", "SqlInput", "SqlImportResult", "200")
 	add("POST", "/sql/diagrams", "Analyze SQL locally, then save and open its diagram transactionally; write access required", "SqlInput", "Graph", "201")

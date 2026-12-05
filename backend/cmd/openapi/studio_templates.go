@@ -1,6 +1,6 @@
 package main
 
-const studioTemplatePolicy = "The Studio templates are available only in a connected, enabled loopback Studio development workspace. POST /diagrams with name and template creates an independent copy. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram."
+const studioTemplatePolicy = "Studio templates require a connected and unlocked Studio development workspace with accepted storage and an explicit MCP grant. " + studioWorkspacePolicy + " POST /diagrams with name and template creates an independent copy and requires Read + write. Optional type must match the template, and only name, template and type are accepted. Source review is local to the new diagram."
 
 var studioTemplateKeys = []string{"studio-whiteboard", "studio-queue", "studio-countdown", "studio-redundancy", "studio-bouncing-ball", "studio-mass-and-impulse"}
 

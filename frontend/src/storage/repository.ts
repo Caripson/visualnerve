@@ -592,7 +592,10 @@ export class Repository {
     source: Graph,
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
   ): Promise<Graph> {
-    if (import.meta.env.DEV && projectTransferHasStudioOriginals(source?.diagram)) {
+    if (
+      (import.meta.env.DEV || studioDevEnabled) &&
+      projectTransferHasStudioOriginals(source?.diagram)
+    ) {
       const operation = await this.db.captureOperation();
       try {
         const snapshot = structuredClone(source);
@@ -752,7 +755,10 @@ export class Repository {
     const castCollections = backup.settings.some(
       (entry) => entry?.key === studioCastCollectionsPreference,
     );
-    if (import.meta.env.DEV && (castCollections || workspaceBackupHasStudioOriginals(backup))) {
+    if (
+      (import.meta.env.DEV || studioDevEnabled) &&
+      (castCollections || workspaceBackupHasStudioOriginals(backup))
+    ) {
       const operation = await this.db.captureOperation();
       try {
         const snapshot = structuredClone(backup);
@@ -1393,7 +1399,7 @@ export class Repository {
       });
     }
     if (collection === 'templates' && read) {
-      if (import.meta.env.DEV && studioDevEnabled && !action) {
+      if (studioDevEnabled && !action) {
         const { studioTemplateRecords } = await import('./studio-templates');
         await this.commandReady(options);
         const studio = studioTemplateRecords(id);
@@ -1579,7 +1585,8 @@ export class Repository {
         )) as T;
       }
       if (id && action === 'studio') {
-        if (!import.meta.env.DEV) throw new StorageError(404, 'Unknown diagram endpoint.');
+        if (!import.meta.env.DEV && !studioDevEnabled)
+          throw new StorageError(404, 'Unknown diagram endpoint.');
         const { studioCommand } = await import('./studio-commands');
         await this.commandReady(options);
         const transact = <Result>(
@@ -1684,7 +1691,6 @@ export class Repository {
         if (settings && typeof settings === 'object' && Object.hasOwn(settings, 'studio'))
           throw new StorageError(422, 'Use Studio commands to change the Studio project.');
         if (
-          import.meta.env.DEV &&
           studioDevEnabled &&
           method === 'POST' &&
           typeof data.template === 'string' &&

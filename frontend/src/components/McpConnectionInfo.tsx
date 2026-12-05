@@ -16,7 +16,7 @@ export function McpConnectionInfo({ endpoint }: { endpoint: string }) {
   try {
     server = mcpServerUrl(endpoint);
     instructions = mcpSetupNote(
-      website,
+      studioDevEnabled ? new URL(location.pathname, website).href : website,
       endpoint,
       usesEncryptedWorkspace(),
       studioDevEnabled ? '?studio=1' : undefined,

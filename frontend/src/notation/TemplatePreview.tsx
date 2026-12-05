@@ -1,5 +1,6 @@
 import { useId, useMemo } from 'react';
 import type { GraphNode } from '../model/types';
+import { studioDevEnabled } from '../studio/feature';
 import { studioTemplateInfo } from '../studio/template-catalog';
 import { notationGeometry } from './geometry';
 import {
@@ -49,7 +50,7 @@ export function notationTemplate(key: string) {
   return notationTemplates.find((template) => template.key === key);
 }
 export function templateGroup(key: string) {
-  if (import.meta.env.DEV && studioTemplateInfo(key)) return 'studio';
+  if ((import.meta.env.DEV || studioDevEnabled) && studioTemplateInfo(key)) return 'studio';
   const notation = notationTemplate(key);
   if (notation?.collection === 'uml')
     return structuralUml.has(notation.diagramKind) ? 'uml-structure' : 'uml-behavior';
@@ -81,7 +82,8 @@ export function templateMatches(
   )
     return false;
   const notation = notationTemplate(template.key);
-  const studio = import.meta.env.DEV ? studioTemplateInfo(template.key) : undefined;
+  const studio =
+    import.meta.env.DEV || studioDevEnabled ? studioTemplateInfo(template.key) : undefined;
   const haystack = [
     displayName,
     template.name,

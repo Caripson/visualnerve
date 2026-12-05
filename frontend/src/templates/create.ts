@@ -11,7 +11,7 @@ export async function createTemplateDiagram(
 ) {
   const operation = await workspaceStorage.captureOperation();
   try {
-    if (import.meta.env.DEV && studioDevEnabled && template.startsWith('studio-')) {
+    if (studioDevEnabled && template.startsWith('studio-')) {
       const { studioTemplateInfo } = await import('../studio/template-catalog');
       const info = studioTemplateInfo(template);
       if (info) {

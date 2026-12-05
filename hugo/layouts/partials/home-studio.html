@@ -1,7 +1,7 @@
 <section id="studio" class="home-section section-width" aria-labelledby="studio-heading">
   <div class="section-heading">
     <div><p class="eyebrow">Studio development preview</p><h2 id="studio-heading">Give your chart an interactive stage.</h2></div>
-    <p>The Studio preview runs in the local development workspace. Add a timed explanation to the same chart you use to understand the model.</p>
+    <p>Add a timed explanation to the same chart you use to understand the model in the Studio development preview.</p>
   </div>
   <div class="demo-layout home-studio-layout">
     {{ partial "screen-capture.html" (dict "src" "/site/images/studio-workspace.webp" "alt" "The Studio checkout project with 23 waiting in Charts, reusable captions in Cast, Rush hour on Stage and a paused playhead in Score" "caption" "The Checkout queue template in the local Studio preview." "width" 1440 "height" 900 "device" "detail" "class" "product-screenshot") }}
@@ -14,7 +14,12 @@
         <dt>Window</dt>
         <dd>Open the panels you need and drag their title bars to arrange the workspace.</dd>
       </dl>
-      <a class="site-button" href="/help/studio-templates/">Set up the Studio preview <span aria-hidden="true">→</span></a>
+      {{ if and (eq (os.Getenv "HUGO_STUDIO_PREVIEW") "1") (eq site.Params.environment "staging") (eq site.BaseURL "https://visualnerve.caripson.com/") }}
+        <a class="site-button" href="/app/?studio=1">Open the Studio preview <span aria-hidden="true">→</span></a>
+        <a class="site-text-link" href="/help/studio-templates/">Studio templates and help <span aria-hidden="true">→</span></a>
+      {{ else }}
+        <a class="site-button" href="/help/studio-templates/">Set up the Studio preview <span aria-hidden="true">→</span></a>
+      {{ end }}
     </div>
   </div>
 </section>

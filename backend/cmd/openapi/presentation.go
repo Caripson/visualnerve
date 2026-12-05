@@ -17,7 +17,7 @@ func addPresentationSchemas(schemas object) {
 	diagramID := object{"type": "string", "format": "uuid", "description": "Defaults to the currently open diagram."}
 	stepID := object{"type": "string", "format": "uuid", "description": "Saved Explain step UUID."}
 	schemas["PresentationOpenInput"] = object{
-		"description": "Open a numbered or storyboard sequence, or use Explain playback when capabilities.explainPlayback is available in private Studio development. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.",
+		"description": "Open a numbered or storyboard sequence, or use Explain playback when the private Studio development workspace advertises capabilities.explainPlayback. Explain temporarily reveals each step's Charts or Stage view. Closing Explain reapplies the workspace layout.",
 		"oneOf": []any{
 			strictObject(nil, object{"diagramId": diagramID, "source": object{"type": "string", "enum": []string{"nodes", "storyboard"}, "default": "nodes"}}),
 			strictObject([]string{"source"}, object{"diagramId": diagramID, "source": object{"type": "string", "enum": []string{"explain"}}, "stepId": stepID}),
@@ -79,7 +79,7 @@ func addPresentationSchemas(schemas object) {
 }
 
 func addExplainPlaybackDescriptions(paths object) {
-	const access = "Explain requires the opted-in private Studio development tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. The unavailable development surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409."
+	const access = studioWorkspacePolicy + " Explain requires the opted-in private Studio tab, accepted storage, an unlocked vault and Read + write. Commands use ordinary operation receipts. An unavailable Studio surface returns 404 STUDIO_COMMAND_UNAVAILABLE. Active collaboration returns 403 STUDIO_SHARED_UNSUPPORTED. An unavailable matching Studio host or interrupted transition returns 409."
 	paths["/presentation/open"].(object)["post"].(object)["description"] = "For source explain, omit stepId to start at the first saved step or pass its UUID. An empty Explain sequence or unknown step ID returns 422. " + access
 	paths["/presentation/seek"].(object)["post"].(object)["description"] = "The stepId selector requires an active Explain player (409 otherwise) and a known saved step (422 otherwise). Seeking an Explain step applies its own camera, Continue or Reset Score mode, and experiment pause. " + access
 	restart := paths["/presentation/restart"].(object)["post"].(object)
@@ -92,7 +92,7 @@ func addPresentationPaths(add func(string, string, string, string, string, strin
 	add("PUT", "/diagrams/{diagramId}/presentation", "Save an exact presentation definition transactionally at baseVersion; stale versions return 409; write access required", "PresentationUpdate", "Graph", "200")
 	add("GET", "/presentation", "Read transient playback state, including when closed; read-only access allowed", "", "PresentationRuntime", "200")
 	add("PATCH", "/presentation", "Change numbered or storyboard player audio, subtitles, preload or panel state. Write access required.", "PresentationOptions", "PresentationRuntime", "200")
-	add("POST", "/presentation/open", "Open presentation for the current or requested diagram. Explain playback requires private Studio development. Write access required.", "PresentationOpenInput", "PresentationRuntime", "200")
+	add("POST", "/presentation/open", "Open presentation for the current or requested diagram. Explain playback requires an opted-in private Studio workspace. Write access required.", "PresentationOpenInput", "PresentationRuntime", "200")
 	for _, action := range []string{"play", "pause", "rewind", "forward", "close", "preload"} {
 		summary := "Presentation " + action + "; exact empty object body and write access required"
 		if action == "close" {

@@ -41,6 +41,7 @@ import { WORKSPACE_MIGRATION_SETTING } from './migration-settings';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
+import { studioDevEnabled } from '../studio/feature';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
 export function flushSpatialCamera() {
@@ -946,7 +947,7 @@ export class Workspace {
       (workflowPath[2] === 'graph' ||
         (workflowPath[2] === 'history' && workflowPath[4] === 'restore'));
     const studioBatch =
-      import.meta.env.DEV &&
+      (import.meta.env.DEV || studioDevEnabled) &&
       workflowPath[0] === 'diagrams' &&
       workflowPath[2] === 'studio' &&
       workflowPath[3] === 'commands' &&
@@ -1147,7 +1148,8 @@ export class Workspace {
     );
   }
   async readStudioCastCollections(): Promise<StudioCastCollection[]> {
-    if (!import.meta.env.DEV) throw new StorageError(404, 'Open the Studio development workspace.');
+    if (!import.meta.env.DEV && !studioDevEnabled)
+      throw new StorageError(404, 'Open the Studio development workspace.');
     return this.withOperation(async (job) => {
       const { readStudioCastCollections } = await import('../studio/cast-collections');
       await job.check();
@@ -1162,7 +1164,8 @@ export class Workspace {
   async updateStudioCastCollections(
     change: (stored: StudioCastCollection[]) => StudioCastCollection[],
   ): Promise<StudioCastCollection[]> {
-    if (!import.meta.env.DEV) throw new StorageError(404, 'Open the Studio development workspace.');
+    if (!import.meta.env.DEV && !studioDevEnabled)
+      throw new StorageError(404, 'Open the Studio development workspace.');
     return this.withOperation(async (job) => {
       const { readStudioCastCollections } = await import('../studio/cast-collections');
       await job.check();
@@ -1333,7 +1336,7 @@ export class Workspace {
       throw new StorageError(403, 'Accept local storage before using the workspace.');
     assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), path, method);
     assertMcpAccess(mcpAccess(permission?.value), path, method);
-    if (import.meta.env.DEV) {
+    if (import.meta.env.DEV || studioDevEnabled) {
       const trail = path.replace(/^\/api\/v1/, '').split(/[?#]/, 1)[0];
       const studio = /^\/diagrams\/([^/]+)\/studio(?:\/|$)/.exec(trail);
       if (studio) assertStudioBridgeAccess(studio[1]);

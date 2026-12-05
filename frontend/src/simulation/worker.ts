@@ -441,7 +441,9 @@ scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => 
       if (ready || !isStudioCommand(command) || 'requestId' in command) receiveCommand(command);
     });
   } else if (
-    (import.meta.env.DEV || __VISUAL_NERVE_PLAYER_RUNTIME__) &&
+    (import.meta.env.DEV ||
+      import.meta.env.VITE_VISUAL_NERVE_STUDIO_PREVIEW === '1' ||
+      __VISUAL_NERVE_PLAYER_RUNTIME__) &&
     command.kind === 'studio-start' &&
     command.capture.project.physics &&
     (command.capture.project.bodies?.length || command.capture.initialBodyIds !== undefined)
