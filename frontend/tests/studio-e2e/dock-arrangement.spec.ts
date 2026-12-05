@@ -95,19 +95,24 @@ test('places Score above Charts from Window and reclaims the bottom area when Sc
   const score = panel(page, 'Score');
   const siteNavigation = page.getByRole('navigation', { name: 'Site', exact: true });
 
-  const window = windowMenu(page).getByRole('button', { name: 'Window', exact: true });
-  await window.click();
-  for (const name of [
-    'Workspace',
-    'Guide',
-    'API reference',
-    'Privacy',
-    'Johan Caripson · MPL-2.0',
-    'Report an issue on GitHub',
-  ]) {
-    await expect(siteNavigation.getByRole('link', { name, exact: true })).toBeVisible();
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const window = windowMenu(page).getByRole('button', { name: 'Window', exact: true });
+    await window.click();
+    for (const name of [
+      'Workspace',
+      'Guide',
+      'API reference',
+      'Privacy',
+      'Johan Caripson · MPL-2.0',
+      'Report an issue on GitHub',
+    ]) {
+      await siteNavigation
+        .getByRole('link', { name, exact: true })
+        .click({ trial: true, timeout: 2500 });
+    }
+    await window.press('Escape');
   }
-  await window.press('Escape');
 
   await expectVerticalPlacement(page, 'Score', 'bottom');
   await arrange(page, 'Score', 'Top');
