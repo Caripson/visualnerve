@@ -7185,6 +7185,112 @@ test('REST and MCP author ordered experiment controls and change the same paused
   }
 });
 
+test('REST and MCP run markerless Explain playback on the same captured model', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const [load] = project.exploreControls!;
+  const observe = {
+    id: randomUUID(),
+    title: 'Run the markerless queue',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: false,
+    exploreControlIds: [load.id],
+  };
+  const experiment = {
+    ...observe,
+    id: randomUUID(),
+    title: 'Pause for offered load',
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [observe, experiment];
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'markerless-explain-bridge.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const diagramPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${diagramPath}/studio`;
+    await bridgeAccess(page, request, 'write', bridge);
+    const saved = await readGraphAfterGrant(request, diagramPath);
+    expect(await mcp<StudioDocument>(studio)).toMatchObject({ project: { scenes: [] } });
+    expect(await mcp('/presentation/open', 'POST', { source: 'explain' })).toMatchObject({
+      explainStepId: observe.id,
+      status: 'playing',
+    });
+    const { activeRunId } = await rest<StudioDocument>(studio);
+    expect(activeRunId).toBeDefined();
+    const path = `${studio}/runs/${activeRunId}`;
+    await expect.poll(async () => (await rest<Run>(path)).state?.tick).toBeGreaterThan(200);
+
+    expect(await rest('/presentation/forward', 'POST', {})).toMatchObject({
+      explainStepId: experiment.id,
+      status: 'paused',
+    });
+    const paused = await mcp<Run>(path);
+    expect(paused).toMatchObject({ id: activeRunId, status: 'paused' });
+    expect(await rest<Run>(path)).toEqual(paused);
+    await mcp(`${path}/controls`, 'POST', { kind: 'explore-set', controlId: load.id, value: 5400 });
+    await expect
+      .poll(() => rest<Run>(path))
+      .toMatchObject({
+        status: 'paused',
+        state: { explore: { values: { [load.id]: 5400 } } },
+      });
+    const adjusted = await mcp<Run>(path);
+    expect(adjusted.state!.tick).toBeLessThanOrEqual(paused.state!.tick + 3);
+    expect(await rest<Run>(path)).toEqual(adjusted);
+
+    expect(await mcp('/presentation/rewind', 'POST', {})).toMatchObject({
+      explainStepId: observe.id,
+      status: 'playing',
+    });
+    await expect
+      .poll(() => rest<Run>(path))
+      .toMatchObject({
+        id: activeRunId,
+        status: 'running',
+        state: { explore: { values: { [load.id]: 5400 } } },
+      });
+    await expect
+      .poll(async () => (await mcp<Run>(path)).state?.tick)
+      .toBeGreaterThan(paused.state!.tick + 200);
+
+    expect(await rest('/presentation/restart', 'POST', {})).toMatchObject({
+      explainStepId: observe.id,
+      status: 'playing',
+    });
+    await expect
+      .poll(() => mcp<Run>(path))
+      .toMatchObject({
+        id: activeRunId,
+        status: 'running',
+        state: { explore: { values: { [load.id]: 3600 } }, inputs: [] },
+      });
+    expect((await rest<StudioDocument>(studio)).activeRunId).toBe(activeRunId);
+    expect(await rest<Graph>(diagramPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Explain navigates between a saved 3D camera and Stage in the connected browser', async ({
   page,
   playwright,

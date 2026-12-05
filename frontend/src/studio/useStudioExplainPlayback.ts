@@ -5,7 +5,11 @@ import type { StudioExplainAuthority } from '../presentation/runtime';
 import type { PresentationStep } from '../presentation/sequence';
 import { setStudioExplainHost } from '../presentation/service';
 import type { StudioControlCommand, StudioRunState } from '../simulation/protocol';
-import { simulationService, type StudioSimulationStart } from '../simulation/service';
+import {
+  simulationService,
+  type StudioSimulationStart,
+  type StudioSimulationView,
+} from '../simulation/service';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
 import { getStudioProject } from './document';
@@ -108,6 +112,20 @@ export function useStudioExplainPlayback(
         ) => waitForStudioState(diagramId, runId, combined, afterSnapshotId, ready),
       };
     };
+    const changePlayback = async (
+      run: StudioSimulationView,
+      paused: boolean,
+      { control, wait, signal }: ReturnType<typeof explainOperation>,
+    ) => {
+      if (!paused && run.state?.preview) await control(run.id, { kind: 'studio-leave-preview' });
+      signal.throwIfAborted();
+      await control(run.id, { kind: paused ? 'studio-pause' : 'studio-play' });
+      await wait(
+        run.id,
+        run.snapshotId,
+        (state) => state.status === (paused ? 'paused' : 'running'),
+      );
+    };
     const enqueue = (
       signal: AbortSignal,
       authority: StudioExplainAuthority | undefined,
@@ -130,11 +148,13 @@ export function useStudioExplainPlayback(
         await operation.check();
       },
       enterStep: (step, signal, reason, authority) =>
-        enqueue(signal, authority, async ({ check, beforeWrite, control, wait, signal }) => {
+        enqueue(signal, authority, async (operation) => {
+          const { check, beforeWrite, control, wait, signal } = operation;
           const existing = simulationService.studioView(diagramId);
           if (existing?.state?.behaviorFault)
             throw new StorageError(409, existing.state.behaviorFault.message);
           const score = step.score;
+          const interactive = !!step.exploreControlIds?.length;
           if (!score && existing) {
             if (reason === 'restart') {
               await control(existing.id, {
@@ -148,13 +168,17 @@ export function useStudioExplainPlayback(
                   state.status === 'paused' &&
                   !state.score.started,
               );
-            } else if (step.pauseForExperiment && existing.state?.status === 'running') {
-              await control(existing.id, { kind: 'studio-pause' });
-              await wait(existing.id, existing.snapshotId, (state) => state.status === 'paused');
             }
+            const active = simulationService.studioView(diagramId);
+            if (active?.id !== existing.id)
+              throw new StorageError(409, 'The Explain Score run ended.');
+            if (step.pauseForExperiment && active.state?.status === 'running')
+              await changePlayback(active, true, operation);
+            else if (!step.pauseForExperiment && interactive && active.state?.status === 'paused')
+              await changePlayback(active, false, operation);
             return;
           }
-          if (!score && !step.exploreControlIds?.length) return;
+          if (!score && !interactive) return;
 
           if (existing && score?.mode === 'continue' && reason !== 'restart') {
             if (
@@ -233,7 +257,7 @@ export function useStudioExplainPlayback(
             {
               runId: existing?.id,
               signal,
-              pauseAtStart: score ? step.pauseForExperiment : undefined,
+              pauseAtStart: score || !step.pauseForExperiment ? step.pauseForExperiment : undefined,
             },
           );
         }),
@@ -260,7 +284,7 @@ export function useStudioExplainPlayback(
           );
         }),
       setPaused: (_step, paused, signal, authority) =>
-        enqueue(signal, authority, async ({ control, wait, signal }) => {
+        enqueue(signal, authority, async (operation) => {
           const existing = simulationService.studioView(diagramId);
           if (existing?.state?.behaviorFault)
             throw new StorageError(409, existing.state.behaviorFault.message);
@@ -271,19 +295,7 @@ export function useStudioExplainPlayback(
             existing.state?.status === 'failed'
           )
             return;
-          if (!paused && existing.state?.preview)
-            await control(existing.id, {
-              kind: 'studio-leave-preview',
-            });
-          signal.throwIfAborted();
-          await control(existing.id, {
-            kind: paused ? 'studio-pause' : 'studio-play',
-          });
-          await wait(
-            existing.id,
-            existing.snapshotId,
-            (state) => state.status === (paused ? 'paused' : 'running'),
-          );
+          await changePlayback(existing, paused, operation);
         }),
     });
     return () => {

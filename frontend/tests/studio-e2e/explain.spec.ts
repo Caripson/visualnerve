@@ -7,7 +7,9 @@ import {
   getStudioProject,
   type StudioEnvelope,
   type StudioExploreControl,
+  type StudioExplainStep,
 } from '../../src/studio/document';
+import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 import { button, openExport, preview, review } from './player-preview-fixtures';
@@ -709,6 +711,73 @@ test('authors controls per step and adjusts the same paused run without editing 
   const after = authored(await exportStudio(page));
   expect(after.explainSteps).toEqual(before.explainSteps);
   expect(after.exploreControls).toEqual(before.exploreControls);
+});
+
+test('runs a markerless controlled Explain step and resumes after an experiment or Restart', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const [load] = project.exploreControls!;
+  expect(project.scenes).toEqual([]);
+  const active = {
+    id: crypto.randomUUID(),
+    title: 'Watch the markerless queue',
+    instruction: 'Observe the model.',
+    nodeIds: [],
+    edgeIds: [],
+    exploreControlIds: [load.id],
+    pauseForExperiment: false,
+  } satisfies StudioExplainStep;
+  const experiment = {
+    ...active,
+    id: crypto.randomUUID(),
+    title: 'Set offered load',
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [active, experiment];
+  const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'markerless-explain-playback.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const explain = await openExplain(page);
+  await explain.getByRole('button', { name: 'Preview saved step', exact: true }).click();
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const current = player.locator('.presentation-current');
+  const time = player
+    .locator('.presentation-explain-values > div')
+    .filter({ hasText: /^Simulation time/ })
+    .locator('dd');
+  const elapsed = async () => Number.parseFloat((await time.textContent())!);
+  await expect(current).toHaveText(active.title);
+  await expect(player).toHaveAttribute('data-status', 'playing');
+  await expect.poll(elapsed).toBeGreaterThan(0.15);
+
+  await player.getByRole('button', { name: 'Next Explain step', exact: true }).click();
+  await expect(current).toHaveText(experiment.title);
+  await expect(player).toHaveAttribute('data-status', 'paused');
+  const value = player.getByRole('spinbutton', { name: 'Offered load value' });
+  await value.fill('5400');
+  await player.getByRole('button', { name: 'Apply Offered load' }).click();
+  await expect(player.getByText('5400 items/hour', { exact: true })).toBeVisible();
+  await expect(player).toHaveAttribute('data-status', 'paused');
+  const pausedTime = await elapsed();
+
+  await player.getByRole('button', { name: 'Previous Explain step', exact: true }).click();
+  await expect(current).toHaveText(active.title);
+  await expect.poll(elapsed).toBeGreaterThan(pausedTime + 0.15);
+  await expect(value).toHaveValue('5400');
+
+  await player.getByRole('button', { name: 'Restart Explain', exact: true }).click();
+  await expect(value).toHaveValue('3600');
+  await expect(player).toHaveAttribute('data-status', 'playing');
+  await expect.poll(elapsed).toBeGreaterThan(0.15);
 });
 
 test('opening Explain clears preview modes and restores the workspace from Stage fullscreen', async ({
