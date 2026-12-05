@@ -1698,8 +1698,27 @@ export function StudioDock({
   };
 
   const changeTabWithKey = (event: KeyboardEvent, members: StudioPanelId[], id: StudioPanelId) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const index = members.indexOf(id);
+    if (event.shiftKey) {
+      const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const neighbor = members[index + step];
+      const group = groupOf(id);
+      if (!neighbor || !group) return;
+      const panels = [...group.panels];
+      const from = panels.indexOf(id);
+      const to = panels.indexOf(neighbor);
+      [panels[from], panels[to]] = [neighbor, id];
+      tabToFocus.current = id;
+      onChange({
+        ...layout,
+        tabGroups: groups.map((item) => (item === group ? { ...item, panels } : item)),
+      });
+      return;
+    }
     const next = {
       ArrowLeft: members.at(index - 1),
       ArrowRight: members[(index + 1) % members.length],
@@ -2157,14 +2176,14 @@ export function StudioDock({
                       <div className="studio-dock-order-actions">
                         <button
                           type="button"
-                          disabled={arrangedIndex === 0}
+                          aria-disabled={arrangedIndex === 0 || undefined}
                           onClick={() => moveArranged(-1)}
                         >
                           Move panel up
                         </button>
                         <button
                           type="button"
-                          disabled={arrangedIndex === arrangedSiblings.length - 1}
+                          aria-disabled={arrangedIndex === arrangedSiblings.length - 1 || undefined}
                           onClick={() => moveArranged(1)}
                         >
                           Move panel down
@@ -2177,8 +2196,10 @@ export function StudioDock({
                       <div className="studio-dock-order-actions">
                         <button
                           type="button"
-                          disabled={
-                            !savedFrontIsVisible && arrangedIndex === arrangedSiblings.length - 1
+                          aria-disabled={
+                            (!savedFrontIsVisible &&
+                              arrangedIndex === arrangedSiblings.length - 1) ||
+                            undefined
                           }
                           onClick={() => {
                             const bringToFront = () => layerArranged(arrangedSiblings.at(-1), true);
@@ -2190,7 +2211,7 @@ export function StudioDock({
                         </button>
                         <button
                           type="button"
-                          disabled={arrangedIndex === 0}
+                          aria-disabled={arrangedIndex === 0 || undefined}
                           onClick={() => layerArranged(arrangedSiblings[0], false)}
                         >
                           Send panel to back
@@ -2585,6 +2606,8 @@ export function StudioDock({
                         role="tab"
                         aria-selected={member === id}
                         aria-controls={`${idPrefix}-content-${member}`}
+                        aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight"
+                        aria-description="Press Shift plus Left or Right to reorder this tab."
                         tabIndex={member === id ? 0 : -1}
                         onClick={() => revealTab(member, true)}
                         onKeyDown={(event) => changeTabWithKey(event, tabs, member)}

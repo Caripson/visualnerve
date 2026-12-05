@@ -96,10 +96,26 @@ test('groups by drag and keeps Code mounted through tab switching, folding and m
   const inspector = panel(page, 'Inspector');
   await inspector.getByRole('combobox', { name: 'Dock Inspector panel' }).selectOption('top');
   await arrange(page, 'Code');
-  await page.getByRole('button', { name: 'Move panel up', exact: true }).press('Enter');
-  await windowButton(page).press('Escape');
+  const moveUp = page.getByRole('button', { name: 'Move panel up', exact: true });
+  await moveUp.press('Enter');
+  await expect(moveUp).toBeDisabled();
+  await expect(moveUp).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(windowButton(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(windowButton(page)).toBeFocused();
   expect((await code.boundingBox())!.y).toBeLessThan((await inspector.boundingBox())!.y);
-  await codeTab.press('Home');
+
+  const tabs = page.getByRole('tablist', { name: 'Grouped panels', exact: true }).getByRole('tab');
+  await expect(tabs).toHaveText(['Score', 'Code']);
+  await codeTab.press('Shift+ArrowLeft');
+  await expect(tabs).toHaveText(['Code', 'Score']);
+  await expect(codeTab).toBeFocused();
+  await expect(codeTab).toHaveAttribute('aria-selected', 'true');
+  await expect(input).toHaveAttribute('data-dock-probe', 'original');
+  await expect(input).toHaveValue('17');
+  await codeTab.press('Shift+ArrowLeft');
+  await expect(tabs).toHaveText(['Code', 'Score']);
+  await codeTab.press('End');
   await expect(scoreTab).toBeFocused();
   await expect(score).toHaveAttribute('data-dock', 'top');
   await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
@@ -107,6 +123,7 @@ test('groups by drag and keeps Code mounted through tab switching, folding and m
   await page.reload();
   await page.getByLabel('Workspace password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(tabs).toHaveText(['Code', 'Score']);
   await expect(scoreTab).toHaveAttribute('aria-selected', 'true');
   expect((await score.boundingBox())!.y).toBeLessThan((await inspector.boundingBox())!.y);
 });

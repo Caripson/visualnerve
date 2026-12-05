@@ -107,6 +107,11 @@
   padding: 0 0.5rem 0.5rem;
 }
 
+.studio-dock-order-actions button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .studio-dock-arrange label {
   color: var(--muted);
   font-size: 0.75rem;
