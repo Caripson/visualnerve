@@ -7,10 +7,10 @@ import { addStudioKeyframe, removeStudioSprite, withStudioProject } from '../src
 import {
   emptyStudioProject,
   getStudioProject,
-  remapStudioGraph,
   type CastMember,
   type SpriteInstance,
 } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import { upsertStudioPropertyBinding } from '../src/studio/property-binding-authoring';
 import type { StudioPropertyBinding } from '../src/studio/property-binding-definition';
 import { projectStudioPropertyBindings } from '../src/studio/property-bindings';

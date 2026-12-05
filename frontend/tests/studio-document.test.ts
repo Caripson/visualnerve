@@ -8,7 +8,6 @@ import {
   createStudioIdMap,
   emptyStudioProject,
   getStudioProject,
-  remapStudioGraph,
   studioAssetLimits,
   validateStudioGraph,
   type StudioAssetV1,
@@ -20,6 +19,7 @@ import {
   type StudioScoreCue,
   type StudioTrack,
 } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import studioFile from './fixtures/studio/project.json?raw';
 
 const id = () => crypto.randomUUID();

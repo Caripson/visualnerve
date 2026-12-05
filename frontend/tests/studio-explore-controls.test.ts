@@ -14,11 +14,11 @@ import {
   createStudioIdMap,
   emptyStudioProject,
   getStudioProject,
-  remapStudioGraph,
   validateStudioGraph,
   type StudioExplainStep,
   type StudioExploreControl,
 } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import { upsertStudioExplainStep } from '../src/studio/explain-step-authoring';
 import {
   getStudioExploreTargetIssue,

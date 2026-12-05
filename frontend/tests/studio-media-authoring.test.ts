@@ -7,12 +7,8 @@ import {
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
 import { deleteStudioCastMember } from '../src/studio/cast-authoring';
-import {
-  emptyStudioProject,
-  getStudioProject,
-  remapStudioGraph,
-  type StudioAudioClip,
-} from '../src/studio/document';
+import { emptyStudioProject, getStudioProject, type StudioAudioClip } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
 import {
   placeStudioAudioClip,

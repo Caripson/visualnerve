@@ -18,5 +18,6 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   cast.spec.ts \
   cast-behavior-attachments.spec.ts \
   cast-behavior-library.spec.ts \
+  copy-behavior-references.spec.ts \
   dock.spec.ts \
   explore.spec.ts

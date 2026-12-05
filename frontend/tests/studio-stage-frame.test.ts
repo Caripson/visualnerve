@@ -1,12 +1,8 @@
 import { expect, it } from 'vitest';
 import { blankGraph, newNode, type Graph } from '../src/model/types';
 import { withStudioProject } from '../src/studio/authoring';
-import {
-  emptyStudioProject,
-  getStudioProject,
-  remapStudioGraph,
-  validateStudioGraph,
-} from '../src/studio/document';
+import { emptyStudioProject, getStudioProject, validateStudioGraph } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import { setStudioStageFrame } from '../src/studio/stage-frame-authoring';
 
 const frame = { widthPx: 1280, heightPx: 720, background: '#FaFaFa' };

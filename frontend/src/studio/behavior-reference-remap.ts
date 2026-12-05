@@ -1,0 +1,354 @@
+import type { BehaviorDefinition } from '../behaviors/document';
+import {
+  compileStudioBehavior,
+  type BehaviorLocation,
+  type BehaviorProgram,
+} from '../behaviors/language';
+import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
+import { behaviorLineBreak, scanBehaviorLine } from '../behaviors/source-lexer';
+import { studioBehaviorStatements } from './behavior-references';
+
+type Statement = BehaviorProgram['handlers'][number]['body'][number];
+type Expression = Extract<Statement, { kind: 'setExploreControl' }>['control'];
+type IdentityCollection =
+  | 'bodies'
+  | 'exploreControls'
+  | 'colliders'
+  | 'sprites'
+  | 'scenes'
+  | 'spans'
+  | 'markers'
+  | 'behaviorInstances'
+  | 'frameBehaviors';
+type ReferenceMaps = Readonly<
+  Partial<{ [Key in IdentityCollection]: ReadonlyMap<string, string> }>
+>;
+export type StudioBehaviorReferenceTarget =
+  | Exclude<IdentityCollection, 'behaviorInstances' | 'frameBehaviors'>
+  | 'senderBindings';
+
+const eventTargets: ReadonlyMap<string, StudioBehaviorReferenceTarget> = new Map([
+  ['event.bodyId', 'bodies'],
+  ['event.otherBodyId', 'bodies'],
+  ['event.colliderId', 'colliders'],
+  ['event.otherColliderId', 'colliders'],
+  ['event.spriteId', 'sprites'],
+  ['event.senderSpriteId', 'sprites'],
+  ['event.sceneId', 'scenes'],
+  ['event.spanId', 'spans'],
+  ['event.senderBindingId', 'senderBindings'],
+]);
+
+export class StudioBehaviorReferenceRemapError extends Error implements BehaviorLocation {
+  readonly line: number;
+  readonly column: number;
+
+  constructor(
+    { line, column }: BehaviorLocation,
+    message: string,
+    readonly field: 'source' | 'draftSource' = 'source',
+  ) {
+    super(message);
+    this.name = 'StudioBehaviorReferenceRemapError';
+    this.line = line;
+    this.column = column;
+  }
+}
+
+type LiteralOrigin = BehaviorLocation & { value: string; propertyInitializer?: true };
+type ValueOrigins = {
+  literals: Set<LiteralOrigin>;
+  parameters: Set<string>;
+  fields: Set<string>;
+};
+
+function localKey(slot: number) {
+  return `local:${slot}`;
+}
+
+function propertyKey(name: string) {
+  return `property:${name}`;
+}
+
+function aliasKey(value: Expression) {
+  if (value.kind === 'local') return localKey(value.slot);
+  if (value.kind === 'property') return propertyKey(value.name);
+}
+
+function analyzeStudioReferences(program: BehaviorProgram) {
+  const statements = program.handlers.flatMap(({ body }) => [...studioBehaviorStatements(body)]);
+  const properties = new Map<string, LiteralOrigin>();
+  const writes = new Map<string, Expression[]>();
+  for (const property of program.properties ?? []) {
+    if (typeof property.initialValue === 'string') {
+      properties.set(propertyKey(property.name), {
+        line: property.line,
+        column: property.column,
+        value: property.initialValue,
+        propertyInitializer: true,
+      });
+    }
+  }
+  for (const statement of statements) {
+    if (statement.kind !== 'writeLocal' && statement.kind !== 'writeProperty') continue;
+    const { value } = statement;
+    if (value.type !== 'text') continue;
+    const key =
+      statement.kind === 'writeLocal' ? localKey(statement.slot) : propertyKey(statement.name);
+    const earlier = writes.get(key);
+    if (earlier) earlier.push(value);
+    else writes.set(key, [value]);
+  }
+
+  const cache = new Map<Expression, ValueOrigins>();
+  function origins(operand: Expression): ValueOrigins {
+    const cached = cache.get(operand);
+    if (cached) return cached;
+    const result: ValueOrigins = { literals: new Set(), parameters: new Set(), fields: new Set() };
+    const visited = new Set<string>();
+    const pending = [operand];
+    while (pending.length) {
+      const current = pending.pop()!;
+      if (current.kind === 'literal' && typeof current.value === 'string') {
+        result.literals.add(current as LiteralOrigin);
+      } else if (current.kind === 'parameter') {
+        result.parameters.add(current.name);
+      } else if (current.kind === 'field') {
+        result.fields.add(current.name);
+      } else {
+        const key = aliasKey(current);
+        if (!key || visited.has(key)) continue;
+        visited.add(key);
+        const initial = properties.get(key);
+        if (initial) result.literals.add(initial);
+        pending.push(...(writes.get(key) ?? []));
+      }
+    }
+    cache.set(operand, result);
+    return result;
+  }
+
+  function eventTarget(operand: Expression) {
+    if (operand.type !== 'text') return;
+    const { fields, parameters, literals } = origins(operand);
+    if (parameters.size || literals.size) return;
+    const kinds = new Set([...fields].map((field) => eventTargets.get(field)));
+    if (kinds.size === 1) return kinds.values().next().value;
+  }
+
+  const targets = new Map<Expression, StudioBehaviorReferenceTarget>();
+  for (const statement of statements) {
+    switch (statement.kind) {
+      case 'physics':
+      case 'physicsMembership':
+        targets.set(statement.bodyId, 'bodies');
+        break;
+      case 'setExploreControl':
+        targets.set(statement.control, 'exploreControls');
+        break;
+      case 'spriteSend':
+        targets.set(statement.target, 'sprites');
+        break;
+      case 'gotoScoreMarker':
+        targets.set(statement.target, 'markers');
+        break;
+      case 'if':
+        for (const condition of statement.conditions) {
+          if (condition.kind !== 'comparison' || condition.left.type !== 'text') continue;
+          const left = eventTarget(condition.left);
+          const right = eventTarget(condition.right);
+          if (left && !right) targets.set(condition.right, left);
+          else if (right && !left) targets.set(condition.left, right);
+        }
+        break;
+    }
+  }
+  return { statements, targets, origins };
+}
+
+/** Includes named values flowing through local and persistent Behavior state. */
+export function studioBehaviorReferenceParameters(
+  program: BehaviorProgram,
+): ReadonlyMap<StudioBehaviorReferenceTarget, ReadonlySet<string>> {
+  const { targets, origins } = analyzeStudioReferences(program);
+  const parameters = new Map<StudioBehaviorReferenceTarget, Set<string>>();
+  for (const [operand, target] of targets) {
+    for (const name of origins(operand).parameters) {
+      const names = parameters.get(target);
+      if (names) names.add(name);
+      else parameters.set(target, new Set([name]));
+    }
+  }
+  return parameters;
+}
+
+export function mapStudioBehaviorReference(
+  maps: ReferenceMaps,
+  target: StudioBehaviorReferenceTarget,
+  value: string,
+  location: BehaviorLocation,
+) {
+  if (target !== 'senderBindings') return maps[target]?.get(value) ?? value;
+  const sprite = maps.behaviorInstances?.get(value);
+  const frame = maps.frameBehaviors?.get(value);
+  if (sprite && frame && sprite !== frame)
+    throw new StudioBehaviorReferenceRemapError(location, 'The sender Behavior ID is ambiguous.');
+  return sprite ?? frame ?? value;
+}
+
+/** Find ordinary local/property reads that can observe a source literal. */
+function* aliasReads(value: unknown): Generator<Expression> {
+  if (!value || typeof value !== 'object') return;
+  const expression = value as Expression;
+  if (expression.type === 'text' && aliasKey(expression)) yield expression;
+  else for (const child of Object.values(value)) yield* aliasReads(child);
+}
+
+function ordinaryLiteralOrigins(
+  analysis: ReturnType<typeof analyzeStudioReferences>,
+): Set<LiteralOrigin> {
+  const { statements, targets, origins } = analysis;
+  const literals = new Set<LiteralOrigin>();
+  for (const statement of statements) {
+    if (statement.kind === 'writeLocal' || statement.kind === 'writeProperty') continue;
+    for (const [key, value] of Object.entries(statement)) {
+      if (key === 'body' || key === 'otherwise') continue;
+      for (const expression of aliasReads(value)) {
+        if (targets.has(expression)) continue;
+        for (const origin of origins(expression).literals) literals.add(origin);
+      }
+    }
+  }
+  return literals;
+}
+
+type SourceEdit = BehaviorLocation & { replacement: string; literal?: LiteralOrigin };
+
+function literalReplacement(raw: string, value: string) {
+  // Keep the original escape widths for UUIDs so adjacent columns stay stable.
+  if (
+    !raw.includes('\\') ||
+    !/^[\da-f-]{36}$/iu.test(JSON.parse(raw)) ||
+    !/^[\da-f-]{36}$/iu.test(value)
+  )
+    return JSON.stringify(value);
+  let index = 0;
+  const rewritten = raw.slice(1, -1).replace(/\\u[\da-f]{4}|[^\\]/giu, (part) => {
+    const char = value[index++];
+    return part.startsWith('\\u') ? `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}` : char;
+  });
+  return `"${rewritten}"`;
+}
+
+function applySourceEdits(source: string, edits: readonly SourceEdit[]) {
+  const lines = source.split(behaviorLineBreak);
+  const breaks = source.matchAll(new RegExp(behaviorLineBreak.source, 'gu'));
+  const starts = [0, ...Array.from(breaks, (match) => match.index + match[0].length)];
+  const replacements = edits.map((edit) => {
+    const tokens = [...scanBehaviorLine(lines[edit.line - 1], true)].filter(
+      ({ kind }) => kind !== 'space',
+    );
+    const index = tokens.findIndex(({ column }) => column === edit.column);
+    // The compiler records a property declaration at the name, followed by `as text = value`.
+    const token =
+      index < 0 ? undefined : tokens[index + (edit.literal?.propertyInitializer ? 4 : 0)];
+    const matches = edit.literal
+      ? token?.kind === 'string' && JSON.parse(token.text) === edit.literal.value
+      : token?.kind === 'word';
+    if (!matches || !token)
+      throw new StudioBehaviorReferenceRemapError(
+        edit,
+        'The Studio Behavior target could not be located.',
+      );
+    const from = starts[edit.line - 1] + token.column - 1;
+    const replacement = edit.literal
+      ? literalReplacement(token.text, edit.replacement)
+      : JSON.stringify(edit.replacement);
+    return { from, to: from + token.text.length, replacement };
+  });
+  let result = source;
+  for (const { from, to, replacement } of replacements.sort((a, b) => b.from - a.from))
+    result = result.slice(0, from) + replacement + result.slice(to);
+  return result;
+}
+
+function remapSource(source: string, maps: ReferenceMaps) {
+  const compiled = compileStudioBehavior(source);
+  if (!compiled.ok) return source;
+  const analysis = analyzeStudioReferences(compiled.program);
+  const { targets, origins } = analysis;
+  const edits: SourceEdit[] = [];
+  const indirect = new Map<LiteralOrigin, { value: string; location: BehaviorLocation }[]>();
+  for (const [operand, target] of targets) {
+    const { literals, parameters, fields } = origins(operand);
+    const first = literals.values().next().value;
+    if (!first) continue;
+    if (
+      !parameters.size &&
+      !fields.size &&
+      [...literals].every(({ value }) => value === first.value)
+    ) {
+      const replacement = mapStudioBehaviorReference(maps, target, first.value, operand);
+      if (operand.kind === 'literal') {
+        if (replacement !== first.value) edits.push({ ...operand, replacement, literal: first });
+        continue;
+      }
+      if (replacement !== first.value) {
+        edits.push({ ...operand, replacement });
+        continue;
+      }
+    }
+    for (const literal of literals) {
+      const edit = {
+        value: mapStudioBehaviorReference(maps, target, literal.value, operand),
+        location: operand,
+      };
+      const others = indirect.get(literal);
+      if (others) others.push(edit);
+      else indirect.set(literal, [edit]);
+    }
+  }
+  const ordinary = indirect.size ? ordinaryLiteralOrigins(analysis) : undefined;
+  for (const [literal, uses] of indirect) {
+    const changed = uses.find(({ value }) => value !== literal.value);
+    if (!changed) continue;
+    if (ordinary?.has(literal) || uses.some(({ value }) => value !== changed.value))
+      throw new StudioBehaviorReferenceRemapError(
+        changed.location,
+        'The Studio Behavior target shares a value with another expression. Use a dedicated target value before copying.',
+      );
+    edits.push({ ...literal, replacement: changed.value, literal });
+  }
+  if (!edits.length) return source;
+  const remapped = applySourceEdits(source, edits);
+  const checked = compileStudioBehavior(remapped);
+  if (!checked.ok)
+    throw new StudioBehaviorReferenceRemapError(checked.error, checked.error.message);
+  return remapped;
+}
+
+/** Remap IDs referenced by Studio commands and comparisons while preserving surrounding source. */
+export function remapStudioBehaviorDefinitionReferences(
+  definition: BehaviorDefinition,
+  maps: ReferenceMaps,
+): BehaviorDefinition {
+  if (
+    definition.version !== BEHAVIOR_STUDIO_VERSION ||
+    !Object.values(maps).some((map) => map.size)
+  )
+    return definition;
+  const source = remapSource(definition.source, maps);
+  let draftSource = definition.draftSource;
+  if (draftSource !== undefined) {
+    try {
+      draftSource = draftSource === definition.source ? source : remapSource(draftSource, maps);
+    } catch (error) {
+      if (error instanceof StudioBehaviorReferenceRemapError)
+        throw new StudioBehaviorReferenceRemapError(error, error.message, 'draftSource');
+      throw error;
+    }
+  }
+  return source === definition.source && draftSource === definition.draftSource
+    ? definition
+    : { ...definition, source, ...(draftSource === undefined ? {} : { draftSource }) };
+}

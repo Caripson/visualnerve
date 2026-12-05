@@ -1,8 +1,6 @@
 import {
-  behaviorReferenceParameters,
   getBehaviorLibrary,
   isBehaviorParameters,
-  remapBehaviorParameters,
   validateBehaviorLibrary,
   type BehaviorParameters,
 } from '../behaviors/document';
@@ -46,12 +44,8 @@ import {
   type StudioPropertyBinding,
 } from './property-binding-definition';
 import {
-  studioBodyParameters,
-  studioExploreParameters,
   studioMarkerParameters,
   studioMessageTargetParameters,
-  studioScopedPrograms,
-  studioSpritePrograms,
   validateStudioMessageTargets,
 } from './behavior-references';
 
@@ -317,8 +311,13 @@ const optionalCollections = [
   'bodies',
   'physicsScenarios',
 ] as const;
-const collections = [...requiredCollections, ...optionalCollections] as const;
-const identityCollections = [...collections, 'keyframes', 'physics', 'colliders'] as const;
+export const studioCollections = [...requiredCollections, ...optionalCollections] as const;
+export const studioIdentityCollections = [
+  ...studioCollections,
+  'keyframes',
+  'physics',
+  'colliders',
+] as const;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const explainStepTargetLimit = 20_000;
 
@@ -1837,7 +1836,7 @@ function requireDisjoint(groups: Map<string, Interval[]>, message: string) {
   }
 }
 
-function validateProject(
+export function validateStudioProject(
   value: unknown,
   graph: Graph,
   verifyChartNodes = true,
@@ -2112,7 +2111,7 @@ export function getStudioProject(graph: Graph): StudioProjectV1 | undefined {
   const value = graph.diagram.settings.studio;
   if (!record(value) || value.schemaVersion !== 1) return;
   try {
-    return validateProject(value, graph);
+    return validateStudioProject(value, graph);
   } catch (error) {
     if (!(error instanceof StudioDocumentError)) throw error;
   }
@@ -2120,10 +2119,10 @@ export function getStudioProject(graph: Graph): StudioProjectV1 | undefined {
 
 export function validateStudioGraph(graph: Graph): void {
   const value = readExtension(graph);
-  if (value?.schemaVersion === 1) validateProject(value, graph);
+  if (value?.schemaVersion === 1) validateStudioProject(value, graph);
 }
 
-export type StudioIdMap = Record<(typeof identityCollections)[number], Map<UUID, UUID>>;
+export type StudioIdMap = Record<(typeof studioIdentityCollections)[number], Map<UUID, UUID>>;
 
 export function createStudioIdMap(): StudioIdMap {
   return {
@@ -2154,191 +2153,22 @@ export function createStudioIdMap(): StudioIdMap {
   };
 }
 
-/** Native objects on graph are already rewritten. Populate reusable Studio maps only after validation. */
-export function remapStudioGraph(
+/** Validate before updating references to Chart objects that already received their copied IDs. */
+export function readStudioRemapSource(
   graph: Graph,
-  nodeIds: ReadonlyMap<string, string>,
-  {
-    clone = false,
-    idMap,
-    edgeIds,
-    relatedIds = [],
-  }: {
-    clone?: boolean;
-    idMap?: StudioIdMap;
-    edgeIds?: ReadonlyMap<string, string>;
-    relatedIds?: readonly ReadonlyMap<string, string>[];
-  } = {},
-): Graph {
+  remapping: boolean,
+  relatedIdsChanged: boolean,
+): StudioProjectV1 | undefined {
   const value = readExtension(graph);
-  if (value === undefined) return graph;
-  const changes = (ids: ReadonlyMap<string, string>) => [...ids].some(([from, to]) => from !== to);
-  const remapping =
-    clone ||
-    changes(nodeIds) ||
-    (!!edgeIds && changes(edgeIds)) ||
-    (!!idMap && identityCollections.some((key) => changes(idMap[key])));
-  const project = value.schemaVersion === 1 ? validateProject(value, graph, !remapping) : undefined;
-  if (!project) {
-    if (remapping || relatedIds.some(changes))
-      throw new StudioDocumentError(
-        409,
-        'STUDIO_UNSUPPORTED_VERSION',
-        `${projectPath}.schemaVersion`,
-        'This Studio version must be preserved without remapping.',
-      );
-    return graph;
-  }
-  if (!remapping) return graph;
-  const maps = createStudioIdMap();
-  const remap = (key: keyof StudioIdMap, id: UUID) => {
-    const previous = maps[key].get(id) ?? idMap?.[key].get(id);
-    if (previous !== undefined) return previous;
-    if (!clone) return id;
-    const next = crypto.randomUUID();
-    maps[key].set(id, next);
-    return next;
-  };
-
-  const studio = structuredClone(project);
-  for (const key of collections)
-    for (const item of studio[key] ?? []) item.id = remap(key, item.id);
-  if (studio.physics) studio.physics.id = remap('physics', studio.physics.id);
-  for (const body of studio.bodies ?? []) body.collider.id = remap('colliders', body.collider.id);
-  for (const scenario of studio.physicsScenarios ?? [])
-    scenario.initialBodyIds = scenario.initialBodyIds.map((id) => remap('bodies', id));
-  for (const member of studio.cast) {
-    if (member.content.kind === 'asset')
-      member.content.assetId = remap('assets', member.content.assetId);
-    if (member.content.kind === 'media')
-      member.content.assetId = remap('mediaAssets', member.content.assetId);
-    if (member.content.kind === 'button')
-      member.content.action.markerId = remap('markers', member.content.action.markerId);
-  }
-  for (const instance of studio.sprites) {
-    instance.castId = remap('cast', instance.castId);
-    if (instance.bodyId !== undefined) instance.bodyId = remap('bodies', instance.bodyId);
-    if (instance.nodeId !== undefined)
-      instance.nodeId = nodeIds.get(instance.nodeId) ?? instance.nodeId;
-  }
-  for (const row of studio.channels) row.sceneId = remap('scenes', row.sceneId);
-  for (const item of studio.spans) {
-    item.channelId = remap('channels', item.channelId);
-    item.spriteId = remap('sprites', item.spriteId);
-  }
-  for (const item of studio.tracks ?? []) {
-    item.spanId = remap('spans', item.spanId);
-    for (const keyframe of item.keyframes) keyframe.id = remap('keyframes', keyframe.id);
-  }
-  for (const item of studio.markers ?? []) item.sceneId = remap('scenes', item.sceneId);
-  for (const point of studio.tempoPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
-  for (const point of studio.transitionPoints ?? []) point.sceneId = remap('scenes', point.sceneId);
-  for (const clip of studio.audioClips ?? []) {
-    clip.sceneId = remap('scenes', clip.sceneId);
-    clip.castId = remap('cast', clip.castId);
-  }
-  for (const item of studio.cues ?? []) {
-    item.sceneId = remap('scenes', item.sceneId);
-    if (item.action.markerId !== undefined)
-      item.action.markerId = remap('markers', item.action.markerId);
-  }
-  for (const binding of studio.chartBindings ?? []) {
-    binding.nodeId = nodeIds.get(binding.nodeId) ?? binding.nodeId;
-    binding.action.markerId = remap('markers', binding.action.markerId);
-  }
-  for (const binding of studio.propertyBindings ?? []) {
-    binding.spriteId = remap('sprites', binding.spriteId);
-    if (binding.source.kind === 'work')
-      binding.source.nodeId = nodeIds.get(binding.source.nodeId) ?? binding.source.nodeId;
-    else binding.source.bodyId = remap('bodies', binding.source.bodyId);
-  }
-  for (const step of studio.explainSteps ?? []) {
-    step.nodeIds = step.nodeIds.map((id) => nodeIds.get(id) ?? id);
-    step.edgeIds = step.edgeIds.map((id) => edgeIds?.get(id) ?? id);
-    if (step.exploreControlIds)
-      step.exploreControlIds = step.exploreControlIds.map((id) => remap('exploreControls', id));
-    if (step.score) {
-      step.score.markerId = remap('markers', step.score.markerId);
-      if (typeof step.score.physicsScenarioId === 'string')
-        step.score.physicsScenarioId = remap('physicsScenarios', step.score.physicsScenarioId);
-    }
-  }
-  for (const { target } of studio.exploreControls ?? []) {
-    if (target.kind === 'edge-enabled')
-      target.edgeId = edgeIds?.get(target.edgeId) ?? target.edgeId;
-    else target.nodeId = nodeIds.get(target.nodeId) ?? target.nodeId;
-  }
-  for (const instance of studio.behaviorInstances ?? []) {
-    instance.spriteId = remap('sprites', instance.spriteId);
-    if (instance.spanId !== undefined) instance.spanId = remap('spans', instance.spanId);
-  }
-  for (const instance of studio.frameBehaviors ?? [])
-    instance.sceneId = remap('scenes', instance.sceneId);
-  const behaviorInstances = [...(studio.behaviorInstances ?? []), ...(studio.frameBehaviors ?? [])];
-  if (behaviorInstances.length) {
-    const definitions = getBehaviorLibrary(graph).definitions;
-    const references = new Map(
-      definitions.map((definition) => [definition.id, behaviorReferenceParameters(definition)]),
+  if (value === undefined) return;
+  const project =
+    value.schemaVersion === 1 ? validateStudioProject(value, graph, !remapping) : undefined;
+  if (!project && (remapping || relatedIdsChanged))
+    throw new StudioDocumentError(
+      409,
+      'STUDIO_UNSUPPORTED_VERSION',
+      `${projectPath}.schemaVersion`,
+      'This Studio version must be preserved without remapping.',
     );
-    for (const instance of behaviorInstances) {
-      instance.parameters = remapBehaviorParameters(
-        instance.parameters,
-        references.get(instance.definitionId) ?? [],
-        nodeIds,
-      );
-    }
-    const spritePrograms = studioSpritePrograms(studio, definitions);
-    const framePrograms = studioScopedPrograms(studio.frameBehaviors, definitions, 'frame');
-    const markerReferences = new Map(
-      [...spritePrograms].map(([id, program]) => [id, studioMarkerParameters(program)]),
-    );
-    for (const instance of studio.behaviorInstances ?? [])
-      for (const name of markerReferences.get(instance.definitionId) ?? []) {
-        const target = instance.parameters[name];
-        if (typeof target === 'string') instance.parameters[name] = remap('markers', target);
-      }
-    for (const [instances, programs] of [
-      [studio.behaviorInstances, spritePrograms],
-      [studio.frameBehaviors, framePrograms],
-    ] as const) {
-      const recipients = new Map(
-        [...programs].map(([id, program]) => [id, studioMessageTargetParameters(program)]),
-      );
-      for (const instance of instances ?? [])
-        for (const name of recipients.get(instance.definitionId) ?? []) {
-          const target = instance.parameters[name];
-          if (typeof target === 'string') instance.parameters[name] = remap('sprites', target);
-        }
-      for (const [collection, parameters] of [
-        ['bodies', studioBodyParameters],
-        ['exploreControls', studioExploreParameters],
-      ] as const) {
-        const newIds = maps[collection];
-        const importedIds = idMap?.[collection];
-        if (!newIds.size && !importedIds?.size) continue;
-        const attachmentParameters = new Map(
-          [...programs].map(([id, program]) => [id, parameters(program)]),
-        );
-        for (const instance of instances ?? [])
-          for (const { name, defaultValue } of attachmentParameters.get(instance.definitionId) ??
-            []) {
-            const target = Object.hasOwn(instance.parameters, name)
-              ? instance.parameters[name]
-              : defaultValue;
-            if (typeof target !== 'string') continue;
-            const mapped = newIds.get(target) ?? importedIds?.get(target);
-            if (mapped !== undefined && mapped !== target) instance.parameters[name] = mapped;
-          }
-      }
-    }
-  }
-  validateProject(studio, graph);
-  if (idMap)
-    for (const key of identityCollections)
-      for (const [from, to] of maps[key]) idMap[key].set(from, to);
-
-  return {
-    ...graph,
-    diagram: { ...graph.diagram, settings: { ...graph.diagram.settings, studio } },
-  };
+  return remapping ? project : undefined;
 }

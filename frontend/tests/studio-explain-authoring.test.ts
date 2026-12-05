@@ -10,10 +10,10 @@ import {
 import {
   emptyStudioProject,
   getStudioProject,
-  remapStudioGraph,
   validateStudioGraph,
   type StudioExplainStep,
 } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import {
   getStudioExplainStepMissingReferences,
   moveStudioExplainStep,

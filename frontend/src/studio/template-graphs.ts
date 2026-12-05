@@ -2,12 +2,8 @@ import { base, blankGraph, newEdge, newNode, type Graph } from '../model/types';
 import { createSimulationGraph } from '../simulation/document';
 import { createBasicModel } from '../simulation/examples';
 import { withStudioProject } from './authoring';
-import {
-  emptyStudioProject,
-  remapStudioGraph,
-  type StudioEnvelope,
-  type StudioProjectV1,
-} from './document';
+import { emptyStudioProject, type StudioEnvelope, type StudioProjectV1 } from './document';
+import { remapStudioGraph } from './graph-remap';
 import { createStudioExploreExample } from './explore-examples';
 import { createStudioPhysicsExample } from './physics-examples';
 import type { StudioTemplateKey } from './template-catalog';

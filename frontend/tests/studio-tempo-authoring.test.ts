@@ -3,12 +3,8 @@ import { blankGraph } from '../src/model/types';
 import { backupGraphIdentity } from '../src/storage/backup-identity';
 import { withStudioProject } from '../src/studio/authoring';
 import { applyStudioBridgeCommands } from '../src/studio/bridge-commands';
-import {
-  emptyStudioProject,
-  getStudioProject,
-  remapStudioGraph,
-  validateStudioGraph,
-} from '../src/studio/document';
+import { emptyStudioProject, getStudioProject, validateStudioGraph } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import {
   removeStudioScene,
   removeStudioTempoPoint,

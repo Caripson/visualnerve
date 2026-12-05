@@ -6,10 +6,10 @@ import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import {
   getStudioProject,
   emptyStudioProject,
-  remapStudioGraph,
   type StudioAssetV1,
   type StudioEnvelope,
 } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import { getBehaviorLibrary } from '../src/behaviors/document';
 import { studioBehaviorBindingLimit } from '../src/studio/behavior-runtime';
 import {

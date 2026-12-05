@@ -6,7 +6,8 @@ import {
   applyStudioBridgeCommands,
   readStudioBridgeProjection,
 } from '../src/studio/bridge-commands';
-import { emptyStudioProject, getStudioProject, remapStudioGraph } from '../src/studio/document';
+import { emptyStudioProject, getStudioProject } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import {
   removeStudioScene,
   removeStudioTransitionPoint,

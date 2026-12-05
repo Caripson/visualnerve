@@ -87,7 +87,8 @@ import { remapNotationGraph } from '../notation/remap';
 import { NotationLifecycle } from '../notation/lifecycle';
 import { notationAttachmentMoves } from '../notation/attachments';
 import { documentProfilePreference } from '../collaboration/profile-preference';
-import { getStudioProject, remapStudioGraph } from '../studio/document';
+import { getStudioProject } from '../studio/document';
+import { remapStudioGraph } from '../studio/graph-remap';
 import { studioDevEnabled } from '../studio/feature';
 import {
   decodeWorkspaceTransfer,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getBehaviorLibrary, setBehaviorLibrary } from '../src/behaviors/document';
 import type { Graph } from '../src/model/types';
 import { backupGraphIdentity } from '../src/storage/backup-identity';
 import {
@@ -8,12 +9,8 @@ import {
   updateStudioSpriteWithBody,
   upsertStudioPhysicsScenario,
 } from '../src/studio/physics-authoring';
-import {
-  getStudioProject,
-  remapStudioGraph,
-  validateStudioGraph,
-  type StudioEnvelope,
-} from '../src/studio/document';
+import { getStudioProject, validateStudioGraph, type StudioEnvelope } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import {
   studioPhysicsGravityMps2,
   studioPhysicsPixelsPerMetre,
@@ -325,5 +322,72 @@ describe('saved Studio physics', () => {
         [floor.collider.id, floor.collider.id],
       ]),
     );
+  });
+
+  it('remaps saved identity comparisons and historical drafts from the same Studio ID maps', () => {
+    const { graph, project, floor } = fixture();
+    const sceneId = project.scenes[0].id;
+    const definition = {
+      id: id(),
+      version: 4,
+      name: 'Release the selected floor',
+      source: `parameter floor as text = "${floor.id}"
+on spriteContactBegin
+  if event.otherBodyId == floor and event.sceneId == "${sceneId}" then
+    remove body "${floor.id}" # ${floor.id}
+  end if
+end`,
+    };
+    const library = getBehaviorLibrary(graph);
+    const attachment = {
+      id: id(),
+      definitionId: definition.id,
+      spriteId: project.sprites[0].id,
+      enabled: true,
+      parameters: {},
+    };
+    const saved = setBehaviorLibrary(
+      withStudio(graph, { ...project, behaviorInstances: [attachment] }),
+      { ...library, definitions: [...library.definitions, definition] },
+    );
+    const archived = setBehaviorLibrary(saved, {
+      ...library,
+      definitions: [
+        ...library.definitions,
+        { ...definition, draftSource: `on spriteContactBegin\n  remove body "${floor.id}"\nend` },
+      ],
+    });
+
+    const copied = remapStudioGraph(saved, new Map(), { clone: true });
+    const identity = backupGraphIdentity(saved, copied);
+    const reusedMap = identity.studio!;
+    const copiedFloor = reusedMap.bodies.get(floor.id)!;
+    const copiedScene = reusedMap.scenes.get(sceneId)!;
+    const copiedDefinition = getBehaviorLibrary(copied).definitions.at(-1)!;
+    expect(copiedDefinition.source).toBe(
+      `parameter floor as text = "${floor.id}"
+on spriteContactBegin
+  if event.otherBodyId == floor and event.sceneId == "${copiedScene}" then
+    remove body "${copiedFloor}" # ${floor.id}
+  end if
+end`,
+    );
+    expect(getStudioProject(copied)?.behaviorInstances?.[0].parameters).toEqual({
+      floor: copiedFloor,
+    });
+    expect(() => removeStudioPhysicsBody(copied, copiedFloor)).toThrow(
+      expect.objectContaining({ code: 'STUDIO_BODY_IN_USE' }),
+    );
+
+    const historyCopy = remapStudioGraph(archived, identity.nodes, {
+      clone: true,
+      idMap: reusedMap,
+    });
+    expect(getStudioProject(historyCopy)).toEqual(getStudioProject(copied));
+    expect(getBehaviorLibrary(historyCopy).definitions.at(-1)).toEqual({
+      ...copiedDefinition,
+      draftSource: `on spriteContactBegin\n  remove body "${copiedFloor}"\nend`,
+    });
+    expect(getBehaviorLibrary(saved).definitions.at(-1)).toEqual(definition);
   });
 });

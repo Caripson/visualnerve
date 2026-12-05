@@ -14,12 +14,8 @@ import {
 } from '../src/studio/behavior-authoring';
 import { compileStudioBehaviorBindings } from '../src/studio/behavior-runtime';
 import { applyStudioBridgeCommands } from '../src/studio/bridge-commands';
-import {
-  createStudioIdMap,
-  getStudioProject,
-  remapStudioGraph,
-  type StudioEnvelope,
-} from '../src/studio/document';
+import { createStudioIdMap, getStudioProject, type StudioEnvelope } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import {
   removeStudioChannel,

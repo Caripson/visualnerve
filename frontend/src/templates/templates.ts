@@ -13,7 +13,7 @@ import { createNotationGraph } from '../notation/templates';
 import { remapNotationGraph } from '../notation/remap';
 import { createIbmFlowchartGraph } from '../flowchart/template';
 import { remapGraphCollaboration } from '../collaboration/model/remap';
-import { remapStudioGraph } from '../studio/document';
+import { remapStudioGraph } from '../studio/graph-remap';
 const files = import.meta.glob<Graph>('./*.json', { eager: true, import: 'default' });
 export function instantiate(key: string, name: string, source?: Graph): Graph {
   if (!source && key === 'datacenter-capacity') return new DatacenterCapacityExample().graph(name);

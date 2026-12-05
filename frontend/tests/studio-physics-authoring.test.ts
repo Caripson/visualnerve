@@ -12,10 +12,10 @@ import {
 import {
   emptyStudioProject,
   getStudioProject,
-  remapStudioGraph,
   validateStudioGraph,
   type StudioAssetV1,
 } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import {
   drawStudioShape,
   enableStudioSpritePhysics,

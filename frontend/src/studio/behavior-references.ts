@@ -215,10 +215,6 @@ function studioReferenceParameters(program: BehaviorProgram, operands: Iterable<
   return program.parameters.filter(({ name }) => names.has(name));
 }
 
-export function studioBodyParameters(program: BehaviorProgram) {
-  return studioReferenceParameters(program, studioBodyOperands(program));
-}
-
 export function studioExploreParameters(program: BehaviorProgram) {
   return studioReferenceParameters(program, studioExploreOperands(program));
 }

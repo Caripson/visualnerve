@@ -11,10 +11,10 @@ import { addStudioStageMember, updateStudioCastContent } from '../src/studio/cas
 import {
   emptyStudioProject,
   getStudioProject,
-  remapStudioGraph,
   validateStudioCastContent,
   type CastContent,
 } from '../src/studio/document';
+import { remapStudioGraph } from '../src/studio/graph-remap';
 import { removeStudioMarker, removeStudioScene } from '../src/studio/score-authoring';
 import { decodeProjectTransfer, encodeProjectTransfer } from '../src/studio/transfer';
 
