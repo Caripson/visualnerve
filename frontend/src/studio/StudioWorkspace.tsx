@@ -1869,13 +1869,13 @@ function StudioWorkspaceView({
     const workspaceElement = root.current;
     if (!workspaceElement || useEditor.getState().graph?.diagram.id !== diagramId)
       throw new StorageError(409, 'Open the Explain diagram first.');
-    if (document.fullscreenElement && document.fullscreenElement !== workspaceElement)
+    if (document.fullscreenElement && !fullscreen.ownsNativeFullscreen())
       throw new StorageError(409, 'Exit fullscreen before opening Explain.');
 
     const surface = explainSurface(step);
     chooseChartPreview(false);
     setStagePreview(false);
-    if (fullscreen.mode || document.fullscreenElement === workspaceElement) fullscreen.exit();
+    if (fullscreen.mode || fullscreen.ownsNativeFullscreen()) fullscreen.exit();
 
     await new Promise<void>((resolve, reject) => {
       const panel = workspaceElement.querySelector<HTMLElement>(`.studio-dock-${surface}`);
@@ -1890,7 +1890,7 @@ function StudioWorkspaceView({
       const abort = () => finish(signal.reason);
       const fullscreenExited = () =>
         !workspaceElement.hasAttribute('data-studio-fullscreen') &&
-        document.fullscreenElement !== workspaceElement;
+        !fullscreen.ownsNativeFullscreen();
       const ready = () => {
         if (signal.aborted) {
           abort();

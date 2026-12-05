@@ -20,25 +20,39 @@ export function useStudioFullscreen(root: RefObject<HTMLElement | null>) {
   }
 
   async function enter(next: StudioFullscreenMode, invoker: HTMLElement) {
-    const element = root.current;
-    if (!element || owner.current) return;
+    const workspace = root.current;
+    if (!workspace || owner.current || document.fullscreenElement) return;
+    const element = next === 'workspace' ? workspace.ownerDocument.body : workspace;
     owner.current = element;
     previousFocus.current = invoker;
     setMode(next);
     try {
       await element.requestFullscreen();
-      if (!element.isConnected && document.fullscreenElement === element)
+      if (!workspace.isConnected && document.fullscreenElement === element)
         await document.exitFullscreen();
     } catch {
-      if (owner.current === element && element.isConnected) setFallback(true);
+      if (owner.current === element && workspace.isConnected) setFallback(true);
     }
   }
 
+  function ownsNativeFullscreen() {
+    return !!owner.current && document.fullscreenElement === owner.current;
+  }
+
   function exit() {
-    if (owner.current && document.fullscreenElement === owner.current) {
+    if (ownsNativeFullscreen()) {
       void document.exitFullscreen().catch(restore);
     } else restore();
   }
+
+  useEffect(() => {
+    return () => {
+      const element = owner.current;
+      owner.current = undefined;
+      if (element && document.fullscreenElement === element)
+        void document.exitFullscreen().catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
     if (!mode || fallback) return;
@@ -53,6 +67,8 @@ export function useStudioFullscreen(root: RefObject<HTMLElement | null>) {
     if (!fallback) return;
     const key = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      if (CSS.supports('selector(:popover-open)') && document.querySelector(':popover-open'))
+        return;
       event.preventDefault();
       event.stopPropagation();
       restore();
@@ -61,5 +77,5 @@ export function useStudioFullscreen(root: RefObject<HTMLElement | null>) {
     return () => window.removeEventListener('keydown', key, true);
   }, [fallback]);
 
-  return { mode, fallback, enter, exit };
+  return { mode, fallback, enter, exit, ownsNativeFullscreen };
 }

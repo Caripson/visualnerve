@@ -138,6 +138,9 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     const exit = root.getByRole('button', { name: 'Exit fullscreen', exact: true });
     const stage = root.locator('.studio-stage');
     const stageTools = stage.locator('.react-flow__controls');
+    const site = page.getByRole('navigation', { name: 'Site', exact: true });
+    const guide = site.getByRole('link', { name: 'Guide', exact: true });
+    const apiReference = site.getByRole('link', { name: 'API reference', exact: true });
     const scoreSelection = panel(page, 'Score').getByRole('button', { name: /^Intake detail,/ });
     await scoreSelection.press('Enter');
     await expect(scoreSelection).toHaveAttribute('aria-pressed', 'true');
@@ -145,9 +148,12 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     const selectedId = (await selection.getAttribute('data-sprite-id'))!;
     const selectedSprite = stage.locator(`[data-sprite-id="${selectedId}"]`);
     const nativeFullscreen = () =>
-      page.evaluate(
-        () => document.fullscreenElement?.classList.contains('studio-workspace') ?? false,
-      );
+      page.evaluate((target) => {
+        const element = document.fullscreenElement;
+        return target === 'Workspace'
+          ? element === document.body
+          : (element?.classList.contains('studio-workspace') ?? false);
+      }, mode);
 
     await invoker.click();
     await expect(root).toHaveAttribute('data-studio-fullscreen', mode.toLowerCase());
@@ -157,6 +163,9 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     if (mode === 'Workspace') {
       await expectDefaultDocks(page);
       await expect(root.getByRole('button', { name: 'Window', exact: true })).toBeVisible();
+      await guide.click({ trial: true });
+      await apiReference.click({ trial: true });
+      await expect(page.getByRole('button', { name: 'New diagram', exact: true })).toBeHidden();
       await expect(stageTools).toBeVisible();
       await expect(selectedSprite).toHaveAttribute('data-selected', 'true');
       await exit.press('Enter');
@@ -176,14 +185,37 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     await expect(selectedSprite).toHaveAttribute('data-selected', 'true');
     await expect(scoreSelection).toHaveAttribute('aria-pressed', 'true');
     await expect(invoker).toBeFocused();
-    const guide = page.getByRole('navigation', { name: 'Site', exact: true }).getByRole('link', {
-      name: 'Guide',
-      exact: true,
-    });
     await expect(guide).toHaveAttribute('href', '/help/');
     await guide.click({ trial: true });
   });
 }
+
+test('keeps the compact site menu available during workspace fullscreen fallback', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await page.setViewportSize({ width: 650, height: 850 });
+  await page.evaluate(() => {
+    document.body.requestFullscreen = () => Promise.reject(new Error('Fullscreen unavailable'));
+  });
+  const root = studio(page);
+  const invoker = root.getByRole('button', { name: 'Workspace fullscreen', exact: true });
+  const site = page.getByRole('navigation', { name: 'Site', exact: true });
+  const more = site.getByRole('button', { name: 'Site', exact: true });
+  const apiReference = site.getByRole('link', { name: 'API reference', exact: true });
+
+  await invoker.click();
+  await expect(root).toHaveAttribute('data-fullscreen-fallback', 'true');
+  await site.getByRole('link', { name: 'Guide', exact: true }).click({ trial: true });
+  await more.click();
+  await apiReference.click({ trial: true });
+  await more.press('Escape');
+  await expect(apiReference).toBeHidden();
+  await expect(root).toHaveAttribute('data-studio-fullscreen', 'workspace');
+  await root.getByRole('button', { name: 'Exit fullscreen', exact: true }).press('Enter');
+  await expect(root).not.toHaveAttribute('data-studio-fullscreen', 'workspace');
+  await expect(invoker).toBeFocused();
+});
 
 test('switches between Charts, Stage and individual panels in a compact workspace', async ({
   page,

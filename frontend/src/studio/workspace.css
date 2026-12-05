@@ -338,14 +338,26 @@
   color: var(--muted);
 }
 
+.application:has(.studio-workspace[data-studio-fullscreen='workspace']) {
+  visibility: hidden;
+}
+
+.studio-workspace[data-studio-fullscreen='workspace'] {
+  position: fixed;
+  z-index: 20;
+  inset: var(--workspace-header-height, 40px) 0 0;
+  visibility: visible;
+  background: var(--canvas);
+}
+
 .studio-workspace:fullscreen,
-.studio-workspace[data-fullscreen-fallback='true'] {
+.studio-workspace[data-studio-fullscreen='stage'][data-fullscreen-fallback='true'] {
   width: 100%;
   height: 100%;
   background: var(--canvas);
 }
 
-.studio-workspace[data-fullscreen-fallback='true'] {
+.studio-workspace[data-studio-fullscreen='stage'][data-fullscreen-fallback='true'] {
   position: fixed;
   z-index: 100;
   inset: 0;
