@@ -33,7 +33,7 @@ test('builds Checkout and Receipt from the whiteboard and runs the queue while S
   await expect(
     cast.getByRole('button', { name: 'checkout-whiteboard.png', exact: true }),
   ).toBeVisible();
-  await cast.getByRole('button', { name: 'Place on Stage', exact: true }).click();
+  await cast.getByRole('button', { name: 'Place untimed on Stage', exact: true }).click();
   await expect(
     stage.getByRole('img', { name: 'checkout-whiteboard.png', exact: true }),
   ).toBeVisible();

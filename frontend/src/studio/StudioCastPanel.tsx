@@ -688,22 +688,6 @@ export function StudioCastPanel({
               Delete
             </button>
           )}
-          {!isAudio && (
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || !selected}
-              title="Place an untimed sprite on Stage"
-              onClick={() => {
-                if (!selected) return;
-                setDropError('');
-                onPlace(selected.id);
-              }}
-            >
-              <Plus size={15} aria-hidden="true" />
-              Place on Stage
-            </button>
-          )}
           {isAudio && selected && onPlaceAudio && (
             <button type="button" disabled={busy} onClick={() => onPlaceAudio(selected.id)}>
               <Plus size={15} aria-hidden="true" />
@@ -722,6 +706,21 @@ export function StudioCastPanel({
                 scorePlacement.onPlace(selected.id, channelId);
               }}
             />
+          )}
+          {!isAudio && (
+            <button
+              type="button"
+              className={scorePlacement && selected ? undefined : 'primary'}
+              disabled={busy || !selected}
+              onClick={() => {
+                if (!selected) return;
+                setDropError('');
+                onPlace(selected.id);
+              }}
+            >
+              <Plus size={15} aria-hidden="true" />
+              Place untimed on Stage
+            </button>
           )}
         </footer>
       )}
@@ -821,24 +820,24 @@ function CastScorePlacementControl({
 }) {
   const positionId = useId();
   const [selection, setSelection] = useState<{ sceneId?: string; channelId: string }>();
-  const channel =
-    channels.find(({ id }) => selection?.sceneId === sceneId && selection?.channelId === id) ??
-    channels[0];
+  const channel = channels.find(
+    ({ id }) => selection?.sceneId === sceneId && selection?.channelId === id,
+  );
   return (
     <div className="studio-cast-score-placement" role="group" aria-label="Score placement">
       <span id={positionId}>
         {sceneName} · Frame {frame}
-        {channels.length === 1 && channel && ` · ${channel.name}`}
-        {!channel && ' · New channel'}
+        {channels.length === 0 && ' · New channel'}
       </span>
-      {channels.length > 1 && (
+      {channels.length > 0 && (
         <label>
           Score channel
           <select
-            value={channel?.id}
+            value={channel?.id ?? ''}
             disabled={busy}
             onChange={(event) => setSelection({ sceneId, channelId: event.currentTarget.value })}
           >
+            <option value="">Automatic</option>
             {channels.map(({ id, name }) => (
               <option key={id} value={id}>
                 {name}
@@ -849,6 +848,7 @@ function CastScorePlacementControl({
       )}
       <button
         type="button"
+        className="primary"
         aria-describedby={positionId}
         disabled={busy}
         onClick={() => onPlace(channel?.id)}

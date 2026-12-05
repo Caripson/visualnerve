@@ -24,7 +24,7 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   await expect(cast.getByText('image/png · 0 uses')).toBeVisible();
 
   const stage = page.locator('.studio-stage');
-  await cast.getByRole('button', { name: 'Place on Stage' }).click();
+  await cast.getByRole('button', { name: 'Place untimed on Stage' }).click();
   await expect(stage.locator('[data-sprite-id]')).toHaveCount(1);
   const transfer = await page.evaluateHandle(() => new DataTransfer());
   await member.dispatchEvent('dragstart', { dataTransfer: transfer });

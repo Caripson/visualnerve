@@ -48,7 +48,7 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   await expect(art()).toHaveCSS('font-size', '24px');
 
   await cast.getByRole('button', { name: 'Opening note', exact: true }).click();
-  await cast.getByRole('button', { name: 'Place on Stage', exact: true }).click();
+  await cast.getByRole('button', { name: 'Place untimed on Stage', exact: true }).click();
   await expect(art()).toHaveText(['Opening note', 'Opening note']);
   const initial = authored(await exportStudio(page));
   const member = initial.cast.find(({ name }) => name === 'Opening note')!;

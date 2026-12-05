@@ -53,7 +53,7 @@ it('shows Cast member identity, media, use counts and independent keyboard-acces
   expect(within(list).getByRole('button', { name: 'Circle' })).toHaveAccessibleDescription(
     'Ellipse · 0 uses',
   );
-  expect(screen.getByRole('button', { name: 'Place on Stage' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Place untimed on Stage' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Replace' })).toBeDisabled();
   image.focus();
   expect(image).toHaveFocus();
@@ -61,7 +61,7 @@ it('shows Cast member identity, media, use counts and independent keyboard-acces
   expect(props.onSelect).toHaveBeenCalledWith(imageId);
   rerender(<StudioCastPanel {...props} selectedCastId={imageId} />);
   expect(image).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.click(screen.getByRole('button', { name: 'Place on Stage' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Place untimed on Stage' }));
   expect(props.onPlace).toHaveBeenCalledWith(imageId);
   expect(props.onImport).not.toHaveBeenCalled();
   expect(props.onReplace).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ it('places the selected member at the displayed Score frame using a valid channe
   const group = within(screen.getByRole('group', { name: 'Score placement' }));
   const channel = group.getByRole('combobox', { name: 'Score channel' });
   const place = group.getByRole('button', { name: 'Place at Score frame' });
-  expect(channel).toHaveValue('notes');
+  expect(channel).toHaveValue('');
   expect(place).toHaveAccessibleDescription('Checkout · Frame 0');
   fireEvent.change(channel, { target: { value: 'actors' } });
   expect(channel).toHaveValue('actors');
@@ -116,10 +116,10 @@ it('places the selected member at the displayed Score frame using a valid channe
       selectedCastId={shapeId}
     />,
   );
-  expect(group.queryByRole('combobox')).not.toBeInTheDocument();
-  expect(place).toHaveAccessibleDescription('Checkout · Frame 0 · Notes');
+  expect(channel).toHaveValue('');
+  expect(place).toHaveAccessibleDescription('Checkout · Frame 0');
   fireEvent.click(place);
-  expect(placement.onPlace).toHaveBeenLastCalledWith(shapeId, 'notes');
+  expect(placement.onPlace).toHaveBeenLastCalledWith(shapeId, undefined);
 
   rerender(
     <StudioCastPanel
@@ -131,7 +131,7 @@ it('places the selected member at the displayed Score frame using a valid channe
     />,
   );
   const opening = within(screen.getByRole('group', { name: 'Score placement' }));
-  expect(opening.getByRole('combobox', { name: 'Score channel' })).toHaveValue('notes');
+  expect(opening.getByRole('combobox', { name: 'Score channel' })).toHaveValue('');
   expect(opening.getByRole('button', { name: 'Place at Score frame' })).toBeDisabled();
   expect(placement.onPlace).toHaveBeenCalledTimes(2);
 });
@@ -368,7 +368,7 @@ it('filters and sorts members while preserving the original selection, actions a
   expect(names()).toEqual(['Circle']);
   expect(screen.getByText('Selected outside filters:')).toBeVisible();
   expect(screen.getByRole('button', { name: /^Replace$/ })).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Place on Stage' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Place untimed on Stage' }));
   expect(props.onPlace).toHaveBeenCalledExactlyOnceWith(imageId);
 
   fireEvent.click(screen.getByRole('button', { name: 'Show selection' }));

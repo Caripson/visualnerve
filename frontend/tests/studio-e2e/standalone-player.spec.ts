@@ -17,7 +17,7 @@ import {
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { projectStudioPlayer, type StudioPlayerContent } from '../../src/studio/player/document';
 import { buildStudioPlayerPackage } from '../../src/studio/player/package';
-import { authored, openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace } from './fixtures';
 import { authorScoreMedia, mediaScoreFixture, sampleSwatchVideo } from './media-clip-fixtures';
 import {
   openPresentationBindingFixture,
@@ -802,6 +802,136 @@ test('verifies Score WAV and video originals and plays them from an offline Play
     await expect
       .poll(() => sound.evaluate((element: HTMLAudioElement) => element.currentTime))
       .toBeCloseTo(0.85, 2);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('presents a rectangle drawn on Stage only from its Score frame in an offline Player ZIP', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  const title = 'Drawn Stage rectangle in Player';
+  const graph = blankGraph(title);
+  const project = emptyStudioProject();
+  const sceneId = crypto.randomUUID();
+  const firstFrame = 10;
+  const frameCount = 24;
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount });
+  project.stageFrame = { widthPx: 320, heightPx: 180, background: '#ffffff' };
+  project.cues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId,
+      frame: firstFrame,
+      action: { kind: 'wait', signal: 'stay' },
+    },
+  ];
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'drawn-stage-rectangle.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await playhead.press('PageUp');
+  await expect(playhead).toHaveAttribute('aria-valuenow', String(firstFrame));
+
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = page.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await drawing.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await stage.locator('[data-stage-frame]').boundingBox())!;
+  await page.mouse.move(x + width * 0.25, y + height * 0.25);
+  await page.mouse.down();
+  await page.mouse.move(x + width * 0.625, y + height * 0.75, { steps: 6 });
+  await page.mouse.up();
+  await drawing.press('Escape');
+
+  const saved = authored(await exportStudio(page));
+  const [sprite] = saved.sprites;
+  const [span] = saved.spans;
+  expect(saved.cast).toMatchObject([
+    { id: sprite.castId, name: 'Rectangle', content: { kind: 'shape', shape: 'rectangle' } },
+  ]);
+  expect(saved.spans).toMatchObject([{ spriteId: sprite.id, firstFrame, endFrame: frameCount }]);
+  const stageSprite = stage.locator(`[data-sprite-id="${sprite.id}"]`);
+  await expect(stageSprite).toHaveAttribute('data-span-id', span.id);
+  await expect(stageSprite).toHaveAttribute('data-selected', 'true');
+  await expect(stageSprite).toHaveCSS('outline-style', 'solid');
+  await expect(stageSprite.getByRole('button', { name: 'Select sprite Rectangle' })).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Cast panel', exact: true }).getByRole('button', {
+      name: 'Rectangle',
+      exact: true,
+    }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(score.locator(`[data-span-id="${span.id}"]`).getByRole('button')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('textbox', { name: 'Sprite name', exact: true })).toHaveValue(
+    'Rectangle',
+  );
+  const { xPx, yPx, widthPx, heightPx } = sprite.transform;
+  for (const [actual, expected] of [
+    [xPx, 80],
+    [yPx, 45],
+    [widthPx, 120],
+    [heightPx, 90],
+  ]) {
+    expect(Math.abs(actual - expected)).toBeLessThanOrEqual(2);
+  }
+  const stagePreview = page.getByRole('button', { name: 'Preview Stage', exact: true });
+  await stagePreview.click();
+  await expect(stageSprite).toHaveAttribute('data-selected', 'false');
+  await stagePreview.click();
+  await expect(stageSprite).toHaveAttribute('data-selected', 'true');
+
+  const archive = await downloadPackage(page);
+  const published = getStudioProject(
+    (JSON.parse(new TextDecoder().decode(archive.files['content.json'])) as StudioPlayerContent)
+      .graph,
+  );
+  expect(published).toMatchObject({ cast: saved.cast, sprites: saved.sprites, spans: saved.spans });
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const audienceStage = player.getByRole('region', { name: 'Stage', exact: true });
+    const artwork = audienceStage.locator(`[data-sprite-id="${sprite.id}"]`);
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect(artwork).toHaveCount(0);
+
+    await playerButton(player, 'Play').click();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(player.getByText(`Live frame ${firstFrame}`, { exact: true })).toBeVisible();
+    await expect(artwork).toBeVisible();
+    await expect(artwork).toHaveAttribute('data-span-id', span.id);
+    await expect(artwork).toHaveAttribute('data-selected', 'false');
+    await expect(artwork).toHaveCSS('left', `${xPx}px`);
+    await expect(artwork).toHaveCSS('top', `${yPx}px`);
+    await expect(artwork).toHaveCSS('width', `${widthPx}px`);
+    await expect(artwork).toHaveCSS('height', `${heightPx}px`);
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

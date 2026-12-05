@@ -447,7 +447,7 @@ test('authors three steps for the same queue and distinguishes continue, reset a
   await expect(
     cast.getByRole('button', { name: 'Checkout sketch.png', exact: true }),
   ).toBeVisible();
-  await cast.getByRole('button', { name: 'Place on Stage', exact: true }).click();
+  await cast.getByRole('button', { name: 'Place untimed on Stage', exact: true }).click();
 
   const explain = await openExplain(page);
   await addStep(explain, {

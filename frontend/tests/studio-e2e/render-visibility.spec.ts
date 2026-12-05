@@ -139,7 +139,7 @@ test('whiteboard rendering choices and a walkthrough movie preserve the exact St
     await page
       .getByLabel('Import image to Cast', { exact: true })
       .setInputFiles(await whiteboard(page, whiteboardName, '#23548a'));
-    await cast.getByRole('button', { name: 'Place on Stage', exact: true }).click();
+    await cast.getByRole('button', { name: 'Place untimed on Stage', exact: true }).click();
     const stage = page.locator('.studio-stage');
     const sketch = stage.getByRole('img', { name: whiteboardName, exact: true });
     await expect(sketch).toBeVisible();

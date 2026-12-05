@@ -298,6 +298,7 @@ export function StudioStageSprites({
   selection,
   choose,
   interactive,
+  showSelectionAtPlayhead = false,
   move,
   positionRecording,
   animation,
@@ -324,6 +325,7 @@ export function StudioStageSprites({
   selection: string;
   choose: (id: string) => void;
   interactive: boolean;
+  showSelectionAtPlayhead?: boolean;
   move: (id: string, position: StagePosition) => void;
   positionRecording?: { spriteId: string; key: string };
   animation?: ReadonlyMap<string, StudioSpriteKeyframeProjection>;
@@ -684,7 +686,7 @@ export function StudioStageSprites({
               data-span-id={pose?.spanId}
               data-body-id={body?.id}
               data-locked={sprite.locked === true}
-              data-selected={interactive && selection === sprite.id}
+              data-selected={(interactive || showSelectionAtPlayhead) && selection === sprite.id}
               data-dragging={dragging || undefined}
               data-behavior-drop={behaviorDrop === sprite.id || undefined}
               data-behavior-drop-target={dropBehavior ? '' : undefined}

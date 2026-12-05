@@ -2535,6 +2535,7 @@ function StudioWorkspaceView({
                 selection={selection.spriteId}
                 choose={chooseSprite}
                 interactive={!!recording || (canEditStage && !livePosition)}
+                showSelectionAtPlayhead={canDraw && !!validEditorPreview}
                 onOpenScript={
                   canEditStage && !livePosition && !recording ? openSpriteScripts : undefined
                 }
@@ -2678,7 +2679,7 @@ function StudioWorkspaceView({
                       ...placeStudioMember(current, id, stagePosition()),
                       openStage: true,
                     }),
-                    { sceneId: scene?.id, frame: scorePlacementFrame },
+                    { ...stageScoreTarget(), sceneId: scene?.id, frame: scorePlacementFrame },
                   );
               },
             }

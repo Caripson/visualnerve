@@ -526,7 +526,7 @@ test('places a Cast member at a scrubbed Score frame by keyboard and touch', asy
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   const member = cast.getByRole('button', { name: castName, exact: true });
   await member.press('Enter');
-  await cast.getByRole('button', { name: 'Place on Stage', exact: true }).press('Enter');
+  await cast.getByRole('button', { name: 'Place untimed on Stage', exact: true }).press('Enter');
   const plain = authored(await exportStudio(page));
   const [untimed] = plain.sprites.filter(({ castId }) => castId === newCastId);
   expect(plain.sprites).toHaveLength(initial.sprites.length + 1);
@@ -539,14 +539,14 @@ test('places a Cast member at a scrubbed Score frame by keyboard and touch', asy
     placement.getByText(`${sceneName} · Frame ${targetFrame}`, { exact: true }),
   ).toBeVisible();
   const channel = placement.getByRole('combobox', { name: 'Score channel', exact: true });
-  await expect(channel).toHaveValue(parallelChannelId);
   const place = placement.getByRole('button', { name: 'Place at Score frame', exact: true });
+  await expect(channel).toHaveValue('');
+  await channel.selectOption(parallelChannelId);
   await place.press('Enter');
   await expect(cast.getByRole('alert')).toContainText(`Score frame ${targetFrame} is occupied`);
   expect(authored(await exportStudio(page))).toEqual(plain);
 
-  await channel.press('e');
-  await expect(channel).toHaveValue(channelId);
+  await channel.selectOption('');
   const spanButton = score.getByRole('button', {
     name: `${castName}, ${editing}, frames ${targetFrame} through ${nextOccupiedFrame - 1}`,
     exact: true,
@@ -606,7 +606,7 @@ test('creates the first Score layer from Cast by keyboard', async ({ page }) => 
   const place = cast.getByRole('button', { name: 'Place at Score frame', exact: true });
   await expect(place).toHaveAccessibleDescription('New scene · Frame 0 · New channel');
   await place.press('Enter');
-  await expect(place).toHaveAccessibleDescription('Scene 1 · Frame 0 · Channel 1');
+  await expect(place).toHaveAccessibleDescription('Scene 1 · Frame 0');
   await expect(place).toBeFocused();
 
   const saved = authored(await exportStudio(page));
