@@ -534,6 +534,60 @@ export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, chang
   });
 }
 
+/** Apply one saved position edit across sprites, moving only their exclusively linked bodies. */
+export function translateStudioSpritesWithBodies(
+  graph: Graph,
+  positions: ReadonlyMap<string, Pick<Transform, 'xPx' | 'yPx'>>,
+): Graph {
+  if (!positions.size) return graph;
+  const project = projectOf(graph);
+  const references = new Map<string, number>();
+  for (const { bodyId } of project.sprites)
+    if (bodyId) references.set(bodyId, (references.get(bodyId) ?? 0) + 1);
+  const bodies = new Map(project.bodies?.map((body) => [body.id, body]));
+  const bodyPoses = new Map<string, StudioPhysicsPose>();
+  const remaining = new Set(positions.keys());
+  let changed = false;
+  const sprites = project.sprites.map((sprite) => {
+    const position = positions.get(sprite.id);
+    if (!position) return sprite;
+    remaining.delete(sprite.id);
+    const previous = sprite.transform;
+    const { xPx, yPx } = position;
+    if (previous.xPx === xPx && previous.yPx === yPx) return sprite;
+    if (sprite.locked)
+      throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
+
+    changed = true;
+    const transform = { ...previous, xPx, yPx };
+    const body = sprite.bodyId && bodies.get(sprite.bodyId);
+    if (body && project.physics && references.get(body.id) === 1) {
+      const { pixelsPerMetre } = project.physics;
+      const pose = moveBodyWithSprite(body.pose, previous, transform, pixelsPerMetre);
+      bodyPoses.set(body.id, {
+        xM: xPx === previous.xPx ? body.pose.xM : pose.xM,
+        yM: yPx === previous.yPx ? body.pose.yM : pose.yM,
+        rotationRad: body.pose.rotationRad,
+      });
+    }
+    return { ...sprite, transform };
+  });
+  if (remaining.size) throw new StorageError(422, 'Choose sprites in this project.');
+  if (!changed) return graph;
+  return withStudioProject(graph, {
+    ...project,
+    sprites,
+    ...(bodyPoses.size && project.bodies
+      ? {
+          bodies: project.bodies.map((body) => {
+            const pose = bodyPoses.get(body.id);
+            return pose ? { ...body, pose } : body;
+          }),
+        }
+      : {}),
+  });
+}
+
 function nearlyEqual(left: number, right: number) {
   return Math.abs(left - right) <= 1e-8;
 }

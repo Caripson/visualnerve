@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 59 {
+	if len(actions) != 60 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -107,7 +107,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"physics.scenario.remove":    {"type", "scenarioId"},
 	}
 	var actionNames []any
-	var foundSceneMove, foundStageFrame, foundTimedPlacement bool
+	var foundSceneMove, foundStageFrame, foundTimedPlacement, foundSpriteArrangement bool
 	for _, raw := range actions {
 		action := raw.(map[string]any)
 		props := action["properties"].(map[string]any)
@@ -124,6 +124,18 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
 				t.Fatal("Timed placement must require stable sprite/span IDs and a scene/frame, with optional channel and duration selection", action)
+			}
+		}
+		if name == "sprite.arrange" {
+			foundSpriteArrangement = true
+			ids := props["spriteIds"].(map[string]any)
+			animations := props["animationsEnabled"].(map[string]any)
+			if !reflect.DeepEqual(action["required"], []any{"type", "operation", "spriteIds"}) || len(props) != 5 ||
+				!reflect.DeepEqual(props["operation"].(map[string]any)["enum"], []any{"align-middle", "distribute-centers"}) ||
+				ids["minItems"] != float64(2) || ids["maxItems"] != float64(256) || ids["uniqueItems"] != true ||
+				ids["items"].(map[string]any)["format"] != "uuid" || props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPosition" ||
+				animations["type"] != "boolean" || animations["default"] != true {
+				t.Fatal("Stage arrangement must take 2–256 distinct saved sprites, a supported operation, and an optional Score sample", action)
 			}
 		}
 		if name == "physics.enable" && (!reflect.DeepEqual(action["required"], []any{"type", "spriteId"}) || len(props) != 3 ||
@@ -273,6 +285,9 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	}
 	if !foundTimedPlacement {
 		t.Fatal("missing documented timed Stage placement")
+	}
+	if !foundSpriteArrangement {
+		t.Fatal("missing documented Stage sprite arrangement")
 	}
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)

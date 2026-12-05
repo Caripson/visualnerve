@@ -312,7 +312,10 @@ export function StudioStageSprites({
   chartTitles,
   project,
   selection,
+  selectedSprites,
   choose,
+  toggleSelection,
+  multipleSelection = false,
   interactive,
   move,
   resize,
@@ -341,7 +344,10 @@ export function StudioStageSprites({
   chartTitles?: ReadonlyMap<string, string>;
   project: StudioProjectV1;
   selection: string;
+  selectedSprites?: ReadonlySet<string>;
   choose: (id: string) => void;
+  toggleSelection?: (id: string) => void;
+  multipleSelection?: boolean;
   interactive: boolean;
   move: (id: string, position: StagePosition) => void;
   resize?: (id: string, transform: Transform) => void;
@@ -414,6 +420,12 @@ export function StudioStageSprites({
   );
   const recordingSprite = positionRecording?.spriteId;
   const recordingKey = positionRecording?.key;
+  const selectionShortcuts = [
+    toggleSelection && 'Shift+Enter Shift+Space',
+    onOpenScript && 'Shift+F10',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const movementKey =
     recordingKey ?? (editorPosition && `${editorPosition.sceneId}/${editorPosition.frame}`);
   const openScript = hasVisibleArtwork && interactive && !recordingKey ? onOpenScript : undefined;
@@ -525,10 +537,17 @@ export function StudioStageSprites({
       (event.ctrlKey && openScript) ||
       event.isPrimary === false ||
       drag.current ||
-      !(bodyId ? physicsInput : interactive) ||
-      sprite.locked
+      !(bodyId ? physicsInput : interactive)
     )
       return;
+    if (!bodyId && !sizing && toggleSelection && (event.shiftKey || multipleSelection)) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.focus({ preventScroll: true });
+      toggleSelection(sprite.id);
+      return;
+    }
+    if (sprite.locked) return;
     event.preventDefault();
     event.stopPropagation();
     const button = event.currentTarget;
@@ -770,9 +789,11 @@ export function StudioStageSprites({
               scale,
             );
           const invisible = !hasVisibleArtwork || offFrame || opacity <= 0;
+          const isSelected =
+            interactive && (selectedSprites?.has(sprite.id) ?? selection === sprite.id);
           const sizing =
             resize &&
-            interactive &&
+            isSelected &&
             selection === sprite.id &&
             !sprite.locked &&
             !recordingKey &&
@@ -815,7 +836,7 @@ export function StudioStageSprites({
               data-body-id={body?.id}
               data-locked={sprite.locked === true}
               data-position-controlled={interactive && !canMovePosition(sprite) ? true : undefined}
-              data-selected={interactive && selection === sprite.id}
+              data-selected={isSelected}
               data-dragging={(dragging && !preview.size) || undefined}
               data-behavior-drop={behaviorDrop === sprite.id || undefined}
               data-behavior-drop-target={dropBehavior ? '' : undefined}
@@ -889,7 +910,8 @@ export function StudioStageSprites({
                     aria-expanded={
                       openScript ? activeScriptAnchor?.spriteId === sprite.id : undefined
                     }
-                    aria-keyshortcuts={openScript ? 'Shift+F10' : undefined}
+                    aria-pressed={!recordingKey ? isSelected : undefined}
+                    aria-keyshortcuts={selectionShortcuts || undefined}
                     onPointerDown={(event) => start(event, sprite)}
                     onPointerMove={update}
                     onPointerUp={(event) => finish(event, true)}
@@ -912,10 +934,19 @@ export function StudioStageSprites({
                         event.preventDefault();
                         event.stopPropagation();
                         showScriptMenu(event.currentTarget, sprite.id);
+                      } else if (
+                        toggleSelection &&
+                        (event.shiftKey || multipleSelection) &&
+                        (event.key === 'Enter' || event.key === ' ')
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (!event.repeat) toggleSelection(sprite.id);
                       } else onKey(event, sprite);
                     }}
                     onClick={(event) => {
                       event.stopPropagation();
+                      if (toggleSelection && (event.shiftKey || multipleSelection)) return;
                       if ((event.detail === 0 || sprite.locked) && !recordingKey) choose(sprite.id);
                     }}
                   />

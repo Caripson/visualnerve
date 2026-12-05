@@ -39187,6 +39187,50 @@
           },
           {
             "additionalProperties": false,
+            "description": "Arrange an authored Stage selection. Align middle places the sprites' vertical centers at the midpoint of the selection's rendered bounds. Distribute centers spaces their horizontal centers between the two outer centers. Supply the saved Score scene and frame as position to include timed sprites active there. Omit position to arrange only untimed sprites in their authored poses. Locked sprites, position bindings and active span position keyframes prevent the whole edit. The command returns the diagram UUID as id. A changed arrangement is one undoable edit and leaves existing run captures intact. An unchanged arrangement is a no-op.",
+            "properties": {
+              "animationsEnabled": {
+                "default": true,
+                "description": "Sample the saved animation tracks at position. False uses authored geometry. Without position this option has no effect.",
+                "type": "boolean"
+              },
+              "operation": {
+                "enum": [
+                  "align-middle",
+                  "distribute-centers"
+                ],
+                "type": "string"
+              },
+              "position": {
+                "$ref": "#/components/schemas/StudioPosition"
+              },
+              "spriteIds": {
+                "description": "Distinct saved sprites visible in the selected Stage sample. Distribute centers requires at least three sprites.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "minItems": 2,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "enum": [
+                  "sprite.arrange"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "operation",
+              "spriteIds"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Remove the sprite, its Score spans and keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node and independent physics body are retained. A surviving Behavior with this sprite as a message recipient or with an event comparison using a removed sprite, span or sender attachment ID returns 422 STUDIO_SPRITE_IN_USE. Returns the requested UUID as id, including when the target is already absent.",
             "properties": {
               "spriteId": {
@@ -40486,6 +40530,7 @@
                 "sprite.placeAtPlayhead",
                 "sprite.update",
                 "sprite.reorder",
+                "sprite.arrange",
                 "sprite.remove",
                 "scene.upsert",
                 "scene.move",
@@ -41502,7 +41547,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID.",
+                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Sprite arrangement returns the diagram UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"

@@ -4,6 +4,7 @@ const studioPath = "/diagrams/{diagramId}/studio"
 const studioPlayerPreparePath = studioPath + "/player-packages/prepare"
 const studioActionLimit = 32
 const studioSpanRangeEditLimit = 256
+const studioStageArrangementLimit = 256
 const studioImageByteLimit = 2 << 20
 const studioImageEncodedLimit = 4 * ((studioImageByteLimit + 2) / 3)
 const studioMediaByteLimit = 8 << 20
@@ -325,6 +326,16 @@ func addStudioSchemas(schemas object) {
 	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
 	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
 	reorderSprite["description"] = "Change the saved back-to-front sprite order in either Stage layer-order mode. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order."
+	arrangeSprites := behaviorAction("sprite.arrange", []string{"operation", "spriteIds"}, object{
+		"operation": behaviorChoice("align-middle", "distribute-centers"),
+		"spriteIds": object{
+			"type": "array", "minItems": 2, "maxItems": studioStageArrangementLimit, "uniqueItems": true, "items": id,
+			"description": "Distinct saved sprites visible in the selected Stage sample. Distribute centers requires at least three sprites.",
+		},
+		"position":          ref("StudioPosition"),
+		"animationsEnabled": object{"type": "boolean", "default": true, "description": "Sample the saved animation tracks at position. False uses authored geometry. Without position this option has no effect."},
+	})
+	arrangeSprites["description"] = "Arrange an authored Stage selection. Align middle places the sprites' vertical centers at the midpoint of the selection's rendered bounds. Distribute centers spaces their horizontal centers between the two outer centers. Supply the saved Score scene and frame as position to include timed sprites active there. Omit position to arrange only untimed sprites in their authored poses. Locked sprites, position bindings and active span position keyframes prevent the whole edit. The command returns the diagram UUID as id. A changed arrangement is one undoable edit and leaves existing run captures intact. An unchanged arrangement is a no-op."
 	preferredChannelID, newChannelID := studioUUID(), studioUUID()
 	preferredChannelID["description"] = "An existing channel in sceneId. If occupied at frame, use the first free channel in that scene."
 	newChannelID["description"] = "An optional fresh UUID for the new channel if all existing channels are occupied."
@@ -388,6 +399,7 @@ func addStudioSchemas(schemas object) {
 		placeAtPlayhead,
 		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
 		reorderSprite,
+		arrangeSprites,
 		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node and independent physics body are retained. A surviving Behavior with this sprite as a message recipient or with an event comparison using a removed sprite, span or sender attachment ID returns 422 STUDIO_SPRITE_IN_USE."),
 		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
 		behaviorAction("scene.move", []string{"sceneId", "index"}, object{"sceneId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored scene order."}}),
@@ -467,7 +479,7 @@ func addStudioSchemas(schemas object) {
 	})
 	resultID, assetID := behaviorID(), studioUUID()
 	placedSpanID, placedChannelID := studioUUID(), studioUUID()
-	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID."
+	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID. Sprite arrangement returns the diagram UUID."
 	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
 	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead."
 	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead."

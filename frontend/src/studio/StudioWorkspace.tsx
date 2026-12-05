@@ -79,7 +79,11 @@ import {
 } from './cast-authoring';
 import { removeStudioChartBinding, setStudioChartBinding } from './chart-authoring';
 import { StudioChartInteractions } from './StudioChartInteractions';
-import { StudioScore, type StudioScoreUsageRequest } from './StudioScore';
+import {
+  StudioScore,
+  type StudioScoreSpanSelection,
+  type StudioScoreUsageRequest,
+} from './StudioScore';
 import { StudioScoreControls } from './StudioScoreControls';
 import {
   StudioPreviewStartDialog,
@@ -111,6 +115,13 @@ import { StudioStageTools, type StudioStageTool } from './StudioStageTools';
 import { StudioStageViewport, type StudioStageCoordinates } from './StudioStageViewport';
 import { setStudioStageFrame, setStudioStageLayerOrder } from './stage-frame-authoring';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
+import {
+  arrangeStudioStageSprites,
+  stageSpriteArrangementTarget,
+  studioStageArrangementLimit,
+  type StageSpriteArrangement,
+  type StageSpriteArrangementTarget,
+} from './stage-sprite-arrangement';
 import { StudioSpriteInspector } from './StudioSpriteInspector';
 import { StudioBehaviorEditor } from './StudioBehaviorEditor';
 import { StudioBehaviorTrace } from './StudioBehaviorTrace';
@@ -630,6 +641,10 @@ function StudioWorkspaceView({
     scope: BehaviorStudioScope;
   }>();
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
+  const [scoreSpanSelection, setScoreSpanSelection] = useState<StudioScoreSpanSelection>();
+  const [untimedStageSelection, setUntimedStageSelection] = useState<readonly string[]>();
+  const [stageMultiple, setStageMultiple] = useState(false);
+  const [stageArrangementError, setStageArrangementError] = useState('');
   const [inspectorTarget, setInspectorTarget] = useState<
     'chart' | 'sprite' | 'stage' | 'cast' | 'explain' | 'explore' | 'physics'
   >(openedFromExplore ? 'explore' : 'sprite');
@@ -1070,6 +1085,48 @@ function StudioWorkspaceView({
     media,
     transitionOpacity,
   } = stageEffects;
+  const arrangementSceneId = stageEditPosition?.sceneId ?? scene?.id;
+  const arrangementFrame = stageEditPosition?.frame ?? 0;
+  const arrangementPosition = arrangementSceneId
+    ? { sceneId: arrangementSceneId, frame: arrangementFrame }
+    : undefined;
+  const canArrangeStage = canAuthorStage && !drawingTool && !recording;
+  const arrangementPose = useMemo(() => {
+    if (!canAuthorStage || !project || !arrangementSceneId) return;
+    return (
+      stagePose ??
+      projectStudioKeyframes(
+        project,
+        { sceneId: arrangementSceneId, frame: arrangementFrame },
+        false,
+      )
+    );
+  }, [arrangementFrame, arrangementSceneId, canAuthorStage, project, stagePose]);
+  function stageArrangementTarget(spriteId: string): StageSpriteArrangementTarget | undefined {
+    if (!stageProject || !transitionOpacity) return;
+    return stageSpriteArrangementTarget(stageProject, spriteId, arrangementPose, stagePose);
+  }
+  const activeScoreSelection =
+    scoreSpanSelection?.sceneId === scene?.id ? scoreSpanSelection : undefined;
+  const selectedStageTargets = new Map<string, StageSpriteArrangementTarget>();
+  if (canAuthorStage && stageProject) {
+    if (activeScoreSelection) {
+      const selectedSpanIds = new Set(activeScoreSelection.ids);
+      for (const { id, spriteId } of stageProject.spans) {
+        if (!selectedSpanIds.has(id)) continue;
+        const target = stageArrangementTarget(spriteId);
+        if (target?.spanId === id) selectedStageTargets.set(spriteId, target);
+      }
+    } else if (selection.spriteId) {
+      const target = stageArrangementTarget(selection.spriteId);
+      if (target && (!selection.spanId || selection.spanId === target.spanId))
+        selectedStageTargets.set(target.spriteId, target);
+    }
+    for (const spriteId of untimedStageSelection ?? []) {
+      const target = stageArrangementTarget(spriteId);
+      if (target && !target.spanId) selectedStageTargets.set(spriteId, target);
+    }
+  }
   const stageCollider = projectStudioStageCollider(
     stageProject,
     stagePhysics,
@@ -1150,6 +1207,9 @@ function StudioWorkspaceView({
   function rememberSelection(next: StudioSelection) {
     userSelected.current = true;
     setSelection(next);
+    setScoreSpanSelection(undefined);
+    setUntimedStageSelection(undefined);
+    setStageArrangementError('');
     void workspace.setPreference(selectionKey, next).catch(() => undefined);
   }
 
@@ -1164,6 +1224,80 @@ function StudioWorkspaceView({
     const active = useEditor.getState().graph;
     const sprite = active && getStudioProject(active)?.sprites.find(({ id }) => id === spriteId);
     if (sprite) setCastId(sprite.castId);
+  }
+
+  function chooseStageSprite(id: string) {
+    chooseSprite(id, arrangementPose?.get(id)?.spanId, 'sprite');
+  }
+
+  function toggleStageSprite(id: string) {
+    const target = stageArrangementTarget(id);
+    if (!target) {
+      setStageArrangementError('Choose a sprite that is visible at the stopped Score frame.');
+      return;
+    }
+    const next = new Map(selectedStageTargets);
+    if (next.has(id)) next.delete(id);
+    else {
+      if (next.size >= studioStageArrangementLimit) {
+        setStageArrangementError(`Select up to ${studioStageArrangementLimit} sprites at a time.`);
+        return;
+      }
+      next.set(id, target);
+    }
+    const primary = next.get(id) ?? next.get(selection.spriteId) ?? [...next.values()].at(-1);
+    chooseSprite(primary?.spriteId ?? '', primary?.spanId, 'sprite');
+    if (next.size < 2) return;
+    const untimed: string[] = [];
+    const timed: string[] = [];
+    for (const item of next.values()) {
+      if (item.spanId) timed.push(item.spanId);
+      else untimed.push(item.spriteId);
+    }
+    if (untimed.length) setUntimedStageSelection(untimed);
+    if (arrangementSceneId && timed.length) {
+      setScoreSpanSelection({
+        sceneId: arrangementSceneId,
+        primaryId: primary?.spanId ?? timed.at(-1)!,
+        ids: timed,
+      });
+    }
+  }
+
+  function chooseScoreSpanGroup(next: StudioScoreSpanSelection | undefined, additive = false) {
+    if (additive) {
+      const untimed = [...selectedStageTargets.values()]
+        .filter(({ spanId }) => !spanId)
+        .map(({ spriteId }) => spriteId);
+      if (!next && untimed.length) {
+        const primary = untimed.includes(selection.spriteId) ? selection.spriteId : untimed[0];
+        chooseSprite(primary);
+      }
+      if (untimed.length > (next ? 0 : 1)) setUntimedStageSelection(untimed);
+    } else setUntimedStageSelection(undefined);
+    setScoreSpanSelection(next);
+  }
+
+  function arrangeStageSprites(operation: StageSpriteArrangement) {
+    if (!canArrangeStage || simulationService.studioView(diagramId)) return false;
+    const label =
+      operation === 'align-middle' ? 'Align vertical centers' : 'Distribute horizontal centers';
+    return editAndReport(
+      label,
+      (current) => {
+        if (current !== graph)
+          throw new Error('The saved project changed. Select the sprites again.');
+        return {
+          graph: arrangeStudioStageSprites(
+            current,
+            operation,
+            [...selectedStageTargets.values()],
+            arrangementPosition,
+          ),
+        };
+      },
+      setStageArrangementError,
+    );
   }
 
   function edit(label: string, change: (current: Graph) => StudioEdit) {
@@ -1617,6 +1751,11 @@ function StudioWorkspaceView({
       return;
     }
     if (event.repeat) return;
+    if (key === 'escape' && !shapeTool && !event.shiftKey && stageMultiple) {
+      event.preventDefault();
+      setStageMultiple(false);
+      return;
+    }
     if (key === 't' && !event.shiftKey && canAuthorStage) {
       event.preventDefault();
       chooseStageTool('text');
@@ -1846,6 +1985,11 @@ function StudioWorkspaceView({
 
   function chooseScoreScene(id?: string) {
     setScoreEditError('');
+    if (id !== scene?.id) {
+      setScoreSpanSelection(undefined);
+      setUntimedStageSelection(undefined);
+      setStageArrangementError('');
+    }
     setEditingSceneId(id);
     if (!run && id && id !== scene?.id && editorPreview) changeEditorPreview();
   }
@@ -2635,13 +2779,14 @@ function StudioWorkspaceView({
                 chartTitles={capturedChart?.nodeTitles}
                 project={stageProject}
                 selection={selection.spriteId}
-                choose={(id) =>
-                  chooseSprite(
-                    id,
-                    stageEditPosition ? stagePose?.get(id)?.spanId : undefined,
-                    'sprite',
-                  )
+                selectedSprites={
+                  canArrangeStage && (activeScoreSelection || untimedStageSelection)
+                    ? new Set(selectedStageTargets.keys())
+                    : undefined
                 }
+                choose={chooseStageSprite}
+                toggleSelection={canArrangeStage ? toggleStageSprite : undefined}
+                multipleSelection={canArrangeStage && stageMultiple}
                 interactive={!!recording || canAuthorStage}
                 onOpenScript={canAuthorStage && !recording ? openSpriteScripts : undefined}
                 onDropBehavior={
@@ -2650,7 +2795,7 @@ function StudioWorkspaceView({
                     : undefined
                 }
                 move={moveSprite}
-                resize={canAuthorStage && !drawingTool && !recording ? resizeSprite : undefined}
+                resize={canArrangeStage && selectedStageTargets.size < 2 ? resizeSprite : undefined}
                 resizeKeepsSquare={
                   !!(project && selected && studioSpriteResizeKeepsSquare(project, selected))
                 }
@@ -3688,6 +3833,8 @@ function StudioWorkspaceView({
           }}
           selectedSpriteId={selection.spriteId}
           selectedSpanId={selection.spanId}
+          spanSelection={activeScoreSelection}
+          onSpanSelectionChange={chooseScoreSpanGroup}
           onEditKeyframe={
             editable
               ? (spanId, property, keyframeId, sceneFrame) => {
@@ -4137,6 +4284,11 @@ function StudioWorkspaceView({
           {error}
         </p>
       )}
+      {stageArrangementError && (
+        <p className="notice" role="alert">
+          {stageArrangementError}
+        </p>
+      )}
       {!behaviorFault && !stageOnly && (chartPreview || stagePreview) && runError && (
         <p className="notice" role="alert">
           {runError}
@@ -4326,6 +4478,45 @@ function StudioWorkspaceView({
         windowHost={fullscreen.mode ? null : windowHost}
         windowOptions={(dismissWindow) => (
           <>
+            {editable && !!project?.sprites.length && (
+              <details className="studio-dock-arrange">
+                <summary>Align</summary>
+                <div>
+                  {canArrangeStage && selectedStageTargets.size < 2 && (
+                    <p>Select at least two visible sprites on the stopped frame.</p>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={stageMultiple}
+                    disabled={!canArrangeStage}
+                    onClick={() => {
+                      setStageMultiple(!stageMultiple);
+                      dismissWindow();
+                    }}
+                  >
+                    Select multiple sprites
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canArrangeStage || selectedStageTargets.size < 2}
+                    onClick={() => {
+                      if (arrangeStageSprites('align-middle')) dismissWindow();
+                    }}
+                  >
+                    Align vertical centers
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canArrangeStage || selectedStageTargets.size < 3}
+                    onClick={() => {
+                      if (arrangeStageSprites('distribute-centers')) dismissWindow();
+                    }}
+                  >
+                    Distribute horizontal centers
+                  </button>
+                </div>
+              </details>
+            )}
             {editable && project && (
               <button
                 type="button"

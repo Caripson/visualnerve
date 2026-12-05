@@ -77,6 +77,7 @@ import {
   replaceStudioCastImage,
   type PreparedStudioImage,
 } from './images';
+import { projectStudioKeyframes } from './keyframes';
 import {
   importStudioMedia,
   prepareStudioMedia,
@@ -125,6 +126,13 @@ import type { StudioPropertyBinding } from './property-binding-definition';
 import { copyStudioScoreSprites, pasteStudioScoreSprites } from './score-clipboard';
 import { reverseStudioSpanSequence } from './score-sequence';
 import { readStudioStillSpanDuration } from './placement-preferences';
+import { studioTransitionOpacity } from './score-transitions';
+import { projectStudioStage } from './stage-projection';
+import {
+  arrangeStudioStageSprites,
+  stageSpriteArrangementTarget,
+  studioStageArrangementLimit,
+} from './stage-sprite-arrangement';
 
 const actionFields = {
   'cast.upsert': ['member'],
@@ -136,6 +144,7 @@ const actionFields = {
   'sprite.place': ['spriteId', 'castId', 'position'],
   'sprite.placeAtPlayhead': ['spriteId', 'castId', 'position', 'sceneId', 'frame', 'spanId'],
   'sprite.update': ['spriteId', 'changes'],
+  'sprite.arrange': ['operation', 'spriteIds'],
   'sprite.reorder': ['spriteId', 'order'],
   'sprite.remove': ['spriteId'],
   'scene.upsert': ['scene'],
@@ -197,6 +206,7 @@ const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly s
     'newChannelId',
     'stillDurationFrames',
   ],
+  'sprite.arrange': ['position', 'animationsEnabled'],
   'physics.enable': ['bodyId'],
 };
 
@@ -306,6 +316,20 @@ function number(value: unknown, path: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value))
     invalid(path, 'Provide a finite number.');
   return value;
+}
+
+function savedScorePosition(
+  input: Record<string, unknown>,
+  path: string,
+  project: StudioProjectV1,
+) {
+  const sceneId = stableId(input.sceneId, `${path}.sceneId`);
+  const scene = project.scenes.find(({ id }) => id === sceneId);
+  if (!scene) invalid(`${path}.sceneId`, 'Choose a saved Score scene in this project.');
+  const frame = number(input.frame, `${path}.frame`);
+  if (!Number.isSafeInteger(frame) || frame < 0 || frame >= scene.frameCount)
+    invalid(`${path}.frame`, 'Choose a whole frame number within the Score scene.');
+  return { sceneId, frame };
 }
 
 function behaviorTarget(value: unknown, path: string): StudioBehaviorTarget {
@@ -516,12 +540,7 @@ function applyAction(
       );
       if (type === 'sprite.place') return done(next.graph, next.spriteId);
 
-      const sceneId = stableId(input.sceneId, `${path}.sceneId`);
-      const scene = project.scenes.find(({ id }) => id === sceneId);
-      if (!scene) invalid(`${path}.sceneId`, 'Choose a saved Score scene in this project.');
-      const frame = number(input.frame, `${path}.frame`);
-      if (!Number.isSafeInteger(frame) || frame < 0 || frame >= scene.frameCount)
-        invalid(`${path}.frame`, 'Choose a whole frame number within the Score scene.');
+      const { sceneId, frame } = savedScorePosition(input, path, project);
       const preferredChannelId = Object.hasOwn(input, 'preferredChannelId')
         ? stableId(input.preferredChannelId, `${path}.preferredChannelId`)
         : undefined;
@@ -603,6 +622,49 @@ function applyAction(
             changes.transform[key] = number(transform[key], `${transformPath}.${key}`);
       }
       return done(updateStudioSpriteWithBody(graph, id, changes), id);
+    }
+    case 'sprite.arrange': {
+      const { operation, spriteIds, animationsEnabled } = input;
+      if (operation !== 'align-middle' && operation !== 'distribute-centers')
+        invalid(`${path}.operation`, 'Choose align-middle or distribute-centers.');
+      const minimum = operation === 'align-middle' ? 2 : 3;
+      const idsPath = `${path}.spriteIds`;
+      if (
+        !Array.isArray(spriteIds) ||
+        spriteIds.length < minimum ||
+        spriteIds.length > studioStageArrangementLimit
+      )
+        invalid(idsPath, `Provide ${minimum}–${studioStageArrangementLimit} saved sprite IDs.`);
+      const ids = Array.from(spriteIds, (value, index) => stableId(value, `${idsPath}.${index}`));
+      if (new Set(ids).size !== ids.length) invalid(idsPath, 'Use distinct sprite IDs.');
+      if (Object.hasOwn(input, 'animationsEnabled') && typeof animationsEnabled !== 'boolean')
+        invalid(`${path}.animationsEnabled`, 'Choose on or off.');
+
+      const positionPath = `${path}.position`;
+      const position = Object.hasOwn(input, 'position')
+        ? savedScorePosition(
+            fields(input.position, positionPath, ['sceneId', 'frame']),
+            positionPath,
+            project,
+          )
+        : undefined;
+      if (!studioTransitionOpacity(project.transitionPoints, position))
+        invalid(positionPath, 'Choose a saved Score position where the Stage is visible.');
+      const pose =
+        position && projectStudioKeyframes(project, position, animationsEnabled !== false);
+      const stage = projectStudioStage(project, pose);
+      const targets = ids.map((id, index) => {
+        const target = stageSpriteArrangementTarget(stage, id, pose, pose);
+        if (!target)
+          invalid(
+            `${idsPath}.${index}`,
+            position
+              ? 'Choose a sprite visible at the saved Score position.'
+              : 'Choose a visible untimed sprite or provide a saved Score position.',
+          );
+        return target;
+      });
+      return done(arrangeStudioStageSprites(graph, operation, targets, position), graph.diagram.id);
     }
     case 'sprite.reorder': {
       const id = stableId(input.spriteId, `${path}.spriteId`);

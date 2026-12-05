@@ -510,6 +510,8 @@ The connected Studio workspace reports available authoring actions through `GET 
 
 Use `sprite.placeAtPlayhead` to create the sprite and its Score span together using Studio’s automatic placement. Send an explicit scene and frame, the Cast member’s ID and fresh sprite and span UUIDs. The response identifies the actual channel. [Timed Stage placement fields and errors](STUDIO_DEV_MCP.md#place-artwork-at-the-score-playhead)
 
+Use `sprite.arrange` to align vertical centers or distribute horizontal centers in one saved batch action. Send `operation: "align-middle"` or `"distribute-centers"` and distinct `spriteIds`. Timed sprites require `position: {sceneId, frame}` at an active Score frame. The action returns the diagram UUID as `id`. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 A live Studio command such as **Reset** interrupts pending replay verification for that run across MCP and REST. The interrupted replay returns 409 and its retained operation receipt reports that failure. A later successful verification requires a fresh operation ID. [Studio replay controls](STUDIO_DEV_MCP.md#start-a-studio-run)
 
 Studio activation, Explore, physics and Reset commands return 504 when Worker confirmation is missing after 10 seconds. A successful Reset confirms that the rebuilt run has been published. Reset interrupts older live commands still awaiting dispatch or confirmation with 409. A command may have affected playback before its response timed out or was interrupted. Inspect the retained receipt and actual run state before submitting a fresh operation. [Studio control receipts](STUDIO_DEV_MCP.md#send-live-physics-commands)

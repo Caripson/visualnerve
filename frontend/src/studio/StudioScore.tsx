@@ -62,11 +62,16 @@ interface StudioScoreProps {
   previewFrame?: number;
   selectedSpriteId?: string;
   selectedSpanId?: string;
+  spanSelection?: StudioScoreSpanSelection;
   castUsage?: StudioScoreUsageRequest;
   hiddenChannelIds?: ReadonlySet<string>;
   soloChannelId?: string;
   spriteClipboardAvailable?: boolean;
   onSelect: (spriteId: string, spanId: string) => void;
+  onSpanSelectionChange?: (
+    selection: StudioScoreSpanSelection | undefined,
+    additive?: boolean,
+  ) => void;
   onSelectChannel?: (channelId?: string) => void;
   onOpenSpanScript?: (span: ScoreSpan) => void;
   onCopySprites?: (spanIds: readonly string[]) => boolean | void;
@@ -150,10 +155,10 @@ interface ScoreTimeline {
   spans: Map<string, ScoreSpan>;
 }
 
-interface SpanSelection {
+export interface StudioScoreSpanSelection {
   sceneId: string;
   primaryId: string;
-  ids: string[];
+  ids: readonly string[];
 }
 
 type ScoreClipboardTarget = { channelId: string; frame: number };
@@ -1315,11 +1320,13 @@ export function StudioScore({
   previewFrame,
   selectedSpriteId,
   selectedSpanId,
+  spanSelection: sharedSpanSelection,
   castUsage,
   hiddenChannelIds,
   soloChannelId,
   spriteClipboardAvailable,
   onSelect,
+  onSpanSelectionChange,
   onSelectChannel,
   onOpenSpanScript,
   onCopySprites,
@@ -1380,7 +1387,10 @@ export function StudioScore({
   const [selectedAudioId, setSelectedAudioId] = useState<string>();
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
-  const [spanSelection, setSpanSelection] = useState<SpanSelection>();
+  const [localSpanSelection, setLocalSpanSelection] = useState<StudioScoreSpanSelection>();
+  const spanSelection = onSpanSelectionChange ? sharedSpanSelection : localSpanSelection;
+  const setSpanSelection: NonNullable<StudioScoreProps['onSpanSelectionChange']> =
+    onSpanSelectionChange ?? setLocalSpanSelection;
   const [actionMenu, setActionMenu] = useState<ScoreActionMenu>();
   const [selectionError, setSelectionError] = useState('');
   const [preview, setPreview] = useState<StudioSpanRangeEdit[]>();
@@ -1416,11 +1426,21 @@ export function StudioScore({
     () => new Map(projectSprites.map((sprite) => [sprite.id, sprite])),
     [projectSprites],
   );
+  const canUpdateRanges = !!onUpdateSpans;
+  // An untimed Stage sprite can be primary while Score still has a timed selection.
+  const sharedPrimary =
+    onSpanSelectionChange &&
+    canUpdateRanges &&
+    spanSelection?.sceneId === sceneId &&
+    spanSelection.ids.includes(spanSelection.primaryId)
+      ? spans.get(spanSelection.primaryId)
+      : undefined;
   const explicitSpan = selectedSpanId ? spans.get(selectedSpanId) : undefined;
   const selectedSpan =
-    explicitSpan && (!selectedSpriteId || explicitSpan.spriteId === selectedSpriteId)
+    sharedPrimary ??
+    (explicitSpan && (!selectedSpriteId || explicitSpan.spriteId === selectedSpriteId)
       ? explicitSpan
-      : projectSpans.find((span) => span.spriteId === selectedSpriteId && spans.has(span.id));
+      : projectSpans.find((span) => span.spriteId === selectedSpriteId && spans.has(span.id)));
   const audioClips = useMemo(
     () => projectAudioClips?.filter((clip) => clip.sceneId === sceneId) ?? [],
     [projectAudioClips, sceneId],
@@ -1438,7 +1458,7 @@ export function StudioScore({
     setSelectedPoint(undefined);
     setSelectedKeyframeId(undefined);
     setSelectionError('');
-  }, [usageClipId, usageInScene]);
+  }, [usageClipId, usageInScene, setSpanSelection]);
   const selectedAudio = audioClips.find(({ id }) => id === selectedAudioId);
   const selectedSprite = selectedSpan && sprites.get(selectedSpan.spriteId);
   const primarySpanId = selectedSpan?.id;
@@ -1448,21 +1468,26 @@ export function StudioScore({
   );
   const selectedSpanCast =
     selectedSprite && project.cast.find(({ id }) => id === selectedSprite.castId);
-  const canUpdateRanges = !!onUpdateSpans;
+  const selectedGroup =
+    canUpdateRanges &&
+    spanSelection?.sceneId === sceneId &&
+    (sharedPrimary ||
+      (!onSpanSelectionChange &&
+        spanSelection.primaryId === selectedSpanId &&
+        selectedSpan?.id === selectedSpanId))
+      ? spanSelection
+      : undefined;
   const selectedSpans = useMemo(
     () =>
-      canUpdateRanges &&
-      spanSelection?.sceneId === sceneId &&
-      spanSelection.primaryId === selectedSpanId &&
-      selectedSpan?.id === selectedSpanId
-        ? spanSelection.ids.flatMap((id) => {
+      selectedGroup
+        ? selectedGroup.ids.flatMap((id) => {
             const span = spans.get(id);
             return span ? [span] : [];
           })
         : selectedSpan
           ? [selectedSpan]
           : [],
-    [canUpdateRanges, sceneId, selectedSpan, selectedSpanId, spanSelection, spans],
+    [selectedGroup, selectedSpan, spans],
   );
   const selectedIds = useMemo(() => new Set(selectedSpans.map(({ id }) => id)), [selectedSpans]);
   const canScaleSelection =
@@ -1644,16 +1669,21 @@ export function StudioScore({
     onSelectChannel?.(id);
   };
 
-  const selectSpan = (span: ScoreSpan | undefined, selection = span ? [span] : []) => {
+  const selectSpan = (
+    span: ScoreSpan | undefined,
+    selection = span ? [span] : [],
+    additive?: boolean,
+  ) => {
     setSelectedAudioId(undefined);
     selectChannel();
     setSelectionError('');
+    onSelect(span?.spriteId ?? '', span?.id ?? '');
     setSpanSelection(
-      span && selection.length > 1
+      span && (additive || selection.length > 1)
         ? { sceneId, primaryId: span.id, ids: selection.map(({ id }) => id) }
         : undefined,
+      additive,
     );
-    onSelect(span?.spriteId ?? '', span?.id ?? '');
   };
 
   const clipboardEditable = !!(onCopySprites || onPasteSprites);
@@ -1725,10 +1755,10 @@ export function StudioScore({
       const others = selectedSpans.filter(({ id }) => id !== span.id);
       if (others.length) {
         const primary = selectedSpan && selectedSpan.id !== span.id ? selectedSpan : others.at(-1)!;
-        selectSpan(primary, others);
-      } else selectSpan(undefined);
+        selectSpan(primary, others, true);
+      } else selectSpan(undefined, [], true);
     } else if (selectedSpans.length < studioSpanRangeEditLimit) {
-      selectSpan(span, [...selectedSpans, span]);
+      selectSpan(span, [...selectedSpans, span], true);
     } else {
       setSelectionError(`Select up to ${studioSpanRangeEditLimit} spans at a time.`);
     }
@@ -1862,15 +1892,16 @@ export function StudioScore({
   };
 
   const moveOnKey = (event: KeyboardEvent<HTMLButtonElement>, span: ScoreSpan) => {
-    if (
-      event.defaultPrevented ||
-      event.nativeEvent.isComposing ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey
-    )
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (canUpdateRanges && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && !gesture.current && scrub.current?.sceneId !== sceneId)
+          spanTap(span, true);
+      }
       return;
+    }
     if (event.key === 'Escape' && gesture.current) {
       event.preventDefault();
       event.stopPropagation();
@@ -2122,6 +2153,7 @@ export function StudioScore({
     [
       onDeletePlacement && 'Delete Backspace',
       canOpenSpanMenu && 'Shift+F10',
+      canUpdateRanges && 'Shift+Enter Shift+Space',
       canCopyOnSpan && 'Control+C Meta+C',
       pasteAvailable && 'Control+V Meta+V',
     ]

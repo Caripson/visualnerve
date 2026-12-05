@@ -216,6 +216,46 @@ func TestStagePlacementAtPlayheadRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStageSpriteArrangementRoundTrip(t *testing.T) {
+	const firstID = "0cb33c81-b159-49ee-9cfc-2252b6765be0"
+	const secondID = "5046e1bf-19d1-457f-8224-23a5e2896cb0"
+	const sceneID = "d38be409-a47c-451b-9cf0-6fe0124ea276"
+	const action = `{"type":"sprite.arrange","operation":"align-middle","spriteIds":["` + firstID + `","` + secondID + `"]`
+	for _, test := range []struct {
+		name  string
+		input string
+		score bool
+	}{
+		{"untimed", action + `}`, false},
+		{"authored geometry at Score frame zero", action + `,"position":{"sceneId":"` + sceneID + `","frame":0},"animationsEnabled":false}`, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var envelope StudioAction
+			roundTrip(t, []byte(test.input), &envelope)
+			arrangement, ok := envelope.Value.(*StudioActionSpriteArrange)
+			if !ok || arrangement.Operation != "align-middle" || !reflect.DeepEqual(arrangement.SpriteIDs, []string{firstID, secondID}) {
+				t.Fatalf("unexpected Stage arrangement %#v", envelope.Value)
+			}
+			if !test.score {
+				if arrangement.Position != nil || arrangement.AnimationsEnabled != nil {
+					t.Fatalf("omitted sample fields should remain absent: %#v", arrangement)
+				}
+				return
+			}
+			if arrangement.Position == nil || arrangement.Position.SceneID != sceneID || arrangement.Position.Frame != 0 ||
+				arrangement.AnimationsEnabled == nil || *arrangement.AnimationsEnabled {
+				t.Fatalf("explicit frame zero and false should be retained: %#v", arrangement)
+			}
+		})
+	}
+	const diagramID = "145b8bca-65ba-4414-bcc3-6886947d2487"
+	var result StudioCommandResult
+	roundTrip(t, []byte(`{"diagramId":"`+diagramID+`","baseVersion":8,"results":[{"type":"sprite.arrange","id":"`+diagramID+`"}]}`), &result)
+	if len(result.Results) != 1 || result.Results[0].Type != "sprite.arrange" || result.Results[0].ID != diagramID {
+		t.Fatalf("expected the ordinary result with diagram ID: %#v", result)
+	}
+}
+
 func TestStageOrderAndScoreChannelMoveRoundTrip(t *testing.T) {
 	const channelID = "145b8bca-65ba-4414-bcc3-6886947d2487"
 	const input = `{"baseVersion":7,"actions":[{"type":"stageLayerOrder.set","order":"score"},{"type":"channel.move","channelId":"` + channelID + `","index":1}]}`

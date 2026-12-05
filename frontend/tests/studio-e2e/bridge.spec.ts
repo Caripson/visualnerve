@@ -9317,3 +9317,166 @@ test('REST and MCP author one editable queue project and share reviewed Studio r
     await request.dispose();
   }
 });
+
+test('shares the stopped Stage sprite arrangement with REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = blankGraph('Stage arrangement parity');
+  const project = emptyStudioProject();
+  project.stageFrame = { widthPx: 640, heightPx: 320, background: '#ffffff' };
+  const sceneId = randomUUID();
+  const position = { sceneId, frame: 10 };
+  project.scenes.push({ id: sceneId, name: 'Arrangement', frameCount: 30 });
+  const shapes = [
+    { name: 'Left sprite', xPx: 50, yPx: 45, widthPx: 60, heightPx: 40 },
+    { name: 'Middle sprite', xPx: 210, yPx: 125, widthPx: 80, heightPx: 60 },
+    { name: 'Right sprite', xPx: 420, yPx: 225, widthPx: 120, heightPx: 40 },
+    { name: 'Locked sprite', xPx: 550, yPx: 45, widthPx: 60, heightPx: 40 },
+  ];
+  shapes.forEach(({ name, ...geometry }) => {
+    const id = randomUUID();
+    const castId = randomUUID();
+    const channelId = randomUUID();
+    project.cast.push({ id: castId, name, content: { kind: 'shape', shape: 'rectangle' } });
+    project.channels.push({ id: channelId, sceneId, name });
+    project.sprites.push({
+      id,
+      castId,
+      name,
+      opacity: 1,
+      ...(name === 'Locked sprite' ? { locked: true } : {}),
+      transform: { ...geometry, rotationRad: 0 },
+    });
+    project.spans.push({
+      id: randomUUID(),
+      spriteId: id,
+      channelId,
+      firstFrame: 5,
+      endFrame: 26,
+    });
+  });
+  const [left, middle, right, locked] = project.sprites;
+  const leftSpan = project.spans.find(({ spriteId }) => spriteId === left.id)!;
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: leftSpan.id,
+      property: 'rotation',
+      keyframes: [{ id: randomUUID(), frame: 0, value: Math.PI / 2 }],
+    },
+    {
+      id: randomUUID(),
+      spanId: leftSpan.id,
+      property: 'scale',
+      keyframes: [{ id: randomUUID(), frame: 0, value: 1.5 }],
+    },
+  ];
+  const initialGraph = withStudioProject(graph, project);
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: initialGraph,
+  };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-arrangement-parity.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  const stage = page.locator('.studio-stage');
+  const select = (name: string) =>
+    stage.getByRole('button', { name: `Select sprite ${name}`, exact: true });
+
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const initial = await rest<StudioDocument>(studio);
+    expect(initial.capabilities.authoringActions).toContain('sprite.arrange');
+    const align = {
+      type: 'sprite.arrange',
+      operation: 'align-middle',
+      spriteIds: [left.id, middle.id, right.id],
+      position,
+    };
+    const lockedAttempt = {
+      baseVersion: initial.baseVersion,
+      actions: [
+        { type: 'sprite.update', spriteId: left.id, changes: { name: 'Uncommitted' } },
+        { ...align, spriteIds: [left.id, middle.id, locked.id] },
+      ],
+    };
+    const rejection = await rest(validate, 'POST', lockedAttempt, 422);
+    expect(JSON.stringify(rejection)).toContain('Locked sprite');
+    expect(await mcp(commands, 'POST', lockedAttempt, 422)).toEqual(rejection);
+    expect(await rest(studio)).toEqual(initial);
+
+    await select(left.name).press('Enter');
+    await select(middle.name).press('Shift+Enter');
+    await select(right.name).press('Shift+Enter');
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByText('Align', { exact: true }).click();
+    await page.getByRole('button', { name: 'Align vertical centers', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project?.sprites[0].transform.yPx)
+      .toBe(122.5);
+    const arrangedInStage = (await rest<StudioDocument>(studio)).project;
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project)
+      .toEqual(initial.project);
+
+    const restored = await rest<StudioDocument>(studio);
+    const batch = { baseVersion: restored.baseVersion, actions: [align] };
+    const checked = await rest(validate, 'POST', batch);
+    expect(await mcp(validate, 'POST', batch)).toEqual(checked);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const saved = await rest<AuthoringResult>(commands, 'POST', batch, 200, operationId);
+    expect(await mcp(commands, 'POST', batch, 200, operationId)).toEqual(saved);
+    expect(saved.results).toEqual([{ type: align.type, id: graph.diagram.id }]);
+    expect((await rest<StudioDocument>(studio)).project).toEqual(arrangedInStage);
+
+    const distributed = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: saved.baseVersion,
+      actions: [{ ...align, operation: 'distribute-centers' }],
+    });
+    expect(distributed.baseVersion).toBe(saved.baseVersion + 1);
+    const arranged = await rest<StudioDocument>(studio);
+    expect(arranged.project?.sprites[1].transform.xPx).toBe(240);
+    expect(arranged.project?.tracks).toEqual(project.tracks);
+    expect(arranged.project?.spans).toEqual(project.spans);
+    await expect(select(middle.name).locator('..')).toHaveCSS('left', '240px');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project)
+      .toEqual(arrangedInStage);
+    expect(await mcp(validate, 'POST', batch, 409)).toMatchObject({
+      code: 'VERSION_CONFLICT',
+    });
+    const afterUndo = await rest<StudioDocument>(studio);
+    await bridgeAccess(page, request, 'read');
+    const blocked = {
+      baseVersion: afterUndo.baseVersion,
+      actions: [{ ...align, operation: 'distribute-centers' }],
+    };
+    await mcp(commands, 'POST', blocked, 403);
+    await rest(validate, 'POST', blocked, 403);
+    expect((await rest<StudioDocument>(studio)).project).toEqual(arrangedInStage);
+  } finally {
+    await request.dispose();
+  }
+});

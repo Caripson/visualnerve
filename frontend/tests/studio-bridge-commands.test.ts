@@ -166,6 +166,163 @@ it('plans a timed Stage placement with fresh IDs and rejects invalid Score coord
   expect(getStudioProject(saved)).toEqual(before);
 });
 
+function arrangementFixture() {
+  const graph = blankGraph('Arrange Stage through the bridge');
+  const scene = { id: id(), name: 'Stage', frameCount: 60 };
+  const channel = { id: id(), sceneId: scene.id, name: 'Artwork' };
+  const member = {
+    id: id(),
+    name: 'Artwork',
+    content: { kind: 'shape', shape: 'rectangle' },
+  };
+  const spriteIds = [id(), id(), id()];
+  const span = {
+    id: id(),
+    spriteId: spriteIds[0],
+    channelId: channel.id,
+    firstFrame: 0,
+    endFrame: 30,
+  };
+  const positions = [
+    { xPx: 0, yPx: 0, widthPx: 20, heightPx: 10 },
+    { xPx: 20, yPx: 90, widthPx: 40, heightPx: 20 },
+    { xPx: 80, yPx: 20, widthPx: 60, heightPx: 20 },
+  ];
+  const apply = (actions: unknown[], source = graph) =>
+    applyStudioBridgeCommands(source, { baseVersion: source.diagram.version, actions });
+  const saved = apply([
+    { type: 'scene.upsert', scene },
+    { type: 'channel.upsert', channel },
+    { type: 'cast.upsert', member },
+    ...spriteIds.map((spriteId, index) => ({
+      type: 'sprite.place',
+      castId: member.id,
+      spriteId,
+      position: positions[index],
+    })),
+    {
+      type: 'sprite.update',
+      spriteId: span.spriteId,
+      changes: { transform: { rotationRad: Math.PI / 2 } },
+    },
+    { type: 'span.upsert', span },
+    {
+      type: 'keyframe.upsert',
+      spanId: span.id,
+      property: 'scale',
+      keyframe: { id: id(), frame: 0, value: 2 },
+    },
+  ]).graph;
+  const command = {
+    type: 'sprite.arrange',
+    operation: 'align-middle',
+    spriteIds,
+    position: { sceneId: scene.id, frame: 10 },
+  };
+  return { saved, command, span, apply };
+}
+
+it('advertises arrangement and samples the visible Stage geometry at the requested Score position', () => {
+  const { saved, command, apply } = arrangementFixture();
+  const before = getStudioProject(saved)!;
+  expect(readStudioBridgeProjection(saved).capabilities.authoringActions).toContain(command.type);
+  const animated = apply([command], saved);
+  const authored = apply([{ ...command, animationsEnabled: false }], saved);
+  const arranged = getStudioProject(animated.graph)!;
+  expect(animated.results).toEqual([{ type: command.type, id: saved.diagram.id }]);
+  expect(arranged.sprites.map(({ transform }) => transform.yPx)).toEqual([42.5, 37.5, 37.5]);
+  expect(getStudioProject(authored.graph)!.sprites.map(({ transform }) => transform.yPx)).toEqual([
+    47.5, 42.5, 42.5,
+  ]);
+  expect({ ...arranged, sprites: before.sprites }).toEqual(before);
+  expect(apply([command], animated.graph).graph).toBe(animated.graph);
+});
+
+it('distributes untimed sprites without a position and rejects ambiguous or invisible targets', () => {
+  const { saved, command, span, apply } = arrangementFixture();
+  const { position, ...untimedCommand } = command;
+  const noPosition = { ...untimedCommand, operation: 'distribute-centers' };
+  const invalidActions = [
+    [noPosition, 'spriteIds.0', 'Choose a visible untimed sprite'],
+    [
+      { ...command, position: { ...position, frame: 30 } },
+      'spriteIds.0',
+      'Choose a sprite visible',
+    ],
+    [{ ...command, position: { ...position, frame: 60 } }, 'position.frame', 'whole frame number'],
+    [{ ...command, animationsEnabled: null }, 'animationsEnabled', 'Choose on or off'],
+    [
+      { ...command, spriteIds: [span.spriteId, span.spriteId] },
+      'spriteIds',
+      'Use distinct sprite IDs',
+    ],
+    [
+      { ...command, spriteIds: Array(257).fill(span.spriteId) },
+      'spriteIds',
+      '2–256 saved sprite IDs',
+    ],
+  ] as const;
+  for (const [action, field, message] of invalidActions)
+    expect(() => apply([action], saved)).toThrow(
+      expect.objectContaining({
+        status: 422,
+        code: 'STUDIO_INVALID_INPUT',
+        issues: [
+          expect.objectContaining({
+            path: `actions.0.${field}`,
+            message: expect.stringContaining(message),
+          }),
+        ],
+      }),
+    );
+
+  const untimed = apply([{ type: 'span.remove', spanId: span.id }, noPosition], saved).graph;
+  expect(getStudioProject(untimed)!.sprites.map(({ transform }) => transform.xPx)).toEqual([
+    0, 40, 80,
+  ]);
+});
+
+it('rejects a hidden transition or saved position keyframes without changing the saved sprites', () => {
+  const { saved, command, span, apply } = arrangementFixture();
+  const before = getStudioProject(saved)!;
+  const fadesOut = {
+    type: 'transition.upsert',
+    point: {
+      id: id(),
+      sceneId: command.position.sceneId,
+      kind: 'fadeOut',
+      frame: 0,
+      durationFrames: 5,
+    },
+  };
+  expect(() => apply([fadesOut, command], saved)).toThrow(
+    expect.objectContaining({
+      status: 422,
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [expect.objectContaining({ path: 'actions.1.position' })],
+    }),
+  );
+  const moves = {
+    type: 'keyframe.upsert',
+    spanId: span.id,
+    property: 'position',
+    keyframe: { id: id(), frame: 0, value: { xPx: 1, yPx: 2 } },
+  };
+  expect(() => apply([moves, { ...command, animationsEnabled: false }], saved)).toThrow(
+    expect.objectContaining({
+      status: 422,
+      code: 'STUDIO_INVALID_ACTION',
+      issues: [
+        expect.objectContaining({
+          path: 'actions.1',
+          message: expect.stringContaining('position keyframes'),
+        }),
+      ],
+    }),
+  );
+  expect(getStudioProject(saved)).toEqual(before);
+});
+
 it('preserves opaque Studio extensions and removes an unused v4 definition without initializing Studio', () => {
   const { graph, definition } = fixture();
   graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
