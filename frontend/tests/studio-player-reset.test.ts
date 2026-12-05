@@ -219,64 +219,71 @@ it('keeps canonical Player state and one clock through 100 play, pause and reset
   expect(host.terminate).toHaveBeenCalledOnce();
 }, 30_000);
 
-it('releases queued Pause and Reset when an admitted Explore change loses its receipt', async () => {
-  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
-  const { content, workId, controlId } = packagedCheckoutAndBounce(30);
-  let releaseReceipt: (() => void) | undefined;
-  const host = await workerTransport((update, deliver) => {
-    if (update.kind === 'studio-explore-result' && !releaseReceipt && 'tick' in update) {
-      releaseReceipt = deliver;
-    } else deliver();
-  });
-  const runtime = new StudioPlayerRuntime(content, (capture, update) =>
-    createStudioSimulationClient(capture, update, host.spawn),
-  );
-  const [source] = runtime.sources;
-  runtime.approve(source.id, source.version, source.source);
-  const initialCommands = ['studio-start', 'studio-play', 'studio-explore-command'];
-  try {
-    await runtime.play();
-    const outcome = runtime.setControl(controlId, 1).then(
-      () => undefined,
-      (error: unknown) => error,
+it.each(['transport', 'timeout'] as const)(
+  'releases an admitted Explore change awaiting its receipt through %s',
+  async (release) => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    const { content, workId, controlId } = packagedCheckoutAndBounce(30);
+    let releaseReceipt: (() => void) | undefined;
+    const host = await workerTransport((update, deliver) => {
+      if (update.kind === 'studio-explore-result' && !releaseReceipt && 'tick' in update) {
+        releaseReceipt = deliver;
+      } else deliver();
+    });
+    const runtime = new StudioPlayerRuntime(content, (capture, update) =>
+      createStudioSimulationClient(capture, update, host.spawn),
     );
-    await vi.advanceTimersByTimeAsync(0);
-    expect(releaseReceipt).toBeDefined();
-    const pause = runtime.pause();
-    const reset = runtime.reset();
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(host.commands).toEqual(initialCommands);
-    expect(runtime.getState().live).toMatchObject({
-      status: 'running',
-      explore: { values: { [controlId]: 1 } },
-      inputs: [{ intent: { kind: 'explore-set', controlId, value: 1 } }],
-    });
+    const [source] = runtime.sources;
+    runtime.approve(source.id, source.version, source.source);
+    const initialCommands = ['studio-start', 'studio-play', 'studio-explore-command'];
+    try {
+      await runtime.play();
+      const outcome = runtime.setControl(controlId, 1).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(releaseReceipt).toBeDefined();
+      if (release === 'timeout') {
+        await vi.advanceTimersByTimeAsync(9_999);
+        expect(host.commands).toEqual(initialCommands);
+        expect(runtime.getState().live).toMatchObject({
+          status: 'running',
+          explore: { values: { [controlId]: 1 } },
+          inputs: [{ intent: { kind: 'explore-set', controlId, value: 1 } }],
+        });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await outcome).toMatchObject({
+          message: 'The Explore change could not be confirmed. It may have been applied.',
+        });
+      }
 
-    await vi.advanceTimersByTimeAsync(1);
-    expect(host.commands).toEqual([...initialCommands, 'studio-pause', 'studio-reset']);
-    expect(await outcome).toMatchObject({
-      message: 'The Explore change could not be confirmed. It may have been applied.',
-    });
-    await Promise.all([pause, reset]);
-    const restored = runtime.getState().live;
-    expect(restored).toMatchObject({
-      status: 'paused',
-      tick: 0,
-      model: { nodes: { [workId]: { capacity: 2 } } },
-      explore: { values: { [controlId]: 2 } },
-      inputs: [],
-    });
+      const pause = runtime.pause();
+      const reset = runtime.reset();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(host.commands).toEqual([...initialCommands, 'studio-pause', 'studio-reset']);
+      if (release === 'transport') expect(await outcome).toMatchObject({ name: 'AbortError' });
+      await Promise.all([pause, reset]);
+      const restored = runtime.getState().live;
+      expect(restored).toMatchObject({
+        status: 'paused',
+        tick: 0,
+        model: { nodes: { [workId]: { capacity: 2 } } },
+        explore: { values: { [controlId]: 2 } },
+        inputs: [],
+      });
 
-    releaseReceipt!();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(runtime.getState().live).toBe(restored);
-    expect(host.commands).toEqual([...initialCommands, 'studio-pause', 'studio-reset']);
-    expect(host.spawn).toHaveBeenCalledOnce();
-    expect(vi.getTimerCount()).toBe(0);
-  } finally {
-    runtime.clear();
-  }
-});
+      releaseReceipt!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().live).toBe(restored);
+      expect(host.commands).toEqual([...initialCommands, 'studio-pause', 'studio-reset']);
+      expect(host.spawn).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      runtime.clear();
+    }
+  },
+);
 
 it('releases a paused Player when a Chart activation loses its admission receipt', async () => {
   vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
