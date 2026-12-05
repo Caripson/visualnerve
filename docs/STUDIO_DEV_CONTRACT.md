@@ -28,11 +28,15 @@ Drawing a shape, creating text or a button, dropping an image file, or dragging 
 
 A shape drawn on Stage keeps its original dimensions on its Cast member. Resize one sprite or remove its last placement and the next placement still uses the saved Cast dimensions. Studio accepts older shapes without these dimensions and retains their placement rules. [Cast shape fields](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+Draw a Stage button and choose **No Score action** to place and label it before wiring it. Assign a saved marker under **Edit content** or attach a sprite activation Behavior when you need it. A button without either action is visible artwork in Preview and Player. The Director tutorial creates the button on printed pages 49–50 and wires the buttons on page 70.
+
 Select the spans and choose **Edit → Set End to Playhead** to make them visible through the current Score frame. The span context menu offers the same action. It changes each exclusive end to the displayed frame plus one and validates the whole selection in one Undo step. The bridge can make the same edit with [`span.ranges.update`](STUDIO_DEV_MCP.md#edit-saved-studio-objects).
 
 **Score → Edit → Placement Preferences** saves a personal workspace duration in whole frames for new still artwork placed from Cast, Stage or the Sprite Inspector. A new placement ends at the earlier of the requested duration, the next occupied range on its channel or the scene end. A blank value restores the existing placement rules, including a 30-frame default for direct Score placement and the available interval for Stage and automatic placement. Video and audio use their existing source-duration rules. Saved spans, active runs and exact placement through REST or MCP use their authored values.
 
 **Score → Edit → Hide Effects Lanes** gives sprite channels more space. Markers stay visible for navigation. Cues, frame code, tempo, transitions and audio stay in the project and run as before. Opening an audio usage from Cast reveals its row. The encrypted workspace saves this view preference separately from the project. The Director tutorial describes hiding effects while editing sprite channels on printed pages 23–24.
+
+With effects lanes visible in stopped Build, drag an audio member from Cast onto a frame in the **Audio** row. The clip begins at that frame and uses its source duration up to the end of the scene. The Cast action **Place audio at Score frame** still uses the playhead. Audio clips live only in Score. The Director tutorial places a sound from Cast on printed pages 64–65.
 
 **Delete Placement**, **Backspace** and **Delete** on a Score span remove the placement. If it is the sprite's final placement, this uses `sprite.remove` and preserves the Cast member. For sprites used in other spans it uses `span.remove`. The span editor's **Remove span** action keeps the sprite, including when that makes it untimed.
 
@@ -121,7 +125,7 @@ type CastContent =
   | { kind: 'media'; assetId: UUID }
   | { kind: 'shape'; shape: 'rectangle' | 'ellipse'; style?: StudioShapeStyle }
   | { kind: 'text'; text: string; style?: StudioTextStyle }
-  | { kind: 'button'; text: string; action: { kind: 'goto'; markerId: UUID } }
+  | { kind: 'button'; text: string; action?: { kind: 'goto'; markerId: UUID } }
   | { kind: 'chartNode' };
 
 interface CastMember {
@@ -182,7 +186,7 @@ interface StudioProjectV1 {
 ```
 
 - The Cast owns reusable content. Its member list shows a preview, type and use count. The selected member lists each sprite's Score placements and any audio clips. Timed entries open the exact span or clip on its Score scene. Untimed sprites open in Inspector. Renaming a member preserves its ID and each sprite's name. Deleting a member requires zero sprite and audio clip references. Each Sprite owns authored position, dimensions, rotation, opacity and an optional editor lock. Validate finite transforms, positive dimensions and opacity in `[0, 1]`. The lock defaults to editable so a creator can keep a sketch in place on Stage. Replacing a Cast image changes only that Cast member's `assetId`. Instances keep their IDs, geometry, Score placement and Behavior parameters. An image's intrinsic dimensions are asset metadata.
-- Text and shape appearance belongs to Cast. Text supports six-digit hexadecimal color, font sizes from 6 to 192 pixels, weight, style and alignment. Shapes support hex or transparent fill and stroke, with stroke width from 0 to 64 pixels. Editing a member updates all its instances while their geometry, spans and animations keep their own authored values. A button label is nonblank and its `goto` action refers to a saved marker UUID. Copies remap this reference along with the marker. Removing a referenced marker or its scene reports the affected Cast buttons.
+- Text and shape appearance belongs to Cast. Text supports six-digit hexadecimal color, font sizes from 6 to 192 pixels, weight, style and alignment. Shapes support hex or transparent fill and stroke, with stroke width from 0 to 64 pixels. Editing a member updates all its instances while their geometry, spans and animations keep their own authored values. A button label is nonblank. Its optional `goto` action refers to a saved marker UUID. Copies remap this reference along with the marker. Removing a referenced marker or its scene reports the affected Cast buttons.
 - A Sprite may project a Chart node, a physics body, both or neither. A `chartNode` Cast representation requires `nodeId`. Decorative sprites require only visual content. Create a model entity through its own typed operation. Creating another sprite for a model entity adds a reference to the same state. Deleting a sprite removes its presentation relationships and leaves the referenced model entity available.
 - The optional `stageFrame` saves the presentation bounds in Stage world pixels at top-left `(0, 0)`. It contains integer `widthPx` and `heightPx` from 1 through 8192 and `background` set to `transparent` or a six-digit hexadecimal color. Build can show and edit sprites outside the frame. The Stage camera and panel layout are view preferences. A project without `stageFrame` uses the freely fitted Stage.
 - The optional `explainSteps` collection saves Explain order. Each step has a stable UUID, title, instruction, Chart node and edge IDs, and a `pauseForExperiment` choice. The two object lists may be empty for a Stage-only step. A step may save a 2D viewport or 3D camera under `view`. Deleted Chart objects leave their original references available for author repair. Copies remap live Chart objects, Score markers and step UUIDs alongside their project.

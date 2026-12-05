@@ -1,12 +1,82 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { authored, exportStudio } from './fixtures';
+import { authored, dragStudioItem, exportStudio, openWorkspace } from './fixtures';
 import {
   authorScoreMedia,
   endMediaFrame,
   firstMediaFrame,
   mediaScoreFixture,
   sampleSwatchVideo,
+  toneWav,
 } from './media-clip-fixtures';
+
+test('drags Cast audio to an exact Score frame without creating a Stage sprite', async ({
+  page,
+}) => {
+  const { envelope, title } = await mediaScoreFixture();
+  const scene = { id: randomUUID(), name: 'Audio scene', frameCount: 28 };
+  authored(envelope).scenes.push(scene);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'score-audio-drop.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await score.getByRole('combobox', { name: 'Scene to edit', exact: true }).selectOption(scene.id);
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const tone = toneWav();
+  await cast.getByLabel('Import audio or video to Cast', { exact: true }).setInputFiles(tone);
+  const member = cast.getByRole('button', { name: tone.name, exact: true });
+  await expect(member).toBeEnabled();
+  await expect(member).toHaveAttribute('draggable', 'true');
+  const before = authored(await exportStudio(page));
+  const addedCast = before.cast.find(({ name }) => name === tone.name)!;
+  const placement = score.getByRole('group', { name: 'Score audio placement', exact: true });
+  const preview = page.getByRole('button', { name: 'Preview Stage', exact: true });
+  await preview.click();
+  await expect(placement).toHaveCount(0);
+  await expect(member).toHaveAttribute('draggable', 'false');
+  await preview.click();
+
+  const frame = 11;
+  await dragStudioItem(page, member, placement, { x: (frame + 0.5) / scene.frameCount, y: 0.5 });
+  const dropped = score.getByRole('button', {
+    name: `Audio clip ${tone.name}, frames ${frame} to ${scene.frameCount}`,
+    exact: true,
+  });
+  await expect(dropped).toBeVisible();
+  const saved = authored(await exportStudio(page));
+  expect(saved).toEqual({
+    ...before,
+    audioClips: [
+      {
+        id: expect.any(String),
+        sceneId: scene.id,
+        castId: addedCast.id,
+        name: tone.name,
+        firstFrame: frame,
+        endFrame: scene.frameCount,
+        volume: 1,
+      },
+    ],
+  });
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(dropped).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(before);
+  await member.press('Enter');
+  await cast
+    .getByRole('button', { name: 'Place audio at Score frame', exact: true })
+    .press('Enter');
+  await expect(
+    score.getByRole('button', {
+      name: `Audio clip ${tone.name}, frames 0 to ${scene.frameCount}`,
+      exact: true,
+    }),
+  ).toBeVisible();
+});
 
 test('authors WAV and video, and follows held, previewed, and reset Score positions', async ({
   page,

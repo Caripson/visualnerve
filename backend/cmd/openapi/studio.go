@@ -166,7 +166,7 @@ func addStudioSchemas(schemas object) {
 				"intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
 			studioShape("text", []string{"text"}, object{"text": text, "style": ref("StudioTextStyle")}),
-			studioShape("button", []string{"text", "action"}, object{
+			studioShape("button", []string{"text"}, object{
 				"text":   object{"type": "string", "pattern": `\S`, "description": "Nonblank visible button label."},
 				"action": studioShape("goto", []string{"markerId"}, object{"markerId": id}),
 			}),

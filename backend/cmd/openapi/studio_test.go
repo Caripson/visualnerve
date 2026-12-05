@@ -1098,6 +1098,9 @@ func TestStudioCastContractDescribesStylingAndMarkerButtons(t *testing.T) {
 		}
 		properties := item["properties"].(map[string]any)
 		kind := properties["kind"].(map[string]any)["enum"].([]any)[0].(string)
+		if kind == "button" && !reflect.DeepEqual(item["required"], []any{"kind", "text"}) {
+			t.Fatal("Cast buttons can save their visible label before a marker action is assigned", item)
+		}
 		kinds[kind] = properties
 	}
 	for kind, schema := range map[string]string{"text": "StudioTextStyle", "shape": "StudioShapeStyle"} {
@@ -1111,6 +1114,6 @@ func TestStudioCastContractDescribesStylingAndMarkerButtons(t *testing.T) {
 	if button["additionalProperties"] != false ||
 		!reflect.DeepEqual(action["kind"].(map[string]any)["enum"], []any{"goto"}) ||
 		action["markerId"].(map[string]any)["format"] != "uuid" {
-		t.Fatal("Cast buttons must target a saved marker UUID through a typed action", button)
+		t.Fatal("Cast button actions must target a saved marker UUID", button)
 	}
 }

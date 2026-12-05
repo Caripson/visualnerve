@@ -19,6 +19,8 @@ const shapeName = 'Workshop card';
 const imageName = 'Workshop sketch.png';
 const textName = 'Source-only heading';
 const buttonName = 'Continue workshop';
+const unboundButtonName = 'Future workshop control';
+const unboundButtonText = 'Open workshop map';
 const sourceMarkerName = 'Source detail';
 const destinationMarkerName = 'Destination detail';
 const sourceActorName = 'Source card';
@@ -106,6 +108,11 @@ end`,
         text: 'Continue',
         action: { kind: 'goto', markerId: sourceMarkerId },
       },
+    },
+    {
+      id: randomUUID(),
+      name: unboundButtonName,
+      content: { kind: 'button', text: unboundButtonText },
     },
   );
   source.project.behaviorInstances = [
@@ -210,7 +217,15 @@ test('reuses selected Cast members and exact Behaviors across encrypted projects
   const save = await openCollections(page);
   await save.getByRole('button', { name: 'Save selection', exact: true }).click();
   await save.getByRole('textbox', { name: 'Collection name', exact: true }).fill(collectionName);
-  for (const name of [shapeName, imageName, textName, buttonName, behavior.name, navigation.name])
+  for (const name of [
+    shapeName,
+    imageName,
+    textName,
+    buttonName,
+    unboundButtonName,
+    behavior.name,
+    navigation.name,
+  ])
     await save.getByRole('checkbox', { name: `Include ${name}`, exact: true }).check();
   const saveCollection = save.getByRole('button', { name: 'Save collection', exact: true });
   await saveCollection.click();
@@ -270,6 +285,14 @@ test('reuses selected Cast members and exact Behaviors across encrypted projects
   await expect(collider).toContainText('Missing in destination');
   await picker.getByRole('button', { name: `Preview ${buttonName}`, exact: true }).click();
   await expect(preview).toContainText(`Source marker ${sourceMarkerName}`);
+  await picker.getByRole('button', { name: `Preview ${unboundButtonName}`, exact: true }).click();
+  await expect(preview.getByText(unboundButtonText, { exact: true })).toBeVisible();
+  await expect(
+    picker.getByRole('combobox', {
+      name: `Destination marker for ${unboundButtonName}`,
+      exact: true,
+    }),
+  ).toHaveCount(0);
   await picker.getByRole('checkbox', { name: `Include ${navigation.name}`, exact: true }).uncheck();
   await picker.getByRole('checkbox', { name: `Include ${textName}`, exact: true }).uncheck();
   const apply = picker.getByRole('button', { name: 'Import selected', exact: true });
@@ -288,13 +311,17 @@ test('reuses selected Cast members and exact Behaviors across encrypted projects
   const copiedButton = byName(target.cast, buttonName);
   const copiedPicture = byName(target.cast, imageName);
   const copiedBehavior = library.definitions.find(({ name }) => name === `${behavior.name} (2)`)!;
-  expect(target.cast).toHaveLength(previous.cast.length + 3);
+  expect(target.cast).toHaveLength(previous.cast.length + 4);
   expect(byName(target.cast, shapeName)).toEqual(byName(previous.cast, shapeName));
   expect(copiedShape.content).toEqual(byName(sourceProject.cast, shapeName).content);
   expect(copiedButton.content).toEqual({
     kind: 'button',
     text: 'Continue',
     action: { kind: 'goto', markerId: destinationMarkerId },
+  });
+  expect(byName(target.cast, unboundButtonName).content).toEqual({
+    kind: 'button',
+    text: unboundButtonText,
   });
   for (const copy of [copiedShape, copiedButton, copiedPicture])
     expect(copy.id).not.toBe(byName(sourceProject.cast, copy.name.replace(/ \(2\)$/, '')).id);

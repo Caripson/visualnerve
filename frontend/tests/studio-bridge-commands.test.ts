@@ -1236,6 +1236,26 @@ describe('Studio bridge edits', () => {
     expect(graph.diagram.settings.studio).toEqual({ schemaVersion: 8, opaque: 'preserve' });
   });
 
+  it('accepts a Cast button before it has an action and validates any assigned marker', () => {
+    const { graph } = fixture();
+    const member = { id: id(), name: 'Review button', content: { kind: 'button', text: 'Review' } };
+    const edit = (content: unknown) =>
+      applyStudioBridgeCommands(graph, {
+        baseVersion: 9,
+        actions: [{ type: 'cast.upsert', member: { ...member, content } }],
+      }).graph;
+    expect(getStudioProject(edit(member.content))?.cast).toContainEqual(member);
+    expect(() => edit({ ...member.content, action: null })).toThrow(
+      expect.objectContaining({ status: 422 }),
+    );
+    expect(() => edit({ ...member.content, action: { kind: 'goto', markerId: id() } })).toThrow(
+      expect.objectContaining({
+        status: 422,
+        issues: [expect.objectContaining({ path: 'actions.0.member.content.action.markerId' })],
+      }),
+    );
+  });
+
   it('releases only superseded Cast originals absent from the final ordered batch', () => {
     const { graph } = fixture();
     const assets = ['AA==', 'AQ==', 'Ag=='].map((data, index) => ({

@@ -156,7 +156,7 @@ function readDependencyIds(members: readonly CastMember[]) {
   for (const { content } of members) {
     if (content.kind === 'asset') assets.add(content.assetId);
     if (content.kind === 'media') mediaAssets.add(content.assetId);
-    if (content.kind === 'button') markers.add(content.action.markerId);
+    if (content.kind === 'button' && content.action) markers.add(content.action.markerId);
   }
   return { assets, mediaAssets, markers };
 }
@@ -419,7 +419,7 @@ export function previewStudioCastCollectionImport(
     members: requireSelection(collection.members, selection.memberIds, 'Cast member').map(
       (source) => {
         const marker =
-          source.content.kind === 'button'
+          source.content.kind === 'button' && source.content.action
             ? markers.get(source.content.action.markerId)
             : undefined;
         return {
@@ -491,7 +491,7 @@ export function importStudioCastCollection(
   );
   const markers = new Set(project.markers?.map(({ id }) => id));
   for (const { source } of preview.members)
-    if (source.content.kind === 'button')
+    if (source.content.kind === 'button' && source.content.action)
       requireValue(
         Object.hasOwn(markerTargets, source.id) && markers.has(markerTargets[source.id]),
         `Choose a destination Score marker for “${source.name}”.`,
@@ -524,7 +524,8 @@ export function importStudioCastCollection(
     const content = structuredClone(source.content);
     if (content.kind === 'asset') content.assetId = images.get(content.assetId)!;
     if (content.kind === 'media') content.assetId = media.get(content.assetId)!;
-    if (content.kind === 'button') content.action.markerId = markerTargets[source.id];
+    if (content.kind === 'button' && content.action)
+      content.action.markerId = markerTargets[source.id];
     return { id: nextId(), name, content };
   });
   const definitions = preview.behaviors.map(

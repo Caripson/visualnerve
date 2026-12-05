@@ -163,7 +163,7 @@ export function studioStageButtonMarker(
 ): string | undefined {
   const sprite = project.sprites.find(({ id }) => id === spriteId);
   const content = project.cast.find(({ id }) => id === sprite?.castId)?.content;
-  return content?.kind === 'button' ? content.action.markerId : undefined;
+  return content?.kind === 'button' ? content.action?.markerId : undefined;
 }
 
 function* studioReferenceOperands(

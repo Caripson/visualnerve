@@ -7,12 +7,10 @@ export type StudioStageTool = StudioShape | 'text' | 'button';
 export function StudioStageTools({
   shape,
   disabled,
-  buttonEnabled,
   onChange,
 }: {
   shape?: StudioStageTool;
   disabled: boolean;
-  buttonEnabled: boolean;
   onChange: (shape: StudioStageTool | undefined) => void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
@@ -78,9 +76,9 @@ export function StudioStageTools({
       <button
         type="button"
         aria-label="Add button"
-        title={buttonEnabled ? 'Add button' : 'Add a Score marker to create a button'}
+        title="Add button"
         aria-pressed={shape === 'button'}
-        disabled={disabled || !buttonEnabled}
+        disabled={disabled}
         onClick={() => onChange('button')}
       >
         <PanelTop size={17} aria-hidden="true" />

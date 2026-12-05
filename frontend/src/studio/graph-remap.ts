@@ -191,7 +191,7 @@ export function remapStudioGraph(
       member.content.assetId = remap('assets', member.content.assetId);
     if (member.content.kind === 'media')
       member.content.assetId = remap('mediaAssets', member.content.assetId);
-    if (member.content.kind === 'button')
+    if (member.content.kind === 'button' && member.content.action)
       member.content.action.markerId = remap('markers', member.content.action.markerId);
   }
   for (const instance of studio.sprites) {

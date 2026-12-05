@@ -54,7 +54,7 @@ export function StudioPlayerStageTextReview({ project }: { project: StudioProjec
               {content.kind === 'button' ? 'Button title' : 'Cast text'} · {name}
             </summary>
             <pre className="studio-player-stage-text-value">{content.text}</pre>
-            {content.kind === 'button' && (
+            {content.kind === 'button' && content.action && (
               <p>
                 Go to marker ·{' '}
                 {placements.markers.get(content.action.markerId) ?? content.action.markerId}

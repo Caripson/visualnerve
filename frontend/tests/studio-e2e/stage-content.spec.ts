@@ -113,6 +113,119 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   ).toEqual(copies.map(({ transform }) => transform));
 });
 
+test('draws a timed Stage button before it has a marker or a Behavior', async ({ page }) => {
+  await openWorkspace(page);
+  const projectName = 'Button before script';
+  const label = 'Open details later';
+  await page
+    .getByRole('button', { name: /^New diagram\b/ })
+    .first()
+    .click();
+  const newDiagram = page.getByRole('dialog', { name: 'New diagram', exact: true });
+  await newDiagram.getByLabel('Template collection').selectOption('studio');
+  await newDiagram.getByRole('button', { name: /^Blank Studio\b/ }).click();
+  await newDiagram.getByLabel('New diagram name').fill(projectName);
+  await newDiagram.getByRole('button', { name: 'Create diagram', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: projectName, exact: true, level: 1 }),
+  ).toBeVisible();
+
+  const stage = page.locator('.studio-dock-stage');
+  const addButton = stage.getByRole('button', { name: 'Add button', exact: true });
+  await expect(addButton).toBeEnabled();
+  await addButton.click();
+  const drawing = stage.getByRole('group', { name: 'Place button on Stage', exact: true });
+  const area = (await drawing.boundingBox())!;
+  await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.35);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width * 0.65, area.y + area.height * 0.55, { steps: 6 });
+  await page.mouse.up();
+  const dialog = page.getByRole('dialog', { name: 'Add button to Stage', exact: true });
+  await dialog.getByLabel('Button label', { exact: true }).fill(label);
+  await expect(dialog.getByRole('combobox', { name: 'Score marker', exact: true })).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Create content', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await expect(cast.getByRole('button', { name: label, exact: true })).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await expect(
+    score.getByRole('button', { name: `${label}, Channel 1, frames 0 through 119`, exact: true }),
+  ).toBeVisible();
+
+  const original = authored(await exportStudio(page));
+  const [member] = original.cast;
+  const [sprite] = original.sprites;
+  expect(member.content).toEqual({ kind: 'button', text: label });
+  expect(original.markers ?? []).toEqual([]);
+  expect(original.spans).toMatchObject([{ spriteId: sprite.id, firstFrame: 0, endFrame: 120 }]);
+
+  const stagePreview = page.getByRole('button', { name: 'Preview Stage', exact: true });
+  await stagePreview.click();
+  const artwork = stage.getByText(label, { exact: true });
+  await expect(artwork).toBeVisible();
+  const box = (await artwork.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(stage.getByRole('button', { name: label, exact: true })).toHaveCount(0);
+  await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+  await stagePreview.click();
+
+  await score.getByText('Markers and cues', { exact: true }).click();
+  const marker = score.getByRole('form', { name: 'Add Score marker' });
+  await marker.getByLabel('Marker name').fill('Details');
+  await marker.getByLabel('Marker frame').fill('30');
+  await marker.getByRole('button', { name: 'Add marker' }).click();
+  await cast.getByRole('button', { name: label, exact: true }).click();
+  await cast.getByRole('button', { name: 'Edit content', exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const castContent = inspector.getByRole('form', { name: 'Cast content', exact: true });
+  const action = castContent.getByRole('combobox', { name: 'Score marker', exact: true });
+  await action.selectOption({ label: 'Details' });
+  await castContent.getByRole('button', { name: 'Save content', exact: true }).click();
+  const linked = authored(await exportStudio(page));
+  expect(linked.cast).toMatchObject([
+    { id: member.id, content: { action: { kind: 'goto', markerId: linked.markers![0].id } } },
+  ]);
+  await action.selectOption('');
+  await castContent.getByRole('button', { name: 'Save content', exact: true }).click();
+  await score.getByRole('button', { name: 'Remove marker Details', exact: true }).click();
+  const withoutAction = authored(await exportStudio(page));
+  expect(withoutAction.cast).toEqual(original.cast);
+  expect(withoutAction.sprites).toEqual(original.sprites);
+  expect(withoutAction.spans).toEqual(original.spans);
+  expect(withoutAction.markers ?? []).toEqual([]);
+
+  const exportDialog = await openExport(page);
+  await review(exportDialog);
+  const { tab, player } = await preview(page.context(), exportDialog, projectName);
+  try {
+    const viewerStage = player.getByRole('region', { name: 'Stage', exact: true });
+    await expect(viewerStage.getByText(label, { exact: true })).toBeVisible();
+    await expect(viewerStage.getByRole('button', { name: label, exact: true })).toHaveCount(0);
+  } finally {
+    await tab.close();
+  }
+
+  await page.keyboard.press('Escape');
+  await expect(exportDialog).toBeHidden();
+  await stage.getByRole('button', { name: `Select sprite ${label}`, exact: true }).click();
+  const behaviors = inspector.getByRole('region', {
+    name: `Sprite Behaviors for ${label}`,
+    exact: true,
+  });
+  await behaviors.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  await behaviors.getByRole('textbox', { name: 'Name', exact: true }).fill('Dim on activation');
+  await behaviors
+    .getByRole('textbox', { name: 'Visual Nerve Script · v4', exact: true })
+    .fill('on spriteActivated\n  set opacity of sprite to 60\nend');
+  await behaviors.getByRole('button', { name: 'Save source', exact: true }).click();
+  await behaviors.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  await behaviors.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+  await behaviors.getByRole('button', { name: 'Attach Behavior', exact: true }).click();
+  await stagePreview.click();
+  await stage.getByRole('button', { name: label, exact: true }).click();
+  await expect(stage.locator(`[data-sprite-id="${sprite.id}"]`)).toHaveCSS('opacity', '0.6');
+});
+
 test('a Stage button jumps to its saved marker by mouse, touch and keyboard in Preview and Player', async ({
   page,
 }) => {

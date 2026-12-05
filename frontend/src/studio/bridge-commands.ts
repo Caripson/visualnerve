@@ -461,7 +461,8 @@ function applyAction(
       const { content } = member;
       if (
         content.kind === 'button' &&
-        !project.markers?.some(({ id }) => id === content.action.markerId)
+        content.action &&
+        !project.markers?.some(({ id }) => id === content.action?.markerId)
       )
         invalid(`${contentPath}.action.markerId`, 'Choose a saved Score marker in this project.');
       return done(upsertStudioCastMember(graph, member, releasedCastOriginals), member.id);

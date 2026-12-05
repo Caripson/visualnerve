@@ -665,6 +665,7 @@ test('exports a saved Stage without Score scenes through the editor, REST and MC
 
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {

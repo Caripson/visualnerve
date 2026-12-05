@@ -63,7 +63,7 @@ function draftFrom(content: StudioEditableCastContent): Draft {
         strokeWidth: String(content.style?.strokeWidthPx ?? ''),
       };
     case 'button':
-      return { kind: 'button', text: content.text, markerId: content.action.markerId };
+      return { kind: 'button', text: content.text, markerId: content.action?.markerId ?? '' };
   }
 }
 
@@ -109,12 +109,12 @@ function authoredContent(
     }
     case 'button':
       if (!draft.text.trim()) throw new Error('Enter a button label.');
-      if (!markers.some(({ id }) => id === draft.markerId))
+      if (draft.markerId && !markers.some(({ id }) => id === draft.markerId))
         throw new Error('Choose a Score marker for the button.');
       return {
         kind: 'button',
         text: draft.text,
-        action: { kind: 'goto', markerId: draft.markerId },
+        ...(draft.markerId ? { action: { kind: 'goto', markerId: draft.markerId } } : {}),
       };
   }
 }
@@ -219,7 +219,8 @@ function CastContentForm({
   const markerChoices = new Map<string, number>();
   for (const { name } of markers) markerChoices.set(name, (markerChoices.get(name) ?? 0) + 1);
   const sceneNames = new Map(scenes.map(({ id, name }) => [id, name]));
-  const selectedMarker = draft.kind === 'button' && markers.some(({ id }) => id === draft.markerId);
+  const markerUnavailable =
+    draft.kind === 'button' && !!draft.markerId && !markers.some(({ id }) => id === draft.markerId);
 
   return (
     <form
@@ -353,11 +354,10 @@ function CastContentForm({
             <Field title="Score marker">
               <select
                 value={draft.markerId}
-                required
                 onChange={(event) => update({ ...draft, markerId: event.currentTarget.value })}
               >
-                <option value="">Choose a marker</option>
-                {!!draft.markerId && !selectedMarker && (
+                <option value="">No Score action</option>
+                {markerUnavailable && (
                   <option value={draft.markerId} disabled>
                     Marker unavailable
                   </option>
@@ -371,7 +371,6 @@ function CastContentForm({
                 ))}
               </select>
             </Field>
-            {markers.length === 0 && <p>Add a marker in Score to set the button’s destination.</p>}
           </>
         )}
         {(changedBase || error) && (
@@ -382,9 +381,7 @@ function CastContentForm({
         <div className="studio-cast-content-actions">
           <button
             type="submit"
-            disabled={
-              (!create && !working) || changedBase || (draft.kind === 'button' && !selectedMarker)
-            }
+            disabled={(!create && !working) || changedBase || markerUnavailable}
           >
             {create ? 'Create content' : 'Save content'}
           </button>

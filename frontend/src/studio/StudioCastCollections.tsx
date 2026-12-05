@@ -165,11 +165,12 @@ function MemberArtwork({ member, originals }: { member: CastMember; originals: O
       </pre>
     );
   if (content.kind === 'button') {
-    const marker = originals.markers.find(({ id }) => id === content.action.markerId);
+    const markerId = content.action?.markerId;
+    const marker = originals.markers.find(({ id }) => id === markerId);
     return (
       <>
         <strong>{content.text}</strong>
-        <p>Source marker {marker?.name ?? content.action.markerId}</p>
+        {markerId && <p>Source marker {marker?.name ?? markerId}</p>}
       </>
     );
   }

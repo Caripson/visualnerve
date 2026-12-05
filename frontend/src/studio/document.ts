@@ -100,7 +100,7 @@ export type CastContent =
       style?: StudioShapeStyle;
     }
   | { kind: 'text'; text: string; style?: StudioTextStyle }
-  | { kind: 'button'; text: string; action: { kind: 'goto'; markerId: UUID } }
+  | { kind: 'button'; text: string; action?: { kind: 'goto'; markerId: UUID } }
   | { kind: 'chartNode' };
 
 export interface CastMember {
@@ -685,13 +685,13 @@ export function validateStudioCastContent(
       if (Object.hasOwn(content, 'style')) textStyle(content.style, `${path}.style`, fields);
       return;
     case 'button':
-      fields(content, path, ['kind', 'text', 'action']);
+      fields(content, path, ['kind', 'text'], ['action']);
       requireValue(
         typeof content.text === 'string' && content.text.trim().length > 0,
         `${path}.text`,
         'Enter a button label.',
       );
-      markerAction(content.action, `${path}.action`, fields);
+      if (Object.hasOwn(content, 'action')) markerAction(content.action, `${path}.action`, fields);
       return;
     case 'chartNode':
       fields(content, path, ['kind']);
@@ -1999,7 +1999,7 @@ export function validateStudioProject(
       );
       mediaByMember.set(member.id, original);
     }
-    if (member.content.kind === 'button')
+    if (member.content.kind === 'button' && member.content.action)
       requireValue(
         markers?.has(member.content.action.markerId),
         `${projectPath}.cast.${index}.content.action.markerId`,

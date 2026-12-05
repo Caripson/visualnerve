@@ -134,7 +134,7 @@ The file downloads in the connected browser. API/MCP can start, inspect and canc
 
 In the local Studio preview, choose **Collections → Save selection** in Cast. Name the collection, select the Cast members and Behavior definitions you want, then choose **Save collection**. The encrypted workspace stores the selection for reuse in its Studio projects.
 
-Open the destination project and choose **Collections → Import from collection**. Select the collection, then select an item to preview its contents and references. Check the entries to import. For a selected button, pick its destination Score marker. Choose **Import selected** to copy the entries in one undoable edit. Each copy has its own identity in the destination, and conflicting names get a suffix.
+Open the destination project and choose **Collections → Import from collection**. Select the collection, then select an item to preview its contents and references. Check the entries to import. If a selected button has a Score target, pick its destination marker. Choose **Import selected** to copy the entries in one undoable edit. Each copy has its own identity in the destination, and conflicting names get a suffix.
 
 **References to review** lists IDs used in Behavior event comparisons, including body and collider IDs. **Missing in destination** marks an ID the destination project does not have. Set reference parameters when attaching the copy and update IDs written directly in the source in **Code** before approving and enabling the Behavior. The project export includes copied image originals and exact Behavior sources.
 

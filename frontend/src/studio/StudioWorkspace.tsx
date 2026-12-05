@@ -974,6 +974,7 @@ function StudioWorkspaceView({
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && (!previewPosition || !!stageEditPosition);
   const canAuthorStage = canEditStage && !run;
+  const canDropScoreAudio = canAuthorStage && !busy && !scoreEffectsLanesHidden && !!scene;
   const drawingTool = canAuthorStage ? shapeTool : undefined;
   const legacyBehaviorIds = new Set(
     behaviorDefinitions
@@ -1541,13 +1542,20 @@ function StudioWorkspaceView({
     return saved;
   }
 
-  function placeAudio(id: string) {
-    const saved = editAndReport('Place audio in Score', (current) => {
-      const prepared = scene ? current : ensureStudioScene(current);
-      const target = scene?.id ?? getStudioProject(prepared)?.scenes[0]?.id;
-      if (!target) throw new Error('Choose a Score scene.');
-      return { graph: placeStudioAudioClip(prepared, id, target, scorePlacementFrame) };
-    });
+  function placeAudio(id: string, placement?: { sceneId: string; firstFrame: number }) {
+    if (placement && (!canDropScoreAudio || simulationService.studioView(diagramId))) return;
+    const saved = editAndReport(
+      'Place audio in Score',
+      (current) => {
+        const sceneId = placement?.sceneId ?? scene?.id;
+        const prepared = sceneId ? current : ensureStudioScene(current);
+        const target = sceneId ?? getStudioProject(prepared)?.scenes[0]?.id;
+        if (!target) throw new Error('Choose a Score scene.');
+        const firstFrame = placement?.firstFrame ?? scorePlacementFrame;
+        return { graph: placeStudioAudioClip(prepared, id, target, firstFrame) };
+      },
+      placement ? setScoreEditError : setError,
+    );
     if (saved) revealPanel('score');
   }
 
@@ -1854,15 +1862,14 @@ function StudioWorkspaceView({
     const position = { xPx: Math.round(origin.x), yPx: Math.round(origin.y), widthPx, heightPx };
     if (shape === 'text' || shape === 'button') {
       const marker = project?.markers?.[0];
-      const content: StudioEditableCastContent | undefined =
+      const content: StudioEditableCastContent =
         shape === 'text'
           ? { kind: 'text', text: '' }
-          : marker && {
+          : {
               kind: 'button',
               text: 'Continue',
-              action: { kind: 'goto', markerId: marker.id },
+              ...(marker ? { action: { kind: 'goto', markerId: marker.id } } : {}),
             };
-      if (!content) return;
       chooseStageTool();
       setStageMemberDraft({
         member: {
@@ -2947,7 +2954,6 @@ function StudioWorkspaceView({
         <StudioStageTools
           shape={drawingTool}
           disabled={!canAuthorStage}
-          buttonEnabled={!!project?.markers?.length}
           onChange={chooseStageTool}
         />
       )}
@@ -3120,6 +3126,7 @@ function StudioWorkspaceView({
       onReplace={(id, file, media) => void importAsset(file, { replaceCastId: id, media })}
       onPlace={place}
       onPlaceAudio={editable ? placeAudio : undefined}
+      canDragAudio={canDropScoreAudio}
       scorePlacement={
         editable && (sceneChannels.length > 0 || canAuthorStage)
           ? {
@@ -4181,6 +4188,7 @@ function StudioWorkspaceView({
               : undefined
           }
           onDropCast={placeInScore}
+          onDropAudio={canDropScoreAudio ? placeAudio : undefined}
         />
         {graph.simulation && (
           <div className="studio-queue-controls">

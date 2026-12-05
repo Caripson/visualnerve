@@ -53,7 +53,7 @@ function markerReferences(
       .filter(({ action }) => markerIds.has(action.markerId))
       .map(({ nodeId }) => `Chart node “${nodes.get(nodeId)?.trim() || nodeId}”`),
     ...project.cast.flatMap(({ content, name }) =>
-      content.kind === 'button' && markerIds.has(content.action.markerId)
+      content.kind === 'button' && content.action && markerIds.has(content.action.markerId)
         ? [`Cast button “${name}”`]
         : [],
     ),

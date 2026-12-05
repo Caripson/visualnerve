@@ -36,6 +36,7 @@ import { useStudioMediaUrl } from './StudioMediaPlayback';
 import './cast-panel.css';
 
 export const studioCastDragType = 'application/x-visual-nerve-studio-cast';
+export const studioCastAudioDragType = 'application/x-visual-nerve-studio-cast-audio';
 export type { StudioCastBehaviorTarget } from './cast-behaviors';
 export type StudioCastUsageTarget =
   | { kind: 'sprite'; spriteId: string }
@@ -120,6 +121,7 @@ interface StudioCastPanelProps {
   onReplace: (id: string, file: File, media?: boolean) => void;
   onPlace: (id: string) => void;
   onPlaceAudio?: (id: string) => void;
+  canDragAudio?: boolean;
   scorePlacement?: CastScorePlacement;
   onRename?: (id: string, name: string) => void;
   onEditContent?: (id: string) => void;
@@ -182,6 +184,7 @@ export function StudioCastPanel({
   onReplace,
   onPlace,
   onPlaceAudio,
+  canDragAudio,
   scorePlacement,
   onRename,
   onEditContent,
@@ -301,14 +304,14 @@ export function StudioCastPanel({
     event.preventDefault();
     event.stopPropagation();
   };
-  const dragStarted = (event: DragEvent, id: string) => {
+  const dragStarted = (event: DragEvent, id: string, audio: boolean) => {
     if (busy) {
       event.preventDefault();
       return;
     }
     event.stopPropagation();
     event.dataTransfer.effectAllowed = 'copy';
-    event.dataTransfer.setData(studioCastDragType, id);
+    event.dataTransfer.setData(audio ? studioCastAudioDragType : studioCastDragType, id);
   };
 
   return (
@@ -473,12 +476,13 @@ export function StudioCastPanel({
             const { content } = member;
             const asset = content.kind === 'asset' ? assets.get(content.assetId) : undefined;
             const original = content.kind === 'media' ? media.get(content.assetId) : undefined;
-            const { icon: ThumbnailIcon, type } =
-              original?.kind === 'audio'
-                ? { icon: Music2, type: 'Audio' }
-                : original?.kind === 'video'
-                  ? { icon: Video, type: 'Video' }
-                  : appearances[content.kind === 'shape' ? content.shape : content.kind];
+            const audio = original?.kind === 'audio';
+            const draggable = !busy && (!audio || !!canDragAudio);
+            const { icon: ThumbnailIcon, type } = audio
+              ? { icon: Music2, type: 'Audio' }
+              : original?.kind === 'video'
+                ? { icon: Video, type: 'Video' }
+                : appearances[content.kind === 'shape' ? content.shape : content.kind];
             const count = usageCounts.get(member.id) ?? 0;
             const descriptionId = `${heading}-${member.id}`;
             return (
@@ -500,12 +504,14 @@ export function StudioCastPanel({
                   aria-describedby={descriptionId}
                   aria-pressed={member.id === selectedCastId}
                   disabled={busy}
-                  draggable={!busy && original?.kind !== 'audio'}
+                  draggable={draggable}
                   onClick={() => {
                     setRename(undefined);
                     onSelect(member.id);
                   }}
-                  onDragStart={(event) => dragStarted(event, member.id)}
+                  onDragStart={
+                    draggable ? (event) => dragStarted(event, member.id, audio) : undefined
+                  }
                 >
                   {!compactRows && (
                     <span className="studio-cast-thumbnail">

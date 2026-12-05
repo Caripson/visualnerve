@@ -81,6 +81,15 @@ func TestBrowserPayloadRoundTrips(t *testing.T) {
 	}
 }
 
+func TestStageCastButtonsRoundTripBeforeAndAfterAssigningAnAction(t *testing.T) {
+	for _, payload := range []string{
+		`{"kind":"button","text":"Open details"}`,
+		`{"kind":"button","text":"Open details","action":{"kind":"goto","markerId":"575f9636-c50e-439e-ac56-02090ee6562f"}}`,
+	} {
+		roundTrip(t, []byte(payload), &StudioCastMemberContent{})
+	}
+}
+
 func TestOptionalRunScalarsDistinguishZeroFromOmission(t *testing.T) {
 	tests := []struct {
 		name        string

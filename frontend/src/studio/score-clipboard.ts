@@ -140,7 +140,8 @@ export function copyStudioScoreSprites(
     if (bodyId !== undefined) remember('physics body', bodyId);
     if (nodeId !== undefined) remember('Chart node', nodeId);
     const content = studio.cast.find(({ id }) => id === castId)?.content;
-    if (content?.kind === 'button') remember('Score marker', content.action.markerId);
+    if (content?.kind === 'button' && content.action)
+      remember('Score marker', content.action.markerId);
   }
   for (const { source } of propertyBindings) {
     if (source.kind === 'work') remember('Work node', source.nodeId);

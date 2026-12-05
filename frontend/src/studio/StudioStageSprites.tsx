@@ -778,7 +778,7 @@ export function StudioStageSprites({
           const { rotationRad } = transform;
           const button = content.kind === 'button';
           const activate =
-            !interactive && (button || spriteActivationIds?.has(sprite.id))
+            !interactive && ((button && content.action) || spriteActivationIds?.has(sprite.id))
               ? onActivateSprite
               : undefined;
           const offFrame =

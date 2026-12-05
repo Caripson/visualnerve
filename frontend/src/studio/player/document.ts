@@ -620,7 +620,7 @@ export function projectStudioPlayer(
     if (sprite.nodeId !== undefined) add('node', sprite.nodeId);
     includedCast.add(sprite.castId);
     const { content } = cast.get(sprite.castId)!;
-    if (content.kind === 'button') addMarker(content.action.markerId);
+    if (content.kind === 'button' && content.action) addMarker(content.action.markerId);
     addBehaviorDependencies(behaviorsBySprite.get(id));
   };
   for (const id of requestedScenes) add('scene', id);

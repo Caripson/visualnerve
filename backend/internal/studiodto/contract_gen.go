@@ -3027,7 +3027,7 @@ var rulesForStudioCastMemberContent = []variantRule{
 	{token: objectToken, required: []string{"kind", "assetId"}, path: []string{"kind"}, values: []string{"media"}},
 	{token: objectToken, required: []string{"kind", "shape"}, path: []string{"kind"}, values: []string{"shape"}},
 	{token: objectToken, required: []string{"kind", "text"}, path: []string{"kind"}, values: []string{"text"}},
-	{token: objectToken, required: []string{"kind", "text", "action"}, path: []string{"kind"}, values: []string{"button"}},
+	{token: objectToken, required: []string{"kind", "text"}, path: []string{"kind"}, values: []string{"button"}},
 	{token: objectToken, required: []string{"kind"}, path: []string{"kind"}, values: []string{"chartNode"}},
 }
 
@@ -3932,9 +3932,9 @@ type StudioCastMemberContentText struct {
 }
 
 type StudioCastMemberContentButton struct {
-	Action StudioCastMemberContentButtonAction `json:"action"`
-	Kind   string                              `json:"kind"`
-	Text   string                              `json:"text"`
+	Action *StudioCastMemberContentButtonAction `json:"action,omitempty"`
+	Kind   string                               `json:"kind"`
+	Text   string                               `json:"text"`
 }
 
 type StudioCastMemberContentChartNode struct {

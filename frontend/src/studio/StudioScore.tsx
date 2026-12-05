@@ -30,7 +30,7 @@ import type {
   StudioTrack,
 } from './document';
 import { claimStudioBehaviorDrag, readStudioBehaviorDrag } from './behavior-drag';
-import { studioCastDragType } from './StudioCastPanel';
+import { studioCastAudioDragType, studioCastDragType } from './StudioCastPanel';
 import { ScoreCueForm, ScoreMarkerForm } from './StudioScoreEventForms';
 import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
@@ -97,6 +97,7 @@ interface StudioScoreProps {
   onToggleChannelHidden?: (channelId: string) => void;
   onToggleChannelSolo?: (channelId: string) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
+  onDropAudio?: (castId: string, target: { sceneId: string; firstFrame: number }) => void;
   onDropBehavior?: (
     definitionId: string,
     target: { spanId: string } | { sceneId: string; frame: number },
@@ -1360,6 +1361,7 @@ export function StudioScore({
   onToggleChannelHidden,
   onToggleChannelSolo,
   onDropCast,
+  onDropAudio,
   onDropBehavior,
   onPreviewFrame,
   onSelectFrameBehavior,
@@ -1419,6 +1421,7 @@ export function StudioScore({
   const [selectionError, setSelectionError] = useState('');
   const [preview, setPreview] = useState<StudioSpanRangeEdit[]>();
   const [castPreview, setCastPreview] = useState<{ channelId: string; firstFrame: number }>();
+  const [audioDropPreview, setAudioDropPreview] = useState<{ sceneId: string; frame: number }>();
   const [behaviorPreview, setBehaviorPreview] = useState<BehaviorDropPreview>();
   const lanePoints = useMemo(() => scorePoints(project, sceneId), [project, sceneId]);
   useLayoutEffect(() => {
@@ -1604,8 +1607,18 @@ export function StudioScore({
         ({ id, sceneId: pointScene }) => id === transitionDraft.pointId && pointScene === sceneId,
       )
     : undefined;
+  const audioPlacement =
+    onDropAudio &&
+    !effectsLanesHidden &&
+    project.cast.some(
+      ({ content }) =>
+        content.kind === 'media' &&
+        project.mediaAssets?.some(({ id, kind }) => content.assetId === id && kind === 'audio'),
+    );
   const hasTimeline =
     channels.length > 0 ||
+    visibleAudioClips.length > 0 ||
+    audioPlacement ||
     !!onPreviewFrame ||
     !!onDropBehavior ||
     !!onUpsertMarker ||
@@ -1637,9 +1650,12 @@ export function StudioScore({
   }, []);
   useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks]);
   useEffect(() => {
+    const clearAudioDrop = () => setAudioDropPreview(undefined);
     window.addEventListener('blur', cancelDrag);
+    window.addEventListener('dragend', clearAudioDrop);
     return () => {
       window.removeEventListener('blur', cancelDrag);
+      window.removeEventListener('dragend', clearAudioDrop);
       cancelDrag();
     };
   }, [cancelDrag]);
@@ -2855,6 +2871,50 @@ export function StudioScore({
                 }}
               />
             ))}
+            {audioPlacement && (
+              <div className="studio-score-row">
+                <span
+                  className="studio-score-track-label"
+                  title="Drag audio from Cast onto a frame"
+                >
+                  Audio
+                </span>
+                <div
+                  className="studio-score-track"
+                  role="group"
+                  aria-label="Score audio placement"
+                  onDragOver={(event) => {
+                    if (!event.dataTransfer.types.includes(studioCastAudioDragType)) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.dataTransfer.dropEffect = 'copy';
+                    const frame = dropFrame(event);
+                    setAudioDropPreview((current) =>
+                      current?.sceneId === sceneId && current.frame === frame
+                        ? current
+                        : { sceneId, frame },
+                    );
+                  }}
+                  onDragLeave={() => setAudioDropPreview(undefined)}
+                  onDrop={(event) => {
+                    if (!event.dataTransfer.types.includes(studioCastAudioDragType)) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setAudioDropPreview(undefined);
+                    const castId = event.dataTransfer.getData(studioCastAudioDragType);
+                    if (castId) onDropAudio(castId, { sceneId, firstFrame: dropFrame(event) });
+                  }}
+                >
+                  {audioDropPreview?.sceneId === sceneId && (
+                    <span
+                      className="studio-score-cast-target"
+                      aria-hidden="true"
+                      style={{ left: audioDropPreview.frame * pixelsPerFrame }}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
             {visibleAudioClips.map((clip) => (
               <div className="studio-score-row" key={clip.id}>
                 <span className="studio-score-track-label" title={clip.name}>
