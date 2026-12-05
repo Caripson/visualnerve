@@ -71,6 +71,7 @@ interface StudioScoreProps {
   onScaleSpans?: (edits: StudioSpanRangeEdit[]) => void;
   onRemoveSpan?: (spanId: string) => void;
   onRemoveChannel?: (channelId: string) => void;
+  onRenameChannel?: (channelId: string, name: string) => void;
   onToggleChannelHidden?: (channelId: string) => void;
   onToggleChannelSolo?: (channelId: string) => void;
   onDropCast: (castId: string, target: { channelId: string; firstFrame: number }) => void;
@@ -462,6 +463,68 @@ function ScorePointLane({
         )}
       </div>
     </div>
+  );
+}
+
+function ScoreChannelRenameDialog({
+  channel,
+  onRename,
+  close,
+}: {
+  channel: ScoreChannel;
+  onRename: (channelId: string, name: string) => void;
+  close: () => void;
+}) {
+  const [name, setName] = useState(channel.name);
+  const [error, setError] = useState('');
+  const errorId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <Modal title="Rename Score channel" close={close}>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          try {
+            onRename(channel.id, name);
+            close();
+          } catch (issue) {
+            setError(issue instanceof Error ? issue.message : 'The channel could not be renamed.');
+            input.current?.focus();
+          }
+        }}
+      >
+        <label className="field">
+          Channel name
+          <input
+            ref={input}
+            autoComplete="off"
+            data-modal-initial-focus
+            required
+            value={name}
+            aria-invalid={!!error || undefined}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => {
+              setName(event.currentTarget.value);
+              setError('');
+            }}
+          />
+        </label>
+        {error && (
+          <p id={errorId} className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="primary">
+            Save name
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -1174,6 +1237,7 @@ export function StudioScore({
   onScaleSpans,
   onRemoveSpan,
   onRemoveChannel,
+  onRenameChannel,
   onToggleChannelHidden,
   onToggleChannelSolo,
   onDropCast,
@@ -1214,6 +1278,7 @@ export function StudioScore({
   const [selectedPoint, setSelectedPoint] = useState<{ kind: PointKind; id: string }>();
   const [pointEditor, setPointEditor] = useState<PointEditorSelection>();
   const [selectedChannelId, setSelectedChannelId] = useState<string>();
+  const [renamingChannelId, setRenamingChannelId] = useState<string>();
   const [selectedAudioId, setSelectedAudioId] = useState<string>();
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
@@ -1294,6 +1359,7 @@ export function StudioScore({
   const selectedChannel =
     channels.find(({ id }) => id === selectedChannelId) ??
     channels.find(({ id }) => id === selectedSpan?.channelId);
+  const renamingChannel = channels.find(({ id }) => id === renamingChannelId);
   const previewSolo = channels.find(({ id }) => id === soloChannelId)?.id;
   const frameCount = scene?.frameCount ?? 1;
   const displayedFrame = clamp(previewFrame ?? playheadFrame ?? 0, 0, frameCount - 1);
@@ -1928,7 +1994,7 @@ export function StudioScore({
   const audioSelected = !!selectedAudio;
   const spanBehaviorPreview =
     behaviorPreview && 'spanId' in behaviorPreview ? behaviorPreview.spanId : undefined;
-  const canSelectChannel = !!onRemoveChannel;
+  const canSelectChannel = !!(onRemoveChannel || onRenameChannel);
   const canToggleHidden = !!onToggleChannelHidden;
   const canToggleSolo = !!onToggleChannelSolo;
   const canDropBehavior = !!onDropBehavior;
@@ -2253,6 +2319,12 @@ export function StudioScore({
       disabled: !actionSpanIds.length,
       choose: () => onReverseSequence(actionSpanIds),
     });
+  if (onRenameChannel && activeMenu?.kind === 'edit')
+    menuItems.push({
+      label: 'Rename Channel',
+      disabled: !selectedChannel,
+      choose: () => setRenamingChannelId(selectedChannel?.id),
+    });
 
   return (
     <section
@@ -2279,12 +2351,23 @@ export function StudioScore({
           scoreClipboardScope={{ copy: !!onCopySprites, paste: !!onPasteSprites }}
         />
       )}
+      {renamingChannel &&
+        onRenameChannel &&
+        createPortal(
+          <ScoreChannelRenameDialog
+            key={renamingChannel.id}
+            channel={renamingChannel}
+            onRename={onRenameChannel}
+            close={() => setRenamingChannelId(undefined)}
+          />,
+          document.fullscreenElement ?? document.body,
+        )}
       <header className="studio-score-header">
         <h2 id={heading}>Score</h2>
         <span className="studio-score-scene" title={scene.name}>
           {scene.name}
         </span>
-        {(clipboardEditable || canEditSequence) && (
+        {(clipboardEditable || canEditSequence || onRenameChannel) && (
           <button
             type="button"
             aria-label="Edit Score"

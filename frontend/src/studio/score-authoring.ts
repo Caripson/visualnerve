@@ -9,6 +9,7 @@ import {
   StudioDocumentError,
   validateStudioAudioClip,
   type Scene,
+  type ScoreChannel,
   type StudioAudioClip,
   type StudioMarker,
   type StudioProjectV1,
@@ -220,6 +221,18 @@ export function removeStudioChannel(graph: Graph, channelId: string): Graph {
   };
   protectScoreReferences(graph, project, next, 'channel', index);
   return withStudioProject(graph, next);
+}
+
+export function upsertStudioChannel(graph: Graph, channel: ScoreChannel): Graph {
+  const project = scoreProject(graph);
+  return withStudioProject(graph, { ...project, channels: upsert(project.channels, channel) });
+}
+
+export function renameStudioChannel(graph: Graph, channelId: string, name: string): Graph {
+  const channel = scoreProject(graph).channels.find(({ id }) => id === channelId);
+  if (!channel) throw new StorageError(422, 'Choose a saved Score channel.');
+  if (channel.name === name) return graph;
+  return upsertStudioChannel(graph, { ...channel, name });
 }
 
 export function removeStudioSpan(graph: Graph, spanId: string): Graph {

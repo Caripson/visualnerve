@@ -93,6 +93,96 @@ function stageArtwork(page: Page, id: string) {
   return page.locator(`.studio-stage-viewport [data-sprite-id="${id}"]`);
 }
 
+test('renames a Score channel without replacing its spans or animation', async ({ page }) => {
+  const { envelope, channelId } = scoreFixture();
+  const project = authored(envelope);
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: project.spans[0].id,
+      property: 'opacity',
+      keyframes: [{ id: randomUUID(), frame: 2, value: 0.6 }],
+    },
+  ];
+  const password = await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const menu = page.getByRole('menu', { name: 'Score edit actions', exact: true });
+  const rename = menu.getByRole('menuitem', { name: 'Rename Channel', exact: true });
+  const oldChannel = score.getByRole('button', { name: `Select channel ${editing}`, exact: true });
+  const newName = 'Foreground artwork';
+  const newChannel = score.getByRole('button', { name: `Select channel ${newName}`, exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Rename Score channel', exact: true });
+  const name = dialog.getByRole('textbox', { name: 'Channel name', exact: true });
+
+  await edit.press('Enter');
+  await expect(rename).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await oldChannel.press('Enter');
+  await edit.press('Enter');
+  await rename.press('Enter');
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue(editing);
+  await name.fill('   ');
+  await name.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText('Enter a name.');
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toBeFocused();
+
+  await name.fill(newName);
+  await name.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  await expect(newChannel).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    score.getByRole('button', {
+      name: `Scheduled drawing, ${newName}, frames 0 through 5`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  const renamed = {
+    ...initial,
+    channels: initial.channels.map((channel) =>
+      channel.id === channelId ? { ...channel, name: newName } : channel,
+    ),
+  };
+  expect(authored(await exportStudio(page))).toEqual(renamed);
+
+  await edit.press('Enter');
+  await rename.press('Enter');
+  await name.fill('Discard this draft');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  await expect(newChannel).toBeVisible();
+
+  await page.getByRole('button', { name: 'Workspace fullscreen', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await edit.click();
+  await rename.click();
+  await expect(name).toBeFocused();
+  expect(await dialog.evaluate((element) => document.fullscreenElement?.contains(element))).toBe(
+    true,
+  );
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(oldChannel).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(newChannel).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(renamed);
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(newChannel).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(renamed);
+});
+
 test('drawing on Stage creates a selected Score layer at the editing playhead', async ({
   page,
 }) => {

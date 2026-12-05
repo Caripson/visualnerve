@@ -100,6 +100,7 @@ import {
   removeStudioSpan,
   removeStudioTempoPoint,
   removeStudioTransitionPoint,
+  upsertStudioChannel,
   upsertStudioCue,
   upsertStudioAudioClip,
   upsertStudioMarker,
@@ -308,12 +309,6 @@ function entity<T extends { id: string }>(
   const record = fields(value, path, ['id', ...required], optional);
   stableId(record.id, `${path}.id`);
   return record as T;
-}
-
-function upsert<T extends { id: string }>(items: readonly T[], item: T): T[] {
-  return items.some(({ id }) => id === item.id)
-    ? items.map((current) => (current.id === item.id ? item : current))
-    : [...items, item];
 }
 
 function studioProject(graph: Graph): StudioProjectV1 | undefined {
@@ -551,10 +546,7 @@ function applyAction(
     }
     case 'channel.upsert': {
       const channel = entity<ScoreChannel>(input.channel, `${path}.channel`, ['name', 'sceneId']);
-      return done(
-        withStudioProject(graph, { ...project, channels: upsert(project.channels, channel) }),
-        channel.id,
-      );
+      return done(upsertStudioChannel(graph, channel), channel.id);
     }
     case 'channel.remove': {
       const id = stableId(input.channelId, `${path}.channelId`);

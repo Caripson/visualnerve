@@ -4213,6 +4213,94 @@ test('Score, REST and MCP scale animation and preserve keyframes through Undo an
   }
 });
 
+test('Score channel rename shares validation and saved results with REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
+  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fileURLToPath(fixture));
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${envelope.graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const original = await rest<StudioDocument>(studio);
+    const [channel] = original.project!.channels;
+    const rename = (name: string, version: number) => ({
+      baseVersion: version,
+      actions: [{ type: 'channel.upsert', channel: { ...channel, name } }],
+    });
+    const targetName = 'Intake animation';
+    const renamed = {
+      ...original.project,
+      channels: original.project!.channels.map((item) =>
+        item.id === channel.id ? { ...item, name: targetName } : item,
+      ),
+    };
+
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    await score
+      .getByRole('button', { name: `Select channel ${channel.name}`, exact: true })
+      .press('Enter');
+    await score.getByRole('button', { name: 'Edit Score', exact: true }).press('Enter');
+    await page.getByRole('menuitem', { name: 'Rename Channel', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Rename Score channel', exact: true });
+    const input = dialog.getByLabel('Channel name', { exact: true });
+    await expect(input).toBeFocused();
+    const save = dialog.getByRole('button', { name: 'Save name', exact: true });
+    await input.fill('   ');
+    await save.click();
+    await expect(dialog.getByRole('alert')).toContainText('Enter a name.');
+    expect(await mcp(commands, 'POST', rename('   ', original.baseVersion), 422)).toEqual(
+      await rest(`${commands}/validate`, 'POST', rename('   ', original.baseVersion), 422),
+    );
+    expect(await rest<StudioDocument>(studio)).toEqual(original);
+    await input.fill(targetName);
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      score.getByRole('button', { name: `Select channel ${targetName}`, exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await rest<StudioDocument>(studio)).project).toEqual(renamed);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project)
+      .toEqual(original.project);
+
+    const before = await rest<StudioDocument>(studio);
+    const change = rename(targetName, before.baseVersion);
+    expect(await rest(`${commands}/validate`, 'POST', change)).toMatchObject({
+      baseVersion: before.baseVersion,
+      actionCount: 1,
+    });
+    expect(await rest<StudioDocument>(studio)).toEqual(before);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const result = await mcp<AuthoringResult>(commands, 'POST', change, 200, operationId);
+    expect(result).toMatchObject({
+      baseVersion: before.baseVersion + 1,
+      results: [{ type: 'channel.upsert', id: channel.id }],
+    });
+    expect(await rest(commands, 'POST', change, 200, operationId)).toEqual(result);
+    expect((await rest<StudioDocument>(studio)).project).toEqual(renamed);
+    await expect(
+      score.getByRole('button', { name: `Select channel ${targetName}`, exact: true }),
+    ).toBeVisible();
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Score sprite copy uses one saved transaction and returns the same IDs on retry', async ({
   page,
   playwright,

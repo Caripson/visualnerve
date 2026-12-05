@@ -197,6 +197,7 @@ import {
   removeStudioSpan,
   removeStudioTempoPoint,
   removeStudioTransitionPoint,
+  renameStudioChannel,
   upsertStudioCue,
   upsertStudioAudioClip,
   upsertStudioMarker,
@@ -3609,6 +3610,16 @@ function StudioWorkspaceView({
           }
           onRemoveChannel={
             editable ? (id) => requestRemoval({ kind: 'channel', id, origin: 'score' }) : undefined
+          }
+          onRenameChannel={
+            editable
+              ? (id, name) => {
+                  setScoreEditError('');
+                  edit('Rename Score channel', (current) => ({
+                    graph: renameStudioChannel(current, id, name),
+                  }));
+                }
+              : undefined
           }
           onDropCast={placeInScore}
         />

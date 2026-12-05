@@ -38,6 +38,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 ## Edit on Score, Stage and Cast
 
+- **Rename a channel.** Select the channel in Score, then choose **Edit → Rename Channel** and save its new name.
 - **Copy animated sprites.** Select one or more spans in Score. Choose **Edit → Copy Sprites**, then choose the destination channel and frame and select **Edit → Paste Sprites**. With focus in Score, use **Cmd/Ctrl + C** and **Cmd/Ctrl + V**. You can also use the span and cell context menus. The copies share the original Cast members and keep their animation, duration and spacing. Choose a destination with room for the entire selection. One Undo removes the group. If Studio creates a separate Behavior source to retarget IDs written in the script, review that source before enabling the copied attachment.
 - **Reverse a sequence.** Select the span or group and choose **Edit → Reverse Sequence** or use a span's context menu. A single span stays in place and its animation runs in reverse. For a group, the spans also change order inside their shared time window. They keep their channels and durations. For an out-and-back motion, copy a span, paste it after the first one, then reverse the copy. The operation has one Undo step. Video continues playing forward within its span.
 - **Transitions.** Click a frame or drag a range on the **Transitions** track. Set the fade direction and duration in the dialog. Click a saved point to edit it.
