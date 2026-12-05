@@ -752,6 +752,7 @@ func (*StudioActionPhysicsScenarioUpsert) isStudioActionVariant()    {}
 func (*StudioActionPhysicsScenarioRemove) isStudioActionVariant()    {}
 func (*StudioActionPhysicsMaterialUpdate) isStudioActionVariant()    {}
 func (*StudioActionPhysicsGravityUpdate) isStudioActionVariant()     {}
+func (*StudioActionSpanCopy) isStudioActionVariant()                 {}
 
 var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "member"}, path: []string{"type"}, values: []string{"cast.upsert"}},
@@ -808,6 +809,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "scenarioId"}, path: []string{"type"}, values: []string{"physics.scenario.remove"}},
 	{token: objectToken, required: []string{"type", "spriteId", "changes"}, path: []string{"type"}, values: []string{"physics.material.update"}},
 	{token: objectToken, required: []string{"type", "gravityMps2"}, path: []string{"type"}, values: []string{"physics.gravity.update"}},
+	{token: objectToken, required: []string{"type", "spanIds", "sceneId", "channelId", "frame"}, path: []string{"type"}, values: []string{"span.copy"}},
 }
 
 func (value *StudioAction) UnmarshalJSON(data []byte) error {
@@ -925,6 +927,8 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 		decoded = new(StudioActionPhysicsMaterialUpdate)
 	case 53:
 		decoded = new(StudioActionPhysicsGravityUpdate)
+	case 54:
+		decoded = new(StudioActionSpanCopy)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
 		return fmt.Errorf("StudioAction: %w", err)
@@ -1044,6 +1048,8 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 52
 	case *StudioActionPhysicsGravityUpdate:
 		expected = 53
+	case *StudioActionSpanCopy:
+		expected = 54
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -2786,6 +2792,15 @@ type StudioActionPhysicsGravityUpdate struct {
 	Type        string  `json:"type"`
 }
 
+// StudioActionSpanCopy. Copy saved spans from one scene to a channel and frame in the same project. Align the earliest frame and topmost selected channel with the destination cell. Preserve the relative placement, duration, keyframes, media volume and attachments. Use fresh IDs while sharing Cast originals and independent model and physics objects. A collision, range error or unresolvable reference rejects the whole edit. The result id is the first new span and spanIds lists all new spans. Read the resulting IDs before using them in later commands.
+type StudioActionSpanCopy struct {
+	ChannelID string   `json:"channelId"`
+	Frame     int64    `json:"frame"`
+	SceneID   string   `json:"sceneId"`
+	SpanIDs   []string `json:"spanIds"`
+	Type      string   `json:"type"`
+}
+
 type StudioBehaviorRunProjectionInstancePropertiesItem struct {
 	InstanceID string                                                                  `json:"instanceId"`
 	SpanID     *string                                                                 `json:"spanId,omitempty"`
@@ -2979,10 +2994,12 @@ type StudioChartBindingAction struct {
 }
 
 type StudioCommandResultResultsItem struct {
-	AssetID *string `json:"assetId,omitempty"`
-	ID      string  `json:"id"`
-	TrackID *string `json:"trackId,omitempty"`
-	Type    string  `json:"type"`
+	AssetID                *string   `json:"assetId,omitempty"`
+	ID                     string    `json:"id"`
+	RewrittenBehaviorCount *int64    `json:"rewrittenBehaviorCount,omitempty"`
+	SpanIDs                *[]string `json:"spanIds,omitempty"`
+	TrackID                *string   `json:"trackId,omitempty"`
+	Type                   string    `json:"type"`
 }
 
 type StudioCueActionGoto struct {

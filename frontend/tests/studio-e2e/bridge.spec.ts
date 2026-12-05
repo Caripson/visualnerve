@@ -4213,6 +4213,115 @@ test('Score, REST and MCP scale animation and preserve keyframes through Undo an
   }
 });
 
+test('Score sprite copy uses one saved transaction and returns the same IDs on retry', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
+  const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(fileURLToPath(fixture));
+  await expect(
+    page.getByRole('heading', { name: envelope.graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${envelope.graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const initial = await rest<StudioDocument>(studio);
+    expect(initial.capabilities.authoringActions).toContain('span.copy');
+    const {
+      scenes: [scene],
+      channels: [sourceChannel],
+      spans,
+    } = initial.project!;
+    const channelId = randomUUID();
+    await rest(commands, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        { type: 'channel.upsert', channel: { id: channelId, sceneId: scene.id, name: 'Copies' } },
+        {
+          type: 'keyframe.upsert',
+          spanId: spans[0].id,
+          property: 'opacity',
+          keyframe: { id: randomUUID(), frame: 2, value: 0.4, easing: 'ease-out' },
+        },
+        {
+          type: 'keyframe.upsert',
+          spanId: spans[0].id,
+          property: 'opacity',
+          keyframe: { id: randomUUID(), frame: 15, value: 1 },
+        },
+      ],
+    });
+    const original = await rest<StudioDocument>(studio);
+    const batch = (targetChannel: string) => ({
+      baseVersion: original.baseVersion,
+      actions: [
+        {
+          type: 'span.copy',
+          spanIds: spans.map(({ id }) => id),
+          sceneId: scene.id,
+          channelId: targetChannel,
+          frame: 0,
+        },
+      ],
+    });
+    const collision = await mcp(`${commands}/validate`, 'POST', batch(sourceChannel.id), 422);
+    expect(await rest(commands, 'POST', batch(sourceChannel.id), 422)).toEqual(collision);
+    expect(await rest<StudioDocument>(studio)).toEqual(original);
+    const copy = batch(channelId);
+    expect(await mcp(`${commands}/validate`, 'POST', copy)).toMatchObject({
+      baseVersion: original.baseVersion,
+      actionCount: 1,
+    });
+    expect(await rest<StudioDocument>(studio)).toEqual(original);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const committed = await mcp<AuthoringResult>(commands, 'POST', copy, 200, operationId);
+    expect(await rest(commands, 'POST', copy, 200, operationId)).toEqual(committed);
+    expect(committed.baseVersion).toBe(original.baseVersion + 1);
+    const [result] = committed.results;
+    expect(result).toMatchObject({ type: 'span.copy', id: result.spanIds![0] });
+    expect(result.spanIds).toHaveLength(2);
+    const saved = (await rest<StudioDocument>(studio)).project!;
+    expect(saved.cast).toEqual(original.project!.cast);
+    for (const [index, id] of result.spanIds!.entries()) {
+      const { spriteId, ...span } = saved.spans.find((item) => item.id === id)!;
+      const sourceSprite = original.project!.sprites.find(
+        (item) => item.id === spans[index].spriteId,
+      )!;
+      const sprite = saved.sprites.find((item) => item.id === spriteId)!;
+      expect(span).toEqual({
+        id,
+        channelId,
+        firstFrame: spans[index].firstFrame,
+        endFrame: spans[index].endFrame,
+      });
+      expect(spriteId).not.toBe(sourceSprite.id);
+      expect(sprite).toEqual({ ...sourceSprite, id: spriteId });
+    }
+    const copied = saved.tracks!.find(({ spanId }) => spanId === result.id)!;
+    const source = original.project!.tracks![0];
+    expect(copied.id).not.toBe(source.id);
+    expect(copied.keyframes.map(({ id: _id, ...key }) => key)).toEqual(
+      source.keyframes.map(({ id: _id, ...key }) => key),
+    );
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project)
+      .toEqual(original.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('Score tempo changes presentation arrivals while REST and MCP preserve the native clock', async ({
   page,
   playwright,

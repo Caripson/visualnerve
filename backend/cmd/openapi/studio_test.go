@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 54 {
+	if len(actions) != 55 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -81,6 +81,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"cast.remove":                {"type", "castId"},
 		"sprite.update":              {"type", "spriteId", "changes"},
 		"sprite.reorder":             {"type", "spriteId", "order"},
+		"span.copy":                  {"type", "spanIds", "sceneId", "channelId", "frame"},
 		"span.ranges.update":         {"type", "sceneId", "edits"},
 		"span.ranges.scale":          {"type", "sceneId", "edits"},
 		"tempo.upsert":               {"type", "point"},
@@ -142,6 +143,13 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 			}
 			if name == "span.ranges.scale" && !strings.Contains(action["description"].(string), "422 STUDIO_KEYFRAME_COLLISION") {
 				t.Fatal("Scaling must document the keyframe collision error", action)
+			}
+			if name == "span.copy" {
+				spanIDs := props["spanIds"].(map[string]any)
+				if spanIDs["minItems"] != float64(1) || spanIDs["maxItems"] != float64(256) || spanIDs["uniqueItems"] != true ||
+					spanIDs["items"].(map[string]any)["format"] != "uuid" || props["channelId"].(map[string]any)["format"] != "uuid" {
+					t.Fatal("Span copy must accept a bounded group of distinct UUIDs and a destination channel", action)
+				}
 			}
 			if name == "tempo.upsert" && (props["point"].(map[string]any)["$ref"] != "#/components/schemas/StudioTempoPoint" ||
 				!strings.Contains(action["description"].(string), "STUDIO_TEMPO_FRAME_IN_USE")) {

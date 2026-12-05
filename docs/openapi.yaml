@@ -40160,6 +40160,49 @@
               "gravityMps2"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Copy saved spans from one scene to a channel and frame in the same project. Align the earliest frame and topmost selected channel with the destination cell. Preserve the relative placement, duration, keyframes, media volume and attachments. Use fresh IDs while sharing Cast originals and independent model and physics objects. A collision, range error or unresolvable reference rejects the whole edit. The result id is the first new span and spanIds lists all new spans. Read the resulting IDs before using them in later commands.",
+            "properties": {
+              "channelId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "frame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "spanIds": {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "type": {
+                "enum": [
+                  "span.copy"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spanIds",
+              "sceneId",
+              "channelId",
+              "frame"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -40328,7 +40371,8 @@
                 "physics.scenario.upsert",
                 "physics.scenario.remove",
                 "physics.material.update",
-                "physics.gravity.update"
+                "physics.gravity.update",
+                "span.copy"
               ],
               "type": "string"
             },
@@ -41291,10 +41335,25 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID.",
+                  "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID.",
                   "maxLength": 200,
                   "minLength": 1,
                   "type": "string"
+                },
+                "rewrittenBehaviorCount": {
+                  "description": "Number of separate Behavior definitions written by span.copy to retarget source literals. Their copied attachments start disabled for review. Omitted when no definitions were rewritten.",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "spanIds": {
+                  "description": "New Score span UUIDs returned by span.copy, sorted by start frame then by channel.",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 256,
+                  "minItems": 1,
+                  "type": "array"
                 },
                 "trackId": {
                   "format": "uuid",

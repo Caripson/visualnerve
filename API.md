@@ -436,6 +436,8 @@ Use `span.ranges.update` with `sceneId` and `edits` to replace up to 256 existin
 
 `span.ranges.scale` uses the same fields and saves the proportional keyframe timing change in the same edit. If any two keys on one track would share a frame, the batch returns 422 `STUDIO_KEYFRAME_COLLISION`. [Score range fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+Use `span.copy` with `spanIds` and a destination `sceneId`, `channelId` and `frame` to copy a group of animated sprites as one saved edit. The copy keeps the Cast references, animation and relative ranges. The action returns the first copied span as `id` and all copied spans in `spanIds`. [Score copying fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 `tempo.upsert` saves a scene's Score tempo point. `tempo.remove` removes it by ID. The captured rate changes automatic presentation timing and leaves the model clock intact. [Score tempo fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `transition.upsert` saves a Stage fade on Score and `transition.remove` removes it by ID. The fade is sampled at the displayed frame in Stage, frame export and Player. An overlap returns 422 `STUDIO_TRANSITION_OVERLAP`. [Stage transition fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)

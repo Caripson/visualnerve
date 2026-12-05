@@ -113,6 +113,7 @@ import {
   removeStudioPropertyBinding,
 } from './property-binding-authoring';
 import type { StudioPropertyBinding } from './property-binding-definition';
+import { copyStudioScoreSprites, pasteStudioScoreSprites } from './score-clipboard';
 
 const actionFields = {
   'cast.upsert': ['member'],
@@ -169,6 +170,7 @@ const actionFields = {
   'physics.scenario.remove': ['scenarioId'],
   'physics.material.update': ['spriteId', 'changes'],
   'physics.gravity.update': ['gravityMps2'],
+  'span.copy': ['spanIds', 'sceneId', 'channelId', 'frame'],
 } as const;
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
@@ -184,6 +186,8 @@ export interface StudioBridgeActionResult {
   id: string;
   trackId?: string;
   assetId?: string;
+  spanIds?: string[];
+  rewrittenBehaviorCount?: number;
 }
 
 export interface StudioBridgeProjection {
@@ -575,6 +579,34 @@ function applyAction(
         previous && volume !== undefined ? updateStudioSpanVolume(next, span.id, volume) : next,
         span.id,
       );
+    }
+    case 'span.copy': {
+      const { spanIds } = input;
+      if (
+        !Array.isArray(spanIds) ||
+        spanIds.length < 1 ||
+        spanIds.length > studioSpanRangeEditLimit
+      )
+        invalid(`${path}.spanIds`, `Provide 1–${studioSpanRangeEditLimit} saved span IDs.`);
+      const ids = Array.from(spanIds, (id, index) => stableId(id, `${path}.spanIds.${index}`));
+      if (new Set(ids).size !== ids.length) invalid(`${path}.spanIds`, 'Use distinct span IDs.');
+      const target = {
+        sceneId: stableId(input.sceneId, `${path}.sceneId`),
+        channelId: stableId(input.channelId, `${path}.channelId`),
+        frame: number(input.frame, `${path}.frame`),
+      };
+      const pasted = pasteStudioScoreSprites(graph, copyStudioScoreSprites(graph, ids), target);
+      return {
+        graph: pasted.graph,
+        result: {
+          type,
+          id: pasted.spanId,
+          spanIds: pasted.spanIds,
+          ...(pasted.rewrittenBehaviorCount
+            ? { rewrittenBehaviorCount: pasted.rewrittenBehaviorCount }
+            : {}),
+        } satisfies StudioBridgeActionResult,
+      };
     }
     case 'span.ranges.update':
     case 'span.ranges.scale': {

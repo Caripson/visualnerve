@@ -104,6 +104,13 @@ func TestOptionalRunScalarsDistinguishZeroFromOmission(t *testing.T) {
 	}
 }
 
+func TestScoreCopyRoundTrip(t *testing.T) {
+	var batch StudioCommandBatch
+	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"span.copy","spanIds":["6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"],"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","channelId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","frame":0}]}`), &batch)
+	var result StudioCommandResult
+	roundTrip(t, []byte(`{"diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":8,"results":[{"type":"span.copy","id":"5046e1bf-19d1-457f-8224-23a5e2896cb0","spanIds":["5046e1bf-19d1-457f-8224-23a5e2896cb0"],"rewrittenBehaviorCount":1}]}`), &result)
+}
+
 func TestExploreReceiptDistinguishesZeroTickFromOmission(t *testing.T) {
 	base := `{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":7,"seed":0,"durationSeconds":1,"status":"paused"`
 	var projection, receipt StudioRun
