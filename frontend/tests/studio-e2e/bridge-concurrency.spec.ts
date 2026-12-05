@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { blankGraph, type Graph } from '../../src/model/types';
 import type { StudioReplayVerification, StudioRunState } from '../../src/simulation/protocol';
@@ -296,6 +297,136 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
       await expect.poll(gate.held).toBe(0);
       expect((await readStudio()).body.activeRunId).toBeUndefined();
     });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('Studio Behavior deletion removes all its attachments in one validated REST and MCP edit', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await connectBridge(page, request, bridge);
+    const fixture = new URL('../fixtures/studio/queue-behaviors.json', import.meta.url);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles(fileURLToPath(fixture));
+    const title = 'Studio · Checkout Behaviors';
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    const listed = await rest<Graph['diagram'][]>('/diagrams');
+    const diagram = `/diagrams/${listed.body.find(({ name }) => name === title)!.id}`;
+    const studio = `${diagram}/studio`;
+    const initial = await rest<StudioBridgeProjection>(studio);
+    expect(initial.body.capabilities.authoringActions).toContain('behavior.definition.remove');
+    const project = initial.body.project!;
+    const spriteDefinition = initial.body.definitions.find(
+      ({ name }) => name === 'Checkout staff opacity',
+    )!;
+    const frameDefinition = initial.body.definitions.find(
+      ({ name }) => name === 'Present the rush',
+    )!;
+    const spriteUse = project.behaviorInstances!.find(
+      ({ definitionId }) => definitionId === spriteDefinition.id,
+    )!;
+    const span = project.spans.find(({ spriteId }) => spriteId === spriteUse.spriteId)!;
+    const attach = await rest<{ baseVersion: number }>(`${studio}/commands`, 'POST', {
+      baseVersion: initial.body.baseVersion,
+      actions: [
+        {
+          type: 'behavior.binding.upsert',
+          target: { spanId: span.id },
+          binding: {
+            id: randomUUID(),
+            definitionId: spriteDefinition.id,
+            enabled: false,
+            parameters: {},
+          },
+        },
+      ],
+    });
+    expect(attach.status).toBe(200);
+    const before = await rest<Graph>(diagram);
+    const baseline = (await rest<StudioBridgeProjection>(studio)).body;
+    const library = before.body.diagram.settings.behaviors!;
+    const native = library.definitions.find(({ version }) => version !== 4)!;
+    const ids = new Set([spriteDefinition.id, frameDefinition.id]);
+    const actions = [...ids].map((definitionId) => ({
+      type: 'behavior.definition.remove',
+      definitionId,
+    }));
+    const batch = { baseVersion: baseline.baseVersion, actions };
+
+    const genericPath = `${diagram}/behaviors/actions`;
+    const genericDelete = {
+      baseVersion: batch.baseVersion,
+      action: { type: 'definition.remove', definitionId: spriteDefinition.id },
+    };
+    const genericRejected = await rest(genericPath, 'POST', genericDelete);
+    expect(genericRejected).toMatchObject({
+      status: 422,
+      body: { code: 'BEHAVIOR_STUDIO_DEFINITION' },
+    });
+    expect(await mcp(genericPath, 'POST', genericDelete)).toEqual(genericRejected);
+
+    const invalidBatch = {
+      ...batch,
+      actions: [...actions, { type: 'behavior.definition.remove', definitionId: native.id }],
+    };
+    const rejected = await mcp(`${studio}/commands`, 'POST', invalidBatch);
+    expect(rejected).toMatchObject({ status: 422, body: { code: 'STUDIO_INVALID_ACTION' } });
+    expect(await rest<Graph>(diagram)).toEqual(before);
+
+    const preflight = await rest(`${studio}/commands/validate`, 'POST', batch);
+    expect(preflight).toMatchObject({
+      status: 200,
+      body: { baseVersion: batch.baseVersion, actionCount: 2 },
+    });
+    expect(await mcp(`${studio}/commands/validate`, 'POST', batch)).toEqual(preflight);
+    expect(await rest<Graph>(diagram)).toEqual(before);
+
+    const receipt = await reserve(mcp);
+    const deleted = await mcp<{ baseVersion: number; results: object[] }>(
+      `${studio}/commands`,
+      'POST',
+      batch,
+      receipt,
+    );
+    expect(deleted).toMatchObject({
+      status: 200,
+      body: { results: [...ids].map((id) => ({ type: 'behavior.definition.remove', id })) },
+    });
+    expect(deleted.body.baseVersion).toBeGreaterThan(batch.baseVersion);
+    expect(await rest(`${studio}/commands`, 'POST', batch, receipt)).toEqual(deleted);
+    const after = await mcp<StudioBridgeProjection>(studio);
+    expect(await rest(studio)).toEqual(after);
+    expect(after.body.definitions).toEqual(baseline.definitions.filter(({ id }) => !ids.has(id)));
+    expect(after.body.project).toEqual({
+      ...baseline.project,
+      behaviorInstances: baseline.project!.behaviorInstances!.filter(
+        ({ definitionId }) => !ids.has(definitionId),
+      ),
+      frameBehaviors: baseline.project!.frameBehaviors!.filter(
+        ({ definitionId }) => !ids.has(definitionId),
+      ),
+    });
+    const saved = await rest<Graph>(diagram);
+    expect(saved.body.diagram.settings.behaviors).toEqual({
+      ...library,
+      definitions: library.definitions.filter(({ id }) => !ids.has(id)),
+    });
+    const repeat = await rest(`${studio}/commands`, 'POST', {
+      ...batch,
+      baseVersion: deleted.body.baseVersion,
+    });
+    expect(repeat).toEqual(deleted);
+    expect(await rest<Graph>(diagram)).toEqual(saved);
   } finally {
     await request.dispose();
   }

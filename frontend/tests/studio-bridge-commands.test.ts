@@ -3,6 +3,7 @@ import { canRunBehavior } from '../src/behaviors/trust';
 import { collaborationPermissions } from '../src/collaboration/access';
 import { blankGraph, newNode, type Graph } from '../src/model/types';
 import { withStudioProject } from '../src/studio/authoring';
+import { removeStudioBehaviorDefinition } from '../src/studio/behavior-authoring';
 import {
   applyStudioBridgeCommands,
   assertStudioBridgeAccess,
@@ -111,6 +112,27 @@ function fixture() {
     marker,
   };
 }
+
+it('preserves opaque Studio extensions and removes an unused v4 definition without initializing Studio', () => {
+  const { graph, definition } = fixture();
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  const removed = removeStudioBehaviorDefinition(graph, definition.id);
+  expect(removed.diagram.settings.studio).toBeUndefined();
+  expect(removed.diagram.settings.behaviors?.definitions ?? []).toEqual([]);
+  expect(removeStudioBehaviorDefinition(removed, definition.id)).toBe(removed);
+
+  const future = {
+    ...graph,
+    diagram: {
+      ...graph.diagram,
+      settings: { ...graph.diagram.settings, studio: { schemaVersion: 2, savedCode: 'keep' } },
+    },
+  };
+  expect(() => removeStudioBehaviorDefinition(future, definition.id)).toThrow(
+    'Open a supported Studio project first.',
+  );
+  expect(future.diagram.settings.behaviors?.definitions).toEqual([definition]);
+});
 
 describe('Studio bridge edits', () => {
   it('links or detaches an existing body without altering the body or sprite transform', () => {

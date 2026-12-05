@@ -6995,6 +6995,7 @@
           },
           {
             "additionalProperties": false,
+            "description": "Remove a native Behavior definition and its native bindings. For a Studio v4 definition this action returns 422 BEHAVIOR_STUDIO_DEFINITION. Use behavior.definition.remove in a Studio authoring batch.",
             "properties": {
               "definitionId": {
                 "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
@@ -39864,6 +39865,29 @@
           },
           {
             "additionalProperties": false,
+            "description": "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.",
+            "properties": {
+              "definitionId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "behavior.definition.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "definitionId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "binding": {
                 "$ref": "#/components/schemas/StudioBindingInput"
@@ -40291,6 +40315,7 @@
                 "keyframe.upsert",
                 "keyframe.remove",
                 "behavior.definition.upsert",
+                "behavior.definition.remove",
                 "behavior.binding.upsert",
                 "behavior.binding.remove",
                 "physics.enable",

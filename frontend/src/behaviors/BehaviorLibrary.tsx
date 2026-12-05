@@ -12,6 +12,9 @@ import { useStore } from 'zustand';
 import { ToolbarMenu } from '../components/ToolbarMenu';
 import { useEditor } from '../state/editor';
 import type { Graph } from '../model/types';
+import { removeStudioBehaviorDefinition } from '../studio/behavior-authoring';
+import { getStudioProject } from '../studio/document';
+import { StudioBehaviorRemovalImpact } from '../studio/StudioBehaviorRemovalImpact';
 import {
   behaviorDocumentLimits,
   getBehaviorLibrary,
@@ -85,6 +88,7 @@ export function BehaviorLibrary({
   }>();
   const traceSourceTrigger = useRef<HTMLButtonElement>(null);
   const lastRequest = useRef<BehaviorLibraryRequest>(undefined);
+  const newBehavior = useRef<HTMLButtonElement>(null);
   const diagramId = graph?.diagram.id;
   const matchingRequest = request?.diagramId === diagramId ? request : undefined;
   const editable = diagramId ? behaviorEditAllowed(diagramId) : false;
@@ -152,6 +156,7 @@ export function BehaviorLibrary({
           </a>
           {!editing && (
             <button
+              ref={newBehavior}
               type="button"
               disabled={library.definitions.length >= behaviorDocumentLimits.definitions}
               onClick={() =>
@@ -176,6 +181,10 @@ export function BehaviorLibrary({
             graph={graph}
             scope={scope}
             close={() => setEditing(undefined)}
+            onStudioRemoval={() => {
+              setEditing(undefined);
+              requestAnimationFrame(() => newBehavior.current?.focus({ preventScroll: true }));
+            }}
           />
         ) : (
           <>
@@ -437,12 +446,14 @@ function BehaviorSourceEditor({
   graph,
   scope,
   close,
+  onStudioRemoval,
 }: {
   definition: BehaviorDefinition;
   setDefinition: (definition: BehaviorDefinition) => void;
   graph: Graph;
   scope: symbol;
   close: () => void;
+  onStudioRemoval: () => void;
 }) {
   const diagnosticId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
@@ -452,12 +463,18 @@ function BehaviorSourceEditor({
   const source = definition.draftSource ?? definition.source;
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState('');
+  const keepDefinition = useRef<HTMLButtonElement>(null);
+  const deleteDefinition = useRef<HTMLButtonElement>(null);
   const compiled = useMemo(
     () => compileBehavior(source, definition.version),
     [source, definition.version],
   );
   const diagnostic = compiled.ok ? undefined : compiled.error;
   const existing = getBehaviorLibrary(graph).definitions.find((item) => item.id === definition.id);
+  const studioDefinition = existing?.version === BEHAVIOR_STUDIO_VERSION;
+  useLayoutEffect(() => {
+    if (studioDefinition && confirmRemove) keepDefinition.current?.focus();
+  }, [studioDefinition, confirmRemove]);
   const approved = useStore(behaviorTrust, () =>
     existing ? canRunBehavior(graph.diagram.id, existing) : false,
   );
@@ -507,6 +524,32 @@ function BehaviorSourceEditor({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save(false);
+  };
+  const confirmDeletion = () => {
+    if (!studioDefinition) {
+      editBehaviors(graph.diagram.id, 'Delete behavior', (current) =>
+        removeBehaviorDefinition(current, definition.id),
+      );
+      close();
+      return;
+    }
+    setError('');
+    try {
+      editBehaviors(graph.diagram.id, 'Delete Studio Behavior definition', (current) =>
+        removeStudioBehaviorDefinition(current, definition.id),
+      );
+      const current = useEditor.getState();
+      if (
+        current.graph?.diagram.id !== graph.diagram.id ||
+        getBehaviorLibrary(current.graph).definitions.some(({ id }) => id === definition.id)
+      ) {
+        setError(current.commandError || 'The Behavior could not be deleted.');
+        return;
+      }
+      onStudioRemoval();
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'The Behavior could not be deleted.');
+    }
   };
   return (
     <form className="behavior-source-form" onSubmit={submit}>
@@ -626,26 +669,39 @@ function BehaviorSourceEditor({
       {existing &&
         (confirmRemove ? (
           <div>
-            <p>Delete this definition and its {relatedBindings} bindings?</p>
+            {studioDefinition ? (
+              <>
+                <p>
+                  Delete <strong>{existing.name}</strong> and its attachments from this project?
+                </p>
+                <StudioBehaviorRemovalImpact
+                  graph={graph}
+                  project={getStudioProject(graph)}
+                  definitionId={existing.id}
+                />
+              </>
+            ) : (
+              <p>Delete this definition and its {relatedBindings} bindings?</p>
+            )}
             <div className="behavior-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  editBehaviors(graph.diagram.id, 'Delete behavior', (current) =>
-                    removeBehaviorDefinition(current, definition.id),
-                  );
-                  close();
-                }}
-              >
+              <button type="button" onClick={confirmDeletion}>
                 Confirm deletion
               </button>
-              <button type="button" onClick={() => setConfirmRemove(false)}>
+              <button
+                ref={keepDefinition}
+                type="button"
+                onClick={() => {
+                  setConfirmRemove(false);
+                  if (studioDefinition)
+                    requestAnimationFrame(() => deleteDefinition.current?.focus());
+                }}
+              >
                 Keep definition
               </button>
             </div>
           </div>
         ) : (
-          <button type="button" onClick={() => setConfirmRemove(true)}>
+          <button ref={deleteDefinition} type="button" onClick={() => setConfirmRemove(true)}>
             Delete definition
           </button>
         ))}

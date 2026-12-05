@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 53 {
+	if len(actions) != 54 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -78,28 +78,29 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"explainStep.remove": {"type", "stepId"},
 	}
 	addedActions := map[string][]any{
-		"cast.remove":             {"type", "castId"},
-		"sprite.update":           {"type", "spriteId", "changes"},
-		"sprite.reorder":          {"type", "spriteId", "order"},
-		"span.ranges.update":      {"type", "sceneId", "edits"},
-		"span.ranges.scale":       {"type", "sceneId", "edits"},
-		"tempo.upsert":            {"type", "point"},
-		"tempo.remove":            {"type", "pointId"},
-		"transition.upsert":       {"type", "point"},
-		"transition.remove":       {"type", "pointId"},
-		"propertyBinding.upsert":  {"type", "binding"},
-		"propertyBinding.remove":  {"type", "bindingId"},
-		"cast.media.import":       {"type", "castId", "name", "mime", "data"},
-		"cast.media.replace":      {"type", "castId", "mime", "data"},
-		"audioClip.upsert":        {"type", "clip"},
-		"audioClip.remove":        {"type", "clipId"},
-		"keyframe.remove":         {"type", "trackId", "keyframeId"},
-		"behavior.binding.remove": {"type", "target", "bindingId"},
-		"physics.link":            {"type", "spriteId", "bodyId"},
-		"physics.body.update":     {"type", "bodyId", "changes"},
-		"physics.body.remove":     {"type", "bodyId"},
-		"physics.scenario.upsert": {"type", "scenario"},
-		"physics.scenario.remove": {"type", "scenarioId"},
+		"cast.remove":                {"type", "castId"},
+		"sprite.update":              {"type", "spriteId", "changes"},
+		"sprite.reorder":             {"type", "spriteId", "order"},
+		"span.ranges.update":         {"type", "sceneId", "edits"},
+		"span.ranges.scale":          {"type", "sceneId", "edits"},
+		"tempo.upsert":               {"type", "point"},
+		"tempo.remove":               {"type", "pointId"},
+		"transition.upsert":          {"type", "point"},
+		"transition.remove":          {"type", "pointId"},
+		"propertyBinding.upsert":     {"type", "binding"},
+		"propertyBinding.remove":     {"type", "bindingId"},
+		"cast.media.import":          {"type", "castId", "name", "mime", "data"},
+		"cast.media.replace":         {"type", "castId", "mime", "data"},
+		"audioClip.upsert":           {"type", "clip"},
+		"audioClip.remove":           {"type", "clipId"},
+		"keyframe.remove":            {"type", "trackId", "keyframeId"},
+		"behavior.definition.remove": {"type", "definitionId"},
+		"behavior.binding.remove":    {"type", "target", "bindingId"},
+		"physics.link":               {"type", "spriteId", "bodyId"},
+		"physics.body.update":        {"type", "bodyId", "changes"},
+		"physics.body.remove":        {"type", "bodyId"},
+		"physics.scenario.upsert":    {"type", "scenario"},
+		"physics.scenario.remove":    {"type", "scenarioId"},
 	}
 	var actionNames []any
 	var foundSceneMove, foundStageFrame bool

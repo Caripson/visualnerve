@@ -18,6 +18,7 @@ import {
 } from '../behaviors/document';
 import { behaviorsEnabled } from '../behaviors/feature';
 import {
+  BEHAVIOR_STUDIO_VERSION,
   behaviorLanguageContract,
   behaviorLanguageContracts,
 } from '../behaviors/language-contract';
@@ -334,7 +335,15 @@ function applyAction(graph: Graph, input: unknown): Graph {
   }
   if (type === 'definition.remove') {
     const action = fields(input, ['type', 'definitionId'], 'action');
-    return removeBehaviorDefinition(graph, definitionById(action.definitionId).id);
+    const definition = definitionById(action.definitionId);
+    if (definition.version === BEHAVIOR_STUDIO_VERSION)
+      throw new BehaviorCommandError(
+        422,
+        'BEHAVIOR_STUDIO_DEFINITION',
+        'action.definitionId',
+        'Use the Studio command behavior.definition.remove to delete a Studio Behavior definition.',
+      );
+    return removeBehaviorDefinition(graph, definition.id);
   }
   if (type === 'binding.attach') {
     const action = fields(

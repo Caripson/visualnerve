@@ -35,6 +35,8 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 Review the exact saved source and allow it before enabling a new attachment. [Studio events in the Language Reference](/help/visual-nerve-script/#studio-events)
 
+For a Studio script you no longer need, open **Cast → Behaviors** and choose **Delete Behavior definition**. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
+
 ## Pick an example
 
 ### Whiteboard walkthrough

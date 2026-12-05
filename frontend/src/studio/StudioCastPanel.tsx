@@ -16,6 +16,7 @@ import {
   Video,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { behaviorDocumentLimits } from '../behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { Modal } from '../components/Modal';
@@ -25,6 +26,7 @@ import type { StudioBehaviorTarget } from './behavior-authoring';
 import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
 import type { SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
+import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
 import { isEditableStudioCastContent } from './StudioCastContentEditor';
 import { useStudioMediaUrl } from './StudioMediaPlayback';
 import './cast-panel.css';
@@ -116,6 +118,7 @@ interface StudioCastPanelProps {
   onDelete?: (id: string) => void;
   onOpenBehavior?: (id: string, target: StudioCastBehaviorTarget) => void;
   onEditScript?: (id?: string) => void;
+  onRemoveBehavior?: (id: string) => void;
   onOpenBehaviorLibrary?: () => void;
   onOpenCollections?: () => void;
   onAttachBehavior?: (id: string, scopes: readonly ('sprite' | 'frame')[]) => void;
@@ -139,6 +142,7 @@ export function StudioCastPanel({
   onDelete,
   onOpenBehavior,
   onEditScript,
+  onRemoveBehavior,
   onOpenBehaviorLibrary,
   onOpenCollections,
   onAttachBehavior,
@@ -147,6 +151,7 @@ export function StudioCastPanel({
   error,
 }: StudioCastPanelProps) {
   const heading = useId();
+  const castPanel = useRef<HTMLElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
@@ -162,11 +167,19 @@ export function StudioCastPanel({
   const [sort, setSort] = useState<CastSort>('project');
   const [compactRows, setCompactRows] = useState(false);
   const [previewAsset, setPreviewAsset] = useState<string>();
+  const [behaviorRemoval, setBehaviorRemoval] = useState<{ diagramId: string; id: string }>();
   const members = project?.cast ?? [];
   const behaviors = useMemo(
     () => (graph ? studioCastBehaviors(graph, project) : []),
     [graph, project],
   );
+  const removingBehavior =
+    behaviorRemoval?.diagramId === graph?.diagram.id
+      ? behaviors.find(({ definition }) => definition.id === behaviorRemoval?.id)?.definition
+      : undefined;
+  useEffect(() => {
+    if (behaviorRemoval && (!removingBehavior || !onRemoveBehavior)) setBehaviorRemoval(undefined);
+  }, [behaviorRemoval, removingBehavior, onRemoveBehavior]);
   const selected = members.find((member) => member.id === selectedCastId);
   const assets = new Map(project?.assets.map((asset) => [asset.id, asset]));
   const media = new Map(project?.mediaAssets?.map((asset) => [asset.id, asset]));
@@ -231,6 +244,7 @@ export function StudioCastPanel({
 
   return (
     <aside
+      ref={castPanel}
       aria-labelledby={heading}
       className="studio-cast-panel"
       data-compact={compact || undefined}
@@ -272,7 +286,9 @@ export function StudioCastPanel({
       }}
     >
       <header className="studio-cast-header">
-        <h2 id={heading}>Cast</h2>
+        <h2 id={heading} tabIndex={-1}>
+          Cast
+        </h2>
         {onOpenCollections && (
           <button
             type="button"
@@ -580,6 +596,11 @@ export function StudioCastPanel({
           searching={!!search}
           onOpenBehavior={onOpenBehavior}
           onEditScript={onEditScript}
+          requestRemoveBehavior={
+            graph && onRemoveBehavior && !busy
+              ? (id) => setBehaviorRemoval({ diagramId: graph.diagram.id, id })
+              : undefined
+          }
           canCreateScript={!busy && behaviors.length < behaviorDocumentLimits.definitions}
           onOpenBehaviorLibrary={onOpenBehaviorLibrary}
           diagramId={graph?.diagram.id}
@@ -700,7 +721,81 @@ export function StudioCastPanel({
           )}
         </footer>
       )}
+      {graph &&
+        removingBehavior &&
+        onRemoveBehavior &&
+        createPortal(
+          <CastBehaviorRemoval
+            key={removingBehavior.id}
+            graph={graph}
+            project={project}
+            definition={removingBehavior}
+            close={() => setBehaviorRemoval(undefined)}
+            remove={() => {
+              onRemoveBehavior(removingBehavior.id);
+              setBehaviorRemoval(undefined);
+              requestAnimationFrame(() => {
+                const focus =
+                  castPanel.current?.querySelector<HTMLElement>(
+                    '.studio-cast-behaviors > summary',
+                  ) ?? castPanel.current?.querySelector('h2');
+                focus?.focus({ preventScroll: true });
+              });
+            }}
+          />,
+          document.body,
+        )}
     </aside>
+  );
+}
+
+function CastBehaviorRemoval({
+  graph,
+  project,
+  definition,
+  close,
+  remove,
+}: {
+  graph: Graph;
+  project?: StudioProjectV1;
+  definition: CastBehavior['definition'];
+  close: () => void;
+  remove: () => void;
+}) {
+  const [error, setError] = useState('');
+  return (
+    <Modal title="Delete Behavior definition" close={close}>
+      <p>
+        Delete <strong>{definition.name}</strong> and its attachments from this project?
+      </p>
+      <StudioBehaviorRemovalImpact graph={graph} project={project} definitionId={definition.id} />
+      {error && (
+        <p className="studio-cast-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="modal-actions">
+        <button type="button" data-modal-initial-focus onClick={close}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="danger"
+          onClick={() => {
+            setError('');
+            try {
+              remove();
+            } catch (issue) {
+              setError(
+                issue instanceof Error ? issue.message : 'The Behavior could not be deleted.',
+              );
+            }
+          }}
+        >
+          Delete definition
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -790,6 +885,7 @@ function CastBehaviors({
   searching,
   onOpenBehavior,
   onEditScript,
+  requestRemoveBehavior,
   canCreateScript,
   onOpenBehaviorLibrary,
   onAttachBehavior,
@@ -803,6 +899,7 @@ function CastBehaviors({
   reveal: boolean;
   searching: boolean;
   diagramId?: string;
+  requestRemoveBehavior?: (id: string) => void;
 }) {
   return (
     <details
@@ -894,6 +991,16 @@ function CastBehaviors({
                     }}
                   >
                     Attach Behavior
+                  </button>
+                )}
+                {requestRemoveBehavior && definition.version === BEHAVIOR_STUDIO_VERSION && (
+                  <button
+                    type="button"
+                    className="danger"
+                    aria-label={`Delete Behavior definition · ${definition.name}`}
+                    onClick={() => requestRemoveBehavior(definition.id)}
+                  >
+                    Delete definition
                   </button>
                 )}
               </li>

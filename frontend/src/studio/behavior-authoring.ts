@@ -1,5 +1,6 @@
 import {
   getBehaviorLibrary,
+  removeBehaviorDefinition,
   setBehaviorLibrary,
   validateBehaviorLibrary,
   type BehaviorDefinition,
@@ -79,6 +80,28 @@ export function saveStudioBehaviorDefinition(
   };
   validateBehaviorLibrary(updated);
   return withStudioProject(setBehaviorLibrary(graph, updated), project);
+}
+
+export function removeStudioBehaviorDefinition(graph: Graph, definitionId: string): Graph {
+  const definition = getBehaviorLibrary(graph).definitions.find(({ id }) => id === definitionId);
+  if (!definition) return graph;
+  if (definition.version !== BEHAVIOR_STUDIO_VERSION)
+    throw new StorageError(422, 'Choose a Studio Behavior definition.');
+  if (graph.diagram.settings.studio === undefined)
+    return removeBehaviorDefinition(graph, definitionId);
+
+  const project = projectForBehaviors(graph);
+  return withStudioProject(removeBehaviorDefinition(graph, definitionId), {
+    ...project,
+    ...(project.behaviorInstances && {
+      behaviorInstances: project.behaviorInstances.filter(
+        (item) => item.definitionId !== definitionId,
+      ),
+    }),
+    ...(project.frameBehaviors && {
+      frameBehaviors: project.frameBehaviors.filter((item) => item.definitionId !== definitionId),
+    }),
+  });
 }
 
 function upsert<T extends BindingInput>(items: readonly T[], item: T): T[] {

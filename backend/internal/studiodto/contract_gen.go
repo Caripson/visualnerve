@@ -740,6 +740,7 @@ func (*StudioActionCueRemove) isStudioActionVariant()                {}
 func (*StudioActionKeyframeUpsert) isStudioActionVariant()           {}
 func (*StudioActionKeyframeRemove) isStudioActionVariant()           {}
 func (*StudioActionBehaviorDefinitionUpsert) isStudioActionVariant() {}
+func (*StudioActionBehaviorDefinitionRemove) isStudioActionVariant() {}
 func (*StudioActionBehaviorBindingUpsert) isStudioActionVariant()    {}
 func (*StudioActionBehaviorBindingRemove) isStudioActionVariant()    {}
 func (*StudioActionPhysicsEnable) isStudioActionVariant()            {}
@@ -795,6 +796,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "spanId", "property", "keyframe"}, path: []string{"type"}, values: []string{"keyframe.upsert"}},
 	{token: objectToken, required: []string{"type", "trackId", "keyframeId"}, path: []string{"type"}, values: []string{"keyframe.remove"}},
 	{token: objectToken, required: []string{"type", "scope", "definition"}, path: []string{"type"}, values: []string{"behavior.definition.upsert"}},
+	{token: objectToken, required: []string{"type", "definitionId"}, path: []string{"type"}, values: []string{"behavior.definition.remove"}},
 	{token: objectToken, required: []string{"type", "target", "binding"}, path: []string{"type"}, values: []string{"behavior.binding.upsert"}},
 	{token: objectToken, required: []string{"type", "target", "bindingId"}, path: []string{"type"}, values: []string{"behavior.binding.remove"}},
 	{token: objectToken, required: []string{"type", "spriteId"}, path: []string{"type"}, values: []string{"physics.enable"}},
@@ -900,26 +902,28 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 	case 41:
 		decoded = new(StudioActionBehaviorDefinitionUpsert)
 	case 42:
-		decoded = new(StudioActionBehaviorBindingUpsert)
+		decoded = new(StudioActionBehaviorDefinitionRemove)
 	case 43:
-		decoded = new(StudioActionBehaviorBindingRemove)
+		decoded = new(StudioActionBehaviorBindingUpsert)
 	case 44:
-		decoded = new(StudioActionPhysicsEnable)
+		decoded = new(StudioActionBehaviorBindingRemove)
 	case 45:
-		decoded = new(StudioActionPhysicsLink)
+		decoded = new(StudioActionPhysicsEnable)
 	case 46:
-		decoded = new(StudioActionPhysicsBodyUpdate)
+		decoded = new(StudioActionPhysicsLink)
 	case 47:
-		decoded = new(StudioActionPhysicsBodyRemove)
+		decoded = new(StudioActionPhysicsBodyUpdate)
 	case 48:
-		decoded = new(StudioActionPhysicsWorldUpdate)
+		decoded = new(StudioActionPhysicsBodyRemove)
 	case 49:
-		decoded = new(StudioActionPhysicsScenarioUpsert)
+		decoded = new(StudioActionPhysicsWorldUpdate)
 	case 50:
-		decoded = new(StudioActionPhysicsScenarioRemove)
+		decoded = new(StudioActionPhysicsScenarioUpsert)
 	case 51:
-		decoded = new(StudioActionPhysicsMaterialUpdate)
+		decoded = new(StudioActionPhysicsScenarioRemove)
 	case 52:
+		decoded = new(StudioActionPhysicsMaterialUpdate)
+	case 53:
 		decoded = new(StudioActionPhysicsGravityUpdate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -1016,28 +1020,30 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 40
 	case *StudioActionBehaviorDefinitionUpsert:
 		expected = 41
-	case *StudioActionBehaviorBindingUpsert:
+	case *StudioActionBehaviorDefinitionRemove:
 		expected = 42
-	case *StudioActionBehaviorBindingRemove:
+	case *StudioActionBehaviorBindingUpsert:
 		expected = 43
-	case *StudioActionPhysicsEnable:
+	case *StudioActionBehaviorBindingRemove:
 		expected = 44
-	case *StudioActionPhysicsLink:
+	case *StudioActionPhysicsEnable:
 		expected = 45
-	case *StudioActionPhysicsBodyUpdate:
+	case *StudioActionPhysicsLink:
 		expected = 46
-	case *StudioActionPhysicsBodyRemove:
+	case *StudioActionPhysicsBodyUpdate:
 		expected = 47
-	case *StudioActionPhysicsWorldUpdate:
+	case *StudioActionPhysicsBodyRemove:
 		expected = 48
-	case *StudioActionPhysicsScenarioUpsert:
+	case *StudioActionPhysicsWorldUpdate:
 		expected = 49
-	case *StudioActionPhysicsScenarioRemove:
+	case *StudioActionPhysicsScenarioUpsert:
 		expected = 50
-	case *StudioActionPhysicsMaterialUpdate:
+	case *StudioActionPhysicsScenarioRemove:
 		expected = 51
-	case *StudioActionPhysicsGravityUpdate:
+	case *StudioActionPhysicsMaterialUpdate:
 		expected = 52
+	case *StudioActionPhysicsGravityUpdate:
+		expected = 53
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -2705,6 +2711,12 @@ type StudioActionBehaviorDefinitionUpsert struct {
 	Definition StudioDefinitionInput `json:"definition"`
 	Scope      string                `json:"scope"`
 	Type       string                `json:"type"`
+}
+
+// StudioActionBehaviorDefinitionRemove. Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.
+type StudioActionBehaviorDefinitionRemove struct {
+	DefinitionID string `json:"definitionId"`
+	Type         string `json:"type"`
 }
 
 type StudioActionBehaviorBindingUpsert struct {

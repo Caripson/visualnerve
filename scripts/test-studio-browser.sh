@@ -17,5 +17,6 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   bridge-lifecycle.spec.ts \
   cast.spec.ts \
   cast-behavior-attachments.spec.ts \
+  cast-behavior-library.spec.ts \
   dock.spec.ts \
   explore.spec.ts

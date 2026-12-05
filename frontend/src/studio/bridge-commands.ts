@@ -23,6 +23,7 @@ import {
 } from './authoring';
 import {
   removeStudioBehaviorBinding,
+  removeStudioBehaviorDefinition,
   saveStudioBehaviorDefinition,
   setStudioBehaviorBinding,
   type StudioBehaviorTarget,
@@ -156,6 +157,7 @@ const actionFields = {
   'keyframe.upsert': ['spanId', 'property', 'keyframe'],
   'keyframe.remove': ['trackId', 'keyframeId'],
   'behavior.definition.upsert': ['scope', 'definition'],
+  'behavior.definition.remove': ['definitionId'],
   'behavior.binding.upsert': ['target', 'binding'],
   'behavior.binding.remove': ['target', 'bindingId'],
   'physics.enable': ['spriteId'],
@@ -767,6 +769,10 @@ function applyAction(
         source: definition.source,
       });
       return done(next, id);
+    }
+    case 'behavior.definition.remove': {
+      const id = identifier(input.definitionId, `${path}.definitionId`);
+      return done(removeStudioBehaviorDefinition(graph, id), id);
     }
     case 'behavior.binding.upsert': {
       const target = behaviorTarget(input.target, `${path}.target`);

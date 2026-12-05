@@ -313,6 +313,8 @@ func addStudioSchemas(schemas object) {
 		action["description"] = cleanup + " Returns the requested UUID as id, including when the target is already absent."
 		return action
 	}
+	removeDefinition := behaviorAction("behavior.definition.remove", []string{"definitionId"}, object{"definitionId": behaviorID()})
+	removeDefinition["description"] = "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected."
 	spriteOrder := behaviorChoice("forward", "backward", "front", "back")
 	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
 	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
@@ -384,6 +386,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("keyframe.upsert", []string{"spanId", "property", "keyframe"}, object{"spanId": id, "property": property, "keyframe": ref("StudioKeyframe")}),
 		behaviorAction("keyframe.remove", []string{"trackId", "keyframeId"}, object{"trackId": id, "keyframeId": id}),
 		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame"), "definition": ref("StudioDefinitionInput")}),
+		removeDefinition,
 		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": ref("StudioBehaviorTarget"), "binding": ref("StudioBindingInput")}),
 		behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id}),
 		enablePhysics,

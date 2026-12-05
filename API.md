@@ -442,6 +442,8 @@ Send `{"kind":"replay"}` to a paused or completed Studio run's controls to verif
 
 Where `capabilities.spanBehaviorBindings` is available, a `{spanId}` target in `behavior.binding.upsert` or `behavior.binding.remove` addresses an exact saved Score span. The browser derives the sprite from the span. [Behavior binding targets](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+When `capabilities.authoringActions` includes `behavior.definition.remove`, use it with `definitionId` to delete a Studio v4 source and its sprite, span, frame and native bindings in one undoable edit. An absent definition is a no-op. [Saved Behavior editing](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 `POST /diagrams/{diagramId}/studio/runs` validates enabled Studio v4 attachment scopes, parameters and statically known physics and Explore arguments at the saved revision before reserving a worker. A capture supports up to 500 sprite, span and frame attachments. An invalid known host argument returns `422 STUDIO_BEHAVIOR_INVALID_PARAMETERS` with the attachment path and source position. Player preparation runs the same checks on its published selection. [Run start validation](docs/STUDIO_DEV_MCP.md#start-a-studio-run)
 
 To initialize a fresh capture at an exact Score position, send `start: {sceneId, frame}` with the saved `baseVersion`. Choose `scenarioId` and `physicsScenarioId` independently. With `capabilities.replacePreview`, include `replacePreview: {runId, snapshotId}` from the current run's published preview and use its exact position as `start`. The previous run stays available until the candidate is ready. Success returns 201 with a new paused run at tick zero. An identical retry with the retained operation ID returns the same start response. [Replace a Score preview](docs/STUDIO_DEV_MCP.md#replace-a-score-preview)
@@ -586,6 +588,8 @@ Read `GET /diagrams/{diagramId}/behaviors` for the portable `definitions`, order
 ```
 
 `definition.update` and `definition.remove` act on `definitionId`. `binding.attach` accepts `definitionId`, `nodeId`, optional `enabled` and typed `parameters`. `binding.update`, `binding.move` (`up` or `down` on the same node), and `binding.remove` act on `bindingId`. Use returned canonical IDs as JSON values, including non-UUID definition or binding IDs from older files. IDs are stable through ordinary edits. A prospective parameter must have its declared type and refer to an existing node or resource when required. An incomplete binding can stay disabled. Existing definitions retain their language version. Definition removal cascades to its own bindings in one commit.
+
+Removing a Studio v4 definition through this route returns `422 BEHAVIOR_STUDIO_DEFINITION`. Use the Studio authoring action `behavior.definition.remove` for that source and its attachments.
 
 A successful mutation returns the authoritative `Graph`. Writes require Read + write and keep the original browser grant and session through commit. The current diagram has no active collaboration room for these model operations. Missing `baseVersion` returns 428 `VERSION_REQUIRED`, a stale version 409 `VERSION_CONFLICT`, and unknown IDs 404 `BEHAVIOR_REFERENCE_NOT_FOUND`. Invalid source and binding semantics return 422 with `error`, `code` and `issues`. Draft and enabled values are portable. Execution requires explicit human review in the open browser tab.
 

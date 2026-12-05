@@ -92,10 +92,12 @@ func addBehaviorSchemas(schemas object) {
 	})
 	create := behaviorAction("definition.create", []string{"name", "version"}, object{"name": name, "version": version, "source": source, "draftSource": source})
 	create["anyOf"] = []any{object{"required": []string{"source"}}, object{"required": []string{"draftSource"}}}
+	remove := behaviorAction("definition.remove", []string{"definitionId"}, object{"definitionId": behaviorID()})
+	remove["description"] = "Remove a native Behavior definition and its native bindings. For a Studio v4 definition this action returns 422 BEHAVIOR_STUDIO_DEFINITION. Use behavior.definition.remove in a Studio authoring batch."
 	schemas["BehaviorAction"] = object{"oneOf": []any{
 		create,
 		behaviorAction("definition.update", []string{"definitionId"}, object{"definitionId": behaviorID(), "name": name, "version": version, "source": source, "draftSource": object{"oneOf": []any{source, object{"type": "null"}}}}),
-		behaviorAction("definition.remove", []string{"definitionId"}, object{"definitionId": behaviorID()}),
+		remove,
 		behaviorAction("binding.attach", []string{"definitionId", "nodeId"}, object{"definitionId": behaviorID(), "nodeId": object{"type": "string", "format": "uuid"}, "enabled": boolType, "parameters": params}),
 		behaviorAction("binding.update", []string{"bindingId"}, object{"bindingId": behaviorID(), "enabled": boolType, "parameters": params}),
 		behaviorAction("binding.move", []string{"bindingId", "direction"}, object{"bindingId": behaviorID(), "direction": behaviorChoice("up", "down")}),

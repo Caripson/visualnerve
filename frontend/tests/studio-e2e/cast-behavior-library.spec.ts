@@ -1,9 +1,33 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import type { StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-behaviors.json', import.meta.url));
+
+function expectDefinitionDeleted(before: StudioEnvelope, next: StudioEnvelope, name: string) {
+  const library = before.graph.diagram.settings.behaviors!;
+  const target = library.definitions.find((definition) => definition.name === name)!;
+  expect(next.graph.diagram.settings.behaviors).toEqual({
+    definitions: library.definitions.filter(({ id }) => id !== target.id),
+    bindings: library.bindings.filter(({ definitionId }) => definitionId !== target.id),
+  });
+  const project = authored(before);
+  const { behaviorInstances = [], frameBehaviors = [], ...remaining } = authored(next);
+  expect({ ...remaining, behaviorInstances, frameBehaviors }).toEqual({
+    ...project,
+    behaviorInstances: (project.behaviorInstances ?? []).filter(
+      ({ definitionId }) => definitionId !== target.id,
+    ),
+    frameBehaviors: (project.frameBehaviors ?? []).filter(
+      ({ definitionId }) => definitionId !== target.id,
+    ),
+  });
+  expect(next.graph.simulation).toEqual(before.graph.simulation);
+}
 
 for (const compact of [false, true]) {
   test(`opens a native Behavior from Cast in the ${compact ? 'compact' : 'regular'} toolbar`, async ({
@@ -74,6 +98,99 @@ test('Cast opens the exact saved Studio sprite, frame and model source', async (
   await expect(
     page.getByRole('button', { name: 'Allow Watch checkout queue', exact: true }),
   ).toBeVisible();
+});
+
+test('deleting a Studio definition from the native Behavior library removes its frame attachment', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByText('Behaviors (4)', { exact: true }).click();
+  const before = await exportStudio(page);
+
+  await cast.getByRole('button', { name: 'Open Behavior library', exact: true }).click();
+  const library = page.getByRole('dialog', { name: 'Behavior library menu', exact: true });
+  const name = 'Present the rush';
+  await library.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  await library.getByRole('button', { name: 'Delete definition', exact: true }).click();
+  await expect(library.getByRole('list', { name: 'Behavior attachments to remove' })).toHaveText(
+    'Score frames (1)',
+  );
+  await library.getByRole('button', { name: 'Confirm deletion', exact: true }).click();
+  await expect(library.getByRole('article', { name, exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(library).toBeHidden();
+
+  expectDefinitionDeleted(before, await exportStudio(page), name);
+});
+
+test('Cast deletes a reusable source with sprite and span attachments in one undoable edit', async ({
+  page,
+}) => {
+  const input = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const project = authored(input);
+  const [spriteBinding] = project.behaviorInstances!;
+  project.behaviorInstances!.push({
+    ...spriteBinding,
+    id: randomUUID(),
+    spanId: project.spans.find(({ spriteId }) => spriteId === spriteBinding.spriteId)!.id,
+    enabled: false,
+    parameters: { opacity: 60 },
+  });
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'studio-definition-deletion.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(input)),
+  });
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByText('Behaviors (4)', { exact: true }).click();
+  const before = await exportStudio(page);
+
+  const name = 'Checkout staff opacity';
+  const remove = cast.getByRole('button', {
+    name: `Delete Behavior definition · ${name}`,
+    exact: true,
+  });
+  const dialog = page.getByRole('dialog', { name: 'Delete Behavior definition', exact: true });
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await remove.press('Enter');
+  await expect(dialog.getByText(name, { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole('list', { name: 'Behavior attachments to remove' }).getByRole('listitem'),
+  ).toHaveText(['Stage sprites (2)', 'Score spans (1)']);
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(dialog).toBeHidden();
+  await expect(remove).toBeFocused();
+
+  const kept = await exportStudio(page);
+  expect(kept.graph.diagram.settings.behaviors).toEqual(before.graph.diagram.settings.behaviors);
+  expect(authored(kept)).toEqual(authored(before));
+
+  await remove.press('Enter');
+  await dialog.getByRole('button', { name: 'Delete definition', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(cast.getByText('Behaviors (3)', { exact: true })).toBeVisible();
+  expectDefinitionDeleted(before, await exportStudio(page), name);
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(remove).toBeVisible();
+  const restored = await exportStudio(page);
+  expect(restored.graph.diagram.settings.behaviors).toEqual(
+    before.graph.diagram.settings.behaviors,
+  );
+  expect(authored(restored)).toEqual(authored(before));
+
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(cast.getByText('Behaviors (3)', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(cast.getByText('Behaviors (3)', { exact: true })).toBeVisible();
+  expectDefinitionDeleted(before, await exportStudio(page), name);
 });
 
 test('Cast creates and edits reusable Studio source with no scene or sprite', async ({ page }) => {
