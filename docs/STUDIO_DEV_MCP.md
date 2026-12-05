@@ -373,6 +373,82 @@ Pause a started run or wait for completion and close any Score preview. Choose *
 
 For native shared-staff reinforcement, apply reviewed Work-node Behaviors through the ordinary versioned Behavior commands. Request `useModelBehaviors: true` to capture these bindings with the selected scenario's enabled flags and parameter overrides. Supply `queueSignals.closeReserveNodeId` using the canonical Work ID when the scenario should close that reserve at its lower crossing. Review each exact participating model source separately in the browser. [Behavior commands](BEHAVIOR_LANGUAGE_CONTRACT.md)
 
+## Create markerless network redundancy through MCP
+
+With **Read + write**, call `POST /diagrams` with `{"name":"Redundancy from MCP","type":"process-simulator"}`. Read the new diagram's version with `GET /diagrams/{diagramId}`. Use it as `DIAGRAM_VERSION` in the following command and submit the output to `PUT /diagrams/{diagramId}/simulation`. The two outgoing router connections use portable aliases in both the rule and fallback.
+
+```bash
+node --input-type=module - "$DIAGRAM_VERSION" <<'JS'
+const work = (id, name) => ({
+  id, name, type: 'work', work: { processingSeconds: 0.35, capacity: 1, queueDiscipline: 'fifo' },
+});
+const edges = [
+  ['arrivals-router', 'arrivals', 'router'],
+  ['primary-route', 'router', 'primary'],
+  ['reserve-route', 'router', 'reserve'],
+  ['primary-delivered', 'primary', 'delivered'],
+  ['reserve-delivered', 'reserve', 'delivered'],
+].map(([id, sourceNodeId, targetNodeId]) => ({
+  id, sourceNodeId, targetNodeId, travelSeconds: 0.25,
+}));
+const model = {
+  type: 'process-simulator', schemaVersion: 1, currency: 'SEK',
+  description: 'One item arrives per second at the initial load. Connections take 0.25 seconds. The router tries the primary path, then the reserve. Arrivals fail at the router if both routes are closed.',
+  particleTypes: [{ id: 'item', name: 'Item', color: '#2563eb', revenue: 0,
+    complexity: { min: 1, max: 1 }, priority: 1 }],
+  nodes: [
+    { id: 'arrivals', name: 'Arrivals', type: 'source',
+      source: { particleTypeId: 'item', ratePerHour: 3600, distribution: 'regular' } },
+    { id: 'router', name: 'Route arrivals', type: 'router', router: {
+      mode: 'first-match', rules: [{ edgeId: 'primary-route' }], fallbackEdgeId: 'reserve-route',
+    } },
+    work('primary', 'Primary path'), work('reserve', 'Reserve path'),
+    { id: 'delivered', name: 'Delivered', type: 'outcome',
+      outcome: { status: 'completed', revenue: false } },
+  ],
+  edges, resources: [], improvements: [], scenarios: [],
+  defaults: { seed: 42, durationSeconds: 8 },
+};
+console.log(JSON.stringify({ baseVersion: Number(process.argv[2]), model }));
+JS
+```
+
+Save the returned graph body as `redundancy-graph.json`. Its canvas nodes and edges carry both their `externalId` alias and canonical `id`. The saved simulation uses the canonical IDs, including inside the router. Read `GET /diagrams/{diagramId}/studio` and use its current `baseVersion` below. Run the command once so the controls retain the same UUIDs at validation, commit and retry.
+
+```bash
+node --input-type=module - "$STUDIO_BASE_VERSION" redundancy-graph.json > redundancy-studio-batch.json <<'JS'
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const [version, path] = process.argv.slice(2);
+const { nodes, edges } = JSON.parse(readFileSync(path, 'utf8'));
+const route = (alias, label) => ({
+  label, unit: '', target: { kind: 'edge-enabled', edgeId: edges.find(({ externalId }) => externalId === alias).id },
+  input: { kind: 'boolean', initial: true },
+});
+const controls = [
+  {
+    label: 'Offered load', unit: 'items/hour',
+    target: { kind: 'source-rate', nodeId: nodes.find(({ externalId }) => externalId === 'arrivals').id },
+    input: { kind: 'number', initial: 3600, min: 0, max: 7200, step: 1800 },
+  },
+  route('primary-route', 'Primary route'), route('reserve-route', 'Reserve route'),
+];
+const actions = controls.map((control) => ({
+  type: 'exploreControl.upsert', control: { id: randomUUID(), ...control },
+}));
+console.log(JSON.stringify({ baseVersion: Number(version), actions }));
+JS
+```
+
+With the same write grant, send the generated batch as `data` to `POST /diagrams/{diagramId}/studio/commands/validate` and then to `POST /diagrams/{diagramId}/studio/commands`. Reserve an operation ID for the commit as in the checkout recipe. This markerless project contains native routing and typed Explore controls. Its playback requires no Behavior source approval.
+
+Open the diagram in the browser and choose **Explore**. Under **Edit Explore controls**, rename **Offered load** to **Traffic demand** and save it. After **Saved**, read the revised control and version through `GET /studio`. During playback, let one item take **Primary route**, switch it off and watch subsequent items take **Reserve route**. Switch off the reserve until a new delivery fails, then reopen it and watch deliveries resume.
+
+For an exact comparison across the editor, REST and MCP, stop that run first. For each API run, start paused with the current saved version, seed 42 and duration 8 seconds. Use `{"kind":"explore-set","controlId":"<saved UUID>","value":5400}` to set demand, then send the same kind of input to turn off primary, turn off reserve and reopen reserve. Send each input while paused and wait for it to be applied before the next. In the editor, apply those four changes before choosing **Play Explore**. Their input ticks are 0, 3, 6 and 9 (one millisecond apart). Play and compare the completed run at tick 24,000, including the input journal, model events and metrics. Route events use the reserve connection and the saved control definitions stay unchanged.
+
+To try the same run in Player, choose **Window → Export Player package**, select all three viewer controls and review the package with seed 42 and duration 8 seconds. Open the audience preview and apply the same four inputs before choosing **Play**. The completed Charts readout shows the reserve as the last route and the same number of deliveries.
+
 ## Send a Score signal
 
 Read `state.score.waits` from `GET /studio/runs/{runId}` to find a wait in the current playback since Reset. With **Read + write**, send `{"kind":"signal","signal":"rush","arrivalOrdinal":3}` to that run's `/controls` endpoint to address that occurrence. `arrivalOrdinal` is optional and accepts a positive safe integer. Omit it to address any live wait with the exact signal name.

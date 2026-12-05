@@ -6,7 +6,12 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { unzipSync } from 'fflate';
 import { blankGraph, newNode, type Diagram, type Graph } from '../../src/model/types';
 import type { PresentationRuntimeState } from '../../src/presentation/types';
-import type { StudioReplayVerification, StudioRunState } from '../../src/simulation/protocol';
+import { remapSimulationModel } from '../../src/simulation/copy';
+import type {
+  StudioReplayVerification,
+  StudioRunState,
+  StudioWorkerUpdate,
+} from '../../src/simulation/protocol';
 import type { TemplateRecord } from '../../src/storage/database';
 import { withStudioProject } from '../../src/studio/authoring';
 import type { StudioEnvelope, StudioExploreControl } from '../../src/studio/document';
@@ -36,6 +41,7 @@ import {
   openPresentationBindingFixture,
   presentationBindingFixture,
 } from './presentation-binding-fixture';
+import { openExport, preview, review } from './player-preview-fixtures';
 import {
   actor,
   approveScriptedStageSource,
@@ -4902,6 +4908,285 @@ test('replays a markerless redundancy run exactly through REST and MCP', async (
     expect((await mcp<StudioDocument>(studio)).activeRunId).toBeUndefined();
     expect(await rest<Graph>(graphPath)).toEqual(saved);
     expect(await mcp<Graph>(graphPath)).toEqual(saved);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('authors markerless redundancy from an ordinary diagram through the bridge', async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(120_000);
+  const bridge = new URL(bridgeOrigin!);
+  const title = 'Redundancy from MCP';
+  const options = { seed: 42, durationSeconds: 8 };
+  // Use the example's model and controls as authored input, with portable aliases on the wire.
+  const example = createStudioExploreExample('redundancy');
+  const submittedModel = remapSimulationModel(
+    { ...example.simulation!, defaults: options },
+    new Map(example.nodes.map(({ id, externalId }) => [id, externalId!])),
+    new Map(example.edges.map(({ id, externalId }) => [id, externalId!])),
+  );
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    expect(await mcp<Diagram[]>('/diagrams')).toEqual([]);
+    const diagram = await mcp<Diagram>(
+      '/diagrams',
+      'POST',
+      { type: 'process-simulator', name: title },
+      201,
+    );
+    const graphPath = `/diagrams/${diagram.id}`;
+    const modelPath = `${graphPath}/simulation`;
+    const studio = `${graphPath}/studio`;
+    const commits = `${studio}/commands`;
+    const runs = `${studio}/runs`;
+    expect(diagram.metadata.studioTemplate).toBeUndefined();
+    expect((await rest<StudioDocument>(studio)).project).toBeNull();
+    const installed = await mcp<Graph>(modelPath, 'PUT', {
+      baseVersion: diagram.version,
+      model: submittedModel,
+    });
+    const model = installed.simulation!;
+    const arrivals = installed.nodes.find(({ externalId }) => externalId === 'arrivals')!.id;
+    const primaryEdge = installed.edges.find(
+      ({ externalId }) => externalId === 'primary-route',
+    )!.id;
+    const reserveEdge = installed.edges.find(
+      ({ externalId }) => externalId === 'reserve-route',
+    )!.id;
+    const router = model.nodes.find((node) => node.type === 'router');
+    if (router?.type !== 'router') throw new Error('The saved model has no router.');
+    expect(router.router).toEqual({
+      mode: 'first-match',
+      rules: [{ edgeId: primaryEdge }],
+      fallbackEdgeId: reserveEdge,
+    });
+    for (const id of [arrivals, primaryEdge, reserveEdge, router.id]) {
+      expect(id).toMatch(/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i);
+    }
+    expect(await rest(modelPath)).toEqual(model);
+    const [load, primary, reserve] = getStudioProject(example)!.exploreControls!.map(
+      (control, index): StudioExploreControl => ({
+        ...control,
+        target:
+          index === 0
+            ? { kind: 'source-rate', nodeId: arrivals }
+            : { kind: 'edge-enabled', edgeId: index === 1 ? primaryEdge : reserveEdge },
+      }),
+    );
+    const empty = await mcp<StudioDocument>(studio);
+    expect(empty).toMatchObject({ baseVersion: installed.diagram.version, project: null });
+    const batch = {
+      baseVersion: empty.baseVersion,
+      actions: [load, primary, reserve].map((control) => ({
+        type: 'exploreControl.upsert',
+        control,
+      })),
+    };
+    expect(await rest(`${commits}/validate`, 'POST', batch)).toEqual({
+      diagramId: diagram.id,
+      baseVersion: empty.baseVersion,
+      actionCount: 3,
+    });
+    expect(await mcp(studio)).toEqual(empty);
+    const { operationId } = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const savedBatch = await mcp<AuthoringResult>(commits, 'POST', batch, 200, operationId);
+    expect(savedBatch.results).toHaveLength(3);
+    expect(await rest(commits, 'POST', batch, 200, operationId)).toEqual(savedBatch);
+    expect(await mcp<StudioDocument>(studio)).toMatchObject({
+      project: { scenes: [], exploreControls: [load, primary, reserve] },
+      definitions: [],
+    });
+
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    const mode = page.getByRole('group', { name: 'Studio mode', exact: true });
+    await mode.getByRole('button', { name: 'Explore', exact: true }).click();
+    const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    await inspector.getByText('Edit Explore controls', { exact: true }).click();
+    const editor = inspector.getByRole('region', { name: 'Explore authoring', exact: true });
+    await editor
+      .getByRole('combobox', { name: 'Explore control', exact: true })
+      .selectOption(load.id);
+    const editedLoad = { ...load, label: 'Traffic demand' };
+    await editor.getByLabel('Control label', { exact: true }).fill(editedLoad.label);
+    await editor.getByRole('button', { name: 'Save control', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project?.exploreControls)
+      .toEqual([editedLoad, primary, reserve]);
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+    const controls = inspector.getByRole('region', { name: 'Explore controls', exact: true });
+    const play = inspector.getByRole('button', { name: 'Play Explore', exact: true });
+    const stop = inspector.getByRole('button', { name: 'Stop Explore', exact: true });
+    const route = (label: string, area = controls) =>
+      area.getByRole('checkbox', { name: label, exact: true });
+    const charts = page.getByRole('region', { name: 'Charts Explore readout', exact: true });
+    const lastRoute = (label: string) => charts.getByText(`Last route: ${label}`, { exact: true });
+    const currentRun = async () => (await rest<StudioDocument>(studio)).activeRunId;
+    const saved = await rest<Graph>(graphPath);
+    const start = { ...options, baseVersion: saved.diagram.version };
+    const closePrimary = { kind: 'explore-set', controlId: primary.id, value: false };
+    const closeReserve = { kind: 'explore-set', controlId: reserve.id, value: false };
+    const openReserve = { ...closeReserve, value: true };
+
+    await play.click();
+    await expect.poll(currentRun).toBeDefined();
+    const liveRunId = (await currentRun())!;
+    const read = () => rest<Run>(`${runs}/${liveRunId}`);
+    await expect(lastRoute(primary.label)).toBeVisible();
+    await route(primary.label).click();
+    await expect(lastRoute(reserve.label)).toBeVisible();
+    await route(reserve.label).click();
+    await expect(lastRoute('No open route')).toBeVisible();
+    await expect
+      .poll(async () => (await read()).state?.model.metrics.failed ?? 0)
+      .toBeGreaterThan(0);
+    const outage = (await read()).state!;
+    await route(reserve.label).click();
+    await expect(lastRoute(reserve.label)).toBeVisible();
+    await expect
+      .poll(async () => (await read()).state?.model.metrics.completed ?? 0)
+      .toBeGreaterThan(outage.model.metrics.completed);
+    const recovered = (await read()).state!;
+    expect(recovered.inputs).toEqual(
+      [closePrimary, closeReserve, openReserve].map((intent, index) => ({
+        intent,
+        sequence: index + 1,
+        tick: expect.any(Number),
+      })),
+    );
+    await stop.click();
+    await expect.poll(currentRun).toBeUndefined();
+
+    // At rest every Explore input advances to its one-millisecond boundary and pauses again.
+    // Repeat the same tape before Play to compare the complete worker result at the same horizon.
+    const tape = [
+      { kind: 'explore-set', controlId: load.id, value: 5400 },
+      closePrimary,
+      closeReserve,
+      openReserve,
+    ];
+    const expectedInputs = tape.map((intent, index) => ({
+      intent,
+      sequence: index + 1,
+      tick: (index * studioScoreTicksPerSecond) / 1000,
+    }));
+    const uiInput = async (index: number, area = controls) => {
+      if (index === 0) {
+        const numeric = area.getByRole('article', { name: editedLoad.label, exact: true });
+        await numeric.getByRole('spinbutton').fill('5400');
+        await numeric
+          .getByRole('button', { name: `Apply ${editedLoad.label}`, exact: true })
+          .click();
+      } else {
+        await route(index === 1 ? primary.label : reserve.label, area).click();
+      }
+    };
+    const completedRuns: StudioRunState[] = [];
+    for (const host of ['ui', 'rest', 'mcp'] as const) {
+      const send = host === 'mcp' ? mcp : rest;
+      let runId: string;
+      if (host === 'ui') {
+        await uiInput(0);
+        await expect.poll(currentRun).toBeDefined();
+        runId = (await currentRun())!;
+      } else {
+        runId = (await send<Run>(runs, 'POST', start, 201)).id;
+      }
+      const path = `${runs}/${runId}`;
+      const control = `${path}/controls`;
+      const readRun = () => send<Run>(path);
+      for (const [index, intent] of tape.entries()) {
+        if (host !== 'ui') await send(control, 'POST', intent);
+        else if (index > 0) await uiInput(index);
+        await expect.poll(readRun).toMatchObject({
+          ...start,
+          status: 'paused',
+          state: { tick: expectedInputs[index].tick, inputs: expectedInputs.slice(0, index + 1) },
+        });
+      }
+      if (host === 'ui') await play.click();
+      else await send(control, 'POST', { kind: 'play' });
+      await expect
+        .poll(async () => (await readRun()).status, { timeout: 15_000 })
+        .toBe('completed');
+      completedRuns.push((await readRun()).state!);
+      if (host === 'ui') await stop.click();
+      else await send(control, 'POST', { kind: 'stop' });
+      await expect.poll(currentRun).toBeUndefined();
+    }
+    const [ui, restRun, mcpRun] = completedRuns;
+    expect(restRun).toEqual(ui);
+    expect(mcpRun).toEqual(ui);
+    expect(ui.tick).toBe(options.durationSeconds * studioScoreTicksPerSecond);
+    expect(ui.inputs).toEqual(expectedInputs);
+    expect(ui.model.metrics).toMatchObject({ failed: 0, completed: expect.any(Number) });
+    expect(ui.model.metrics.completed).toBeGreaterThan(0);
+    const chosenEdges = ui.model.events
+      .filter(({ type, nodeId }) => type === 'PARTICLE_ROUTED' && nodeId === router.id)
+      .map(({ edgeId }) => edgeId);
+    expect([...new Set(chosenEdges)]).toEqual([reserveEdge]);
+    expect(await mcp<Graph>(graphPath)).toEqual(saved);
+
+    await page.context().addInitScript(() => {
+      const observed = window as Window & { redundancyState?: StudioRunState };
+      window.Worker = class extends window.Worker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
+            if (data.kind === 'studio-state') observed.redundancyState = data.state;
+          });
+        }
+      };
+    });
+    const dialog = await openExport(page);
+    for (const { label } of [editedLoad, primary, reserve]) {
+      await dialog.getByRole('checkbox', { name: label, exact: true }).check();
+    }
+    const contents = await review(dialog);
+    await expect(contents.getByText(/^Seed 42 · 8 s\b/)).toBeVisible();
+    const { tab, player } = await preview(page.context(), dialog, title);
+    try {
+      const audience = player.getByRole('region', { name: 'Explore controls', exact: true });
+      const readPlayer = () =>
+        tab.evaluate(
+          () => (window as Window & { redundancyState?: StudioRunState }).redundancyState,
+        );
+      for (const [index, boundary] of expectedInputs.entries()) {
+        await uiInput(index, audience);
+        await expect.poll(readPlayer).toMatchObject({
+          status: 'paused',
+          tick: boundary.tick,
+          inputs: expectedInputs.slice(0, index + 1),
+        });
+      }
+      await player.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed', {
+        timeout: 15_000,
+      });
+      expect(await readPlayer()).toEqual(ui);
+      const audienceCharts = player.getByRole('region', {
+        name: 'Charts Explore readout',
+        exact: true,
+      });
+      await expect(
+        audienceCharts.getByText('Last route: Reserve route', { exact: true }),
+      ).toBeVisible();
+      await expect(
+        audienceCharts.getByText(`Delivered: ${ui.model.metrics.completed}`, { exact: true }),
+      ).toBeVisible();
+    } finally {
+      await tab.close();
+    }
   } finally {
     await request.dispose();
   }
