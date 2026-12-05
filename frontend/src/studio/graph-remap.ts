@@ -15,6 +15,7 @@ import {
 import { studioScopedPrograms } from './behavior-references';
 import {
   createStudioIdMap,
+  getStudioProject,
   readStudioRemapSource,
   StudioDocumentError,
   studioCollections,
@@ -25,6 +26,33 @@ import {
 } from './document';
 
 type ReferenceMaps = Parameters<typeof remapStudioBehaviorDefinitionReferences>[1];
+
+/** These authored references can outlive a removed Chart node or connection. */
+export function danglingStudioChartReferences(graph: Graph) {
+  const project = getStudioProject(graph);
+  if (
+    !project ||
+    (!project.propertyBindings?.length &&
+      !project.exploreControls?.length &&
+      !project.explainSteps?.length)
+  )
+    return;
+  const nodes = new Set<string>();
+  const edges = new Set<string>();
+  for (const { source } of project.propertyBindings ?? [])
+    if (source.kind === 'work') nodes.add(source.nodeId);
+  for (const { target } of project.exploreControls ?? []) {
+    if (target.kind === 'edge-enabled') edges.add(target.edgeId);
+    else nodes.add(target.nodeId);
+  }
+  for (const step of project.explainSteps ?? []) {
+    for (const id of step.nodeIds) nodes.add(id);
+    for (const id of step.edgeIds) edges.add(id);
+  }
+  for (const { id } of graph.nodes) nodes.delete(id);
+  for (const { id } of graph.edges) edges.delete(id);
+  if (nodes.size || edges.size) return { nodes: [...nodes], edges: [...edges] };
+}
 
 function remapStudioBehaviors(
   graph: Graph,

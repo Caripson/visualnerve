@@ -68,7 +68,7 @@ import { understandingActions } from './understanding-actions';
 import { remapStoryboard, pruneStoryboard } from '../presentation/storyboard';
 import { remapBuildSpecification } from '../export/build-specification';
 import { remapOverview } from '../overview/copy';
-import { backupGraphIdentity, type BackupGraphMapping } from './backup-identity';
+import type { BackupGraphIdentity, BackupGraphMapping } from './backup-identity';
 import { remapSimulationModel } from '../simulation/copy';
 import { pruneBehaviorBindings, remapBehaviorLibrary } from '../behaviors/document';
 import { BEHAVIOR_TEMPLATE_SETTING, mergeUserBehaviorTemplates } from '../behaviors/templates';
@@ -87,8 +87,8 @@ import { remapNotationGraph } from '../notation/remap';
 import { NotationLifecycle } from '../notation/lifecycle';
 import { notationAttachmentMoves } from '../notation/attachments';
 import { documentProfilePreference } from '../collaboration/profile-preference';
-import { createStudioIdMap, getStudioProject, type StudioIdMap } from '../studio/document';
-import { remapStudioGraph } from '../studio/graph-remap';
+import { createStudioIdMap, getStudioProject } from '../studio/document';
+import { danglingStudioChartReferences, remapStudioGraph } from '../studio/graph-remap';
 import { studioDevEnabled } from '../studio/feature';
 import {
   decodeWorkspaceTransfer,
@@ -612,7 +612,11 @@ export class Repository {
   private async importPreparedGraph(
     source: Graph,
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
-    studioIds?: StudioIdMap,
+    backup?: {
+      identity: BackupGraphIdentity;
+      nodeIds: ReadonlySet<string>;
+      edgeIds: ReadonlySet<string>;
+    },
   ): Promise<Graph> {
     const collaboration = source?.diagram?.collaboration
       ? await import('../collaboration/model/remap')
@@ -653,9 +657,23 @@ export class Repository {
           !!(await scope.diagrams.get(graph.diagram.id)) ||
           (await scope.nodes.bulkGet(graph.nodes.map((node) => node.id))).some(Boolean) ||
           (await scope.edges.bulkGet(graph.edges.map((edge) => edge.id))).some(Boolean);
-        const nodeIds = new Map(
-          graph.nodes.map((node) => [node.id, collision ? crypto.randomUUID() : node.id]),
-        );
+        const nodeIds = backup?.identity.nodes ?? new Map<string, string>();
+        const edgeIds = backup?.identity.edges ?? new Map<string, string>();
+        for (const { id } of graph.nodes) nodeIds.set(id, collision ? crypto.randomUUID() : id);
+        for (const { id } of graph.edges) edgeIds.set(id, collision ? crypto.randomUUID() : id);
+        const dangling = (collision || backup) && danglingStudioChartReferences(graph);
+        if (dangling) {
+          const usedNodes = collision ? [] : await scope.nodes.bulkGet(dangling.nodes);
+          const usedEdges = collision ? [] : await scope.edges.bulkGet(dangling.edges);
+          dangling.nodes.forEach((id, index) => {
+            const reserved = collision || usedNodes[index] || backup?.nodeIds.has(id);
+            nodeIds.set(id, reserved ? crypto.randomUUID() : id);
+          });
+          dangling.edges.forEach((id, index) => {
+            const reserved = collision || usedEdges[index] || backup?.edgeIds.has(id);
+            edgeIds.set(id, reserved ? crypto.randomUUID() : id);
+          });
+        }
         if (collision) graph.diagram.id = crypto.randomUUID();
         const sourceIds = new Map<string, string>();
         for (const source of graphDatasets(graph)) {
@@ -671,9 +689,6 @@ export class Repository {
           ownerIds: node.ownerIds.map((id) => ownerIds.get(id)!),
           ownerId: node.ownerIds[0] ? ownerIds.get(node.ownerIds[0]) : undefined,
         }));
-        const edgeIds = new Map(
-          graph.edges.map((edge) => [edge.id, collision ? crypto.randomUUID() : edge.id]),
-        );
         graph.edges = graph.edges.map((edge) => ({
           ...edge,
           id: edgeIds.get(edge.id)!,
@@ -692,7 +707,7 @@ export class Repository {
           remapStudioGraph(graph, nodeIds, {
             clone: collision,
             edgeIds,
-            idMap: studioIds,
+            idMap: backup?.identity.studio,
             relatedIds: [ownerIds, sourceIds],
           }),
         );
@@ -813,14 +828,16 @@ export class Repository {
         for (const table of scope.tables) await table.clear();
       }
       const diagrams = new Set(backup.diagrams.map((diagram) => diagram.id));
+      const backupNodeIds = new Set(backup.nodes.map(({ id }) => id));
+      const backupEdgeIds = new Set(backup.edges.map(({ id }) => id));
       const datasets = backup.datasets ?? [];
       const simulationModels = backup.simulationModels ?? [];
       if (
         diagrams.size !== backup.diagrams.length ||
         backup.nodes.some((node) => !diagrams.has(node.diagramId)) ||
         backup.edges.some((edge) => !diagrams.has(edge.diagramId)) ||
-        new Set(backup.nodes.map((node) => node.id)).size !== backup.nodes.length ||
-        new Set(backup.edges.map((edge) => edge.id)).size !== backup.edges.length ||
+        backupNodeIds.size !== backup.nodes.length ||
+        backupEdgeIds.size !== backup.edges.length ||
         new Set(backup.owners.map((owner) => owner.id)).size !== backup.owners.length ||
         datasets.some(
           (dataset) => !dataset || typeof dataset !== 'object' || !diagrams.has(dataset.diagramId),
@@ -904,15 +921,19 @@ export class Repository {
           ...(additional.length ? { datasets: additional } : {}),
         };
         if (ownerIdsChanged) remapStudioGraph(sourceGraph, new Map(), { relatedIds: [ownerIds] });
-        const studioIds =
-          sourceGraph.diagram.settings.studio === undefined ? undefined : createStudioIdMap();
-        const importedGraph = await scoped.importPreparedGraph(sourceGraph, undefined, studioIds);
-        graphs.push(importedGraph);
-        archiveMappings.push({
-          sourceGraph,
-          importedGraph,
-          identity: backupGraphIdentity(sourceGraph, importedGraph, studioIds),
+        const identity: BackupGraphIdentity = {
+          nodes: new Map(),
+          edges: new Map(),
+          studio:
+            sourceGraph.diagram.settings.studio === undefined ? undefined : createStudioIdMap(),
+        };
+        const importedGraph = await scoped.importPreparedGraph(sourceGraph, undefined, {
+          identity,
+          nodeIds: backupNodeIds,
+          edgeIds: backupEdgeIds,
         });
+        graphs.push(importedGraph);
+        archiveMappings.push({ sourceGraph, importedGraph, identity });
       }
       await historyRestore?.importHistoryBackup(
         scope,

@@ -16,7 +16,7 @@ import { asWorkspaceStorage } from '../storage/adapter';
 import type { WorkspaceStorage } from '../storage/contracts';
 import { backupGraphIdentity, type BackupGraphMapping } from '../storage/backup-identity';
 import { createStudioIdMap } from '../studio/document';
-import { remapStudioGraph } from '../studio/graph-remap';
+import { danglingStudioChartReferences, remapStudioGraph } from '../studio/graph-remap';
 import { historyStoreNames } from './store';
 import {
   historyDigest,
@@ -378,6 +378,10 @@ async function importHistoryBackupData(
     for (const item of contents.values())
       if (item.diagramId === oldId) {
         const original = item.graph;
+        // A later processed snapshot can still contain the Chart object absent here.
+        const dangling = danglingStudioChartReferences(original);
+        for (const id of dangling?.nodes ?? []) identity(nodes, id);
+        for (const id of dangling?.edges ?? []) identity(edges, id);
         let graph: Graph = {
           ...original,
           diagram: { ...original.diagram, id: diagramId },

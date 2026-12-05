@@ -1,10 +1,12 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { blankGraph } from '../src/model/types';
+import { blankGraph, newEdge, newNode } from '../src/model/types';
 import { VaultCrypto } from '../src/security/vault-crypto';
 import { VaultLogicalRecordCodec } from '../src/security/vault-logical-record';
 import { VaultSession } from '../src/security/vault-session';
 import { VaultRecordStorage } from '../src/security/vault-storage';
+import { createSimulationGraph } from '../src/simulation/document';
+import { createBasicModel } from '../src/simulation/examples';
 import { EncryptedWorkspaceDatabase } from '../src/storage/encrypted-database';
 import { migrateWorkspace } from '../src/storage/migration';
 import { Repository } from '../src/storage/repository';
@@ -13,12 +15,18 @@ import { Workspace } from '../src/storage/workspace';
 import { withStudioProject } from '../src/studio/authoring';
 import type { StudioCastCollection } from '../src/studio/cast-collections';
 import { emptyStudioProject, getStudioProject, type StudioAssetV1 } from '../src/studio/document';
+import { upsertStudioExplainStep } from '../src/studio/explain-step-authoring';
+import {
+  getStudioExploreTargetIssue,
+  upsertStudioExploreControl,
+} from '../src/studio/explore-controls';
 import {
   drawStudioShape,
   enableStudioSpritePhysics,
   removeStudioPhysicsBody,
 } from '../src/studio/physics-authoring';
 import { upsertStudioPropertyBinding } from '../src/studio/property-binding-authoring';
+import { hasStudioPropertyBindingSource } from '../src/studio/property-binding-definition';
 import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/transfer';
 
 vi.mock(import('../src/studio/feature'), async (load) => ({
@@ -238,6 +246,148 @@ it('keeps archive-only body identity consistent with unavailable live bindings t
     getStudioProject((await repo.history.read(copy.diagram.id, restored.safetySnapshot.id)).graph),
   ).toEqual(current);
 });
+
+it.each(['copy', 'foreign identities', 'replace'] as const)(
+  'keeps missing Work and Chart edge references consistent with history through an encrypted backup (%s)',
+  async (operation) => {
+    const process = createSimulationGraph('Work-linked artwork', createBasicModel());
+    const model = process.simulation!;
+    const workId = model.nodes.find(({ type }) => type === 'work')!.id;
+    const routeId = model.edges.find(({ targetNodeId }) => targetNodeId === workId)!.id;
+    const { graph, spriteId } = drawStudioShape(process, 'rectangle', {
+      xPx: 15,
+      yPx: 25,
+      widthPx: 90,
+      heightPx: 65,
+    });
+    const bound = upsertStudioPropertyBinding(graph, {
+      id: crypto.randomUUID(),
+      spriteId,
+      source: { kind: 'work', nodeId: workId, metric: 'busy' },
+      min: 0,
+      max: 1,
+      target: { kind: 'opacity', from: 0, to: 1 },
+    });
+    const configured = upsertStudioExploreControl(bound, {
+      id: crypto.randomUUID(),
+      label: 'Incoming route',
+      help: '',
+      unit: '',
+      target: { kind: 'edge-enabled', edgeId: routeId },
+      input: { kind: 'boolean', initial: true },
+    });
+    const explained = upsertStudioExplainStep(configured, {
+      id: crypto.randomUUID(),
+      title: 'The Work card and its connection',
+      instruction: workId,
+      nodeIds: [workId],
+      edgeIds: [routeId],
+      pauseForExperiment: false,
+    });
+    const original = await repo.importGraph(explained);
+    await repo.history.create(original.diagram.id, {
+      baseVersion: original.diagram.version,
+      name: 'With Work',
+    });
+    const without = await repo.saveGraph(
+      {
+        ...original,
+        nodes: original.nodes.filter(({ id }) => id !== workId),
+        edges: original.edges.filter(
+          ({ sourceNodeId, targetNodeId }) => sourceNodeId !== workId && targetNodeId !== workId,
+        ),
+      },
+      original.diagram.version,
+    );
+    await repo.history.create(original.diagram.id, {
+      baseVersion: without.diagram.version,
+      name: 'Without Work',
+    });
+
+    const exportBytes = new TextEncoder().encode(
+      JSON.stringify(encodeWorkspaceTransfer(await db.backup())),
+    );
+    const backup = await cipher.encryptBackup(vault.header, vault.keys, exportBytes);
+    exportBytes.fill(0);
+    let foreignId: string | undefined;
+    if (operation === 'foreign identities') {
+      await repo.removeDiagram(original.diagram.id);
+      const unrelated = blankGraph('Another diagram');
+      const foreign = newNode(unrelated.diagram.id, { id: workId, title: 'Unrelated card' });
+      const peer = newNode(unrelated.diagram.id);
+      unrelated.nodes.push(foreign, peer);
+      unrelated.edges.push(newEdge(unrelated.diagram.id, peer.id, foreign.id, { id: routeId }));
+      foreignId = (await repo.importGraph(unrelated)).diagram.id;
+    }
+    const decrypted = await cipher.decryptBackup(vault.keys, JSON.parse(JSON.stringify(backup)));
+    const portable = decodeWorkspaceTransfer(JSON.parse(new TextDecoder().decode(decrypted)));
+    decrypted.fill(0);
+    const [imported] = await repo.restore(portable, operation === 'replace' ? 'replace' : 'merge');
+
+    await session.lock();
+    await session.unlock(password);
+    const live = await repo.getGraph(imported.diagram.id);
+    if (operation === 'copy') expect(live.diagram.id).not.toBe(original.diagram.id);
+    else expect(live.diagram.id).toBe(original.diagram.id);
+    const project = getStudioProject(live)!;
+    const [binding] = project.propertyBindings!;
+    const [control] = project.exploreControls!;
+    const [step] = project.explainSteps!;
+    const copiedWork = step.nodeIds[0];
+    const copiedRoute = step.edgeIds[0];
+    if (operation === 'replace') expect([copiedWork, copiedRoute]).toEqual([workId, routeId]);
+    else {
+      expect(copiedWork).not.toBe(workId);
+      expect(copiedRoute).not.toBe(routeId);
+    }
+    expect(binding.source).toEqual({ kind: 'work', nodeId: copiedWork, metric: 'busy' });
+    expect(control.target).toEqual({ kind: 'edge-enabled', edgeId: copiedRoute });
+    expect(step.instruction).toBe(workId);
+    expect(hasStudioPropertyBindingSource(binding.source, live.simulation, project.bodies)).toBe(
+      false,
+    );
+    expect(getStudioExploreTargetIssue(live, control)).toContain('needs a simulation connection');
+
+    const history = await repo.history.list(live.diagram.id);
+    const before = history.find(({ name }) => name === 'With Work')!;
+    const after = history.find(({ name }) => name === 'Without Work')!;
+    const archived = (await repo.history.read(live.diagram.id, before.id)).graph;
+    expect(archived.nodes.map(({ id }) => id)).toContain(copiedWork);
+    expect(archived.edges.map(({ id }) => id)).toContain(copiedRoute);
+    for (const snapshot of [before, after]) {
+      const archive = getStudioProject(
+        (await repo.history.read(live.diagram.id, snapshot.id)).graph,
+      )!;
+      expect(archive.propertyBindings).toEqual([binding]);
+      expect(archive.exploreControls).toEqual([control]);
+      expect(archive.explainSteps).toEqual([step]);
+    }
+    const restored = await repo.history.restore(live.diagram.id, before.id, {
+      baseVersion: live.diagram.version,
+    });
+    const restoredProject = getStudioProject(restored.graph)!;
+    expect(
+      getStudioExploreTargetIssue(restored.graph, restoredProject.exploreControls![0]),
+    ).toBeUndefined();
+    expect(
+      hasStudioPropertyBindingSource(
+        binding.source,
+        restored.graph.simulation,
+        restoredProject.bodies,
+      ),
+    ).toBe(true);
+    expect(
+      getStudioProject(
+        (await repo.history.read(live.diagram.id, restored.safetySnapshot.id)).graph,
+      ),
+    ).toEqual(project);
+    if (foreignId) {
+      const unrelated = await repo.getGraph(foreignId);
+      expect(unrelated.nodes.find(({ id }) => id === workId)?.title).toBe('Unrelated card');
+      expect(unrelated.edges.find(({ id }) => id === routeId)?.targetNodeId).toBe(workId);
+    }
+  },
+);
 
 it('treats a Cast-only workspace as existing work and validates catalog migration before replacement', async () => {
   const original = collection('Destination title cards');
