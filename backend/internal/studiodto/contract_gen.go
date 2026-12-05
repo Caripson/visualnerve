@@ -1082,6 +1082,7 @@ type StudioAuthoringCapabilities struct {
 	BehaviorFaultPause   *bool    `json:"behaviorFaultPause,omitempty"`
 	ChartActivation      *bool    `json:"chartActivation,omitempty"`
 	ExplainPlayback      *bool    `json:"explainPlayback,omitempty"`
+	ExploreAdmission     *bool    `json:"exploreAdmission,omitempty"`
 	MaxBatchActions      int64    `json:"maxBatchActions"`
 	PhysicsEnableBodyID  *bool    `json:"physicsEnableBodyId,omitempty"`
 	PreparePlayerPackage bool     `json:"preparePlayerPackage"`
@@ -2064,6 +2065,7 @@ type StudioReplayVerification struct {
 
 type StudioRun struct {
 	AcceptedActivationTick *int64                    `json:"acceptedActivationTick,omitempty"`
+	AcceptedExploreTick    *int64                    `json:"acceptedExploreTick,omitempty"`
 	AcceptedPhysicsTick    *int64                    `json:"acceptedPhysicsTick,omitempty"`
 	BaseVersion            int64                     `json:"baseVersion"`
 	DiagramID              string                    `json:"diagramId"`

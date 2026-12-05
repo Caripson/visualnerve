@@ -47,6 +47,11 @@ let activeReplay:
   | undefined;
 let loadingStudio: Promise<boolean> | undefined;
 const post = (update: WorkerUpdate | StudioWorkerUpdate) => scope.postMessage(update);
+const studioInputResults = {
+  'studio-physics-command': 'studio-physics-result',
+  'studio-activation-command': 'studio-activation-result',
+  'studio-explore-command': 'studio-explore-result',
+} as const;
 function publish(
   final = false,
   reserveClose?: Extract<WorkerUpdate, { kind: 'state' }>['reserveClose'],
@@ -225,15 +230,9 @@ function handleStudioCommand(
     studioPacing = undefined;
     speed = execution.animated === false ? 'max' : (execution.speed ?? 1);
   } else {
-    if (
-      !studio &&
-      (command.kind === 'studio-physics-command' || command.kind === 'studio-activation-command')
-    ) {
+    if (!studio && 'requestId' in command) {
       post({
-        kind:
-          command.kind === 'studio-physics-command'
-            ? 'studio-physics-result'
-            : 'studio-activation-result',
+        kind: studioInputResults[command.kind],
         requestId: command.requestId,
         error: { status: 409, message: 'Start a Studio run first.' },
       });
@@ -241,8 +240,7 @@ function handleStudioCommand(
     }
     if (!studio) throw new Error('Start a Studio run first.');
     if (
-      command.kind !== 'studio-physics-command' &&
-      command.kind !== 'studio-activation-command' &&
+      !('requestId' in command) &&
       studio.pausedOnBehaviorFault &&
       blockedByStudioBehaviorFault(command.kind)
     ) {
@@ -271,25 +269,25 @@ function handleStudioCommand(
         break;
       case 'studio-input':
         studioHistory.apply(studio, command);
-        if (studio.pausedExploreTarget !== undefined) {
-          studioTarget = studio.pausedExploreTarget;
-          studioCatchup = true;
-        }
         break;
       case 'studio-physics-command':
-      case 'studio-activation-command': {
+      case 'studio-activation-command':
+      case 'studio-explore-command': {
         const { requestId } = command;
-        const physics = command.kind === 'studio-physics-command';
-        const kind = physics ? 'studio-physics-result' : 'studio-activation-result';
+        const kind = studioInputResults[command.kind];
+        const intent =
+          command.kind === 'studio-physics-command'
+            ? ({ kind: 'physics-command', command: command.command } as const)
+            : command.intent;
         try {
-          if (!physics && command.intent.kind === 'chart-activate' && studio.previewing)
+          if (intent.kind === 'chart-activate' && studio.previewing)
             throw new StorageError(409, 'Leave the Score preview before activating a Chart node.');
-          const tick = studioHistory.apply(studio, {
-            kind: 'studio-input',
-            intent: physics
-              ? { kind: 'physics-command', command: command.command }
-              : command.intent,
-          });
+          if (intent.kind === 'explore-set' && studio.previewing)
+            throw new StorageError(
+              409,
+              'Leave the Score preview before changing Explore controls.',
+            );
+          const tick = studioHistory.apply(studio, { kind: 'studio-input', intent });
           inputResult = { kind, requestId, tick };
         } catch (error) {
           if (!(error instanceof StorageError)) throw error;
@@ -315,6 +313,13 @@ function handleStudioCommand(
       case 'studio-leave-preview':
         studioHistory.apply(studio, command);
         break;
+    }
+    if (
+      (command.kind === 'studio-input' || command.kind === 'studio-explore-command') &&
+      studio.pausedExploreTarget !== undefined
+    ) {
+      studioTarget = studio.pausedExploreTarget;
+      studioCatchup = true;
     }
   }
 
@@ -411,8 +416,7 @@ scope.onmessage = (event: MessageEvent<WorkerCommand | StudioWorkerCommand>) => 
   const command = event.data;
   if (loadingStudio) {
     void loadingStudio.then((ready) => {
-      if (ready || !isStudioCommand(command) || command.kind === 'studio-physics-command')
-        receiveCommand(command);
+      if (ready || !isStudioCommand(command) || 'requestId' in command) receiveCommand(command);
     });
   } else if (
     (import.meta.env.DEV || __VISUAL_NERVE_PLAYER_RUNTIME__) &&

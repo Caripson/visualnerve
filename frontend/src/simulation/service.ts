@@ -830,7 +830,8 @@ export class SimulationService {
       command.kind === 'studio-input' &&
       (command.intent.kind === 'physics-command' ||
         command.intent.kind === 'sprite-activate' ||
-        command.intent.kind === 'chart-activate')
+        command.intent.kind === 'chart-activate' ||
+        command.intent.kind === 'explore-set')
     ) {
       const { intent } = command;
       if (intent.kind === 'physics-command')
@@ -845,7 +846,9 @@ export class SimulationService {
       this.cancelStudioStart(diagramId);
       const tick = await (intent.kind === 'physics-command'
         ? client.sendPhysics(intent.command, signal)
-        : client.sendActivation(intent, signal));
+        : intent.kind === 'explore-set'
+          ? client.sendExplore(intent, signal)
+          : client.sendActivation(intent, signal));
       signal.throwIfAborted();
       checkAuthority();
       return tick;

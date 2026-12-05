@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { blankGraph, type Graph } from '../../src/model/types';
+import type { StudioReplayVerification, StudioRunState } from '../../src/simulation/protocol';
 import { createEmptySimulationModel } from '../../src/simulation/starter';
+import type { StudioBridgeProjection } from '../../src/studio/bridge-commands';
 import { openWorkspace } from './fixtures';
 
 const bridgeOrigin = process.env.VISUAL_NERVE_STUDIO_TEST_BRIDGE_URL;
@@ -294,6 +296,152 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
       await expect.poll(gate.held).toBe(0);
       expect((await readStudio()).body.activeRunId).toBeUndefined();
     });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('Explore admission reports the Worker tick once through REST and MCP and rejects a stale preview', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await connectBridge(page, request, bridge);
+    const created = await mcp<Graph['diagram']>('/diagrams', 'POST', {
+      template: 'studio-redundancy',
+      name: 'Explore admission and receipts',
+    });
+    expect(created.status).toBe(201);
+    const diagram = `/diagrams/${created.body.id}`;
+    const studio = `${diagram}/studio`;
+    const project = await rest<StudioBridgeProjection>(studio);
+    expect(project.body.capabilities.exploreAdmission).toBe(true);
+    const primary = project.body.project!.exploreControls!.find(
+      ({ label }) => label === 'Primary route',
+    )!;
+    const scene = { id: randomUUID(), name: 'Score preview', frameCount: 30 };
+    const authored = await rest<{ baseVersion: number }>(`${studio}/commands`, 'POST', {
+      baseVersion: project.body.baseVersion,
+      actions: [{ type: 'scene.upsert', scene }],
+    });
+    expect(authored.status).toBe(200);
+    const saved = await rest<Graph>(diagram);
+
+    // Drop only the preview publication. Requests and acknowledgements still travel
+    // through the real Worker, whose preview state is ahead of the browser projection.
+    const gate = await page.evaluateHandle(() => {
+      const NativeWorker = window.Worker;
+      let held = false;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          if (new URL(url, location.href).pathname !== '/src/simulation/worker.ts') return;
+          this.addEventListener('message', (event) => {
+            if (event.data?.kind !== 'studio-state' || !event.data.state.preview) return;
+            held = true;
+            event.stopImmediatePropagation();
+          });
+        }
+      };
+      return {
+        held: () => held,
+        restore: () => {
+          window.Worker = NativeWorker;
+        },
+      };
+    });
+    type Run = {
+      id: string;
+      status: StudioRunState['status'];
+      state: StudioRunState;
+      acceptedExploreTick?: number;
+      lastReplay?: StudioReplayVerification;
+    };
+    try {
+      const started = await rest<Run>(`${studio}/runs`, 'POST', {
+        baseVersion: authored.body.baseVersion,
+        durationSeconds: 30,
+        seed: 42,
+      });
+      expect(started.status).toBe(201);
+      const run = `${studio}/runs/${started.body.id}`;
+      const controls = `${run}/controls`;
+      const original = (await rest<Run>(run)).body.state;
+      const close = { kind: 'explore-set', controlId: primary.id, value: false };
+      const malformed = await rest(controls, 'POST', { ...close, value: 1 });
+      expect(malformed.status).toBe(422);
+      expect(await mcp(controls, 'POST', { ...close, value: 1 })).toEqual(malformed);
+      const preview = { kind: 'preview', position: { sceneId: scene.id, frame: 5 } };
+      expect((await rest(controls, 'POST', preview)).status).toBe(200);
+      await expect.poll(() => gate.evaluate((control) => control.held())).toBe(true);
+      expect((await mcp<Run>(run)).body.state).toEqual(original);
+
+      for (const [send, retry] of [
+        [rest, mcp],
+        [mcp, rest],
+      ] as const) {
+        const operationId = await reserve(send);
+        const failure = await send(controls, 'POST', close, operationId);
+        expect(failure).toMatchObject({
+          status: 409,
+          body: { error: 'Leave the Score preview before changing Explore controls.' },
+        });
+        expect(await retry(controls, 'POST', close, operationId)).toEqual(failure);
+        expect((await retry(`/operations/${operationId}`)).body).toMatchObject({
+          state: 'failed',
+          status: 409,
+        });
+      }
+      expect((await mcp(controls, 'POST', { kind: 'leave-preview' })).status).toBe(200);
+      await expect.poll(async () => (await rest<Run>(run)).body.state).toEqual(original);
+      const operationId = await reserve(rest);
+      const [accepted, retry] = await Promise.all([
+        rest<Run>(controls, 'POST', close, operationId),
+        mcp<Run>(controls, 'POST', close, operationId),
+      ]);
+      expect(accepted).toMatchObject({ status: 200, body: { acceptedExploreTick: 0 } });
+      expect(retry).toEqual(accepted);
+      expect((await mcp(`/operations/${operationId}`)).body).toMatchObject({
+        state: 'succeeded',
+        status: 200,
+        result: accepted.body,
+      });
+      const changed = (await rest<Run>(run)).body;
+      expect(changed).toMatchObject({
+        status: 'paused',
+        state: {
+          inputs: [{ tick: 0, sequence: 1, intent: close }],
+          explore: {
+            values: { [primary.id]: false },
+            pendingValues: {},
+            changes: [
+              { tick: 0, sequence: 1, controlId: primary.id, value: false, source: 'user' },
+            ],
+          },
+        },
+      });
+      expect(changed).not.toHaveProperty('acceptedExploreTick');
+      for (const send of [rest, mcp]) {
+        const replay = await send<Run>(controls, 'POST', { kind: 'replay' });
+        expect(replay.status).toBe(200);
+        expect(replay.body.lastReplay).toMatchObject({ tick: 0, inputCount: 1 });
+        expect(replay.body.state).toEqual(changed.state);
+      }
+      expect(await mcp<Graph>(diagram)).toEqual(saved);
+      expect((await rest(controls, 'POST', { kind: 'stop' })).status).toBe(200);
+    } finally {
+      await gate.evaluate((control) => control.restore());
+      await gate.dispose();
+    }
   } finally {
     await request.dispose();
   }

@@ -99,24 +99,31 @@ it('matches concurrent acknowledgments and keeps rejected physics requests out o
   }
 });
 
-it('aborts waiting without resending posted commands or consuming another request’s reply', async () => {
+it('aborts an Explore acknowledgement without resending it or consuming a physics reply', async () => {
   vi.stubGlobal('Worker', TestWorker);
   const client = createStudioSimulationClient(capture(), vi.fn());
   try {
     const worker = TestWorker.current;
     const controller = new AbortController();
-    const reason = new StorageError(403, 'Physics request grant revoked.');
-    const pending = client.sendPhysics(impulse, controller.signal);
+    const intent = { kind: 'explore-set', controlId: 'route', value: false } as const;
+    const reason = new StorageError(403, 'Explore request grant revoked.');
+    const pending = client.sendExplore(intent, controller.signal);
     const aborted = expect(pending).rejects.toBe(reason);
+    const request = worker.commands.find((command) => command.kind === 'studio-explore-command')!;
     controller.abort(reason);
     await aborted;
-    await expect(client.sendPhysics(impulse, controller.signal)).rejects.toBe(reason);
-    expect(worker.physicsRequests()).toHaveLength(1);
+    await expect(client.sendExplore(intent, controller.signal)).rejects.toBe(reason);
     const next = client.sendPhysics(impulse);
-    worker.result(0, { tick: 50 });
-    worker.result(1, { tick: 100 });
+    worker.onmessage?.({
+      data: { kind: 'studio-explore-result', requestId: request.requestId, tick: 0 },
+    });
+    worker.result(0, { tick: 100 });
     await expect(next).resolves.toBe(100);
-    expect(worker.physicsRequests()).toHaveLength(2);
+    expect(worker.commands.map(({ kind }) => kind)).toEqual([
+      'studio-start',
+      'studio-explore-command',
+      'studio-physics-command',
+    ]);
   } finally {
     client.dispose();
   }

@@ -26,7 +26,7 @@ export type PlayerRunSelection = { scenarioId?: string; start?: StudioRunCapture
 type PlayerControlScope = { explainStepId?: string; signal: AbortSignal };
 type StudioClient = ReturnType<typeof createStudioSimulationClient>;
 type Client = Pick<StudioClient, 'send' | 'dispose'> &
-  Partial<Pick<StudioClient, 'sendActivation' | 'verifyReplay'>>;
+  Partial<Pick<StudioClient, 'sendActivation' | 'sendExplore' | 'verifyReplay'>>;
 type OpenClient = (
   capture: StudioRunCapture,
   receive: (update: StudioWorkerViewUpdate) => void,
@@ -352,19 +352,26 @@ export class StudioPlayerRuntime {
     selection?: PlayerRunSelection,
     scope?: PlayerControlScope,
   ) {
-    const signal = scope?.signal;
+    const requestSignal = scope?.signal;
     return this.enqueue(async () => {
       const control = this.controlsForStep(scope?.explainStepId).find((item) => item.id === id);
       if (!control) throw new Error('This control is not exposed by the presentation.');
       validateStudioExploreValue(control, value);
-      const run = this.run ?? this.start(selection, undefined, signal);
+      const run = this.run ?? this.start(selection, undefined, requestSignal);
+      const signal = requestSignal
+        ? AbortSignal.any([requestSignal, run.lifetime.signal])
+        : run.lifetime.signal;
       await this.wait(run, () => true, signal);
-      signal?.throwIfAborted();
-      this.send(run, {
-        kind: 'studio-input',
-        intent: { kind: 'explore-set', controlId: id, value },
-      });
-    }, signal);
+      signal.throwIfAborted();
+      const intent = { kind: 'explore-set', controlId: id, value } as const;
+      if (run.client?.sendExplore) {
+        await run.client.sendExplore(intent, signal);
+        signal.throwIfAborted();
+        if (this.view.lastReplay) this.publish({ lastReplay: undefined });
+      } else {
+        this.send(run, { kind: 'studio-input', intent });
+      }
+    }, requestSignal);
   }
 
   activateSprite(

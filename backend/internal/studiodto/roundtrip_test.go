@@ -104,6 +104,16 @@ func TestOptionalRunScalarsDistinguishZeroFromOmission(t *testing.T) {
 	}
 }
 
+func TestExploreReceiptDistinguishesZeroTickFromOmission(t *testing.T) {
+	base := `{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":7,"seed":0,"durationSeconds":1,"status":"paused"`
+	var projection, receipt StudioRun
+	roundTrip(t, []byte(base+`}`), &projection)
+	roundTrip(t, []byte(base+`,"acceptedExploreTick":0}`), &receipt)
+	if projection.AcceptedExploreTick != nil || receipt.AcceptedExploreTick == nil || *receipt.AcceptedExploreTick != 0 {
+		t.Fatalf("omitted and zero Explore ticks were not preserved: %v, %v", projection.AcceptedExploreTick, receipt.AcceptedExploreTick)
+	}
+}
+
 func TestNullableStageFrameAndExplainReset(t *testing.T) {
 	// Clearing the frame is an action with a required null. The saved checkout
 	// document has no authored stageFrame and must round-trip with it omitted.

@@ -664,12 +664,17 @@ export async function studioCommand(
     commandGrant,
   );
   const current = simulationService.studioView(diagramId);
+  const projection = runProjection(
+    current?.id === live.id ? current : live,
+    command.kind === 'studio-stop',
+  );
+  if (typeof acceptedTick !== 'number' || command.kind !== 'studio-input') return projection;
   return {
-    ...runProjection(current?.id === live.id ? current : live, command.kind === 'studio-stop'),
-    ...(typeof acceptedTick !== 'number'
-      ? {}
-      : command.kind === 'studio-input' && command.intent.kind === 'physics-command'
-        ? { acceptedPhysicsTick: acceptedTick }
+    ...projection,
+    ...(command.intent.kind === 'physics-command'
+      ? { acceptedPhysicsTick: acceptedTick }
+      : command.intent.kind === 'explore-set'
+        ? { acceptedExploreTick: acceptedTick }
         : { acceptedActivationTick: acceptedTick }),
   };
 }

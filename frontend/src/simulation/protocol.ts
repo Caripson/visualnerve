@@ -156,7 +156,8 @@ export type StudioWorkerCommand =
   | StudioControlCommand
   | { kind: 'studio-replay'; requestId: string }
   | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
-  | { kind: 'studio-activation-command'; requestId: string; intent: StudioActivationIntent };
+  | { kind: 'studio-activation-command'; requestId: string; intent: StudioActivationIntent }
+  | { kind: 'studio-explore-command'; requestId: string; intent: StudioExploreIntent };
 
 export interface StudioReplayVerification {
   version: 1;
@@ -167,7 +168,7 @@ export interface StudioReplayVerification {
 
 export type StudioAcknowledgedResult =
   | {
-      kind: 'studio-physics-result' | 'studio-activation-result';
+      kind: 'studio-physics-result' | 'studio-activation-result' | 'studio-explore-result';
       requestId: string;
       tick: number;
     }

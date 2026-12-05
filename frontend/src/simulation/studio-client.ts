@@ -2,6 +2,7 @@ import type {
   StudioAcknowledgedResult,
   StudioActivationIntent,
   StudioControlCommand,
+  StudioExploreIntent,
   StudioRunCapture,
   StudioWorkerCommand,
   StudioWorkerUpdate,
@@ -13,6 +14,7 @@ import type { StudioPhysicsCommand } from '../studio/physics-definition';
 type AcknowledgedCommand =
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-explore-command' }>, 'requestId'>
   | { kind: 'studio-replay' };
 
 const delayedDisplayMs = 45;
@@ -195,6 +197,8 @@ export function createStudioSimulationClient(
       sendInput({ kind: 'studio-physics-command', command }, signal),
     sendActivation: (intent: StudioActivationIntent, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-activation-command', intent }, signal),
+    sendExplore: (intent: StudioExploreIntent, signal?: AbortSignal) =>
+      sendInput({ kind: 'studio-explore-command', intent }, signal),
     verifyReplay: async (signal?: AbortSignal) => {
       const result = await sendAcknowledged({ kind: 'studio-replay' }, signal);
       if (result.kind === 'studio-replay-result') return result.verification;

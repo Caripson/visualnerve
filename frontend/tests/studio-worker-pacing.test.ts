@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createBasicModel } from '../src/simulation/examples';
 import type {
   StudioRunCapture,
+  StudioInputResult,
   StudioRunState,
   StudioWorkerCommand,
   StudioWorkerUpdate,
@@ -19,11 +20,13 @@ async function workerClock() {
   let lastId = 0;
   let pending: Timer | undefined;
   const states: Publication[] = [];
+  const replies: StudioInputResult[] = [];
   const errors: string[] = [];
   const scope = {
     onmessage: undefined as ((event: MessageEvent<StudioWorkerCommand>) => void) | undefined,
     postMessage(update: StudioWorkerUpdate) {
       if (update.kind === 'error') errors.push(update.message);
+      if ('requestId' in update) replies.push(update);
       if (update.kind === 'studio-state')
         states.push({ at: now, state: structuredClone(update.state) });
     },
@@ -70,6 +73,7 @@ async function workerClock() {
       expect(errors).toEqual([]);
     },
     states,
+    replies,
     state() {
       const published = states.at(-1);
       if (!published) throw new Error('The worker did not publish Studio state.');
@@ -224,11 +228,20 @@ it.each([{ kind: 'studio-play' }, { kind: 'studio-explain-marker', pause: false 
       },
     ];
     worker.send({ kind: 'studio-start', capture: run });
-    worker.send({ kind: 'studio-input', intent: { kind: 'explore-set', controlId, value: 0 } });
     worker.send({
-      kind: 'studio-input',
+      kind: 'studio-explore-command',
+      requestId: 'disable-arrivals',
+      intent: { kind: 'explore-set', controlId, value: 0 },
+    });
+    worker.send({
+      kind: 'studio-explore-command',
+      requestId: 'restore-arrivals',
       intent: { kind: 'explore-set', controlId, value: 180_000 },
     });
+    expect(worker.replies).toEqual([
+      { kind: 'studio-explore-result', requestId: 'disable-arrivals', tick: 0 },
+      { kind: 'studio-explore-result', requestId: 'restore-arrivals', tick: 3 },
+    ]);
     // The pending native slice has not yet advanced the published paused state.
     expect(worker.state()).toMatchObject({ status: 'paused', model: { metrics: { created: 0 } } });
 

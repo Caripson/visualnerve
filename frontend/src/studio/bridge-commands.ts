@@ -202,6 +202,7 @@ export interface StudioBridgeProjection {
     spriteHighlights: boolean;
     replacePreview: boolean;
     physicsEnableBodyId?: boolean;
+    exploreAdmission?: boolean;
   };
   project:
     | (Omit<StudioProjectV1, 'assets' | 'mediaAssets'> & {
@@ -330,6 +331,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       spriteHighlights: true,
       replacePreview: true,
       physicsEnableBodyId: true,
+      exploreAdmission: true,
     },
     project: project
       ? {
