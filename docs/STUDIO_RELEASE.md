@@ -39,6 +39,8 @@ VN_STUDIO_ALPHA_BUILD=../public VN_STUDIO_ALPHA_REVISION="$(git rev-parse HEAD)"
 
 Knyt resultatet till [replay och samtidighet](https://linear.app/caripson/issue/CAR-354), [lagring och migration](https://linear.app/caripson/issue/CAR-355) och [prestanda och tillgänglighet](https://linear.app/caripson/issue/CAR-356). [Prestandaproven](STUDIO_PERFORMANCE.md) beskriver körningar, miljöer och gränsen mellan emulering och fysiska enheter.
 
+Det lokala stagingbygget `41d8818a99d0be76e19a90ecdc1c32c5b62d5ff5` passerade nio alpha-flöden i Chromium, inklusive den första ritgesten med mus och touch, återanvändning av en ritad form och dolda effektspår. Manifestet bekräftade exakt revision och rent källunderlag. Bygget använde Node 22.23.5, Hugo 0.148.2 och Go 1.26.0 med både Studio- och Behavior-förhandsvisning aktiverade. Startsidan öppnade det separata krypterade Studio-valvet och den ordinarie arbetsytan gick fortfarande att nå. Chromium och WebKit passerade övningen med den arkiverade krypterade klienten. Samma granskade Player-ZIP verifierades i Chrome, Edge, WebKit och Firefox med 24 kombinationer av webbläsare och visningsstorlek samt offlineuppspelning i alla fyra. [Återgång](acceptance/studio-release-rollback.md) · [Player-resultat](acceptance/studio-player-browser-matrix-41d8818.json)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
