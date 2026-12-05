@@ -19,7 +19,7 @@ async function createMap(page: Page, name: string) {
 
 test('opens the compiled Studio staging preview in an independent encrypted workspace', async ({
   browser,
-}) => {
+}, testInfo) => {
   test.skip(
     process.env.VITE_VISUAL_NERVE_STUDIO_PREVIEW !== '1',
     'Requires a Studio staging build',
@@ -71,6 +71,38 @@ test('opens the compiled Studio staging preview in an independent encrypted work
     await create.getByRole('button', { name: /^Bouncing ball\b/ }).click();
     await create.getByLabel('New diagram name', { exact: true }).fill('Staging ball');
     await create.getByRole('button', { name: 'Create diagram', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Staging ball', exact: true })).toBeVisible();
+
+    const site = page.getByRole('navigation', { name: 'Site', exact: true });
+    const siteLinks = [
+      ['Workspace', '/app/'],
+      ['Guide', '/help/'],
+      ['API reference', '/api/docs/'],
+      ['Privacy', '/privacy/'],
+      ['Johan Caripson · MPL-2.0', '/license/'],
+      ['Report an issue on GitHub', 'https://github.com/Caripson/visualnerve/issues/new/choose'],
+    ];
+    await page.setViewportSize({ width: 1024, height: 900 });
+    for (const [name, href] of siteLinks) {
+      const link = site.getByRole('link', { name, exact: true });
+      await expect(link).toHaveAttribute('href', href);
+      await link.click({ trial: true });
+    }
+    await site.screenshot({ path: testInfo.outputPath('studio-site-navigation.png') });
+
+    await page.setViewportSize({ width: 650, height: 900 });
+    for (const name of ['Guide', 'Privacy', 'Report an issue on GitHub'])
+      await site.getByRole('link', { name, exact: true }).click({ trial: true });
+    const more = site.getByRole('button', { name: 'Site', exact: true });
+    const overflow = site.locator('#workspace-site-more');
+    await more.press('Enter');
+    for (const name of ['Workspace', 'API reference', 'Johan Caripson · MPL-2.0'])
+      await overflow.getByRole('link', { name, exact: true }).click({ trial: true });
+    await more.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(overflow).toBeHidden();
+    await page.setViewportSize({ width: 1440, height: 900 });
+
     await page
       .getByRole('combobox', { name: 'Stage sprite', exact: true })
       .selectOption({ label: 'Ball' });
