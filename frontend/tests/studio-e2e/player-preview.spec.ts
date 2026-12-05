@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import { newNode } from '../../src/model/types';
 import {
   getStudioProject,
   type StudioEnvelope,
@@ -44,6 +45,7 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
   page,
 }) => {
   const graph = createStudioPhysicsExample('bounce');
+  graph.diagram.description = '  \n  ';
   const project = getStudioProject(graph)!;
   const floor = project.bodies!.find(({ type }) => type === 'static')!;
   const extra = {
@@ -91,6 +93,7 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
   const dialog = await openExport(page);
   const included = await review(dialog);
   await expect(included.getByText('Model assumptions', { exact: true })).toHaveCount(0);
+  await expect(included.getByText('Included descriptions', { exact: true })).toHaveCount(0);
   await included.getByText('Included physics bodies (3)', { exact: true }).click();
   await expect(included.getByText(/planck@1\.4\.2 · 50 ticks per physics step/)).toContainText(
     '80 px/m · Gravity 9.81 m/s² downward',
@@ -261,7 +264,26 @@ test('reviews and previews the selected Explore controls and readout for each Ex
 }) => {
   const graph = createStudioExploreExample('redundancy');
   const assumptions = graph.simulation!.description!;
-  graph.diagram.description = 'Project notes for the editor';
+  const diagramDescription = 'Project notes included in the ZIP.\nSecond line.';
+  const nodeDescription = 'Describes when a checkout item arrives.';
+  const connectionDescription = 'Describes the path into the route decision.';
+  graph.diagram.description = diagramDescription;
+  const arrivals = graph.nodes.find(({ title }) => title === 'Arrivals')!;
+  arrivals.description = nodeDescription;
+  graph.simulation!.nodes.find(({ id }) => id === arrivals.id)!.description = nodeDescription;
+  const routing = graph.nodes.find(({ title }) => title === 'Route arrivals')!;
+  routing.description = ' \n ';
+  const connection = graph.edges.find(({ sourceNodeId }) => sourceNodeId === arrivals.id)!;
+  connection.label = 'Check-in';
+  connection.description = connectionDescription;
+  const excluded = newNode(graph.diagram.id, {
+    nodeType: 'note',
+    title: 'Unpublished review note',
+    description: 'Private text on a Chart node outside the publication.',
+    x: 900,
+    y: 430,
+  });
+  graph.nodes.push(excluded);
   const project = getStudioProject(graph)!;
   const [load, primary, reserve] = project.exploreControls!;
   const step = (title: string, exploreControlIds?: string[]): StudioExplainStep => ({
@@ -287,6 +309,9 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
   await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  await expect(
+    page.locator('.studio-dock-charts').getByText(excluded.title, { exact: true }),
+  ).toBeVisible();
 
   const dialog = await openExport(page);
   for (const { title } of steps)
@@ -298,7 +323,25 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   await expect(reviewedAssumptions).toBeHidden();
   await included.getByText('Model assumptions', { exact: true }).press('Enter');
   await expect(reviewedAssumptions).toBeVisible();
-  await expect(included.getByText(graph.diagram.description, { exact: true })).toHaveCount(0);
+  await included.getByText('Included descriptions', { exact: true }).press('Enter');
+  const descriptions = included.locator('details[open]').filter({
+    has: page.getByText('Included descriptions', { exact: true }),
+  });
+  await expect(descriptions.locator('dt')).toHaveText([
+    `Diagram · ${graph.diagram.name}`,
+    `Chart node · ${arrivals.title}`,
+    `Chart connection · ${connection.label} · ${arrivals.title} → ${routing.title}`,
+  ]);
+  await expect(descriptions.locator('dd')).toHaveText([
+    diagramDescription,
+    nodeDescription,
+    connectionDescription,
+  ]);
+  await expect(descriptions.locator('dd').first()).toHaveJSProperty(
+    'textContent',
+    diagramDescription,
+  );
+  await expect(descriptions).not.toContainText(excluded.description!);
   await included.getByText('Explain steps and Explore controls', { exact: true }).click();
   const stepDetails = (title: string) =>
     included.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
@@ -371,6 +414,14 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     new TextDecoder().decode(files['content.json']),
   ) as StudioPlayerContent;
   expect(content.graph.simulation?.description).toBe(assumptions);
+  expect(content.graph.diagram.description).toBe(diagramDescription);
+  expect(content.graph.nodes.find(({ title }) => title === arrivals.title)?.description).toBe(
+    nodeDescription,
+  );
+  expect(content.graph.edges.find(({ label }) => label === connection.label)?.description).toBe(
+    connectionDescription,
+  );
+  expect(content.graph.nodes.some(({ title }) => title === excluded.title)).toBe(false);
   const packed = getStudioProject(content.graph)!;
   expect(packed.scenes).toEqual([]);
   const [packedLoad, packedPrimary, packedReserve] = packed.exploreControls!;

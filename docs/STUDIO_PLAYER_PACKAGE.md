@@ -16,6 +16,8 @@ The export follows saved links from cues, buttons, Charts actions, and Explain s
 
 Expand **Model assumptions** in the review to read the model description included in the prepared revision before you open the audience preview or download the ZIP. The same description is available to the audience even when the package or current Explain step has no Explore controls.
 
+Expand **Included descriptions** to read the diagram description and the descriptions of the Chart nodes and connections carried in the reviewed ZIP.
+
 When a playable package uses queue-driven reserve closing, the Base scenario and every published model scenario need enabled native model Behaviors. This includes scenarios referenced by published Explain Reset steps. Package review and import identify the affected scenario if this check fails.
 
 An Explain step can choose its own controls. Player shows the controls selected on that step that you also selected for export. The package review shows the controls available for each step. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.

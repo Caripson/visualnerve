@@ -216,6 +216,56 @@ function PackageMedia({ project }: { project: StudioProjectV1 }) {
   );
 }
 
+function PackageDescriptions({ graph }: { graph: Graph }) {
+  const [open, setOpen] = useState(false);
+  const { diagram, nodes, edges } = graph;
+  const describedNodes = nodes.filter(({ description }) => description?.trim());
+  const describedEdges = edges.filter(({ description }) => description?.trim());
+  if (!diagram.description?.trim() && !describedNodes.length && !describedEdges.length) return null;
+
+  const connectionMarker = { forward: '→', backward: '←', both: '↔', none: '–' };
+  const nodeTitles = open ? new Map(nodes.map(({ id, title }) => [id, title])) : undefined;
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Included descriptions</summary>
+      {nodeTitles && (
+        <dl style={{ whiteSpace: 'pre-wrap' }}>
+          {diagram.description?.trim() && (
+            <div>
+              <dt>
+                <strong>Diagram · {diagram.name}</strong>
+              </dt>
+              <dd>{diagram.description}</dd>
+            </div>
+          )}
+          {describedNodes.map(({ id, title, description }) => (
+            <div key={id}>
+              <dt>
+                <strong>Chart node · {title}</strong>
+              </dt>
+              <dd>{description}</dd>
+            </div>
+          ))}
+          {describedEdges.map(
+            ({ id, label, sourceNodeId, targetNodeId, direction, description }) => (
+              <div key={id}>
+                <dt>
+                  <strong>
+                    Chart connection · {label?.trim() ? `${label} · ` : ''}
+                    {nodeTitles.get(sourceNodeId)} {connectionMarker[direction]}{' '}
+                    {nodeTitles.get(targetNodeId)}
+                  </strong>
+                </dt>
+                <dd>{description}</dd>
+              </div>
+            ),
+          )}
+        </dl>
+      )}
+    </details>
+  );
+}
+
 export function StudioPlayerExportDialog({
   graph,
   initial = {},
@@ -499,6 +549,7 @@ export function StudioPlayerExportDialog({
                   ` · ${model.scenarios.map(({ name }) => name).join(', ')}`}
               </p>
             )}
+            <PackageDescriptions graph={reviewed.content.graph} />
             {modelAssumptions && (
               <details>
                 <summary>Model assumptions</summary>
