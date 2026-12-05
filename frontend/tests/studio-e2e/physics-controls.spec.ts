@@ -24,7 +24,10 @@ async function createBlank(page: Page, name: string) {
     .first()
     .click();
   await page.getByLabel('New diagram name').fill(name);
-  await page.getByRole('button', { name: 'Blank', exact: false }).click();
+  await page
+    .getByRole('region', { name: 'General diagrams', exact: true })
+    .getByRole('button', { name: /^Blank\b/ })
+    .click();
   await page.getByRole('button', { name: 'Create diagram', exact: true }).click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
   return password;

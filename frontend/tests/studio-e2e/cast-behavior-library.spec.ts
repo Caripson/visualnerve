@@ -200,7 +200,10 @@ test('Cast creates and edits reusable Studio source with no scene or sprite', as
     .first()
     .click();
   await page.getByLabel('New diagram name').fill('Studio with scripts only');
-  await page.getByRole('button', { name: 'Blank', exact: false }).click();
+  await page
+    .getByRole('region', { name: 'General diagrams', exact: true })
+    .getByRole('button', { name: /^Blank\b/ })
+    .click();
   await page.getByRole('button', { name: 'Create diagram', exact: true }).click();
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Open Cast', exact: true }).click();

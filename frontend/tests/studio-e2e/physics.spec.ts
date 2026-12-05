@@ -19,7 +19,10 @@ test('draws a bouncing ball and floor, holds Score while physics moves, and reop
     .first()
     .click();
   await page.getByLabel('New diagram name').fill('Studio ball and floor');
-  await page.getByRole('button', { name: 'Blank', exact: false }).click();
+  await page
+    .getByRole('region', { name: 'General diagrams', exact: true })
+    .getByRole('button', { name: /^Blank\b/ })
+    .click();
   await page.getByRole('button', { name: 'Create diagram', exact: true }).click();
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Open Stage', exact: true }).click();
