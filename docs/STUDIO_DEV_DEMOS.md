@@ -49,7 +49,7 @@ Flytta Score-spelhuvudet till önskad bildruta. Välj en medlem i Cast, välj ka
 
 Välj **Hide channel** på en Score-kanal för att dölja dess sprites på Stage medan du redigerar. **Solo channel** visar bara den valda kanalens sprites i scenen. Stäng av Solo för att återgå till de tidigare Hide-valen. Valen gäller den lokala redigeringsvyn och tillämpas bara när Stage visar den scenen. Stage Preview, export och Player visar den ordinarie scenen.
 
-Välj en sprite och öppna **Remove sprite** i Inspector för att ta bort instansen och dess Score-intervall, nyckelbilder och Behavior-kopplingar. Cast-originalet, diagramnoden och den sparade fysikkroppen är egna objekt. Välj ett intervall eller en kanal i Score för **Remove span** eller **Remove channel**. En sprite utan intervall visas som en vanlig otidsstyrd instans på Stage. **Undo** återställer hela borttagningen i ett steg.
+Välj en sprite och öppna **Remove sprite** i Inspector för att ta bort instansen och dess Score-intervall, nyckelbilder och Behavior-kopplingar. Cast-originalet, diagramnoden och den sparade fysikkroppen är egna objekt. Om en sparad Behavior använder instansen som meddelandemottagare eller jämför en händelse med ett ID som försvinner, visar dialogen vilken Behavior som behöver ändras eller kopplas loss. Välj ett intervall eller en kanal i Score för **Remove span** eller **Remove channel**. En sprite utan intervall visas som en vanlig otidsstyrd instans på Stage. **Undo** återställer hela borttagningen i ett steg.
 
 När en sparad Behavior använder ett händelse-ID från en scen, ett intervall eller en koppling som borttagningen skulle rensa visar Score vilken källa som behöver ändras. Byt ID i jämförelsen eller koppla loss det berörda skriptet först.
 

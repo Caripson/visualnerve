@@ -3507,6 +3507,69 @@ end`,
       await expect.poll(async () => (await readStudio()).project).toEqual(referenced.project);
       await expect(spanCell(laterSpan)).toBeVisible();
     });
+
+    await test.step('review a surviving sender filter before removing its sprite', async () => {
+      const filter = {
+        id: randomUUID(),
+        version: 4,
+        name: 'Accept primary sender',
+        source: `parameter sender as text = "${primary}"
+on spriteMessage
+  if event.senderSpriteId == sender then
+    signal score "primary ready"
+  end if
+end`,
+      };
+      const target = { spriteId: sibling };
+      const binding = {
+        id: randomUUID(),
+        definitionId: filter.id,
+        enabled: false,
+        parameters: {},
+      };
+      await rest(edits, 'POST', {
+        baseVersion: (await readStudio()).baseVersion,
+        actions: [
+          { type: 'behavior.definition.upsert', scope: 'sprite', definition: filter },
+          { type: 'behavior.binding.upsert', target, binding },
+        ],
+      });
+      const referenced = await readStudio();
+      const remove = { type: 'sprite.remove', spriteId: primary };
+      const batch = { baseVersion: referenced.baseVersion, actions: [remove] };
+      const blocked = await rest(validate, 'POST', batch, 422);
+      expect(blocked).toMatchObject({
+        code: 'STUDIO_SPRITE_IN_USE',
+        error: expect.stringContaining(
+          'Behavior “Accept primary sender” on sprite “Sibling sketch”',
+        ),
+        issues: [{ path: 'diagram.settings.studio.sprites.0' }],
+      });
+      expect(await mcp(edits, 'POST', batch, 422)).toEqual(blocked);
+
+      await primaryOnStage.locator('.studio-stage-sprite-control').press('Delete');
+      const dialog = page.getByRole('dialog', { name: 'Remove sprite', exact: true });
+      await expect(dialog.getByRole('alert')).toContainText(filter.name);
+      await expect(
+        dialog.getByRole('button', { name: 'Confirm sprite removal', exact: true }),
+      ).toBeDisabled();
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      expect(await readStudio()).toEqual(referenced);
+
+      const retargeted = { ...binding, parameters: { sender: sibling } };
+      await mcp(edits, 'POST', {
+        baseVersion: referenced.baseVersion,
+        actions: [{ type: 'behavior.binding.upsert', target, binding: retargeted }, remove],
+      });
+      await expect(primaryOnStage).toHaveCount(0);
+      const after = await readStudio();
+      expect(after.project?.behaviorInstances).toContainEqual({ ...retargeted, spriteId: sibling });
+      expect(after.project?.assets).toEqual(referenced.project?.assets);
+      expect(after.project?.bodies).toEqual(referenced.project?.bodies);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect.poll(async () => (await readStudio()).project).toEqual(referenced.project);
+      await expect(primaryOnStage).toBeVisible();
+    });
   } finally {
     await request.dispose();
   }

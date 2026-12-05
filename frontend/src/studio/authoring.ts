@@ -1,6 +1,7 @@
 import { getBehaviorLibrary } from '../behaviors/document';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
+import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
 import { studioMessageRecipientSource } from './behavior-references';
 import {
   emptyStudioProject,
@@ -146,31 +147,37 @@ export function removeStudioSprite(graph: Graph, spriteId: string): Graph {
     getBehaviorLibrary(graph).definitions,
     spriteId,
   );
-  if (sender !== undefined)
-    throw new StudioDocumentError(
-      422,
-      'STUDIO_SPRITE_IN_USE',
-      `diagram.settings.studio.sprites.${index}`,
-      `“${sender}” sends messages to this sprite. Choose a different recipient or remove the Behavior attachment first.`,
-    );
   const sprites = project.sprites.filter(({ id }) => id !== spriteId);
   const { propertyBindings, ...remainingProject } = filterStudioSpans(
     project,
     (span) => span.spriteId !== spriteId,
   );
   const retainedBindings = propertyBindings?.filter((binding) => binding.spriteId !== spriteId);
-  return withStudioProject(graph, {
+  const updated = {
     ...remainingProject,
     sprites,
     ...(retainedBindings?.length ? { propertyBindings: retainedBindings } : {}),
-    ...(project.behaviorInstances
+    ...(remainingProject.behaviorInstances
       ? {
-          behaviorInstances: project.behaviorInstances.filter(
+          behaviorInstances: remainingProject.behaviorInstances.filter(
             (binding) => binding.spriteId !== spriteId,
           ),
         }
       : {}),
-  });
+  };
+  const recipientMessage =
+    sender !== undefined
+      ? `“${sender}” sends messages to this sprite. Choose a different recipient or remove the Behavior attachment first.`
+      : undefined;
+  const eventMessage = studioEventComparisonRemovalMessage(graph, project, updated);
+  if (recipientMessage || eventMessage)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_SPRITE_IN_USE',
+      `diagram.settings.studio.sprites.${index}`,
+      [recipientMessage, eventMessage].filter(Boolean).join(' '),
+    );
+  return withStudioProject(graph, updated);
 }
 
 export function placeStudioMember(

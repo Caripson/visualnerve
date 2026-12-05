@@ -52,6 +52,8 @@ Pause a started Studio run or wait for completion. Close any Score preview and P
 
 When capabilities.spanBehaviorBindings is true, behavior.binding.upsert and behavior.binding.remove also accept a target with only spanId. The saved span supplies the receiving sprite. Each attachment keeps its own parameters, and a span-scoped binding follows its span on moves. Removing the span detaches its scoped bindings. Use spriteId for a sprite-wide attachment or sceneId and frame for frame code. Browser source review still controls execution.
 
+Use sprite.remove with spriteId to remove a saved sprite and its own Score spans and Behavior attachments. If a surviving Behavior names it as a message recipient or compares an event against a sprite, span or sender attachment ID removed by the edit, validation and commit return 422 STUDIO_SPRITE_IN_USE. Retarget or detach the named Behavior first. Both actions can be in one ordered batch.
+
 Use behavior.definition.remove with definitionId to delete a Studio v4 source and all of its sprite, span, frame and native bindings in the same revision. Other sources and objects remain available. An absent ID is a no-op. A native definition is rejected. The ordinary definition.remove action rejects Studio v4 with 422 BEHAVIOR_STUDIO_DEFINITION.
 When capabilities.decimalExploreValues is true, Studio v4 set control accepts signed decimal literals and declared decimal parameters or locals. In behavior.binding.upsert send a decimal parameter override as a JSON number. The saved target still controls the range, step or choice. Parameters declared as number require safe integers.
 

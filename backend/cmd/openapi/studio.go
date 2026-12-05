@@ -353,7 +353,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
 		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
 		reorderSprite,
-		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and their keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained."),
+		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node and independent physics body are retained. A surviving Behavior with this sprite as a message recipient or with an event comparison using a removed sprite, span or sender attachment ID returns 422 STUDIO_SPRITE_IN_USE."),
 		behaviorAction("scene.upsert", []string{"scene"}, object{"scene": ref("StudioScene")}),
 		behaviorAction("scene.move", []string{"sceneId", "index"}, object{"sceneId": id, "index": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Zero-based position in the authored scene order."}}),
 		remove("scene.remove", "sceneId", "Remove the Score scene and its timeline. Saved marker references and surviving Behavior event comparisons that use a removed scene, span or sender attachment ID return 422 STUDIO_SCENE_IN_USE."),

@@ -1,0 +1,81 @@
+import { getBehaviorLibrary } from '../behaviors/document';
+import type { Graph } from '../model/types';
+import {
+  studioBehaviorEventReferences,
+  type StudioBehaviorEventTarget,
+} from './behavior-reference-remap';
+import { studioScopedPrograms } from './behavior-references';
+import type { StudioProjectV1 } from './document';
+
+function removedIds(before: readonly { id: string }[], after: readonly { id: string }[]) {
+  const surviving = new Set(after.map(({ id }) => id));
+  return new Set(before.map(({ id }) => id).filter((id) => !surviving.has(id)));
+}
+
+export function studioEventComparisonRemovalMessage(
+  graph: Graph,
+  before: StudioProjectV1,
+  after: StudioProjectV1,
+): string | undefined {
+  const references = new Set<string>();
+  if (!after.behaviorInstances?.length && !after.frameBehaviors?.length) return;
+  const removed: Partial<Record<StudioBehaviorEventTarget, ReadonlySet<string>>> = {
+    scenes: removedIds(before.scenes, after.scenes),
+    sprites: removedIds(before.sprites, after.sprites),
+    spans: removedIds(before.spans, after.spans),
+    senderBindings: removedIds(
+      [...(before.behaviorInstances ?? []), ...(before.frameBehaviors ?? [])],
+      [...(after.behaviorInstances ?? []), ...(after.frameBehaviors ?? [])],
+    ),
+  };
+  if (!Object.values(removed).some(({ size }) => size)) return;
+
+  const definitions = getBehaviorLibrary(graph).definitions;
+  const names = new Map(definitions.map(({ id, name }) => [id, name]));
+  const sprites = new Map(after.sprites.map(({ id, name }) => [id, name]));
+  const scenes = new Map(after.scenes.map(({ id, name }) => [id, name]));
+  for (const [scope, attachments] of [
+    ['sprite', after.behaviorInstances],
+    ['frame', after.frameBehaviors],
+  ] as const) {
+    const programs = studioScopedPrograms(attachments, definitions, scope);
+    const byDefinition = new Map(
+      [...programs].map(([id, program]) => [
+        id,
+        {
+          defaults: new Map(
+            program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
+          ),
+          comparisons: [...studioBehaviorEventReferences(program)].filter(
+            ({ target }) => removed[target]?.size,
+          ),
+        },
+      ]),
+    );
+    for (const attachment of attachments ?? []) {
+      const { definitionId, parameters } = attachment;
+      const program = byDefinition.get(definitionId);
+      if (!program) continue;
+      const hasReference = program.comparisons.some(({ target, literals, parameters: used }) => {
+        const ids = removed[target]!;
+        return (
+          [...literals].some(({ value }) => ids.has(value)) ||
+          [...used].some((name) => {
+            const value = Object.hasOwn(parameters, name)
+              ? parameters[name]
+              : program.defaults.get(name);
+            return typeof value === 'string' && ids.has(value);
+          })
+        );
+      });
+      if (!hasReference) continue;
+      const location =
+        'spriteId' in attachment
+          ? `on sprite “${sprites.get(attachment.spriteId) ?? attachment.spriteId}”`
+          : `at frame ${attachment.frame} in “${scenes.get(attachment.sceneId) ?? attachment.sceneId}”`;
+      references.add(`Behavior “${names.get(definitionId) ?? definitionId}” ${location}`);
+    }
+  }
+  if (references.size)
+    return `This removal would break an event comparison in ${[...references].join(', ')}. Retarget those comparisons or detach the Behaviors first.`;
+}

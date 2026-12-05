@@ -324,7 +324,11 @@ const removalChanges = {
   'physics-scenario': removeStudioPhysicsScenario,
 };
 
-function scoreRemovalBlocker(graph: Graph, kind: 'scene' | 'channel' | 'span', id: string) {
+function savedRemovalBlocker(
+  graph: Graph,
+  kind: 'scene' | 'channel' | 'span' | 'sprite',
+  id: string,
+) {
   try {
     const remove = kind === 'scene' ? removeStudioScene : removalChanges[kind];
     remove(graph, id);
@@ -821,12 +825,16 @@ function StudioWorkspaceView({
       ? removalConsequences(project, removalTarget)
       : [];
   const removalBlocker = useMemo(() => {
-    if (removalTarget?.kind === 'channel' || removalTarget?.kind === 'span')
-      return scoreRemovalBlocker(graph, removalTarget.kind, removalTarget.id);
+    if (
+      removalTarget?.kind === 'channel' ||
+      removalTarget?.kind === 'span' ||
+      removalTarget?.kind === 'sprite'
+    )
+      return savedRemovalBlocker(graph, removalTarget.kind, removalTarget.id);
     return '';
   }, [graph, removalTarget]);
   const sceneRemovalBlocker = useCallback(
-    (id: string) => scoreRemovalBlocker(graph, 'scene', id),
+    (id: string) => savedRemovalBlocker(graph, 'scene', id),
     [graph],
   );
   useEffect(() => {

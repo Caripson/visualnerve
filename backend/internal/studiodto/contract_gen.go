@@ -2526,7 +2526,7 @@ type StudioActionSpriteReorder struct {
 	Type     string `json:"type"`
 }
 
-// StudioActionSpriteRemove. Remove the sprite, its Score spans and their keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node, and independent physics body are retained. Returns the requested UUID as id, including when the target is already absent.
+// StudioActionSpriteRemove. Remove the sprite, its Score spans and keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node and independent physics body are retained. A surviving Behavior with this sprite as a message recipient or with an event comparison using a removed sprite, span or sender attachment ID returns 422 STUDIO_SPRITE_IN_USE. Returns the requested UUID as id, including when the target is already absent.
 type StudioActionSpriteRemove struct {
 	SpriteID string `json:"spriteId"`
 	Type     string `json:"type"`

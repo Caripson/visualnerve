@@ -5,6 +5,7 @@ import { useEditor } from '../src/state/editor';
 import { WorkspaceDatabase } from '../src/storage/database';
 import { Repository } from '../src/storage/repository';
 import {
+  removeStudioSprite,
   scaleStudioSpanRanges,
   updateStudioSpan,
   updateStudioSpanRanges,
@@ -491,6 +492,90 @@ end`,
       spans: [originalSpan],
     });
     expect(getBehaviorLibrary(removed).definitions).toEqual([definition]);
+  },
+);
+
+it.each(['senderSpriteId', 'senderBindingId', 'spanId'] as const)(
+  'protects a surviving Behavior that compares the %s removed with a sprite',
+  (field) => {
+    const { graph, project } = animationFixture([
+      [0, 15],
+      [15, 30],
+    ]);
+    const [sender, receiver] = project.sprites;
+    const [placement, receiverSpan] = project.spans;
+    const send = {
+      id: id(),
+      name: 'Notify receiver',
+      version: 4,
+      source:
+        'parameter recipient as text\non spriteEntered\n  send "ready" to sprite recipient\nend',
+    };
+    const senderBinding = {
+      id: id(),
+      spriteId: sender.id,
+      spanId: placement.id,
+      definitionId: send.id,
+      enabled: true,
+      parameters: { recipient: receiver.id },
+    };
+    const removedId = {
+      senderSpriteId: sender.id,
+      senderBindingId: senderBinding.id,
+      spanId: placement.id,
+    }[field];
+    const handler = field === 'spanId' ? 'spriteEntered' : 'spriteMessage';
+    const listen = {
+      id: id(),
+      name: 'Accept the original sender',
+      version: 4,
+      source: `parameter expected as text = "${removedId}"
+on ${handler}
+  if event.${field} == expected then
+    signal score "expected sender"
+  end if
+end`,
+    };
+    const receiverBinding = {
+      id: id(),
+      spriteId: receiver.id,
+      definitionId: listen.id,
+      enabled: false,
+      parameters: {},
+    };
+    const authored = withStudioProject(
+      setBehaviorLibrary(graph, {
+        definitions: [send, listen],
+        bindings: [],
+      }),
+      { ...project, behaviorInstances: [senderBinding, receiverBinding] },
+    );
+
+    expect(() => removeStudioSprite(authored, sender.id)).toThrow(
+      expect.objectContaining({
+        code: 'STUDIO_SPRITE_IN_USE',
+        status: 422,
+        issues: [expect.objectContaining({ path: 'diagram.settings.studio.sprites.0' })],
+        message: expect.stringContaining(`Behavior “${listen.name}” on sprite “${receiver.name}”`),
+      }),
+    );
+
+    const retainedId = {
+      senderSpriteId: receiver.id,
+      senderBindingId: receiverBinding.id,
+      spanId: receiverSpan.id,
+    }[field];
+    const redirected = { ...receiverBinding, parameters: { expected: retainedId } };
+    const ready = withStudioProject(authored, {
+      ...project,
+      behaviorInstances: [senderBinding, redirected],
+    });
+    expect(getStudioProject(removeStudioSprite(ready, sender.id))).toMatchObject({
+      cast: project.cast,
+      sprites: [receiver],
+      spans: [receiverSpan],
+      behaviorInstances: [redirected],
+    });
   },
 );
 

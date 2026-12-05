@@ -2,15 +2,8 @@ import { StorageError } from '../model/errors';
 import { getBehaviorLibrary } from '../behaviors/document';
 import type { Graph } from '../model/types';
 import { filterStudioSpans, withStudioProject } from './authoring';
-import {
-  studioBehaviorEventReferences,
-  type StudioBehaviorEventTarget,
-} from './behavior-reference-remap';
-import {
-  studioMarkerParameters,
-  studioScopedPrograms,
-  studioSpritePrograms,
-} from './behavior-references';
+import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
+import { studioMarkerParameters, studioSpritePrograms } from './behavior-references';
 import {
   getStudioProject,
   StudioDocumentError,
@@ -92,78 +85,11 @@ function markerReferences(
   ];
 }
 
-function removedIds(before: readonly { id: string }[], after: readonly { id: string }[]) {
-  const surviving = new Set(after.map(({ id }) => id));
-  return new Set(before.map(({ id }) => id).filter((id) => !surviving.has(id)));
-}
-
 const scoreRemovalErrors = {
   scene: { code: 'STUDIO_SCENE_IN_USE', collection: 'scenes' },
   channel: { code: 'STUDIO_CHANNEL_IN_USE', collection: 'channels' },
   span: { code: 'STUDIO_SPAN_IN_USE', collection: 'spans' },
 } as const;
-
-function scoreEventReferences(graph: Graph, before: StudioProjectV1, after: StudioProjectV1) {
-  const references = new Set<string>();
-  if (!after.behaviorInstances?.length && !after.frameBehaviors?.length) return references;
-  const removed: Partial<Record<StudioBehaviorEventTarget, ReadonlySet<string>>> = {
-    scenes: removedIds(before.scenes, after.scenes),
-    spans: removedIds(before.spans, after.spans),
-    senderBindings: removedIds(
-      [...(before.behaviorInstances ?? []), ...(before.frameBehaviors ?? [])],
-      [...(after.behaviorInstances ?? []), ...(after.frameBehaviors ?? [])],
-    ),
-  };
-  if (!Object.values(removed).some(({ size }) => size)) return references;
-
-  const definitions = getBehaviorLibrary(graph).definitions;
-  const names = new Map(definitions.map(({ id, name }) => [id, name]));
-  const sprites = new Map(after.sprites.map(({ id, name }) => [id, name]));
-  const scenes = new Map(after.scenes.map(({ id, name }) => [id, name]));
-  for (const [scope, attachments] of [
-    ['sprite', after.behaviorInstances],
-    ['frame', after.frameBehaviors],
-  ] as const) {
-    const programs = studioScopedPrograms(attachments, definitions, scope);
-    const byDefinition = new Map(
-      [...programs].map(([id, program]) => [
-        id,
-        {
-          defaults: new Map(
-            program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),
-          ),
-          comparisons: [...studioBehaviorEventReferences(program)].filter(
-            ({ target }) => removed[target]?.size,
-          ),
-        },
-      ]),
-    );
-    for (const attachment of attachments ?? []) {
-      const { definitionId, parameters } = attachment;
-      const program = byDefinition.get(definitionId);
-      if (!program) continue;
-      const hasReference = program.comparisons.some(({ target, literals, parameters: used }) => {
-        const ids = removed[target]!;
-        return (
-          [...literals].some(({ value }) => ids.has(value)) ||
-          [...used].some((name) => {
-            const value = Object.hasOwn(parameters, name)
-              ? parameters[name]
-              : program.defaults.get(name);
-            return typeof value === 'string' && ids.has(value);
-          })
-        );
-      });
-      if (!hasReference) continue;
-      const location =
-        'spriteId' in attachment
-          ? `on sprite “${sprites.get(attachment.spriteId) ?? attachment.spriteId}”`
-          : `at frame ${attachment.frame} in “${scenes.get(attachment.sceneId) ?? attachment.sceneId}”`;
-      references.add(`Behavior “${names.get(definitionId) ?? definitionId}” ${location}`);
-    }
-  }
-  return references;
-}
 
 function protectScoreReferences(
   graph: Graph,
@@ -173,21 +99,16 @@ function protectScoreReferences(
   index: number,
   markerMessage?: string,
 ) {
-  const references = scoreEventReferences(graph, before, after);
-  if (!markerMessage && !references.size) return;
+  const eventMessage = studioEventComparisonRemovalMessage(graph, before, after);
+  if (!markerMessage && !eventMessage) return;
   const { code, collection } = scoreRemovalErrors[kind];
-  const messages = markerMessage ? [markerMessage] : [];
-  if (references.size)
-    messages.push(
-      `This removal would break an event comparison in ${[...references].join(', ')}. Retarget those comparisons or detach the Behaviors first.`,
-    );
   throw new StudioDocumentError(
     422,
     code,
-    references.size
+    eventMessage
       ? `diagram.settings.studio.${collection}.${index}`
       : `diagram.settings.studio.${collection}`,
-    messages.join(' '),
+    [markerMessage, eventMessage].filter(Boolean).join(' '),
   );
 }
 
