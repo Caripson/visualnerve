@@ -108,6 +108,8 @@ If the worker does not respond when opening a run, Player releases that worker. 
 
 If the worker does not confirm an Explore change or a Chart or sprite activation within 10 seconds, Player reports the unconfirmed input and continues processing queued controls. The worker may already have accepted the input. Play can apply a queued activation, and Reset restores the authored values.
 
+**Pause** and **Reset** take effect while Player is waiting for an earlier interaction to be confirmed. They discard interactions that were still waiting to be sent. A late acknowledgment no longer resumes a paused presentation. Work the worker already accepted may still be reflected in the paused run. **Reset** waits for the rebuilt state and clears the previous run's inputs.
+
 An **Explain** step with published experiment controls can run the model without a Score marker. **Pause for experiment** opens the step with the model paused. Choose **Play** to advance the model. **Reset** returns to the first step and restores its starting values and playback setting.
 
 A Stage or Charts activation can resume the paused Explain step where it was selected. Changing steps applies the new step's playback settings immediately. A pending acknowledgement from the previous step leaves the new step's playback setting intact.

@@ -147,6 +147,55 @@ function playerButton(player: Locator, name: string) {
   return player.getByRole('button', { name, exact: true });
 }
 
+function delayPlayerActivationAcknowledgement(page: Page) {
+  return page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    let delayNext = false;
+    let deliver: (() => void) | undefined;
+    let accepted = false;
+    let playCommands = 0;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        const post = this.postMessage.bind(this);
+        this.postMessage = (
+          message: { kind?: string },
+          transfer?: Transferable[] | StructuredSerializeOptions,
+        ) => {
+          if (message?.kind === 'studio-play') playCommands++;
+          if (Array.isArray(transfer)) post(message, transfer);
+          else post(message, transfer);
+        };
+        this.addEventListener('message', (message) => {
+          if (!delayNext || message.data.kind !== 'studio-activation-result') return;
+          delayNext = false;
+          accepted = Number.isSafeInteger(message.data.tick);
+          message.stopImmediatePropagation();
+          deliver = () => this.onmessage?.call(this, message);
+        });
+      }
+    };
+    return {
+      arm: () => {
+        delayNext = true;
+        accepted = false;
+      },
+      waiting: () => deliver !== undefined,
+      accepted: () => accepted,
+      playCommands: () => playCommands,
+      release: async () => {
+        const send = deliver;
+        deliver = undefined;
+        send?.();
+        // Let Player promise continuations and their Worker updates run after the old reply.
+        await new Promise<void>((ready) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => ready())),
+        );
+      },
+    };
+  });
+}
+
 async function expectOfflineAudience(page: Page, requests: string[]) {
   expect(requests).toEqual([]);
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
@@ -1865,33 +1914,7 @@ test('ignores a delayed Stage activation after changing Explain steps in an offl
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
     const requests = await keepOffline(viewer, browserName === 'webkit');
-    const acknowledgement = await standalone.evaluateHandle(() => {
-      const NativeWorker = window.Worker;
-      let delayNext = false;
-      let deliver: (() => void) | undefined;
-      window.Worker = class extends NativeWorker {
-        constructor(url: string | URL, options?: WorkerOptions) {
-          super(url, options);
-          this.addEventListener('message', (message) => {
-            if (!delayNext || message.data.kind !== 'studio-activation-result') return;
-            delayNext = false;
-            message.stopImmediatePropagation();
-            deliver = () => this.onmessage?.call(this, message);
-          });
-        }
-      };
-      return {
-        arm: () => {
-          delayNext = true;
-        },
-        waiting: () => deliver !== undefined,
-        release: () => {
-          const send = deliver;
-          deliver = undefined;
-          send?.();
-        },
-      };
-    });
+    const acknowledgement = await delayPlayerActivationAcknowledgement(standalone);
     await open.setInputFiles({
       name: 'stage-acknowledgement.zip',
       mimeType: 'application/zip',
@@ -1934,6 +1957,93 @@ test('ignores a delayed Stage activation after changing Explain steps in an offl
     await expect(paused).toBeHidden();
     await expect(status).toHaveText('Playing');
     await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await expect(sprite).toHaveCSS('opacity', '0.81');
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('pauses and resets offline Player without waiting for an old Stage acknowledgement', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const { envelope, definition, sceneId, spriteId } = scriptedStageFixture();
+  const { content } = projectStudioPlayer(
+    envelope.graph,
+    { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    const acknowledgement = await delayPlayerActivationAcknowledgement(standalone);
+    await open.setInputFiles({
+      name: 'stage-pause-reset.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sprite = stage.locator(`[data-sprite-id="${spriteId}"]`);
+    const activation = playerButton(stage, `Activate ${actor}`);
+    const play = playerButton(player, 'Play');
+    const status = player.getByLabel('Playback status', { exact: true });
+    const clock = player.getByText(/^Simulation \d+\.\d{3} s$/);
+    const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+    await expect(play).toBeDisabled();
+    await sources.getByText(`${definition.name} · v4`, { exact: true }).press('Enter');
+    await expect(sources.getByLabel(`Source for ${definition.name}`, { exact: true })).toHaveText(
+      definition.source,
+    );
+    await playerButton(sources, `Allow ${definition.name}`).press('Enter');
+    await play.press('Enter');
+    await expect(status).toHaveText('Playing');
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+
+    const currentPlayCommands = await acknowledgement.evaluate((gate) => gate.playCommands());
+    await acknowledgement.evaluate((gate) => gate.arm());
+    await activation.press('Enter');
+    await expect.poll(() => acknowledgement.evaluate((gate) => gate.waiting())).toBe(true);
+    expect(await acknowledgement.evaluate((gate) => gate.accepted())).toBe(true);
+    await expect(sprite).toHaveCSS('opacity', '0.81');
+
+    await playerButton(player, 'Pause').press('Enter');
+    await expect(status).toHaveText('Paused', { timeout: 2500 });
+    expect(await acknowledgement.evaluate((gate) => gate.waiting())).toBe(true);
+    const pausedAt = (await clock.textContent())!;
+    await acknowledgement.evaluate((gate) => gate.release());
+    await expect(status).toHaveText('Paused');
+    await expect(clock).toHaveText(pausedAt);
+    expect(await acknowledgement.evaluate((gate) => gate.playCommands())).toBe(currentPlayCommands);
+
+    await acknowledgement.evaluate((gate) => gate.arm());
+    await activation.press('Enter');
+    await expect.poll(() => acknowledgement.evaluate((gate) => gate.waiting())).toBe(true);
+    expect(await acknowledgement.evaluate((gate) => gate.accepted())).toBe(true);
+
+    await playerButton(player, 'Reset').press('Enter');
+    await expect(status).toHaveText('Ready', { timeout: 2500 });
+    expect(await acknowledgement.evaluate((gate) => gate.waiting())).toBe(true);
+    await acknowledgement.evaluate((gate) => gate.release());
+    await expect(status).toHaveText('Ready');
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(sprite).toHaveCSS('opacity', '1');
+    expect(await acknowledgement.evaluate((gate) => gate.playCommands())).toBe(currentPlayCommands);
+    await expect(player.getByRole('alert')).toHaveCount(0);
+
+    await activation.press('Enter');
+    await expect(status).toHaveText('Playing');
     await expect(sprite).toHaveCSS('opacity', '0.81');
     await expectOfflineAudience(standalone, requests);
   } finally {

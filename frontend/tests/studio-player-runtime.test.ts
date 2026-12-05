@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type {
   StudioActivationIntent,
   StudioControlCommand,
+  StudioExploreIntent,
   StudioReplayVerification,
   StudioRunCapture,
   StudioWorkerViewUpdate,
@@ -328,6 +329,62 @@ it('waits for the Worker Reset revision and invalidates Explore proposals when a
     vi.useRealTimers();
   }
 });
+
+it.each(['pause', 'reset'] as const)(
+  'can %s while an Explore input is waiting for acknowledgement',
+  async (transport) => {
+    const graph = createStudioExploreExample('queue');
+    const [load] = getStudioProject(graph)!.exploreControls!;
+    const { content } = projectStudioPlayer(
+      graph,
+      { sceneIds: [], explainStepIds: [], controlIds: [load.id] },
+      { seed: 1, durationSeconds: 8 },
+    );
+    const { open, commands } = workers();
+    const sent = vi.fn();
+    const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+      const client = open(capture, update);
+      return {
+        ...client,
+        async sendExplore(intent: StudioExploreIntent, signal?: AbortSignal) {
+          sent(intent.value);
+          if (intent.value === 5400)
+            return new Promise<number>((_resolve, reject) => {
+              signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
+            });
+          client.send({ kind: 'studio-input', intent });
+          return 0;
+        },
+      };
+    });
+
+    try {
+      await runtime.play();
+      const waiting = runtime.setControl(load.id, 5400).catch((issue: unknown) => issue);
+      await vi.waitFor(() => expect(sent).toHaveBeenCalledExactlyOnceWith(5400));
+      const queued = runtime.setControl(load.id, 7200).catch((issue: unknown) => issue);
+      const interrupted = runtime[transport]();
+      await vi.waitFor(
+        () => expect(commands).toHaveBeenCalledWith({ kind: `studio-${transport}` }),
+        { timeout: 500 },
+      );
+      await interrupted;
+      expect(await waiting).toMatchObject({ name: 'AbortError' });
+      expect(await queued).toMatchObject({ name: 'AbortError' });
+      expect(sent).toHaveBeenCalledExactlyOnceWith(5400);
+      expect(runtime.getState()).toMatchObject({
+        error: undefined,
+        live: { status: 'paused', explore: { values: { [load.id]: 3600 } } },
+      });
+
+      await runtime.setControl(load.id, 1800);
+      expect(runtime.getState().live?.explore?.values[load.id]).toBe(1800);
+      expect(open).toHaveBeenCalledOnce();
+    } finally {
+      runtime.clear();
+    }
+  },
+);
 
 it('plays and resets markerless Explain experiments on the same captured worker', async () => {
   const graph = createStudioExploreExample('redundancy');

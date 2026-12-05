@@ -168,6 +168,8 @@ In Studio, select a Chart node, then choose a saved marker under **Inspector →
 
 Pause the run and choose **Verify replay** to check that the same actions reproduce its current state. **Cancel replay** leaves the run where you paused it. **Stop run** returns to Ready and clears the current run.
 
+Use **Pause** or **Reset** while a Chart, Stage or Explore action is waiting for confirmation. Player stops waiting for that action and discards older actions it has yet to send. **Reset** restores the starting state.
+
 ## Share a Studio presentation with Player
 
 1. In the local Studio preview, save the project. Open **Window → Export Player package**, choose which Score scenes, Explain steps and Explore controls to publish, and select **Review package**.

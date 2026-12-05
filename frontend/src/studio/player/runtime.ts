@@ -31,7 +31,10 @@ type PlayerControlScope = { explainStepId?: string; signal: AbortSignal };
 type StudioClient = ReturnType<typeof createStudioSimulationClient>;
 type Client = Pick<StudioClient, 'send' | 'dispose'> &
   Partial<
-    Pick<StudioClient, 'sendActivation' | 'sendExplainMarker' | 'sendExplore' | 'verifyReplay'>
+    Pick<
+      StudioClient,
+      'sendActivation' | 'sendExplainMarker' | 'sendExplore' | 'sendReset' | 'verifyReplay'
+    >
   >;
 type OpenClient = (
   capture: StudioRunCapture,
@@ -76,6 +79,7 @@ export class StudioPlayerRuntime {
   private readonly listeners = new Set<() => void>();
   private run?: Run;
   private replay?: AbortController;
+  private interactions = new AbortController();
   private preferredPhysicsScenarioId?: string;
   private queue = Promise.resolve();
   private epoch = 0;
@@ -150,6 +154,7 @@ export class StudioPlayerRuntime {
   /** Discard a run when switching modes or packages. No commands outlive this scope. */
   clear = () => {
     ++this.epoch;
+    this.interruptInteractions();
     this.queue = Promise.resolve();
     this.stopRun(true);
   };
@@ -159,6 +164,17 @@ export class StudioPlayerRuntime {
     resolveStudioPhysicsScenario(this.viewerPhysicsScenarios, id);
     this.preferredPhysicsScenarioId = id;
     this.clear();
+  }
+
+  private interactionSignal(signal?: AbortSignal) {
+    const active = this.interactions.signal;
+    return signal ? AbortSignal.any([active, signal]) : active;
+  }
+
+  private interruptInteractions() {
+    const previous = this.interactions;
+    this.interactions = new AbortController();
+    previous.abort(aborted());
   }
 
   private enqueue<T>(work: () => T | Promise<T>, signal?: AbortSignal) {
@@ -327,26 +343,42 @@ export class StudioPlayerRuntime {
     });
   }
 
-  pause() {
+  private queuePause(paused: boolean, signal?: AbortSignal) {
+    if (paused && !signal?.aborted) this.interruptInteractions();
     return this.enqueue(async () => {
-      if (this.run) await this.setPaused(this.run, true);
-    });
+      if (this.run) await this.setPaused(this.run, paused, signal);
+    }, signal);
+  }
+
+  pause() {
+    return this.queuePause(true);
   }
 
   private async resetRun(run: Run, signal?: AbortSignal) {
-    const beforeReset = run.resetRevision;
-    this.send(run, { kind: 'studio-reset' });
-    await this.wait(
-      run,
-      (state) => state.status === 'paused' && !state.score.started,
-      signal,
-      beforeReset,
-    );
-    signal?.throwIfAborted();
+    const scope = signal ? AbortSignal.any([signal, run.lifetime.signal]) : run.lifetime.signal;
+    const sendReset = run.client?.sendReset;
+    if (sendReset) {
+      await this.confirmInput(
+        scope,
+        'Player Reset could not be confirmed. It may have taken effect.',
+        sendReset,
+      );
+    } else {
+      const beforeReset = run.resetRevision;
+      this.send(run, { kind: 'studio-reset' });
+      await this.wait(
+        run,
+        (state) => state.status === 'paused' && !state.score.started,
+        scope,
+        beforeReset,
+      );
+    }
+    scope.throwIfAborted();
     if (this.run !== run) throw aborted();
   }
 
   reset() {
+    this.interruptInteractions();
     return this.enqueue(async () => {
       const run = this.run;
       if (!run) return;
@@ -393,15 +425,13 @@ export class StudioPlayerRuntime {
     selection?: PlayerRunSelection,
     scope?: PlayerControlScope,
   ) {
-    const requestSignal = scope?.signal;
+    const requestSignal = this.interactionSignal(scope?.signal);
     return this.enqueue(async () => {
       const control = this.controlsForStep(scope?.explainStepId).find((item) => item.id === id);
       if (!control) throw new Error('This control is not exposed by the presentation.');
       validateStudioExploreValue(control, value);
       const run = this.run ?? this.start(selection, undefined, requestSignal);
-      const signal = requestSignal
-        ? AbortSignal.any([requestSignal, run.lifetime.signal])
-        : run.lifetime.signal;
+      const signal = AbortSignal.any([requestSignal, run.lifetime.signal]);
       await this.waitForInitialState(run, signal);
       signal.throwIfAborted();
       const intent = { kind: 'explore-set', controlId: id, value } as const;
@@ -424,33 +454,33 @@ export class StudioPlayerRuntime {
     selection?: PlayerRunSelection,
     signal?: AbortSignal,
   ) {
+    const requestSignal = this.interactionSignal(signal);
     return this.enqueue(async () => {
       if (
         !this.spriteActivationIds.has(spriteId) &&
         !studioStageButtonMarker(this.project, spriteId)
       )
         throw new Error('Choose a saved Stage activation.');
-      await this.activate({ kind: 'sprite-activate', spriteId, input }, selection, signal);
-    }, signal);
+      await this.activate({ kind: 'sprite-activate', spriteId, input }, selection, requestSignal);
+    }, requestSignal);
   }
 
   activateChart(nodeId: string, selection?: PlayerRunSelection, signal?: AbortSignal) {
+    const requestSignal = this.interactionSignal(signal);
     return this.enqueue(async () => {
       if (!this.chartActivationIds.has(nodeId))
         throw new Error('Choose a Chart node with a saved activation.');
-      await this.activate({ kind: 'chart-activate', nodeId }, selection, signal);
-    }, signal);
+      await this.activate({ kind: 'chart-activate', nodeId }, selection, requestSignal);
+    }, requestSignal);
   }
 
   private async activate(
     intent: StudioActivationIntent,
-    selection?: PlayerRunSelection,
-    requestSignal?: AbortSignal,
+    selection: PlayerRunSelection | undefined,
+    requestSignal: AbortSignal,
   ) {
     const run = this.run ?? this.start(selection, undefined, requestSignal);
-    const signal = requestSignal
-      ? AbortSignal.any([requestSignal, run.lifetime.signal])
-      : run.lifetime.signal;
+    const signal = AbortSignal.any([requestSignal, run.lifetime.signal]);
     await this.waitForInitialState(run, signal);
     signal.throwIfAborted();
     if (this.run !== run) throw aborted();
@@ -472,8 +502,9 @@ export class StudioPlayerRuntime {
   }
 
   readonly explainHost: StudioExplainHost = {
-    enterStep: (step, signal, reason) =>
-      this.enqueue(async () => {
+    enterStep: (step, signal, reason) => {
+      if (!signal.aborted) this.interruptInteractions();
+      return this.enqueue(async () => {
         if (this.view.live?.behaviorFault) throw new Error(this.view.live.behaviorFault.message);
         const current = this.run;
         const action = step.score;
@@ -549,10 +580,8 @@ export class StudioPlayerRuntime {
           (state) => state.score.started && (!step.pauseForExperiment || state.status === 'paused'),
           signal,
         );
-      }, signal),
-    setPaused: (_step, paused, signal) =>
-      this.enqueue(async () => {
-        if (this.run) await this.setPaused(this.run, paused, signal);
-      }, signal),
+      }, signal);
+    },
+    setPaused: (_step, paused, signal) => this.queuePause(paused, signal),
   };
 }
