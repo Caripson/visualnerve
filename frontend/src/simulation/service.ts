@@ -3,6 +3,7 @@ import type { Graph } from '../model/types';
 import { asWorkspaceStorage } from '../storage/adapter';
 import { workspaceStorage } from '../storage/runtime';
 import type { WorkspaceStorage, WorkspaceOperation } from '../storage/contracts';
+import { readWorkspaceIdentity } from '../storage/migration-settings';
 import { StorageError } from '../model/validation';
 import { AppUpdateBlockedError } from '../updates/errors';
 import { behaviorsEnabled } from '../behaviors/feature';
@@ -186,6 +187,7 @@ interface LiveRun {
   origin: 'ui' | 'api';
   writes: Promise<unknown>;
   operation: WorkspaceOperation;
+  workspaceIdentity: string;
   release?: () => void;
   ownership?: RunOwnership;
   ownershipUpdate?: Promise<void>;
@@ -200,6 +202,22 @@ export const simulationRuntimeLimits = { cachedRuns: 60, activeRuns: 4 };
 const studioStartupTimeoutMs = 10_000;
 
 type BehaviorAuthority = () => boolean;
+
+function changedSimulationWorkspace() {
+  return new StorageError(409, 'The workspace changed. Open the saved simulation run again.');
+}
+
+async function requireSimulationWorkspace(scope: WorkspaceStorage, expectedIdentity?: string) {
+  const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+  if (transferPending)
+    throw new StorageError(
+      409,
+      'Wait for the encrypted transfer to be verified before using simulation runs.',
+    );
+  if (expectedIdentity !== undefined && expectedIdentity !== incarnation)
+    throw changedSimulationWorkspace();
+  return incarnation;
+}
 
 function studioStartCancelled() {
   return new StorageError(
@@ -1150,18 +1168,27 @@ export class SimulationService {
     if (this.observer) return;
     const refresh = () => {
       const token = ++this.permissionRefresh;
+      const processRuns = [...this.runs];
       void this.db
         .atomic('r', ['settings', 'diagrams'], async (scope) => ({
           consent: (await scope.settings.get('storage-consent'))?.value === true,
           write: (await scope.settings.get('mcp-access'))?.value === 'write',
           diagrams: new Set((await scope.diagrams.toArray()).map((diagram) => diagram.id)),
+          workspace: await readWorkspaceIdentity(scope),
         }))
-        .then(({ consent, write, diagrams }) => {
+        .then(({ consent, write, diagrams, workspace }) => {
           if (!this.observer || token !== this.permissionRefresh) return;
           for (const [diagramId, live] of this.studioRuns)
             if (!consent || !diagrams.has(diagramId) || (live.origin === 'api' && !write))
               this.stopStudio(diagramId, live.view.id);
-          for (const live of this.runs.values()) {
+          let replaced = false;
+          for (const [id, live] of processRuns) {
+            if (this.runs.get(id) !== live) continue;
+            if (workspace.transferPending || live.workspaceIdentity !== workspace.incarnation) {
+              this.removeLive(id, live, changedSimulationWorkspace());
+              replaced = true;
+              continue;
+            }
             const unavailable = !consent || !diagrams.has(live.view.run.diagramId);
             if (unavailable || (live.replayOrigin === 'api' && !write))
               this.cancelReplay(
@@ -1190,6 +1217,7 @@ export class SimulationService {
               this.emit();
             }
           }
+          if (replaced) this.emit();
         })
         .catch(() => {
           // Originating operation signals synchronously clear locked-session caches.
@@ -1316,6 +1344,7 @@ export class SimulationService {
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
   ) {
     await live.operation.storage.atomic('r', ['settings', 'diagrams'], async (scope) => {
+      await requireSimulationWorkspace(scope, live.workspaceIdentity);
       if ((await scope.settings.get('storage-consent'))?.value !== true)
         throw new StorageError(
           403,
@@ -1342,7 +1371,7 @@ export class SimulationService {
     diagramId: string,
     model: SimulationModel,
     input: SimulationStartOptions = {},
-    originating?: WorkspaceOperation,
+    previous?: LiveRun,
     previousBehaviorAuthority?: BehaviorAuthority,
   ): Promise<SimulationRunInfo> {
     assertSimulationModel(model);
@@ -1353,7 +1382,7 @@ export class SimulationService {
     assertSimulationModel(resolved);
     let behaviors = input.behaviors ? structuredClone(input.behaviors) : undefined;
     if (input.behaviorsEnabled || behaviors) requireSimulationBehaviorPreview(diagramId);
-    if (input.origin === 'api' && behaviors && !originating && input.behaviorsEnabled !== true)
+    if (input.origin === 'api' && behaviors && !previous && input.behaviorsEnabled !== true)
       throw new SimulationBehaviorError(
         409,
         'SIMULATION_BEHAVIOR_SELECTION_REQUIRED',
@@ -1397,11 +1426,22 @@ export class SimulationService {
     let retained = false;
     try {
       operation = await this.db.captureOperation();
-      await originating?.check();
-      if ((await operation.storage.settings.get('storage-consent'))?.value !== true)
-        throw new StorageError(403, 'Accept local browser storage before running a simulation.');
-      if (!(await operation.storage.diagrams.get(diagramId)))
-        throw new StorageError(404, 'Diagram not found.');
+      await previous?.operation.check();
+      const workspaceIdentity = await operation.storage.atomic(
+        'r',
+        ['settings', 'diagrams'],
+        async (scope) => {
+          const identity = await requireSimulationWorkspace(scope, previous?.workspaceIdentity);
+          if ((await scope.settings.get('storage-consent'))?.value !== true)
+            throw new StorageError(
+              403,
+              'Accept local browser storage before running a simulation.',
+            );
+          if (!(await scope.diagrams.get(diagramId)))
+            throw new StorageError(404, 'Diagram not found.');
+          return identity;
+        },
+      );
       const { origin: _origin, beforeWrite: _beforeWrite, behaviors: _, ...executionInput } = input;
       const options: ExecutionOptions = {
         ...executionInput,
@@ -1448,6 +1488,7 @@ export class SimulationService {
           ...(input.behaviorsEnabled ? ['simulationModels' as const] : []),
         ],
         async (scope) => {
+          await requireSimulationWorkspace(scope, workspaceIdentity);
           if ((await scope.settings.get('storage-consent'))?.value !== true)
             throw new StorageError(
               403,
@@ -1476,6 +1517,7 @@ export class SimulationService {
         origin: input.origin ?? 'ui',
         writes: Promise.resolve(),
         operation,
+        workspaceIdentity,
         ownership,
         behaviorAuthority,
       };
@@ -1590,6 +1632,8 @@ export class SimulationService {
       'rw',
       ['settings', 'diagrams', 'simulationRuns', 'simulationCheckpoints'],
       async (scope) => {
+        const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+        if (transferPending || incarnation !== live.workspaceIdentity) return false;
         // A restore may already have discarded the revoked run.
         if (archive.requireExisting && !(await scope.simulationRuns.get(id))) return false;
         if ((await scope.settings.get('storage-consent'))?.value !== true)
@@ -1697,6 +1741,9 @@ export class SimulationService {
       await live.operation.check();
       if (['completed', 'stopped', 'failed'].includes(live.view.run.status)) await live.writes;
       await live.operation.check();
+      await live.operation.storage.atomic('r', ['settings'], (scope) =>
+        requireSimulationWorkspace(scope, live.workspaceIdentity),
+      );
       if (generation !== this.generation || this.runs.get(id) !== live)
         throw new StorageError(409, 'Simulation service was closed.');
       this.runs.delete(id);
@@ -1706,13 +1753,19 @@ export class SimulationService {
     const operation = await this.db.captureOperation();
     let retained = false;
     try {
-      const store = new SimulationRunStore(operation.storage);
-      let stored = await store.get(id);
+      const readStored = (expectedIdentity?: string) =>
+        operation.storage.atomic('r', ['settings', 'simulationRuns'], async (scope) => {
+          const workspaceIdentity = await requireSimulationWorkspace(scope, expectedIdentity);
+          const record = await new SimulationRunStore(scope).get(id);
+          return { workspaceIdentity, record };
+        });
+      const { workspaceIdentity, record } = await readStored();
+      let stored = record;
       if (canHaveWorker(stored.status) && !this.runs.has(id)) {
         const owners = await runOwners();
         const status = owners?.get(id);
         if (status) stored = { ...stored, status };
-        else if (owners) stored = archivedRun(await store.get(id));
+        else if (owners) stored = archivedRun((await readStored(workspaceIdentity)).record);
       }
       await operation.check();
       if (generation !== this.generation)
@@ -1728,10 +1781,12 @@ export class SimulationService {
         origin: 'ui',
         writes: Promise.resolve(),
         operation,
+        workspaceIdentity,
       };
       this.runs.set(id, entry);
       retained = true;
       this.retained(id, entry);
+      this.watchPermissions();
       this.prune(id);
       this.emit();
       return structuredClone(run);
@@ -1781,8 +1836,11 @@ export class SimulationService {
       beforeWrite?: (scope: WorkspaceStorage) => Promise<void>;
     } = {},
   ) {
-    const run = await this.get(id);
+    const previous = this.runs.get(id);
+    await this.get(id);
     const live = this.requireLocalRun(id);
+    if (previous && previous !== live) throw changedSimulationWorkspace();
+    const { run } = live.view;
     const origin = options.origin ?? live.origin;
     const behaviorAuthority =
       run.options.behaviors && (action === 'resume' || action === 'reset')
@@ -1805,7 +1863,7 @@ export class SimulationService {
           startPaused: true,
           beforeWrite: options.beforeWrite,
         },
-        live.operation,
+        live,
         behaviorAuthority,
       );
     }

@@ -90,6 +90,11 @@ A Cast Collections dialog opened before a workspace replacement must reopen
 before saving a selection or importing one into a project, even when the
 replacement carries the same project ID.
 
+A Process Simulator worker keeps the workspace identity under which it started.
+Run and checkpoint writes check that identity in their storage transaction. An
+old worker cannot write into a replacement or into a copy awaiting transfer
+verification. Open the saved run in the restored workspace to use it again.
+
 Backups use one read transaction across all 14 schema-version-8 stores and include format/schema versions, CSV sources and export date. Diagram JSON includes its primary `dataset` and optional additional `datasets`; older single-source diagrams and backups remain accepted. Import, Merge and Replace remap all source IDs, per-source analyses, relationship endpoints, entity focus, CSV node bindings and saved-view references together. Deleting a diagram deletes every owned source in the same transaction. Malformed imports roll back without partially replacing existing data. They exclude credentials, grants, consent, the browser-local import-byte and ZIP source-file limits, local identity/selection and reminder bookkeeping. See [EXPORT_FORMAT.md](../EXPORT_FORMAT.md).
 
 Merge and Replace use one transaction across all stores. Invalid records roll back everything, including destructive replacement. Collision remapping preserves shared owners and internal references. Merge keeps destination connection choices; Replace creates a new local identity with MCP Off. Both preserve the destination's own consent, import-byte limit and ZIP source-file limit, ignoring those settings in the backup. Confirmed deletion clears every user record/preference and seeds only built-in templates and a fresh identity.

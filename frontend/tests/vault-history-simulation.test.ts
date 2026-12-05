@@ -7,6 +7,7 @@ import { VaultSession } from '../src/security/vault-session';
 import { EncryptedWorkspaceDatabase } from '../src/storage/encrypted-database';
 import { Repository } from '../src/storage/repository';
 import type { WorkspaceStorage } from '../src/storage/contracts';
+import { migrateWorkspace, verifyPendingMigration } from '../src/storage/migration';
 import { blankGraph, newNode } from '../src/model/types';
 import { StorageError } from '../src/model/errors';
 import { ibmSymbols } from '../src/flowchart/ibm-symbols';
@@ -484,6 +485,100 @@ describe('history and simulation retain their originating encrypted scope', () =
     expect((await db.simulationRuns.get(run.id))!.result).toBeUndefined();
     expect(await db.simulationCheckpoints.count()).toBe(0);
   });
+
+  it.each(['omitted', 'same ID', 'pending transfer'] as const)(
+    'leaves a replaced archive (%s) untouched by an old Process worker',
+    async (scenario) => {
+      const { diagramId, model } = await simulator();
+      const workspaceId = crypto.randomUUID();
+      await db.settings.put({ key: 'workspace-id', value: workspaceId });
+      const beforeRun = await db.backup();
+      const atomic = vi.spyOn(db, 'atomic');
+      // Exercise the journal fence even before a tab has received the change notification.
+      vi.spyOn(db, 'subscribe').mockReturnValue(() => {});
+      const run = await service.start(diagramId, model, { startPaused: true });
+      const worker = latest();
+      const observerRead = atomic.mock.calls.findIndex(
+        ([mode, stores]) => mode === 'r' && stores.join(',') === 'settings,diagrams',
+      );
+      expect(observerRead).toBeGreaterThanOrEqual(0);
+      await atomic.mock.results[observerRead].value;
+      const backup = scenario === 'omitted' ? beforeRun : await db.backup();
+      if (scenario === 'same ID') {
+        // A terminal snapshot is independently reusable without polling for a worker owner.
+        backup.simulationRuns = [{ ...run, status: 'stopped' }];
+      }
+
+      const siblingStorage = new VaultRecordStorage(physical.name);
+      const siblingSession = new VaultSession(siblingStorage, cipher);
+      const sibling = new EncryptedWorkspaceDatabase(siblingSession, codec);
+      try {
+        await siblingSession.initialize();
+        await siblingSession.unlock(password);
+        if (scenario === 'same ID') {
+          await sibling.settings.put({ key: 'mcp-access', value: 'off' });
+          await expect(
+            migrateWorkspace(sibling, backup, { replaceExisting: true }),
+          ).resolves.toMatchObject({
+            status: 'verified',
+            firstDiagramId: diagramId,
+          });
+          expect((await sibling.settings.get('workspace-id'))?.value).toBe(workspaceId);
+        } else if (scenario === 'pending transfer') {
+          await sibling.settings.put({ key: 'mcp-access', value: 'off' });
+          const commit = siblingStorage.commit.bind(siblingStorage);
+          let commits = 0;
+          const interrupted = vi.spyOn(siblingStorage, 'commit').mockImplementation((...args) => {
+            if (++commits === 2) throw new Error('Interrupted before transfer verification.');
+            return commit(...args);
+          });
+          try {
+            await expect(
+              migrateWorkspace(sibling, backup, { replaceExisting: true }),
+            ).rejects.toThrow('Interrupted before transfer verification.');
+          } finally {
+            interrupted.mockRestore();
+          }
+          expect((await sibling.settings.get('workspace-id'))?.value).toBe(workspaceId);
+        } else {
+          const restored = await new Repository(sibling).restore(backup, 'replace');
+          expect(restored[0].diagram.id).toBe(diagramId);
+          expect((await sibling.settings.get('workspace-id'))?.value).not.toBe(workspaceId);
+        }
+
+        const archive = await sibling.simulationRuns.get(run.id);
+        expect(archive?.id).toBe(scenario === 'omitted' ? undefined : run.id);
+        expect(worker.terminated).toBe(false);
+        expect(service.current(diagramId)?.run.id).toBe(run.id);
+        await expect(service.control(run.id, 'reset')).rejects.toMatchObject({ status: 409 });
+        expect(HeldWorker.instances).toHaveLength(1);
+        worker.finish();
+        await service.list(diagramId);
+        expect(await sibling.simulationRuns.get(run.id)).toEqual(archive);
+        expect(await sibling.simulationCheckpoints.count()).toBe(0);
+        expect(service.current(diagramId)).toBeUndefined();
+
+        if (scenario === 'pending transfer')
+          await expect(verifyPendingMigration(sibling)).resolves.toMatchObject({
+            status: 'verified',
+            firstDiagramId: diagramId,
+          });
+        if (scenario === 'same ID') {
+          expect(await service.get(run.id)).toMatchObject({
+            id: run.id,
+            diagramId,
+            status: 'stopped',
+          });
+          const reset = await service.control(run.id, 'reset');
+          expect(reset).toMatchObject({ diagramId, status: 'paused' });
+          expect(reset.id).not.toBe(run.id);
+        }
+      } finally {
+        sibling.dispose();
+        await siblingSession.dispose();
+      }
+    },
+  );
 
   it('rejects old queued results after lock/unlock and can restart the same service cleanly', async () => {
     const { diagramId, model } = await simulator();
