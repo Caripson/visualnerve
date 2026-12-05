@@ -7,6 +7,7 @@ import { buildLovablePrompt, type LovableScope } from '../export/lovable';
 import { getBuildSpecification, setBuildSpecification } from '../export/build-specification';
 import { getOverviewConfig, setOverviewConfig } from '../overview/types';
 import { getStoryboard, setStoryboard } from '../presentation/storyboard';
+import { historyJsonBytes } from '../history/codec';
 import type { HistoryStore } from '../history/store';
 import type { WorkspaceStorage } from './contracts';
 
@@ -122,6 +123,19 @@ export async function understandingCommand(
   }
   throw new StorageError(404, 'Unknown understanding endpoint.');
 }
+function assertHistoryBridgeReplyFits(body: unknown) {
+  try {
+    // The local bridge generates 16 random ID bytes and sends them as 32 ASCII hex characters.
+    historyJsonBytes({ id: '0'.repeat(32), status: 200, body }, 32 * 1024 * 1024);
+  } catch (error) {
+    if (!(error instanceof StorageError) || error.status !== 413) throw error;
+    throw new StorageError(
+      413,
+      'This snapshot exceeds the local bridge response limit. Use the Version history panel.',
+    );
+  }
+}
+
 async function historyCommand(
   repo: UnderstandingRepository,
   id: string,
@@ -143,7 +157,11 @@ async function historyCommand(
     });
   }
   if (parts.length === 4) {
-    if (method === 'GET') return repo.history.read(id, parts[3]);
+    if (method === 'GET') {
+      const result = await repo.history.read(id, parts[3]);
+      assertHistoryBridgeReplyFits(result);
+      return result;
+    }
     if (method === 'DELETE') return repo.history.remove(id, parts[3], beforeWrite);
   }
   if (parts.length === 5 && parts[4] === 'compare' && method === 'GET') {
@@ -160,6 +178,7 @@ async function historyCommand(
       baseVersion: version(data.baseVersion),
       beforeWrite,
       signal,
+      validateResult: assertHistoryBridgeReplyFits,
     });
   }
   throw new StorageError(404, 'Unknown history endpoint.');

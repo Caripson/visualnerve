@@ -71,7 +71,7 @@ func TestUnderstandingRoutesIncludeExactPreviewAndRestorationContracts(t *testin
 		if paths[path] == nil {
 			paths[path] = object{}
 		}
-		paths[path].(object)[strings.ToLower(method)] = object{"input": input, "output": output, "status": status}
+		paths[path].(object)[strings.ToLower(method)] = object{"input": input, "output": output, "status": status, "responses": object{}}
 	}, paths)
 	for key, input := range map[string]string{
 		"/diagrams/{diagramId}/questions":                    "DiagramQuestion",
@@ -81,6 +81,16 @@ func TestUnderstandingRoutesIncludeExactPreviewAndRestorationContracts(t *testin
 	} {
 		if paths[key].(object)["post"].(object)["input"] != input {
 			t.Fatal("missing or incorrect command contract", key)
+		}
+	}
+	for method, path := range map[string]string{
+		"get":  "/diagrams/{diagramId}/history/{snapshotId}",
+		"post": "/diagrams/{diagramId}/history/{snapshotId}/restore",
+	} {
+		responses := paths[path].(object)[method].(object)["responses"].(object)
+		limit, ok := responses["413"].(object)
+		if !ok || !strings.Contains(limit["description"].(string), "32 MiB bridge envelope") {
+			t.Fatal("missing snapshot response limit", path)
 		}
 	}
 	params := paths["/diagrams/{diagramId}/evidence"].(object)["get"].(object)["parameters"].([]any)

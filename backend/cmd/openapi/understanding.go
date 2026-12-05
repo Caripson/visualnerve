@@ -62,6 +62,13 @@ func addUnderstandingPaths(add func(string, string, string, string, string, stri
 	add("GET", "/diagrams/{diagramId}/history/{snapshotId}/compare", "Compare semantic changes and modeled affected dependencies with current or another snapshot", "", "HistoryComparison", "200")
 	addQuery(paths, "/diagrams/{diagramId}/history/{snapshotId}/compare", "to", object{"type": "string", "default": "current", "description": "current or a snapshot UUID in this diagram"}, false)
 	add("POST", "/diagrams/{diagramId}/history/{snapshotId}/restore", "Restore at baseVersion with an atomic safety snapshot. Verify archived Studio originals before writing. Preserve IDs and current shared owner profiles", "HistoryRestore", "HistoryRestoreResult", "200")
+	for method, path := range map[string]string{
+		"get":  "/diagrams/{diagramId}/history/{snapshotId}",
+		"post": "/diagrams/{diagramId}/history/{snapshotId}/restore",
+	} {
+		responses := paths[path].(object)[method].(object)["responses"].(object)
+		responses["413"] = object{"description": "Snapshot response exceeds the 32 MiB bridge envelope. Current work and history are preserved. Use the local Version history panel", "content": object{"application/json": object{"schema": ref("Error")}}}
+	}
 	add("GET", "/diagrams/{diagramId}/build-specification", "Read reviewed app requirements and decision answers", "", "BuildSpecificationDraft", "200")
 	add("PUT", "/diagrams/{diagramId}/build-specification", "Save reviewed app requirements at baseVersion", "BuildSpecificationUpdate", "Graph", "200")
 	add("POST", "/diagrams/{diagramId}/build-brief", "Read-only complete Lovable brief and generated app specification; does not send or publish", "BuildBriefInput", "BuildBrief", "200")

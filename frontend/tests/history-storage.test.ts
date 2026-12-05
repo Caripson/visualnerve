@@ -5,11 +5,15 @@ import { Repository } from '../src/storage/repository';
 import { HistoryStore } from '../src/history/store';
 import { historyLimits } from '../src/history/types';
 import { importHistoryBackup } from '../src/history/backup';
+import { historyGraph, historyGraphBytes, historyJsonBytes } from '../src/history/codec';
+import { StorageError } from '../src/model/errors';
 import { base, blankGraph, newEdge, newNode, type Graph } from '../src/model/types';
 import { parseCsv } from '../src/data/csv';
 import { setPresentation } from '../src/presentation/definition';
 import { setStoryboard, getStoryboard } from '../src/presentation/storyboard';
 import { setBuildSpecification, getBuildSpecification } from '../src/export/build-specification';
+import { emptyStudioProject, studioAssetLimits } from '../src/studio/document';
+import { studioMediaLimits } from '../src/studio/media-definition';
 let db: WorkspaceDatabase, repo: Repository, history: HistoryStore;
 const databases: WorkspaceDatabase[] = [];
 beforeEach(async () => {
@@ -44,6 +48,20 @@ function fixture(withSource = false): Graph {
 const archive = (graph: Graph, name = 'Baseline') =>
   history.create(graph.diagram.id, { name, baseVersion: graph.diagram.version });
 const copy = (graph: Graph) => structuredClone(graph);
+
+function studioOriginal(byteLength: number) {
+  // These fixtures exercise archive accounting; file ingest exercises browser decoders separately.
+  const padding = ['', 'AA==', 'AAA='][byteLength % 3];
+  return {
+    id: crypto.randomUUID(),
+    formatVersion: 1 as const,
+    encoding: 'base64' as const,
+    data: 'A'.repeat(4 * Math.floor(byteLength / 3)) + padding,
+    byteLength,
+    sha256: '0'.repeat(64),
+  };
+}
+
 describe('explicit local diagram history', () => {
   it('persists named snapshots across reopen without creating snapshots on autosave', async () => {
     const original = await repo.importGraph(fixture()),
@@ -304,6 +322,133 @@ describe('explicit local diagram history', () => {
     ).rejects.toMatchObject({ status: 413 });
     expect(await db.historyContents.count()).toBe(1);
   });
+
+  it('creates a safety checkpoint when valid Studio originals exceed the structural allowance', async () => {
+    const original = await repo.importGraph(fixture());
+    const snapshot = await archive(original);
+    const edit = copy(original);
+    const asset = {
+      ...studioOriginal(1_536),
+      mime: 'image/png' as const,
+      widthPx: 1,
+      heightPx: 1,
+    };
+    const media = {
+      ...studioOriginal(1_537),
+      kind: 'audio' as const,
+      mime: 'audio/wav' as const,
+      durationMs: 100,
+    };
+    const studio = { ...emptyStudioProject(), assets: [asset], mediaAssets: [media] };
+    edit.diagram.settings.studio = studio;
+    const current = await repo.saveGraph(edit, original.diagram.version);
+    const currentBytes = historyJsonBytes(historyGraph(current));
+    const graphBytes = currentBytes - asset.data.length - media.data.length;
+    const bounded = new HistoryStore(
+      db,
+      (graph, version, scope) => new Repository(scope).saveGraph(graph, version),
+      { ...historyLimits, graphBytes },
+    );
+
+    await expect(
+      new HistoryStore(db, undefined, { ...bounded.limits, bytes: currentBytes - 1 }).create(
+        current.diagram.id,
+        { name: 'Too large for the archive', baseVersion: current.diagram.version },
+      ),
+    ).rejects.toMatchObject({ status: 413, message: expect.stringContaining('storage capacity') });
+    expect(await db.historyContents.count()).toBe(1);
+
+    const result = await bounded.restore(current.diagram.id, snapshot.id, {
+      baseVersion: current.diagram.version,
+    });
+    expect(result.graph.diagram.settings.studio).toBeUndefined();
+    const safety = await history.read(current.diagram.id, result.safetySnapshot.id);
+    expect(safety.graph.diagram.settings.studio).toEqual(studio);
+    const stored = await db.historyContents.get(result.safetySnapshot.contentId);
+    expect(stored?.bytes).toBe(currentBytes);
+
+    expect(() => historyGraphBytes(current, graphBytes - 1)).toThrow('structural snapshot limit');
+    const malformed = copy(current);
+    malformed.diagram.settings.studio = {
+      ...studio,
+      assets: [{ ...asset, data: '!' + asset.data.slice(1) }],
+    };
+    expect(() => historyGraphBytes(malformed, graphBytes)).toThrow('structural snapshot limit');
+    malformed.diagram.settings.studio = { ...studio, schemaVersion: 2 };
+    expect(() => historyGraphBytes(malformed, graphBytes)).toThrow('structural snapshot limit');
+    const invalidNodes = { ...current, nodes: [null] } as unknown as Graph;
+    expect(() => historyGraphBytes(invalidNodes, graphBytes)).toThrow('structural snapshot limit');
+  });
+
+  it('archives the combined Studio original budget and returns 413 for a larger bridge reply', async () => {
+    const graph = await repo.importGraph(fixture());
+    const assets = Array.from(
+      { length: studioAssetLimits.projectBytes / studioAssetLimits.assetBytes },
+      () => ({
+        ...studioOriginal(studioAssetLimits.assetBytes),
+        mime: 'image/png' as const,
+        widthPx: 1,
+        heightPx: 1,
+      }),
+    );
+    const mediaAssets = Array.from(
+      { length: studioMediaLimits.projectBytes / studioMediaLimits.assetBytes },
+      () => ({
+        ...studioOriginal(studioMediaLimits.assetBytes),
+        kind: 'audio' as const,
+        mime: 'audio/wav' as const,
+        durationMs: 100,
+      }),
+    );
+    const studio = { ...emptyStudioProject(), assets, mediaAssets };
+    const next = copy(graph);
+    next.diagram.settings.studio = studio;
+    const saved = await repo.saveGraph(next, graph.diagram.version);
+    const content = historyGraph(saved);
+    expect(() => historyJsonBytes(content, historyLimits.graphBytes)).toThrow('History capacity');
+    const snapshot = await archive(saved);
+    const stored = await db.historyContents.get(snapshot.contentId);
+    expect(stored?.bytes).toBe(historyJsonBytes(content));
+    expect(stored?.graph.diagram.settings.studio).toEqual(studio);
+    const path = `/diagrams/${saved.diagram.id}/history`;
+    await expect(repo.request(`${path}/${snapshot.id}`)).rejects.toMatchObject({
+      status: 413,
+      message: expect.stringContaining('Use the Version history panel.'),
+    });
+    await expect(repo.request(path)).resolves.toEqual([snapshot]);
+  });
+
+  it('rolls back the restored graph and its safety checkpoint when the reply is rejected', async () => {
+    const original = await repo.importGraph(fixture());
+    const snapshot = await archive(original);
+    const edit = copy(original);
+    edit.nodes[0].title = 'Current revision';
+    const current = await repo.saveGraph(edit, original.diagram.version);
+    const validateResult = vi.fn(() => {
+      throw new StorageError(413, 'The reply exceeds the transport limit.');
+    });
+
+    await expect(
+      history.restore(original.diagram.id, snapshot.id, {
+        baseVersion: current.diagram.version,
+        validateResult,
+      }),
+    ).rejects.toMatchObject({ status: 413 });
+    expect(validateResult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        graph: expect.objectContaining({
+          nodes: expect.arrayContaining([
+            expect.objectContaining({ id: original.nodes[0].id, title: original.nodes[0].title }),
+          ]),
+        }),
+        safetySnapshot: expect.objectContaining({ kind: 'pre-restore' }),
+      }),
+    );
+    expect(await repo.getGraph(current.diagram.id)).toEqual(current);
+    expect(await history.list(current.diagram.id)).toEqual([snapshot]);
+    expect(await db.historyContents.count()).toBe(1);
+  });
+
   it('collects shared archived rows/content only after their last snapshot is removed', async () => {
     const original = await repo.importGraph(fixture(true)),
       a = await archive(original, 'A'),

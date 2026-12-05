@@ -6,7 +6,13 @@ import type { WorkspaceDatabase } from '../storage/database';
 import { asWorkspaceStorage } from '../storage/adapter';
 import { type WorkspaceStorage } from '../storage/contracts';
 import { studioDevEnabled } from '../studio/feature';
-import { historyDigest, historyGraph, historyJsonBytes, historyStorageFailure } from './codec';
+import {
+  historyDigest,
+  historyGraph,
+  historyGraphBytes,
+  historyJsonBytes,
+  historyStorageFailure,
+} from './codec';
 import {
   historyLimits,
   type HistoryLimits,
@@ -109,7 +115,7 @@ export class HistoryStore {
   }
   private async prepared(graph: Graph) {
     const content = historyGraph(graph);
-    const bytes = historyJsonBytes(content, this.limits.graphBytes);
+    const bytes = historyGraphBytes(content, this.limits.graphBytes);
     const digest = await historyDigest(content);
     const sources: Array<{
       dataset: CsvDataset;
@@ -332,6 +338,7 @@ export class HistoryStore {
       baseVersion: number;
       beforeWrite?: (scope: WorkspaceStorage) => Promise<void>;
       signal?: AbortSignal;
+      validateResult?: (result: HistoryRestoreResult) => void;
     },
   ): Promise<HistoryRestoreResult> {
     if (!this.saveGraph) throw new StorageError(500, 'History restore requires a graph saver.');
@@ -422,7 +429,9 @@ export class HistoryStore {
           current.diagram.version,
           scope,
         );
-        return { graph, safetySnapshot };
+        const result = { graph, safetySnapshot };
+        options.validateResult?.(result);
+        return result;
       });
     }).catch(historyStorageFailure);
   }

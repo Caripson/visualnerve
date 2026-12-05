@@ -117,7 +117,7 @@ Before replacement, Visual Nerve atomically creates a safety checkpoint of curre
 
 Ordinary autosaves do not create snapshots. Source refresh creates a pre-change checkpoint, and a restore creates a safety checkpoint. History remains separate from the temporary Undo/Redo stack.
 
-History supports 50 snapshots per diagram, 1,000 per workspace, 256 MiB of shared archived content and 32 MiB per structural snapshot graph. Named versions are not silently evicted. To free space, choose **Delete snapshot**, then **Confirm delete snapshot**. Current work stays intact.
+History supports 50 snapshots per diagram, 1,000 per workspace, 256 MiB of shared archived content and 32 MiB per structural snapshot graph. Studio image, audio and video originals count toward the archive total. Named versions are not silently evicted. To free space, choose **Delete snapshot**, then **Confirm delete snapshot**. Current work stays intact.
 
 Snapshots can retain removed objects and original CSV rows. Removing a source from the current diagram does not remove rows needed by history. A complete workspace backup includes history; single-diagram JSON contains the current diagram only.
 

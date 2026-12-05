@@ -1,5 +1,6 @@
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
+import { getStudioProject } from '../studio/document';
 import type { HistoryGraph } from './types';
 
 /** Count serialized UTF-8 before allocating a large JSON string or encoder buffer. */
@@ -87,6 +88,42 @@ export function historyJsonBytes(value: unknown, limit = Number.MAX_SAFE_INTEGER
   visit(value, 0);
   return bytes;
 }
+
+/** Studio originals count toward storage but do not consume the structural graph allowance. */
+export function historyGraphBytes(graph: HistoryGraph, structuralLimit: number): number {
+  const isSizeLimit = (error: unknown) => error instanceof StorageError && error.status === 413;
+  const tooLarge = () =>
+    new StorageError(
+      413,
+      'The diagram exceeds the structural snapshot limit. Reduce the size of the diagram before continuing.',
+    );
+  try {
+    return historyJsonBytes(graph, structuralLimit);
+  } catch (error) {
+    if (!isSizeLimit(error)) throw error;
+  }
+
+  const project =
+    graph?.diagram?.settings?.studio &&
+    Array.isArray(graph.nodes) &&
+    graph.nodes.every((node) => typeof node?.id === 'string')
+      ? getStudioProject(graph)
+      : undefined;
+  if (!project) throw tooLarge();
+  // The supported schema bounds the aggregate originals and requires canonical ASCII base64.
+  const originals = [...project.assets, ...(project.mediaAssets ?? [])].reduce(
+    (bytes, { data }) => bytes + data.length,
+    0,
+  );
+  if (!originals) throw tooLarge();
+  try {
+    return historyJsonBytes(graph, structuralLimit + originals);
+  } catch (error) {
+    if (!isSizeLimit(error)) throw error;
+    throw tooLarge();
+  }
+}
+
 export function historyGraph(graph: Graph): HistoryGraph {
   const { dataset: _dataset, datasets: _datasets, ...content } = graph;
   return content;

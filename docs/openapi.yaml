@@ -17316,7 +17316,7 @@
       },
       "HistorySnapshot": {
         "additionalProperties": false,
-        "description": "Explicit named versions and automatic pre-source-refresh/pre-restore safety checkpoints in local IndexedDB. Up to 50 snapshots per diagram, 1,000 per workspace, 256 MiB archived content total and 32 MiB per structural graph. Immutable source rows are shared across unchanged snapshots. Capacity errors preserve current work and never silently evict named snapshots. This is separate from transient Undo/Redo.",
+        "description": "Explicit named versions and automatic pre-source-refresh/pre-restore safety checkpoints in local IndexedDB. Up to 50 snapshots per diagram, 1,000 per workspace, 256 MiB archived content total and 32 MiB per structural graph. Encoded supported Studio originals count toward the workspace archive total. The 32 MiB bridge envelope still applies. Use the local Version history panel for larger snapshots. Immutable source rows are shared across unchanged snapshots. Capacity errors preserve current work and never silently evict named snapshots. This is separate from transient Undo/Redo.",
         "properties": {
           "contentId": {
             "type": "string"
@@ -65031,6 +65031,16 @@
             },
             "description": "Version or identity conflict"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Snapshot response exceeds the 32 MiB bridge envelope. Current work and history are preserved. Use the local Version history panel"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -65375,6 +65385,16 @@
           },
           "410": {
             "$ref": "#/components/responses/OperationExpired"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Snapshot response exceeds the 32 MiB bridge envelope. Current work and history are preserved. Use the local Version history panel"
           },
           "422": {
             "$ref": "#/components/responses/OperationValidation"

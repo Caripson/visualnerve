@@ -18,7 +18,13 @@ import { backupGraphIdentity, type BackupGraphMapping } from '../storage/backup-
 import { createStudioIdMap } from '../studio/document';
 import { remapStudioGraph } from '../studio/graph-remap';
 import { historyStoreNames } from './store';
-import { historyDigest, historyJsonBytes, historyGraph, historyStorageFailure } from './codec';
+import {
+  historyDigest,
+  historyGraph,
+  historyGraphBytes,
+  historyJsonBytes,
+  historyStorageFailure,
+} from './codec';
 import { historyLimits, type HistoryBackup, type HistoryRows, type HistorySource } from './types';
 
 export type HistoryImportMapping = BackupGraphMapping;
@@ -199,7 +205,7 @@ export async function prepareHistoryBackup(
     data.set(source.id, value);
   }
   for (const item of contents.values()) {
-    const bytes = historyJsonBytes(item.graph, historyLimits.graphBytes);
+    const bytes = historyGraphBytes(item.graph, historyLimits.graphBytes);
     capacity(bytes);
     if (
       !byDiagram.has(item.diagramId) ||
@@ -449,6 +455,7 @@ async function importHistoryBackupData(
           },
         };
         const content = historyGraph(graph),
+          bytes = historyGraphBytes(content, historyLimits.graphBytes),
           digest = await historyDigest(content),
           id = `${diagramId}:${digest}`;
         contentIds.set(item.id, id);
@@ -456,7 +463,7 @@ async function importHistoryBackupData(
           id,
           diagramId,
           digest,
-          bytes: historyJsonBytes(content, historyLimits.graphBytes),
+          bytes,
           graph: content,
         });
       }
