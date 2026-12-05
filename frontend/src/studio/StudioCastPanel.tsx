@@ -22,7 +22,10 @@ import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { Modal } from '../components/Modal';
 import type { Graph } from '../model/types';
 import { writeStudioBehaviorDrag } from './behavior-drag';
-import type { StudioBehaviorTarget } from './behavior-authoring';
+import {
+  studioBehaviorDefinitionRemovalBlocker,
+  type StudioBehaviorTarget,
+} from './behavior-authoring';
 import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
 import type { SpriteInstance, StudioProjectV1 } from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
@@ -763,15 +766,19 @@ function CastBehaviorRemoval({
   remove: () => void;
 }) {
   const [error, setError] = useState('');
+  const blocker = useMemo(
+    () => studioBehaviorDefinitionRemovalBlocker(graph, project, definition.id),
+    [graph, project, definition.id],
+  );
   return (
     <Modal title="Delete Behavior definition" close={close}>
       <p>
         Delete <strong>{definition.name}</strong> and its attachments from this project?
       </p>
       <StudioBehaviorRemovalImpact graph={graph} project={project} definitionId={definition.id} />
-      {error && (
+      {(blocker || error) && (
         <p className="studio-cast-error" role="alert">
-          {error}
+          {blocker || error}
         </p>
       )}
       <div className="modal-actions">
@@ -781,6 +788,7 @@ function CastBehaviorRemoval({
         <button
           type="button"
           className="danger"
+          disabled={!!blocker}
           onClick={() => {
             setError('');
             try {

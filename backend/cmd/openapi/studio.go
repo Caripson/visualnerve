@@ -315,7 +315,9 @@ func addStudioSchemas(schemas object) {
 		return action
 	}
 	removeDefinition := behaviorAction("behavior.definition.remove", []string{"definitionId"}, object{"definitionId": behaviorID()})
-	removeDefinition["description"] = "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected."
+	removeDefinition["description"] = "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected."
+	removeBinding := behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id})
+	removeBinding["description"] = "Detach the requested Studio Behavior from its saved sprite, span or frame. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op."
 	spriteOrder := behaviorChoice("forward", "backward", "front", "back")
 	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
 	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
@@ -389,7 +391,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("behavior.definition.upsert", []string{"scope", "definition"}, object{"scope": behaviorChoice("sprite", "frame"), "definition": ref("StudioDefinitionInput")}),
 		removeDefinition,
 		behaviorAction("behavior.binding.upsert", []string{"target", "binding"}, object{"target": ref("StudioBehaviorTarget"), "binding": ref("StudioBindingInput")}),
-		behaviorAction("behavior.binding.remove", []string{"target", "bindingId"}, object{"target": ref("StudioBehaviorTarget"), "bindingId": id}),
+		removeBinding,
 		enablePhysics,
 		setPhysicsLink,
 		behaviorAction("physics.body.update", []string{"bodyId", "changes"}, object{"bodyId": id, "changes": ref("StudioPhysicsBodyChanges")}),

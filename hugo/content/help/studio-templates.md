@@ -43,6 +43,8 @@ Review the exact saved source and allow it before enabling a new attachment. [St
 
 When **Remove sprite** reports a Behavior that still uses the sprite or an attachment removed with it, open the named Behavior and retarget the saved reference. You can also detach the Behavior before retrying the removal.
 
+If **Remove Behavior** or **Delete definition** reports that another Behavior still compares messages with that attachment's sender ID, retarget the receiving Behavior or remove its attachment first. The definition confirmation names the dependent Behavior before allowing deletion.
+
 For a Studio script you no longer need, open **Cast → Behaviors** and choose **Delete Behavior definition**. Confirm after reviewing which sprite, Score and diagram attachments will be removed. Undo restores the definition and its attachments. Review the saved source again before running it.
 
 ## Pick an example

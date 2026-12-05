@@ -3570,6 +3570,149 @@ end`,
       await expect.poll(async () => (await readStudio()).project).toEqual(referenced.project);
       await expect(primaryOnStage).toBeVisible();
     });
+
+    await test.step('keep referenced Behavior senders in Studio, REST and MCP', async () => {
+      const source = {
+        id: randomUUID(),
+        version: 4,
+        name: 'Report sketch ready',
+        source:
+          'parameter recipient as text\non spriteEntered\n  send "ready" to sprite recipient\nend',
+      };
+      const sender = {
+        id: randomUUID(),
+        definitionId: source.id,
+        enabled: false,
+        parameters: { recipient: sibling },
+      };
+      const alternative = { ...source, id: randomUUID(), name: 'Report alternate ready' };
+      const alternateSender = { ...sender, id: randomUUID(), definitionId: alternative.id };
+      const receiver = {
+        id: randomUUID(),
+        version: 4,
+        name: 'Accept the ready attachment',
+        source: `parameter expected as text = "${sender.id}"
+on spriteMessage
+  if event.senderBindingId == expected then
+    signal score "sketch ready"
+  end if
+end`,
+      };
+      const listening = {
+        id: randomUUID(),
+        definitionId: receiver.id,
+        enabled: false,
+        parameters: {},
+      };
+      const senderTarget = { spriteId: primary };
+      const listeningTarget = { spriteId: sibling };
+      await mcp(edits, 'POST', {
+        baseVersion: (await readStudio()).baseVersion,
+        actions: [
+          { type: 'behavior.definition.upsert', scope: 'sprite', definition: source },
+          { type: 'behavior.binding.upsert', target: senderTarget, binding: sender },
+          { type: 'behavior.definition.upsert', scope: 'sprite', definition: alternative },
+          { type: 'behavior.binding.upsert', target: senderTarget, binding: alternateSender },
+          { type: 'behavior.definition.upsert', scope: 'sprite', definition: receiver },
+          { type: 'behavior.binding.upsert', target: listeningTarget, binding: listening },
+        ],
+      });
+      const referenced = await readStudio();
+      const referencedGraph = await rest<Graph>(graphPath);
+      const definitionIndex = referencedGraph.diagram.settings.behaviors!.definitions.findIndex(
+        ({ id }) => id === source.id,
+      );
+      const senderIndex = referenced.project!.behaviorInstances!.findIndex(
+        ({ id }) => id === sender.id,
+      );
+      const removeDefinition = { type: 'behavior.definition.remove', definitionId: source.id };
+      for (const [action, code, path] of [
+        [
+          { type: 'behavior.binding.remove', target: senderTarget, bindingId: sender.id },
+          'STUDIO_BEHAVIOR_BINDING_IN_USE',
+          `diagram.settings.studio.behaviorInstances.${senderIndex}`,
+        ],
+        [
+          removeDefinition,
+          'STUDIO_BEHAVIOR_DEFINITION_IN_USE',
+          `diagram.settings.behaviors.definitions.${definitionIndex}`,
+        ],
+      ] as const) {
+        const batch = { baseVersion: referenced.baseVersion, actions: [action] };
+        const blocked = await rest(validate, 'POST', batch, 422);
+        expect(blocked).toMatchObject({
+          code,
+          error: expect.stringContaining(receiver.name),
+          issues: [{ path }],
+        });
+        expect(await mcp(edits, 'POST', batch, 422)).toEqual(blocked);
+      }
+
+      const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+      const deleteSource = cast.getByRole('button', {
+        name: `Delete Behavior definition · ${source.name}`,
+        exact: true,
+      });
+      if (!(await deleteSource.isVisible()))
+        await cast.locator('.studio-cast-behaviors > summary').click();
+      await deleteSource.press('Enter');
+      const confirmation = page.getByRole('dialog', {
+        name: 'Delete Behavior definition',
+        exact: true,
+      });
+      await expect(confirmation.getByRole('alert')).toContainText(receiver.name);
+      await expect(
+        confirmation.getByRole('button', { name: 'Delete definition', exact: true }),
+      ).toBeDisabled();
+      await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+      await cast.getByRole('button', { name: 'Open Behavior library', exact: true }).click();
+      const library = page.getByRole('dialog', { name: 'Behavior library menu', exact: true });
+      await library.getByRole('button', { name: `Edit ${source.name}`, exact: true }).click();
+      await library.getByRole('button', { name: 'Delete definition', exact: true }).click();
+      await expect(library.getByRole('alert')).toContainText(receiver.name);
+      await expect(
+        library.getByRole('button', { name: 'Confirm deletion', exact: true }),
+      ).toBeDisabled();
+      await page.keyboard.press('Escape');
+
+      await page
+        .getByRole('combobox', { name: 'Stage sprite', exact: true })
+        .selectOption({ label: 'Primary sketch' });
+      const editor = page.getByRole('region', {
+        name: 'Sprite Behaviors for Primary sketch',
+        exact: true,
+      });
+      const attachment = editor.getByRole('group', { name: source.name, exact: true });
+      await attachment.getByRole('button', { name: 'Remove Behavior', exact: true }).click();
+      await expect(editor.getByRole('alert')).toContainText(receiver.name);
+      await expect(attachment).toBeVisible();
+      expect(await readStudio()).toEqual(referenced);
+      expect(await rest<Graph>(graphPath)).toEqual(referencedGraph);
+
+      const retargeted = { ...listening, parameters: { expected: alternateSender.id } };
+      const batch = {
+        baseVersion: referenced.baseVersion,
+        actions: [
+          { type: 'behavior.binding.upsert', target: listeningTarget, binding: retargeted },
+          removeDefinition,
+        ],
+      };
+      expect(await mcp(validate, 'POST', batch)).toMatchObject({ actionCount: 2 });
+      await rest(edits, 'POST', batch);
+      await expect(attachment).toHaveCount(0);
+      const after = await readStudio();
+      expect(after.project?.behaviorInstances).toContainEqual({ ...retargeted, spriteId: sibling });
+      expect(after.project?.behaviorInstances).toContainEqual({
+        ...alternateSender,
+        spriteId: primary,
+      });
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect.poll(async () => (await readStudio()).project).toEqual(referenced.project);
+      await expect
+        .poll(async () => (await rest<Graph>(graphPath)).diagram.settings.behaviors)
+        .toEqual(referencedGraph.diagram.settings.behaviors);
+    });
   } finally {
     await request.dispose();
   }

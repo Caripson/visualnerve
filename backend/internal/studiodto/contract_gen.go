@@ -2714,7 +2714,7 @@ type StudioActionBehaviorDefinitionUpsert struct {
 	Type       string                `json:"type"`
 }
 
-// StudioActionBehaviorDefinitionRemove. Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.
+// StudioActionBehaviorDefinitionRemove. Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.
 type StudioActionBehaviorDefinitionRemove struct {
 	DefinitionID string `json:"definitionId"`
 	Type         string `json:"type"`
@@ -2726,6 +2726,7 @@ type StudioActionBehaviorBindingUpsert struct {
 	Type    string               `json:"type"`
 }
 
+// StudioActionBehaviorBindingRemove. Detach the requested Studio Behavior from its saved sprite, span or frame. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op.
 type StudioActionBehaviorBindingRemove struct {
 	BindingID string               `json:"bindingId"`
 	Target    StudioBehaviorTarget `json:"target"`

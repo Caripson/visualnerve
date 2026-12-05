@@ -12,7 +12,10 @@ import { useStore } from 'zustand';
 import { ToolbarMenu } from '../components/ToolbarMenu';
 import { useEditor } from '../state/editor';
 import type { Graph } from '../model/types';
-import { removeStudioBehaviorDefinition } from '../studio/behavior-authoring';
+import {
+  removeStudioBehaviorDefinition,
+  studioBehaviorDefinitionRemovalBlocker,
+} from '../studio/behavior-authoring';
 import { getStudioProject } from '../studio/document';
 import { StudioBehaviorRemovalImpact } from '../studio/StudioBehaviorRemovalImpact';
 import {
@@ -472,6 +475,14 @@ function BehaviorSourceEditor({
   const diagnostic = compiled.ok ? undefined : compiled.error;
   const existing = getBehaviorLibrary(graph).definitions.find((item) => item.id === definition.id);
   const studioDefinition = existing?.version === BEHAVIOR_STUDIO_VERSION;
+  const removal = useMemo(() => {
+    if (!confirmRemove || !studioDefinition) return;
+    const project = getStudioProject(graph);
+    return {
+      project,
+      blocker: studioBehaviorDefinitionRemovalBlocker(graph, project, definition.id),
+    };
+  }, [confirmRemove, studioDefinition, graph, definition.id]);
   useLayoutEffect(() => {
     if (studioDefinition && confirmRemove) keepDefinition.current?.focus();
   }, [studioDefinition, confirmRemove]);
@@ -676,15 +687,20 @@ function BehaviorSourceEditor({
                 </p>
                 <StudioBehaviorRemovalImpact
                   graph={graph}
-                  project={getStudioProject(graph)}
+                  project={removal?.project}
                   definitionId={existing.id}
                 />
+                {removal?.blocker && (
+                  <p className="behavior-diagnostic" role="alert">
+                    {removal.blocker}
+                  </p>
+                )}
               </>
             ) : (
               <p>Delete this definition and its {relatedBindings} bindings?</p>
             )}
             <div className="behavior-actions">
-              <button type="button" onClick={confirmDeletion}>
+              <button type="button" disabled={!!removal?.blocker} onClick={confirmDeletion}>
                 Confirm deletion
               </button>
               <button

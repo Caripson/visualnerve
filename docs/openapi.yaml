@@ -39866,7 +39866,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.",
+            "description": "Delete a Studio v4 Behavior definition and all its saved sprite, span, frame and native bindings in the same edit. A surviving Behavior with an event comparison using a removed sender attachment ID returns 422 STUDIO_BEHAVIOR_DEFINITION_IN_USE at the definition's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested definition ID. An absent definition is a no-op. A native definition or unsupported Studio project is rejected.",
             "properties": {
               "definitionId": {
                 "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
@@ -39912,6 +39912,7 @@
           },
           {
             "additionalProperties": false,
+            "description": "Detach the requested Studio Behavior from its saved sprite, span or frame. A surviving Behavior with an event comparison using the removed sender attachment ID returns 422 STUDIO_BEHAVIOR_BINDING_IN_USE at the attachment's indexed path. Retarget or detach the dependent Behavior first, including earlier in the same ordered batch. Returns the requested binding ID. An absent attachment at the given target is a no-op.",
             "properties": {
               "bindingId": {
                 "format": "uuid",

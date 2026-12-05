@@ -134,6 +134,98 @@ it('preserves opaque Studio extensions and removes an unused v4 definition witho
   expect(future.diagram.settings.behaviors?.definitions).toEqual([definition]);
 });
 
+it.each(['sprite', 'span', 'frame'] as const)(
+  'protects a saved receiver when a %s sender attachment or its source is removed',
+  (kind) => {
+    const { graph, actions, ball, second } = fixture();
+    const initialized = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+    const { scenes, spans } = getStudioProject(initialized)!;
+    const scope = kind === 'frame' ? 'frame' : 'sprite';
+    const target = {
+      sprite: { spriteId: ball },
+      span: { spanId: spans[0].id },
+      frame: { sceneId: scenes[0].id, frame: 2 },
+    }[kind];
+    const source = {
+      id: id(),
+      name: 'Ready sender',
+      version: 4,
+      source: `parameter recipient as text\non ${scope}Entered\n  send "ready" to sprite recipient\nend`,
+    };
+    const sender = {
+      id: id(),
+      definitionId: source.id,
+      enabled: true,
+      parameters: { recipient: second },
+    };
+    const receiver = {
+      id: id(),
+      name: 'Only trust the ready sender',
+      version: 4,
+      source: `parameter expected as text = "${sender.id}"
+on spriteMessage
+  if event.senderBindingId == expected then
+    signal score "ready received"
+  end if
+end`,
+    };
+    const listeningBinding = {
+      id: id(),
+      definitionId: receiver.id,
+      enabled: false,
+      parameters: {},
+    };
+    const listeningTarget = { spriteId: second };
+    const before = applyStudioBridgeCommands(initialized, {
+      baseVersion: 9,
+      actions: [
+        { type: 'behavior.definition.upsert', scope, definition: source },
+        { type: 'behavior.binding.upsert', target, binding: sender },
+        { type: 'behavior.definition.upsert', scope: 'sprite', definition: receiver },
+        { type: 'behavior.binding.upsert', target: listeningTarget, binding: listeningBinding },
+      ],
+    }).graph;
+    const bindingPath = kind === 'frame' ? 'frameBehaviors.1' : 'behaviorInstances.0';
+    for (const [removal, code, path] of [
+      [
+        { type: 'behavior.binding.remove', target, bindingId: sender.id },
+        'STUDIO_BEHAVIOR_BINDING_IN_USE',
+        `diagram.settings.studio.${bindingPath}`,
+      ],
+      [
+        { type: 'behavior.definition.remove', definitionId: source.id },
+        'STUDIO_BEHAVIOR_DEFINITION_IN_USE',
+        'diagram.settings.behaviors.definitions.1',
+      ],
+    ] as const) {
+      expect(() =>
+        applyStudioBridgeCommands(before, { baseVersion: 9, actions: [removal] }),
+      ).toThrow(
+        expect.objectContaining({
+          status: 422,
+          code,
+          message: expect.stringContaining(receiver.name),
+          issues: [expect.objectContaining({ path })],
+        }),
+      );
+      const retargeted = { ...listeningBinding, parameters: { expected: listeningBinding.id } };
+      const after = applyStudioBridgeCommands(before, {
+        baseVersion: 9,
+        actions: [
+          { type: 'behavior.binding.upsert', target: listeningTarget, binding: retargeted },
+          removal,
+        ],
+      }).graph;
+      const project = getStudioProject(after)!;
+      expect(project.behaviorInstances).toEqual([{ ...retargeted, spriteId: second }]);
+      expect(project.frameBehaviors).toEqual(getStudioProject(initialized)!.frameBehaviors);
+      expect(
+        after.diagram.settings.behaviors?.definitions?.some(({ id }) => id === source.id),
+      ).toBe(removal.type === 'behavior.binding.remove');
+    }
+  },
+);
+
 describe('Studio bridge edits', () => {
   it('links or detaches an existing body without altering the body or sprite transform', () => {
     const { graph, actions, chartSprite, second } = fixture();

@@ -14,7 +14,13 @@ import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
 import { withStudioProject } from './authoring';
-import { getStudioProject, type StudioBehaviorInstance } from './document';
+import { studioEventComparisonRemovalMessage } from './behavior-event-usage';
+import {
+  getStudioProject,
+  StudioDocumentError,
+  type StudioBehaviorInstance,
+  type StudioProjectV1,
+} from './document';
 import type { StudioScorePosition } from './score-runtime';
 
 type BindingInput = Omit<StudioBehaviorInstance, 'spriteId' | 'spanId'>;
@@ -82,16 +88,8 @@ export function saveStudioBehaviorDefinition(
   return withStudioProject(setBehaviorLibrary(graph, updated), project);
 }
 
-export function removeStudioBehaviorDefinition(graph: Graph, definitionId: string): Graph {
-  const definition = getBehaviorLibrary(graph).definitions.find(({ id }) => id === definitionId);
-  if (!definition) return graph;
-  if (definition.version !== BEHAVIOR_STUDIO_VERSION)
-    throw new StorageError(422, 'Choose a Studio Behavior definition.');
-  if (graph.diagram.settings.studio === undefined)
-    return removeBehaviorDefinition(graph, definitionId);
-
-  const project = projectForBehaviors(graph);
-  return withStudioProject(removeBehaviorDefinition(graph, definitionId), {
+function withoutDefinitionAttachments(project: StudioProjectV1, definitionId: string) {
+  return {
     ...project,
     ...(project.behaviorInstances && {
       behaviorInstances: project.behaviorInstances.filter(
@@ -101,7 +99,43 @@ export function removeStudioBehaviorDefinition(graph: Graph, definitionId: strin
     ...(project.frameBehaviors && {
       frameBehaviors: project.frameBehaviors.filter((item) => item.definitionId !== definitionId),
     }),
-  });
+  };
+}
+
+export function studioBehaviorDefinitionRemovalBlocker(
+  graph: Graph,
+  project: StudioProjectV1 | undefined,
+  definitionId: string,
+) {
+  if (project)
+    return studioEventComparisonRemovalMessage(
+      graph,
+      project,
+      withoutDefinitionAttachments(project, definitionId),
+    );
+  if (graph.diagram.settings.studio !== undefined) return 'Open a supported Studio project first.';
+}
+
+export function removeStudioBehaviorDefinition(graph: Graph, definitionId: string): Graph {
+  const { definitions } = getBehaviorLibrary(graph);
+  const index = definitions.findIndex(({ id }) => id === definitionId);
+  if (index < 0) return graph;
+  if (definitions[index].version !== BEHAVIOR_STUDIO_VERSION)
+    throw new StorageError(422, 'Choose a Studio Behavior definition.');
+  if (graph.diagram.settings.studio === undefined)
+    return removeBehaviorDefinition(graph, definitionId);
+
+  const project = projectForBehaviors(graph);
+  const next = withoutDefinitionAttachments(project, definitionId);
+  const blocker = studioEventComparisonRemovalMessage(graph, project, next);
+  if (blocker)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_BEHAVIOR_DEFINITION_IN_USE',
+      `diagram.settings.behaviors.definitions.${index}`,
+      blocker,
+    );
+  return withStudioProject(removeBehaviorDefinition(graph, definitionId), next);
 }
 
 function upsert<T extends BindingInput>(items: readonly T[], item: T): T[] {
@@ -186,20 +220,25 @@ export function removeStudioBehaviorBinding(
   id: string,
 ): Graph {
   const project = projectForBehaviors(graph);
-  if ('spriteId' in target || 'spanId' in target) {
-    const current = project.behaviorInstances;
-    const remaining = current?.filter(
-      (item) => item.id !== id || !boundToSpriteTarget(item, target),
-    );
-    return remaining?.length === current?.length
-      ? graph
-      : withStudioProject(graph, { ...project, behaviorInstances: remaining });
-  }
-  const current = project.frameBehaviors;
-  const remaining = current?.filter(
-    (item) => item.id !== id || item.sceneId !== target.sceneId || item.frame !== target.frame,
+  const isSprite = 'spriteId' in target || 'spanId' in target;
+  const collection = isSprite ? 'behaviorInstances' : 'frameBehaviors';
+  const current = project[collection] ?? [];
+  const index = current.findIndex(
+    (item) =>
+      item.id === id &&
+      (isSprite
+        ? 'spriteId' in item && boundToSpriteTarget(item, target)
+        : 'sceneId' in item && item.sceneId === target.sceneId && item.frame === target.frame),
   );
-  return remaining?.length === current?.length
-    ? graph
-    : withStudioProject(graph, { ...project, frameBehaviors: remaining });
+  if (index < 0) return graph;
+  const next = { ...project, [collection]: current.filter((_, position) => position !== index) };
+  const blocker = studioEventComparisonRemovalMessage(graph, project, next);
+  if (blocker)
+    throw new StudioDocumentError(
+      422,
+      'STUDIO_BEHAVIOR_BINDING_IN_USE',
+      `diagram.settings.studio.${collection}.${index}`,
+      blocker,
+    );
+  return withStudioProject(graph, next);
 }
