@@ -1,7 +1,31 @@
 import { IMPORT_LIMIT_SETTING } from '../imports/limits';
 import { PROJECT_SOURCE_FILE_LIMIT_SETTING } from '../code/project/limits';
+import type { WorkspaceStorage } from './contracts';
 
 export const WORKSPACE_MIGRATION_SETTING = 'vault-migration-state';
+
+/** Restore replaces the workspace ID. Encrypted transfer keeps it and writes a new marker. */
+export function workspaceIncarnation(id: unknown, marker: unknown): string {
+  const migration = marker as { startedAt?: unknown; expectedDigest?: unknown } | undefined;
+  return JSON.stringify(
+    [id, migration?.startedAt, migration?.expectedDigest].map((value) =>
+      typeof value === 'string' ? value : '',
+    ),
+  );
+}
+
+export async function readWorkspaceIdentity(scope: WorkspaceStorage) {
+  const [identity, migration] = await Promise.all([
+    scope.settings.get('workspace-id'),
+    scope.settings.get(WORKSPACE_MIGRATION_SETTING),
+  ]);
+  const marker = migration?.value as { state?: unknown } | undefined;
+  return {
+    incarnation: workspaceIncarnation(identity?.value, marker),
+    transferPending: marker?.state === 'pending-verification',
+  };
+}
+
 /** Destination-local controls never inherit a transfer file's identity or grants. */
 export const migrationTechnicalSettings = new Set([
   'workspace-id',

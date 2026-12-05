@@ -188,9 +188,11 @@ export class CollaborationCommands {
 export async function executeCollaborationCommand(
   path: string,
   method: string,
-  data?: unknown,
+  data: unknown,
+  authorize: () => Promise<void>,
 ): Promise<unknown> {
   const { collaborationRuntime } = await import('./runtime');
+  await authorize();
   return new CollaborationCommands(
     collaborationRuntime,
     () => !!collaborationRelayOrigin(),

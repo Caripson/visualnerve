@@ -24,10 +24,31 @@ beforeAll(async () => {
 });
 
 it.each([
-  { workflow: 'pending transfer observed', observePending: true, staleGrant: false },
-  { workflow: 'verified transfer observed', observePending: false, staleGrant: false },
-  { workflow: 'grant from stale Settings before adoption', observePending: true, staleGrant: true },
-])('keeps the previous tab Off after $workflow', async ({ observePending, staleGrant }) => {
+  { workflow: 'pending transfer observed', observePending: true, staleGrant: false, request: '' },
+  { workflow: 'verified transfer observed', observePending: false, staleGrant: false, request: '' },
+  {
+    workflow: 'grant from stale Settings before adoption',
+    observePending: true,
+    staleGrant: true,
+    request: '',
+  },
+  { workflow: 'stale content read', observePending: false, staleGrant: false, request: 'read' },
+  { workflow: 'stale content write', observePending: false, staleGrant: false, request: 'write' },
+  {
+    workflow: 'transfer between content write admission and storage',
+    observePending: false,
+    staleGrant: false,
+    request: 'in-flight',
+  },
+  {
+    workflow: 'stale receipt authorization',
+    observePending: false,
+    staleGrant: false,
+    request: 'receipt',
+  },
+  { workflow: 'stale workspace lock', observePending: false, staleGrant: false, request: 'lock' },
+])('keeps the previous tab Off after $workflow', async (testCase) => {
+  const { observePending, staleGrant, request } = testCase;
   vi.stubGlobal('crypto', webcrypto);
   const initialEditor = useEditor.getState();
   const name = `migration-bridge-${crypto.randomUUID()}`;
@@ -55,13 +76,15 @@ it.each([
       { key: 'storage-consent', value: true },
     ]);
     // Choose precisely when the sibling receives each committed storage state.
-    vi.spyOn(oldDb, 'subscribe').mockReturnValue(() => {});
+    vi.spyOn(EncryptedWorkspaceDatabase.prototype, 'subscribe').mockReturnValue(() => {});
     useEditor.getState().setGraph(null);
     const old = await repo.saveGraph(blankGraph('Previous diagram'), 0);
+    const startupRefresh = vi.spyOn(previous, 'refresh');
     await previous.start();
     await previous.open(old.diagram.id);
     await previous.setPreference('mcp-access', 'write');
-    await previous.refresh();
+    await Promise.all(startupRefresh.mock.results.map(({ value }) => value));
+    startupRefresh.mockRestore();
     bridgeSessionToken().save(address, 'fixture-tab-token');
     expect(useEditor.getState()).toMatchObject({
       workspaceId,
@@ -80,9 +103,13 @@ it.each([
       settings: [{ key: 'storage-consent', value: true }],
       templates: [],
     };
-    await transferDb.settings.put({ key: 'mcp-access', value: 'off' });
+    const replaceWorkspace = async () => {
+      await transferDb.settings.put({ key: 'mcp-access', value: 'off' });
+      await migrateWorkspace(transferDb, backup, { replaceExisting: true });
+    };
 
     if (observePending) {
+      await transferDb.settings.put({ key: 'mcp-access', value: 'off' });
       const commit = transferStorage.commit.bind(transferStorage);
       let writes = 0;
       const interrupt = vi.spyOn(transferStorage, 'commit').mockImplementation(async (...args) => {
@@ -114,8 +141,59 @@ it.each([
         expect((await transferDb.settings.get('mcp-access'))?.value).toBe('off');
         expect(useEditor.getState().mcpAccess).toBe('off');
       }
-    } else {
-      await migrateWorkspace(transferDb, backup, { replaceExisting: true });
+    } else if (request !== 'in-flight') await replaceWorkspace();
+    if (request) {
+      const save = Repository.prototype.saveGraph;
+      const duringWrite =
+        request === 'in-flight'
+          ? vi.spyOn(Repository.prototype, 'saveGraph').mockImplementationOnce(async function (
+              this: Repository,
+              ...args: Parameters<Repository['saveGraph']>
+            ) {
+              await replaceWorkspace();
+              await transferDb.settings.put({ key: 'mcp-access', value: 'write' });
+              return save.apply(this, args);
+            })
+          : undefined;
+      if (!duringWrite) await transferDb.settings.put({ key: 'mcp-access', value: 'write' });
+      expect(useEditor.getState().graph?.diagram.id).toBe(old.diagram.id);
+      expect(useEditor.getState().mcpAccess).toBe('write');
+      const staleWorkspace = {
+        status: 403,
+        message: expect.stringContaining('workspace changed'),
+      };
+      expect(await previous.external('/workspace/security', 'GET')).toMatchObject({
+        state: 'unlocked',
+      });
+      if (request === 'receipt') {
+        const operation = await oldDb.captureOperation();
+        try {
+          await expect(
+            previous.authorizeExternal('/diagrams', 'GET', operation),
+          ).rejects.toMatchObject(staleWorkspace);
+        } finally {
+          operation.dispose();
+        }
+      } else if (request === 'lock') {
+        await expect(previous.external('/workspace/lock', 'POST')).rejects.toMatchObject(
+          staleWorkspace,
+        );
+        expect(await previous.external('/workspace/security', 'GET')).toMatchObject({
+          state: 'unlocked',
+        });
+      } else {
+        const method = request === 'write' || duringWrite ? 'POST' : 'GET';
+        const input = method === 'POST' ? { name: 'Stale content write' } : undefined;
+        await expect(previous.external('/diagrams', method, input)).rejects.toMatchObject(
+          staleWorkspace,
+        );
+      }
+      if (duringWrite) {
+        expect(duringWrite).toHaveBeenCalledOnce();
+        duringWrite.mockRestore();
+      }
+      expect(useEditor.getState().mcpAccess).toBe('off');
+      expect((await transferDb.diagrams.toArray()).map(({ id }) => id)).toEqual([diagram.id]);
     }
     await previous.refresh();
     expect(useEditor.getState()).toMatchObject({
@@ -143,6 +221,7 @@ it.each([
       bridgeUrl: address,
       mcpAccess: 'write',
     });
+    expect(await previous.external('/diagrams', 'GET')).toMatchObject([{ id: diagram.id }]);
   } finally {
     previous.stop();
     bridgeSessionToken().clear();

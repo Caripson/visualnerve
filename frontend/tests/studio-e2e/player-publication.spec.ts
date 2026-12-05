@@ -12,7 +12,12 @@ import { getStudioProject, type StudioEnvelope } from '../../src/studio/document
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import type { ReviewedStudioPlayerPackage } from '../../src/studio/player/review';
 import type { StudioMarker } from '../../src/studio/score-runtime';
-import { openWorkspace } from './fixtures';
+import {
+  downloadEncryptedWorkspaceBackup,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+} from './fixtures';
 import {
   auditAudienceTraffic,
   button,
@@ -228,6 +233,138 @@ async function expectHostedRevision(
 }
 
 test.use({ serviceWorkers: 'block' });
+
+function holdNextPreviewVerification(page: Page) {
+  return page.evaluateHandle(() => {
+    const NativeChannel = window.BroadcastChannel;
+    let armed = true;
+    let deliver: (() => void) | undefined;
+    let installs = 0;
+    window.BroadcastChannel = class extends NativeChannel {
+      constructor(name: string) {
+        super(name);
+        if (!name.startsWith('visual-nerve-player-preview:')) return;
+        this.addEventListener('message', (message) => {
+          if (!armed || message.data !== 'verified-reviewed-player-package') return;
+          armed = false;
+          message.stopImmediatePropagation();
+          deliver = () => this.onmessage?.call(this, message);
+        });
+      }
+
+      postMessage(message: unknown) {
+        if (
+          this.name.startsWith('visual-nerve-player-preview:') &&
+          message === 'install-reviewed-player-package'
+        )
+          installs++;
+        super.postMessage(message);
+      }
+    };
+    return {
+      waiting: () => !!deliver,
+      installs: () => installs,
+      release: () => {
+        const held = deliver;
+        deliver = undefined;
+        held?.();
+      },
+    };
+  });
+}
+
+test('requires a new Player review after another tab replaces the same project from backup', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  const blocked: string[] = [];
+  await restrictTraffic(context, new URL(baseURL!).origin, blocked, true);
+  const envelope: StudioEnvelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/queue-score.json', import.meta.url), 'utf8'),
+  );
+  envelope.graph.simulation!.description = assumptions;
+  const [backupScene] = getStudioProject(envelope.graph)!.scenes;
+  const oldName = 'Scene reviewed before backup replacement';
+  const password = await openWorkspace(page);
+  const workspaceUrl = page.url();
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-review-replacement.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const renameScene = async (tab: Page, name: string) => {
+    const score = tab.getByRole('region', { name: 'Score panel', exact: true });
+    await score.getByText('Scene settings', { exact: true }).click();
+    await score.getByLabel('Scene name', { exact: true }).fill(name);
+    await button(score, 'Save scene').click();
+  };
+  await renameScene(page, oldName);
+  const sceneName = (tab: Page) =>
+    tab.locator(`.studio-scene-picker option[value="${backupScene.id}"]`);
+  await expect(sceneName(page)).toHaveText(oldName);
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  await expect(included.getByText(`Scenes included · ${oldName}`, { exact: true })).toBeVisible();
+
+  const sibling = await context.newPage();
+  await sibling.goto(workspaceUrl);
+  await unlockStudioWorkspace(sibling, password);
+  await expect(sceneName(sibling)).toHaveText(oldName);
+  const editedName = 'Later edit in the same workspace';
+  await renameScene(sibling, editedName);
+  await expect(sceneName(page)).toHaveText(editedName);
+  const authorized = await preview(context, dialog, title);
+  await expectAudienceStart(authorized.player, oldName, 0);
+
+  const gate = await holdNextPreviewVerification(page);
+  const opening = context.waitForEvent('page');
+  await button(dialog, 'Open audience preview').click();
+  const pending = await opening;
+  try {
+    await expect.poll(() => gate.evaluate((hold) => hold.waiting())).toBe(true);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(sceneName(sibling)).toHaveText(backupScene.name);
+    await expect(sceneName(page)).toHaveText(backupScene.name);
+    await expect(included.getByText(`Scenes included · ${oldName}`, { exact: true })).toBeVisible();
+
+    await gate.evaluate((hold) => hold.release());
+    const downloadButton = button(dialog, 'Download Player package');
+    await expect(downloadButton).toBeEnabled();
+    expect(await gate.evaluate((hold) => hold.installs())).toBe(0);
+    await expect(pending.getByRole('alert')).toHaveText('Studio canceled this audience preview.');
+    await expect(pending.getByRole('region', { name: 'Studio Player', exact: true })).toHaveCount(
+      0,
+    );
+    const rejection = 'The workspace changed. Reopen Player export to review the current project.';
+    await expect(dialog.getByRole('alert')).toHaveText(rejection);
+
+    const downloads: string[] = [];
+    page.on('download', (file) => downloads.push(file.suggestedFilename()));
+    await downloadButton.click();
+    await expect(downloadButton).toBeEnabled();
+    await expect(dialog.getByRole('alert')).toHaveText(rejection);
+    expect(downloads).toEqual([]);
+    await button(dialog, 'Cancel').click();
+    await expect(dialog).toBeHidden();
+
+    const fresh = await reviewAndDownload(page, backupScene.name);
+    expect(fresh.manifest.revision.diagramId).toBe(envelope.graph.diagram.id);
+    expect(downloads).toHaveLength(1);
+    await expect(authorized.player.getByLabel('Live scene', { exact: true })).toHaveText(oldName);
+    await authorized.player.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(authorized.player.getByLabel('Playback status')).toHaveText('Playing');
+    expect(writes).toEqual([]);
+    expect(blocked).toEqual([]);
+  } finally {
+    await pending.close();
+    await sibling.close();
+    await authorized.tab.close();
+  }
+});
 
 test('manually publishes, replaces, and removes reviewed Player downloads on a separate HTTPS host', async ({
   baseURL,

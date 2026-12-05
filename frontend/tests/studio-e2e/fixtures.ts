@@ -31,6 +31,42 @@ export async function openWorkspace(page: Page) {
   return password;
 }
 
+export async function unlockStudioWorkspace(page: Page, password: string) {
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+}
+
+export async function downloadEncryptedWorkspaceBackup(page: Page) {
+  await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export all data', exact: true }).click();
+  const bytes = await readFile((await (await download).path())!);
+  await expect(page.getByText(/^Encrypted backup downloaded\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  return bytes;
+}
+
+export async function replaceEncryptedWorkspaceBackup(
+  page: Page,
+  backup: Buffer,
+  password: string,
+) {
+  await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+  await page.getByLabel('Restore backup file').setInputFiles({
+    name: 'studio-workspace-backup.json',
+    mimeType: 'application/json',
+    buffer: backup,
+  });
+  const unlock = page.getByRole('dialog', { name: 'Unlock encrypted backup', exact: true });
+  await unlock.getByLabel('Backup password', { exact: true }).fill(password);
+  await unlock.getByRole('button', { name: 'Read backup', exact: true }).click();
+  const restore = page.getByRole('dialog', { name: 'Import Visual Nerve backup', exact: true });
+  await restore.getByLabel('Replace all local data', { exact: true }).check();
+  await restore.getByLabel('Confirm replacement of all local data', { exact: true }).check();
+  await restore.getByRole('button', { name: 'Restore backup', exact: true }).click();
+  await expect(restore).toBeHidden();
+}
+
 export function dragCastMemberToStage(page: Page, member: Locator) {
   return dragStudioItem(page, member, page.locator('.studio-stage-surface'), { x: 0.65, y: 0.55 });
 }

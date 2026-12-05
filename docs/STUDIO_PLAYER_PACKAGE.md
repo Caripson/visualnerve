@@ -62,7 +62,7 @@ Once the Player finishes loading and checking the package, keep that tab open to
 2. Extract the whole ZIP. Upload the extracted `index.html`, `runtime.json`, `manifest.json`, `content.json`, and `assets/` together at that directory. Serve JavaScript, CSS, and JSON with their usual MIME types. Publish only packages from a trusted source because the hosted page runs the Player bundled with the ZIP.
 3. Open the directory URL with its trailing slash, or open its `index.html` directly, in a fresh browser profile. Compare the audience view with your review and confirm that the hosted `manifest.json` shows the saved revision you chose. Share the tested directory URL.
 
-The saved project is your editable source. The downloaded ZIP is a snapshot of one reviewed revision. The hosted directory serves the revision you explicitly place there. Visual Nerve’s app deployment serves the application files. The app has no user-content hosting or managed links.
+The saved project is your editable source. The downloaded ZIP is a snapshot of one reviewed revision. You can finish reviewing an older revision after further edits in that workspace. If another tab replaces the workspace from a backup, reopen **Export Player package** and review the restored project before starting another preview or download. A Player that has already opened its reviewed package can continue independently. The hosted directory serves the revision you explicitly place there. Visual Nerve’s app deployment serves the application files. The app has no user-content hosting or managed links.
 
 ### Replace or remove a publication
 

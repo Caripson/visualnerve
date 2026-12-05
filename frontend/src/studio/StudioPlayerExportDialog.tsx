@@ -439,7 +439,9 @@ export function StudioPlayerExportDialog({
     setActivity('review');
     setError('');
     try {
-      const operation = await workspace.repo.db.captureOperation();
+      const operation = await (preparation
+        ? workspace.repo.db.captureOperation()
+        : workspace.captureStudioPlayerReviewOperation());
       if (request.current !== active) {
         operation.dispose();
         return;

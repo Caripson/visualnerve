@@ -37,7 +37,11 @@ import { ExternalSvgAuthority } from './external-svg-authority';
 import { collaborationDocumentHooks } from '../collaboration/document-hooks';
 import { collaborationPermissions, type SharedProjectionAuthority } from '../collaboration/access';
 import { clearChangedBehaviorTrust, resetBehaviorTrust } from '../behaviors/trust';
-import { WORKSPACE_MIGRATION_SETTING } from './migration-settings';
+import {
+  readWorkspaceIdentity,
+  workspaceIncarnation,
+  WORKSPACE_MIGRATION_SETTING,
+} from './migration-settings';
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
@@ -121,32 +125,19 @@ interface QueuedSave {
   operation?: Promise<WorkspaceOperation>;
 }
 
-/** Restore replaces the workspace ID. Encrypted transfer keeps it and writes a new marker. */
-function workspaceIncarnation(id: unknown, marker: unknown): string {
-  const migration = marker as { startedAt?: unknown; expectedDigest?: unknown } | undefined;
-  return JSON.stringify(
-    [id, migration?.startedAt, migration?.expectedDigest].map((value) =>
-      typeof value === 'string' ? value : '',
-    ),
-  );
-}
-
 export interface StudioCastCollectionCatalog {
   collections: StudioCastCollection[];
   workspaceIdentity: string;
 }
 
 async function studioCastWorkspaceIdentity(scope: WorkspaceStorage): Promise<string> {
-  const [identity, migration] = await Promise.all([
-    scope.settings.get('workspace-id'),
-    scope.settings.get(WORKSPACE_MIGRATION_SETTING),
-  ]);
-  if ((migration?.value as { state?: unknown } | undefined)?.state === 'pending-verification')
+  const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+  if (transferPending)
     throw new StorageError(
       409,
       'Wait for the encrypted transfer to be verified before using Cast collections.',
     );
-  return workspaceIncarnation(identity?.value, migration?.value);
+  return incarnation;
 }
 
 interface WorkspaceJob {
@@ -154,6 +145,11 @@ interface WorkspaceJob {
   repo: Repository;
   lifecycle: number;
   check(): Promise<void>;
+}
+
+interface WorkspaceBridgeAccess {
+  choice: number;
+  incarnation?: string;
 }
 interface PreferenceFailure {
   message: string;
@@ -511,11 +507,8 @@ export class Workspace {
         save.incarnation === undefined
           ? undefined
           : async (scope) => {
-              const [identity, migration] = await Promise.all([
-                scope.settings.get('workspace-id'),
-                scope.settings.get(WORKSPACE_MIGRATION_SETTING),
-              ]);
-              if (workspaceIncarnation(identity?.value, migration?.value) !== save.incarnation)
+              const { incarnation } = await readWorkspaceIdentity(scope);
+              if (incarnation !== save.incarnation)
                 throw new StorageError(
                   409,
                   'This workspace was replaced. Your unsaved edits are still available here.',
@@ -820,7 +813,10 @@ export class Workspace {
       state.setGraph(null);
       return;
     }
-    const graph = await job.repo.getGraph(record.id);
+    const [graph, simulation] = await Promise.all([
+      job.repo.getGraph(record.id),
+      replaced && this.repo === repository ? import('../simulation/service') : undefined,
+    ]);
     await job.check();
     if (
       queue !== this.queue ||
@@ -835,6 +831,7 @@ export class Workspace {
     this.versions.set(record.id, graph.diagram.version);
     if (replaced) {
       this.incarnation = incarnation;
+      simulation?.simulationService.stopStudio(graph.diagram.id);
       state.setGraph(graph);
       useEditor.setState({ status: 'saved', message: '' });
     } else {
@@ -1331,12 +1328,9 @@ export class Workspace {
           if (changingAccess && accessChoice !== this.accessChoice) return false;
           if (!writable) return true;
           if (reviewedIncarnation !== undefined) {
-            const [identity, migration] = await Promise.all([
-              scope.settings.get('workspace-id'),
-              scope.settings.get(WORKSPACE_MIGRATION_SETTING),
-            ]);
+            const { incarnation } = await readWorkspaceIdentity(scope);
             if (accessChoice !== this.accessChoice) return false;
-            if (workspaceIncarnation(identity?.value, migration?.value) !== reviewedIncarnation) {
+            if (incarnation !== reviewedIncarnation) {
               this.revokeBridgeAccess();
               refreshAfterConflict = true;
               throw new StorageError(
@@ -1428,32 +1422,83 @@ export class Workspace {
     data?: unknown,
     originatingOperation?: WorkspaceOperation,
   ): Promise<T> {
-    const accessChoice = this.accessChoice;
     if (method === 'GET' && path.replace(/^\/api\/v1/, '') === '/workspace/security')
       return this.repo.request<T>(path, method, data);
     if (isWorkspaceLockCommand(path, method))
       return this.lockExternal(data, originatingOperation) as Promise<T>;
+    const acceptedStorage = useEditor.getState().privacyAcknowledged;
+    const access = { choice: this.accessChoice, incarnation: this.incarnation };
     return this.withOperation(
-      (job) => this.externalCaptured<T>(path, method, data, job, accessChoice),
+      async (job) => {
+        if (!acceptedStorage)
+          throw new StorageError(403, 'Accept local storage before using the workspace.');
+        try {
+          return await this.externalCaptured<T>(path, method, data, job, access);
+        } finally {
+          // Deferred reads and error details also belong to the originating workspace.
+          if (access.incarnation !== undefined)
+            await job.operation.storage.atomic('r', ['settings'], (scope) =>
+              this.assertWorkspaceIncarnation(scope, access),
+            );
+        }
+      },
       undefined,
       originatingOperation,
     );
   }
   /** Cached transport results require the same current browser permissions as fresh commands. */
   async authorizeExternal(path: string, method: string, operation: WorkspaceOperation) {
-    await operation.check();
-    await this.requireStorageConsent(operation.storage);
-    const permission = await operation.storage.settings.get('mcp-access');
-    if (!useEditor.getState().privacyAcknowledged)
-      throw new StorageError(403, 'Accept local storage before using the workspace.');
-    assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), path, method);
-    assertMcpAccess(mcpAccess(permission?.value), path, method);
+    const access = { choice: this.accessChoice, incarnation: this.incarnation };
+    await this.authorizeExternalContent(path, method, operation, access);
     if (import.meta.env.DEV || studioDevEnabled) {
       const trail = path.replace(/^\/api\/v1/, '').split(/[?#]/, 1)[0];
       const studio = /^\/diagrams\/([^/]+)\/studio(?:\/|$)/.exec(trail);
       if (studio) assertStudioBridgeAccess(studio[1]);
     }
+  }
+  private async authorizeExternalContent(
+    path: string,
+    method: string,
+    operation: WorkspaceOperation,
+    access: WorkspaceBridgeAccess,
+    scope?: WorkspaceStorage,
+  ) {
     await operation.check();
+    this.assertAccessChoice(access.choice);
+    // A write must check the same snapshot it will commit. Other checks read
+    // the workspace identity and saved grant in one fresh settings snapshot.
+    if (scope) await this.assertSavedBridgeAccess(scope, path, method, access);
+    else
+      await operation.storage.atomic('r', ['settings'], (settings) =>
+        this.assertSavedBridgeAccess(settings, path, method, access),
+      );
+    if (!useEditor.getState().privacyAcknowledged)
+      throw new StorageError(403, 'Accept local storage before using the workspace.');
+    assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), path, method);
+    await operation.check();
+    this.assertAccessChoice(access.choice);
+  }
+  private async assertSavedBridgeAccess(
+    scope: WorkspaceStorage,
+    path: string,
+    method: string,
+    access: WorkspaceBridgeAccess,
+  ) {
+    await this.assertWorkspaceIncarnation(scope, access);
+    await this.requireStorageConsent(scope);
+    const permission = await scope.settings.get('mcp-access');
+    assertMcpAccess(mcpAccess(permission?.value), path, method);
+  }
+  private async assertWorkspaceIncarnation(scope: WorkspaceStorage, access: WorkspaceBridgeAccess) {
+    if (access.incarnation === undefined) return;
+    const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+    if (transferPending || incarnation !== access.incarnation) {
+      if (access.choice === this.accessChoice) this.revokeBridgeAccess();
+      throw new StorageError(
+        403,
+        'The workspace changed. Review workspace access before issuing a new request.',
+      );
+    }
   }
   private assertAccessChoice(choice: number) {
     if (choice !== this.accessChoice)
@@ -1467,7 +1512,7 @@ export class Workspace {
     this.externalSvgJobs.clear();
   }
   private async svgAuthority(
-    accessChoice: number,
+    access: WorkspaceBridgeAccess,
     lifecycle: number,
     authorityPath = '/exports/svg',
   ) {
@@ -1475,7 +1520,7 @@ export class Workspace {
     // Capture the root storage lease and retain its original vault session instead.
     const operation = await this.repo.db.captureOperation();
     const fence = () => {
-      this.assertAccessChoice(accessChoice);
+      this.assertAccessChoice(access.choice);
       this.assertLifecycle(lifecycle);
       if (!useEditor.getState().privacyAcknowledged)
         throw new StorageError(403, 'Accept local storage before using the workspace.');
@@ -1484,11 +1529,10 @@ export class Workspace {
     const authority = new ExternalSvgAuthority(
       operation,
       fence,
-      async (storage) => {
-        await this.requireStorageConsent(storage);
-        const permission = await storage.settings.get('mcp-access');
-        assertMcpAccess(mcpAccess(permission?.value), authorityPath, 'POST');
-      },
+      (storage) =>
+        storage.atomic('r', ['settings'], (scope) =>
+          this.assertSavedBridgeAccess(scope, authorityPath, 'POST', access),
+        ),
       () => this.externalSvgJobs.delete(authority),
     );
     this.externalSvgJobs.add(authority);
@@ -1501,7 +1545,7 @@ export class Workspace {
     }
   }
   private async lockExternal(data: unknown, originatingOperation?: WorkspaceOperation) {
-    const accessChoice = this.accessChoice;
+    const access = { choice: this.accessChoice, incarnation: this.incarnation };
     if (
       data !== undefined &&
       (!data ||
@@ -1517,21 +1561,8 @@ export class Workspace {
     const lifecycle = this.lifecycle;
     const operation = originatingOperation ?? (await this.repo.db.captureOperation());
     const authorize = async () => {
-      await operation.check();
-      this.assertAccessChoice(accessChoice);
+      await this.authorizeExternalContent('/workspace/lock', 'POST', operation, access);
       this.assertLifecycle(lifecycle);
-      await operation.storage.atomic('r', ['settings'], async (scope) => {
-        await this.requireStorageConsent(scope);
-        const permission = await scope.settings.get('mcp-access');
-        assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), '/workspace/lock', 'POST');
-        assertMcpAccess(mcpAccess(permission?.value), '/workspace/lock', 'POST');
-        if (!useEditor.getState().privacyAcknowledged)
-          throw new StorageError(403, 'Accept local storage before using the workspace.');
-      });
-      await operation.check();
-      this.assertAccessChoice(accessChoice);
-      this.assertLifecycle(lifecycle);
-      assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), '/workspace/lock', 'POST');
     };
     try {
       await authorize();
@@ -1551,7 +1582,7 @@ export class Workspace {
             'Unlock the workspace in the browser to continue.',
           );
         this.assertLifecycle(lifecycle);
-        this.assertAccessChoice(accessChoice);
+        this.assertAccessChoice(access.choice);
         assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), '/workspace/lock', 'POST');
       });
       return workspaceSecurityStatus(this.repo.db);
@@ -1564,37 +1595,24 @@ export class Workspace {
     method: string,
     data: unknown,
     job: WorkspaceJob,
-    accessChoice: number,
+    access: WorkspaceBridgeAccess,
   ): Promise<T> {
     const { operation } = job;
+    const { choice: accessChoice } = access;
     this.assertAccessChoice(accessChoice);
     assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), path, method);
     await this.settled();
-    const permission = await operation.storage.settings.get('mcp-access');
-    assertMcpAccess(mcpAccess(permission?.value), path, method);
-    this.assertAccessChoice(accessChoice);
-    const authorize = async (scope: WorkspaceStorage = operation.storage) => {
-      await operation.check();
-      this.assertAccessChoice(accessChoice);
-      await this.requireStorageConsent(scope);
-      const permission = await scope.settings.get('mcp-access');
-      if (!useEditor.getState().privacyAcknowledged)
-        throw new StorageError(403, 'Accept local storage before using the workspace.');
-      assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), path, method);
-      assertMcpAccess(mcpAccess(permission?.value), path, method);
-      this.assertAccessChoice(accessChoice);
-    };
+    const authorize = (scope?: WorkspaceStorage) =>
+      this.authorizeExternalContent(path, method, operation, access, scope);
+    await authorize();
     if (spatialNavigation(useEditor.getState().graph, path, method, data)) {
-      await this.requireStorageConsent(operation.storage);
       window.dispatchEvent(new Event('visualnerve:spatial-camera-flush'));
       const state = useEditor.getState();
       state.finishEditing();
       state.setCanvasTool('none');
       await this.settled();
       // A camera/title commit can yield; honor grants revoked while it was being saved.
-      const latest = await operation.storage.settings.get('mcp-access');
-      assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), path, method);
-      assertMcpAccess(mcpAccess(latest?.value), path, method);
+      await authorize();
     }
     const endpoint = path.replace(/^\/api\/v1/, '');
     const collaborationPath = endpoint.split(/[?#]/, 1)[0];
@@ -1602,14 +1620,12 @@ export class Workspace {
       collaborationPath.startsWith('/collaboration/') ||
       /^\/diagrams\/[^/]+\/collaboration(?:\/disconnect)?$/.test(collaborationPath)
     ) {
-      await authorize();
       const { executeCollaborationCommand, collaborationCommandUrl } =
         await import('../collaboration/api');
       const command = collaborationCommandUrl(endpoint, data);
       const diagramId = /^\/diagrams\/([^/]+)\/collaboration/.exec(command.pathname)?.[1];
       if (diagramId) await job.repo.getGraph(diagramId);
-      await job.check();
-      const result = await executeCollaborationCommand(endpoint, method, data);
+      const result = await executeCollaborationCommand(endpoint, method, data, () => authorize());
       await job.check();
       return result as T;
     }
@@ -1621,14 +1637,14 @@ export class Workspace {
         return (await new ExchangeExportCommands(
           job.repo,
           () => authorize(),
-          () => this.svgAuthority(accessChoice, job.lifecycle),
+          () => this.svgAuthority(access, job.lifecycle),
         ).request(endpoint, method, data)) as T;
       }
       const { SvgExportCommands } = await import('./svg-export-commands');
       return (await new SvgExportCommands(
         job.repo,
         () => authorize(),
-        () => this.svgAuthority(accessChoice, job.lifecycle),
+        () => this.svgAuthority(access, job.lifecycle),
       ).request(endpoint, method, data)) as T;
     }
     if (endpoint === '/presentation' || endpoint.startsWith('/presentation/')) {
@@ -1746,18 +1762,8 @@ export class Workspace {
           beforeRequest: authorize,
           beforeWrite: authorize,
           beforeHistoryWrite: authorize,
-          externalJobAuthority: () => this.svgAuthority(accessChoice, job.lifecycle, endpoint),
-          beforeAnalysisSave: analysis
-            ? async () => {
-                await operation.check();
-                this.assertAccessChoice(accessChoice);
-                await this.requireStorageConsent(operation.storage);
-                const current = await operation.storage.settings.get('mcp-access');
-                assertMcpAccess(this.mcpGrant(useEditor.getState().mcpAccess), path, method);
-                assertMcpAccess(mcpAccess(current?.value), path, method);
-                this.assertAccessChoice(accessChoice);
-              }
-            : undefined,
+          externalJobAuthority: () => this.svgAuthority(access, job.lifecycle, endpoint),
+          beforeAnalysisSave: analysis ? () => authorize() : undefined,
         },
         operation,
       );
@@ -1791,6 +1797,43 @@ export class Workspace {
       undefined,
       originatingOperation,
     );
+  }
+  async captureStudioPlayerReviewOperation(): Promise<WorkspaceOperation> {
+    const lifecycle = this.lifecycle;
+    const original = this.incarnation;
+    const operation = await this.repo.db.captureOperation();
+    const check = async () => {
+      await operation.check();
+      const current = await operation.storage.atomic('r', ['settings'], async (scope) => {
+        await this.requireStorageConsent(scope);
+        const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+        if (transferPending)
+          throw new StorageError(
+            409,
+            'Wait for the encrypted transfer to be verified, then reopen Player export.',
+          );
+        return incarnation;
+      });
+      await operation.check();
+      this.assertLifecycle(lifecycle);
+      if (original === undefined || original !== current || original !== this.incarnation)
+        throw new StorageError(
+          409,
+          'The workspace changed. Reopen Player export to review the current project.',
+        );
+    };
+    try {
+      await check();
+      return {
+        storage: operation.storage,
+        signal: operation.signal,
+        check,
+        dispose: () => operation.dispose(),
+      };
+    } catch (error) {
+      operation.dispose();
+      throw error;
+    }
   }
   /** Called after key revocation; wait for cancelled jobs before allowing another unlock. */
   async clearUnlockedState() {
