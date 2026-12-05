@@ -589,6 +589,10 @@ function StudioWorkspaceView({
   const [channelViews, setChannelViews] = useState<ReadonlyMap<string, StudioChannelVisibility>>(
     () => new Map(),
   );
+  const currentChannelViews = useRef(channelViews);
+  useLayoutEffect(() => {
+    currentChannelViews.current = channelViews;
+  }, [channelViews]);
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
   const [stillDurationFrames, setStillDurationFrames] = useState<number>();
   const [scoreEffectsLanesHidden, setScoreEffectsLanesHidden] = useState(false);
@@ -1506,16 +1510,34 @@ function StudioWorkspaceView({
     placeSprite: (current: Graph) => StudioEdit,
     target = stageScoreTarget(),
   ) {
+    const sceneId = target.sceneId;
+    const visibility = sceneId ? currentChannelViews.current.get(sceneId) : undefined;
+    let placedChannelId: string | undefined;
     const saved = editAndReport(label, (current) => {
       const placed = placeSprite(current);
       if (!placed.spriteId) throw new Error('The Stage sprite could not be placed.');
-      return {
-        ...placed,
-        ...placeStudioSpriteAtPlayhead(placed.graph, placed.spriteId, target),
-        behaviorScope: 'sprite',
-      };
+      const placement = placeStudioSpriteAtPlayhead(placed.graph, placed.spriteId, {
+        ...target,
+        visibility,
+      });
+      placedChannelId = placement.channelId;
+      return { ...placed, ...placement, behaviorScope: 'sprite' };
     });
-    if (saved && target.sceneId && target.sceneId !== scene?.id) chooseScoreScene(target.sceneId);
+    if (saved && sceneId) {
+      const soloChannelId = visibility?.soloChannelId;
+      if (soloChannelId && placedChannelId !== soloChannelId) {
+        setChannelViews((previous) => {
+          const current = previous.get(sceneId);
+          if (current?.soloChannelId !== soloChannelId) return previous;
+          const next = new Map(previous);
+          if (current.hiddenChannelIds.size)
+            next.set(sceneId, { hiddenChannelIds: current.hiddenChannelIds });
+          else next.delete(sceneId);
+          return next;
+        });
+      }
+      if (sceneId !== scene?.id) chooseScoreScene(sceneId);
+    }
     return saved;
   }
 

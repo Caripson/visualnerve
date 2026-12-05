@@ -169,6 +169,98 @@ test('starts a blank Studio with the Stage, Cast and Score ready for the first d
   await expect(cast).toBeHidden();
 });
 
+test('draws Stage shapes on visible Score channels and releases an occupied solo', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  await createTemplate(page, 'Blank Studio', 'Visible artwork');
+  const stage = page.locator('.studio-dock-stage');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const hideFirstChannel = score.getByRole('button', {
+    name: 'Hide channel Channel 1',
+    exact: true,
+  });
+  const artwork = (id: string) => stage.locator(`[data-sprite-id="${id}"]`);
+  const draw = async (shape: 'rectangle' | 'circle') => {
+    await stage.getByRole('button', { name: `Draw ${shape}`, exact: true }).click();
+    const drawing = stage.getByRole('group', {
+      name: `Draw ${shape} on Stage`,
+      exact: true,
+    });
+    await drawing.press('Enter');
+    await drawing.press('Escape');
+  };
+
+  await hideFirstChannel.click();
+  const selectFirstChannel = score.getByRole('button', {
+    name: 'Select channel Channel 1',
+    exact: true,
+  });
+  await selectFirstChannel.click();
+  await expect(selectFirstChannel).toHaveAttribute('aria-pressed', 'true');
+  await expect(hideFirstChannel).toHaveAttribute('aria-pressed', 'true');
+  await draw('rectangle');
+  const first = authored(await exportStudio(page));
+  const [rectangle] = first.sprites;
+  expect(first.channels.map(({ name }) => name)).toEqual(['Channel 1', rectangle.name]);
+  expect(first.spans).toMatchObject([
+    { spriteId: rectangle.id, channelId: first.channels[1].id, firstFrame: 0, endFrame: 120 },
+  ]);
+  await expect(artwork(rectangle.id)).toBeVisible();
+  await expect(artwork(rectangle.id)).toHaveAttribute('data-selected', 'true');
+  await expect(hideFirstChannel).toHaveAttribute('aria-pressed', 'true');
+
+  await score.getByRole('button', { name: 'Add channel', exact: true }).click();
+  const solo = score.getByRole('button', { name: 'Solo channel Channel 3', exact: true });
+  await solo.click();
+  await expect(artwork(rectangle.id)).toBeHidden();
+  await draw('circle');
+  const second = authored(await exportStudio(page));
+  expect(second.channels).toEqual([
+    ...first.channels,
+    expect.objectContaining({ name: 'Channel 3' }),
+  ]);
+  const circle = second.sprites.find(({ id }) => id !== rectangle.id)!;
+  expect(second.spans).toContainEqual(
+    expect.objectContaining({
+      spriteId: circle.id,
+      channelId: second.channels[2].id,
+      firstFrame: 0,
+      endFrame: 120,
+    }),
+  );
+  await expect(solo).toHaveAttribute('aria-pressed', 'true');
+  await expect(artwork(circle.id)).toBeVisible();
+  await expect(artwork(circle.id)).toHaveAttribute('data-selected', 'true');
+
+  await draw('rectangle');
+  const third = authored(await exportStudio(page));
+  const newRectangle = third.sprites.find(({ id }) => id !== rectangle.id && id !== circle.id)!;
+  expect(third.channels).toEqual([
+    ...second.channels,
+    expect.objectContaining({ name: newRectangle.name }),
+  ]);
+  expect(third.spans).toContainEqual(
+    expect.objectContaining({
+      spriteId: newRectangle.id,
+      channelId: third.channels[3].id,
+      firstFrame: 0,
+      endFrame: 120,
+    }),
+  );
+  await expect(solo).toHaveAttribute('aria-pressed', 'false');
+  await expect(hideFirstChannel).toHaveAttribute('aria-pressed', 'true');
+  await expect(artwork(rectangle.id)).toBeVisible();
+  await expect(artwork(circle.id)).toBeVisible();
+  await expect(artwork(newRectangle.id)).toBeVisible();
+  await expect(artwork(newRectangle.id)).toHaveAttribute('data-selected', 'true');
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(artwork(newRectangle.id)).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(second);
+  await expect(hideFirstChannel).toHaveAttribute('aria-pressed', 'true');
+});
+
 test.describe('Blank Studio on touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 

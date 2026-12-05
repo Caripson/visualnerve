@@ -18,6 +18,7 @@ import { placeStudioImage, studioPlacementTransform, type StudioImagePosition } 
 import { readStudioStillSpanDuration } from './placement-preferences';
 import type { StudioKeyframeInput } from './keyframes';
 import { studioMediaFrameCount } from './media-definition';
+import type { StudioChannelVisibility } from './stage-projection';
 
 const defaultSceneFrames = 120;
 const defaultSpanFrames = 30;
@@ -28,6 +29,7 @@ export type StudioStageScoreTarget = {
   channelId?: string;
   frame: number;
   stillDurationFrames?: number;
+  visibility?: StudioChannelVisibility;
 };
 export type StudioSpanRangeEdit = { spanId: string } & ScoreRange;
 export const studioSpanRangeEditLimit = 256;
@@ -369,7 +371,9 @@ export function placeStudioSpriteAtPlayhead(
   );
   const occupied = new Set(active.map(({ channelId }) => channelId));
   const available = sceneChannels.filter(({ id }) => !occupied.has(id));
-  const channel = available.find(({ id }) => id === target.channelId) ?? available[0];
+  const solo = available.find(({ id }) => id === target.visibility?.soloChannelId);
+  const visible = available.filter(({ id }) => !target.visibility?.hiddenChannelIds.has(id));
+  const channel = solo ?? visible.find(({ id }) => id === target.channelId) ?? visible[0];
   const channelId = channel?.id ?? ids?.newChannelId ?? crypto.randomUUID();
   const channels = channel
     ? studio.channels
