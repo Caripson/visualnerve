@@ -147,6 +147,93 @@ test('styles Stage artwork and activates the native fullscreen button with the k
 test.describe('Stage touch input', () => {
   test.use({ hasTouch: true });
 
+  test('zooms Stage by keyboard and touch in compact portrait and landscape', async ({ page }) => {
+    const stage = await openArtwork(page);
+    const charts = page.locator('.studio-dock-charts');
+    const zoomIn = stage.getByRole('button', { name: 'Zoom In', exact: true });
+    const zoomOut = stage.getByRole('button', { name: 'Zoom Out', exact: true });
+    const fit = stage.getByRole('button', { name: 'Fit Stage', exact: true });
+    const zoom = () =>
+      stage
+        .locator('.react-flow__viewport')
+        .evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).a);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(charts).toHaveAttribute('data-covered', 'false');
+    await expect(charts.locator('.react-flow__controls-zoomin')).toBeHidden();
+    await expect(charts.locator('.react-flow__controls-zoomout')).toBeHidden();
+    await page
+      .getByRole('navigation', { name: 'Studio panels', exact: true })
+      .getByRole('button', { name: 'Stage', exact: true })
+      .tap();
+    await expect(zoomIn).toBeEnabled();
+    await expect(zoomIn).toBeVisible();
+    const fittedZoom = await zoom();
+    await zoomIn.press('Enter');
+    await expect(zoomIn).toBeFocused();
+    await expect(zoomIn).toHaveCSS('outline-style', 'solid');
+    await expect.poll(zoom).toBeGreaterThan(fittedZoom);
+    const manualZoom = await zoom();
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(zoom).toBeCloseTo(manualZoom, 4);
+    const viewport = (await stage.boundingBox())!;
+    const targetBounds = await Promise.all(
+      [zoomIn, zoomOut, fit].map(async (control) => {
+        await expect(control).toBeVisible();
+        const bounds = (await control.boundingBox())!;
+        expect(bounds.width).toBeGreaterThanOrEqual(44);
+        expect(bounds.height).toBeGreaterThanOrEqual(44);
+        expect(bounds.y).toBeGreaterThanOrEqual(viewport.y);
+        expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.y + viewport.height);
+        return bounds;
+      }),
+    );
+    expect(targetBounds[1].y).toBeCloseTo(targetBounds[0].y, 0);
+    expect(targetBounds[2].y).toBeCloseTo(targetBounds[0].y, 0);
+    await zoomOut.tap();
+    await expect.poll(zoom).toBeLessThan(manualZoom);
+    await fit.tap();
+    const frame = (await stage.locator('[data-stage-frame]').boundingBox())!;
+    expect(frame.y).toBeGreaterThanOrEqual(viewport.y);
+    expect(frame.y + frame.height).toBeLessThanOrEqual(viewport.y + viewport.height);
+  });
+
+  test('keeps Stage zoom and resizing separate in a small floating window', async ({ page }) => {
+    const stage = await openArtwork(page);
+    const floating = page.locator('.studio-dock-stage');
+    const menu = page.getByRole('button', { name: 'Window', exact: true });
+    await menu.click();
+    await page.getByText('Arrange surfaces', { exact: true }).click();
+    const placement = page.getByRole('combobox', { name: 'Stage placement', exact: true });
+    await expect(placement).toBeVisible();
+    await placement.selectOption('floating');
+    await expect(floating).toHaveAttribute('data-surface-placement', 'floating');
+    await menu.press('Escape');
+
+    const resize = floating.getByRole('button', { name: 'Resize floating Stage panel' });
+    const pane = (await floating.boundingBox())!;
+    const handle = (await resize.boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pane.x + 120, pane.y + 100, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => (await floating.boundingBox())!.width).toBe(176);
+
+    const controls = stage.locator('.studio-stage-zoom');
+    await expect
+      .poll(() => controls.evaluate((element) => element.scrollWidth > element.clientWidth))
+      .toBe(true);
+    const fit = controls.getByRole('button', { name: 'Fit Stage', exact: true });
+    await fit.focus();
+    await expect(fit).toBeFocused();
+    await expect.poll(() => controls.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await fit.tap({ trial: true });
+    await resize.click({ trial: true });
+    const strip = (await controls.boundingBox())!;
+    expect(strip.x + strip.width).toBeLessThan((await resize.boundingBox())!.x);
+  });
+
   test('keeps the Stage palette reachable in portrait and scrolls the rail without moving the canvas in landscape', async ({
     browserName,
     context,

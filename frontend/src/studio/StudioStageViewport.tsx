@@ -246,6 +246,8 @@ export function StudioStageViewport({
       {children}
       {!fixedCamera && !drawing && (
         <Controls
+          className="studio-stage-zoom"
+          aria-label="Stage zoom"
           position="bottom-right"
           showFitView={false}
           showInteractive={false}

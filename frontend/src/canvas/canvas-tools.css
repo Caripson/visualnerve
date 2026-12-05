@@ -42,9 +42,8 @@
     width: 44px;
     height: 44px;
   }
-  /* Pinch is the primary zoom gesture. Keep one large Fit control on the canvas. */
-  .react-flow__controls-zoomin,
-  .react-flow__controls-zoomout {
+  /* Keep Charts compact; Stage has its own camera controls. */
+  .canvas-shell :is(.react-flow__controls-zoomin, .react-flow__controls-zoomout) {
     display: none;
   }
   .canvas-shell:has(.selection-tools) .react-flow__controls {
