@@ -50,6 +50,7 @@ interface RuntimeView {
 const openWorker: OpenClient = (capture, update) =>
   createStudioSimulationClient(capture, update, () => new PlayerWorker());
 const reviewMessage = 'Review and allow the included Behavior sources before playing.';
+const responseTimeoutMs = 10_000;
 const ended = (state?: StudioRunState) =>
   state?.status === 'completed' || state?.status === 'failed';
 const aborted = () => new DOMException('The presentation changed.', 'AbortError');
@@ -252,7 +253,7 @@ export class StudioPlayerRuntime {
       };
       const timeout = setTimeout(
         () => finish(new Error('The presentation worker did not respond.')),
-        10_000,
+        responseTimeoutMs,
       );
       const off = this.subscribe(inspect);
       signal?.addEventListener('abort', onAbort, { once: true });
@@ -365,9 +366,22 @@ export class StudioPlayerRuntime {
       signal.throwIfAborted();
       const intent = { kind: 'explore-set', controlId: id, value } as const;
       if (run.client?.sendExplore) {
-        await run.client.sendExplore(intent, signal);
-        signal.throwIfAborted();
         if (this.view.lastReplay) this.publish({ lastReplay: undefined });
+        const deadline = new AbortController();
+        const confirmation = AbortSignal.any([signal, deadline.signal]);
+        const timeout = setTimeout(
+          () =>
+            deadline.abort(
+              new Error('The Explore change could not be confirmed. It may have been applied.'),
+            ),
+          responseTimeoutMs,
+        );
+        try {
+          await run.client.sendExplore(intent, confirmation);
+          confirmation.throwIfAborted();
+        } finally {
+          clearTimeout(timeout);
+        }
       } else {
         this.send(run, { kind: 'studio-input', intent });
       }

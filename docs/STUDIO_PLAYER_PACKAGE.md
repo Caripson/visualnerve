@@ -86,6 +86,8 @@ Player also uses the saved property bindings to sample current Work and body val
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection and clears any unsubmitted Explore edits. Open **Model assumptions** beside the experiment when the packaged model includes a description.
 
+If the worker does not confirm an Explore change within 10 seconds, Player reports that the change may have applied and continues processing queued controls. Reset restores the authored values.
+
 An **Explain** step with published experiment controls can run the model without a Score marker. **Pause for experiment** opens the step with the model paused. Choose **Play** to advance the model. **Reset** returns to the first step and restores its starting values and playback setting.
 
 A Stage or Charts activation can resume the paused Explain step where it was selected. Changing steps applies the new step's playback settings immediately. A pending acknowledgement from the previous step leaves the new step's playback setting intact.

@@ -22,7 +22,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-function packagedCheckoutAndBounce() {
+function packagedCheckoutAndBounce(durationSeconds = 4) {
   const { graph } = JSON.parse(checkout) as StudioEnvelope;
   const bounce = createStudioPhysicsExample('bounce');
   const project = getStudioProject(bounce)!;
@@ -61,12 +61,14 @@ function packagedCheckoutAndBounce() {
   const { content } = projectStudioPlayer(
     authored,
     { sceneIds: [scene.id], explainStepIds: [], controlIds: [controlId] },
-    { seed, durationSeconds: 4, scenarioId },
+    { seed, durationSeconds, scenarioId },
   );
   return { content, workId, scenarioId, seed, controlId };
 }
 
-async function workerTransport() {
+async function workerTransport(
+  intercept?: (update: StudioWorkerUpdate, deliver: () => void) => void,
+) {
   let capture: StudioRunCapture | undefined;
   let startup: StudioRunState | undefined;
   const commands: StudioWorkerCommand['kind'][] = [];
@@ -85,7 +87,9 @@ async function workerTransport() {
     postMessage(update: StudioWorkerUpdate) {
       const data = structuredClone(update);
       if (!startup && data.kind === 'studio-state') startup = data.state;
-      queueMicrotask(() => clientPort.onmessage?.({ data }));
+      const deliver = () => queueMicrotask(() => clientPort.onmessage?.({ data }));
+      if (intercept) intercept(data, deliver);
+      else deliver();
     },
   };
   vi.resetModules();
@@ -213,3 +217,62 @@ it('keeps canonical Player state and one clock through 100 play, pause and reset
   expect(vi.getTimerCount()).toBe(0);
   expect(host.terminate).toHaveBeenCalledOnce();
 }, 30_000);
+
+it('releases queued Pause and Reset when an admitted Explore change loses its receipt', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  const { content, workId, controlId } = packagedCheckoutAndBounce(30);
+  let releaseReceipt: (() => void) | undefined;
+  const host = await workerTransport((update, deliver) => {
+    if (update.kind === 'studio-explore-result' && !releaseReceipt && 'tick' in update) {
+      releaseReceipt = deliver;
+    } else deliver();
+  });
+  const runtime = new StudioPlayerRuntime(content, (capture, update) =>
+    createStudioSimulationClient(capture, update, host.spawn),
+  );
+  const [source] = runtime.sources;
+  runtime.approve(source.id, source.version, source.source);
+  const initialCommands = ['studio-start', 'studio-play', 'studio-explore-command'];
+  try {
+    await runtime.play();
+    const outcome = runtime.setControl(controlId, 1).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(releaseReceipt).toBeDefined();
+    const pause = runtime.pause();
+    const reset = runtime.reset();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(host.commands).toEqual(initialCommands);
+    expect(runtime.getState().live).toMatchObject({
+      status: 'running',
+      explore: { values: { [controlId]: 1 } },
+      inputs: [{ intent: { kind: 'explore-set', controlId, value: 1 } }],
+    });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.commands).toEqual([...initialCommands, 'studio-pause', 'studio-reset']);
+    expect(await outcome).toMatchObject({
+      message: 'The Explore change could not be confirmed. It may have been applied.',
+    });
+    await Promise.all([pause, reset]);
+    const restored = runtime.getState().live;
+    expect(restored).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      model: { nodes: { [workId]: { capacity: 2 } } },
+      explore: { values: { [controlId]: 2 } },
+      inputs: [],
+    });
+
+    releaseReceipt!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.getState().live).toBe(restored);
+    expect(host.commands).toEqual([...initialCommands, 'studio-pause', 'studio-reset']);
+    expect(host.spawn).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    runtime.clear();
+  }
+});
