@@ -260,6 +260,14 @@ If `cast.upsert` changes which image or media original a Cast member references,
 
 Send `{"type":"stageFrame.set","frame":{"widthPx":1280,"heightPx":720,"background":"#F5F5F5"}}` to set a Stage presentation frame. Dimensions are whole world pixels from 1 through 8192 measured from the top-left at `(0, 0)`. Use `"transparent"` or a six-digit hexadecimal background. The batch result identifies the diagram, and `GET /studio` shows the saved value under `project.stageFrame`. Send `{"type":"stageFrame.set","frame":null}` to return to a freely fitted Stage. Clearing an absent frame leaves the revision unchanged.
 
+### Place artwork at the Score playhead
+
+Use `sprite.placeAtPlayhead` with fresh `spriteId` and `spanId`, an existing `castId`, a Stage `position`, and the saved `sceneId` and zero-based `frame` where the sprite should start. An earlier action in the same batch can create the Cast member or scene. `position` takes `xPx`, `yPx` and optional `widthPx` and `heightPx`. `name` and `nodeId` are optional sprite fields.
+
+Studio uses `preferredChannelId` if that channel belongs to the scene and is free at the frame. An occupied channel falls back to the first free channel in the scene. When none are free, Studio creates a channel. Provide an optional fresh `newChannelId` to reference that channel deterministically when it is needed. The span ends before the next occupied range or at the scene end. `stillDurationFrames` optionally caps still artwork with a positive whole number. Video uses its source duration. Audio stays on the named audio track through `audioClip.upsert`.
+
+The new sprite fits behind higher active Score channels in the saved back-to-front order, keeping the relative order of existing sprites. The result `id` is the sprite UUID and includes `spanId` and the actual `channelId`. A fresh ID conflict returns `409 STUDIO_ID_CONFLICT`. The command, any new channel and other actions in the batch save as one undoable edit. Preflight uses the same placement rules. Discover support in `capabilities.authoringActions`.
+
 ## Play and navigate Explain
 
 Read `GET /diagrams/{diagramId}/studio` for `capabilities.explainPlayback` and the saved IDs in `project.explainSteps`. Playback requires the opted-in, connected private Studio tab. For MCP, call `visual_nerve_request` with a reserved `operationId` and **Read + write**, for example with `path: "/presentation/open"`, `method: "POST"` and the following `data`.

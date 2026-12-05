@@ -9,6 +9,7 @@ import type { Graph } from '../model/types';
 import {
   addStudioKeyframe,
   placeStudioMember,
+  placeStudioSpriteAtPlayhead,
   removeStudioKeyframe,
   removeStudioSprite,
   reorderStudioSprite,
@@ -123,6 +124,7 @@ import {
 import type { StudioPropertyBinding } from './property-binding-definition';
 import { copyStudioScoreSprites, pasteStudioScoreSprites } from './score-clipboard';
 import { reverseStudioSpanSequence } from './score-sequence';
+import { readStudioStillSpanDuration } from './placement-preferences';
 
 const actionFields = {
   'cast.upsert': ['member'],
@@ -132,6 +134,7 @@ const actionFields = {
   'cast.media.import': ['castId', 'name', 'mime', 'data'],
   'cast.media.replace': ['castId', 'mime', 'data'],
   'sprite.place': ['spriteId', 'castId', 'position'],
+  'sprite.placeAtPlayhead': ['spriteId', 'castId', 'position', 'sceneId', 'frame', 'spanId'],
   'sprite.update': ['spriteId', 'changes'],
   'sprite.reorder': ['spriteId', 'order'],
   'sprite.remove': ['spriteId'],
@@ -187,6 +190,13 @@ const actionFields = {
 
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
   'sprite.place': ['name', 'nodeId'],
+  'sprite.placeAtPlayhead': [
+    'name',
+    'nodeId',
+    'preferredChannelId',
+    'newChannelId',
+    'stillDurationFrames',
+  ],
   'physics.enable': ['bodyId'],
 };
 
@@ -198,6 +208,8 @@ export interface StudioBridgeActionResult {
   id: string;
   trackId?: string;
   assetId?: string;
+  spanId?: string;
+  channelId?: string;
   spanIds?: string[];
   rewrittenBehaviorCount?: number;
 }
@@ -465,7 +477,8 @@ function applyAction(
             : replaceStudioCastImage(graph, id, original.asset);
       return { graph: next, result: { type, id, assetId } satisfies StudioBridgeActionResult };
     }
-    case 'sprite.place': {
+    case 'sprite.place':
+    case 'sprite.placeAtPlayhead': {
       const id = stableId(input.spriteId, `${path}.spriteId`);
       if (project.sprites.some((sprite) => sprite.id === id))
         throw new StudioBridgeCommandError(
@@ -501,7 +514,61 @@ function applyAction(
             : {}),
         },
       );
-      return done(next.graph, next.spriteId);
+      if (type === 'sprite.place') return done(next.graph, next.spriteId);
+
+      const sceneId = stableId(input.sceneId, `${path}.sceneId`);
+      const scene = project.scenes.find(({ id }) => id === sceneId);
+      if (!scene) invalid(`${path}.sceneId`, 'Choose a saved Score scene in this project.');
+      const frame = number(input.frame, `${path}.frame`);
+      if (!Number.isSafeInteger(frame) || frame < 0 || frame >= scene.frameCount)
+        invalid(`${path}.frame`, 'Choose a whole frame number within the Score scene.');
+      const preferredChannelId = Object.hasOwn(input, 'preferredChannelId')
+        ? stableId(input.preferredChannelId, `${path}.preferredChannelId`)
+        : undefined;
+      if (
+        preferredChannelId &&
+        !project.channels.some(
+          ({ id, sceneId: channelScene }) => id === preferredChannelId && channelScene === sceneId,
+        )
+      )
+        invalid(`${path}.preferredChannelId`, 'Choose an existing channel in the selected scene.');
+      const newChannelId = Object.hasOwn(input, 'newChannelId')
+        ? stableId(input.newChannelId, `${path}.newChannelId`)
+        : undefined;
+      if (newChannelId && project.channels.some(({ id }) => id === newChannelId))
+        throw new StudioBridgeCommandError(
+          409,
+          'STUDIO_ID_CONFLICT',
+          `${path}.newChannelId`,
+          'This Score channel ID already exists.',
+        );
+      const spanId = stableId(input.spanId, `${path}.spanId`);
+      if (project.spans.some(({ id }) => id === spanId))
+        throw new StudioBridgeCommandError(
+          409,
+          'STUDIO_ID_CONFLICT',
+          `${path}.spanId`,
+          'This Score span ID already exists.',
+        );
+      const stillDurationFrames = readStudioStillSpanDuration(input.stillDurationFrames);
+      if (Object.hasOwn(input, 'stillDurationFrames') && stillDurationFrames === undefined)
+        invalid(`${path}.stillDurationFrames`, 'Provide a positive whole number of frames.');
+
+      const placed = placeStudioSpriteAtPlayhead(
+        next.graph,
+        id,
+        { sceneId, frame, channelId: preferredChannelId, stillDurationFrames },
+        { spanId, newChannelId },
+      );
+      return {
+        graph: placed.graph,
+        result: {
+          type,
+          id,
+          spanId,
+          channelId: placed.channelId,
+        } satisfies StudioBridgeActionResult,
+      };
     }
     case 'sprite.update': {
       const id = stableId(input.spriteId, `${path}.spriteId`);

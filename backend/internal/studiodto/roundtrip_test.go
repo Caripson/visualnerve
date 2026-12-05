@@ -196,6 +196,26 @@ func TestPhysicsLinkRoundTripsRequiredNullableBodyID(t *testing.T) {
 	}
 }
 
+func TestStagePlacementAtPlayheadRoundTrip(t *testing.T) {
+	const spriteID = "0cb33c81-b159-49ee-9cfc-2252b6765be0"
+	const spanID = "5046e1bf-19d1-457f-8224-23a5e2896cb0"
+	const channelID = "145b8bca-65ba-4414-bcc3-6886947d2487"
+	const sceneID = "d38be409-a47c-451b-9cf0-6fe0124ea276"
+	const input = `{"type":"sprite.placeAtPlayhead","spriteId":"` + spriteID + `","castId":"4a414c8e-18a3-4f82-9c59-992978f51424","position":{"xPx":12,"yPx":16},"sceneId":"` + sceneID + `","frame":5,"spanId":"` + spanID + `","newChannelId":"` + channelID + `","stillDurationFrames":3}`
+	var envelope StudioAction
+	roundTrip(t, []byte(input), &envelope)
+	action, ok := envelope.Value.(*StudioActionSpritePlaceAtPlayhead)
+	if !ok || action.SpanID != spanID || action.Frame != 5 || action.NewChannelID == nil || *action.NewChannelID != channelID {
+		t.Fatalf("unexpected timed Stage placement %#v", envelope.Value)
+	}
+	var result StudioCommandResult
+	roundTrip(t, []byte(`{"diagramId":"`+sceneID+`","baseVersion":8,"results":[{"type":"sprite.placeAtPlayhead","id":"`+spriteID+`","spanId":"`+spanID+`","channelId":"`+channelID+`"}]}`), &result)
+	placed := result.Results[0]
+	if placed.SpanID == nil || *placed.SpanID != spanID || placed.ChannelID == nil || *placed.ChannelID != channelID {
+		t.Fatalf("unexpected timed Stage placement result %#v", placed)
+	}
+}
+
 func TestStageOrderAndScoreChannelMoveRoundTrip(t *testing.T) {
 	const channelID = "145b8bca-65ba-4414-bcc3-6886947d2487"
 	const input = `{"baseVersion":7,"actions":[{"type":"stageLayerOrder.set","order":"score"},{"type":"channel.move","channelId":"` + channelID + `","index":1}]}`

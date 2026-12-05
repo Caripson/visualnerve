@@ -325,6 +325,17 @@ func addStudioSchemas(schemas object) {
 	spriteOrder["description"] = "Move one layer toward the front or back, or move to the frontmost or backmost layer."
 	reorderSprite := behaviorAction("sprite.reorder", []string{"spriteId", "order"}, object{"spriteId": id, "order": spriteOrder})
 	reorderSprite["description"] = "Change the saved back-to-front sprite order in either Stage layer-order mode. A move at the requested boundary is a no-op and returns the sprite ID. An unknown sprite ID returns 422. Changed order is part of the undoable batch. Existing captures retain their drawing order."
+	preferredChannelID, newChannelID := studioUUID(), studioUUID()
+	preferredChannelID["description"] = "An existing channel in sceneId. If occupied at frame, use the first free channel in that scene."
+	newChannelID["description"] = "An optional fresh UUID for the new channel if all existing channels are occupied."
+	stillDuration := behaviorInteger(1)
+	stillDuration["description"] = "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video uses its source duration."
+	placeAtPlayhead := behaviorAction("sprite.placeAtPlayhead", []string{"spriteId", "castId", "position", "sceneId", "frame", "spanId"}, object{
+		"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "sceneId": id,
+		"frame": frame, "spanId": id, "preferredChannelId": preferredChannelID, "newChannelId": newChannelID,
+		"stillDurationFrames": stillDuration, "name": name, "nodeId": behaviorID(),
+	})
+	placeAtPlayhead["description"] = "Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source video duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT."
 	setLayerOrder := behaviorAction("stageLayerOrder.set", []string{"order"}, object{"order": layerOrder})
 	setLayerOrder["description"] = "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture."
 	moveChannel := behaviorAction("channel.move", []string{"channelId", "index"}, object{
@@ -374,6 +385,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.media.import", []string{"castId", "name", "mime", "data"}, object{"castId": id, "name": name, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		behaviorAction("cast.media.replace", []string{"castId", "mime", "data"}, object{"castId": id, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
+		placeAtPlayhead,
 		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
 		reorderSprite,
 		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node and independent physics body are retained. A surviving Behavior with this sprite as a message recipient or with an event comparison using a removed sprite, span or sender attachment ID returns 422 STUDIO_SPRITE_IN_USE."),
@@ -454,12 +466,16 @@ func addStudioSchemas(schemas object) {
 		"baseVersion": revision, "actions": object{"type": "array", "minItems": 1, "maxItems": studioActionLimit, "items": ref("StudioAction")},
 	})
 	resultID, assetID := behaviorID(), studioUUID()
+	placedSpanID, placedChannelID := studioUUID(), studioUUID()
 	resultID["description"] = "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID."
 	assetID["description"] = "For an image import or replacement, the actual stored original asset UUID. Identical originals can reuse an existing asset."
+	placedSpanID["description"] = "New Score span UUID returned by sprite.placeAtPlayhead."
+	placedChannelID["description"] = "Actual Score channel UUID used by sprite.placeAtPlayhead."
 	schemas["StudioCommandResult"] = strictObject([]string{"diagramId", "baseVersion", "results"}, object{
 		"diagramId": id, "baseVersion": revision,
 		"results": behaviorArray(strictObject([]string{"type", "id"}, object{
 			"type": text, "id": resultID, "trackId": id, "assetId": assetID,
+			"spanId": placedSpanID, "channelId": placedChannelID,
 			"spanIds":                object{"type": "array", "minItems": 1, "maxItems": studioSpanRangeEditLimit, "items": id, "description": "New Score span UUIDs returned by span.copy, sorted by start frame then by channel."},
 			"rewrittenBehaviorCount": object{"type": "integer", "minimum": 1, "description": "Number of separate Behavior definitions written by span.copy to retarget source literals. Their copied attachments start disabled for review. Omitted when no definitions were rewritten."},
 		})),

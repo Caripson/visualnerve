@@ -118,6 +118,54 @@ function fixture() {
   };
 }
 
+it('plans a timed Stage placement with fresh IDs and rejects invalid Score coordinates', () => {
+  const { graph, actions, member } = fixture();
+  const saved = applyStudioBridgeCommands(graph, { baseVersion: 9, actions }).graph;
+  const before = getStudioProject(saved)!;
+  const sceneId = before.scenes[0].id;
+  const command = {
+    type: 'sprite.placeAtPlayhead',
+    spriteId: id(),
+    spanId: id(),
+    castId: member.id,
+    position: { xPx: 20, yPx: 30 },
+    sceneId,
+    frame: 4,
+    preferredChannelId: before.channels[0].id,
+  };
+  const apply = (changes: object) =>
+    applyStudioBridgeCommands(saved, { baseVersion: 9, actions: [{ ...command, ...changes }] });
+  const placed = apply({});
+  const after = getStudioProject(placed.graph)!;
+  const channelId = after.channels.at(-1)!.id;
+  expect(channelId).not.toBe(command.preferredChannelId);
+  expect(placed.results).toEqual([
+    { type: command.type, id: command.spriteId, spanId: command.spanId, channelId },
+  ]);
+  expect(after.spans.at(-1)).toEqual({
+    id: command.spanId,
+    spriteId: command.spriteId,
+    channelId,
+    firstFrame: 4,
+    endFrame: before.scenes[0].frameCount,
+  });
+  for (const [changes, status, code, field] of [
+    [{ preferredChannelId: id() }, 422, 'STUDIO_INVALID_INPUT', 'preferredChannelId'],
+    [{ stillDurationFrames: 0 }, 422, 'STUDIO_INVALID_INPUT', 'stillDurationFrames'],
+    [{ spanId: before.spans[0].id }, 409, 'STUDIO_ID_CONFLICT', 'spanId'],
+    [{ newChannelId: before.channels[0].id }, 409, 'STUDIO_ID_CONFLICT', 'newChannelId'],
+  ] as const) {
+    expect(() => apply(changes)).toThrow(
+      expect.objectContaining({
+        status,
+        code,
+        issues: [expect.objectContaining({ path: `actions.0.${field}` })],
+      }),
+    );
+  }
+  expect(getStudioProject(saved)).toEqual(before);
+});
+
 it('preserves opaque Studio extensions and removes an unused v4 definition without initializing Studio', () => {
   const { graph, definition } = fixture();
   graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };

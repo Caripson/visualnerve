@@ -302,6 +302,7 @@ export function placeStudioSpriteAtPlayhead(
   graph: Graph,
   spriteId: string,
   target: StudioStageScoreTarget,
+  ids?: { spanId: string; newChannelId?: string },
 ) {
   const prepared = ensureStudioScene(graph);
   const studio = editableProject(prepared);
@@ -321,7 +322,7 @@ export function placeStudioSpriteAtPlayhead(
   const occupied = new Set(active.map(({ channelId }) => channelId));
   const available = sceneChannels.filter(({ id }) => !occupied.has(id));
   const channel = available.find(({ id }) => id === target.channelId) ?? available[0];
-  const channelId = channel?.id ?? crypto.randomUUID();
+  const channelId = channel?.id ?? ids?.newChannelId ?? crypto.randomUUID();
   const channels = channel
     ? studio.channels
     : [...studio.channels, { id: channelId, sceneId: scene.id, name: sprite.name }];
@@ -334,7 +335,7 @@ export function placeStudioSpriteAtPlayhead(
     duration === undefined ? scene.frameCount : Math.min(scene.frameCount, frame + duration),
   );
   const span: ScoreSpan = {
-    id: crypto.randomUUID(),
+    id: ids?.spanId ?? crypto.randomUUID(),
     spriteId,
     channelId,
     firstFrame: frame,
@@ -366,6 +367,7 @@ export function placeStudioSpriteAtPlayhead(
       spans: [...studio.spans, span],
     }),
     spanId: span.id,
+    channelId,
   };
 }
 

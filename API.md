@@ -442,6 +442,8 @@ Use `span.ranges.update` with `sceneId` and `edits` to replace up to 256 existin
 
 Use `span.copy` with `spanIds` and a destination `sceneId`, `channelId` and `frame` to copy a group of animated sprites as one saved edit. The copy keeps the Cast references, animation and relative ranges. The action returns the first copied span as `id` and all copied spans in `spanIds`. [Score copying fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+Use `sprite.placeAtPlayhead` to create a visual Cast sprite and its Score span at an explicit scene and frame with Studio’s automatic channel, duration and saved layer order. Supply fresh `spriteId` and `spanId`. An optional `newChannelId` identifies the next channel if Studio needs to create it. The result returns the sprite `id`, `spanId` and actual `channelId`. [Timed Stage placement](docs/STUDIO_DEV_MCP.md#place-artwork-at-the-score-playhead)
+
 Use `span.reverse` with `sceneId` and `spanIds` to reverse a sprite sequence as one saved edit. The selection keeps its overall time window, individual channels, durations and identities. Each animated track keeps its values and mirrors its timing and easing. A collision rejects the entire edit. The action returns the scene UUID. [Sequence reversal fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 `tempo.upsert` saves a scene's Score tempo point. `tempo.remove` removes it by ID. The captured rate changes automatic presentation timing and leaves the model clock intact. [Score tempo fields and errors](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)

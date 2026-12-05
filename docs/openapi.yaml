@@ -39059,6 +39059,78 @@
           },
           {
             "additionalProperties": false,
+            "description": "Place a new visual Cast sprite at a frame in an existing Score scene with the same automatic channel, timing, and saved layer order as drawing or dropping artwork on Stage. Save the sprite and span together using the supplied fresh UUIDs. Use the preferred channel when available, otherwise the first available channel, otherwise create a channel. End at the next placement or scene end, capped by the requested still duration or the source video duration. Return the sprite id, spanId and actual channelId. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT.",
+            "properties": {
+              "castId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "frame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "newChannelId": {
+                "description": "An optional fresh UUID for the new channel if all existing channels are occupied.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "nodeId": {
+                "description": "Stable ID from the diagram. Imported IDs can be non-UUID strings. Send these IDs in JSON rather than as path segments.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "position": {
+                "$ref": "#/components/schemas/StudioPlacement"
+              },
+              "preferredChannelId": {
+                "description": "An existing channel in sceneId. If occupied at frame, use the first free channel in that scene.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "spanId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "stillDurationFrames": {
+                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video uses its source duration.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": {
+                "enum": [
+                  "sprite.placeAtPlayhead"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId",
+              "castId",
+              "position",
+              "sceneId",
+              "frame",
+              "spanId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "properties": {
               "changes": {
                 "$ref": "#/components/schemas/StudioSpriteChanges"
@@ -40411,6 +40483,7 @@
                 "cast.media.import",
                 "cast.media.replace",
                 "sprite.place",
+                "sprite.placeAtPlayhead",
                 "sprite.update",
                 "sprite.reorder",
                 "sprite.remove",
@@ -41423,6 +41496,11 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "channelId": {
+                  "description": "Actual Score channel UUID used by sprite.placeAtPlayhead.",
+                  "format": "uuid",
+                  "type": "string"
+                },
                 "id": {
                   "description": "Stable ID of the authored entity. Image import and replacement return the Cast member UUID. Score span copy returns the first new span UUID.",
                   "maxLength": 200,
@@ -41433,6 +41511,11 @@
                   "description": "Number of separate Behavior definitions written by span.copy to retarget source literals. Their copied attachments start disabled for review. Omitted when no definitions were rewritten.",
                   "minimum": 1,
                   "type": "integer"
+                },
+                "spanId": {
+                  "description": "New Score span UUID returned by sprite.placeAtPlayhead.",
+                  "format": "uuid",
+                  "type": "string"
                 },
                 "spanIds": {
                   "description": "New Score span UUIDs returned by span.copy, sorted by start frame then by channel.",

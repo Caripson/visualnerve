@@ -2550,6 +2550,184 @@ test('authors and starts saved physics variants over REST and MCP without changi
   }
 });
 
+test('places visual Cast at the Score playhead through REST and MCP with exact saved layering', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = blankGraph('Timed Cast placement');
+  const project = emptyStudioProject();
+  project.stageLayerOrder = 'sprite';
+  project.stageFrame = { widthPx: 160, heightPx: 120, background: '#ffffff' };
+  const sceneId = randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 32 });
+  const [lower, upper] = ['Lower', 'Upper'].map((name) => ({ id: randomUUID(), sceneId, name }));
+  project.channels.push(lower, upper);
+  const position = { xPx: 10, yPx: 10, widthPx: 60, heightPx: 40 };
+  const originalSprites = ['Background', 'Foreground', 'Later'].map((name) => {
+    const castId = randomUUID();
+    project.cast.push({ id: castId, name, content: { kind: 'shape', shape: 'rectangle' } });
+    return {
+      id: randomUUID(),
+      castId,
+      name,
+      opacity: 1,
+      transform: { ...position, rotationRad: 0 },
+    };
+  });
+  const [background, foreground, later] = originalSprites;
+  project.sprites.push(...originalSprites);
+  project.spans.push(
+    { id: randomUUID(), spriteId: foreground.id, channelId: upper.id, firstFrame: 0, endFrame: 32 },
+    { id: randomUUID(), spriteId: later.id, channelId: lower.id, firstFrame: 12, endFrame: 32 },
+  );
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'timed-cast-placement.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Studio', exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const initial = await rest<StudioDocument>(studio);
+    const member = {
+      id: randomUUID(),
+      name: 'New rectangle',
+      content: { kind: 'shape', shape: 'rectangle', style: { fill: '#266494' } },
+    };
+    const placement = {
+      type: 'sprite.placeAtPlayhead',
+      spriteId: randomUUID(),
+      castId: member.id,
+      position,
+      sceneId,
+      frame: 5,
+      spanId: randomUUID(),
+      preferredChannelId: upper.id,
+      stillDurationFrames: 20,
+    };
+    expect(initial.capabilities.authoringActions).toContain(placement.type);
+    const batch = (action: object) => ({
+      baseVersion: initial.baseVersion,
+      actions: [{ type: 'cast.upsert', member }, action],
+    });
+    const invalid = batch({ ...placement, frame: 32 });
+    const rejected = await rest(validate, 'POST', invalid, 422);
+    expect(rejected).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [{ path: 'actions.1.frame' }],
+    });
+    expect(await mcp(commands, 'POST', invalid, 422)).toEqual(rejected);
+    const intended = batch(placement);
+    const preflight = await mcp(validate, 'POST', intended);
+    expect(preflight).toEqual({
+      diagramId: graph.diagram.id,
+      baseVersion: initial.baseVersion,
+      actionCount: 2,
+    });
+    expect(await rest(validate, 'POST', intended)).toEqual(preflight);
+    expect(await rest(studio)).toEqual(initial);
+
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const first = await rest<AuthoringResult>(commands, 'POST', intended, 200, operationId);
+    expect(await mcp(commands, 'POST', intended, 200, operationId)).toEqual(first);
+    expect(first).toMatchObject({
+      baseVersion: initial.baseVersion + 1,
+      results: [
+        { type: 'cast.upsert', id: member.id },
+        {
+          type: placement.type,
+          id: placement.spriteId,
+          spanId: placement.spanId,
+          channelId: lower.id,
+        },
+      ],
+    });
+    const saved = (await mcp<StudioDocument>(studio)).project!;
+    expect(saved.sprites.map(({ id }) => id)).toEqual([
+      background.id,
+      placement.spriteId,
+      foreground.id,
+      later.id,
+    ]);
+    expect(saved.spans.at(-1)).toEqual({
+      id: placement.spanId,
+      spriteId: placement.spriteId,
+      channelId: lower.id,
+      firstFrame: 5,
+      endFrame: 12,
+    });
+    const stage = page.locator('.studio-dock-stage .studio-stage-sprite');
+    await expect
+      .poll(() =>
+        stage.evaluateAll((sprites) =>
+          sprites.map((sprite) => sprite.getAttribute('data-sprite-id')),
+        ),
+      )
+      .toEqual(saved.sprites.map(({ id }) => id));
+
+    const full = {
+      ...placement,
+      spriteId: randomUUID(),
+      spanId: randomUUID(),
+      newChannelId: randomUUID(),
+      stillDurationFrames: 3,
+    };
+    const keyframe = { id: randomUUID(), frame: 2, value: 0.6 };
+    const another = {
+      baseVersion: first.baseVersion,
+      actions: [
+        full,
+        { type: 'keyframe.upsert', spanId: full.spanId, property: 'opacity', keyframe },
+      ],
+    };
+    const reserved = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const second = await mcp<AuthoringResult>(commands, 'POST', another, 200, reserved.operationId);
+    expect(await rest(commands, 'POST', another, 200, reserved.operationId)).toEqual(second);
+    expect(second.results[0]).toEqual({
+      type: full.type,
+      id: full.spriteId,
+      spanId: full.spanId,
+      channelId: full.newChannelId,
+    });
+    const after = (await rest<StudioDocument>(studio)).project!;
+    expect(after.channels.at(-1)).toEqual({ id: full.newChannelId, sceneId, name: member.name });
+    expect(after.spans.at(-1)).toEqual({
+      id: full.spanId,
+      spriteId: full.spriteId,
+      channelId: full.newChannelId,
+      firstFrame: 5,
+      endFrame: 8,
+    });
+    expect(after.tracks?.at(-1)).toMatchObject({ spanId: full.spanId, keyframes: [keyframe] });
+
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await undo.click();
+    await expect.poll(async () => (await rest<StudioDocument>(studio)).project).toEqual(saved);
+    await undo.click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project)
+      .toEqual(initial.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('switches Stage depth and moves Score channels through REST and MCP while runs keep their captures', async ({
   page,
   playwright,

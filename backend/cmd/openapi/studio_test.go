@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 58 {
+	if len(actions) != 59 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -107,7 +107,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"physics.scenario.remove":    {"type", "scenarioId"},
 	}
 	var actionNames []any
-	var foundSceneMove, foundStageFrame bool
+	var foundSceneMove, foundStageFrame, foundTimedPlacement bool
 	for _, raw := range actions {
 		action := raw.(map[string]any)
 		props := action["properties"].(map[string]any)
@@ -116,6 +116,16 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		}
 		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
 		actionNames = append(actionNames, name)
+		if name == "sprite.placeAtPlayhead" {
+			foundTimedPlacement = true
+			duration := props["stillDurationFrames"].(map[string]any)
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}) || len(props) != 12 ||
+				props["position"].(map[string]any)["$ref"] != "#/components/schemas/StudioPlacement" ||
+				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
+				duration["type"] != "integer" || duration["minimum"] != float64(1) {
+				t.Fatal("Timed placement must require stable sprite/span IDs and a scene/frame, with optional channel and duration selection", action)
+			}
+		}
 		if name == "physics.enable" && (!reflect.DeepEqual(action["required"], []any{"type", "spriteId"}) || len(props) != 3 ||
 			props["bodyId"].(map[string]any)["format"] != "uuid" || props["bodyId"].(map[string]any)["nullable"] == true ||
 			!strings.Contains(action["description"].(string), "409 STUDIO_ID_CONFLICT")) {
@@ -260,6 +270,9 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	}
 	if len(addedActions) != 0 {
 		t.Fatal("missing documented Studio editing commands", addedActions)
+	}
+	if !foundTimedPlacement {
+		t.Fatal("missing documented timed Stage placement")
 	}
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
