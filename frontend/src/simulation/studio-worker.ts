@@ -304,23 +304,17 @@ export class StudioWorkerRun {
     const tick = this.queueInput(intent, 'user');
     if (intent.kind === 'explore-set' && (!this.running || this.pauseAfterExplore !== undefined)) {
       this.pauseAfterExplore = tick;
-      this.deferPreviewInputs(tick);
+      this.deferPausedInputs(tick);
       this.status = 'running';
       this.advance(tick);
-    } else if (this.pauseAfterExplore !== undefined) {
-      this.deferPreviewInputs(this.pauseAfterExplore);
     }
     return tick;
   }
 
-  private deferPreviewInputs(through: number) {
-    const preview = !!(this.preview || this.pendingPreview);
+  private deferPausedInputs(through: number) {
+    // Applying a paused Explore edit can advance the model. Other inputs still wait for Play.
     for (const queued of this.pending)
-      if (
-        queued.intent.kind !== 'explore-set' &&
-        queued.tick <= through &&
-        (preview || queued.intent.kind === 'physics-command')
-      )
+      if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
         queued.tick =
           queued.intent.kind === 'physics-command' ? nextPhysicsBoundary(through + 1) : through + 1;
     this.pending.sort((left, right) => left.tick - right.tick);
@@ -370,7 +364,9 @@ export class StudioWorkerRun {
         (latest, queued) => (queued.intent.kind === 'physics-command' ? latest : queued.tick),
         0,
       );
-      tick = Math.max(tick, last);
+      const afterExperiment =
+        intent.kind === 'explore-set' ? 0 : (this.pauseAfterExplore ?? -1) + 1;
+      tick = Math.max(tick, last, afterExperiment);
     }
     if (intent.kind === 'explore-set') {
       validateStudioExploreValue(

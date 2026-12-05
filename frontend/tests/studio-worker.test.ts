@@ -853,6 +853,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     const value = capture([], 0);
     value.model = createBasicModel({ particles: 800, processingSeconds: 0.01 });
     value.project.exploreControls = [rateControl];
+    const nodeId = bindChart(value).nodeId;
     send({ kind: 'studio-start', capture: value });
     for (const value of [0, 180_000]) {
       send({
@@ -861,12 +862,23 @@ describe('Studio mode on the actual simulation worker protocol', () => {
       });
     }
     expect(state()).toMatchObject({ status: 'paused', model: { metrics: { created: 0 } } });
+    send({
+      kind: 'studio-activation-command',
+      requestId: 'chart',
+      intent: { kind: 'chart-activate', nodeId },
+    });
+    expect(messages.at(-1)).toEqual({
+      kind: 'studio-activation-result',
+      requestId: 'chart',
+      tick: 4,
+    });
     await vi.runAllTimersAsync();
     expect(state()).toMatchObject({
       status: 'paused',
       tick: 3,
-      pendingInputs: 0,
+      pendingInputs: 1,
       model: { timeSeconds: 0.001, metrics: { created: 800 } },
+      inputs: [{ intent: { kind: 'explore-set' } }, { intent: { kind: 'explore-set' } }],
       explore: {
         values: { [rateControl.id]: 180_000 },
         changes: [
@@ -875,6 +887,94 @@ describe('Studio mode on the actual simulation worker protocol', () => {
         ],
       },
     });
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    expect(state().inputs.at(-1)).toMatchObject({
+      tick: 4,
+      intent: { kind: 'chart-activate', nodeId },
+    });
+  });
+
+  it('keeps Stage and Chart activations paused while Explore applies a model edit', async () => {
+    const config = exploreCapture();
+    const chart = { kind: 'chart-activate', nodeId: bindChart(config).nodeId } as const;
+    const stage = { kind: 'sprite-activate', spriteId: 'shortcut', input: 'keyboard' } as const;
+    config.project.markers!.push({ ...normal(5), id: 'detail', name: 'Detail' });
+    config.project.cast = [
+      {
+        id: 'button',
+        name: 'Detail shortcut',
+        content: { kind: 'button', text: 'Detail', action: { kind: 'goto', markerId: 'detail' } },
+      },
+    ];
+    config.project.sprites = [
+      {
+        id: stage.spriteId,
+        castId: 'button',
+        name: 'Detail shortcut',
+        opacity: 1,
+        transform: { xPx: 0, yPx: 0, widthPx: 32, heightPx: 32, rotationRad: 0 },
+      },
+    ];
+    const edit = { kind: 'explore-set', controlId: edgeControl.id, value: false } as const;
+    send({ kind: 'studio-start', capture: config });
+    const initial = state();
+    send({ kind: 'studio-play' });
+    await vi.advanceTimersByTimeAsync(1);
+    send({ kind: 'studio-pause' });
+    const paused = state();
+
+    send({ kind: 'studio-activation-command', requestId: 'stage', intent: stage });
+    send({ kind: 'studio-activation-command', requestId: 'chart', intent: chart });
+    send({ kind: 'studio-explore-command', requestId: 'explore', intent: edit });
+    expect(messages.filter(({ kind }) => kind.endsWith('-result'))).toEqual([
+      { kind: 'studio-activation-result', requestId: 'stage', tick: 1 },
+      { kind: 'studio-activation-result', requestId: 'chart', tick: 1 },
+      { kind: 'studio-explore-result', requestId: 'explore', tick: 3 },
+    ]);
+    const edited = state();
+    expect(edited).toMatchObject({
+      status: 'paused',
+      tick: 3,
+      score: paused.score,
+      trace: paused.trace,
+      pendingInputs: 2,
+      inputs: [{ tick: 3, sequence: 1, intent: edit }],
+      explore: { edgeEnabled: { preferred: false } },
+    });
+
+    send({ kind: 'studio-replay', requestId: 'replay' });
+    await vi.runAllTimersAsync();
+    expect(messages.at(-1)).toEqual({
+      kind: 'studio-replay-result',
+      requestId: 'replay',
+      verification: { version: 1, tick: 3, commandCount: 5, inputCount: 1 },
+    });
+    expect(state()).toEqual(edited);
+
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    expect(state().inputs).toEqual([
+      { tick: 3, sequence: 1, intent: edit },
+      { tick: 4, sequence: 2, intent: stage },
+      {
+        tick: 4,
+        sequence: 3,
+        intent: chart,
+        chartActivation: {
+          nodeId: chart.nodeId,
+          bindingId: 'checkout-activation',
+          markerId: 'rush',
+        },
+      },
+    ]);
+    expect(state().trace.filter(({ tick }) => tick === 4)).toMatchObject([
+      { kind: 'spriteActivation', outcome: 'handled', spriteId: stage.spriteId },
+      { kind: 'arrival', position: normal(5), markerId: 'detail' },
+      { kind: 'arrival', position: rush(4), markerId: 'rush' },
+    ]);
+    send({ kind: 'studio-reset' });
+    expect(state()).toEqual(initial);
   });
 
   it('keeps Chart activation queued in a paused scrub preview while applying an experiment', async () => {

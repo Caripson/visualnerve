@@ -812,6 +812,21 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
     if (offered.input.kind !== 'number') throw new Error('Expected the offered load slider.');
     const rate = { ...offered, input: { ...offered.input, step: 0.25 } };
     const scene = { id: randomUUID(), name: 'Score preview', frameCount: 30 };
+    const stageMarker = {
+      id: randomUUID(),
+      sceneId: scene.id,
+      frame: 10,
+      name: 'Stage checkpoint',
+    };
+    const chartMarker = {
+      id: randomUUID(),
+      sceneId: scene.id,
+      frame: 20,
+      name: 'Chart checkpoint',
+    };
+    const castId = randomUUID();
+    const spriteId = randomUUID();
+    const chartNodeId = (await rest<Graph>(diagram)).body.nodes[0].id;
     const definition = {
       id: randomUUID(),
       name: 'Set offered load',
@@ -830,6 +845,27 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
       baseVersion: project.body.baseVersion,
       actions: [
         { type: 'scene.upsert', scene },
+        { type: 'marker.upsert', marker: stageMarker },
+        { type: 'marker.upsert', marker: chartMarker },
+        {
+          type: 'cast.upsert',
+          member: {
+            id: castId,
+            name: 'Stage checkpoint',
+            content: {
+              kind: 'button',
+              text: 'Open Stage checkpoint',
+              action: { kind: 'goto', markerId: stageMarker.id },
+            },
+          },
+        },
+        {
+          type: 'sprite.place',
+          spriteId,
+          castId,
+          position: { xPx: 40, yPx: 40, widthPx: 160, heightPx: 40 },
+        },
+        { type: 'chartBinding.set', nodeId: chartNodeId, markerId: chartMarker.id },
         { type: 'exploreControl.upsert', control: rate },
         { type: 'behavior.definition.upsert', scope: 'frame', definition },
         { type: 'behavior.binding.upsert', target, binding },
@@ -897,6 +933,7 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
       id: string;
       status: StudioRunState['status'];
       state: StudioRunState;
+      acceptedActivationTick?: number;
       acceptedExploreTick?: number;
       lastReplay?: StudioReplayVerification;
     };
@@ -909,7 +946,15 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
       expect(started.status).toBe(201);
       const run = `${studio}/runs/${started.body.id}`;
       const controls = `${run}/controls`;
-      const original = (await rest<Run>(run)).body.state;
+      const read = () => rest<Run>(run);
+      await expect
+        .poll(async () => (await read()).body.state)
+        .toMatchObject({
+          status: 'paused',
+          tick: 0,
+          pendingInputs: 0,
+        });
+      const original = (await read()).body.state;
       const close = { kind: 'explore-set', controlId: primary.id, value: false };
       const malformed = await rest(controls, 'POST', { ...close, value: 1 });
       expect(malformed.status).toBe(422);
@@ -977,7 +1022,6 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
 
       await test.step('MCP Reset interrupts a reserved REST replay before its late result', async () => {
         expect((await mcp(controls, 'POST', { kind: 'play' })).status).toBe(200);
-        const read = () => rest<Run>(run);
         await expect.poll(async () => (await read()).body.state.tick).toBeGreaterThan(0);
         expect((await rest(controls, 'POST', { kind: 'pause' })).status).toBe(200);
         await expect.poll(async () => (await read()).body.status).toBe('paused');
@@ -1014,6 +1058,61 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
         expect(reset.body).toMatchObject({ id: started.body.id, status: 'paused' });
         expect(reset.body).not.toHaveProperty('lastReplay');
         expect(await mcp(run)).toEqual(reset);
+      });
+      await test.step('a paused Explore edit leaves Stage and Chart activations queued through replay', async () => {
+        const stage = { kind: 'sprite-activate', spriteId };
+        const chart = { kind: 'chart-activate', nodeId: chartNodeId };
+        expect(await mcp<Run>(controls, 'POST', stage)).toMatchObject({
+          status: 200,
+          body: { acceptedActivationTick: 0 },
+        });
+        expect(await rest<Run>(controls, 'POST', chart)).toMatchObject({
+          status: 200,
+          body: { acceptedActivationTick: 0 },
+        });
+        expect(await mcp<Run>(controls, 'POST', close)).toMatchObject({
+          status: 200,
+          body: { acceptedExploreTick: 0 },
+        });
+        const edited = await mcp<Run>(run);
+        expect(edited.body.state).toMatchObject({
+          status: 'paused',
+          tick: 0,
+          score: { position: { sceneId: scene.id, frame: 0 } },
+          pendingInputs: 2,
+          inputs: [{ tick: 0, sequence: 1, intent: close }],
+        });
+        expect(await rest<Run>(run)).toEqual(edited);
+        const replay = await rest<Run>(controls, 'POST', { kind: 'replay' });
+        expect(replay.status).toBe(200);
+        expect(replay.body.lastReplay).toMatchObject({ tick: 0, inputCount: 1 });
+        expect(replay.body.state).toEqual(edited.body.state);
+
+        expect((await rest(controls, 'POST', { kind: 'play' })).status).toBe(200);
+        await expect
+          .poll(async () => (await mcp<Run>(run)).body.state.inputs)
+          .toEqual([
+            { tick: 0, sequence: 1, intent: close },
+            { tick: 1, sequence: 2, intent: { ...stage, input: 'api' } },
+            {
+              tick: 1,
+              sequence: 3,
+              intent: chart,
+              chartActivation: {
+                nodeId: chartNodeId,
+                bindingId: authoredProjection.body.project!.chartBindings![0].id,
+                markerId: chartMarker.id,
+              },
+            },
+          ]);
+        const resumed = (await read()).body.state;
+        expect(resumed.trace.filter(({ tick }) => tick === 1)).toMatchObject([
+          { kind: 'spriteActivation', outcome: 'handled', spriteId },
+          { kind: 'arrival', markerId: stageMarker.id },
+          { kind: 'arrival', markerId: chartMarker.id },
+        ]);
+        expect((await mcp(controls, 'POST', { kind: 'reset' })).status).toBe(200);
+        await expect.poll(async () => (await read()).body.state).toEqual(original);
       });
       expect(await mcp<Graph>(diagram)).toEqual(saved);
       expect((await rest(controls, 'POST', { kind: 'stop' })).status).toBe(200);

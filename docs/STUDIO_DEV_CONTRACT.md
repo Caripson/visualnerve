@@ -174,7 +174,7 @@ Each saved instance refers to a sprite or a scene and frame, and an existing lib
 
 ### Explore runtime
 
-Studio can capture a local model and its Explore controls without an authored Score scene. The capture applies each control's saved initial value after resolving the scenario. A paused viewer edit advances to the applicable model boundary and pauses again. Native routing checks connection state when a particle picks a route. Existing traversals continue. A rate change schedules future arrivals at the new rate. A controlled Work node uses the chosen capacity in place of its automatic scaling for the run, while existing processing can finish.
+Studio can capture a local model and its Explore controls without an authored Score scene. The capture applies each control's saved initial value after resolving the scenario. A paused viewer edit advances to the applicable model boundary and pauses again. Stage activations, Chart activations and other queued playback inputs wait for Play. If that model boundary reaches or passes an input's acknowledged admission tick, `state.inputs` records the later tick at which playback applies the input. Native routing checks connection state when a particle picks a route. Existing traversals continue. A rate change schedules future arrivals at the new rate. A controlled Work node uses the chosen capacity in place of its automatic scaling for the run, while existing processing can finish.
 
 The Explore readout follows traffic from a source with a route control across its enabled outgoing connections. A connection can appear in **Last route** even when it has no viewer control. For such a connection, the readout uses the source and destination names.
 
