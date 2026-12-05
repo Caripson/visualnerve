@@ -9,6 +9,10 @@
   color: var(--text);
 }
 
+.studio-dock[data-studio-short='true'] .studio-score-controls {
+  padding-block-start: 1px;
+}
+
 .studio-score-transport,
 .studio-score-transport-buttons,
 .studio-score-marker-control,

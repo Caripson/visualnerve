@@ -491,3 +491,87 @@ test.describe('Process Simulator in the Diagram layout', () => {
     await expectClosedTools();
   });
 });
+
+test.describe('Score transport with touch', () => {
+  test.use({ hasTouch: true, viewport: { width: 1440, height: 900 } });
+
+  test('keeps the active Score transport hittable when Animation rotates to a short viewport', async ({
+    page,
+  }) => {
+    await openWorkspace(page);
+    const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
+    await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+    await expect(
+      page.getByRole('heading', { name: 'Studio · Normalday and Rush', level: 1 }),
+    ).toBeVisible();
+    await windowButton(page).tap();
+    await page.getByText('Layout sets', { exact: true }).tap();
+    await page
+      .getByRole('combobox', { name: 'Layout', exact: true })
+      .selectOption({ label: 'Animation' });
+    await page.getByRole('button', { name: 'Apply layout', exact: true }).tap();
+    await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const transport = score.getByRole('group', { name: 'Simulation controls', exact: true });
+    const play = transport.getByRole('button', { name: 'Play', exact: true });
+    const pause = transport.getByRole('button', { name: 'Pause', exact: true });
+    const reset = transport.getByRole('button', { name: 'Reset', exact: true });
+    const stop = transport.getByRole('button', { name: 'Stop run', exact: true });
+    const status = score.getByRole('status');
+    const clock = score.getByText(/^Simulation /);
+
+    const touchPoint = (button: Locator) =>
+      button.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        const center = { x: x + width / 2, y: y + height / 2 };
+        const target = document.elementFromPoint(center.x, center.y);
+        return { ...center, hittable: !!target && element.contains(target) };
+      });
+    const tapWithoutScrolling = async (control: Locator) => {
+      const { x, y, hittable } = await touchPoint(control);
+      expect(hittable).toBe(true);
+      await page.touchscreen.tap(x, y);
+    };
+
+    await play.tap();
+    await expect(status).toHaveText('Playing');
+    await expect(clock).not.toHaveText('Simulation 0.000 s');
+    await pause.tap();
+    await expect(status).toHaveText('Paused');
+    const pausedTime = await clock.textContent();
+    await reset.focus();
+
+    for (const viewport of [
+      { width: 768, height: 1024 },
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expect(reset).toBeFocused();
+      await expect(status).toHaveText('Paused');
+      await expect(clock).toHaveText(pausedTime!);
+      await expect
+        .poll(async () => {
+          const points = await Promise.all([play, pause, reset, stop].map(touchPoint));
+          return points.every(({ hittable }) => hittable);
+        })
+        .toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+    }
+
+    await tapWithoutScrolling(play);
+    await expect(status).toHaveText('Playing');
+    await tapWithoutScrolling(pause);
+    await expect(status).toHaveText('Paused');
+    await tapWithoutScrolling(reset);
+    await expect(status).toHaveText('Ready');
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await tapWithoutScrolling(stop);
+    await expect(stop).toHaveCount(0);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole('button', { name: 'Add scene', exact: true })).toBeVisible();
+    await expect(play).toBeEnabled();
+  });
+});

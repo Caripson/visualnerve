@@ -742,7 +742,12 @@ export function StudioDock({
     if (!focus || (active !== document.body && active !== focus.element)) return;
     if (focus.element.getClientRects().length && !focus.element.closest('[inert]')) {
       if (active !== focus.element) focus.element.focus({ preventScroll: true });
-      if (document.activeElement === focus.element) return;
+      if (document.activeElement === focus.element) {
+        if (focus.id === 'score') {
+          focus.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+        return;
+      }
     }
     const fallback =
       focus.id === 'charts' || focus.id === 'stage'
@@ -1985,6 +1990,7 @@ export function StudioDock({
     <div
       className="studio-dock"
       data-studio-compact={compact}
+      data-studio-short={dimensions.height < compactDockHeight || undefined}
       data-studio-desk={desk}
       data-audience-surface={audience}
       onKeyDown={(event) => {

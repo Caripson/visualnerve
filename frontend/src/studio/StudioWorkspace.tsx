@@ -3579,58 +3579,6 @@ function StudioWorkspaceView({
         aria-label="Score editing"
         tabIndex={-1}
       >
-        <StudioScenePicker
-          scenes={project.scenes}
-          scene={scene}
-          editingSceneId={editingScene?.id}
-          onSelect={chooseScoreScene}
-          onAdd={() => {
-            const id = crypto.randomUUID();
-            if (
-              editAndReport(
-                'Add Score scene',
-                (current) => ({ graph: addStudioScene(current, id) }),
-                setScoreEditError,
-              )
-            )
-              chooseScoreScene(id);
-          }}
-          onEdit={(updated) =>
-            editAndReport(
-              'Edit Score scene',
-              (current) => ({ graph: upsertStudioScene(current, updated) }),
-              setScoreEditError,
-            )
-          }
-          onMove={(id, index) =>
-            editAndReport(
-              'Move Score scene',
-              (current) => ({ graph: moveStudioScene(current, id, index) }),
-              setScoreEditError,
-            )
-          }
-          getRemovalBlocker={sceneRemovalBlocker}
-          onRemove={(id) => {
-            const removed = editAndReport(
-              'Remove Score scene',
-              (current) => ({ graph: removeStudioScene(current, id) }),
-              setScoreEditError,
-            );
-            if (removed && editingSceneId === id) chooseScoreScene();
-            return removed;
-          }}
-        />
-        {scoreEditError && (
-          <p className="notice" role="alert">
-            {scoreEditError}
-          </p>
-        )}
-        <p
-          className={scoreActionStatus?.needsReview ? 'notice' : 'studio-score-action-status'}
-          role="status"
-        >
-          {scoreActionStatus?.text}
-        </p>
         <StudioScoreControls
           project={project}
           sceneId={scene.id}
@@ -3703,6 +3651,58 @@ function StudioWorkspaceView({
           }
           onRemoveCue={removeScoreCue}
         />
+        <StudioScenePicker
+          scenes={project.scenes}
+          scene={scene}
+          editingSceneId={editingScene?.id}
+          onSelect={chooseScoreScene}
+          onAdd={() => {
+            const id = crypto.randomUUID();
+            if (
+              editAndReport(
+                'Add Score scene',
+                (current) => ({ graph: addStudioScene(current, id) }),
+                setScoreEditError,
+              )
+            )
+              chooseScoreScene(id);
+          }}
+          onEdit={(updated) =>
+            editAndReport(
+              'Edit Score scene',
+              (current) => ({ graph: upsertStudioScene(current, updated) }),
+              setScoreEditError,
+            )
+          }
+          onMove={(id, index) =>
+            editAndReport(
+              'Move Score scene',
+              (current) => ({ graph: moveStudioScene(current, id, index) }),
+              setScoreEditError,
+            )
+          }
+          getRemovalBlocker={sceneRemovalBlocker}
+          onRemove={(id) => {
+            const removed = editAndReport(
+              'Remove Score scene',
+              (current) => ({ graph: removeStudioScene(current, id) }),
+              setScoreEditError,
+            );
+            if (removed && editingSceneId === id) chooseScoreScene();
+            return removed;
+          }}
+        />
+        {scoreEditError && (
+          <p className="notice" role="alert">
+            {scoreEditError}
+          </p>
+        )}
+        <p
+          className={scoreActionStatus?.needsReview ? 'notice' : 'studio-score-action-status'}
+          role="status"
+        >
+          {scoreActionStatus?.text}
+        </p>
         <StudioScore
           project={project}
           diagramId={diagramId}
