@@ -2509,5 +2509,167 @@
         ]
       }
     ]
+  },
+  "resetPhaseDiagnostic": {
+    "environment": {
+      "os": "darwin 27.0.0",
+      "arch": "arm64",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 15,
+      "memoryBytes": 25769803776,
+      "browser": "158.0.8127.108",
+      "browserType": "chromium",
+      "flags": [
+        "--disable-background-networking",
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP * ~NOTFOUND"
+      ],
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "headless": true,
+      "cpuThrottle": 1,
+      "attempts": 2,
+      "cycles": 3,
+      "playbackMs": 3000,
+      "cpuProfiling": false,
+      "navigation": "canonical staging HTTPS origin; all requests fulfilled from static local files or blocked",
+      "readyMeasurement": "first animation frame with visible diagram title, Stage and Charts after unlock"
+    },
+    "results": [
+      {
+        "lane": "baseline",
+        "revision": "6820222a134cdab922a2eb1c75702122ec437ab6",
+        "attempt": 1,
+        "reset": {
+          "values": [
+            59.599999994039536,
+            65.40000000596046,
+            65.30000001192093
+          ],
+          "p95Ms": 65.40000000596046
+        },
+        "phases": [
+          {
+            "revision": 1,
+            "clickToSendMs": 55.19999998807907,
+            "sendToReceiptMs": 1.9000000059604645,
+            "receiptToReadyFrameMs": 2.5
+          },
+          {
+            "revision": 2,
+            "clickToSendMs": 45.30000001192093,
+            "sendToReceiptMs": 2,
+            "receiptToReadyFrameMs": 18.099999994039536
+          },
+          {
+            "revision": 3,
+            "clickToSendMs": 48.400000005960464,
+            "sendToReceiptMs": 1.9000000059604645,
+            "receiptToReadyFrameMs": 15
+          }
+        ]
+      },
+      {
+        "lane": "candidate",
+        "revision": "6538b96c301b914fe9cf799844ab6e4f6391394c",
+        "attempt": 1,
+        "reset": {
+          "values": [
+            48.70000001788139,
+            57.900000005960464,
+            51.5
+          ],
+          "p95Ms": 57.900000005960464
+        },
+        "phases": [
+          {
+            "revision": 1,
+            "clickToSendMs": 38.80000001192093,
+            "sendToReceiptMs": 1.699999988079071,
+            "receiptToReadyFrameMs": 8.200000017881393
+          },
+          {
+            "revision": 2,
+            "clickToSendMs": 53.400000005960464,
+            "sendToReceiptMs": 2.0999999940395355,
+            "receiptToReadyFrameMs": 2.4000000059604645
+          },
+          {
+            "revision": 3,
+            "clickToSendMs": 47.400000005960464,
+            "sendToReceiptMs": 1.9000000059604645,
+            "receiptToReadyFrameMs": 2.199999988079071
+          }
+        ]
+      },
+      {
+        "lane": "candidate",
+        "revision": "6538b96c301b914fe9cf799844ab6e4f6391394c",
+        "attempt": 2,
+        "reset": {
+          "values": [
+            65.2000000178814,
+            49.79999998211861,
+            37.900000005960464
+          ],
+          "p95Ms": 65.2000000178814
+        },
+        "phases": [
+          {
+            "revision": 1,
+            "clickToSendMs": 50.30000001192093,
+            "sendToReceiptMs": 1.9000000059604645,
+            "receiptToReadyFrameMs": 13
+          },
+          {
+            "revision": 2,
+            "clickToSendMs": 45.79999998211861,
+            "sendToReceiptMs": 1.9000000059604645,
+            "receiptToReadyFrameMs": 2.0999999940395355
+          },
+          {
+            "revision": 3,
+            "clickToSendMs": 16.5,
+            "sendToReceiptMs": 1.9000000059604645,
+            "receiptToReadyFrameMs": 19.5
+          }
+        ]
+      },
+      {
+        "lane": "baseline",
+        "revision": "6820222a134cdab922a2eb1c75702122ec437ab6",
+        "attempt": 2,
+        "reset": {
+          "values": [
+            31.69999998807907,
+            44,
+            73.40000000596046
+          ],
+          "p95Ms": 73.40000000596046
+        },
+        "phases": [
+          {
+            "revision": 1,
+            "clickToSendMs": 22.399999976158142,
+            "sendToReceiptMs": 1.9000000059604645,
+            "receiptToReadyFrameMs": 7.4000000059604645
+          },
+          {
+            "revision": 2,
+            "clickToSendMs": 39.900000005960464,
+            "sendToReceiptMs": 1.899999976158142,
+            "receiptToReadyFrameMs": 2.2000000178813934
+          },
+          {
+            "revision": 3,
+            "clickToSendMs": 55.30000001192093,
+            "sendToReceiptMs": 1.7999999821186066,
+            "receiptToReadyFrameMs": 16.30000001192093
+          }
+        ]
+      }
+    ]
   }
 }

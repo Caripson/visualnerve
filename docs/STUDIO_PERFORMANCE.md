@@ -123,7 +123,9 @@ Fem parade försök jämförde de kompilerade byggena från `6820222` och `6538b
 | Reset p95, ms | 51,5 | 71,8 |
 | Heap efter tre cykler, MB | 58,61 | 58,66 |
 
-Tabellen visar medianen över fem försök. För Play, Pause och Reset är varje försöks p95 det högsta av tre uppmätta värden. Den lägre synliga Score-takten kvarstår i den kompilerade editorn. Reset var det enda mått som försämrades med mer än 20 procent i minst tre av fem par, i försök 2, 3 och 5. Prestandakravet inför stabil release hålls öppet tills tiden från klick till Worker-kommando och från Worker till uppdaterad DOM har mätts separat för Reset. Prov på en svagare fysisk enhet återstår. [Råserier, byggrevisioner och filhashar](acceptance/studio-browser-compiled-staging.json)
+Tabellen visar medianen över fem försök. För Play, Pause och Reset är varje försöks p95 det högsta av tre uppmätta värden. Den lägre synliga Score-takten kvarstår i den kompilerade editorn. Reset var det enda mått som försämrades med mer än 20 procent i minst tre av fem par, i försök 2, 3 och 5. Prestandakravet inför stabil release är öppet. Prov på en svagare fysisk enhet återstår. [Råserier, byggrevisioner och filhashar](acceptance/studio-browser-compiled-staging.json)
+
+Ett uppföljande diagnosprov delade upp tolv Reset i de två byggena. Från klick till utskick tog det 16,5–55,3 ms, från utskick till Workerns återställda läge 1,7–2,1 ms och från svar till bilden med Ready 2,1–19,5 ms. Mätningen pekar ut fasen före Worker-kommandot som nästa område att undersöka. Det kortare diagnosprovet fastställer ingen orsak till regressionsflaggan. [Reset per fas](acceptance/studio-browser-compiled-staging.json)
 
 ## Körningscykler och fysik
 
