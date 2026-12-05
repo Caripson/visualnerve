@@ -178,6 +178,8 @@ Use **Pause** or **Reset** while a Chart, Stage or Explore action is waiting for
 
 If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download.
 
+Expand **Included audio and video originals** to play or seek through the complete recordings in the reviewed ZIP. Score timing and volume control what plays during the presentation. The packaged originals include their embedded audio and metadata.
+
 If a Studio Behavior stops the run, Player shows the script, attachment, event, frame and code location. Choose **Inspect fault source** to open the failing line or **Reset** to return to the authored starting state.
 
 If the package automatically closes a staffing reserve when a queue drains, review checks the active model Behaviors in every playable scenario. This includes Base and the scenarios used by the published Explain steps. A review error names the scenario to fix.

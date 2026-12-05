@@ -13,7 +13,7 @@ import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import { openWorkspace, whiteboard } from './fixtures';
-import { toneWav } from './media-clip-fixtures';
+import { swatchVideo, toneWav } from './media-clip-fixtures';
 import {
   auditAudienceTraffic,
   button,
@@ -22,6 +22,7 @@ import {
   preview,
   review,
   reviewedDigest,
+  reviewedMediaDigest,
   windowMenu,
   type AuditedWindow,
 } from './player-preview-fixtures';
@@ -1332,4 +1333,155 @@ test('discloses the saved model descriptions and scenario overrides in the Playe
   expect(content.graph.nodes.find(({ id }) => id === mirrored.id)?.description).toBe(
     chartMirror.description,
   );
+});
+
+test('previews the complete included recordings before downloading the same original bytes', async ({
+  context,
+  page,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const [sceneId, hiddenSceneId, channelId, spriteId] = Array.from({ length: 4 }, () =>
+    crypto.randomUUID(),
+  );
+  const audio = toneWav();
+  const video = await swatchVideo(page);
+  const excluded = toneWav(200);
+  const original = (buffer: Buffer, mime: 'audio/wav' | 'video/webm') => ({
+    id: crypto.randomUUID(),
+    formatVersion: 1 as const,
+    encoding: 'base64' as const,
+    byteLength: buffer.length,
+    durationMs: 1000,
+    data: buffer.toString('base64'),
+    sha256: createHash('sha256').update(buffer).digest('hex'),
+    ...(mime === 'audio/wav'
+      ? { kind: 'audio' as const, mime }
+      : { kind: 'video' as const, mime, widthPx: 48, heightPx: 32 }),
+  });
+  const recording = original(audio.buffer, 'audio/wav');
+  const footage = original(video.buffer, 'video/webm');
+  const hidden = original(excluded.buffer, 'audio/wav');
+  const [recordingId, footageId, hiddenId] = Array.from({ length: 3 }, () => crypto.randomUUID());
+  project.scenes.push(
+    { id: sceneId, name: 'Published media', frameCount: 90 },
+    { id: hiddenSceneId, name: 'Private recording', frameCount: 90 },
+  );
+  project.channels.push({ id: channelId, sceneId, name: 'Video' });
+  project.mediaAssets = [recording, footage, hidden];
+  project.cast.push(
+    {
+      id: recordingId,
+      name: 'Published recording',
+      content: { kind: 'media', assetId: recording.id },
+    },
+    { id: footageId, name: 'Published footage', content: { kind: 'media', assetId: footage.id } },
+    { id: hiddenId, name: 'Private take', content: { kind: 'media', assetId: hidden.id } },
+  );
+  project.sprites.push({
+    id: spriteId,
+    castId: footageId,
+    name: 'Muted video clip',
+    transform: { xPx: 10, yPx: 10, widthPx: 96, heightPx: 64, rotationRad: 0 },
+    opacity: 1,
+  });
+  project.spans.push({
+    id: crypto.randomUUID(),
+    channelId,
+    spriteId,
+    firstFrame: 15,
+    endFrame: 21,
+    mediaVolume: 0,
+  });
+  project.audioClips = [
+    {
+      id: crypto.randomUUID(),
+      sceneId,
+      castId: recordingId,
+      name: 'Trimmed recording',
+      firstFrame: 10,
+      endFrame: 16,
+      volume: 0.3,
+    },
+    {
+      id: crypto.randomUUID(),
+      sceneId: hiddenSceneId,
+      castId: hiddenId,
+      name: 'Private recording',
+      firstFrame: 10,
+      endFrame: 16,
+      volume: 1,
+    },
+  ];
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'review-complete-recordings.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  await included
+    .getByText('Included audio and video originals (2)', { exact: true })
+    .press('Enter');
+  await expect(included.getByText(/The package includes the full original files/)).toBeVisible();
+  await expect(included.getByText('Private take', { exact: true })).toHaveCount(0);
+  await expect(included.locator('audio, video')).toHaveCount(0);
+
+  const recordingDisclosure = included.getByText('Published recording · WAV audio · 1 s', {
+    exact: true,
+  });
+  await recordingDisclosure.press('Enter');
+  const audioPreview = included.getByLabel('Included original · Published recording', {
+    exact: true,
+  });
+  await expect(audioPreview).toHaveJSProperty('duration', 1);
+  await expect(audioPreview).toHaveJSProperty('paused', true);
+  expect(await reviewedMediaDigest(audioPreview)).toBe(recording.sha256);
+  const audioUrl = await audioPreview.evaluate((element: HTMLAudioElement) => element.currentSrc);
+  await recordingDisclosure.press('Enter');
+  await expect(audioPreview).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(async (url) => {
+        try {
+          return (await fetch(url)).ok;
+        } catch {
+          return false;
+        }
+      }, audioUrl),
+    )
+    .toBe(false);
+
+  const footageDisclosure = included.getByText(
+    'Published footage · WebM video · 1 s · 48 × 32 px',
+    { exact: true },
+  );
+  await footageDisclosure.press('Enter');
+  const videoPreview = included.getByLabel('Included original · Published footage', {
+    exact: true,
+  });
+  await expect(videoPreview).toHaveJSProperty('duration', 1);
+  await expect(videoPreview).toHaveJSProperty('paused', true);
+  expect(await reviewedMediaDigest(videoPreview)).toBe(footage.sha256);
+  await videoPreview.evaluate((element: HTMLVideoElement) => {
+    element.currentTime = 0.75;
+  });
+  await expect(videoPreview).toHaveJSProperty('currentTime', 0.75);
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const files = unzipSync(await readFile((await (await downloading).path())!));
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  const exported = getStudioProject(content.graph)!;
+  expect(exported.mediaAssets).toEqual([recording, footage]);
+  expect(exported.spans[0]).toMatchObject({ firstFrame: 15, endFrame: 21, mediaVolume: 0 });
+  expect(exported.audioClips?.[0]).toMatchObject({ firstFrame: 10, endFrame: 16, volume: 0.3 });
+  await expect(videoPreview).toHaveCount(0);
+  expect(writes).toEqual([]);
 });

@@ -59,6 +59,16 @@ export function button(parent: Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
 }
 
+export async function reviewedMediaDigest(media: Locator) {
+  return media.evaluate(async (element: HTMLMediaElement) => {
+    const response = await fetch(element.currentSrc);
+    const bytes = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', await response.arrayBuffer()),
+    );
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  });
+}
+
 export async function openExport(page: Page) {
   await windowMenu(page).click();
   await page.getByRole('button', { name: 'Export Player package', exact: true }).click();

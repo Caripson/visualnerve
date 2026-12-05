@@ -41,7 +41,7 @@ import {
   openPresentationBindingFixture,
   presentationBindingFixture,
 } from './presentation-binding-fixture';
-import { openExport, preview, review } from './player-preview-fixtures';
+import { openExport, preview, review, reviewedMediaDigest } from './player-preview-fixtures';
 import {
   actor,
   approveScriptedStageSource,
@@ -7497,6 +7497,18 @@ test('REST and MCP prepare one Player package for local review of the exact save
     );
     const scene = { id: sceneId, name: 'Selected before editing', frameCount: 90 };
     const span = { id: spanId, channelId, spriteId, firstFrame: 0, endFrame: 21 };
+    const audioCastId = randomUUID();
+    const audio = toneWav();
+    const replacementAudio = toneWav(200);
+    const audioClip = {
+      id: randomUUID(),
+      sceneId,
+      castId: audioCastId,
+      name: 'Muted selected clip',
+      firstFrame: 0,
+      endFrame: 10,
+      volume: 0,
+    };
     const seeded = await mcp<AuthoringResult>(`${studio}/commands`, 'POST', {
       baseVersion: initial.diagram.version,
       actions: [
@@ -7522,6 +7534,14 @@ test('REST and MCP prepare one Player package for local review of the exact save
           position: { xPx: 20, yPx: 20, widthPx: 80, heightPx: 40 },
         },
         { type: 'span.upsert', span },
+        {
+          type: 'cast.media.import',
+          castId: audioCastId,
+          name: 'Publication recording',
+          mime: audio.mimeType,
+          data: audio.buffer.toString('base64'),
+        },
+        { type: 'audioClip.upsert', clip: audioClip },
       ],
     });
     const captured = await rest<Graph>(graphPath);
@@ -7602,6 +7622,12 @@ test('REST and MCP prepare one Player package for local review of the exact save
       actions: [
         { type: 'scene.upsert', scene: editedScene },
         { type: 'span.upsert', span: { ...span, firstFrame: 4, endFrame: 40 } },
+        {
+          type: 'cast.media.replace',
+          castId: audioCastId,
+          mime: replacementAudio.mimeType,
+          data: replacementAudio.buffer.toString('base64'),
+        },
       ],
     });
     const updatedNodeTitle = 'Linked after review';
@@ -7644,6 +7670,19 @@ test('REST and MCP prepare one Player package for local review of the exact save
     await expect(chart.getByRole('listitem')).toHaveText([includedNode.title]);
     await expect(chart).not.toContainText(updatedNodeTitle);
     await expect(chart).not.toContainText(omittedNode.title);
+    await review
+      .getByText('Included audio and video originals (1)', { exact: true })
+      .press('Enter');
+    await review
+      .getByText('Publication recording · WAV audio · 1 s', { exact: true })
+      .press('Enter');
+    const recording = review.getByLabel('Included original · Publication recording', {
+      exact: true,
+    });
+    await expect(recording).toHaveJSProperty('duration', 1);
+    await expect(recording).toHaveJSProperty('paused', true);
+    const reviewedAudioHash = await reviewedMediaDigest(recording);
+    expect(reviewedAudioHash).toBe(createHash('sha256').update(audio.buffer).digest('hex'));
     await review.getByText('Inspect package data and manifest', { exact: true }).click();
     const inspection = JSON.parse((await review.locator('pre').textContent())!);
     expect(inspection).toMatchObject({
@@ -7654,10 +7693,14 @@ test('REST and MCP prepare one Player package for local review of the exact save
       },
       content: { options: proposal.options },
     });
-    expect(getStudioProject(inspection.content.graph)).toMatchObject({
+    const inspectedStudio = inspection.content.graph.diagram.settings.studio;
+    expect(inspectedStudio).toMatchObject({
       scenes: [scene],
       spans: [span],
+      audioClips: [audioClip],
+      mediaAssets: [{ sha256: reviewedAudioHash }],
     });
+    expect(inspectedStudio.mediaAssets[0]).not.toHaveProperty('data');
     expect(context.pages()).toEqual([page]);
     expect(downloads).toEqual([]);
 
@@ -7691,7 +7734,12 @@ test('REST and MCP prepare one Player package for local review of the exact save
     expect(createHash('sha256').update(entries['content.json']).digest('hex')).toBe(
       manifest.content.sha256,
     );
-    expect(getStudioProject(content.graph)).toMatchObject({ scenes: [scene], spans: [span] });
+    expect(getStudioProject(content.graph)).toMatchObject({
+      scenes: [scene],
+      spans: [span],
+      audioClips: [audioClip],
+      mediaAssets: [{ data: audio.buffer.toString('base64'), sha256: reviewedAudioHash }],
+    });
     expect(content.graph.nodes.map(({ title }: { title: string }) => title)).toEqual([
       includedNode.title,
     ]);

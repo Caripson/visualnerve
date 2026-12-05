@@ -11,7 +11,6 @@ import { workspace } from '../storage/workspace';
 import { useEditor } from '../state/editor';
 import { getStudioProject, type StudioExploreControl, type StudioProjectV1 } from './document';
 import { formatStudioExploreValue } from './explore-controls';
-import type { StudioMediaMime } from './media-definition';
 import {
   studioPlayerExposedControls,
   studioPlayerStepControls,
@@ -28,6 +27,7 @@ import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './p
 import { suggestedStudioScoreDurationSeconds } from './score-tempo';
 import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
 import { StudioPlayerImageReview } from './StudioPlayerImageReview';
+import { StudioPlayerMediaReview } from './StudioPlayerMediaReview';
 import { StudioPlayerModelContentReview } from './StudioPlayerModelContentReview';
 import {
   StudioPlayerExplainPlaybackReview,
@@ -188,40 +188,6 @@ function PackagePhysics({
         </details>
       )}
     </>
-  );
-}
-
-const mediaFormats: Record<StudioMediaMime, string> = {
-  'audio/wav': 'WAV audio',
-  'video/mp4': 'MP4 video',
-  'video/webm': 'WebM video',
-};
-
-function PackageMedia({ project }: { project: StudioProjectV1 }) {
-  const originals = project.mediaAssets;
-  if (!originals?.length) return null;
-  const namesByAsset = new Map<string, string[]>();
-  for (const { content, name } of project.cast) {
-    if (content.kind !== 'media') continue;
-    const names = namesByAsset.get(content.assetId);
-    if (names) names.push(name);
-    else namesByAsset.set(content.assetId, [name]);
-  }
-  return (
-    <details>
-      <summary>Included audio and video originals ({originals.length})</summary>
-      <p>The package includes the original files and their embedded metadata.</p>
-      <ul>
-        {originals.map((asset) => (
-          <li key={asset.id}>
-            <strong>{namesByAsset.get(asset.id)?.join(', ')}</strong>
-            {' · '}
-            {mediaFormats[asset.mime]} · {asset.durationMs / 1000} s
-            {asset.kind === 'video' && ` · ${asset.widthPx} × ${asset.heightPx} px`}
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }
 
@@ -627,7 +593,7 @@ export function StudioPlayerExportDialog({
             <PackageExploreValues scope="Internal" controls={internalControls} />
             <StudioPlayerStageTextReview project={prepared} />
             <StudioPlayerImageReview project={prepared} />
-            <PackageMedia project={prepared} />
+            <StudioPlayerMediaReview project={prepared} />
             <PackagePhysics
               project={prepared}
               contract={reviewed.manifest.physics}
