@@ -196,7 +196,7 @@ it('treats a Cast-only workspace as existing work and validates catalog migratio
 
 it('verifies raster originals before writing an imported project, backup or migration', async () => {
   const data =
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRygAAAAASUVORK5CYII=';
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
   const bytes = Buffer.from(data, 'base64');
   const asset: StudioAssetV1 = {
     id: crypto.randomUUID(),

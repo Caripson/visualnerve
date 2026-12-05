@@ -127,7 +127,7 @@ function verifyDimensions(
 ): [number, number] {
   let dimensions: [number, number];
   try {
-    dimensions = rasterDimensions(bytes, format);
+    dimensions = rasterDimensions(bytes, format, { verifyPngCrc: true });
   } catch {
     throw new StorageError(422, 'Choose a complete, non-animated PNG, JPEG or WebP image.');
   }

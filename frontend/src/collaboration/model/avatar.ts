@@ -1,3 +1,4 @@
+import { crc32 } from '../../model/crc32';
 import { StorageError } from '../../model/errors';
 import { collaborationLimits } from './types';
 
@@ -19,6 +20,7 @@ const ascii = (bytes: Uint8Array, at: number, length: number) =>
 export function rasterDimensions(
   bytes: Uint8Array,
   format: 'png' | 'jpeg' | 'webp',
+  { verifyPngCrc = false }: { verifyPngCrc?: boolean } = {},
 ): [number, number] {
   if (format === 'png') {
     if (
@@ -35,13 +37,19 @@ export function rasterDimensions(
       const chunk = ascii(bytes, at + 4, 4);
       if (!/^[A-Za-z]{4}$/.test(chunk) || length > bytes.length - at - 12 || chunk === 'acTL')
         fail();
+      const checksumOffset = at + 8 + length;
+      if (
+        verifyPngCrc &&
+        crc32(bytes.subarray(at + 4, checksumOffset)) !== be32(bytes, checksumOffset)
+      )
+        fail();
       if (chunk === 'IHDR' && at !== 8) fail();
       if (chunk === 'IDAT' && length > 0) pixels = true;
       if (chunk === 'IEND') {
         if (length !== 0 || at + 12 !== bytes.length || !pixels) fail();
         return [be32(bytes, 16), be32(bytes, 20)];
       }
-      at += length + 12;
+      at = checksumOffset + 4;
     }
     return fail();
   }

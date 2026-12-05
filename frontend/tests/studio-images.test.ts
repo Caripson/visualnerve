@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rasterDimensions } from '../src/collaboration/model/avatar';
+import { crc32 } from '../src/model/crc32';
 import { blankGraph } from '../src/model/types';
 import { deleteStudioCastMember, renameStudioCastMember } from '../src/studio/cast-authoring';
 import { emptyStudioProject, getStudioProject, studioAssetLimits } from '../src/studio/document';
@@ -13,7 +15,7 @@ import {
 
 const png = Uint8Array.from(
   atob(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRygAAAAASUVORK5CYII=',
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
   ),
   (byte) => byte.charCodeAt(0),
 );
@@ -76,6 +78,21 @@ describe('Studio image import', () => {
     expect(Object.isFrozen(image)).toBe(true);
   });
 
+  it.each([
+    ['IHDR checksum', 29],
+    ['IDAT payload', 41],
+    ['IEND checksum', png.length - 1],
+  ])('rejects a damaged PNG %s before browser decode', async (_label, offset) => {
+    const damaged = png.slice();
+    damaged[offset] ^= 1;
+
+    expect(rasterDimensions(damaged, 'png')).toEqual([1, 1]);
+    await expect(prepareStudioImage(file(damaged, 'damaged.png').file)).rejects.toMatchObject({
+      status: 422,
+    });
+    expect(decode).not.toHaveBeenCalled();
+  });
+
   it('rejects spoofed, truncated, animated, over-budget and undecodable images', async () => {
     const spoof = file(new TextEncoder().encode('<svg>image</svg>'), 'fake.png', 'image/png');
     await expect(prepareStudioImage(spoof.file)).rejects.toMatchObject({ status: 422 });
@@ -86,7 +103,9 @@ describe('Studio image import', () => {
     await expect(prepareStudioImage(tooBig.file)).rejects.toMatchObject({ status: 413 });
     expect(tooBig.read).not.toHaveBeenCalled();
     const oversized = png.slice();
-    new DataView(oversized.buffer).setUint32(16, 5_000);
+    const header = new DataView(oversized.buffer);
+    header.setUint32(16, 5_000);
+    header.setUint32(29, crc32(oversized.subarray(12, 29)));
     await expect(prepareStudioImage(file(oversized, 'too-wide.png').file)).rejects.toMatchObject({
       status: 413,
     });

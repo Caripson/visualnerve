@@ -119,7 +119,7 @@ func addStudioSchemas(schemas object) {
 		"type": "string", "format": "byte", "minLength": 4, "maxLength": studioImageEncodedLimit,
 		"pattern":     `^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$`,
 		"not":         object{"pattern": `[^A-Za-z0-9+/=]`},
-		"description": "Canonical padded RFC 4648 standard base64 of the original PNG, JPEG or WebP bytes. Supply 1 to 2,097,152 decoded bytes without a data URL or whitespace. The browser detects MIME from the bytes and checks the raster before storing it. The entire batch must also fit the separate 32 MiB transport envelope.",
+		"description": "Canonical padded RFC 4648 standard base64 of the original PNG, JPEG or WebP bytes. Supply 1 to 2,097,152 decoded bytes without a data URL or whitespace. The browser detects MIME from the bytes, verifies PNG chunk checksums and decodes the raster before storing it. The entire batch must also fit the separate 32 MiB transport envelope.",
 	}
 	mediaMetadata := object{
 		"id": id, "formatVersion": object{"type": "integer", "enum": []int{1}},

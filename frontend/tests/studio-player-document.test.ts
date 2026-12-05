@@ -33,7 +33,7 @@ const defaultRun = { seed: 42, durationSeconds: 8 };
 
 function makeAsset(): StudioAssetV1 {
   const data =
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR88AAAAASUVORK5CYII=';
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
   const bytes = Buffer.from(data, 'base64');
   return {
     id: id(),

@@ -10,11 +10,11 @@ const asset: StudioAssetV1 = {
   formatVersion: 1,
   mime: 'image/png',
   encoding: 'base64',
-  data: 'iVBORw0KGgo=',
-  byteLength: 8,
+  data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+  byteLength: 68,
   widthPx: 1,
   heightPx: 1,
-  sha256: '0'.repeat(64),
+  sha256: '5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15',
 };
 const imageId = '00000000-0000-4000-8000-000000000002';
 const shapeId = '00000000-0000-4000-8000-000000000003';
