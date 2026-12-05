@@ -301,6 +301,7 @@ interface StudioDockProps {
 }
 
 type Bounds = Pick<FloatingRect, 'width' | 'height'>;
+type DockFocus = { element: HTMLElement; id: StudioPanelId | SurfaceId };
 type GestureKind = 'dock-size' | 'float-size' | 'panel-move';
 interface Gesture {
   id: StudioPanelId;
@@ -368,6 +369,11 @@ const minSide = 148;
 const minStack = 124;
 const foldedStack = 72;
 const minFloat = { width: 176, height: 136 };
+const narrowDockWidth = 720;
+const compactDockHeight = 294;
+const initialDockDimensions = { width: 1024, height: 640 };
+const isCompactDock = ({ width, height }: Bounds) =>
+  width < narrowDockWidth || height < compactDockHeight;
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const stackDock = (placement: StudioPanelPlacement) =>
   placement === 'top' || placement === 'bottom';
@@ -484,12 +490,14 @@ export function StudioDock({
   const chartsPane = useRef<HTMLDivElement>(null);
   const stagePane = useRef<HTMLDivElement>(null);
   const surfaceExpandButtons = useRef<Partial<Record<SurfaceId, HTMLButtonElement>>>({});
+  const surfaceSwitchers = useRef<Partial<Record<SurfaceId, HTMLButtonElement>>>({});
   const surfaceFocus = useRef<SurfaceFocus>(undefined);
   const floatingTarget = useRef<HTMLDivElement>(null);
   const switchers = useRef(new Map<StudioPanelId, HTMLButtonElement>());
   const headers = useRef(new Map<Element, StudioPanelId>());
   const panelExpandButtons = useRef<Partial<Record<StudioPanelId, HTMLButtonElement>>>({});
   const panelFocus = useRef<StudioPanelId>(undefined);
+  const compactFocus = useRef<DockFocus>(undefined);
   const tabToFocus = useRef<StudioPanelId>(undefined);
   const windowButton = useRef<HTMLButtonElement>(null);
   const windowPicker = useRef<HTMLDivElement>(null);
@@ -510,7 +518,7 @@ export function StudioDock({
   });
   const drag = useRef<Gesture | SurfaceMove | SurfaceResize | SurfaceFloatResize>(undefined);
   const captureTarget = useRef<HTMLElement>(undefined);
-  const [dimensions, setDimensions] = useState<Bounds>({ width: 1024, height: 640 });
+  const [dimensions, setDimensions] = useState<Bounds>(initialDockDimensions);
   const [draft, setDraft] = useState<{ id: StudioPanelId; panel: StudioPanelStateV1 }>();
   const [surfaceSizeDraft, setSurfaceSizeDraft] = useState<number>();
   const [surfaceFloatDraft, setSurfaceFloatDraft] = useState<{
@@ -562,22 +570,64 @@ export function StudioDock({
   useLayoutEffect(() => {
     const element = body.current;
     if (!element) return;
+    const doc = element.ownerDocument;
+    let previous = initialDockDimensions;
+    const dockFocus = (target: EventTarget | null): DockFocus | undefined => {
+      if (!(target instanceof HTMLElement)) return undefined;
+      if (stagePane.current?.contains(target)) return { element: target, id: 'stage' };
+      if (chartsPane.current?.contains(target)) return { element: target, id: 'charts' };
+      const id = panelIds.find((panel) =>
+        doc.getElementById(`${idPrefix}-${panel}`)?.contains(target),
+      );
+      return id ? { element: target, id } : undefined;
+    };
+    let lastFocus = dockFocus(doc.activeElement);
+    const rememberFocus = (event: FocusEvent) => {
+      lastFocus = dockFocus(event.target);
+    };
+    const rememberPointerFocus = ({ target }: globalThis.PointerEvent) => {
+      const active = doc.activeElement;
+      lastFocus =
+        target instanceof Node && active?.contains(target) ? dockFocus(active) : undefined;
+    };
     const measure = () => {
       const { width, height } = element.getBoundingClientRect();
-      if (width > 0 && height > 0)
-        setDimensions((before) =>
-          before.width === width && before.height === height ? before : { width, height },
-        );
+      if (width <= 0 || height <= 0 || (previous.width === width && previous.height === height))
+        return;
+      const next = { width, height };
+      const enteringCompact = isCompactDock(next) && !isCompactDock(previous);
+      const enteringNarrow = width < narrowDockWidth && previous.width >= narrowDockWidth;
+      if (enteringCompact || enteringNarrow) {
+        // A media query can hide a focused desktop control before ResizeObserver runs.
+        const focused =
+          doc.activeElement === doc.body && lastFocus && !lastFocus.element.getClientRects().length
+            ? lastFocus
+            : dockFocus(doc.activeElement);
+        if (focused) {
+          if (focused.id === 'stage' || focused.id === 'charts') {
+            setCompactPanel(undefined);
+            setCompactSurface(focused.id);
+          } else setCompactPanel(focused.id);
+          compactFocus.current = focused;
+        }
+      }
+      previous = next;
+      setDimensions(next);
     };
+    doc.addEventListener('focusin', rememberFocus, true);
+    doc.addEventListener('pointerdown', rememberPointerFocus, true);
     measure();
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    if (observer) observer.observe(element);
+    else window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      doc.removeEventListener('focusin', rememberFocus, true);
+      doc.removeEventListener('pointerdown', rememberPointerFocus, true);
+    };
+  }, [idPrefix]);
 
   const desk = charts !== undefined;
   const fullCharts = desk && chartsOnly && !stageOnly;
@@ -617,8 +667,8 @@ export function StudioDock({
       if (member !== id) states[member] = panelWithGeometry(states[member], panel);
     return states;
   };
-  const narrow = dimensions.width < 720;
-  const compact = narrow || dimensions.height < 294;
+  const narrow = dimensions.width < narrowDockWidth;
+  const compact = isCompactDock(dimensions);
   const overlayId = compact ? compactPanel : maximized;
   const overlay =
     !audience && !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
@@ -662,6 +712,23 @@ export function StudioDock({
   }, [windowHost, windowMount, windowVisible]);
 
   useLayoutEffect(() => () => windowMount?.remove(), [windowMount]);
+
+  useLayoutEffect(() => {
+    const focus = compactFocus.current;
+    compactFocus.current = undefined;
+    const active = document.activeElement;
+    if (!focus || (active !== document.body && active !== focus.element)) return;
+    if (focus.element.getClientRects().length && !focus.element.closest('[inert]')) {
+      if (active !== focus.element) focus.element.focus({ preventScroll: true });
+      if (document.activeElement === focus.element) return;
+    }
+    const fallback =
+      focus.id === 'charts' || focus.id === 'stage'
+        ? surfaceSwitchers.current[focus.id]
+        : document.getElementById(`${idPrefix}-${focus.id}`);
+    if (fallback && !fallback.hidden) fallback.focus({ preventScroll: true });
+    else windowButton.current?.focus({ preventScroll: true });
+  }, [dimensions, idPrefix]);
 
   useLayoutEffect(() => {
     const id = tabToFocus.current;
@@ -1878,6 +1945,9 @@ export function StudioDock({
         >
           {desk && chartsOpen && (narrow || !!overlay) && (
             <button
+              ref={(button) => {
+                surfaceSwitchers.current.charts = button ?? undefined;
+              }}
               type="button"
               aria-pressed={!chartsCovered}
               disabled={!!audience}
@@ -1888,6 +1958,9 @@ export function StudioDock({
           )}
           {((narrow && stageOpen) || (!!overlay && (!desk || !chartsOpen))) && (
             <button
+              ref={(button) => {
+                surfaceSwitchers.current.stage = button ?? undefined;
+              }}
               type="button"
               aria-pressed={!stageCovered}
               disabled={!!audience}

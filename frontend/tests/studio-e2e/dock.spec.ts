@@ -272,6 +272,69 @@ test('switches between Charts, Stage and individual panels in a compact workspac
   await expect(apiReference).toBeVisible();
 });
 
+test('keeps focus and the Code draft when the workspace becomes compact', async ({ page }) => {
+  await openStudio(page);
+  await windowAction(page, 'Open Code');
+  const dock = page.locator('.studio-dock');
+  const code = panel(page, 'Code');
+  const frame = code.getByLabel('Frame for code', { exact: true });
+  const charts = dock.locator('.studio-dock-charts');
+  const chartZoom = charts.getByRole('button', { name: 'Zoom In', exact: true });
+  const chartsSwitch = dock
+    .getByRole('navigation', { name: 'Studio panels', exact: true })
+    .getByRole('button', { name: 'Charts', exact: true });
+  const stage = dock.locator('.studio-dock-stage');
+  const stageZoom = stage.getByRole('button', { name: 'Zoom In', exact: true });
+  const resize = async (width: number, height: number, compact: boolean) => {
+    await page.setViewportSize({ width, height });
+    await expect(dock).toHaveAttribute('data-studio-compact', String(compact));
+  };
+
+  await frame.fill('17');
+  await expect(frame).toBeFocused();
+  await resize(390, 844, true);
+  await expect(frame).toBeVisible();
+  await expect(frame).toBeFocused();
+  await expect(frame).toHaveValue('17');
+  await page.keyboard.press('ArrowUp');
+  await expect(frame).toHaveValue('18');
+
+  await resize(1440, 900, false);
+  await expect(frame).toBeFocused();
+  await expect(frame).toHaveValue('18');
+  await chartZoom.focus();
+  await expect(chartZoom).toBeFocused();
+  await resize(390, 844, true);
+  await expect(chartZoom).toBeHidden();
+  await expect(charts).toBeVisible();
+  await expect(chartsSwitch).toBeFocused();
+  await expect(code).toBeHidden();
+
+  await resize(1440, 900, false);
+  await stageZoom.focus();
+  await resize(390, 844, true);
+  await expect(stageZoom).toBeFocused();
+  await expect(charts).toBeHidden();
+
+  await resize(1440, 900, false);
+  await windowButton(page).focus();
+  await resize(390, 844, true);
+  await expect(windowButton(page)).toBeFocused();
+  await expect(code).toBeHidden();
+  await windowButton(page).press('Enter');
+  await page.getByRole('button', { name: 'Open Code', exact: true }).press('Enter');
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveValue('18');
+
+  await resize(1440, 900, false);
+  const placement = code.getByRole('combobox', { name: 'Dock Code panel', exact: true });
+  await placement.focus();
+  await resize(390, 844, true);
+  await expect(placement).toBeHidden();
+  await expect(code).toBeFocused();
+  await expect(frame).toHaveValue('18');
+});
+
 test('opens Code and Stage independently while Score remains available', async ({ page }) => {
   await openStudio(page);
   const score = panel(page, 'Score');
