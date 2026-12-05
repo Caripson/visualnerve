@@ -171,21 +171,24 @@ export function useStudioExplainPlayback(
                 409,
                 'The marker was added after this run started. Choose a step that resets Score.',
               );
-            const sequence =
-              (existing.state?.inputs.length ?? 0) + (existing.state?.pendingInputs ?? 0);
-            await control(existing.id, {
+            const sequence = existing.state?.inputs.at(-1)?.sequence ?? 0;
+            const tick = await control(existing.id, {
               kind: 'studio-explain-marker',
               markerId: score.markerId,
               pause: step.pauseForExperiment,
             });
+            if (typeof tick !== 'number')
+              throw new StorageError(500, 'Studio sent an invalid Explain marker response.');
             await wait(
               existing.id,
               existing.snapshotId,
-              (state) =>
+              (state, resetRevision) =>
+                resetRevision === existing.resetRevision &&
                 (!step.pauseForExperiment || state.status === 'paused') &&
                 state.inputs.some(
                   (entry) =>
                     entry.sequence > sequence &&
+                    entry.tick === tick &&
                     entry.intent.kind === 'goto' &&
                     entry.intent.markerId === score.markerId,
                 ),

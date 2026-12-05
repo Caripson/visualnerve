@@ -52,6 +52,7 @@ const post = (update: WorkerUpdate | StudioWorkerUpdate) => scope.postMessage(up
 const studioInputResults = {
   'studio-physics-command': 'studio-physics-result',
   'studio-activation-command': 'studio-activation-result',
+  'studio-explain-command': 'studio-explain-result',
   'studio-explore-command': 'studio-explore-result',
 } as const;
 function publish(
@@ -223,6 +224,18 @@ function verifyStudioReplay(requestId: string, reportProgress?: true) {
   activeReplay = { requestId, replay, timer: setTimeout(advance, 0) };
 }
 
+function enterStudioExplainMarker(
+  run: StudioWorkerRun,
+  markerId: string | undefined,
+  pause: boolean,
+) {
+  const exploreTarget = run.pausedExploreTarget;
+  const wasPlaying = run.running && exploreTarget === undefined;
+  const tick = studioHistory.apply(run, { kind: 'studio-explain-marker', markerId, pause });
+  if (!wasPlaying && run.running) startStudioPacing(run, exploreTarget);
+  return tick;
+}
+
 function handleStudioCommand(
   command: Exclude<StudioWorkerCommand, { kind: 'studio-replay-cancel' }>,
   physicsRuntime?: typeof StudioPhysicsRuntime,
@@ -289,14 +302,20 @@ function handleStudioCommand(
         break;
       case 'studio-physics-command':
       case 'studio-activation-command':
+      case 'studio-explain-command':
       case 'studio-explore-command': {
         const { requestId } = command;
         const kind = studioInputResults[command.kind];
-        const intent =
-          command.kind === 'studio-physics-command'
-            ? ({ kind: 'physics-command', command: command.command } as const)
-            : command.intent;
         try {
+          if (command.kind === 'studio-explain-command') {
+            const tick = enterStudioExplainMarker(studio, command.markerId, command.pause);
+            inputResult = { kind, requestId, tick };
+            break;
+          }
+          const intent =
+            command.kind === 'studio-physics-command'
+              ? ({ kind: 'physics-command', command: command.command } as const)
+              : command.intent;
           if (intent.kind === 'chart-activate' && studio.previewing)
             throw new StorageError(409, 'Leave the Score preview before activating a Chart node.');
           if (intent.kind === 'explore-set' && studio.previewing)
@@ -317,13 +336,9 @@ function handleStudioCommand(
         }
         break;
       }
-      case 'studio-explain-marker': {
-        const exploreTarget = studio.pausedExploreTarget;
-        const wasPlaying = studio.running && exploreTarget === undefined;
-        studioHistory.apply(studio, command);
-        if (!wasPlaying && studio.running) startStudioPacing(studio, exploreTarget);
+      case 'studio-explain-marker':
+        enterStudioExplainMarker(studio, command.markerId, command.pause);
         break;
-      }
       case 'studio-preview':
         studioHistory.apply(studio, command);
         break;

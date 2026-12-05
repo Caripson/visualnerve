@@ -473,7 +473,7 @@ export class StudioWorkerRun {
   enterExplainMarker(markerId: string | undefined, pause: boolean) {
     this.requireNoBehaviorFault();
     if (markerId !== undefined && !this.capture.project.markers?.some(({ id }) => id === markerId))
-      throw new Error('Choose a Score marker from the captured run.');
+      throw new StorageError(422, 'Choose a Score marker from the captured run.');
     const tick =
       markerId === undefined
         ? (this.boundary?.tick ?? this.completedThrough) + 1
@@ -481,6 +481,7 @@ export class StudioWorkerRun {
     this.leavePreview();
     this.play();
     this.pauseAfterTick = pause ? tick : undefined;
+    return tick;
   }
 
   seekPreview(position: StudioScorePosition) {

@@ -10,6 +10,7 @@ import {
 } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import { button, openExport, preview, review } from './player-preview-fixtures';
 
 const queue = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 const countdown = fileURLToPath(
@@ -172,6 +173,106 @@ test('authors Explain resets for named, inherited and all-body physics starts', 
   await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
   await expect(lightBody).toBeVisible();
   await expect(heavyBody).toBeVisible();
+});
+
+test('confirms an Explain Continue marker while later physics commands stay queued', async ({
+  context,
+  page,
+}) => {
+  const graph = createStudioPhysicsExample('impulse');
+  const project = getStudioProject(graph)!;
+  const sceneId = project.scenes[0].id;
+  const marker = (name: string, frame: number) => ({
+    id: crypto.randomUUID(),
+    name,
+    sceneId,
+    frame,
+  });
+  const start = marker('Queue impulses', 0);
+  const next = marker('Inspect pending impulses', 15);
+  const fixture: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...project,
+      markers: [start, next],
+      explainSteps: [start, next].map(({ id, name }, index) => ({
+        id: crypto.randomUUID(),
+        title: name,
+        instruction: '',
+        nodeIds: [],
+        edgeIds: [],
+        pauseForExperiment: true,
+        score: { markerId: id, mode: index === 0 ? 'reset' : 'continue' },
+      })),
+    }),
+  };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explain-pending-impulses.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Stage sprite' }).selectOption({ label: 'Light ball' });
+  const behaviors = page.getByRole('region', {
+    name: 'Sprite Behaviors for Light ball',
+    exact: true,
+  });
+  await behaviors
+    .getByRole('combobox', { name: 'Saved Behavior' })
+    .selectOption({ label: 'Same impulse' });
+  await behaviors.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  await behaviors.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+
+  const explain = await openExplain(page);
+  await explain.getByRole('combobox', { name: 'Explain step' }).selectOption({ label: start.name });
+  await explain.getByRole('button', { name: 'Preview saved step', exact: true }).click();
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const stage = page.locator('.studio-dock-stage').getByRole('region', { name: 'Physics values' });
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(stage.getByText('Speed 0.00 m/s', { exact: false })).toHaveCount(2);
+
+  await player.getByRole('button', { name: 'Next Explain step', exact: true }).click();
+  await expect(score.getByText('Live frame 15', { exact: true })).toBeVisible();
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible({
+    timeout: 3500,
+  });
+  await button(score, 'Verify replay').press('Enter', { timeout: 3500 });
+  await expect(score.getByText(/^Replay verified at /)).toBeVisible();
+  await expect(stage.getByText('Speed 0.00 m/s', { exact: false })).toHaveCount(2);
+  await button(player, 'Play presentation').click();
+  await expect(stage.getByText('Speed 4.00 m/s', { exact: false })).toBeVisible();
+  await expect(stage.getByText('Speed 1.00 m/s', { exact: false })).toBeVisible();
+
+  const dialog = await openExport(page);
+  await dialog.getByRole('checkbox', { name: start.name, exact: true }).check();
+  await dialog.getByRole('checkbox', { name: next.name, exact: true }).check();
+  await review(dialog);
+  const { player: audience, tab } = await preview(context, dialog, graph.diagram.name);
+  try {
+    await audience.getByText(/^Same impulse · v/).click();
+    await button(audience, 'Allow Same impulse').click();
+    await button(audience, 'Explain').click();
+    const step = audience.getByRole('region', { name: 'Current Explain step', exact: true });
+    const physics = audience.getByRole('region', { name: 'Physics values', exact: true });
+    await expect(step.getByText('Experiment paused', { exact: true })).toBeVisible();
+    await button(audience, 'Next step').click();
+    await expect(step.getByRole('heading', { name: next.name, exact: true })).toBeVisible();
+    await expect(audience.getByText('Live frame 15', { exact: true })).toBeVisible();
+    await expect(step.getByText('Experiment paused', { exact: true })).toBeVisible({
+      timeout: 3500,
+    });
+    await button(audience, 'Verify replay').click();
+    await expect(audience.getByText(/^Replay verified at /)).toBeVisible();
+    await expect(physics.getByText('Speed 0.00 m/s', { exact: false })).toHaveCount(2);
+    await button(audience, 'Play').click();
+    await expect(physics.getByText('Speed 4.00 m/s', { exact: false })).toBeVisible();
+    await expect(physics.getByText('Speed 1.00 m/s', { exact: false })).toBeVisible();
+  } finally {
+    await tab.close();
+  }
 });
 
 test('keeps the Explain camera moving when an encrypted view save is acknowledged', async ({

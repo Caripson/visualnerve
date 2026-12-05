@@ -851,6 +851,29 @@ export class SimulationService {
     }
     if (live.view.state?.behaviorFault && blockedByStudioBehaviorFault(command.kind))
       throw new StorageError(409, studioBehaviorFaultPauseMessage);
+    const confirmInput = async (
+      message: string,
+      send: (signal: AbortSignal) => Promise<number>,
+    ) => {
+      const signal = AbortSignal.any([
+        live.operation.signal,
+        ...(controlScope ? [controlScope] : []),
+        ...(requestGrant ? [requestGrant] : []),
+        ...(live.bridgeGrant ? [live.bridgeGrant] : []),
+      ]);
+      this.cancelStudioStart(diagramId);
+      live.replay?.abort(new StudioReplayInterrupted());
+      const tick = await awaitStudioInputConfirmation(signal, message, send);
+      signal.throwIfAborted();
+      checkAuthority();
+      return tick;
+    };
+    if (command.kind === 'studio-explain-marker' && command.markerId !== undefined) {
+      const { markerId, pause } = command;
+      return confirmInput('The Explain marker could not be confirmed.', (signal) =>
+        client.sendExplainMarker(markerId, pause, signal),
+      );
+    }
     if (command.kind === 'studio-input' && command.intent.kind === 'chart-activate') {
       const { nodeId } = command.intent;
       if (live.view.error)
@@ -883,30 +906,19 @@ export class SimulationService {
         validateStudioPhysicsCommand(intent.command, live.view.project.bodies ?? []);
       if (live.view.error)
         throw new StorageError(409, 'Reset the Studio run before sending more inputs.');
-      const signal = AbortSignal.any([
-        live.operation.signal,
-        ...(controlScope ? [controlScope] : []),
-        ...(requestGrant ? [requestGrant] : []),
-        ...(live.bridgeGrant ? [live.bridgeGrant] : []),
-      ]);
-      this.cancelStudioStart(diagramId);
-      live.replay?.abort(new StudioReplayInterrupted());
       const message =
         intent.kind === 'physics-command'
           ? 'The physics command could not be confirmed. It may have been accepted.'
           : intent.kind === 'explore-set'
             ? 'The Explore change could not be confirmed. It may have been applied.'
             : 'The activation could not be confirmed. It may have been accepted.';
-      const tick = await awaitStudioInputConfirmation(signal, message, (confirmation) =>
+      return confirmInput(message, (confirmation) =>
         intent.kind === 'physics-command'
           ? client.sendPhysics(intent.command, confirmation)
           : intent.kind === 'explore-set'
             ? client.sendExplore(intent, confirmation)
             : client.sendActivation(intent, confirmation),
       );
-      signal.throwIfAborted();
-      checkAuthority();
-      return tick;
     }
     if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
     else {

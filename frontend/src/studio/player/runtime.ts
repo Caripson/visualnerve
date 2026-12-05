@@ -30,7 +30,9 @@ export type PlayerRunSelection = { scenarioId?: string; start?: StudioRunCapture
 type PlayerControlScope = { explainStepId?: string; signal: AbortSignal };
 type StudioClient = ReturnType<typeof createStudioSimulationClient>;
 type Client = Pick<StudioClient, 'send' | 'dispose'> &
-  Partial<Pick<StudioClient, 'sendActivation' | 'sendExplore' | 'verifyReplay'>>;
+  Partial<
+    Pick<StudioClient, 'sendActivation' | 'sendExplainMarker' | 'sendExplore' | 'verifyReplay'>
+  >;
 type OpenClient = (
   capture: StudioRunCapture,
   receive: (update: StudioWorkerViewUpdate) => void,
@@ -293,14 +295,14 @@ export class StudioPlayerRuntime {
     }
   }
 
-  private async confirmInput(
+  private confirmInput<T>(
     signal: AbortSignal,
     timeoutMessage: string,
-    send: (confirmation: AbortSignal) => Promise<unknown>,
+    send: (confirmation: AbortSignal) => Promise<T>,
   ) {
     signal.throwIfAborted();
     if (this.view.lastReplay) this.publish({ lastReplay: undefined });
-    await awaitStudioInputConfirmation(signal, timeoutMessage, send);
+    return awaitStudioInputConfirmation(signal, timeoutMessage, send);
   }
 
   private async setPaused(run: Run, paused: boolean, signal?: AbortSignal) {
@@ -497,20 +499,35 @@ export class StudioPlayerRuntime {
         if (current && action.mode === 'continue' && reason !== 'restart') {
           if (ended(this.view.live))
             throw new Error('The run ended. Reset it or choose a step that starts a new run.');
-          const after =
-            (this.view.live?.inputs.at(-1)?.sequence ?? 0) + (this.view.live?.pendingInputs ?? 0);
-          this.send(current, {
-            kind: 'studio-explain-marker',
-            markerId: action.markerId,
-            pause: step.pauseForExperiment,
-          });
+          const after = this.view.live?.inputs.at(-1)?.sequence ?? 0;
+          const resetRevision = current.resetRevision;
+          const sendMarker = current.client?.sendExplainMarker;
+          let tick: number | undefined;
+          if (sendMarker) {
+            const scope = AbortSignal.any([signal, current.lifetime.signal]);
+            tick = await this.confirmInput(
+              scope,
+              'The Explain marker could not be confirmed.',
+              (confirmation) => sendMarker(action.markerId, step.pauseForExperiment, confirmation),
+            );
+          } else {
+            this.send(current, {
+              kind: 'studio-explain-marker',
+              markerId: action.markerId,
+              pause: step.pauseForExperiment,
+            });
+          }
           await this.wait(
             current,
             (state) =>
+              resetRevision === current.resetRevision &&
               (!step.pauseForExperiment || state.status === 'paused') &&
               state.inputs.some(
-                ({ sequence, intent }) =>
-                  sequence > after && intent.kind === 'goto' && intent.markerId === action.markerId,
+                (input) =>
+                  input.sequence > after &&
+                  (tick === undefined || input.tick === tick) &&
+                  input.intent.kind === 'goto' &&
+                  input.intent.markerId === action.markerId,
               ),
             signal,
           );

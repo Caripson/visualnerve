@@ -21,8 +21,7 @@ function apply(run: StudioWorkerRun, command: LoggedCommand) {
     case 'studio-input':
       return run.input(command.intent);
     case 'studio-explain-marker':
-      run.enterExplainMarker(command.markerId, command.pause);
-      break;
+      return run.enterExplainMarker(command.markerId, command.pause);
     case 'studio-preview':
       run.seekPreview(command.position);
       break;
@@ -36,7 +35,10 @@ function apply(run: StudioWorkerRun, command: LoggedCommand) {
 export class StudioReplayHistory {
   private entries: ReplayEntry[] | undefined = [];
 
-  apply(run: StudioWorkerRun, command: Extract<LoggedCommand, { kind: 'studio-input' }>): number;
+  apply(
+    run: StudioWorkerRun,
+    command: Extract<LoggedCommand, { kind: 'studio-input' | 'studio-explain-marker' }>,
+  ): number;
   apply(run: StudioWorkerRun, command: LoggedCommand): number | undefined;
   apply(run: StudioWorkerRun, command: LoggedCommand) {
     const at = this.entries && run.replayCheckpoint();
