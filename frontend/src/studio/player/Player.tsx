@@ -508,7 +508,12 @@ function PlayerSession({
       )}
       <div className="standalone-player-surfaces">
         {(project.sprites.length > 0 || controls.length > 0) && (
-          <section aria-label="Stage" className="standalone-player-pane">
+          <section
+            aria-label="Stage"
+            className="standalone-player-pane"
+            data-studio-stage-focus-boundary
+            tabIndex={-1}
+          >
             <h2>Stage</h2>
             {!!project.sprites.length && (
               <PlayerStage

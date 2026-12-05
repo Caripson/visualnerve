@@ -730,6 +730,102 @@ test('previews the reviewed Player ZIP in a detached tab and downloads the same 
   await tab.close();
 });
 
+test('reports a rejected audience preview and retries the same reviewed package', async ({
+  context,
+  page,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  await openStudio(page);
+  const dialog = await openExport(page);
+  const title = 'Studio · Normalday and Rush';
+  const included = await review(dialog);
+  const revision = await included.getByText(/^Saved revision \d+$/).textContent();
+
+  const runtimePath = '**/player-runtime/runtime.json';
+  await context.route(runtimePath, async (route) => {
+    const response = await route.fetch();
+    const descriptor = await response.json();
+    descriptor.files[0].sha256 = 'f'.repeat(64);
+    descriptor.id = createHash('sha256').update(JSON.stringify(descriptor.files)).digest('hex');
+    await route.fulfill({ json: descriptor });
+  });
+  const opened = context.waitForEvent('page');
+  await button(dialog, 'Open audience preview').click();
+  const failed = await opened;
+  const mismatch = 'This package needs its included Player runtime.';
+  await expect(failed.getByRole('alert')).toContainText(mismatch);
+  await expect(failed.getByRole('region', { name: 'Studio Player', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toContainText(mismatch, { timeout: 3500 });
+  const rejected = await reviewedDigest(page);
+  await expect(included.getByText(revision!, { exact: true })).toBeVisible();
+  await expect(button(dialog, 'Download Player package')).toBeEnabled();
+  await failed.close();
+
+  await context.unroute(runtimePath);
+  const { tab } = await preview(context, dialog, title);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(button(dialog, 'Download Player package')).toBeEnabled();
+  expect(await reviewedDigest(page)).toEqual(rejected);
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect({
+    bytes: bytes.byteLength,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  }).toEqual(rejected);
+  expect(writes).toEqual([]);
+  await tab.close();
+});
+
+test('cancels an audience preview before the Player requests any reviewed bytes', async ({
+  context,
+  page,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  await openStudio(page);
+  const title = 'Studio · Normalday and Rush';
+  const dialog = await openExport(page);
+  await review(dialog);
+
+  let markRequest!: () => void;
+  const requested = new Promise<void>((resolve) => (markRequest = resolve));
+  let releaseRuntime!: () => void;
+  const runtimeReady = new Promise<void>((resolve) => (releaseRuntime = resolve));
+  const runtimePath = '**/player-runtime/runtime.json';
+  await context.route(runtimePath, async (route) => {
+    markRequest();
+    await runtimeReady;
+    await route.continue();
+  });
+  const opened = context.waitForEvent('page');
+  await button(dialog, 'Open audience preview').click();
+  const waiting = await opened;
+  try {
+    await requested;
+    await expect(dialog.getByRole('status')).toHaveText('Connecting to the Player tab…');
+    await expect(button(dialog, 'Download Player package')).toBeDisabled();
+    await button(dialog, 'Cancel').click();
+    await expect(dialog).toBeHidden();
+  } finally {
+    releaseRuntime();
+  }
+  await expect(waiting.getByLabel('Open Player package', { exact: true })).toBeEnabled();
+  await context.unroute(runtimePath);
+
+  const renewed = await openExport(page);
+  await review(renewed);
+  const { tab } = await preview(context, renewed, title);
+  await expect(button(renewed, 'Download Player package')).toBeEnabled();
+  expect(
+    await page.evaluate(() => (window as unknown as AuditedWindow).previewArchives.length),
+  ).toBe(1);
+  await expect(waiting.getByRole('region', { name: 'Studio Player', exact: true })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await button(renewed, 'Cancel').click();
+  await waiting.close();
+  await tab.close();
+});
+
 test('changes the audience selection and cancels review without downloading or uploading', async ({
   context,
   page,

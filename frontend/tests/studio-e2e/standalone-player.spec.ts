@@ -6,8 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import axe from 'axe-core';
 import { unzipSync, zipSync } from 'fflate';
+import { blankGraph } from '../../src/model/types';
 import type { StudioReplayVerification } from '../../src/simulation/protocol';
-import { getStudioProject, type CastContent, type StudioEnvelope } from '../../src/studio/document';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type CastContent,
+  type StudioEnvelope,
+} from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { projectStudioPlayer, type StudioPlayerContent } from '../../src/studio/player/document';
 import { buildStudioPlayerPackage } from '../../src/studio/player/package';
@@ -965,6 +971,166 @@ test('preserves authored layers and clipped interactive Stage artwork in a local
     await playerButton(player, 'Reset').tap();
     await visible.click();
     await expect(detail).toBeVisible();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('recovers keyboard focus when a Stage button hides during an offline Player activation', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const graph = blankGraph('Stage keyboard recovery');
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const sceneId = crypto.randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 60 });
+  project.stageFrame = { widthPx: 240, heightPx: 120, background: '#ffffff' };
+  project.cues = [0, 10, 20, 30].map((frame) => ({
+    id: crypto.randomUUID(),
+    sceneId,
+    frame,
+    action: { kind: 'wait', signal: 'stay' },
+  }));
+
+  const addButton = (text: string, xPx: number, frame: number, yPx = 24) => {
+    const spriteId = crypto.randomUUID();
+    const castId = crypto.randomUUID();
+    const spanId = crypto.randomUUID();
+    const channelId = crypto.randomUUID();
+    const markerId = crypto.randomUUID();
+    project.cast.push({
+      id: castId,
+      name: text,
+      content: { kind: 'button', text, action: { kind: 'goto', markerId } },
+    });
+    project.sprites.push({
+      id: spriteId,
+      castId,
+      name: text,
+      opacity: 1,
+      transform: { xPx, yPx, widthPx: 94, heightPx: 42, rotationRad: 0 },
+    });
+    project.channels.push({ id: channelId, sceneId, name: text });
+    project.spans.push({ id: spanId, spriteId, channelId, firstFrame: 0, endFrame: 55 });
+    (project.markers ??= []).push({ id: markerId, sceneId, frame, name: text });
+    return { spriteId, spanId };
+  };
+  const fade = addButton('Fade control', 18, 10);
+  const move = addButton('Move control', 128, 20);
+  const fadeStage = addButton('Fade Stage', 18, 30, 72);
+  project.transitionPoints = [
+    { id: crypto.randomUUID(), sceneId, frame: 24, durationFrames: 6, kind: 'fadeOut' },
+  ];
+  project.tracks = [
+    {
+      id: crypto.randomUUID(),
+      spanId: fade.spanId,
+      property: 'opacity',
+      keyframes: [
+        { id: crypto.randomUUID(), frame: 0, value: 1 },
+        { id: crypto.randomUUID(), frame: 10, value: 0 },
+      ],
+    },
+    {
+      id: crypto.randomUUID(),
+      spanId: move.spanId,
+      property: 'position',
+      keyframes: [
+        { id: crypto.randomUUID(), frame: 0, value: { xPx: 128, yPx: 24 } },
+        { id: crypto.randomUUID(), frame: 10, value: { xPx: 128, yPx: 24 } },
+        { id: crypto.randomUUID(), frame: 20, value: { xPx: 300, yPx: 24 } },
+      ],
+    },
+    {
+      id: crypto.randomUUID(),
+      spanId: fadeStage.spanId,
+      property: 'opacity',
+      keyframes: [
+        { id: crypto.randomUUID(), frame: 0, value: 1 },
+        { id: crypto.randomUUID(), frame: 10, value: 0 },
+        { id: crypto.randomUUID(), frame: 20, value: 0 },
+        { id: crypto.randomUUID(), frame: 24, value: 1 },
+      ],
+    },
+  ];
+  const { content } = projectStudioPlayer(
+    graph,
+    { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'stage-focus.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const artwork = stage.getByRole('group', { name: 'Stage artwork', exact: true });
+    const first = playerButton(stage, 'Fade control');
+    const next = playerButton(stage, 'Move control');
+    const sprite = (id: string) => stage.locator(`[data-sprite-id="${id}"]`);
+
+    await playerButton(player, 'Play').click();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await playerButton(player, 'Pause').click();
+    await expect(player.getByLabel('Playback status')).toHaveText('Paused');
+    await first.focus();
+    await standalone.keyboard.press('Enter');
+    await expect(player.getByText('Live frame 10', { exact: true })).toBeVisible();
+    await expect(sprite(fade.spriteId)).toHaveAttribute('data-span-id', fade.spanId);
+    await expect(sprite(fade.spriteId)).toHaveAttribute('inert', '');
+    await expect(sprite(fade.spriteId)).toHaveCSS('opacity', '0');
+    await expect(next).toBeFocused();
+
+    await standalone.keyboard.press('Enter');
+    await expect(player.getByText('Live frame 20', { exact: true })).toBeVisible();
+    await expect(sprite(move.spriteId)).toHaveAttribute('data-span-id', move.spanId);
+    await expect(sprite(move.spriteId)).toHaveAttribute('inert', '');
+    await expect(sprite(move.spriteId)).toHaveCSS('left', '300px');
+    await expect(artwork).toBeFocused();
+    await expect(stage).toHaveCSS('outline-style', 'solid');
+
+    const reset = playerButton(player, 'Reset');
+    await reset.click();
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await playerButton(stage, 'Fade Stage').press('Enter');
+    await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
+    await expect(stage.locator('.studio-stage-artwork')).toHaveAttribute('inert', '');
+    await expect(sprite(fadeStage.spriteId)).toHaveCSS('opacity', '1');
+    await expect(stage).toBeFocused();
+    await expect(stage).toHaveCSS('outline-style', 'solid');
+
+    await reset.click();
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await first.evaluate((button) => {
+      // Move focus outside Stage before the Worker confirms the activation.
+      button.addEventListener(
+        'click',
+        () => document.querySelector<HTMLElement>('input[type=file]')?.focus(),
+        { once: true },
+      );
+    });
+    await first.press('Enter');
+    await expect(player.getByText('Live frame 10', { exact: true })).toBeVisible();
+    await expect(open).toBeFocused();
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

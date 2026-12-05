@@ -124,22 +124,43 @@ function StageActivationButton({
   children?: ReactNode;
   onActivate: (input: StageActivationInput) => void;
 }) {
-  const control = useRef<HTMLButtonElement>(null);
   const pointer = useRef<StageActivationInput>(undefined);
-  useLayoutEffect(() => {
-    const button = control.current;
-    return () => {
-      if (!button || document.activeElement !== button) return;
-      const artwork = button.closest<HTMLElement>('.studio-stage-layer');
-      requestAnimationFrame(() => {
-        if (!artwork?.isConnected || document.activeElement !== document.body) return;
-        const next = artwork.querySelector<HTMLButtonElement>(
-          'button.studio-stage-actor-action:not(:disabled), button.studio-stage-button:not(:disabled)',
-        );
-        (next ?? artwork).focus({ preventScroll: true });
-      });
-    };
-  }, []);
+  const control = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button || hidden) return;
+      // Detach before React makes a retained button inert or removes it from Stage.
+      return () => {
+        const ownerDocument = button.ownerDocument;
+        if (ownerDocument.activeElement !== button) return;
+        const artwork = button.closest<HTMLElement>('.studio-stage-artwork');
+        const stage = artwork?.closest<HTMLElement>('[data-studio-stage-focus-boundary]');
+        requestAnimationFrame(() => {
+          const active = ownerDocument.activeElement;
+          if (active !== ownerDocument.body && active !== button) return;
+          const target =
+            artwork?.isConnected && !artwork.closest('[hidden], [inert]') ? artwork : stage;
+          if (!target?.isConnected || target.closest('[hidden], [inert]')) return;
+          const actions = [
+            ...target.querySelectorAll<HTMLButtonElement>(
+              'button:is(.studio-stage-actor-action, .studio-stage-button):not(:disabled)',
+            ),
+          ].filter((candidate) => !candidate.closest('[hidden], [inert]'));
+          if (actions.includes(button)) {
+            button.focus({ preventScroll: true });
+            return;
+          }
+          const next = button.isConnected
+            ? actions.find(
+                (candidate) =>
+                  button.compareDocumentPosition(candidate) & Node.DOCUMENT_POSITION_FOLLOWING,
+              )
+            : undefined;
+          (next ?? actions[0] ?? target).focus({ preventScroll: true });
+        });
+      };
+    },
+    [hidden],
+  );
   return (
     <button
       ref={control}

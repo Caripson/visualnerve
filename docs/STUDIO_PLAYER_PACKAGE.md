@@ -10,6 +10,8 @@ Package authoring is available in the local Studio development preview. Start th
 2. Select the Score scenes, Explain steps, and Explore controls to publish. Choose the run seed, duration, and optional start marker or scenario. Select **Include saved model Behaviors** if the model should run its scripts.
 3. Choose **Review package**. Check the saved revision and starting Score scene, frame, and marker, when present. Review the included and referenced scenes, Explain steps, audience controls, media, physics, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
 4. Choose **Open audience preview** to open the reviewed package in a separate Player tab. The tab receives the exact ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
+
+Studio waits for Player to validate and open the reviewed ZIP. If the audience tab rejects the archive, the review shows the reason and keeps the same ZIP available for another preview or download.
 5. Choose **Download Player package** to save the same reviewed ZIP as `<project>-player.zip`.
 
 The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it.
@@ -109,6 +111,8 @@ An **Explain** step with published experiment controls can run the model without
 A Stage or Charts activation can resume the paused Explain step where it was selected. Changing steps applies the new step's playback settings immediately. A pending acknowledgement from the previous step leaves the new step's playback setting intact.
 
 A published Chart node with a saved **Go to marker** action is a playback control. Click or tap the node, or focus it and press Enter or Space. Stage jumps to the marker in the captured run. In **Explain**, the current step stays selected. Player replay includes the Chart input.
+
+When playback makes a focused Stage button invisible or moves it outside the presentation frame, keyboard focus moves to an available Stage action or to **Stage artwork**. When the artwork fades out entirely, the **Stage** region takes focus.
 
 On a paused or completed run, **Verify replay** reconstructs the captured run and compares its result with the displayed state. **Cancel replay** returns to the paused or completed state so you can continue. Player ends the verification after 30 seconds in the foreground without progress or a result. **Stop run** releases the worker and returns the presentation to Ready, including during verification.
 

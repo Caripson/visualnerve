@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { StudioPlayerContent } from './document';
 import { StudioStandalonePlayer } from './Player';
@@ -15,14 +15,44 @@ const base = new URL('./', location.href);
 
 function PlayerApp() {
   const [runtime, setRuntime] = useState<StudioPlayerRuntime>();
-  const [ready, setReady] = useState<{ content: StudioPlayerContent; key: number }>();
+  const [ready, setReady] = useState<{
+    content: StudioPlayerContent;
+    key: number;
+    mounted(): void;
+  }>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const pending = useRef<AbortController | undefined>(undefined);
   const main = useRef<HTMLElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
-  function load(work: (signal: AbortSignal) => Promise<StudioPlayerContent | undefined>) {
+  function install(content: StudioPlayerContent, signal: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+      signal.throwIfAborted();
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      const mounted = () => {
+        signal.removeEventListener('abort', abort);
+        if (!signal.aborted) resolve();
+      };
+      if (main.current?.contains(document.activeElement)) picker.current?.focus();
+      setReady((before) =>
+        signal.aborted ? before : { content, key: (before?.key ?? 0) + 1, mounted },
+      );
+    });
+  }
+
+  // The receiving tab confirms only after React commits the validated Player.
+  useLayoutEffect(() => ready?.mounted(), [ready]);
+
+  async function prepareRuntime(signal: AbortSignal) {
+    const available = await loadStudioPlayerRuntime(base, signal);
+    signal.throwIfAborted();
+    setRuntime(available);
+    return available;
+  }
+
+  function load(work: (signal: AbortSignal) => Promise<void>) {
     pending.current?.abort();
     const request = new AbortController();
     const signal = request.signal;
@@ -30,19 +60,12 @@ function PlayerApp() {
     setBusy(true);
     setError('');
     void work(signal)
-      .then(
-        (next) => {
-          if (signal.aborted || !next) return;
-          if (main.current?.contains(document.activeElement)) picker.current?.focus();
-          setReady((before) => ({ content: next, key: (before?.key ?? 0) + 1 }));
-        },
-        (cause) => {
-          if (!signal.aborted)
-            setError(
-              cause instanceof Error ? cause.message : 'The Player package could not be opened.',
-            );
-        },
-      )
+      .catch((cause) => {
+        if (!signal.aborted)
+          setError(
+            cause instanceof Error ? cause.message : 'The Player package could not be opened.',
+          );
+      })
       .finally(() => {
         if (!signal.aborted) setBusy(false);
       });
@@ -51,14 +74,21 @@ function PlayerApp() {
   useEffect(() => {
     const previewId = takeStudioPlayerPreviewId();
     load(async (signal) => {
-      const available = await loadStudioPlayerRuntime(base, signal);
-      signal.throwIfAborted();
-      setRuntime(available);
       if (previewId) {
-        const archive = await receiveStudioPlayerPreview(previewId, signal);
-        return openStudioPlayerPackage(archive, available, signal);
+        await receiveStudioPlayerPreview(
+          previewId,
+          signal,
+          prepareRuntime,
+          async (archive, available, lifetime) => {
+            const content = await openStudioPlayerPackage(archive, available, lifetime);
+            await install(content, lifetime);
+          },
+        );
+        return;
       }
-      return openHostedStudioPlayer(base, available, signal);
+      const available = await prepareRuntime(signal);
+      const content = await openHostedStudioPlayer(base, available, signal);
+      if (content) await install(content, signal);
     });
     return () => pending.current?.abort();
   }, []);
@@ -78,7 +108,11 @@ function PlayerApp() {
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = '';
-              if (file && runtime) load((signal) => openStudioPlayerPackage(file, runtime, signal));
+              if (file && runtime)
+                load(async (signal) => {
+                  const content = await openStudioPlayerPackage(file, runtime, signal);
+                  await install(content, signal);
+                });
             }}
           />
         </label>
