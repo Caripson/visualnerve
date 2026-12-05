@@ -248,6 +248,13 @@
   pointer-events: none;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .standalone-player .studio-stage-artwork:not([inert]) {
+    /* Cut intermediate fades while keeping the authored visibility boundaries. */
+    opacity: 1 !important;
+  }
+}
+
 .standalone-player .studio-stage-sprite {
   position: absolute;
   overflow: hidden;

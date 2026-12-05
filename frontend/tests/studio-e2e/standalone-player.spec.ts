@@ -652,7 +652,10 @@ test('plays saved transition opacity from an offline Player ZIP over the frame b
   await page.close();
 
   const hosting = await servePackage(archive.files, false);
-  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  const viewer = await browser.newContext({
+    serviceWorkers: 'block',
+    reducedMotion: 'no-preference',
+  });
   try {
     const standalone = await viewer.newPage();
     await standalone.goto(hosting.url);
@@ -669,13 +672,26 @@ test('plays saved transition opacity from an offline Player ZIP over the frame b
     await playerButton(player, 'Play').click();
     await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed');
     await expect(player.getByLabel('Active scenario', { exact: true })).toHaveText(scenarioName);
-    await expect(player.getByText('Live frame 31', { exact: true })).toBeVisible();
-    await expect(player.getByText('Simulation 1.050 s', { exact: true })).toBeVisible();
-    await expect(player.locator('.studio-stage-artwork')).toHaveCSS('opacity', '0.5');
+    const frame = player.getByText('Live frame 31', { exact: true });
+    const clock = player.getByText('Simulation 1.050 s', { exact: true });
+    const artwork = player.locator('.studio-stage-artwork');
+    await expect(frame).toBeVisible();
+    await expect(clock).toBeVisible();
+    await expect(artwork).toHaveCSS('opacity', '0.5');
+    const [worker] = standalone.workers();
+    expect(worker).toBeDefined();
     await expect(player.locator('[data-stage-frame]')).toHaveCSS(
       'background-color',
       'rgb(32, 48, 64)',
     );
+    await standalone.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(artwork).toHaveCSS('opacity', '1');
+    await expect(artwork).not.toHaveAttribute('inert');
+    await expect(frame).toBeVisible();
+    await expect(clock).toBeVisible();
+    expect(standalone.workers()).toEqual([worker]);
+    await standalone.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(artwork).toHaveCSS('opacity', '0.5');
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();
@@ -732,7 +748,7 @@ test('verifies Score WAV and video originals and plays them from an offline Play
   await page.close();
 
   const hosting = await servePackage(archive.files, false);
-  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  const viewer = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce' });
   try {
     const standalone = await viewer.newPage();
     await standalone.goto(hosting.url);
@@ -1114,6 +1130,7 @@ test('recovers keyboard focus when a Stage button hides during an offline Player
     await playerButton(stage, 'Fade Stage').press('Enter');
     await expect(player.getByText('Live frame 30', { exact: true })).toBeVisible();
     await expect(stage.locator('.studio-stage-artwork')).toHaveAttribute('inert', '');
+    await expect(stage.locator('.studio-stage-artwork')).toHaveCSS('opacity', '0');
     await expect(sprite(fadeStage.spriteId)).toHaveCSS('opacity', '1');
     await expect(stage).toBeFocused();
     await expect(stage).toHaveCSS('outline-style', 'solid');
