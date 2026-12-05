@@ -38,6 +38,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 ## Edit on Score, Stage and Cast
 
+- **Copy animated sprites.** Select one or more spans in Score. Choose **Edit → Copy Sprites**, then choose the destination channel and frame and select **Edit → Paste Sprites**. With focus in Score, use **Cmd/Ctrl + C** and **Cmd/Ctrl + V**. You can also use the span and cell context menus. The copies share the original Cast members and keep their animation, duration and spacing. Choose a destination with room for the entire selection. One Undo removes the group. If Studio creates a separate Behavior source to retarget IDs written in the script, review that source before enabling the copied attachment.
 - **Transitions.** Click a frame or drag a range on the **Transitions** track. Set the fade direction and duration in the dialog. Click a saved point to edit it.
 - **Frame scripts.** Click a frame on **Frame code**. Choose **New Behavior**, then **Save and attach** to save the source and attach it to that frame.
 - **Object scripts.** Right-click a Stage sprite or a Score span and choose **Script**. Inspector opens the selected sprite's Behaviors or the exact span's Behaviors. With either item focused, **Shift + F10** opens the same menu.

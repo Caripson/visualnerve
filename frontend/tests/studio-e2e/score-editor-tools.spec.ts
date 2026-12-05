@@ -232,21 +232,23 @@ test('requires pointer movement before a Score span can move', async ({ page }) 
   };
   // Selection can scroll Score. Put a different lane under the held pointer on purpose.
   const scrollToLaneUnderPointer = async (clientY: number, horizontalPixels: number) => {
-    await destinationLane.evaluate(
-      (lane, { clientY, horizontalPixels }) => {
-        const scroll = lane.closest('.studio-score-scroll')!;
-        const bounds = lane.getBoundingClientRect();
-        scroll.scrollTop += bounds.top + bounds.height / 2 - clientY;
-        scroll.scrollLeft += horizontalPixels;
-      },
-      { clientY, horizontalPixels },
+    const scrollLeft = await scrollport.evaluate(
+      (scroll, x) => scroll.scrollLeft + x,
+      horizontalPixels,
     );
     await expect
       .poll(() =>
-        destinationLane.evaluate((lane, clientY) => {
-          const bounds = lane.getBoundingClientRect();
-          return bounds.top <= clientY && clientY < bounds.bottom;
-        }, clientY),
+        destinationLane.evaluate(
+          (lane, { clientY, scrollLeft }) => {
+            const scroll = lane.closest('.studio-score-scroll')!;
+            const bounds = lane.getBoundingClientRect();
+            scroll.scrollTop += bounds.top + bounds.height / 2 - clientY;
+            scroll.scrollLeft = scrollLeft;
+            const moved = lane.getBoundingClientRect();
+            return moved.top <= clientY && clientY < moved.bottom;
+          },
+          { clientY, scrollLeft },
+        ),
       )
       .toBe(true);
   };
@@ -274,6 +276,7 @@ test('requires pointer movement before a Score span can move', async ({ page }) 
     const pointer = await grabSpan();
     await scrollToLaneUnderPointer(pointer.y + 8, 20);
     await page.mouse.move(pointer.x, pointer.y + 8);
+    await expect(destinationLane.locator('.studio-score-span-preview')).toHaveCount(1);
     await page.mouse.up();
     await expect(spanButton).toHaveAccessibleName(
       'Scheduled drawing, Destination lane, frames 4 through 9',
@@ -292,6 +295,7 @@ test('requires pointer movement before a Score span can move', async ({ page }) 
   await concurrentButton.tap();
   await expect(concurrentButton).toHaveAttribute('aria-pressed', 'true');
   await expect(spanButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('dialog', { name: 'Remove span', exact: true })).toHaveCount(0);
   expect(authored(await exportStudio(page)).spans).toEqual([
     { ...span, firstFrame: 3, endFrame: 9 },
     ...project.spans.slice(1),
@@ -528,4 +532,196 @@ test('creates the first Score layer from Cast by keyboard', async ({ page }) => 
       endFrame: saved.scenes[0].frameCount,
     },
   ]);
+});
+
+test('copies animated Score sprites as one undoable paste while retaining shared Cast', async ({
+  page,
+}) => {
+  const { envelope, primaryId, parallelId } = scoreFixture();
+  const fixture = authored(envelope);
+  const [primary, , concurrent] = fixture.spans;
+  concurrent.firstFrame = 2;
+  fixture.tracks = [
+    {
+      id: randomUUID(),
+      spanId: primary.id,
+      property: 'position',
+      keyframes: [
+        { id: randomUUID(), frame: 0, value: { xPx: 42, yPx: 34 }, easing: 'ease-in' },
+        { id: randomUUID(), frame: 4, value: { xPx: 120, yPx: 52 } },
+      ],
+    },
+    {
+      id: randomUUID(),
+      spanId: primary.id,
+      property: 'opacity',
+      keyframes: [
+        { id: randomUUID(), frame: 0, value: 0.4 },
+        { id: randomUUID(), frame: 4, value: 0.7 },
+      ],
+    },
+  ];
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
+  const channel = score.getByRole('button', { name: `Select channel ${parallel}`, exact: true });
+  const command = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+  await spanButton(primary.id).press('Enter');
+  await score.getByRole('button', { name: 'Select multiple spans', exact: true }).press('Enter');
+  await spanButton(concurrent.id).press('Enter');
+  await expect(spanButton(primary.id)).toHaveAttribute('aria-pressed', 'true');
+  await expect(spanButton(concurrent.id)).toHaveAttribute('aria-pressed', 'true');
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  await edit.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Score edit actions', exact: true });
+  await expect(menu.getByRole('menuitem', { name: 'Copy Sprites', exact: true })).toBeEnabled();
+  await expect(menu.getByRole('menuitem', { name: 'Paste Sprites', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+  await spanButton(concurrent.id).press(`${command}+c`);
+  await expect(
+    score.getByRole('status').filter({ hasText: /^Copied 2 sprite spans\.$/ }),
+  ).toBeVisible();
+
+  await channel.press('Enter');
+  await expect(channel).toHaveAttribute('aria-pressed', 'true');
+  await ruler.press('Home');
+  await ruler.press('PageUp');
+  await ruler.press('PageUp');
+  await ruler.press('ArrowLeft');
+  await ruler.press('ArrowLeft');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '18');
+  await ruler.press(`${command}+v`);
+  // The first span fits its lane. The later span overlaps the concurrent drawing.
+  await expect(score.getByRole('alert')).toContainText(parallel);
+  await expect(ruler).toBeFocused();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+
+  await ruler.press('Home');
+  for (let frame = 0; frame < 30; frame += 10) await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '30');
+  await ruler.press(`${command}+v`);
+  await expect(
+    score.getByRole('status').filter({ hasText: /^Pasted 2 sprite spans\.$/ }),
+  ).toBeVisible();
+  const focusedSpan = score.locator('[data-span-id] > button:focus');
+  await expect(focusedSpan).toHaveAttribute('aria-pressed', 'true');
+  const focusedId = await focusedSpan.evaluate(
+    (button) => button.closest<HTMLElement>('[data-span-id]')?.dataset.spanId,
+  );
+  const copied = authored(await exportStudio(page));
+  expect(copied.cast).toEqual(initial.cast);
+  expect(copied.channels).toEqual(initial.channels);
+  expect(copied.sprites).toHaveLength(initial.sprites.length + 2);
+  expect(copied.spans).toHaveLength(initial.spans.length + 2);
+
+  const clones = copied.sprites.filter(
+    ({ id }) => !initial.sprites.some((sprite) => sprite.id === id),
+  );
+  const sameCast = (sourceId: string) => {
+    const original = initial.sprites.find(({ id }) => id === sourceId)!;
+    return clones.find(({ castId }) => castId === original.castId)!;
+  };
+  const primaryCopy = sameCast(primaryId);
+  const concurrentCopy = sameCast(parallelId);
+  const spanOf = (spriteId: string) => copied.spans.find((span) => span.spriteId === spriteId)!;
+  const primarySpan = spanOf(primaryCopy.id);
+  const concurrentSpan = spanOf(concurrentCopy.id);
+  expect([primarySpan.id, concurrentSpan.id]).toContain(focusedId);
+  for (const [source, pasted] of [
+    [primary, primarySpan],
+    [concurrent, concurrentSpan],
+  ]) {
+    expect(initial.spans.some(({ id }) => id === pasted.id)).toBe(false);
+    expect(pasted).toMatchObject({
+      channelId: source.channelId,
+      firstFrame: source.firstFrame + 30,
+      endFrame: source.endFrame + 30,
+    });
+    await expect(spanButton(pasted.id)).toHaveAttribute('aria-pressed', 'true');
+  }
+  await expect(spanButton(primary.id)).toHaveAttribute('aria-pressed', 'false');
+  await expect(spanButton(concurrent.id)).toHaveAttribute('aria-pressed', 'false');
+
+  const tracks = copied.tracks?.filter(({ spanId }) => spanId === primarySpan.id);
+  expect(copied.tracks).toHaveLength(4);
+  expect(tracks).toHaveLength(2);
+  for (const source of initial.tracks!) {
+    const copy = tracks?.find(({ property }) => property === source.property)!;
+    expect(copy.id).not.toBe(source.id);
+    expect(copy.keyframes.map(({ id, ...keyframe }) => keyframe)).toEqual(
+      source.keyframes.map(({ id, ...keyframe }) => keyframe),
+    );
+    for (const { id } of copy.keyframes)
+      expect(source.keyframes.some((keyframe) => keyframe.id === id)).toBe(false);
+  }
+
+  const artwork = stageArtwork(page, primaryCopy.id);
+  await expect(artwork).toHaveCSS('left', '42px');
+  await expect(artwork).toHaveCSS('opacity', '0.4');
+  for (let frame = 30; frame < 34; frame++) await ruler.press('ArrowRight');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '34');
+  await expect(artwork).toHaveCSS('left', '120px');
+  await expect(artwork).toHaveCSS('top', '52px');
+  await expect(artwork).toHaveCSS('opacity', '0.7');
+  await expect(stageArtwork(page, concurrentCopy.id)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(spanButton(primarySpan.id)).toHaveCount(0);
+  await expect(spanButton(concurrentSpan.id)).toHaveCount(0);
+  await expect(artwork).toHaveCount(0);
+  expect(authored(await exportStudio(page))).toEqual(initial);
+
+  const lane = score.locator(`[data-channel-id="${concurrent.channelId}"]`);
+  const bounds = (await lane.boundingBox())!;
+  await lane.click({
+    button: 'right',
+    position: { x: (40.5 * bounds.width) / initial.scenes[0].frameCount, y: bounds.height / 2 },
+  });
+  await page
+    .getByRole('menu', { name: 'Score cell actions', exact: true })
+    .getByRole('menuitem', { name: 'Paste Sprites', exact: true })
+    .click();
+  await expect(ruler).toHaveAttribute('aria-valuenow', '40');
+  for (const [name, lane, start, end] of [
+    ['Scheduled drawing', editing, 40, 45],
+    ['Concurrent drawing', parallel, 42, 63],
+  ]) {
+    const pasted = score.getByRole('button', {
+      name: `${name}, ${lane}, frames ${start} through ${end}`,
+      exact: true,
+    });
+    await expect(pasted).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  const source = spanButton(primary.id);
+  await source.click({ button: 'right' });
+  const sourceMenu = page.getByRole('menu', { name: 'Score span actions', exact: true });
+  await expect(sourceMenu.getByRole('menuitem', { name: 'Script', exact: true })).toBeFocused();
+  await page.keyboard.press(`${command}+c`);
+  await expect(sourceMenu).toBeHidden();
+  await expect(source).toBeFocused();
+  await expect(
+    score.getByRole('status').filter({ hasText: /^Copied one sprite span\.$/ }),
+  ).toBeVisible();
+
+  const target = (await lane.boundingBox())!;
+  await lane.click({
+    button: 'right',
+    position: { x: (66.5 * target.width) / initial.scenes[0].frameCount, y: target.height / 2 },
+  });
+  const targetMenu = page.getByRole('menu', { name: 'Score cell actions', exact: true });
+  await expect(targetMenu).toBeVisible();
+  await page.keyboard.press(`${command}+v`);
+  await expect(targetMenu).toBeHidden();
+  await expect(ruler).toHaveAttribute('aria-valuenow', '66');
+  await expect(
+    score.getByRole('button', {
+      name: `Scheduled drawing, ${parallel}, frames 66 through 71`,
+      exact: true,
+    }),
+  ).toBeFocused();
 });

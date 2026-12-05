@@ -2,3 +2,8 @@
   width: min(9rem, calc(100vw - 8px));
   padding: 4px;
 }
+
+.studio-script-menu button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}

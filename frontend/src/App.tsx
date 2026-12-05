@@ -673,6 +673,14 @@ export function App() {
         }
         return;
       }
+      if (
+        modifier &&
+        !e.altKey &&
+        !e.shiftKey &&
+        ((key === 'c' && target?.closest('[data-score-clipboard-copy]')) ||
+          (key === 'v' && target?.closest('[data-score-clipboard-paste]')))
+      )
+        return;
       if (modifier && key === 'z') {
         e.preventDefault();
         e.shiftKey ? s.redo() : s.undo();

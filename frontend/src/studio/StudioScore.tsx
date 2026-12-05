@@ -36,7 +36,8 @@ import { StudioScoreFrameSelection } from './StudioScoreFrameSelection';
 import { StudioScoreKeyframeAdd, StudioScoreKeyframeTrack } from './StudioScoreKeyframes';
 import {
   scriptMenuAnchor,
-  StudioScriptMenu,
+  StudioContextMenu,
+  type StudioContextMenuItem,
   type StudioScriptMenuAnchor,
 } from './StudioScriptMenu';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
@@ -57,9 +58,12 @@ interface StudioScoreProps {
   selectedSpanId?: string;
   hiddenChannelIds?: ReadonlySet<string>;
   soloChannelId?: string;
+  spriteClipboardAvailable?: boolean;
   onSelect: (spriteId: string, spanId: string) => void;
   onSelectChannel?: (channelId?: string) => void;
   onOpenSpanScript?: (span: ScoreSpan) => void;
+  onCopySprites?: (spanIds: readonly string[]) => boolean | void;
+  onPasteSprites?: (channelId: string, frame: number) => readonly string[] | undefined;
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange, mediaVolume?: number) => void;
   onUpdateSpans?: (edits: StudioSpanRangeEdit[]) => void;
@@ -114,6 +118,13 @@ interface SpanDrag {
   pendingTap: boolean;
   movedHorizontally: boolean;
   movedVertically: boolean;
+  lastPreview?: {
+    clientX: number;
+    clientY: number;
+    scrollLeft: number;
+    scrollTop: number;
+    edits: StudioSpanRangeEdit[];
+  };
 }
 
 interface ScoreTimeline {
@@ -129,6 +140,14 @@ interface SpanSelection {
   primaryId: string;
   ids: string[];
 }
+
+type ScoreClipboardTarget = { channelId: string; frame: number };
+
+type ScoreActionMenu = StudioScriptMenuAnchor & { sceneId: string } & (
+    | { kind: 'edit' }
+    | { kind: 'cell'; target: ScoreClipboardTarget }
+    | { kind: 'span'; spanId: string; target: ScoreClipboardTarget }
+  );
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const zoomLevels = [50, 100, 150, 200, 300];
@@ -1141,9 +1160,12 @@ export function StudioScore({
   selectedSpanId,
   hiddenChannelIds,
   soloChannelId,
+  spriteClipboardAvailable,
   onSelect,
   onSelectChannel,
   onOpenSpanScript,
+  onCopySprites,
+  onPasteSprites,
   onAddChannel,
   onUpdateSpan,
   onUpdateSpans,
@@ -1179,8 +1201,10 @@ export function StudioScore({
     addButton: HTMLButtonElement | null;
   }>(undefined);
   const scrollport = useRef<HTMLDivElement>(null);
+  const pendingPasteFocus = useRef<string>(undefined);
   const tracks = useRef(new Map<string, HTMLDivElement>());
   const gesture = useRef<SpanDrag>(undefined);
+  const pendingTouchTap = useRef<string>(undefined);
   const scrub = useRef<{ sceneId: string; pointerId: number; frame: number }>(undefined);
   const keyboardFrame = useRef<{ sceneId: string; frame: number }>(undefined);
   const zoomScroll = useRef<number>(undefined);
@@ -1192,9 +1216,7 @@ export function StudioScore({
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string>();
   const [multiple, setMultiple] = useState(false);
   const [spanSelection, setSpanSelection] = useState<SpanSelection>();
-  const [spanScriptAnchor, setSpanScriptAnchor] = useState<
-    StudioScriptMenuAnchor & { sceneId: string; spanId: string }
-  >();
+  const [actionMenu, setActionMenu] = useState<ScoreActionMenu>();
   const [selectionError, setSelectionError] = useState('');
   const [preview, setPreview] = useState<StudioSpanRangeEdit[]>();
   const [castPreview, setCastPreview] = useState<{ channelId: string; firstFrame: number }>();
@@ -1211,11 +1233,19 @@ export function StudioScore({
     [scenes, projectChannels, projectSpans, sceneId],
   );
   const { scene, channels, spansByChannel, spans } = timeline;
-  const scriptSpan =
-    onOpenSpanScript && spanScriptAnchor?.sceneId === sceneId
-      ? spans.get(spanScriptAnchor.spanId)
-      : undefined;
-  const closeSpanScriptMenu = useCallback(() => setSpanScriptAnchor(undefined), []);
+  const activeMenu = actionMenu?.sceneId === sceneId ? actionMenu : undefined;
+  const menuSpan = activeMenu?.kind === 'span' ? spans.get(activeMenu.spanId) : undefined;
+  const closeActionMenu = useCallback(() => setActionMenu(undefined), []);
+  useLayoutEffect(() => {
+    const id = pendingPasteFocus.current;
+    if (!id) return;
+    const control = scrollport.current?.querySelector<HTMLButtonElement>(
+      `[data-span-id="${id}"] > button`,
+    );
+    if (!control) return;
+    pendingPasteFocus.current = undefined;
+    control.focus();
+  });
   const { sprites: projectSprites, audioClips: projectAudioClips } = project;
   const sprites = useMemo(
     () => new Map(projectSprites.map((sprite) => [sprite.id, sprite])),
@@ -1446,6 +1476,69 @@ export function StudioScore({
     onSelect(span?.spriteId ?? '', span?.id ?? '');
   };
 
+  const clipboardEditable = !!(onCopySprites || onPasteSprites);
+  const pasteAvailable = !!(onPasteSprites && spriteClipboardAvailable && channels.length);
+  const copySpanIds = (span?: ScoreSpan): string[] => {
+    if (span && !selectedIds.has(span.id)) return [span.id];
+    if (!span && selectedAudio) return [];
+    return selectedSpans.map(({ id }) => id);
+  };
+  const clipboardTarget = (control?: HTMLElement): ScoreClipboardTarget | undefined => {
+    const channelId =
+      control?.closest<HTMLElement>('[data-channel-id]')?.dataset.channelId ??
+      selectedChannel?.id ??
+      channels[0]?.id;
+    return channelId ? { channelId, frame: displayedFrame } : undefined;
+  };
+
+  const pasteSprites = (target: ScoreClipboardTarget) => {
+    const ids = onPasteSprites?.(target.channelId, target.frame);
+    const primaryId = ids?.[0];
+    if (!ids || !primaryId) return;
+    pendingPasteFocus.current = primaryId;
+    setSelectedAudioId(undefined);
+    selectChannel();
+    setSpanSelection(ids.length > 1 ? { sceneId, primaryId, ids: [...ids] } : undefined);
+  };
+
+  const clipboardShortcut = (event: KeyboardEvent<HTMLElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.altKey ||
+      event.shiftKey ||
+      !(event.target instanceof HTMLElement) ||
+      event.target.closest(
+        'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[data-node-scroll]',
+      )
+    )
+      return;
+    const key = event.key.toLowerCase();
+    if (!(key === 'c' && onCopySprites) && !(key === 'v' && onPasteSprites)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    // React bubbles the portaled menu's key events through Score even though the DOM does not.
+    const menu = activeMenu && event.target.closest('[role="menu"]') ? activeMenu : undefined;
+    let act: (() => void) | undefined;
+    if (key === 'c' && onCopySprites) {
+      const spanId = event.target.closest<HTMLElement>('[data-span-id]')?.dataset.spanId;
+      const focusedSpan = spanId ? spans.get(spanId) : undefined;
+      const ids = copySpanIds(menu?.kind === 'span' ? menuSpan : focusedSpan);
+      if (ids.length) act = () => onCopySprites(ids);
+    } else if (key === 'v' && pasteAvailable) {
+      const target = menu && menu.kind !== 'edit' ? menu.target : clipboardTarget(event.target);
+      if (target) act = () => pasteSprites(target);
+    }
+    if (!act) return;
+    if (menu) {
+      closeActionMenu();
+      menu.control.focus({ preventScroll: true });
+    }
+    act();
+  };
+
   const toggleSpan = (span: ScoreSpan) => {
     if (selectedIds.has(span.id)) {
       const others = selectedSpans.filter(({ id }) => id !== span.id);
@@ -1483,12 +1576,14 @@ export function StudioScore({
 
   const begin = (event: PointerEvent<HTMLElement>, span: ScoreSpan, mode: DragMode) => {
     if (event.button !== 0 || gesture.current || scrub.current?.sceneId === sceneId) return;
+    pendingTouchTap.current = undefined;
     if (mode === 'move' && onUpdateSpans && (event.shiftKey || event.metaKey || event.ctrlKey)) {
       toggleSpan(span);
       return;
     }
     const selection = selectedIds.has(span.id) ? selectedSpans : [span];
-    const pendingTap = mode === 'move' && (multiple || selection.length > 1);
+    const pendingTap =
+      mode === 'move' && (event.pointerType === 'touch' || multiple || selection.length > 1);
     gesture.current = {
       timeline,
       spans: selection,
@@ -1540,6 +1635,13 @@ export function StudioScore({
     if (!drag || drag.pointerId !== event.pointerId || drag.timeline !== timeline) return;
     const edits = rangesAtPointer(event, drag);
     if (!edits) return;
+    drag.lastPreview = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      scrollLeft: scrollport.current?.scrollLeft ?? 0,
+      scrollTop: scrollport.current?.scrollTop ?? 0,
+      edits,
+    };
     if (drag.pendingTap) {
       drag.pendingTap = false;
       selectSpan(drag.anchor, drag.spans);
@@ -1552,11 +1654,26 @@ export function StudioScore({
   const finishDrag = (event: PointerEvent, apply: boolean) => {
     const drag = gesture.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!apply || drag.timeline !== timeline) {
+      cancelDrag();
+      return;
+    }
+    const last = drag.lastPreview;
+    // The preview can move the Score panel without moving the pointer inside it.
+    const atLastPreview =
+      last &&
+      last.clientX === event.clientX &&
+      last.clientY === event.clientY &&
+      last.scrollLeft === (scrollport.current?.scrollLeft ?? 0) &&
+      last.scrollTop === (scrollport.current?.scrollTop ?? 0);
+    const edits = atLastPreview ? last.edits : rangesAtPointer(event, drag);
     cancelDrag();
-    if (!apply || drag.timeline !== timeline) return;
-    const edits = rangesAtPointer(event, drag);
     if (!edits) {
-      if (drag.pendingTap) spanTap(drag.anchor, !!onUpdateSpans && multiple);
+      if (drag.pendingTap) {
+        // Let the browser finish the touch click before selecting a potentially taller editor.
+        if (event.pointerType === 'touch') pendingTouchTap.current = drag.anchor.id;
+        else spanTap(drag.anchor, !!onUpdateSpans && multiple);
+      }
       return;
     }
     if (drag.pendingTap) selectSpan(drag.anchor, drag.spans);
@@ -1739,9 +1856,26 @@ export function StudioScore({
     selectPlacement(event: ReactMouseEvent<HTMLDivElement>, id: string) {
       if (event.target !== event.currentTarget || !onPreviewFrame) return;
       const frame = frameAt(event.clientX, event.currentTarget);
+      if (clipboardEditable) event.currentTarget.focus({ preventScroll: true });
       selectChannel(id);
       keyboardFrame.current = { sceneId, frame };
       onPreviewFrame(frame);
+    },
+    openCellMenu(
+      event: ReactMouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>,
+      channelId: string,
+    ) {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const pointer = 'clientX' in event ? event : undefined;
+      const frame = pointer ? frameAt(pointer.clientX, event.currentTarget) : displayedFrame;
+      setActionMenu({
+        ...scriptMenuAnchor(event.currentTarget, pointer),
+        sceneId,
+        kind: 'cell',
+        target: { channelId, frame },
+      });
     },
     updateDrag,
     finishDrag,
@@ -1753,20 +1887,29 @@ export function StudioScore({
     onToggleChannelSolo,
     onMoveKeyframe,
     openKeyframe,
-    openSpanScriptMenu(
+    openSpanMenu(
       event: ReactMouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>,
       span: ScoreSpan,
     ) {
       event.preventDefault();
       event.stopPropagation();
-      setSpanScriptAnchor({
-        ...scriptMenuAnchor(event.currentTarget, 'clientX' in event ? event : undefined),
+      const pointer = 'clientX' in event ? event : undefined;
+      const track = tracks.current.get(span.channelId);
+      setActionMenu({
+        ...scriptMenuAnchor(event.currentTarget, pointer),
         sceneId,
+        kind: 'span',
         spanId: span.id,
+        target: {
+          channelId: span.channelId,
+          frame: pointer && track ? frameAt(pointer.clientX, track) : span.firstFrame,
+        },
       });
     },
     clickSpan(event: ReactMouseEvent<HTMLButtonElement>, span: ScoreSpan) {
-      if (event.detail === 0 && !gesture.current)
+      const touchTap = pendingTouchTap.current === span.id;
+      pendingTouchTap.current = undefined;
+      if ((event.detail === 0 || touchTap) && !gesture.current)
         spanTap(
           span,
           canUpdateRanges && (multiple || event.shiftKey || event.metaKey || event.ctrlKey),
@@ -1787,9 +1930,15 @@ export function StudioScore({
   const canToggleSolo = !!onToggleChannelSolo;
   const canDropBehavior = !!onDropBehavior;
   const canRemoveSpan = !!onRemoveSpan;
-  const canOpenSpanScript = !!onOpenSpanScript;
+  const canCopyOnSpan = !!onCopySprites;
+  const canOpenSpanMenu = !!onOpenSpanScript || clipboardEditable;
   const spanShortcuts =
-    [canRemoveSpan && 'Delete Backspace', canOpenSpanScript && 'Shift+F10']
+    [
+      canRemoveSpan && 'Delete Backspace',
+      canOpenSpanMenu && 'Shift+F10',
+      canCopyOnSpan && 'Control+C Meta+C',
+      pasteAvailable && 'Control+V Meta+V',
+    ]
       .filter(Boolean)
       .join(' ') || undefined;
   const canEditKeyframe = !!onEditKeyframe;
@@ -1828,9 +1977,23 @@ export function StudioScore({
             <div
               className="studio-score-track"
               data-channel-id={channel.id}
+              tabIndex={clipboardEditable ? -1 : undefined}
               onClick={
                 canSelectChannel
                   ? (event) => channelEvents.current.selectPlacement(event, channel.id)
+                  : undefined
+              }
+              onContextMenu={
+                clipboardEditable
+                  ? (event) => channelEvents.current.openCellMenu(event, channel.id)
+                  : undefined
+              }
+              onKeyDown={
+                clipboardEditable
+                  ? (event) => {
+                      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+                        channelEvents.current.openCellMenu(event, channel.id);
+                    }
                   : undefined
               }
               ref={(track) => {
@@ -1939,24 +2102,24 @@ export function StudioScore({
                       type="button"
                       aria-label={`${name}, ${channel.name}, frames ${span.firstFrame} through ${span.endFrame - 1}`}
                       aria-pressed={selectedIds.has(span.id)}
-                      aria-haspopup={canOpenSpanScript ? 'menu' : undefined}
-                      aria-expanded={canOpenSpanScript ? scriptSpan?.id === span.id : undefined}
+                      aria-haspopup={canOpenSpanMenu ? 'menu' : undefined}
+                      aria-expanded={canOpenSpanMenu ? menuSpan?.id === span.id : undefined}
                       aria-describedby={shortcuts}
                       aria-keyshortcuts={spanShortcuts}
                       title={`${name} · [${span.firstFrame}, ${span.endFrame})`}
                       onClick={(event) => channelEvents.current.clickSpan(event, span)}
                       onPointerDown={(event) => channelEvents.current.begin(event, span, 'move')}
                       onContextMenu={
-                        canOpenSpanScript
-                          ? (event) => channelEvents.current.openSpanScriptMenu(event, span)
+                        canOpenSpanMenu
+                          ? (event) => channelEvents.current.openSpanMenu(event, span)
                           : undefined
                       }
                       onKeyDown={(event) => {
                         if (
-                          canOpenSpanScript &&
+                          canOpenSpanMenu &&
                           (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
                         )
-                          channelEvents.current.openSpanScriptMenu(event, span);
+                          channelEvents.current.openSpanMenu(event, span);
                         else channelEvents.current.moveOnKey(event, span);
                       }}
                     >
@@ -2024,22 +2187,24 @@ export function StudioScore({
   }, [
     activeChannelId,
     audioSelected,
+    canCopyOnSpan,
     canDropBehavior,
     canEditKeyframe,
     canMoveKeyframe,
-    canOpenSpanScript,
+    canOpenSpanMenu,
     canSelectChannel,
     canToggleHidden,
     canToggleSolo,
     castPreview,
     channels,
+    clipboardEditable,
     diagramId,
     hiddenChannelIds,
     keyframeTracks,
     pixelsPerFrame,
     preview,
     previewSolo,
-    scriptSpan?.id,
+    menuSpan?.id,
     selectedIds,
     selectedKeyframeId,
     selectedSpan,
@@ -2054,12 +2219,42 @@ export function StudioScore({
 
   if (!scene) return null;
 
+  const menuItems: StudioContextMenuItem[] = [];
+  const menuTarget =
+    activeMenu && (activeMenu.kind === 'edit' ? clipboardTarget() : activeMenu.target);
+  const defaultCopyIds = copySpanIds();
+  if (menuSpan && onOpenSpanScript)
+    menuItems.push({ label: 'Script', choose: () => onOpenSpanScript(menuSpan) });
+  if (activeMenu && clipboardEditable && (activeMenu.kind !== 'span' || menuSpan)) {
+    const ids = menuSpan ? copySpanIds(menuSpan) : defaultCopyIds;
+    menuItems.push(
+      {
+        label: 'Copy Sprites',
+        disabled: !onCopySprites || !ids.length,
+        keyShortcuts: 'Control+C Meta+C',
+        choose: () => onCopySprites?.(ids),
+      },
+      {
+        label: 'Paste Sprites',
+        disabled:
+          !pasteAvailable || !menuTarget || !channels.some(({ id }) => id === menuTarget.channelId),
+        keyShortcuts: 'Control+V Meta+V',
+        choose: () => {
+          if (menuTarget) pasteSprites(menuTarget);
+        },
+      },
+    );
+  }
+
   return (
     <section
       className="studio-score"
       aria-labelledby={heading}
       data-multiple-spans={selectedSpans.length > 1 || undefined}
       data-channel-preview={Boolean(onToggleChannelHidden || onToggleChannelSolo) || undefined}
+      data-score-clipboard-copy={!!onCopySprites || undefined}
+      data-score-clipboard-paste={!!onPasteSprites || undefined}
+      onKeyDown={clipboardEditable ? clipboardShortcut : undefined}
       onDragOver={(event) => {
         if (claimStudioBehaviorDrag(event, 'none')) setBehaviorPreview(undefined);
       }}
@@ -2067,12 +2262,13 @@ export function StudioScore({
         if (claimStudioBehaviorDrag(event, 'none')) setBehaviorPreview(undefined);
       }}
     >
-      {onOpenSpanScript && scriptSpan && spanScriptAnchor && (
-        <StudioScriptMenu
-          anchor={spanScriptAnchor}
-          label="Score span actions"
-          close={closeSpanScriptMenu}
-          open={() => onOpenSpanScript(scriptSpan)}
+      {activeMenu && menuItems.length > 0 && (
+        <StudioContextMenu
+          anchor={activeMenu}
+          label={`Score ${activeMenu.kind} actions`}
+          close={closeActionMenu}
+          items={menuItems}
+          scoreClipboardScope={{ copy: !!onCopySprites, paste: !!onPasteSprites }}
         />
       )}
       <header className="studio-score-header">
@@ -2080,6 +2276,21 @@ export function StudioScore({
         <span className="studio-score-scene" title={scene.name}>
           {scene.name}
         </span>
+        {clipboardEditable && (
+          <button
+            type="button"
+            aria-label="Edit Score"
+            aria-haspopup="menu"
+            aria-expanded={activeMenu?.kind === 'edit'}
+            onClick={(event) => {
+              if (activeMenu?.kind === 'edit') closeActionMenu();
+              else
+                setActionMenu({ ...scriptMenuAnchor(event.currentTarget), sceneId, kind: 'edit' });
+            }}
+          >
+            Edit
+          </button>
+        )}
         {hasTimeline && (
           <label className="studio-score-zoom">
             Zoom
