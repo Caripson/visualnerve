@@ -131,6 +131,14 @@ interface StudioPreviewRequest {
   signal?: AbortSignal;
   isCurrent?: () => boolean;
 }
+interface StudioExplainStartRequest {
+  runId?: string;
+  signal: AbortSignal;
+  pauseAtStart?: boolean;
+}
+type StudioStartRequest =
+  | (StudioPreviewRequest & { kind: 'preview'; position: StudioScorePosition })
+  | (StudioExplainStartRequest & { kind: 'explain' });
 interface LiveStudioRun {
   view: StudioSimulationView;
   origin: 'ui' | 'api';
@@ -173,12 +181,15 @@ interface LiveRun {
   unsavedArchive?: { run: SimulationRunInfo; state?: SimulationState; requireExisting?: boolean };
 }
 export const simulationRuntimeLimits = { cachedRuns: 60, activeRuns: 4 };
-const studioPreviewStartupTimeoutMs = 10_000;
+const studioStartupTimeoutMs = 10_000;
 
 type BehaviorAuthority = () => boolean;
 
 function studioStartCancelled() {
-  return new StorageError(409, 'Studio playback was cancelled. Use the current Score preview.');
+  return new StorageError(
+    409,
+    'Studio playback was cancelled. Try again from the current Score state.',
+  );
 }
 
 function sameScorePosition(left: StudioScorePosition | undefined, right: StudioScorePosition) {
@@ -203,10 +214,18 @@ function sameScorePreviewProject(
   return JSON.stringify(leftContent) === JSON.stringify(rightContent);
 }
 
-function requirePreviewStartup(view: StudioSimulationView, position: StudioScorePosition) {
+function requireHealthyStudioStart(view: StudioSimulationView) {
   const { state, error } = view;
-  const failure = error ?? state?.behaviorFault?.message;
+  const failure =
+    error ??
+    state?.behaviorFault?.message ??
+    (state?.status === 'failed' ? (state.message ?? 'The Studio run failed to start.') : undefined);
   if (failure !== undefined) throw new StorageError(500, failure);
+}
+
+function requireStudioStartup(view: StudioSimulationView, position?: StudioScorePosition) {
+  requireHealthyStudioStart(view);
+  const { state } = view;
   if (
     state?.status !== 'paused' ||
     state.preview ||
@@ -214,9 +233,14 @@ function requirePreviewStartup(view: StudioSimulationView, position: StudioScore
     !state.score ||
     state.score.started !== false ||
     state.score.fault ||
-    !sameScorePosition(state.score.position, position)
+    (position && !sameScorePosition(state.score.position, position))
   )
-    throw new StorageError(500, 'Studio worker did not initialize at the selected preview frame.');
+    throw new StorageError(
+      500,
+      position
+        ? 'Studio worker did not initialize at the selected preview frame.'
+        : 'Studio worker did not initialize the new Explain run.',
+    );
 }
 
 function behaviorAuthorityError(diagramId: string, authority?: BehaviorAuthority) {
@@ -393,21 +417,41 @@ export class SimulationService {
     input: StudioPreviewStart,
     request: StudioPreviewRequest,
   ): Promise<StudioSimulationView> {
-    return this.startStudioRun(graph, { ...input }, { ...request, position: { ...input.start } });
+    return this.startStudioRun(
+      graph,
+      { ...input },
+      { ...request, kind: 'preview', position: { ...input.start } },
+    );
+  }
+
+  startStudioForExplain(
+    graph: Graph,
+    input: StudioSimulationStart,
+    request: StudioExplainStartRequest,
+  ): Promise<StudioSimulationView> {
+    return this.startStudioRun(
+      graph,
+      { ...input, baseVersion: graph.diagram.version },
+      {
+        ...request,
+        kind: 'explain',
+      },
+    );
   }
 
   private async startStudioRun(
     graph: Graph,
     input: StudioSimulationStart,
-    preview?: StudioPreviewRequest & { position: StudioScorePosition },
+    request?: StudioStartRequest,
   ): Promise<StudioSimulationView> {
+    const preview = request?.kind === 'preview' ? request : undefined;
     const { id: diagramId, version: diagramVersion } = graph.diagram;
     if (!studioDevEnabled || collaborationPermissions.role(diagramId))
       throw new StorageError(
         403,
         'Studio playback requires the local Studio development workspace.',
       );
-    if (this.studioStarts.has(diagramId) || (!preview && this.studioRuns.has(diagramId)))
+    if (this.studioStarts.has(diagramId) || (!request && this.studioRuns.has(diagramId)))
       throw new StorageError(409, 'This Studio project already has a live runtime.');
     if (input.baseVersion !== undefined && diagramVersion !== input.baseVersion)
       throw new StorageError(
@@ -421,9 +465,15 @@ export class SimulationService {
         'Create a Score scene or Explore control before starting Studio.',
       );
     const previous = this.studioRuns.get(diagramId);
-    function checkPreviewRequest(active: LiveStudioRun | undefined) {
+    function checkRequest(active: LiveStudioRun | undefined) {
+      request?.signal?.throwIfAborted();
+      if (request?.kind === 'explain') {
+        if (active !== previous || active?.view.id !== request.runId)
+          throw new StorageError(409, 'The Score run changed while entering this Explain step.');
+        if (active?.view.state?.behaviorFault)
+          throw new StorageError(409, active.view.state.behaviorFault.message);
+      }
       if (!preview) return;
-      preview.signal?.throwIfAborted();
       if (preview.isCurrent && !preview.isCurrent()) throw studioStartCancelled();
       if (
         active !== previous ||
@@ -438,7 +488,7 @@ export class SimulationService {
       )
         throw new StorageError(409, 'The paused Score preview changed. Preview the frame again.');
     }
-    checkPreviewRequest(previous);
+    checkRequest(previous);
     if (preview) {
       if (input.baseVersion === undefined)
         throw new StorageError(428, 'Save the Studio project before starting from its preview.');
@@ -556,7 +606,7 @@ export class SimulationService {
         throw studioStartCancelled();
       if (collaborationPermissions.role(diagramId))
         throw new StorageError(403, 'Studio playback requires a local project.');
-      checkPreviewRequest(this.studioRuns.get(diagramId));
+      checkRequest(this.studioRuns.get(diagramId));
       previous?.operation.signal.throwIfAborted();
       previous?.bridgeGrant?.throwIfAborted();
       if (previous?.behaviorAuthority)
@@ -595,13 +645,13 @@ export class SimulationService {
       await operation.check();
       checkStart();
       if (!current) throw new StorageError(404, 'Studio project does not exist.');
-      if (preview) checkRevision(current.diagram);
+      if (request) checkRevision(current.diagram);
       // An admitted run can retain its inputs across saves that do not alter its capture.
       if (
         JSON.stringify(current.diagram.settings.studio) !== JSON.stringify(capture.project) ||
         JSON.stringify(current.simulation ?? createEmptySimulationModel()) !==
           JSON.stringify(capture.model) ||
-        (preview && !sameStageChart(stageChart, captureStudioStageChart(current, capture.project)))
+        (request && !sameStageChart(stageChart, captureStudioStageChart(current, capture.project)))
       )
         throw new StorageError(
           409,
@@ -658,30 +708,37 @@ export class SimulationService {
         abort: () => this.stopStudio(diagramId, id),
       };
       live = entry;
-      if (preview) {
+      if (request) {
         const signal = AbortSignal.any([
           start.signal,
           operation.signal,
           ...[
-            preview.signal,
+            request.signal,
             bridgeGrant,
             previous?.operation.signal,
             previous?.bridgeGrant,
           ].filter((signal): signal is AbortSignal => signal !== undefined),
         ]);
-        await this.awaitStudioPreviewStartup(entry, capture, preview.position, signal);
-        await operation.check();
-        await operation.storage.atomic('r', ['settings', 'diagrams'], async (scope) => {
-          await checkSettings(scope);
-          checkRevision(await scope.diagrams.get(diagramId));
-          await input.beforeWrite?.(scope);
-        });
-        checkStart();
-        if (behaviorAuthority) {
-          assertBehaviorAuthority(diagramId, behaviorAuthority);
-          assertBehaviorAuthority(diagramId, captureBehaviorAuthority(diagramId, reviewedSources));
-        }
-        requirePreviewStartup(entry.view, preview.position);
+        const checkCandidate = async () => {
+          await entry.operation.check();
+          await entry.operation.storage.atomic('r', ['settings', 'diagrams'], async (scope) => {
+            await checkSettings(scope);
+            checkRevision(await scope.diagrams.get(diagramId));
+            await input.beforeWrite?.(scope);
+          });
+          checkStart();
+          if (behaviorAuthority) {
+            assertBehaviorAuthority(diagramId, behaviorAuthority);
+            assertBehaviorAuthority(
+              diagramId,
+              captureBehaviorAuthority(diagramId, reviewedSources),
+            );
+          }
+        };
+        await this.awaitStudioStartup(entry, capture, request, signal, checkCandidate);
+        await checkCandidate();
+        if (preview) requireStudioStartup(entry.view, preview.position);
+        else requireHealthyStudioStart(entry.view);
         // Keep the existing cross-tab lease held until the replacement owns it.
         if (previous) {
           entry.ownership = previous.ownership;
@@ -692,7 +749,11 @@ export class SimulationService {
       operation.signal.addEventListener('abort', entry.abort, { once: true });
       bridgeGrant?.addEventListener('abort', entry.abort, { once: true });
       if (previous) this.disposeStudioRun(previous);
-      if (!preview)
+      if (request)
+        void entry.ownership
+          ?.setPaused(entry.view.state?.status !== 'running')
+          .catch(() => undefined);
+      else
         entry.client = createStudioSimulationClient(capture, (update) =>
           this.publishStudioUpdate(entry, update),
         );
@@ -738,48 +799,73 @@ export class SimulationService {
     this.emit();
   }
 
-  private awaitStudioPreviewStartup(
+  private async awaitStudioStartup(
     entry: LiveStudioRun,
     capture: StudioRunCapture,
-    position: StudioScorePosition,
+    request: StudioStartRequest,
     signal: AbortSignal,
+    checkCandidate: () => Promise<void>,
   ) {
-    return new Promise<void>((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', abort);
-      };
-      const fail = (error: unknown) => {
-        cleanup();
-        reject(error);
-      };
-      const abort = () => fail(signal.reason);
-      const timer = setTimeout(
-        () => fail(new StorageError(504, 'Studio worker did not confirm the preview start.')),
-        studioPreviewStartupTimeoutMs,
-      );
-      if (signal.aborted) return abort();
-      signal.addEventListener('abort', abort, { once: true });
-      try {
-        entry.client = createStudioSimulationClient(capture, (update) => {
-          if (this.studioRuns.get(entry.view.diagramId) === entry) {
-            this.publishStudioUpdate(entry, update);
-            return;
-          }
-          if (signal.aborted || (update.kind === 'studio-state' && update.periodic)) return;
-          this.updateStudioView(entry, update);
+    let inspect: (() => void) | undefined;
+    const wait = (ready: (state: StudioRunState) => boolean, timeout: string) =>
+      new Promise<void>((resolve, reject) => {
+        const finish = (error?: unknown) => {
+          inspect = undefined;
+          clearTimeout(timer);
+          signal.removeEventListener('abort', abort);
+          if (error === undefined) resolve();
+          else reject(error);
+        };
+        const abort = () => finish(signal.reason);
+        const timer = setTimeout(
+          () => finish(new StorageError(504, timeout)),
+          studioStartupTimeoutMs,
+        );
+        inspect = () => {
           try {
-            requirePreviewStartup(entry.view, position);
-            cleanup();
-            resolve();
+            signal.throwIfAborted();
+            requireHealthyStudioStart(entry.view);
+            if (entry.view.state && ready(entry.view.state)) finish();
           } catch (error) {
-            fail(error);
+            finish(error);
           }
-        });
-      } catch (error) {
-        fail(error);
+        };
+        signal.addEventListener('abort', abort, { once: true });
+        inspect();
+      });
+
+    signal.throwIfAborted();
+    entry.client = createStudioSimulationClient(capture, (update) => {
+      if (this.studioRuns.get(entry.view.diagramId) === entry) {
+        this.publishStudioUpdate(entry, update);
+        return;
       }
+      if (
+        signal.aborted ||
+        (request.kind === 'preview' && update.kind === 'studio-state' && update.periodic)
+      )
+        return;
+      this.updateStudioView(entry, update);
+      inspect?.();
     });
+    const preview = request.kind === 'preview';
+    await wait(
+      () => true,
+      preview
+        ? 'Studio worker did not confirm the preview start.'
+        : 'Studio worker did not confirm the new Explain run.',
+    );
+    requireStudioStartup(entry.view, preview ? request.position : undefined);
+    if (request.kind === 'explain' && request.pauseAtStart !== undefined) {
+      await checkCandidate();
+      signal.throwIfAborted();
+      requireHealthyStudioStart(entry.view);
+      entry.client.send({ kind: 'studio-explain-marker', pause: request.pauseAtStart });
+      await wait(
+        (state) => state.score.started && (!request.pauseAtStart || state.status === 'paused'),
+        'Score did not confirm the Explain step.',
+      );
+    }
   }
 
   studioControlSignal(diagramId: string, id: string) {

@@ -84,6 +84,73 @@ async function scoreSeconds(score: Locator) {
   return Number(tick?.match(/[\d.]+/)?.[0]);
 }
 
+test('preserves the current Score run when an Explain reset cannot enter its marker', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    let explainCommands = 0;
+    window.Worker = class extends NativeWorker {
+      override postMessage(
+        message: { kind?: string; requestId?: string },
+        transfer?: Transferable[] | StructuredSerializeOptions,
+      ) {
+        if (
+          (message.kind === 'studio-explain-command' || message.kind === 'studio-explain-marker') &&
+          ++explainCommands === 2
+        ) {
+          const failure = 'Test: the replacement marker was rejected.';
+          queueMicrotask(() =>
+            this.dispatchEvent(
+              new MessageEvent('message', {
+                data: message.requestId
+                  ? {
+                      kind: 'studio-explain-result',
+                      requestId: message.requestId,
+                      error: { status: 409, message: failure },
+                    }
+                  : { kind: 'error', message: failure },
+              }),
+            ),
+          );
+          return;
+        }
+        if (Array.isArray(transfer)) super.postMessage(message, transfer);
+        else super.postMessage(message, transfer);
+      }
+    };
+  });
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(queue);
+  const explain = await openExplain(page);
+  await addStep(explain, { title: 'Review rush', instruction: '', marker: 'Rush', reset: true });
+  await addStep(explain, {
+    title: 'Restore normal day',
+    instruction: '',
+    marker: 'Normalday',
+    reset: true,
+  });
+  await explain
+    .getByRole('combobox', { name: 'Explain step' })
+    .selectOption({ label: 'Review rush' });
+  await explain.getByRole('button', { name: 'Preview saved step', exact: true }).click();
+
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await expect(player.getByText('Experiment paused', { exact: true })).toBeVisible();
+  await expect(score.getByText('Live frame 30', { exact: true })).toBeVisible();
+  const frozen = await scoreSeconds(score);
+
+  await player.getByRole('button', { name: 'Next Explain step', exact: true }).click();
+  await expect(player.getByText('Test: the replacement marker was rejected.')).toBeVisible();
+  await expect(score.getByText('Live frame 30', { exact: true })).toBeVisible();
+  await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+  expect(await scoreSeconds(score)).toBe(frozen);
+  await player.getByRole('button', { name: 'Close diagram player', exact: true }).click();
+  await score.getByRole('button', { name: 'Verify replay', exact: true }).press('Enter');
+  await expect(score.getByText(/^Replay verified at /)).toBeVisible();
+});
+
 test('authors Explain resets for named, inherited and all-body physics starts', async ({
   page,
 }) => {

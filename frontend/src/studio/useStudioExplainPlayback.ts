@@ -130,7 +130,7 @@ export function useStudioExplainPlayback(
         await operation.check();
       },
       enterStep: (step, signal, reason, authority) =>
-        enqueue(signal, authority, async ({ check, beforeWrite, control, wait }) => {
+        enqueue(signal, authority, async ({ check, beforeWrite, control, wait, signal }) => {
           const existing = simulationService.studioView(diagramId);
           if (existing?.state?.behaviorFault)
             throw new StorageError(409, existing.state.behaviorFault.message);
@@ -210,11 +210,6 @@ export function useStudioExplainPlayback(
             !graph.simulation?.scenarios.some(({ id }) => id === scenarioId)
           )
             throw new StorageError(409, 'The saved simulation scenario is missing.');
-          const current = simulationService.studioView(diagramId);
-          if (current?.id !== existing?.id)
-            throw new StorageError(409, 'The Score run changed while entering this Explain step.');
-          if (current?.state?.behaviorFault)
-            throw new StorageError(409, current.state.behaviorFault.message);
           const input: StudioSimulationStart = score
             ? {
                 ...options.current(graph),
@@ -232,28 +227,14 @@ export function useStudioExplainPlayback(
               input.physicsScenarioId = score.physicsScenarioId;
             }
           }
-          if (existing) simulationService.stopStudio(diagramId, existing.id);
-          const started = await simulationService.startStudio(
+          await simulationService.startStudioForExplain(
             graph,
-            authority
-              ? { ...input, origin: 'api', baseVersion: graph.diagram.version, beforeWrite }
-              : input,
-          );
-          try {
-            await check();
-            if (score)
-              await control(started.id, {
-                kind: 'studio-explain-marker',
-                pause: step.pauseForExperiment,
-              });
-          } catch (error) {
-            simulationService.stopStudio(diagramId, started.id);
-            throw error;
-          }
-          await wait(started.id, started.snapshotId, (state) =>
-            score
-              ? state.score.started && (!step.pauseForExperiment || state.status === 'paused')
-              : state.status === 'paused',
+            authority ? { ...input, origin: 'api', beforeWrite } : input,
+            {
+              runId: existing?.id,
+              signal,
+              pauseAtStart: score ? step.pauseForExperiment : undefined,
+            },
           );
         }),
       setControl: (runId, intent, signal) =>
