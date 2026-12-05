@@ -107,6 +107,24 @@ Ett kort diagnosprov använde det frysta arkivet för `6820222`, stor profil, se
 
 Alla fyra försöken hade 52 layoutberäkningar och cirka 17 synliga Score-uppdateringar per sekund vid cirka 30 logiska bildrutor per sekund. Webbläsarens spritegeometri följde det sparade positionsspåret i båda versionerna. Paus och Reset fungerade, och efter Stopp gick det att välja samma sprite med klick och få tangentbordsfokus. Försöket lades åt sidan eftersom den lilla minskningen i layoutarbete gav samma bildrutetider. Det korta provet är ett diagnostiskt underlag inför nästa ändring. [CAR-356](https://linear.app/caripson/issue/CAR-356)
 
+## Kompilerad staging-editor
+
+Fem parade försök jämförde de kompilerade byggena från `6820222` och `6538b96`. På Apple M5 Pro med 24 GiB minne och Chrome 158.0.8127.108 öppnades den ordinarie staging-adressen i en ny headless-kontext för varje försök. Playwright levererade de frysta statiska filerna lokalt till samma HTTPS-origin. Vyn var 1 440×900 utan CPU-emulering. Samma stora projekt med seed 42 spelades i tre sekunder och körde tre Play/Pause/Reset-cykler. Alla 500 noder, 750 kopplingar och 250 sprites verifierades i DOM. Körningen hade en Worker under uppspelning och noll efter Stopp. Alla webbläsaranrop besvarades med lokala filer, och försöken slutfördes utan sidfel.
+
+| Mått | `6820222` | `6538b96` |
+| --- | ---: | ---: |
+| Redo, ms | 962 | 969 |
+| Callbackar/s | 52,3 | 53,2 |
+| p95 mellan bildrutecallbackar, ms | 33,4 | 33,4 |
+| Synliga Score-uppdateringar/s | 17,3 | 17,0 |
+| Logiska Score-bildrutor/s | 29,9 | 29,7 |
+| Play p95, ms | 1 087 | 1 244 |
+| Pause p95, ms | 79,4 | 38,6 |
+| Reset p95, ms | 51,5 | 71,8 |
+| Heap efter tre cykler, MB | 58,61 | 58,66 |
+
+Tabellen visar medianen över fem försök. För Play, Pause och Reset är varje försöks p95 det högsta av tre uppmätta värden. Den lägre synliga Score-takten kvarstår i den kompilerade editorn. Reset var det enda mått som försämrades med mer än 20 procent i minst tre av fem par, i försök 2, 3 och 5. Prestandakravet inför stabil release hålls öppet tills tiden från klick till Worker-kommando och från Worker till uppdaterad DOM har mätts separat för Reset. Prov på en svagare fysisk enhet återstår. [Råserier, byggrevisioner och filhashar](acceptance/studio-browser-compiled-staging.json)
+
 ## Körningscykler och fysik
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)
