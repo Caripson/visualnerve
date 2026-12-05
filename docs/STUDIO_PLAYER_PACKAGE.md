@@ -26,7 +26,9 @@ Expand **Included Behavior sources**, then open a source and its assignments to 
 
 When a playable package uses queue-driven reserve closing, the Base scenario and every published model scenario need enabled native model Behaviors. This includes scenarios referenced by published Explain Reset steps. Package review and import identify the affected scenario if this check fails.
 
-An Explain step can choose its own controls. Player shows the controls selected on that step that you also selected for export. The package review shows which viewer controls each step displays and which references it retains as internal controls. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.
+Expand **Included playback settings** to inspect the model Behavior option and any queue thresholds, the exact Score signals sent when they are crossed, and the Work node whose reserve closes when the queue falls below the lower threshold.
+
+Expand **Explain steps and Explore controls** to read each published instruction, see whether the step pauses for an experiment, and check its Score marker, Continue or Reset action, and scenario choices. Player shows the controls selected on that step that you also selected for export. The review identifies controls retained only for internal use. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.
 
 A published sprite carries its saved presentation property bindings. A Work metric reads the packaged simulation model, and a body binding keeps the physics world and its bodies even when no published sprite is linked to a body. A retained binding with a missing Work node or body stops package preparation. Retarget or remove that binding in Studio before reviewing the package. [Binding sources and fallback](STUDIO_DEV_CONTRACT.md#presentation-property-bindings)
 

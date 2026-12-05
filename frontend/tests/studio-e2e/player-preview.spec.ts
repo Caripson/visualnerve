@@ -467,6 +467,200 @@ test('discloses packaged Cast text outside the frame and before its Score placem
   await tab.close();
 });
 
+test('discloses the reviewed queue contract and how included Explain steps enter playback', async ({
+  context,
+  page,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  const envelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/queue-score.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const { graph } = envelope;
+  const project = getStudioProject(graph)!;
+  const model = graph.simulation!;
+  const [normal, rush] = project.markers!;
+  const work = model.nodes.find(({ type }) => type === 'work')!;
+  const initialScenario = { id: 'initial-scenario', name: 'Package default', overrides: {} };
+  const resetScenario = { id: 'reset-scenario', name: 'Experiment variant', overrides: {} };
+  const excludedScenario = {
+    id: 'private-scenario',
+    name: 'Unused scenario variant',
+    overrides: {},
+  };
+  model.scenarios = [initialScenario, resetScenario, excludedScenario];
+  const definition = {
+    id: crypto.randomUUID(),
+    name: 'Monitor queue',
+    version: 1,
+    source:
+      'parameter target as node\non queueChanged\n  if queue.length > 999 then\n    send "notified" to node target\n  end if\nend',
+  };
+  graph.diagram.settings.behaviors = {
+    definitions: [definition],
+    bindings: [
+      {
+        id: crypto.randomUUID(),
+        definitionId: definition.id,
+        nodeId: work.id,
+        parameters: { target: work.id },
+        enabled: true,
+      },
+    ],
+  };
+  const reset: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Run the experiment',
+    instruction: 'Observe the queue.\n  Resume when ready.',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: rush.id, mode: 'reset', scenarioId: resetScenario.id },
+    pauseForExperiment: true,
+  };
+  const proceed: StudioExplainStep = {
+    ...reset,
+    id: crypto.randomUUID(),
+    title: 'Resume at opening',
+    instruction: 'Compare the same items after the marker.',
+    score: { markerId: normal.id, mode: 'continue' },
+    pauseForExperiment: false,
+  };
+  const baseReset: StudioExplainStep = {
+    ...proceed,
+    id: crypto.randomUUID(),
+    title: 'Restart from the base model',
+    instruction: '',
+    score: { markerId: normal.id, mode: 'reset' },
+  };
+  const excluded = {
+    ...reset,
+    id: crypto.randomUUID(),
+    title: 'Excluded briefing',
+    instruction: 'Unpublished-only experiment instructions',
+    score: { ...reset.score!, scenarioId: excludedScenario.id },
+  };
+  const sharedSteps = [reset, proceed, baseReset];
+  project.explainSteps = [...sharedSteps, excluded];
+  const queueSignals = {
+    upper: 37,
+    lower: 16,
+    upSignal: 'rush',
+    downSignal: 'normal',
+    closeReserveNodeId: work.id,
+  };
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'review-playback-settings.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  await score
+    .getByRole('spinbutton', { name: 'Rush above', exact: true })
+    .fill(String(queueSignals.upper));
+  await score
+    .getByRole('spinbutton', { name: 'Normal below', exact: true })
+    .fill(String(queueSignals.lower));
+  await score.getByText('Model Behaviors', { exact: true }).click();
+  await score.getByRole('checkbox', { name: 'Run saved model Behaviors', exact: true }).check();
+  await score
+    .getByRole('combobox', { name: 'Close reserve below the return threshold', exact: true })
+    .selectOption(work.id);
+
+  const dialog = await openExport(page);
+  for (const { title } of sharedSteps) {
+    await dialog.getByRole('checkbox', { name: title, exact: true }).check();
+  }
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption(initialScenario.id);
+  await dialog.getByRole('combobox', { name: 'Start marker', exact: true }).selectOption(normal.id);
+  const included = await review(dialog);
+  await expect(
+    included.getByText('Score start · Checkout · Frame 0 · Marker Normalday', { exact: true }),
+  ).toBeVisible();
+  await expect(included.getByText(/^Seed .* · Package default$/)).toBeVisible();
+  const options = included.getByText('Included playback settings', { exact: true });
+  await expect(options).toBeVisible({ timeout: 5000 });
+  await options.press('Enter');
+  await expect(
+    included.getByText('Native model Behaviors · Enabled', { exact: true }),
+  ).toBeVisible();
+  await expect(included.getByText('Queue above 37 · Signal rush', { exact: true })).toBeVisible();
+  await expect(included.getByText('Queue below 16 · Signal normal', { exact: true })).toBeVisible();
+  await expect(included.getByText('Close reserve on return · Work', { exact: true })).toBeVisible();
+  await included.getByText('Explain steps and Explore controls', { exact: true }).click();
+  const resetReview = included.getByText(reset.title, { exact: true }).locator('..');
+  await expect(
+    resetReview.getByText('Score action · Reset at marker Rush · Checkout · Frame 30', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(resetReview.getByText('Pause for experiment · On', { exact: true })).toBeVisible();
+  await expect(
+    resetReview.getByText('Reset model scenario · Experiment variant', { exact: true }),
+  ).toBeVisible();
+  expect(await resetReview.getByText(reset.instruction, { exact: true }).textContent()).toBe(
+    reset.instruction,
+  );
+  const continueReview = included.getByText(proceed.title, { exact: true }).locator('..');
+  await expect(
+    continueReview.getByText('Score action · Continue at marker Normalday · Checkout · Frame 0', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    continueReview.getByText('Pause for experiment · Off', { exact: true }),
+  ).toBeVisible();
+  const baseReview = included.getByText(baseReset.title, { exact: true }).locator('..');
+  await expect(
+    baseReview.getByText('Reset model scenario · Base scenario', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    included.getByText(/Unused scenario variant|Unpublished-only experiment instructions/),
+  ).toHaveCount(0);
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+  await sources.getByText('Monitor queue · v1', { exact: true }).click();
+  await button(sources, 'Allow Monitor queue').click();
+  await button(player, 'Explain').click();
+  const step = player.getByRole('region', { name: 'Current Explain step', exact: true });
+  await expect(step.getByRole('heading', { name: reset.title, exact: true })).toBeVisible();
+  await expect(step.getByText(reset.instruction, { exact: true })).toBeVisible();
+  const activeScenario = player.getByLabel('Active scenario', { exact: true });
+  await expect(activeScenario).toHaveText(resetScenario.name);
+  await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Paused');
+  await button(player, 'Next step').click();
+  await expect(step.getByRole('heading', { name: proceed.title, exact: true })).toBeVisible();
+  await expect(activeScenario).toHaveText(resetScenario.name);
+  await button(player, 'Next step').click();
+  await expect(step.getByRole('heading', { name: baseReset.title, exact: true })).toBeVisible();
+  await expect(activeScenario).toHaveText('Base scenario');
+  const digest = await reviewedDigest(page);
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(digest).toEqual({
+    bytes: bytes.length,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  });
+  const data = new TextDecoder().decode(unzipSync(bytes)['content.json']);
+  const packaged = JSON.parse(data) as StudioPlayerContent;
+  expect(packaged.options).toMatchObject({
+    start: { markerId: normal.id },
+    scenarioId: initialScenario.id,
+    useModelBehaviors: true,
+    queueSignals,
+  });
+  expect(getStudioProject(packaged.graph)?.explainSteps).toEqual(sharedSteps);
+  expect(data).not.toContain(excluded.instruction);
+  expect(data).not.toContain(excludedScenario.id);
+  expect(writes).toEqual([]);
+  await tab.close();
+});
+
 test('previews the reviewed Player ZIP in a detached tab and downloads the same bytes', async ({
   context,
   page,

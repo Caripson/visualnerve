@@ -14,7 +14,6 @@ import { formatStudioExploreValue } from './explore-controls';
 import type { StudioMediaMime } from './media-definition';
 import {
   studioPlayerExposedControls,
-  studioPlayerStartPosition,
   studioPlayerStepControls,
   type StudioPlayerRunOptions,
   type StudioPlayerSelection,
@@ -28,6 +27,10 @@ import { openStudioPlayerPreview } from './player/preview';
 import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
 import { suggestedStudioScoreDurationSeconds } from './score-tempo';
 import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
+import {
+  StudioPlayerExplainPlaybackReview,
+  StudioPlayerPlaybackReview,
+} from './StudioPlayerPlaybackReview';
 import { StudioPlayerStageTextReview } from './StudioPlayerStageTextReview';
 import './player-export-dialog.css';
 
@@ -491,9 +494,6 @@ export function StudioPlayerExportDialog({
   const internalControls = prepared?.exploreControls?.filter(({ id }) => !exposed.has(id)) ?? [];
   const model = reviewed?.content.graph.simulation;
   const modelAssumptions = model?.description?.trim();
-  const scoreStart =
-    reviewed && prepared && studioPlayerStartPosition(prepared, reviewed.content.options.start);
-  const startScene = prepared && prepared.scenes.find(({ id }) => id === scoreStart?.sceneId);
 
   return (
     <Modal
@@ -541,19 +541,14 @@ export function StudioPlayerExportDialog({
                     const hidden = configured
                       ? viewerControls.filter(({ id }) => !configured.includes(id))
                       : [];
-                    const resetPhysics = step.score?.physicsScenarioId;
                     return (
                       <li key={step.id}>
                         <strong>{step.title}</strong>
-                        {resetPhysics !== undefined && (
-                          <p>
-                            Reset physics scenario ·{' '}
-                            {resetPhysics === null
-                              ? 'All bodies'
-                              : prepared.physicsScenarios?.find(({ id }) => id === resetPhysics)
-                                  ?.name}
-                          </p>
-                        )}
+                        <StudioPlayerExplainPlaybackReview
+                          project={prepared}
+                          model={model}
+                          step={step}
+                        />
                         <p>
                           {shown.length
                             ? `Explore controls and readout · ${shown.map(({ label }) => label).join(', ')}`
@@ -607,18 +602,11 @@ export function StudioPlayerExportDialog({
               startScenarioId={reviewed.content.options.physicsScenarioId}
               exposedScenarioIds={reviewed.content.exposedPhysicsScenarioIds}
             />
-            <p>
-              Seed {reviewed.content.options.seed} · {reviewed.content.options.durationSeconds} s
-              {' · '}
-              {model?.scenarios.find(({ id }) => id === reviewed.content.options.scenarioId)
-                ?.name ?? 'Default scenario'}
-            </p>
-            {scoreStart && startScene && (
-              <p>
-                Score start · {startScene.name} · Frame {scoreStart.frame}
-                {'name' in scoreStart && ` · Marker ${scoreStart.name}`}
-              </p>
-            )}
+            <StudioPlayerPlaybackReview
+              project={prepared}
+              model={model}
+              options={reviewed.content.options}
+            />
             <StudioPlayerBehaviorReview graph={reviewed.content.graph} project={prepared} />
             <PackageData reviewed={reviewed} />
           </section>
