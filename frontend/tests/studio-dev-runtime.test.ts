@@ -125,7 +125,10 @@ async function studioPreviewFixture() {
       if (command.kind === 'studio-start')
         this.run = new StudioWorkerRun(command.capture, StudioPhysicsRuntime);
       else if (command.kind === 'studio-input') this.run!.input(command.intent);
-      else if (command.kind === 'studio-preview') {
+      else if (command.kind === 'studio-reset') {
+        this.run!.reset();
+        this.ack();
+      } else if (command.kind === 'studio-preview') {
         this.run!.seekPreview(command.position);
         this.ack();
       } else if (command.kind === 'studio-leave-preview') {
@@ -470,6 +473,66 @@ it('disposes a worker missing its startup acknowledgement and keeps the old prev
     expect(workers[1].terminated).toBe(true);
     expect(workers[0].terminated).toBe(false);
     expect(service.studioView(diagramId)).toBe(old);
+  } finally {
+    vi.useRealTimers();
+    await cleanup();
+  }
+});
+
+it('ends an unresponsive Studio replay, rejects overlap and ignores a late result after Reset', async () => {
+  const { graph, service, workers, diagramId, cleanup } = await studioPreviewFixture();
+  try {
+    const { id } = await service.startStudio(graph);
+    const [worker] = workers;
+    worker.run!.play();
+    worker.run!.advance(100);
+    worker.run!.pause();
+    worker.ack();
+    const before = service.studioView(diagramId);
+    const commands = vi.spyOn(worker, 'postMessage');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const replay = () => service.controlStudio(diagramId, id, { kind: 'studio-replay' });
+
+    const timedOut = expect(replay()).rejects.toMatchObject({ status: 504 });
+    await vi.waitFor(() =>
+      expect(commands).toHaveBeenCalledWith({
+        kind: 'studio-replay',
+        requestId: '1',
+        reportProgress: true,
+      }),
+    );
+    await expect(replay()).rejects.toMatchObject({ status: 409 });
+    await vi.advanceTimersByTimeAsync(29_000);
+    worker.emit({ kind: 'studio-replay-progress', requestId: '1' });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(commands).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    await timedOut;
+    expect(commands).toHaveBeenLastCalledWith({ kind: 'studio-replay-cancel', requestId: '1' });
+    expect(service.studioView(diagramId)).toBe(before);
+
+    const interrupted = expect(replay()).rejects.toMatchObject({ status: 409 });
+    await vi.waitFor(() =>
+      expect(commands).toHaveBeenLastCalledWith({
+        kind: 'studio-replay',
+        requestId: '2',
+        reportProgress: true,
+      }),
+    );
+    await service.controlStudio(diagramId, id, { kind: 'studio-reset' });
+    await interrupted;
+    expect(commands.mock.calls.map(([command]) => command.kind).slice(-2)).toEqual([
+      'studio-replay-cancel',
+      'studio-reset',
+    ]);
+    worker.emit({
+      kind: 'studio-replay-result',
+      requestId: '2',
+      verification: { version: 1, tick: 100, commandCount: 2, inputCount: 0 },
+    });
+    expect(service.studioView(diagramId)).toMatchObject({ id, state: { tick: 0 } });
+    expect(service.studioView(diagramId)?.lastReplay).toBeUndefined();
+    expect(worker.terminated).toBe(false);
   } finally {
     vi.useRealTimers();
     await cleanup();

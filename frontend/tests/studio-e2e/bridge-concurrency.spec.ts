@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { blankGraph, type Graph } from '../../src/model/types';
-import type { StudioReplayVerification, StudioRunState } from '../../src/simulation/protocol';
+import type {
+  StudioReplayVerification,
+  StudioRunState,
+  StudioWorkerUpdate,
+} from '../../src/simulation/protocol';
 import { createEmptySimulationModel } from '../../src/simulation/starter';
 import type { StudioBridgeProjection } from '../../src/studio/bridge-commands';
 import { openWorkspace } from './fixtures';
@@ -502,24 +506,46 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
     expect(await mcp<StudioBridgeProjection>(studio)).toEqual(authoredProjection);
     const saved = await rest<Graph>(diagram);
 
-    // Drop only the preview publication. Requests and acknowledgements still travel
-    // through the real Worker, whose preview state is ahead of the browser projection.
+    // Hide the preview publication and delay an explicitly selected replay acknowledgement.
+    // Both operations still execute in the real Worker.
     const gate = await page.evaluateHandle(() => {
       const NativeWorker = window.Worker;
       let held = false;
+      let delayReplay = false;
+      let replay: { result: StudioReplayVerification; deliver: () => void } | undefined;
       window.Worker = class extends NativeWorker {
         constructor(url: string | URL, options?: WorkerOptions) {
           super(url, options);
           if (new URL(url, location.href).pathname !== '/src/simulation/worker.ts') return;
-          this.addEventListener('message', (event) => {
-            if (event.data?.kind !== 'studio-state' || !event.data.state.preview) return;
-            held = true;
-            event.stopImmediatePropagation();
+          this.addEventListener('message', (event: MessageEvent<StudioWorkerUpdate>) => {
+            const result = event.data;
+            if (result.kind === 'studio-state' && result.state.preview) {
+              held = true;
+              event.stopImmediatePropagation();
+            }
+            if (delayReplay && result.kind === 'studio-replay-result' && 'verification' in result) {
+              delayReplay = false;
+              event.stopImmediatePropagation();
+              replay = {
+                result: result.verification,
+                deliver: () => this.onmessage?.call(this, event),
+              };
+            }
           });
         }
       };
       return {
         held: () => held,
+        delayReplay: () => {
+          delayReplay = true;
+        },
+        replay: () => replay?.result,
+        releaseReplay: async () => {
+          const delayed = replay;
+          replay = undefined;
+          delayed?.deliver();
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        },
         restore: () => {
           window.Worker = NativeWorker;
         },
@@ -606,6 +632,47 @@ test('Explore admission reports the Worker tick once through REST and MCP and re
         expect(replay.body.lastReplay).toMatchObject({ tick: 0, inputCount: 1 });
         expect(replay.body.state).toEqual(changed.state);
       }
+
+      await test.step('MCP Reset interrupts a reserved REST replay before its late result', async () => {
+        expect((await mcp(controls, 'POST', { kind: 'play' })).status).toBe(200);
+        const read = () => rest<Run>(run);
+        await expect.poll(async () => (await read()).body.state.tick).toBeGreaterThan(0);
+        expect((await rest(controls, 'POST', { kind: 'pause' })).status).toBe(200);
+        await expect.poll(async () => (await read()).body.status).toBe('paused');
+        const pausedTick = (await read()).body.state.tick;
+        const operationId = await reserve(rest);
+
+        await gate.evaluate((control) => control.delayReplay());
+        const pending = rest(controls, 'POST', { kind: 'replay' }, operationId);
+        try {
+          await expect
+            .poll(() => gate.evaluate((control) => control.replay()))
+            .toMatchObject({
+              tick: pausedTick,
+              inputCount: 1,
+            });
+          expect((await mcp(controls, 'POST', { kind: 'reset' })).status).toBe(200);
+          const canceled = await pending;
+          expect(canceled).toMatchObject({
+            status: 409,
+            body: { error: 'The Studio run changed while replay was being verified.' },
+          });
+          expect(await mcp(controls, 'POST', { kind: 'replay' }, operationId)).toEqual(canceled);
+          expect((await mcp(`/operations/${operationId}`)).body).toMatchObject({
+            state: 'failed',
+            status: 409,
+          });
+        } finally {
+          await gate.evaluate((control) => control.releaseReplay());
+          await pending;
+        }
+
+        await expect.poll(async () => (await read()).body.state).toEqual(original);
+        const reset = await read();
+        expect(reset.body).toMatchObject({ id: started.body.id, status: 'paused' });
+        expect(reset.body).not.toHaveProperty('lastReplay');
+        expect(await mcp(run)).toEqual(reset);
+      });
       expect(await mcp<Graph>(diagram)).toEqual(saved);
       expect((await rest(controls, 'POST', { kind: 'stop' })).status).toBe(200);
     } finally {

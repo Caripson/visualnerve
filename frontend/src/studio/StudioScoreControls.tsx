@@ -300,11 +300,11 @@ export function StudioScoreControls({
             <button
               type="button"
               disabled={
-                replaying || running || !!preview || !snapshot?.started || status === 'failed'
+                !replaying && (running || !!preview || !snapshot?.started || status === 'failed')
               }
               onClick={onReplay}
             >
-              {replaying ? 'Verifying replay…' : 'Verify replay'}
+              {replaying ? 'Cancel replay' : 'Verify replay'}
             </button>
           )}
           {onStop && (

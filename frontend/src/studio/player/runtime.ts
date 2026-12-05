@@ -12,6 +12,7 @@ import {
   type StudioWorkerViewUpdate,
 } from '../../simulation/protocol';
 import PlayerWorker from '../../simulation/worker.ts?worker&inline';
+import { verifyStudioReplayWithDeadline } from '../../simulation/studio-replay-request';
 import { indexStudioSpriteActivations, studioStageButtonMarker } from '../behavior-references';
 import { getStudioProject, validateStudioExploreValue } from '../document';
 import { resolveStudioPhysicsScenario } from '../physics-definition';
@@ -51,7 +52,6 @@ const openWorker: OpenClient = (capture, update) =>
   createStudioSimulationClient(capture, update, () => new PlayerWorker());
 const reviewMessage = 'Review and allow the included Behavior sources before playing.';
 const responseTimeoutMs = 10_000;
-const replayInactivityMs = 30_000;
 const ended = (state?: StudioRunState) =>
   state?.status === 'completed' || state?.status === 'failed';
 const aborted = () => new DOMException('The presentation changed.', 'AbortError');
@@ -361,33 +361,18 @@ export class StudioPlayerRuntime {
       if (live?.status === 'running') throw new Error('Pause the run before verifying replay.');
       if (!live?.score.started || live.status === 'failed' || run?.workerError)
         throw new Error('Verify replay after the current run starts successfully.');
-      const client = run?.client;
-      if (!run || !client?.verifyReplay) throw new Error('Replay verification is unavailable.');
+      const verify = run?.client?.verifyReplay;
+      if (!run || !verify) throw new Error('Replay verification is unavailable.');
       const replay = new AbortController();
       this.replay = replay;
       const verificationSignal = AbortSignal.any([run.lifetime.signal, replay.signal]);
-      const visibility = typeof document === 'undefined' ? undefined : document;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      const refreshTimeout = () => {
-        clearTimeout(timeout);
-        if (verificationSignal.aborted || visibility?.visibilityState === 'hidden') return;
-        timeout = setTimeout(() => {
-          if (visibility?.visibilityState === 'hidden') return;
-          replay.abort(new Error('Replay verification did not respond. You can try again.'));
-        }, replayInactivityMs);
-      };
       this.publish({ replaying: true, lastReplay: undefined });
-      visibility?.addEventListener('visibilitychange', refreshTimeout);
       try {
-        refreshTimeout();
-        const verification = await client.verifyReplay(verificationSignal, refreshTimeout);
-        verificationSignal.throwIfAborted();
+        const verification = await verifyStudioReplayWithDeadline(verify, verificationSignal);
         if (this.run !== run) throw aborted();
         this.publish({ replaying: false, lastReplay: verification });
         return verification;
       } finally {
-        clearTimeout(timeout);
-        visibility?.removeEventListener('visibilitychange', refreshTimeout);
         if (this.replay === replay) this.replay = undefined;
         if (this.run === run && this.view.replaying) this.publish({ replaying: false });
       }

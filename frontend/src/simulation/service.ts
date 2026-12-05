@@ -16,6 +16,7 @@ import {
 import { collaborationPermissions } from '../collaboration/access';
 import { createStudioSimulationClient, SimulationClient } from './client';
 import { SimulationRunStore, simulationRetentionLimits } from './run-store';
+import { StudioReplayInterrupted, verifyStudioReplayWithDeadline } from './studio-replay-request';
 import { assertSimulationModel, resolveScenario } from './schema';
 import { compareSimulationResults } from './engine';
 import {
@@ -136,6 +137,7 @@ interface LiveStudioRun {
   ownership?: RunOwnership;
   behaviorAuthority?: BehaviorAuthority;
   bridgeGrant?: AbortSignal;
+  replay?: AbortController;
   abort: () => void;
 }
 interface LiveRun {
@@ -787,22 +789,31 @@ export class SimulationService {
     if (command.kind === 'studio-replay') {
       if (live.view.error)
         throw new StorageError(409, 'Reset the Studio run before verifying replay.');
+      if (live.replay && !live.replay.signal.aborted)
+        throw new StorageError(409, 'Studio is already verifying replay.');
+      const replay = new AbortController();
       const signal = AbortSignal.any([
+        replay.signal,
         live.operation.signal,
         ...(requestGrant ? [requestGrant] : []),
         ...(live.bridgeGrant ? [live.bridgeGrant] : []),
       ]);
+      live.replay = replay;
       this.cancelStudioStart(diagramId);
-      const verification = await client.verifyReplay(signal);
-      signal.throwIfAborted();
-      checkAuthority();
-      live.view = {
-        ...live.view,
-        snapshotId: live.view.snapshotId + 1,
-        lastReplay: verification,
-      };
-      this.emit();
-      return verification;
+      try {
+        const verification = await verifyStudioReplayWithDeadline(client.verifyReplay, signal);
+        signal.throwIfAborted();
+        checkAuthority();
+        live.view = {
+          ...live.view,
+          snapshotId: live.view.snapshotId + 1,
+          lastReplay: verification,
+        };
+        this.emit();
+        return verification;
+      } finally {
+        if (live.replay === replay) live.replay = undefined;
+      }
     }
     if (live.view.state?.behaviorFault && blockedByStudioBehaviorFault(command.kind))
       throw new StorageError(409, studioBehaviorFaultPauseMessage);
@@ -844,6 +855,7 @@ export class SimulationService {
         ...(live.bridgeGrant ? [live.bridgeGrant] : []),
       ]);
       this.cancelStudioStart(diagramId);
+      live.replay?.abort(new StudioReplayInterrupted());
       const tick = await (intent.kind === 'physics-command'
         ? client.sendPhysics(intent.command, signal)
         : intent.kind === 'explore-set'
@@ -856,6 +868,7 @@ export class SimulationService {
     if (command.kind === 'studio-stop') this.stopStudio(diagramId, id);
     else {
       this.cancelStudioStart(diagramId);
+      live.replay?.abort(new StudioReplayInterrupted());
       client.send(command);
       if (command.kind === 'studio-reset' && live.view.lastReplay)
         live.view = { ...live.view, lastReplay: undefined };
@@ -878,6 +891,9 @@ export class SimulationService {
   private disposeStudioRun(live: LiveStudioRun) {
     live.operation.signal.removeEventListener('abort', live.abort);
     live.bridgeGrant?.removeEventListener('abort', live.abort);
+    live.replay?.abort(
+      live.operation.signal.reason ?? live.bridgeGrant?.reason ?? new StudioReplayInterrupted(),
+    );
     live.client?.dispose(live.operation.signal.reason ?? live.bridgeGrant?.reason);
     live.ownership?.release();
     live.operation.dispose();

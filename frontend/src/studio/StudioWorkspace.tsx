@@ -29,6 +29,7 @@ import {
   type StudioSimulationStart,
   type StudioSimulationView,
 } from '../simulation/service';
+import { StudioReplayInterrupted } from '../simulation/studio-replay-request';
 import {
   blockedByStudioBehaviorFault,
   type StudioControlCommand,
@@ -492,6 +493,8 @@ function StudioWorkspaceView({
     error?: string;
   }>();
   const [replayRun, setReplayRun] = useState<string>();
+  const replayRequest = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => replayRequest.current?.abort(), [diagramId]);
   const [editingSceneId, setEditingSceneId] = useState<string>();
   const [channelViews, setChannelViews] = useState<ReadonlyMap<string, StudioChannelVisibility>>(
     () => new Map(),
@@ -1719,18 +1722,38 @@ function StudioWorkspaceView({
   }
 
   async function verifyReplay() {
-    if (!run || replayRun === run.id) return;
+    if (!run || replayRequest.current) return;
     const id = run.id;
+    const request = new AbortController();
+    replayRequest.current = request;
     setReplayRun(id);
     setRunError('');
     try {
-      await simulationService.controlStudio(diagramId, id, { kind: 'studio-replay' });
+      await simulationService.controlStudio(
+        diagramId,
+        id,
+        { kind: 'studio-replay' },
+        undefined,
+        request.signal,
+      );
     } catch (cause) {
-      if (simulationService.studioView(diagramId)?.id === id)
+      if (
+        !request.signal.aborted &&
+        !(cause instanceof StudioReplayInterrupted) &&
+        simulationService.studioView(diagramId)?.id === id
+      )
         setRunError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setReplayRun((pending) => (pending === id ? undefined : pending));
+      if (replayRequest.current === request) {
+        replayRequest.current = undefined;
+        setReplayRun(undefined);
+      }
     }
+  }
+
+  function toggleReplay() {
+    if (replayRequest.current) replayRequest.current.abort();
+    else void verifyReplay();
   }
 
   function stopRun() {
@@ -2197,8 +2220,8 @@ function StudioWorkspaceView({
       >
         Reset
       </button>
-      <button type="button" disabled={!canVerifyExploreReplay} onClick={() => void verifyReplay()}>
-        {replaying ? 'Verifying replay…' : 'Verify replay'}
+      <button type="button" disabled={!replaying && !canVerifyExploreReplay} onClick={toggleReplay}>
+        {replaying ? 'Cancel replay' : 'Verify replay'}
       </button>
       <button
         type="button"
@@ -3095,7 +3118,7 @@ function StudioWorkspaceView({
           onPlay={(markerId) => void playStudio(markerId)}
           onPause={() => runControl({ kind: 'studio-pause' })}
           onReset={() => runControl({ kind: 'studio-reset' })}
-          onReplay={run ? () => void verifyReplay() : undefined}
+          onReplay={run ? toggleReplay : undefined}
           replaying={replaying}
           lastReplay={run?.lastReplay}
           onStop={run ? stopRun : undefined}
