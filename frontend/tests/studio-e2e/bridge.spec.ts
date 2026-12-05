@@ -140,10 +140,15 @@ async function bridgeAccess(
 ) {
   await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
   if (bridge) {
+    const secure = bridge.protocol === 'https:';
+    if (secure && page.context().browser()?.browserType().name() === 'chromium')
+      await page.context().grantPermissions(['local-network-access'], {
+        origin: new URL(page.url()).origin,
+      });
     await page.getByText('Local connection details', { exact: true }).click();
     await page
       .getByLabel('Local bridge address', { exact: true })
-      .fill(`ws://${bridge.host}/bridge`);
+      .fill(`${secure ? 'wss:' : 'ws:'}//${bridge.host}/bridge`);
     await page.getByRole('button', { name: 'Save connection', exact: true }).click();
     await expect(
       page.getByText(/Connection saved with MCP Off|Local connection updated/),
@@ -6035,6 +6040,7 @@ test('authors markerless redundancy from an ordinary diagram through the bridge'
   await openWorkspace(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {

@@ -20,6 +20,13 @@ Revisionskontrollen i manifestet gäller det publicerade källpaketet. Kontrolle
 
 Kör recepten från två nya webbläsarprofiler, en för redigeraren och en för mottagaren. Spara SHA, byggflaggor, webbläsarversioner och länkar till testresultaten tillsammans med det granskade Player-paketets manifest och SHA-256.
 
+Kör den lokala alpha-sviten från `frontend` efter ett stagingbygge med Studio aktiverat. Den kräver byggets exakta Git-revision och serverar de byggda filerna lokalt under stagingadressen. Redigeraren och Player öppnas i egna testprofiler. Redundansflödet använder den lokala Go-bryggan via TLS.
+
+```sh
+VN_STUDIO_ALPHA_BUILD=../public VN_STUDIO_ALPHA_REVISION="$(git rev-parse HEAD)" \
+  npx playwright test -c playwright.studio.config.ts tests/studio-e2e/{templates,bridge}.spec.ts --browser chromium
+```
+
 | Prov | Resultat att jämföra | Reproducerbart underlag |
 | --- | --- | --- |
 | Whiteboard och kö | Samma flöde syns i Charts och i förklaringen. Kön fortsätter under Hold Score, global Pause fryser båda klockorna, och Reset återställer startscenariot. | [Körecept](STUDIO_DEV_DEMOS.md#1-från-skiss-till-normaldag-och-rusning) · [Exempeltest](../frontend/tests/studio-e2e/templates.spec.ts) |
