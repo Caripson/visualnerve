@@ -129,6 +129,208 @@ test('discloses a body without a sprite and deduplicated audio originals in Play
   expect(published.mediaAssets?.map(({ id }) => id)).toEqual([project.mediaAssets[0].id]);
 });
 
+test('reviews packaged sprite, span, frame and model Behavior assignments and values', async ({
+  page,
+}) => {
+  const envelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/queue-score.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const { graph } = envelope;
+  const project = getStudioProject(graph)!;
+  const [scene] = project.scenes;
+  const [span] = project.spans;
+  const [node] = graph.simulation!.nodes.filter(({ type }) => type === 'work');
+
+  const spriteSource = {
+    id: crypto.randomUUID(),
+    name: 'Audience badge',
+    version: 4,
+    source: `parameter note as text
+parameter strength as number = 80
+parameter visible as boolean = true
+on spriteActivated
+  if visible then
+    set opacity of sprite to strength
+    signal score note
+  end if
+end`,
+  };
+  const frameSource = {
+    id: crypto.randomUUID(),
+    name: 'Frame annotation',
+    version: 4,
+    source: 'parameter note as text\non frameEntered\n  signal score note\nend',
+  };
+  const modelSource = {
+    id: crypto.randomUUID(),
+    name: 'Queue notification',
+    version: 1,
+    source: `parameter target as node
+parameter note as text
+on queueChanged
+  if note == "dispatch" then
+    send "audited" to node target
+  end if
+end`,
+  };
+  const spriteNote = 'Visible order\nSecond line';
+  const spriteBinding = {
+    id: crypto.randomUUID(),
+    definitionId: spriteSource.id,
+    spriteId: span.spriteId,
+    parameters: { note: spriteNote },
+    enabled: true,
+  };
+  const spanBinding = {
+    ...spriteBinding,
+    id: crypto.randomUUID(),
+    spanId: span.id,
+    parameters: { note: 'Included span note', strength: 42, visible: false },
+  };
+  const frameBinding = {
+    id: crypto.randomUUID(),
+    definitionId: frameSource.id,
+    sceneId: scene.id,
+    frame: 3,
+    parameters: { note: 'Included frame note' },
+    enabled: true,
+  };
+  const modelBinding = {
+    id: crypto.randomUUID(),
+    definitionId: modelSource.id,
+    nodeId: node.id,
+    parameters: { target: node.id, note: 'Saved queue note' },
+    enabled: true,
+  };
+  graph.diagram.settings.behaviors = {
+    definitions: [spriteSource, frameSource, modelSource],
+    bindings: [modelBinding],
+  };
+  project.behaviorInstances = [
+    spriteBinding,
+    spanBinding,
+    {
+      ...spriteBinding,
+      id: crypto.randomUUID(),
+      spriteId: project.sprites[1].id,
+      enabled: false,
+      parameters: { note: 'Excluded disabled sprite note' },
+    },
+  ];
+  const excludedScene = { ...scene, id: crypto.randomUUID(), name: 'Unpublished take' };
+  project.scenes.push(excludedScene);
+  project.frameBehaviors = [
+    frameBinding,
+    {
+      ...frameBinding,
+      id: crypto.randomUUID(),
+      sceneId: excludedScene.id,
+      parameters: { note: 'Excluded frame note' },
+    },
+  ];
+  graph.simulation!.scenarios = [
+    {
+      id: 'scenario-review',
+      name: 'Reviewed model scenario',
+      overrides: { behaviors: { [modelBinding.id]: { parameters: { note: 'Scenario note' } } } },
+    },
+    {
+      id: 'scenario-disabled',
+      name: 'Quiet model scenario',
+      overrides: {
+        behaviors: {
+          [modelBinding.id]: { enabled: false, parameters: { note: 'Excluded scenario note' } },
+        },
+      },
+    },
+  ];
+  const compare: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Compare without the notification',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: {
+      mode: 'reset',
+      markerId: project.markers![0].id,
+      scenarioId: 'scenario-disabled',
+    },
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [compare];
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'review-behavior-assignments.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog.getByRole('checkbox', { name: compare.title, exact: true }).check();
+  await dialog
+    .getByRole('checkbox', { name: 'Include saved model Behaviors', exact: true })
+    .check();
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption('scenario-review');
+  const included = await review(dialog);
+  await included.getByText('Included Behavior sources', { exact: true }).press('Enter');
+  await included.getByText('Audience badge · Version 4', { exact: true }).press('Enter');
+  const stageSprite = included.getByText('Stage sprite · Normalday', { exact: true });
+  await expect(stageSprite).toBeVisible({ timeout: 5000 });
+  await stageSprite.press('Enter');
+  const spriteAssignment = stageSprite.locator('..');
+  await expect(
+    spriteAssignment.getByText(JSON.stringify(spriteNote), { exact: true }),
+  ).toBeVisible();
+  await expect(
+    spriteAssignment.getByText('Events · Sprite activated', { exact: true }),
+  ).toBeVisible();
+  await expect(spriteAssignment.getByText('80 · Source default', { exact: true })).toBeVisible();
+  await included.getByText('Score span · Normalday', { exact: true }).click();
+  await expect(
+    included.getByText('Checkout · Queue status · Frames 0–29', { exact: true }),
+  ).toBeVisible();
+  await expect(included.getByText('"Included span note"', { exact: true })).toBeVisible();
+  await expect(included.getByText('42', { exact: true })).toBeVisible();
+  await expect(included.getByText('false', { exact: true })).toBeVisible();
+  await included.getByText('Frame annotation · Version 4', { exact: true }).click();
+  await included.getByText('Score frame · Checkout · Frame 3', { exact: true }).click();
+  await expect(included.getByText('Events · Frame entered', { exact: true })).toBeVisible();
+  await expect(included.getByText('"Included frame note"', { exact: true })).toBeVisible();
+  await included.getByText('Queue notification · Version 1', { exact: true }).click();
+  await included.getByText('Model node · Work', { exact: true }).click();
+  await expect(included.getByText('Events · Queue changed', { exact: true })).toBeVisible();
+  await expect(included.getByText('Base scenario · Enabled', { exact: true })).toBeVisible();
+  await expect(included.getByText('"Saved queue note"', { exact: true })).toBeVisible();
+  await included.getByText('Reviewed model scenario · Enabled', { exact: true }).click();
+  await expect(included.getByText('"Scenario note"', { exact: true })).toBeVisible();
+  await expect(
+    included.getByText('Quiet model scenario · Disabled', { exact: true }),
+  ).toBeVisible();
+  await expect(included.getByText(/Excluded .* note/)).toHaveCount(0);
+
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const archive = unzipSync(await readFile((await (await downloading).path())!));
+  const data = new TextDecoder().decode(archive['content.json']);
+  const published = JSON.parse(data) as StudioPlayerContent;
+  expect(getStudioProject(published.graph)?.behaviorInstances).toEqual([
+    spriteBinding,
+    spanBinding,
+  ]);
+  expect(getStudioProject(published.graph)?.frameBehaviors).toEqual([frameBinding]);
+  expect(published.graph.diagram.settings.behaviors?.bindings).toEqual([modelBinding]);
+  expect(published.graph.simulation?.scenarios.map(({ overrides }) => overrides.behaviors)).toEqual(
+    [
+      { [modelBinding.id]: { parameters: { note: 'Scenario note' } } },
+      { [modelBinding.id]: { enabled: false } },
+    ],
+  );
+  expect(data).not.toMatch(/Excluded .* note/);
+});
+
 test('previews the reviewed Player ZIP in a detached tab and downloads the same bytes', async ({
   context,
   page,

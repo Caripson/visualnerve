@@ -32,6 +32,10 @@
   max-block-size: 12rem;
 }
 
+.studio-player-behavior-value {
+  white-space: pre-wrap;
+}
+
 .studio-player-run-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));

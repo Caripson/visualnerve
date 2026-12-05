@@ -27,6 +27,7 @@ import {
 import { openStudioPlayerPreview } from './player/preview';
 import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
 import { suggestedStudioScoreDurationSeconds } from './score-tempo';
+import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
 import './player-export-dialog.css';
 
 type Request = { cancel: AbortController; operation?: WorkspaceOperation };
@@ -481,7 +482,6 @@ export function StudioPlayerExportDialog({
   }
 
   const prepared = reviewed && getStudioProject(reviewed.content.graph)!;
-  const scripts = reviewed ? getBehaviorLibrary(reviewed.content.graph).definitions : [];
   const exposed = studioPlayerExposedControls(
     prepared?.exploreControls,
     reviewed?.content.exposedControlIds ?? [],
@@ -617,19 +617,7 @@ export function StudioPlayerExportDialog({
                 {'name' in scoreStart && ` · Marker ${scoreStart.name}`}
               </p>
             )}
-            {!!scripts.length && (
-              <details>
-                <summary>Included Behavior sources</summary>
-                {scripts.map(({ id, name, version, source }) => (
-                  <details key={id}>
-                    <summary>
-                      {name} · Version {version}
-                    </summary>
-                    <pre>{source}</pre>
-                  </details>
-                ))}
-              </details>
-            )}
+            <StudioPlayerBehaviorReview graph={reviewed.content.graph} project={prepared} />
             <PackageData reviewed={reviewed} />
           </section>
         ) : !preparation ? (

@@ -20,6 +20,8 @@ Expand **Model assumptions** in the review to read the model description include
 
 Expand **Included descriptions** to read the diagram description and the descriptions of the Chart nodes and connections carried in the reviewed ZIP.
 
+Expand **Included Behavior sources**, then open a source and its assignments to inspect the published Stage sprites, Score spans and frames, or model nodes that use it. The review shows each assignment’s events, enabled state, saved parameter values and source defaults. For model Behaviors, review the enabled state of published scenario overrides and expand enabled overrides to see their effective values. The same disclosure is available for a package prepared through REST or MCP.
+
 When a playable package uses queue-driven reserve closing, the Base scenario and every published model scenario need enabled native model Behaviors. This includes scenarios referenced by published Explain Reset steps. Package review and import identify the affected scenario if this check fails.
 
 An Explain step can choose its own controls. Player shows the controls selected on that step that you also selected for export. The package review shows which viewer controls each step displays and which references it retains as internal controls. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.
