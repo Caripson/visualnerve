@@ -108,6 +108,8 @@ If your process has uncertain times, staffing or demand, build it in [Process Si
 
 Use **Projects** to choose a diagram, then return to the canvas. Drag empty space with one finger to pan and pinch with two fingers to zoom. Tap an object and choose **Edit** to inspect it. Open **Diagram actions** for export, analysis, player and Settings. Panels scroll internally; close them with their close button or the dimmed background. See [canvas controls](/help/editing/#navigate-the-canvas).
 
+Guide, Privacy and GitHub are available at the top right while a diagram is open. Open **⋯** beside them for Workspace, API reference and the license.
+
 ## Save, reopen and back up
 
 There is no manual Save button. Editing saves locally; **Saving…** means a write is pending, **Saved** means it committed, and **Error** or **Conflict** needs attention. Give the browser time to show Saved before closing it.

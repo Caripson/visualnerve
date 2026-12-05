@@ -47,6 +47,23 @@
             />
           </svg>
         </a>
+        <button
+          class="site-nav-more"
+          type="button"
+          aria-label="Site"
+          data-app-chrome-label="site"
+          popovertarget="workspace-site-more"
+        >
+          <span aria-hidden="true">⋯</span>
+        </button>
+        <div id="workspace-site-more" class="site-nav-popover" popover="auto">
+          <a href="/"><span data-app-chrome-text="workspace">Workspace</span></a>
+          <a href="/api/docs" target="_blank" rel="noopener noreferrer">
+            <span data-app-chrome-text="apiReference">API reference</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+          <a href="/license/">Johan Caripson · MPL-2.0</a>
+        </div>
       </nav>
     </header>
     <div id="visual-nerve"></div>

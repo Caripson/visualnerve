@@ -176,6 +176,12 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     await expect(selectedSprite).toHaveAttribute('data-selected', 'true');
     await expect(scoreSelection).toHaveAttribute('aria-pressed', 'true');
     await expect(invoker).toBeFocused();
+    const guide = page.getByRole('navigation', { name: 'Site', exact: true }).getByRole('link', {
+      name: 'Guide',
+      exact: true,
+    });
+    await expect(guide).toHaveAttribute('href', '/help/');
+    await guide.click({ trial: true });
   });
 }
 
@@ -185,6 +191,9 @@ test('switches between Charts, Stage and individual panels in a compact workspac
   await openStudio(page);
   await page.setViewportSize({ width: 650, height: 850 });
   const root = studio(page);
+  const siteNavigation = page.getByRole('navigation', { name: 'Site', exact: true });
+  const moreSiteLinks = siteNavigation.getByRole('button', { name: 'Site', exact: true });
+  const apiReference = siteNavigation.getByRole('link', { name: 'API reference', exact: true });
   const switcher = root.getByRole('navigation', { name: 'Studio panels' });
   const chartsButton = switcher.getByRole('button', { name: 'Charts', exact: true });
   const stageButton = switcher.getByRole('button', { name: 'Stage', exact: true });
@@ -196,6 +205,11 @@ test('switches between Charts, Stage and individual panels in a compact workspac
   await expect(stage).toBeHidden();
   await stageButton.click();
   await expect(stage).toBeVisible();
+  await expect(siteNavigation.getByRole('link', { name: 'Guide', exact: true })).toBeVisible();
+  await moreSiteLinks.click();
+  await expect(apiReference).toBeVisible();
+  await moreSiteLinks.press('Escape');
+  await expect(apiReference).toBeHidden();
   await expect(cast).toBeHidden();
   await expect(score).toBeHidden();
   await windowAction(page, 'Open Cast');
@@ -215,6 +229,8 @@ test('switches between Charts, Stage and individual panels in a compact workspac
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(stageButton).toBeHidden();
   await expectDefaultDocks(page);
+  await expect(moreSiteLinks).toBeHidden();
+  await expect(apiReference).toBeVisible();
 });
 
 test('opens Code and Stage independently while Score remains available', async ({ page }) => {

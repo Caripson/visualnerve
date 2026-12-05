@@ -524,6 +524,9 @@
   }
 }
 @media (max-width: 1100px) and (max-height: 500px) {
+  .simulation-feature-compact {
+    padding-block: 0;
+  }
   .simulation-workbench-dialog,
   .simulation-settings-dialog {
     height: calc(100dvh - max(12px, env(safe-area-inset-top)));

@@ -78,7 +78,8 @@ async function inlineNavigation(page: Page) {
   }
 }
 
-test('welcome has inline localized Guide, Privacy and GitHub links, while the opened mobile editor keeps its Projects and Edit controls', async ({
+test('compact workspace navigation stays accessible in welcome and in an open diagram', async ({
+  browserName,
   page,
 }, testInfo) => {
   test.setTimeout(180000);
@@ -106,6 +107,9 @@ test('welcome has inline localized Guide, Privacy and GitHub links, while the op
         await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
         await inlineNavigation(page);
         const nav = page.locator('#workspace-site-nav');
+        const more = nav.locator('button.site-nav-more');
+        await expect(more).toHaveAccessibleName(active['chrome.site']);
+        await touchTarget(page, more);
         await expect(
           nav.getByRole('link', { name: active['chrome.guide'], exact: true }),
         ).toHaveAttribute('href', '/help/');
@@ -125,8 +129,10 @@ test('welcome has inline localized Guide, Privacy and GitHub links, while the op
   }
   await page.setViewportSize({ width: 1440, height: 980 });
   const nav = page.locator('#workspace-site-nav');
+  const more = nav.locator('button.site-nav-more');
   await expect(nav).toBeVisible();
   expect(await nav.getByRole('link').count()).toBe(7);
+  await expect(more).toBeHidden();
   await expect(
     nav.getByRole('link', { name: active['chrome.apiReference'], exact: true }),
   ).toBeVisible();
@@ -147,7 +153,40 @@ test('welcome has inline localized Guide, Privacy and GitHub links, while the op
   await expect(
     page.getByRole('heading', { name: 'Mobile workspace', exact: true, level: 1 }),
   ).toBeVisible();
-  await expect(page.locator('.site-shell')).toBeHidden();
+  await inlineNavigation(page);
+  for (const name of ['Guide', 'Privacy', 'Report an issue on GitHub'])
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+  const overflow = page.locator('#workspace-site-more');
+  await expect(more).toHaveAccessibleName('Site');
+  await expect(more).toHaveAttribute('popovertarget', 'workspace-site-more');
+  await expect(overflow).toBeHidden();
+  await more.press('Enter');
+  await expect(overflow).toBeVisible();
+  for (const [name, href] of [
+    ['Workspace', '/'],
+    ['API reference', '/api/docs/'],
+    ['Johan Caripson · MPL-2.0', '/license/'],
+    ['Website', 'https://www.visualnerve.com/'],
+  ]) {
+    const link = overflow.getByRole('link', { name, exact: true });
+    await expect(link).toHaveAttribute('href', href);
+    await touchTarget(page, link);
+  }
+  const workspaceLink = overflow.getByRole('link', { name: 'Workspace', exact: true });
+  await page.keyboard.press('Tab');
+  if (
+    browserName === 'webkit' &&
+    process.platform === 'darwin' &&
+    !(await workspaceLink.evaluate((element) => document.activeElement === element))
+  ) {
+    // macOS WebKit can require Option+Tab to reach links.
+    await more.focus();
+    await page.keyboard.press('Alt+Tab');
+  }
+  await expect(workspaceLink).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(overflow).toBeHidden();
+  await expect(more).toBeFocused();
   await expect(page.locator('.react-flow__node')).toHaveCount(0);
   await expect(page.locator('input[type=password]')).toHaveCount(0);
   const projects = page.getByRole('button', { name: 'Open projects', exact: true });
@@ -172,6 +211,11 @@ test('welcome has inline localized Guide, Privacy and GitHub links, while the op
   await expect(panel.getByLabel('Diagram name', { exact: true })).toHaveValue('Mobile workspace');
   await page.keyboard.press('Escape');
   await expect(properties).toBeFocused();
+  await more.tap();
+  await expect(overflow).toBeVisible();
+  await overflow.getByRole('link', { name: 'Johan Caripson · MPL-2.0', exact: true }).tap();
+  await expect(page).toHaveURL(app + '/license/');
+  await expect(page.locator('main')).toContainText('Mozilla Public License 2.0');
   expect(errors).toEqual([]);
 });
 
@@ -183,6 +227,7 @@ test('Help and private API share inline compact links that activate directly by 
     await page.goto(app + path);
     await inlineNavigation(page);
     const nav = page.locator('#workspace-site-nav');
+    await expect(nav.locator('button.site-nav-more')).toBeHidden();
     await page.locator('.site-brand').focus();
     await page.keyboard.press('Tab');
     await expect(nav.getByRole('link', { name: 'Guide', exact: true })).toBeFocused();
