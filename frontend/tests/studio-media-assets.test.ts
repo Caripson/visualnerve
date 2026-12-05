@@ -48,9 +48,14 @@ function file(buffer: ArrayBuffer, name = 'misleading.mp4') {
   }) as unknown as globalThis.File;
 }
 
+function mp4Header() {
+  return Uint8Array.of(0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0).buffer;
+}
+
 const createObjectUrl = vi.fn(() => 'blob:local-media');
 const revokeObjectUrl = vi.fn();
 let completeDecode: boolean;
+let decodedSeconds: number;
 
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
@@ -66,6 +71,7 @@ beforeEach(() => {
   createObjectUrl.mockClear();
   revokeObjectUrl.mockClear();
   completeDecode = true;
+  decodedSeconds = 0.1;
   const nativeSrc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!.set!;
   vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -75,7 +81,9 @@ beforeEach(() => {
   ) {
     nativeSrc.call(this, src);
     if (!completeDecode) return;
-    Object.defineProperty(this, 'duration', { value: 0.1 });
+    Object.defineProperty(this, 'duration', { value: decodedSeconds });
+    if (this instanceof HTMLVideoElement)
+      Object.defineProperties(this, { videoWidth: { value: 128 }, videoHeight: { value: 72 } });
     queueMicrotask(() => {
       this.dispatchEvent(new Event('loadedmetadata'));
       this.dispatchEvent(new Event('loadeddata'));
@@ -163,6 +171,36 @@ it('deduplicates Cast originals and removes the old bytes only after the final r
     ],
     mediaAssets: [{ id: complete.assetId, sha256: replacement.sha256 }],
   });
+});
+
+it('allows bounded video duration differences while keeping each authored duration, size and digest', async () => {
+  const video = file(mp4Header(), 'portable.mp4');
+  decodedSeconds = 0.948;
+  const authored = await prepareStudioMedia(video);
+  const imported = importStudioMedia(blankGraph('Portable video'), authored);
+  const asset = getStudioProject(imported.graph)!.mediaAssets![0];
+  expect(asset).toMatchObject({ durationMs: 948, widthPx: 128, heightPx: 72 });
+
+  decodedSeconds = 0.904;
+  const elsewhere = await prepareStudioMedia(video);
+  const reused = importStudioMedia(imported.graph, elsewhere);
+  expect(reused.assetId).toBe(asset.id);
+  expect(getStudioProject(reused.graph)?.mediaAssets).toEqual([asset]);
+
+  const upper = { ...asset, id: crypto.randomUUID(), durationMs: 954 };
+  const lower = { ...asset, id: crypto.randomUUID(), durationMs: 854 };
+  createObjectUrl.mockClear();
+  await expect(verifyStudioMediaAssets([upper, asset, lower])).resolves.toBeUndefined();
+  expect(createObjectUrl).toHaveBeenCalledOnce();
+  expect(asset.durationMs).toBe(948);
+  for (const inconsistent of [
+    { ...asset, durationMs: 955 },
+    { ...asset, widthPx: 129 },
+    { ...asset, sha256: '0'.repeat(64) },
+  ])
+    await expect(verifyStudioMediaAssets([upper, inconsistent])).rejects.toMatchObject({
+      status: 422,
+    });
 });
 
 it('authenticates media before importing a project or replacing the workspace from a backup', async () => {

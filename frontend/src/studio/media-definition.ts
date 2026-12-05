@@ -24,6 +24,15 @@ export type StudioMediaAssetFields = {
 
 export type StudioMediaAssetV1 = StudioMediaAssetFields & { id: string };
 
+type MediaDuration = Pick<StudioMediaAssetFields, 'kind' | 'durationMs'>;
+
+/** Video engines can report slightly different endpoints for the same encoded timeline. */
+export function studioMediaDurationMatches(left: MediaDuration, right: MediaDuration): boolean {
+  if (left.kind !== right.kind) return false;
+  const toleranceMs = left.kind === 'video' ? 50 : 0;
+  return Math.abs(left.durationMs - right.durationMs) <= toleranceMs;
+}
+
 export function studioMediaFrameCount({
   durationMs,
 }: Pick<StudioMediaAssetV1, 'durationMs'>): number {

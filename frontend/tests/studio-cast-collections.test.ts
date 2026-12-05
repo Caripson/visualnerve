@@ -17,6 +17,7 @@ import {
   validateStudioCastCollection,
 } from '../src/studio/cast-collections';
 import { emptyStudioProject, getStudioProject, type StudioAssetV1 } from '../src/studio/document';
+import type { StudioMediaAssetV1 } from '../src/studio/media-definition';
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { decodeProjectTransfer, encodeProjectTransfer } from '../src/studio/transfer';
 
@@ -340,4 +341,54 @@ it('rejects unknown selection, missing or inconsistent originals, duplicate name
   expect(newDefinition.id).not.toBe(definitions[0].id);
   expect(newDefinition.source).toBe(definitions[0].source);
   expect(getStudioProject(fromNew.graph)).toEqual(emptyStudioProject());
+});
+
+it('reuses collected video bytes reported with a slightly different duration by another browser', () => {
+  const bytes = Buffer.from('000000106674797069736f6d00000000', 'hex');
+  const asset: StudioMediaAssetV1 = {
+    id: id(),
+    kind: 'video',
+    formatVersion: 1,
+    mime: 'video/mp4',
+    encoding: 'base64',
+    data: bytes.toString('base64'),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    byteLength: bytes.length,
+    durationMs: 948,
+    widthPx: 128,
+    heightPx: 72,
+  };
+  const member = {
+    id: id(),
+    name: 'Portable video',
+    content: { kind: 'media', assetId: asset.id },
+  } as const;
+  const source = withStudioProject(blankGraph('One browser'), {
+    ...emptyStudioProject(),
+    mediaAssets: [asset],
+    cast: [member],
+  });
+  const selection = { memberIds: [member.id], behaviorIds: [] };
+  const collection = createStudioCastCollection(source, 'Traveling Cast', selection);
+  const local = { ...asset, id: id(), durationMs: 904 };
+  const destination = withStudioProject(blankGraph('Another browser'), {
+    ...emptyStudioProject(),
+    mediaAssets: [local],
+  });
+  const imported = getStudioProject(
+    importStudioCastCollection(destination, collection, selection).graph,
+  )!;
+  expect(imported.cast[0].content).toEqual({ kind: 'media', assetId: local.id });
+  expect(imported.mediaAssets).toEqual([local]);
+  expect(collection.mediaAssets).toEqual([asset]);
+  expect(() =>
+    importStudioCastCollection(
+      destination,
+      {
+        ...collection,
+        mediaAssets: [{ ...asset, durationMs: 955 }],
+      },
+      selection,
+    ),
+  ).toThrow('inconsistent data or metadata');
 });

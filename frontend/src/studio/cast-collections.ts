@@ -26,7 +26,7 @@ import {
   type StudioAssetV1,
   type StudioProjectV1,
 } from './document';
-import type { StudioMediaAssetV1 } from './media-definition';
+import { studioMediaDurationMatches, type StudioMediaAssetV1 } from './media-definition';
 
 type CollectionMarker = { id: string; name: string };
 
@@ -455,13 +455,14 @@ function copyOriginals<T extends StudioAssetV1 | StudioMediaAssetV1>(
     if (existing) {
       requireValue(
         Object.keys(existing).length === Object.keys(original).length &&
-          (Object.keys(original) as (keyof T)[]).every(
-            (key) =>
-              key === 'id' ||
-              (key === 'sha256'
-                ? existing.sha256.toLowerCase() === original.sha256.toLowerCase()
-                : existing[key] === original[key]),
-          ),
+          (Object.keys(original) as (keyof T)[]).every((key) => {
+            if (key === 'id') return true;
+            if (key === 'sha256')
+              return existing.sha256.toLowerCase() === original.sha256.toLowerCase();
+            if (key === 'durationMs' && 'kind' in existing && 'kind' in original)
+              return studioMediaDurationMatches(existing, original);
+            return existing[key] === original[key];
+          }),
         'An existing Studio original has inconsistent data or metadata.',
       );
       copied.set(original.id, existing.id);

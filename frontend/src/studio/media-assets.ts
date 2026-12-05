@@ -5,6 +5,7 @@ import { withStudioProject } from './authoring';
 import { emptyStudioProject, getStudioProject, type CastMember } from './document';
 import {
   studioMediaBlob,
+  studioMediaDurationMatches,
   studioMediaLimits,
   type StudioMediaAssetFields,
   type StudioMediaAssetV1,
@@ -217,10 +218,10 @@ export async function prepareStudioMedia(
   });
 }
 
-function sameMetadata(left: MediaMetadata, right: MediaMetadata) {
+function matchesMetadata(left: MediaMetadata, right: MediaMetadata) {
   return (
     left.mime === right.mime &&
-    left.durationMs === right.durationMs &&
+    studioMediaDurationMatches(left, right) &&
     (left.kind === 'audio' ||
       (right.kind === 'video' &&
         left.widthPx === right.widthPx &&
@@ -232,7 +233,7 @@ export async function verifyStudioMediaAssets(
   assets: Iterable<StudioMediaAssetV1>,
   signal?: AbortSignal,
 ): Promise<void> {
-  const verified = new Map<string, StudioMediaAssetV1>();
+  const verified = new Map<string, { asset: StudioMediaAssetV1; decoded: MediaMetadata }>();
   const mismatch = () => new StorageError(422, 'Studio media does not match its saved original.');
   for (const asset of assets) {
     signal?.throwIfAborted();
@@ -240,9 +241,9 @@ export async function verifyStudioMediaAssets(
     const prior = verified.get(digest);
     if (prior) {
       if (
-        prior.data !== asset.data ||
-        prior.byteLength !== asset.byteLength ||
-        !sameMetadata(prior, asset)
+        prior.asset.data !== asset.data ||
+        prior.asset.byteLength !== asset.byteLength ||
+        !matchesMetadata(prior.decoded, asset)
       )
         throw mismatch();
       continue;
@@ -251,12 +252,10 @@ export async function verifyStudioMediaAssets(
     if (buffer.byteLength !== asset.byteLength || (await mediaDigest(buffer, signal)) !== digest)
       throw mismatch();
     const format = mediaFormat(buffer);
-    if (
-      format.mime !== asset.mime ||
-      !sameMetadata(await decodeMedia(buffer, format, signal), asset)
-    )
-      throw mismatch();
-    verified.set(digest, asset);
+    if (format.mime !== asset.mime) throw mismatch();
+    const decoded = await decodeMedia(buffer, format, signal);
+    if (!matchesMetadata(decoded, asset)) throw mismatch();
+    verified.set(digest, { asset, decoded });
   }
 }
 
@@ -272,7 +271,7 @@ function attachMedia(assets: StudioMediaAssetV1[], media: PreparedStudioMedia) {
       existing.data !== fields.data ||
       existing.sha256.toLowerCase() !== fields.sha256 ||
       existing.byteLength !== fields.byteLength ||
-      !sameMetadata(existing, fields)
+      !matchesMetadata(existing, fields)
     )
       throw new StorageError(422, 'An existing Studio media asset has inconsistent original data.');
     return { asset: existing, assets };
