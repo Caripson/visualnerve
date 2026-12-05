@@ -76,6 +76,7 @@ interface StudioScoreProps {
   onUpdateSpans?: (edits: StudioSpanRangeEdit[]) => void;
   onScaleSpans?: (edits: StudioSpanRangeEdit[]) => void;
   onRemoveSpan?: (spanId: string) => void;
+  onDeletePlacement?: (span: ScoreSpan) => void;
   onRemoveChannel?: (channelId: string) => void;
   onRenameChannel?: (channelId: string, name: string) => void;
   onMoveChannel?: (channelId: string, index: number) => void;
@@ -1244,6 +1245,7 @@ export function StudioScore({
   onUpdateSpans,
   onScaleSpans,
   onRemoveSpan,
+  onDeletePlacement,
   onRemoveChannel,
   onRenameChannel,
   onMoveChannel,
@@ -1789,10 +1791,10 @@ export function StudioScore({
       return;
     }
     if (gesture.current || scrub.current?.sceneId === sceneId) return;
-    if ((event.key === 'Delete' || event.key === 'Backspace') && onRemoveSpan) {
+    if ((event.key === 'Delete' || event.key === 'Backspace') && onDeletePlacement) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) onRemoveSpan(span.id);
+      if (!event.repeat) onDeletePlacement(span);
       return;
     }
     let frames = 0;
@@ -2021,12 +2023,17 @@ export function StudioScore({
   const canToggleHidden = !!onToggleChannelHidden;
   const canToggleSolo = !!onToggleChannelSolo;
   const canDropBehavior = !!onDropBehavior;
-  const canRemoveSpan = !!onRemoveSpan;
   const canCopyOnSpan = !!onCopySprites;
-  const canOpenSpanMenu = !!onOpenSpanScript || clipboardEditable || canEditSequence;
+  const canOpenSpanMenu = !!(
+    onOpenSpanScript ||
+    onDeletePlacement ||
+    clipboardEditable ||
+    canEditSequence ||
+    canUpdateRanges
+  );
   const spanShortcuts =
     [
-      canRemoveSpan && 'Delete Backspace',
+      onDeletePlacement && 'Delete Backspace',
       canOpenSpanMenu && 'Shift+F10',
       canCopyOnSpan && 'Control+C Meta+C',
       pasteAvailable && 'Control+V Meta+V',
@@ -2344,6 +2351,30 @@ export function StudioScore({
       disabled: !actionSpanIds.length,
       choose: () => onReverseSequence(actionSpanIds),
     });
+  if (canUpdateRanges && (activeMenu?.kind === 'edit' || menuSpan)) {
+    const endFrame = displayedFrame + 1;
+    const ranges = actionSpanIds.map((id) => {
+      const { channelId, firstFrame } = spans.get(id)!;
+      return { spanId: id, channelId, firstFrame, endFrame };
+    });
+    menuItems.push({
+      label: 'Set End to Playhead',
+      disabled:
+        !ranges.length ||
+        ranges.some(({ firstFrame }) => firstFrame >= endFrame) ||
+        ranges.every((range) => sameRange(spans.get(range.spanId)!, range)),
+      choose: () => {
+        cancelDrag();
+        commitRanges(ranges);
+      },
+    });
+  }
+  if (menuSpan && onDeletePlacement)
+    menuItems.push({
+      label: 'Delete Placement',
+      keyShortcuts: 'Delete Backspace',
+      choose: () => onDeletePlacement(menuSpan),
+    });
   if (onRenameChannel && activeMenu?.kind === 'edit')
     menuItems.push({
       label: 'Rename Channel',
@@ -2409,7 +2440,11 @@ export function StudioScore({
         <span className="studio-score-scene" title={scene.name}>
           {scene.name}
         </span>
-        {(clipboardEditable || canEditSequence || onRenameChannel || onMoveChannel) && (
+        {(clipboardEditable ||
+          canEditSequence ||
+          canUpdateRanges ||
+          onRenameChannel ||
+          onMoveChannel) && (
           <button
             type="button"
             aria-label="Edit Score"

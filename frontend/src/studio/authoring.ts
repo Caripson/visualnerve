@@ -14,7 +14,7 @@ import {
   type StudioTrack,
   validateStudioGraph,
 } from './document';
-import { placeStudioImage, type StudioImagePosition } from './images';
+import { placeStudioImage, studioPlacementTransform, type StudioImagePosition } from './images';
 import type { StudioKeyframeInput } from './keyframes';
 import { studioMediaFrameCount } from './media-definition';
 
@@ -205,19 +205,15 @@ export function placeStudioMember(
     castId,
     name: placement.name ?? cast.name,
     ...(nodeId === undefined ? {} : { nodeId }),
-    transform: {
-      xPx: position.xPx,
-      yPx: position.yPx,
-      widthPx:
-        position.widthPx ??
+    transform: studioPlacementTransform(
+      position,
+      position.widthPx ??
         reference?.transform.widthPx ??
         (media ? media.widthPx * mediaScale : 180),
-      heightPx:
-        position.heightPx ??
+      position.heightPx ??
         reference?.transform.heightPx ??
         (media ? media.heightPx * mediaScale : 80),
-      rotationRad: 0,
-    },
+    ),
     opacity: 1,
   };
   return {

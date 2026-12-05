@@ -347,6 +347,95 @@ test('drawing on Stage creates a selected Score layer at the editing playhead', 
   });
 });
 
+test('ends selected sprite spans on the playhead with one undoable edit', async ({ page }) => {
+  const { envelope } = scoreFixture();
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const [short, next, long] = initial.spans;
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const endAtPlayhead = page.getByRole('menuitem', { name: 'Set End to Playhead', exact: true });
+  const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
+
+  await spanButton(short.id).press('Enter');
+  await score.getByRole('button', { name: 'Select multiple spans', exact: true }).press('Enter');
+  await spanButton(long.id).press('Enter');
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await expect(spanButton(short.id)).toHaveAttribute('aria-pressed', 'true');
+  await expect(spanButton(long.id)).toHaveAttribute('aria-pressed', 'true');
+  await edit.press('Enter');
+  await endAtPlayhead.press('Enter');
+  await expect(edit).toBeFocused();
+  await expect(spanButton(short.id)).toHaveAccessibleName(/frames 0 through 10$/);
+  await expect(spanButton(long.id)).toHaveAccessibleName(/frames 0 through 10$/);
+  const changed = {
+    ...initial,
+    spans: [{ ...short, endFrame: 11 }, next, { ...long, endFrame: 11 }],
+  };
+  expect(authored(await exportStudio(page))).toEqual(changed);
+  await expect(stageArtwork(page, short.spriteId)).toBeVisible();
+  await ruler.press('ArrowRight');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '11');
+  await expect(stageArtwork(page, short.spriteId)).toHaveCount(0);
+
+  await ruler.press('ArrowRight');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '12');
+  await spanButton(long.id).press('Shift+F10');
+  await endAtPlayhead.press('Enter');
+  await expect(score.getByRole('alert')).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(changed);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(initial);
+});
+
+test('deleting the last Score placement removes the sprite and keeps its Cast source', async ({
+  page,
+}) => {
+  const { envelope, primaryId, parallelId } = scoreFixture();
+  await openScore(page, envelope);
+  const initial = authored(await exportStudio(page));
+  const [first, last, parallelSpan] = initial.spans;
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
+
+  await spanButton(first.id).press('Backspace');
+  await page
+    .getByRole('dialog', { name: 'Remove span', exact: true })
+    .getByRole('button', { name: 'Confirm span removal', exact: true })
+    .click();
+  await expect(spanButton(first.id)).toHaveCount(0);
+  const withOnePlacement = { ...initial, spans: [last, parallelSpan] };
+  expect(authored(await exportStudio(page))).toEqual(withOnePlacement);
+
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await expect(stageArtwork(page, primaryId)).toHaveCount(0);
+  await ruler.press('ArrowRight');
+  await ruler.press('ArrowRight');
+  await expect(stageArtwork(page, primaryId)).toBeVisible();
+
+  await spanButton(last.id).press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Delete Placement', exact: true }).press('Enter');
+  await page
+    .getByRole('dialog', { name: 'Remove sprite', exact: true })
+    .getByRole('button', { name: 'Confirm sprite removal', exact: true })
+    .click();
+  await expect(spanButton(last.id)).toHaveCount(0);
+  await expect(stageArtwork(page, primaryId)).toHaveCount(0);
+  await expect(stageArtwork(page, parallelId)).toBeVisible();
+  const removed = {
+    ...initial,
+    sprites: initial.sprites.filter(({ id }) => id !== primaryId),
+    spans: [parallelSpan],
+  };
+  expect(authored(await exportStudio(page))).toEqual(removed);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(withOnePlacement);
+});
+
 test('requires pointer movement before a Score span can move', async ({ page }) => {
   const { envelope, channelId } = scoreFixture();
   const project = authored(envelope);

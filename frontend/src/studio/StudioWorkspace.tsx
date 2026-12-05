@@ -913,7 +913,8 @@ function StudioWorkspaceView({
   const stageActivationIndex = run?.spriteActivationIndex ?? authoredActivationIndex;
   const stageTransport =
     stageOnly &&
-    (!!stageFrame ||
+    (scoreAvailable ||
+      !!stageFrame ||
       !!stageActivationIndex.bySprite.size ||
       !!capture?.cast.some(({ content }) => content.kind === 'button'));
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
@@ -1315,6 +1316,12 @@ function StudioWorkspaceView({
     if (saved) revealPanel('score');
   }
 
+  function placeScoreMember(current: Graph, castId: string) {
+    const frame = getStudioProject(current)?.stageFrame;
+    const center = frame ? { xPx: frame.widthPx / 2, yPx: frame.heightPx / 2 } : stagePosition();
+    return placeStudioMember(current, castId, { ...center, anchor: 'center' });
+  }
+
   function placeInScore(
     id: string,
     target: { channelId: string; firstFrame: number },
@@ -1323,7 +1330,7 @@ function StudioWorkspaceView({
     editAndReport(
       'Place Cast member in Score',
       (current) => {
-        const { graph: placed, spriteId } = placeStudioMember(current, id, stagePosition());
+        const { graph: placed, spriteId } = placeScoreMember(current, id);
         return {
           ...addStudioSpan(placed, spriteId, target.channelId, target.firstFrame),
           spriteId,
@@ -2734,7 +2741,7 @@ function StudioWorkspaceView({
                   editAtStagePlayhead(
                     'Place Cast member in Score',
                     (current) => ({
-                      ...placeStudioMember(current, id, stagePosition()),
+                      ...placeScoreMember(current, id),
                       openStage: true,
                     }),
                     { ...stageScoreTarget(), sceneId: scene?.id, frame: scorePlacementFrame },
@@ -3691,6 +3698,20 @@ function StudioWorkspaceView({
           }
           onRemoveSpan={
             editable ? (id) => requestRemoval({ kind: 'span', id, origin: 'score' }) : undefined
+          }
+          onDeletePlacement={
+            editable
+              ? (span) => {
+                  const hasOtherPlacement = project?.spans.some(
+                    ({ id, spriteId }) => id !== span.id && spriteId === span.spriteId,
+                  );
+                  requestRemoval(
+                    hasOtherPlacement
+                      ? { kind: 'span', id: span.id, origin: 'score' }
+                      : { kind: 'sprite', id: span.spriteId, origin: 'score' },
+                  );
+                }
+              : undefined
           }
           onRemoveChannel={
             editable ? (id) => requestRemoval({ kind: 'channel', id, origin: 'score' }) : undefined

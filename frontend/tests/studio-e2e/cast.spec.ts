@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
+import { authored, dragStudioItem, exportStudio, openWorkspace, whiteboard } from './fixtures';
 import { toneWav } from './media-clip-fixtures';
 
 test('opens the exact timed, untimed and audio Cast uses from the compact workspace', async ({
@@ -168,6 +168,72 @@ test('opens the exact timed, untimed and audio Cast uses from the compact worksp
 
   await page.setViewportSize({ width: 1440, height: 900 });
   expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('centers a reused Cast rectangle when placing it directly in Score', async ({ page }) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Centered Score artwork');
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const sceneId = randomUUID();
+  const channelId = randomUUID();
+  const castId = randomUUID();
+  const original = {
+    id: randomUUID(),
+    castId,
+    name: 'Existing rectangle',
+    opacity: 1,
+    transform: { xPx: 20, yPx: 10, widthPx: 100, heightPx: 40, rotationRad: 0.2 },
+  };
+  project.stageFrame = { widthPx: 361, heightPx: 201, background: '#ffffff' };
+  project.scenes.push({ id: sceneId, name: 'Artwork', frameCount: 32 });
+  project.channels.push({ id: channelId, sceneId, name: 'Foreground' });
+  project.cast.push({
+    id: castId,
+    name: 'Reusable rectangle',
+    content: { kind: 'shape', shape: 'rectangle' },
+  });
+  project.sprites.push(original);
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'centered-score-artwork.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const stage = page.locator('.studio-dock-stage');
+  const closeStage = async () => {
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Close Stage', exact: true }).click();
+    await expect(stage).toBeHidden();
+  };
+  await closeStage();
+
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const member = cast.getByRole('button', { name: 'Reusable rectangle', exact: true });
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const lane = score.locator(`[data-channel-id="${channelId}"]`);
+  await dragStudioItem(page, member, lane, { x: 0.35, y: 0.5 });
+  await expect(lane.getByRole('button', { name: /^Reusable rectangle, Foreground/ })).toBeVisible();
+
+  const dragged = authored(await exportStudio(page));
+  const [unmoved, placed] = dragged.sprites;
+  const centered = { xPx: 130.5, yPx: 80.5, widthPx: 100, heightPx: 40, rotationRad: 0 };
+  expect(unmoved).toEqual(original);
+  expect(placed.transform).toEqual(centered);
+  expect(dragged.spans).toMatchObject([{ channelId, spriteId: placed.id }]);
+
+  await member.press('Enter');
+  await cast.getByRole('button', { name: 'Place at Score frame', exact: true }).press('Enter');
+  await expect(stage).toBeVisible();
+  const automatic = authored(await exportStudio(page));
+  const keyboardSprite = automatic.sprites.find(
+    ({ id }) => id !== original.id && id !== placed.id,
+  )!;
+  expect(keyboardSprite.transform).toEqual(centered);
+  expect(automatic.spans).toContainEqual(expect.objectContaining({ spriteId: keyboardSprite.id }));
 });
 
 test('imports, places, replaces, locks and reopens a shared Cast original', async ({ page }) => {

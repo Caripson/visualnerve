@@ -213,8 +213,15 @@ describe('Studio image import', () => {
       locked: true,
     });
     const placedAgain = placeStudioImage(placed.graph, inserted.castId, { xPx: 6, yPx: 7 });
+    const centered = placeStudioImage(placedAgain.graph, inserted.castId, {
+      xPx: 60.5,
+      yPx: 20,
+      widthPx: 55,
+      heightPx: 22,
+      anchor: 'center',
+    });
     const stageDrop = importStudioImage(
-      placedAgain.graph,
+      centered.graph,
       await prepareStudioImage(file(png, 'Same bytes.png').file),
       {
         name: 'Second Cast label',
@@ -240,6 +247,11 @@ describe('Studio image import', () => {
         id: placedAgain.spriteId,
         castId: inserted.castId,
         transform: { xPx: 6, yPx: 7, widthPx: 1, heightPx: 1 },
+      },
+      {
+        id: centered.spriteId,
+        castId: inserted.castId,
+        transform: { xPx: 33, yPx: 9, widthPx: 55, heightPx: 22 },
       },
       { id: stageDrop.spriteId, castId: stageDrop.castId, transform: { xPx: 3, yPx: 4 } },
     ]);

@@ -28,6 +28,7 @@ export interface StudioImagePosition {
   widthPx?: number;
   heightPx?: number;
   locked?: boolean;
+  anchor?: 'center';
 }
 
 function waitFor<T>(
@@ -286,6 +287,20 @@ export function removeUnusedStudioAsset(
     : assets.filter(({ id }) => id !== assetId);
 }
 
+export function studioPlacementTransform(
+  { xPx, yPx, anchor }: StudioImagePosition,
+  widthPx: number,
+  heightPx: number,
+): SpriteInstance['transform'] {
+  return {
+    xPx: anchor === 'center' ? xPx - widthPx / 2 : xPx,
+    yPx: anchor === 'center' ? yPx - heightPx / 2 : yPx,
+    widthPx,
+    heightPx,
+    rotationRad: 0,
+  };
+}
+
 function newImageSprite(
   cast: CastMember,
   asset: StudioAssetV1,
@@ -298,13 +313,11 @@ function newImageSprite(
     name,
     ...(nodeId === undefined ? {} : { nodeId }),
     opacity: 1,
-    transform: {
-      xPx: position.xPx,
-      yPx: position.yPx,
-      widthPx: position.widthPx ?? asset.widthPx,
-      heightPx: position.heightPx ?? asset.heightPx,
-      rotationRad: 0,
-    },
+    transform: studioPlacementTransform(
+      position,
+      position.widthPx ?? asset.widthPx,
+      position.heightPx ?? asset.heightPx,
+    ),
     ...(position.locked === undefined ? {} : { locked: position.locked }),
   };
 }
