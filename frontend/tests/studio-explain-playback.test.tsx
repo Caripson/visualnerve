@@ -85,27 +85,31 @@ it.each([
 ] as const)('uses the reset physics choice on $reason', async ({ reason, chosen, expected }) => {
   const { host, signal, saved, step, existingRun } = await setup();
   const starts = new Error('Inspect the fresh run options');
-  const start = vi.spyOn(simulationService, 'startStudio').mockRejectedValue(starts);
+  const start = vi.spyOn(simulationService, 'startStudioForExplain').mockRejectedValue(starts);
   const existing = existingRun();
   vi.spyOn(simulationService, 'studioView').mockReturnValue(existing);
   const stop = vi.spyOn(simulationService, 'stopStudio').mockImplementation(() => {});
   if (chosen !== undefined) step.score!.physicsScenarioId = chosen;
 
   await expect(host.enterStep(step, signal, reason)).rejects.toBe(starts);
-  expect(stop).toHaveBeenCalledExactlyOnceWith(existing.diagramId, existing.id);
-  expect(start).toHaveBeenCalledExactlyOnceWith(saved, {
-    ...(expected === undefined ? {} : { physicsScenarioId: expected }),
-    useModelBehaviors: true,
-    scenarioId: 'rush',
-    start: { markerId: step.score!.markerId },
-  });
+  expect(stop).not.toHaveBeenCalled();
+  expect(start).toHaveBeenCalledExactlyOnceWith(
+    saved,
+    {
+      ...(expected === undefined ? {} : { physicsScenarioId: expected }),
+      useModelBehaviors: true,
+      scenarioId: 'rush',
+      start: { markerId: step.score!.markerId },
+    },
+    { runId: existing.id, signal: expect.any(AbortSignal), pauseAtStart: true },
+  );
 });
 
 it('keeps the existing run when navigating to a step whose saved physics choice was removed', async () => {
   const { host, signal, step, existingRun } = await setup();
   vi.spyOn(simulationService, 'studioView').mockReturnValue(existingRun());
   const stop = vi.spyOn(simulationService, 'stopStudio');
-  const start = vi.spyOn(simulationService, 'startStudio');
+  const start = vi.spyOn(simulationService, 'startStudioForExplain');
   step.score!.physicsScenarioId = crypto.randomUUID();
 
   await expect(host.enterStep(step, signal, 'next')).rejects.toMatchObject({
@@ -123,7 +127,7 @@ it('continues the existing run regardless of the current physics playback select
   const controlError = new Error('Inspect the continued run command');
   const control = vi.spyOn(simulationService, 'controlStudio').mockRejectedValue(controlError);
   const stop = vi.spyOn(simulationService, 'stopStudio');
-  const start = vi.spyOn(simulationService, 'startStudio');
+  const start = vi.spyOn(simulationService, 'startStudioForExplain');
   const markerId = step.score!.markerId;
   step.score = { mode: 'continue', markerId };
 
