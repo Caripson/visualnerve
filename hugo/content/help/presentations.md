@@ -136,7 +136,7 @@ In the local Studio preview, choose **Collections → Save selection** in Cast. 
 
 Open the destination project and choose **Collections → Import from collection**. Select the collection, then select an item to preview its contents and references. Check the entries to import. For a selected button, pick its destination Score marker. Choose **Import selected** to copy the entries in one undoable edit. Each copy has its own identity in the destination, and conflicting names get a suffix.
 
-When you attach a copied Behavior, check its project references and review its saved source in the destination project. The project export includes copied image originals and Behavior definitions.
+**References to review** lists IDs used in Behavior event comparisons, including body and collider IDs. **Missing in destination** marks an ID the destination project does not have. Set reference parameters when attaching the copy and update IDs written directly in the source in **Code** before approving and enabling the Behavior. The project export includes copied image originals and exact Behavior sources.
 
 ## Animate a sprite in Studio
 

@@ -30,7 +30,12 @@ export type StudioBehaviorReferenceTarget =
   | Exclude<IdentityCollection, 'behaviorInstances' | 'frameBehaviors'>
   | 'senderBindings';
 
-const eventTargets: ReadonlyMap<string, StudioBehaviorReferenceTarget> = new Map([
+export type StudioBehaviorEventTarget = Exclude<
+  StudioBehaviorReferenceTarget,
+  'exploreControls' | 'markers'
+>;
+
+const eventTargets: ReadonlyMap<string, StudioBehaviorEventTarget> = new Map([
   ['event.bodyId', 'bodies'],
   ['event.otherBodyId', 'bodies'],
   ['event.colliderId', 'colliders'],
@@ -172,27 +177,37 @@ function analyzeStudioReferences(program: BehaviorProgram) {
 }
 
 /** A mixed alias can still read the event identity on one path. */
-export function studioPhysicsIdentityFilter(
-  program: BehaviorProgram,
-  bodyId: string,
-  colliderId: string,
-): (bindings: BehaviorBindings) => boolean {
+export function* studioBehaviorEventReferences(program: BehaviorProgram) {
   const { comparisons, origins } = analyzeStudioReferences(program);
-  const referencedParameters: { name: string; id: string }[] = [];
   for (const { left, right } of comparisons) {
     for (const [identity, operand] of [
       [left, right],
       [right, left],
     ]) {
-      for (const field of origins(identity).fields) {
-        const target = eventTargets.get(field);
-        const id = target === 'bodies' ? bodyId : target === 'colliders' ? colliderId : undefined;
-        if (id === undefined) continue;
-        const { literals, parameters } = origins(operand);
-        if ([...literals].some(({ value }) => value === id)) return () => true;
-        for (const name of parameters) referencedParameters.push({ name, id });
-      }
+      const targets = new Set(
+        [...origins(identity).fields]
+          .map((field) => eventTargets.get(field))
+          .filter((target) => target !== undefined),
+      );
+      if (!targets.size) continue;
+      const { literals, parameters } = origins(operand);
+      if (!literals.size && !parameters.size) continue;
+      for (const target of targets) yield { target, literals, parameters };
     }
+  }
+}
+
+export function studioPhysicsIdentityFilter(
+  program: BehaviorProgram,
+  bodyId: string,
+  colliderId: string,
+): (bindings: BehaviorBindings) => boolean {
+  const referencedParameters: { name: string; id: string }[] = [];
+  for (const { target, literals, parameters } of studioBehaviorEventReferences(program)) {
+    const id = target === 'bodies' ? bodyId : target === 'colliders' ? colliderId : undefined;
+    if (id === undefined) continue;
+    if ([...literals].some(({ value }) => value === id)) return () => true;
+    for (const name of parameters) referencedParameters.push({ name, id });
   }
   const defaults = new Map(
     program.parameters.map(({ name, defaultValue }) => [name, defaultValue]),

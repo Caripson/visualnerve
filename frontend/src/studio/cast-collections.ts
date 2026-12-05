@@ -14,6 +14,10 @@ import {
 import { StorageError } from '../model/errors';
 import { blankGraph, type Graph } from '../model/types';
 import { withStudioProject } from './authoring';
+import {
+  studioBehaviorEventReferences,
+  type StudioBehaviorEventTarget,
+} from './behavior-reference-remap';
 import { studioBehaviorStatements } from './behavior-references';
 import {
   emptyStudioProject,
@@ -44,10 +48,22 @@ export interface StudioCastCollectionSelection {
 }
 
 export interface StudioCastCollectionBehaviorReference {
-  kind: 'node' | 'resource' | 'marker' | 'body' | 'control' | 'sprite' | 'unknown';
+  kind:
+    | 'node'
+    | 'resource'
+    | 'marker'
+    | 'body'
+    | 'collider'
+    | 'control'
+    | 'sprite'
+    | 'scene'
+    | 'span'
+    | 'attachment'
+    | 'unknown';
   name: string;
   value?: string;
   draft?: boolean;
+  missing?: true;
 }
 
 export interface StudioCastCollectionImportPreview {
@@ -266,12 +282,24 @@ export function createStudioCastCollection(
 }
 
 type ReferenceKind = Exclude<StudioCastCollectionBehaviorReference['kind'], 'unknown'>;
+const eventReferenceKinds = {
+  bodies: 'body',
+  colliders: 'collider',
+  sprites: 'sprite',
+  scenes: 'scene',
+  spans: 'span',
+  senderBindings: 'attachment',
+} as const satisfies Record<StudioBehaviorEventTarget, ReferenceKind>;
+
 type Operand = Extract<
   BehaviorProgram['handlers'][number]['body'][number],
   { kind: 'rename' }
 >['target'];
 
-function behaviorReferences({ name, source, draftSource, version }: BehaviorDefinition) {
+function behaviorReferences(
+  { name, source, draftSource, version }: BehaviorDefinition,
+  destinationIds: Record<StudioBehaviorEventTarget, ReadonlySet<string>>,
+) {
   const references = new Map<string, StudioCastCollectionBehaviorReference>();
   for (const [text, draft] of [
     [source, false],
@@ -286,12 +314,14 @@ function behaviorReferences({ name, source, draftSource, version }: BehaviorDefi
       kind: StudioCastCollectionBehaviorReference['kind'],
       name: string,
       value?: string,
+      missing = false,
     ) => {
       references.set(JSON.stringify([kind, name, value, draft]), {
         kind,
         name,
         ...(value === undefined ? {} : { value }),
         ...(draft ? { draft } : {}),
+        ...(missing ? { missing: true } : {}),
       });
     };
     if (!result.ok) {
@@ -344,6 +374,21 @@ function behaviorReferences({ name, source, draftSource, version }: BehaviorDefi
         }
       }
     }
+    if (version === BEHAVIOR_STUDIO_VERSION)
+      for (const { target, literals, parameters } of studioBehaviorEventReferences(program)) {
+        const kind = eventReferenceKinds[target];
+        for (const { value } of literals)
+          if (uuid.test(value)) add(kind, value, value, !destinationIds[target].has(value));
+        for (const name of parameters) {
+          const value = stringDefault(name);
+          add(
+            kind,
+            name,
+            value,
+            value !== undefined && uuid.test(value) && !destinationIds[target].has(value),
+          );
+        }
+      }
   }
   return [...references.values()];
 }
@@ -360,6 +405,16 @@ export function previewStudioCastCollectionImport(
     library.definitions.map(({ name }) => studioCastCollectionNameKey(name)),
   );
   const markers = new Map(collection.markers.map((marker) => [marker.id, marker]));
+  const destinationIds = {
+    bodies: new Set(project.bodies?.map(({ id }) => id)),
+    colliders: new Set(project.bodies?.map(({ collider }) => collider.id)),
+    sprites: new Set(project.sprites.map(({ id }) => id)),
+    scenes: new Set(project.scenes.map(({ id }) => id)),
+    spans: new Set(project.spans.map(({ id }) => id)),
+    senderBindings: new Set(
+      [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])].map(({ id }) => id),
+    ),
+  };
   return {
     members: requireSelection(collection.members, selection.memberIds, 'Cast member').map(
       (source) => {
@@ -378,7 +433,7 @@ export function previewStudioCastCollectionImport(
       (source) => ({
         source,
         name: destinationName(source.name, behaviorNames, behaviorDocumentLimits.name),
-        references: behaviorReferences(source),
+        references: behaviorReferences(source, destinationIds),
       }),
     ),
   };

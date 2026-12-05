@@ -214,8 +214,12 @@ const referenceNames: Record<string, string> = {
   resource: 'Model resource',
   marker: 'Score marker',
   body: 'Physics body',
+  collider: 'Physics collider',
   control: 'Explore control',
   sprite: 'Stage sprite',
+  scene: 'Score scene',
+  span: 'Score span',
+  attachment: 'Behavior attachment',
   unknown: 'Source diagnostic',
 };
 
@@ -271,7 +275,7 @@ function ImportReferences({
             <div key={source.id} className="studio-cast-collection-behavior-references">
               <h4>{name}</h4>
               <ul>
-                {references.map(({ kind, name: label, value, draft }, index) => (
+                {references.map(({ kind, name: label, value, draft, missing }, index) => (
                   <li key={`${kind}/${label}/${index}`}>
                     {referenceNames[kind] ?? kind}
                     {label === value ? '' : ` · ${label}`}
@@ -282,6 +286,7 @@ function ImportReferences({
                         · <code>{value}</code>
                       </>
                     )}
+                    {missing ? ' · Missing in destination' : ''}
                   </li>
                 ))}
               </ul>

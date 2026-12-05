@@ -17,6 +17,7 @@ import {
   validateStudioCastCollection,
 } from '../src/studio/cast-collections';
 import { emptyStudioProject, getStudioProject, type StudioAssetV1 } from '../src/studio/document';
+import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 import { decodeProjectTransfer, encodeProjectTransfer } from '../src/studio/transfer';
 
 vi.mock(import('../src/studio/feature'), async (load) => ({
@@ -169,6 +170,57 @@ it('keeps only an explicit selection and previews external references and name c
       behaviorIds: [],
     }),
   ).toEqual({ members: [], behaviors: [] });
+});
+
+it('shows missing event identity references while preserving exact Behavior sources', () => {
+  const graph = createStudioPhysicsExample('bounce');
+  const project = getStudioProject(graph)!;
+  const body = project.bodies!.find(({ type }) => type === 'static')!;
+  const sceneId = project.scenes[0].id;
+  const ordinarySignal = id();
+  const definition: BehaviorDefinition = {
+    ...getBehaviorLibrary(graph).definitions[0],
+    source: `parameter floor as text = "${body.id}"
+on spriteContactBegin
+  local surface as text = event.otherColliderId
+  if event.tick > 3000 then
+    set surface to "late contact"
+  end if
+  if event.otherBodyId == floor and surface == "${body.collider.id}" then
+    signal score "${ordinarySignal}"
+  end if
+end`,
+    draftSource: `on spriteContactBegin
+  if event.sceneId == "${sceneId}" then
+    signal score "${ordinarySignal}"
+  end if
+end`,
+  };
+  const source = setBehaviorLibrary(graph, { definitions: [definition], bindings: [] });
+  const selection = { memberIds: [], behaviorIds: [definition.id] };
+  const collection = createStudioCastCollection(source, 'Contact behavior', selection);
+  const destination = createStudioPhysicsExample('bounce');
+
+  const preview = previewStudioCastCollectionImport(destination, collection, selection);
+  const references = preview.behaviors[0].references;
+  expect(references).toHaveLength(3);
+  expect(references).toEqual(
+    expect.arrayContaining([
+      { kind: 'body', name: 'floor', value: body.id, missing: true },
+      { kind: 'collider', name: body.collider.id, value: body.collider.id, missing: true },
+      { kind: 'scene', name: sceneId, value: sceneId, draft: true, missing: true },
+    ]),
+  );
+  expect(
+    previewStudioCastCollectionImport(source, collection, selection).behaviors[0].references,
+  ).toEqual(references.map(({ missing: _missing, ...reference }) => reference));
+
+  const imported = importStudioCastCollection(destination, collection, selection);
+  expect(getBehaviorLibrary(imported.graph).definitions.at(-1)).toEqual({
+    ...definition,
+    id: imported.behaviorIds[0],
+    name: `${definition.name} (2)`,
+  });
 });
 
 it('imports atomically with fresh IDs, explicit destination markers and independent source review', () => {

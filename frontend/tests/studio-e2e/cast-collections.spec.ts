@@ -5,9 +5,11 @@ import { getBehaviorLibrary, type BehaviorDefinition } from '../../src/behaviors
 import { blankGraph } from '../../src/model/types';
 import {
   emptyStudioProject,
+  getStudioProject,
   type CastMember,
   type StudioEnvelope,
 } from '../../src/studio/document';
+import { enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 
 const sourceTitle = 'Cast collection source';
@@ -28,13 +30,6 @@ function projects() {
   const destinationMarkerId = randomUUID();
   const sourceActorId = randomUUID();
   const destinationActorId = randomUUID();
-  const behavior: BehaviorDefinition = {
-    id: randomUUID(),
-    name: 'Workshop emphasis',
-    version: 4,
-    source: 'on spriteEntered\n  set opacity of sprite to 63\nend',
-    draftSource: 'on spriteEntered\n  set opacity of sprite to 87\nend',
-  };
   const navigation: BehaviorDefinition = {
     id: randomUUID(),
     name: 'Source-only navigation',
@@ -80,6 +75,23 @@ function projects() {
     sourceActorName,
     '#247078',
   );
+  source.envelope.graph = enableStudioSpritePhysics(source.envelope.graph, sourceActorId);
+  source.project = getStudioProject(source.envelope.graph)!;
+  const sourceColliderId = source.project.bodies![0].collider.id;
+  const behavior: BehaviorDefinition = {
+    id: randomUUID(),
+    name: 'Workshop emphasis',
+    version: 4,
+    source: `on spriteEntered
+  set opacity of sprite to 63
+end
+on spriteContactBegin
+  if event.colliderId == "${sourceColliderId}" then
+    signal score "workshop contact"
+  end if
+end`,
+    draftSource: 'on spriteEntered\n  set opacity of sprite to 87\nend',
+  };
   source.project.cast.push(
     {
       id: randomUUID(),
@@ -129,7 +141,7 @@ function projects() {
     bindings: [],
   };
 
-  return { source, destination, destinationMarkerId, behavior, navigation };
+  return { source, destination, destinationMarkerId, sourceColliderId, behavior, navigation };
 }
 
 async function importProject(page: Page, envelope: StudioEnvelope) {
@@ -171,7 +183,8 @@ test('reuses selected Cast members and exact Behaviors across encrypted projects
   page,
   context,
 }) => {
-  const { source, destination, destinationMarkerId, behavior, navigation } = projects();
+  const { source, destination, destinationMarkerId, sourceColliderId, behavior, navigation } =
+    projects();
   const password = await openWorkspace(page);
   await importProject(page, source.envelope);
   const cast = castPanel(page);
@@ -250,6 +263,11 @@ test('reuses selected Cast members and exact Behaviors across encrypted projects
     .getByRole('listitem')
     .filter({ hasText: 'Score marker · destination' });
   await expect(missingMarker).toBeVisible();
+  const collider = references
+    .getByRole('listitem')
+    .filter({ hasText: 'Physics collider' })
+    .filter({ hasText: sourceColliderId });
+  await expect(collider).toContainText('Missing in destination');
   await picker.getByRole('button', { name: `Preview ${buttonName}`, exact: true }).click();
   await expect(preview).toContainText(`Source marker ${sourceMarkerName}`);
   await picker.getByRole('checkbox', { name: `Include ${navigation.name}`, exact: true }).uncheck();
