@@ -37,6 +37,7 @@ import { getStudioExplainStepMissingReferences } from '../explain-step-authoring
 import { getStudioExploreTargetIssue, selectStudioExploreControls } from '../explore-controls';
 import { resolveStudioPhysicsScenario } from '../physics-definition';
 import { hasStudioPropertyBindingSource } from '../property-binding-definition';
+import type { StudioMarker, StudioScorePosition } from '../score-runtime';
 
 export interface StudioPlayerSelection {
   sceneIds: string[];
@@ -62,6 +63,18 @@ export interface StudioPlayerContent {
   exposedControlIds: string[];
   exposedPhysicsScenarioIds?: string[];
   options: StudioPlayerRunOptions;
+}
+
+export function studioPlayerStartPosition(
+  project: Pick<StudioProjectV1, 'scenes' | 'markers'>,
+  start: StudioPlayerRunOptions['start'],
+): StudioScorePosition | StudioMarker | undefined {
+  if (start && 'markerId' in start) {
+    const marker = project.markers?.find(({ id }) => id === start.markerId);
+    if (marker) return marker;
+  } else if (start) return start;
+  const scene = project.scenes[0];
+  return scene && { sceneId: scene.id, frame: 0 };
 }
 
 export function studioPlayerExposedControls(

@@ -6,14 +6,17 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import { getStudioProject, type StudioEnvelope } from '../../src/studio/document';
+import type { StudioPlayerContent } from '../../src/studio/player/document';
 import type { ReviewedStudioPlayerPackage } from '../../src/studio/player/review';
+import type { StudioMarker } from '../../src/studio/score-runtime';
+import { openWorkspace } from './fixtures';
 import {
   auditAudienceTraffic,
   button,
   openExport,
-  openStudio,
   preview,
   review,
   reviewedDigest,
@@ -21,6 +24,7 @@ import {
 
 const publicationPath = '/workshops/queue/';
 const title = 'Studio · Normalday and Rush';
+const assumptions = 'This example models checkout items and omits travel time between queues.';
 const runCommand = promisify(execFile);
 type Manifest = ReviewedStudioPlayerPackage['manifest'];
 const contentTypes: Record<string, string> = {
@@ -133,10 +137,30 @@ async function restrictTraffic(
   });
 }
 
-async function reviewAndDownload(page: Page, scene: string) {
+async function expectAudienceStart(player: Locator, scene: string, frame: number) {
+  await expect(player.getByLabel('Live scene', { exact: true })).toHaveText(scene);
+  await expect(player.getByText(`Live frame ${frame}`, { exact: true })).toBeVisible();
+  await expect(player.getByRole('region', { name: 'Explore controls', exact: true })).toHaveCount(
+    0,
+  );
+  await player.getByText('Model assumptions', { exact: true }).click();
+  await expect(player.getByText(assumptions, { exact: true })).toBeVisible();
+}
+
+async function reviewAndDownload(page: Page, scene: string, marker?: StudioMarker) {
   const dialog = await openExport(page);
+  if (marker) {
+    await dialog
+      .getByRole('combobox', { name: 'Start marker', exact: true })
+      .selectOption({ label: marker.name });
+  }
   const included = await review(dialog);
+  const frame = marker?.frame ?? 0;
+  const start = `Score start · ${scene} · Frame ${frame}${marker ? ` · Marker ${marker.name}` : ''}`;
   await expect(included.getByText(`Scenes included · ${scene}`, { exact: true })).toBeVisible();
+  await expect(included.getByText(start, { exact: true })).toBeVisible();
+  await included.getByText('Model assumptions', { exact: true }).click();
+  await expect(included.getByText(assumptions, { exact: true })).toBeVisible();
   await included.getByText('Inspect package data and manifest', { exact: true }).click();
   const inspection: { manifest: Manifest; archiveBytes: number } = JSON.parse(
     (await included.locator('details[open] > pre').textContent())!,
@@ -146,7 +170,7 @@ async function reviewAndDownload(page: Page, scene: string) {
   ).toBeVisible();
 
   const { tab, player } = await preview(page.context(), dialog, title);
-  await expect(player.getByLabel('Live scene', { exact: true })).toHaveText(scene);
+  await expectAudienceStart(player, scene, frame);
   const transferred = await reviewedDigest(page);
   await tab.close();
 
@@ -154,8 +178,14 @@ async function reviewAndDownload(page: Page, scene: string) {
   await button(dialog, 'Download Player package').click();
   const download = await downloading;
   const bytes = await readFile((await download.path())!);
-  const manifest: Manifest = JSON.parse(
-    new TextDecoder().decode(unzipSync(bytes)['manifest.json']),
+  const files = unzipSync(bytes);
+  const manifest: Manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']));
+  const content: StudioPlayerContent = JSON.parse(new TextDecoder().decode(files['content.json']));
+  expect(content.graph.simulation?.description).toBe(assumptions);
+  expect(content.options.start).toEqual(
+    marker
+      ? { markerId: marker.id }
+      : { sceneId: getStudioProject(content.graph)?.scenes[0].id, frame },
   );
   expect(manifest).toEqual(inspection.manifest);
   expect(bytes.byteLength).toBe(inspection.archiveBytes);
@@ -167,11 +197,21 @@ async function reviewAndDownload(page: Page, scene: string) {
   return { bytes, manifest };
 }
 
-async function expectHostedRevision(page: Page, url: URL, manifest: Manifest, scene: string) {
+async function expectHostedRevision(
+  page: Page,
+  url: URL,
+  manifest: Manifest,
+  scene: string,
+  frame: number,
+) {
   expect((await page.goto(url.href))?.status()).toBe(200);
   expect(await page.evaluate(() => [location.origin, isSecureContext])).toEqual([url.origin, true]);
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
-  await expect(page.getByLabel('Live scene', { exact: true })).toHaveText(scene);
+  await expectAudienceStart(
+    page.getByRole('region', { name: 'Studio Player', exact: true }),
+    scene,
+    frame,
+  );
   expect(await (await page.request.get(new URL('manifest.json', url).href)).json()).toEqual(
     manifest,
   );
@@ -198,7 +238,18 @@ test('manually publishes, replaces, and removes reviewed Player downloads on a s
   const { writes } = await auditAudienceTraffic(context, page);
   const blocked: string[] = [];
   await restrictTraffic(context, new URL(baseURL!).origin, blocked, true);
-  await openStudio(page);
+  const envelope: StudioEnvelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/queue-score.json', import.meta.url), 'utf8'),
+  );
+  envelope.graph.simulation!.description = assumptions;
+  const marker = getStudioProject(envelope.graph)!.markers!.find(({ name }) => name === 'Rush')!;
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'checkout-publication.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
   const root = await mkdtemp(join(tmpdir(), 'visual-nerve-player-publication-'));
   let host: Awaited<ReturnType<typeof openPublicationHost>> | undefined;
   const viewers: BrowserContext[] = [];
@@ -219,12 +270,18 @@ test('manually publishes, replaces, and removes reviewed Player downloads on a s
     const manifestUrl = new URL('manifest.json', host.url).href;
     testInfo.annotations.push({ type: 'Publication test URL', description: host.url.href });
     expect(host.url.origin).not.toBe(new URL(page.url()).origin);
-    const firstArchive = await reviewAndDownload(page, initialScene);
+    const firstArchive = await reviewAndDownload(page, initialScene, marker);
     const first = await freshViewer(host.url.origin);
     expect((await first.page.request.get(host.url.href)).status()).toBe(404);
     await host.publish(firstArchive.bytes);
 
-    await expectHostedRevision(first.page, host.url, firstArchive.manifest, initialScene);
+    await expectHostedRevision(
+      first.page,
+      host.url,
+      firstArchive.manifest,
+      initialScene,
+      marker.frame,
+    );
     const firstScene = first.page.getByLabel('Live scene', { exact: true });
 
     const score = page.getByRole('region', { name: 'Score panel', exact: true });
@@ -246,7 +303,7 @@ test('manually publishes, replaces, and removes reviewed Player downloads on a s
     await host.publish(replacement.bytes);
 
     const updated = await freshViewer(host.url.origin);
-    await expectHostedRevision(updated.page, host.url, replacement.manifest, replacementScene);
+    await expectHostedRevision(updated.page, host.url, replacement.manifest, replacementScene, 0);
     await expect(firstScene).toHaveText(initialScene);
 
     await host.remove();

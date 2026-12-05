@@ -211,9 +211,11 @@ test('changes the audience selection and cancels review without downloading or u
   const primary = dialog.getByRole('checkbox', { name: 'Primary route', exact: true });
   const reserve = dialog.getByRole('checkbox', { name: 'Reserve route', exact: true });
   await primary.check();
+  const firstReview = await review(dialog);
   await expect(
-    (await review(dialog)).getByText('Viewer controls · Primary route', { exact: true }),
+    firstReview.getByText('Viewer controls · Primary route', { exact: true }),
   ).toBeVisible();
+  await expect(firstReview.getByText(/^Score start · /)).toHaveCount(0);
   const first = await preview(context, dialog, 'Redundancy example');
   const firstControls = first.player.getByRole('region', { name: 'Explore controls', exact: true });
   await expect(
@@ -347,6 +349,7 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   await expect(currentStep.getByRole('heading')).toHaveText(steps[1].title);
   await expect(controls).toHaveCount(0);
   await expect(readout).toHaveCount(0);
+  await expect(player.getByText(assumptions, { exact: true })).toBeVisible();
   await player
     .getByRole('combobox', { name: 'Explain step', exact: true })
     .selectOption({ label: steps[2].title });

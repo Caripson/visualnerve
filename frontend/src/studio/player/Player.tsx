@@ -6,8 +6,8 @@ import { projectStudioMedia } from '../media-projection';
 import { StudioExploreControls } from '../StudioExploreControls';
 import { StudioExploreReadout, studioExploreReadout } from '../StudioExploreReadout';
 import { StudioMediaScope, StudioMediaStatus, StudioScoreAudio } from '../StudioMediaPlayback';
-import { studioScoreTicksPerSecond, type StudioScorePosition } from '../score-runtime';
-import type { StudioPlayerContent } from './document';
+import { studioScoreTicksPerSecond } from '../score-runtime';
+import { studioPlayerStartPosition, type StudioPlayerContent } from './document';
 import { PlayerCharts, PlayerStage } from './PlayerStage';
 import { StudioPlayerRuntime, type PlayerRunSelection } from './runtime';
 import './player.css';
@@ -22,18 +22,6 @@ const statusNames = {
   completed: 'Completed',
   failed: 'Failed',
 } as const;
-
-function selectedStart(
-  runtime: StudioPlayerRuntime,
-  start: PlayerRunSelection['start'],
-): StudioScorePosition | undefined {
-  if (start && 'markerId' in start) {
-    const marker = runtime.project.markers?.find(({ id }) => id === start.markerId);
-    if (marker) return { sceneId: marker.sceneId, frame: marker.frame };
-  } else if (start) return start;
-  const scene = runtime.project.scenes[0];
-  return scene && { sceneId: scene.id, frame: 0 };
-}
 
 function PlayerSession({
   content,
@@ -131,7 +119,7 @@ function PlayerSession({
     state.error ||
     (explain && player.status === 'error' ? player.message : '');
   const start = selection.start ?? options.start;
-  const selectedPosition = selectedStart(runtime, start);
+  const selectedPosition = studioPlayerStartPosition(project, start);
   const position = live?.score.position ?? selectedPosition;
   const media = projectStudioMedia(project, { position, state: live });
   const pickedScenario = Object.hasOwn(selection, 'scenarioId')
@@ -555,7 +543,7 @@ function PlayerSession({
           </section>
         )}
       </div>
-      {modelAssumptions && (controls.length > 0 || exploreFacts.length > 0) && (
+      {modelAssumptions && (
         <details className="studio-explore-disclosure">
           <summary>Model assumptions</summary>
           <p>{modelAssumptions}</p>

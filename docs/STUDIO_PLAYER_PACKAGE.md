@@ -8,13 +8,13 @@ Package authoring is available in the local Studio development preview. Start th
 
 1. Open **Window → Export Player package**.
 2. Select the Score scenes, Explain steps, and Explore controls to publish. Choose the run seed, duration, and optional start marker or scenario. Select **Include saved model Behaviors** if the model should run its scripts.
-3. Choose **Review package**. Check the saved revision, included and referenced scenes, Explain steps, audience controls, media, physics, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
+3. Choose **Review package**. Check the saved revision and starting Score scene, frame, and marker, when present. Review the included and referenced scenes, Explain steps, audience controls, media, physics, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
 4. Choose **Open audience preview** to open the reviewed package in a separate Player tab. The tab receives the exact ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
 5. Choose **Download Player package** to save the same reviewed ZIP as `<project>-player.zip`.
 
 The export follows saved links from cues, buttons, Charts actions, and Explain steps to their target scenes. It includes the necessary Cast members and local images, referenced Chart objects, the native simulation topology and published scenarios, and the physics world when playback needs it. Internal Explore controls can be included for model or script dependencies. Only controls selected in the export dialog appear as viewer inputs.
 
-Expand **Model assumptions** in the review to read the model description included in the prepared revision before you open the audience preview or download the ZIP.
+Expand **Model assumptions** in the review to read the model description included in the prepared revision before you open the audience preview or download the ZIP. The same description is available to the audience even when the package or current Explain step has no Explore controls.
 
 When a playable package uses queue-driven reserve closing, the Base scenario and every published model scenario need enabled native model Behaviors. This includes scenarios referenced by published Explain Reset steps. Package review and import identify the affected scenario if this check fails.
 

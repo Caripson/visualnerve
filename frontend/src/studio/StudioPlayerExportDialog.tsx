@@ -13,6 +13,7 @@ import { getStudioProject, type StudioProjectV1 } from './document';
 import type { StudioMediaMime } from './media-definition';
 import {
   studioPlayerExposedControls,
+  studioPlayerStartPosition,
   studioPlayerStepControls,
   type StudioPlayerRunOptions,
   type StudioPlayerSelection,
@@ -408,6 +409,9 @@ export function StudioPlayerExportDialog({
   const internalControls = prepared?.exploreControls?.filter(({ id }) => !exposed.has(id)) ?? [];
   const model = reviewed?.content.graph.simulation;
   const modelAssumptions = model?.description?.trim();
+  const scoreStart =
+    reviewed && prepared && studioPlayerStartPosition(prepared, reviewed.content.options.start);
+  const startScene = prepared && prepared.scenes.find(({ id }) => id === scoreStart?.sceneId);
 
   return (
     <Modal
@@ -529,6 +533,12 @@ export function StudioPlayerExportDialog({
               {model?.scenarios.find(({ id }) => id === reviewed.content.options.scenarioId)
                 ?.name ?? 'Default scenario'}
             </p>
+            {scoreStart && startScene && (
+              <p>
+                Score start · {startScene.name} · Frame {scoreStart.frame}
+                {'name' in scoreStart && ` · Marker ${scoreStart.name}`}
+              </p>
+            )}
             {!!scripts.length && (
               <details>
                 <summary>Included Behavior sources</summary>
