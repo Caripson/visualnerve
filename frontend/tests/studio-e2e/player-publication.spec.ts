@@ -151,8 +151,8 @@ async function reviewAndDownload(page: Page, scene: string, marker?: StudioMarke
   const dialog = await openExport(page);
   if (marker) {
     await dialog
-      .getByRole('combobox', { name: 'Start marker', exact: true })
-      .selectOption({ label: marker.name });
+      .getByRole('combobox', { name: 'Score start', exact: true })
+      .selectOption(`marker:${marker.id}`);
   }
   const included = await review(dialog);
   const frame = marker?.frame ?? 0;

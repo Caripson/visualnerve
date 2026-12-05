@@ -7,7 +7,7 @@ A Player package is a ZIP containing a saved Studio presentation and the Player 
 Package authoring is available in the local Studio development preview. Start the preview and open a saved Studio project. [Start Studio locally](STUDIO_DEV_DEMOS.md)
 
 1. Open **Window → Export Player package**.
-2. Select the Score scenes, Explain steps, and Explore controls to publish. Choose the run seed, duration, and optional start marker or scenario. Select **Include saved model Behaviors** if the model should run its scripts.
+2. Select the Score scenes, Explain steps, and Explore controls to publish. Under **Score start**, choose the start of the selected scenes, a saved marker, or a scene and its zero-based **Start frame**. An explicit start includes its scene in the package. Choose the run seed, duration and optional scenario. Select **Include saved model Behaviors** if the model should run its scripts.
 3. Choose **Review package**. Check the saved revision and starting Score scene, frame, and marker, when present. Review the included and referenced scenes, Explain steps, audience controls, media, physics, and exact versions and text of included Behavior sources. Use **Change selection** to revise the package before sharing it.
 4. Choose **Open audience preview** to open the reviewed package in a separate Player tab. The tab receives the exact ZIP through a one-time local transfer and asks for its own script approval. Close it to return to the review.
 

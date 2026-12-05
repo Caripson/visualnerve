@@ -295,7 +295,17 @@ export function StudioPlayerExportDialog({
   }));
   const [scenarioId, setScenarioId] = useState(initial.scenarioId ?? '');
   const [physicsScenarioId, setPhysicsScenarioId] = useState(initial.physicsScenarioId ?? '');
-  const [markerId, setMarkerId] = useState('');
+  const [scoreStart, setScoreStart] = useState(() => {
+    const start = initial.start;
+    if (!start) return '';
+    return 'markerId' in start ? `marker:${start.markerId}` : `scene:${start.sceneId}`;
+  });
+  const [startFrame, setStartFrame] = useState(
+    initial.start && 'sceneId' in initial.start ? String(initial.start.frame) : '0',
+  );
+  const startSceneId = scoreStart.startsWith('scene:') ? scoreStart.slice('scene:'.length) : '';
+  const startScene = project.scenes.find(({ id }) => id === startSceneId);
+  const startMarkerId = scoreStart.startsWith('marker:') ? scoreStart.slice('marker:'.length) : '';
   const [useModelBehaviors, setUseModelBehaviors] = useState(initial.useModelBehaviors ?? false);
   const [seed, setSeed] = useState(String(initial.seed ?? graph.simulation?.defaults.seed ?? 42));
   const [duration, setDuration] = useState(
@@ -411,12 +421,17 @@ export function StudioPlayerExportDialog({
       const saved = await operation.storage.graph(graph.diagram.id);
       if (!saved) throw new Error('The saved Studio project is unavailable.');
       const queueSignals = initial.queueSignals;
+      const start = startSceneId
+        ? { sceneId: startSceneId, frame: startFrame.trim() ? Number(startFrame) : Number.NaN }
+        : startMarkerId
+          ? { markerId: startMarkerId }
+          : undefined;
       const options: StudioPlayerRunOptions = {
         seed: seed.trim() ? Number(seed) : Number.NaN,
         durationSeconds: duration.trim() ? Number(duration) : Number.NaN,
         ...(scenarioId ? { scenarioId } : {}),
         ...(physicsScenarioId ? { physicsScenarioId } : {}),
-        ...(markerId ? { start: { markerId } } : {}),
+        ...(start ? { start } : {}),
         ...(useModelBehaviors ? { useModelBehaviors } : {}),
         ...(queueSignals
           ? {
@@ -654,20 +669,46 @@ export function StudioPlayerExportDialog({
                 />
               </Field>
             </div>
-            {!!project.markers?.length && (
-              <Field title="Start marker">
-                <select
-                  value={markerId}
-                  onChange={(event) => setMarkerId(event.currentTarget.value)}
-                >
-                  <option value="">Start of selected scenes</option>
-                  {project.markers.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+            {!!project.scenes.length && (
+              <div className="studio-player-run-options">
+                <Field title="Score start">
+                  <select
+                    value={scoreStart}
+                    onChange={(event) => setScoreStart(event.currentTarget.value)}
+                  >
+                    <option value="">Start of selected scenes</option>
+                    <optgroup label="Score scenes">
+                      {project.scenes.map(({ id, name }) => (
+                        <option key={id} value={`scene:${id}`}>
+                          {name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {!!project.markers?.length && (
+                      <optgroup label="Score markers">
+                        {project.markers.map(({ id, name }) => (
+                          <option key={id} value={`marker:${id}`}>
+                            {name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </Field>
+                {startSceneId && (
+                  <Field title="Start frame">
+                    <input
+                      type="number"
+                      min="0"
+                      max={startScene ? startScene.frameCount - 1 : undefined}
+                      step="1"
+                      value={startFrame}
+                      onChange={(event) => setStartFrame(event.currentTarget.value)}
+                      required
+                    />
+                  </Field>
+                )}
+              </div>
             )}
             {!!graph.simulation?.scenarios.length && (
               <Field title="Start scenario">

@@ -644,7 +644,9 @@ test('discloses the reviewed queue contract and how included Explain steps enter
   await dialog
     .getByRole('combobox', { name: 'Start scenario', exact: true })
     .selectOption(initialScenario.id);
-  await dialog.getByRole('combobox', { name: 'Start marker', exact: true }).selectOption(normal.id);
+  await dialog
+    .getByRole('combobox', { name: 'Score start', exact: true })
+    .selectOption(`marker:${normal.id}`);
   const included = await review(dialog);
   await expect(
     included.getByText('Score start · Checkout · Frame 0 · Marker Normalday', { exact: true }),

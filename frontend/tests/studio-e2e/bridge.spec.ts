@@ -7722,14 +7722,21 @@ test('REST and MCP prepare one Player package for local review of the exact save
         { type: 'audioClip.upsert', clip: audioClip },
       ],
     });
+    await page.getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+    await expect
+      .poll(async () => (await rest<Graph>(graphPath)).diagram.settings.viewport)
+      .toBeDefined();
     const captured = await rest<Graph>(graphPath);
+    expect(captured.diagram.version).toBeGreaterThanOrEqual(seeded.baseVersion);
     const before = await rest<PlayerDiagram>(studio);
     expect(before.capabilities?.preparePlayerPackage).toBe(true);
     expect(before.preparedPlayerPackage).toBeUndefined();
+    const start = { sceneId, frame: 7 };
     const proposal = {
-      baseVersion: seeded.baseVersion,
+      baseVersion: captured.diagram.version,
       selection: { sceneIds: [sceneId], explainStepIds: [], controlIds: [] },
-      options: { seed: 981, durationSeconds: 2 },
+      options: { seed: 981, durationSeconds: 2, start },
     };
     const reserve = async () =>
       (await rest<{ operationId: string }>('/operations', 'POST', {}, 201)).operationId;
@@ -7794,6 +7801,56 @@ test('REST and MCP prepare one Player package for local review of the exact save
     expect(downloads).toEqual([]);
     expect(context.pages()).toEqual([page]);
 
+    const manualManifest =
+      await test.step('review the same markerless start in the author dialog', async () => {
+        const manual = await openExport(page);
+        const startPicker = manual.getByRole('combobox', { name: 'Score start', exact: true });
+        const frame = manual.getByRole('spinbutton', { name: 'Start frame', exact: true });
+        const seed = manual.getByRole('spinbutton', { name: 'Seed', exact: true });
+        const duration = manual.getByRole('spinbutton', {
+          name: 'Duration (seconds)',
+          exact: true,
+        });
+        await expect(startPicker.getByRole('group', { name: 'Score markers' })).toHaveCount(0);
+        await expect(frame).toHaveCount(0);
+        await startPicker.selectOption(`scene:${sceneId}`);
+        await expect(frame).toHaveAttribute('max', String(scene.frameCount - 1));
+        await frame.fill(String(scene.frameCount));
+        expect(
+          await frame.evaluate((input: HTMLInputElement) => input.validity.rangeOverflow),
+        ).toBe(true);
+        await manual.getByRole('button', { name: 'Review package', exact: true }).click();
+        await expect(
+          manual.getByRole('region', { name: 'Package content', exact: true }),
+        ).toHaveCount(0);
+        await frame.fill(String(start.frame));
+        await seed.fill(String(proposal.options.seed));
+        await duration.fill(String(proposal.options.durationSeconds));
+        const selectedScene = manual.getByRole('checkbox', { name: scene.name, exact: true });
+        await expect(selectedScene).toBeChecked();
+        await review(manual);
+        await manual.getByRole('button', { name: 'Change selection', exact: true }).click();
+        await expect(selectedScene).toBeChecked();
+        await expect(startPicker).toHaveValue(`scene:${sceneId}`);
+        await expect(frame).toHaveValue(String(start.frame));
+        await expect(seed).toHaveValue(String(proposal.options.seed));
+        await expect(duration).toHaveValue(String(proposal.options.durationSeconds));
+        const checked = await review(manual);
+        await expect(
+          checked.getByText(`Score start · ${scene.name} · Frame ${start.frame}`, { exact: true }),
+        ).toBeVisible();
+        await checked
+          .getByText('Inspect package data and manifest', { exact: true })
+          .press('Enter');
+        const inspected = JSON.parse((await checked.locator('pre').textContent())!);
+        expect(inspected.content.options).toEqual(proposal.options);
+        await manual.getByRole('button', { name: 'Cancel', exact: true }).click();
+        expect(await pendingPackage()).toEqual(prepared);
+        expect(await rest<Graph>(graphPath)).toEqual(captured);
+        expect(downloads).toEqual([]);
+        return inspected.manifest;
+      });
+
     const editedScene = { ...scene, name: 'Edited afterward' };
     const edited = await rest<AuthoringResult>(`${studio}/commands`, 'POST', {
       baseVersion: proposal.baseVersion,
@@ -7836,33 +7893,33 @@ test('REST and MCP prepare one Player package for local review of the exact save
       name: 'Review prepared Player package',
       exact: true,
     });
-    const review = dialog.getByRole('region', { name: 'Package content', exact: true });
+    const preparedContent = dialog.getByRole('region', { name: 'Package content', exact: true });
     await expect(
-      review.getByText(`Saved revision ${prepared.baseVersion}`, { exact: true }),
+      preparedContent.getByText(`Saved revision ${prepared.baseVersion}`, { exact: true }),
     ).toBeVisible();
     await expect(
-      review.getByText(`Scenes included · ${scene.name}`, { exact: true }),
+      preparedContent.getByText(`Scenes included · ${scene.name}`, { exact: true }),
     ).toBeVisible();
-    await review.getByText('Included Chart content', { exact: true }).press('Enter');
-    const chart = review.getByRole('list', { name: 'Included Chart nodes', exact: true });
+    await preparedContent.getByText('Included Chart content', { exact: true }).press('Enter');
+    const chart = preparedContent.getByRole('list', { name: 'Included Chart nodes', exact: true });
     await expect(chart.getByRole('listitem')).toHaveText([includedNode.title]);
     await expect(chart).not.toContainText(updatedNodeTitle);
     await expect(chart).not.toContainText(omittedNode.title);
-    await review
+    await preparedContent
       .getByText('Included audio and video originals (1)', { exact: true })
       .press('Enter');
-    await review
+    await preparedContent
       .getByText('Publication recording · WAV audio · 1 s', { exact: true })
       .press('Enter');
-    const recording = review.getByLabel('Included original · Publication recording', {
+    const recording = preparedContent.getByLabel('Included original · Publication recording', {
       exact: true,
     });
     await expect(recording).toHaveJSProperty('duration', 1);
     await expect(recording).toHaveJSProperty('paused', true);
     const reviewedAudioHash = await reviewedMediaDigest(recording);
     expect(reviewedAudioHash).toBe(createHash('sha256').update(audio.buffer).digest('hex'));
-    await review.getByText('Inspect package data and manifest', { exact: true }).click();
-    const inspection = JSON.parse((await review.locator('pre').textContent())!);
+    await preparedContent.getByText('Inspect package data and manifest', { exact: true }).click();
+    const inspection = JSON.parse((await preparedContent.locator('pre').textContent())!);
     expect(inspection).toMatchObject({
       archiveBytes: prepared.archiveBytes,
       manifest: {
@@ -7871,6 +7928,7 @@ test('REST and MCP prepare one Player package for local review of the exact save
       },
       content: { options: proposal.options },
     });
+    expect(inspection.manifest).toEqual(manualManifest);
     const inspectedStudio = inspection.content.graph.diagram.settings.studio;
     expect(inspectedStudio).toMatchObject({
       scenes: [scene],
@@ -7885,11 +7943,9 @@ test('REST and MCP prepare one Player package for local review of the exact save
     const audiencePromise = context.waitForEvent('page');
     await dialog.getByRole('button', { name: 'Open audience preview', exact: true }).click();
     const audience = await audiencePromise;
-    await expect(
-      audience
-        .getByRole('region', { name: 'Studio Player', exact: true })
-        .getByRole('heading', { name: title, exact: true }),
-    ).toBeVisible();
+    const player = audience.getByRole('region', { name: 'Studio Player', exact: true });
+    await expect(player.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(player.getByText(`Live frame ${start.frame}`, { exact: true })).toBeVisible();
     expect(await audience.evaluate(() => window.opener)).toBeNull();
     expect(downloads).toEqual([]);
     const previewHash = await page.evaluate(async () => {
