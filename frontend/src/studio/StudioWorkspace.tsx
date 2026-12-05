@@ -251,6 +251,7 @@ type StudioEdit = {
   castId?: string;
   spriteId?: string;
   spanId?: string;
+  behaviorScope?: 'sprite' | 'span';
   openStage?: boolean;
 };
 type StudioSelection = { spriteId: string; spanId?: string };
@@ -536,6 +537,7 @@ function StudioWorkspaceView({
   const replayRequest = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => replayRequest.current?.abort(), [diagramId]);
   const [editingSceneId, setEditingSceneId] = useState<string>();
+  const scoreChannelChoice = useRef<string>(undefined);
   const [channelViews, setChannelViews] = useState<ReadonlyMap<string, StudioChannelVisibility>>(
     () => new Map(),
   );
@@ -883,7 +885,11 @@ function StudioWorkspaceView({
       !!capture?.cast.some(({ content }) => content.kind === 'button'));
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && !previewPosition;
-  const canDraw = canEditStage && !run && !previewPosition;
+  const canDraw = editable && !stageAudience && !run;
+  const drawingTool =
+    canDraw && (!previewPosition || shapeTool === 'rectangle' || shapeTool === 'circle')
+      ? shapeTool
+      : undefined;
   const legacyBehaviorIds = new Set(
     behaviorDefinitions
       .filter(({ version }) => version !== BEHAVIOR_STUDIO_VERSION)
@@ -1094,9 +1100,13 @@ function StudioWorkspaceView({
     void workspace.setPreference(selectionKey, next).catch(() => undefined);
   }
 
-  function chooseSprite(spriteId: string, spanId?: string) {
+  function chooseSprite(
+    spriteId: string,
+    spanId?: string,
+    scope: 'sprite' | 'span' = spanId ? 'span' : 'sprite',
+  ) {
     setInspectorTarget('sprite');
-    setBehaviorScope(spanId ? 'span' : 'sprite');
+    setBehaviorScope(scope);
     rememberSelection({ spriteId, ...(spanId ? { spanId } : {}) });
     const active = useEditor.getState().graph;
     const sprite = active && getStudioProject(active)?.sprites.find(({ id }) => id === spriteId);
@@ -1118,7 +1128,7 @@ function StudioWorkspaceView({
     if (result.graph !== current && next.editRevision === state.editRevision)
       throw new Error(next.commandError || 'The Studio edit was rejected.');
     if (result.castId) setCastId(result.castId);
-    if (result.spriteId) chooseSprite(result.spriteId, result.spanId);
+    if (result.spriteId) chooseSprite(result.spriteId, result.spanId, result.behaviorScope);
     const currentPanels = currentLayout.current;
     if (result.openStage && !currentPanels.stageOpen)
       rearrangePanels({ ...currentPanels, stageOpen: true });
@@ -1387,12 +1397,14 @@ function StudioWorkspaceView({
       });
       return;
     }
-    setError('');
-    try {
-      edit(`Draw ${shape}`, (current) => drawStudioShape(current, shape, position));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
+    const target = validEditorPreview ?? { sceneId: scene?.id, frame: 0 };
+    const channelId =
+      scoreChannelChoice.current ?? (selection.spanId ? selectedSpan?.channelId : undefined);
+    const saved = editAndReport(`Draw ${shape}`, (current) => ({
+      ...drawStudioShape(current, shape, position, { ...target, channelId }),
+      behaviorScope: 'sprite',
+    }));
+    if (saved && target.sceneId && target.sceneId !== scene?.id) chooseScoreScene(target.sceneId);
   }
 
   function chooseStageTool(shape?: StudioStageTool) {
@@ -1435,7 +1447,7 @@ function StudioWorkspaceView({
       return;
     }
     if (event.repeat) return;
-    if (key === 't' && !event.shiftKey && canDraw) {
+    if (key === 't' && !event.shiftKey && canDraw && !previewPosition) {
       event.preventDefault();
       chooseStageTool('text');
       return;
@@ -2364,7 +2376,7 @@ function StudioWorkspaceView({
       ref={stageCanvas}
       className="studio-stage"
       data-stage-player={stageTransport || undefined}
-      tabIndex={canEditStage || recording ? 0 : undefined}
+      tabIndex={canEditStage || canDraw || recording ? 0 : undefined}
       aria-label="Stage canvas"
       onKeyDown={stageShortcut}
       onDragOver={(event) => {
@@ -2382,10 +2394,11 @@ function StudioWorkspaceView({
       }}
       onDrop={stageDrop}
     >
-      {canEditStage && !recording && layout.stageToolsVisible !== false && (
+      {(canEditStage || canDraw) && !recording && layout.stageToolsVisible !== false && (
         <StudioStageTools
-          shape={shapeTool}
+          shape={drawingTool}
           disabled={!canDraw}
+          canPlaceContent={!previewPosition}
           buttonEnabled={!!project?.markers?.length}
           onChange={chooseStageTool}
         />
@@ -2399,7 +2412,7 @@ function StudioWorkspaceView({
             frame={stageFrame}
             collider={stageCollider}
             presentation={stageAudience || (!!previewPosition && !recording)}
-            drawing={!!shapeTool && canDraw}
+            drawing={!!drawingTool}
           >
             {stageProject && (
               <StudioStageSprites
@@ -2464,10 +2477,10 @@ function StudioWorkspaceView({
             </button>
           </div>
         )}
-        {shapeTool && canDraw && (
+        {drawingTool && !recording && (
           <StudioShapeDrawing
-            shape={shapeTool}
-            onDraw={(bounds) => drawStageMember(shapeTool, bounds)}
+            shape={drawingTool}
+            onDraw={(bounds) => drawStageMember(drawingTool, bounds)}
             onCancel={chooseStageTool}
           />
         )}
@@ -3277,6 +3290,9 @@ function StudioWorkspaceView({
           project={project}
           diagramId={diagramId}
           sceneId={scene.id}
+          onSelectChannel={(id) => {
+            scoreChannelChoice.current = id;
+          }}
           onOpenSpanScript={
             editable ? (span) => openSpriteScripts(span.spriteId, span.id) : undefined
           }

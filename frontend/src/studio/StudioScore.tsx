@@ -58,6 +58,7 @@ interface StudioScoreProps {
   hiddenChannelIds?: ReadonlySet<string>;
   soloChannelId?: string;
   onSelect: (spriteId: string, spanId: string) => void;
+  onSelectChannel?: (channelId?: string) => void;
   onOpenSpanScript?: (span: ScoreSpan) => void;
   onAddChannel: () => void;
   onUpdateSpan: (spanId: string, range: SpanRange, mediaVolume?: number) => void;
@@ -1141,6 +1142,7 @@ export function StudioScore({
   hiddenChannelIds,
   soloChannelId,
   onSelect,
+  onSelectChannel,
   onOpenSpanScript,
   onAddChannel,
   onUpdateSpan,
@@ -1427,9 +1429,14 @@ export function StudioScore({
     onPreviewFrame(frame);
   };
 
+  const selectChannel = (id?: string) => {
+    setSelectedChannelId(id);
+    onSelectChannel?.(id);
+  };
+
   const selectSpan = (span: ScoreSpan | undefined, selection = span ? [span] : []) => {
     setSelectedAudioId(undefined);
-    setSelectedChannelId(undefined);
+    selectChannel();
     setSelectionError('');
     setSpanSelection(
       span && selection.length > 1
@@ -1728,6 +1735,14 @@ export function StudioScore({
 
   const channelHandlers = {
     begin,
+    selectChannel,
+    selectPlacement(event: ReactMouseEvent<HTMLDivElement>, id: string) {
+      if (event.target !== event.currentTarget || !onPreviewFrame) return;
+      const frame = frameAt(event.clientX, event.currentTarget);
+      selectChannel(id);
+      keyboardFrame.current = { sceneId, frame };
+      onPreviewFrame(frame);
+    },
     updateDrag,
     finishDrag,
     moveOnKey,
@@ -1798,7 +1813,9 @@ export function StudioScore({
               selected={activeChannelId === channel.id}
               hidden={hiddenChannelIds?.has(channel.id) ?? false}
               soloChannelId={previewSolo}
-              onSelect={canSelectChannel ? setSelectedChannelId : undefined}
+              onSelect={
+                canSelectChannel ? (id) => channelEvents.current.selectChannel(id) : undefined
+              }
               onToggleHidden={
                 canToggleHidden
                   ? (id) => channelEvents.current.onToggleChannelHidden?.(id)
@@ -1811,6 +1828,11 @@ export function StudioScore({
             <div
               className="studio-score-track"
               data-channel-id={channel.id}
+              onClick={
+                canSelectChannel
+                  ? (event) => channelEvents.current.selectPlacement(event, channel.id)
+                  : undefined
+              }
               ref={(track) => {
                 if (track) tracks.current.set(channel.id, track);
                 else tracks.current.delete(channel.id);

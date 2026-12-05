@@ -93,6 +93,110 @@ function stageArtwork(page: Page, id: string) {
   return page.locator(`.studio-stage-viewport [data-sprite-id="${id}"]`);
 }
 
+test('drawing on Stage creates a selected Score layer at the editing playhead', async ({
+  page,
+}) => {
+  const graph = blankGraph(title);
+  graph.diagram.settings.studio = emptyStudioProject();
+  const password = await openScore(page, {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph,
+  });
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = page.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  const { x, y, width, height } = (await drawing.boundingBox())!;
+  await page.mouse.move(x + width * 0.3, y + height * 0.25);
+  await page.mouse.down();
+  await page.mouse.move(x + width * 0.65, y + height * 0.6, { steps: 6 });
+  await page.mouse.up();
+  await drawing.press('Escape');
+
+  const first = authored(await exportStudio(page));
+  const [scene] = first.scenes;
+  const [rectangle] = first.sprites;
+  const [rectangleChannel] = first.channels;
+  expect(first.cast).toMatchObject([{ id: rectangle.castId, content: { shape: 'rectangle' } }]);
+  expect(first.spans).toMatchObject([
+    {
+      spriteId: rectangle.id,
+      channelId: rectangleChannel.id,
+      firstFrame: 0,
+      endFrame: scene.frameCount,
+    },
+  ]);
+  expect(first.channels).toEqual([
+    { id: rectangleChannel.id, sceneId: scene.id, name: 'Channel 1' },
+  ]);
+  await expect(stageArtwork(page, rectangle.id)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Window', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Score', exact: true }).click();
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+
+  await stage.getByRole('button', { name: 'Draw circle', exact: true }).click();
+  const circleDrawing = page.getByRole('group', { name: 'Draw circle on Stage', exact: true });
+  await circleDrawing.press('Enter');
+  await circleDrawing.press('Escape');
+  const second = authored(await exportStudio(page));
+  const circle = second.sprites[1];
+  const circleChannel = second.channels[1];
+  expect(second.channels).toMatchObject([rectangleChannel, { sceneId: scene.id, name: 'Circle' }]);
+  expect(second.spans).toMatchObject([
+    first.spans[0],
+    {
+      spriteId: circle.id,
+      channelId: circleChannel.id,
+      firstFrame: 10,
+      endFrame: scene.frameCount,
+    },
+  ]);
+  const circleSpan = score.locator(`[data-span-id="${second.spans[1].id}"]`).getByRole('button');
+  await expect(circleSpan).toHaveAttribute('aria-pressed', 'true');
+  await expect(stageArtwork(page, circle.id)).toBeVisible();
+  await ruler.press('Home');
+  await expect(stageArtwork(page, circle.id)).toHaveCount(0);
+  await expect(stageArtwork(page, rectangle.id)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(first);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(second);
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(circleSpan).toBeVisible();
+  expect(authored(await exportStudio(page))).toEqual(second);
+
+  await score.getByRole('button', { name: 'Add channel', exact: true }).click();
+  const withSpare = authored(await exportStudio(page));
+  const spare = withSpare.channels[2];
+  const spareRow = score.locator(`[data-channel-id="${spare.id}"]`);
+  const row = (await spareRow.boundingBox())!;
+  await spareRow.click({
+    position: { x: (5.5 * row.width) / scene.frameCount, y: row.height / 2 },
+  });
+  await expect(ruler).toHaveAttribute('aria-valuenow', '5');
+  await expect(
+    score.getByRole('button', { name: `Select channel ${spare.name}`, exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  await drawing.click();
+  const chosen = authored(await exportStudio(page));
+  const third = chosen.sprites.find(({ id }) => !second.sprites.some((sprite) => sprite.id === id));
+  expect(chosen.channels).toEqual(withSpare.channels);
+  expect(chosen.spans[2]).toMatchObject({
+    spriteId: third?.id,
+    channelId: spare.id,
+    firstFrame: 5,
+    endFrame: scene.frameCount,
+  });
+});
+
 test('requires pointer movement before a Score span can move', async ({ page }) => {
   const { envelope, channelId } = scoreFixture();
   const project = authored(envelope);

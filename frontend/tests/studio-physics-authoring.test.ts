@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { getBehaviorLibrary } from '../src/behaviors/document';
 import { BEHAVIOR_STUDIO_VERSION } from '../src/behaviors/language-contract';
 import { blankGraph } from '../src/model/types';
-import { placeStudioMember, withStudioProject } from '../src/studio/authoring';
+import { addStudioChannel, placeStudioMember, withStudioProject } from '../src/studio/authoring';
 import {
   removeStudioBehaviorBinding,
   saveStudioBehaviorDefinition,
@@ -33,6 +33,43 @@ import {
 import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 
 const bounds = { xPx: 20, yPx: 30, widthPx: 120, heightPx: 60 };
+
+it('draws into a selected Score gap and places lower channels behind active higher channels', () => {
+  const initial = drawStudioShape(blankGraph('Drawing layers'), 'rectangle', bounds, { frame: 0 });
+  const project = getStudioProject(initial.graph)!;
+  const [scene] = project.scenes;
+  const layers = addStudioChannel(addStudioChannel(initial.graph, scene.id), scene.id);
+  const [, middle, foreground] = getStudioProject(layers)!.channels;
+  const top = drawStudioShape(layers, 'circle', bounds, {
+    sceneId: scene.id,
+    channelId: foreground.id,
+    frame: 0,
+  });
+  const later = drawStudioShape(top.graph, 'rectangle', bounds, {
+    sceneId: scene.id,
+    channelId: middle.id,
+    frame: 20,
+  });
+  const drawn = drawStudioShape(later.graph, 'rectangle', bounds, { sceneId: scene.id, frame: 5 });
+  const saved = getStudioProject(drawn.graph)!;
+  expect(saved.channels.map(({ id }) => id)).toEqual([
+    project.channels[0].id,
+    middle.id,
+    foreground.id,
+  ]);
+  expect(saved.spans.find(({ id }) => id === drawn.spanId)).toMatchObject({
+    spriteId: drawn.spriteId,
+    channelId: middle.id,
+    firstFrame: 5,
+    endFrame: 20,
+  });
+  expect(saved.sprites.map(({ id }) => id)).toEqual([
+    initial.spriteId,
+    later.spriteId,
+    drawn.spriteId,
+    top.spriteId,
+  ]);
+});
 
 it('authors an image body with a stable editable collider and saves its filters and world', () => {
   const data =

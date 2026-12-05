@@ -7,11 +7,13 @@ export type StudioStageTool = StudioShape | 'text' | 'button';
 export function StudioStageTools({
   shape,
   disabled,
+  canPlaceContent,
   buttonEnabled,
   onChange,
 }: {
   shape?: StudioStageTool;
   disabled: boolean;
+  canPlaceContent: boolean;
   buttonEnabled: boolean;
   onChange: (shape: StudioStageTool | undefined) => void;
 }) {
@@ -70,7 +72,7 @@ export function StudioStageTools({
         aria-keyshortcuts="T"
         title="Add text (T)"
         aria-pressed={shape === 'text'}
-        disabled={disabled}
+        disabled={disabled || !canPlaceContent}
         onClick={() => onChange('text')}
       >
         <Type size={17} aria-hidden="true" />
@@ -80,7 +82,7 @@ export function StudioStageTools({
         aria-label="Add button"
         title={buttonEnabled ? 'Add button' : 'Add a Score marker to create a button'}
         aria-pressed={shape === 'button'}
-        disabled={disabled || !buttonEnabled}
+        disabled={disabled || !canPlaceContent || !buttonEnabled}
         onClick={() => onChange('button')}
       >
         <PanelTop size={17} aria-hidden="true" />

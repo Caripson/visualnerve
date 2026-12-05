@@ -12,6 +12,7 @@ import {
   StudioDocumentError,
   validateStudioPhysicsScenario,
   type CastMember,
+  type ScoreSpan,
   type SpriteInstance,
   type StudioProjectV1,
 } from './document';
@@ -97,7 +98,12 @@ export function projectStudioBodySprite(
   };
 }
 
-export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds) {
+export function drawStudioShape(
+  graph: Graph,
+  shape: StudioShape,
+  bounds: Bounds,
+  score?: { sceneId?: string; channelId?: string; frame: number },
+): { graph: Graph; castId: string; spriteId: string; spanId?: string } {
   const prepared = ensureStudioScene(graph);
   const project = projectOf(prepared);
   const member: CastMember = {
@@ -112,14 +118,67 @@ export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds
     opacity: 1,
     transform: { ...bounds, rotationRad: 0 },
   };
+  const cast = [...project.cast, member];
+  const sprites = [...project.sprites, sprite];
+  const selection = { castId: member.id, spriteId: sprite.id };
+  if (!score)
+    return { ...selection, graph: withStudioProject(prepared, { ...project, cast, sprites }) };
+
+  const scene = score.sceneId
+    ? project.scenes.find(({ id }) => id === score.sceneId)
+    : project.scenes[0];
+  if (!scene) throw new StorageError(422, 'Choose a Score scene for this shape.');
+  const sceneChannels = project.channels.filter(({ sceneId }) => sceneId === scene.id);
+  const active = project.spans.filter(
+    ({ firstFrame, endFrame }) => firstFrame <= score.frame && score.frame < endFrame,
+  );
+  const occupied = new Set(active.map(({ channelId }) => channelId));
+  const available = sceneChannels.filter(({ id }) => !occupied.has(id));
+  const channel = available.find(({ id }) => id === score.channelId) ?? available[0];
+  const channelId = channel?.id ?? crypto.randomUUID();
+  const channels = channel
+    ? project.channels
+    : [...project.channels, { id: channelId, sceneId: scene.id, name: member.name }];
+  const endFrame = project.spans.reduce(
+    (end, item) =>
+      item.channelId === channelId && item.firstFrame > score.frame
+        ? Math.min(end, item.firstFrame)
+        : end,
+    scene.frameCount,
+  );
+  const span: ScoreSpan = {
+    id: crypto.randomUUID(),
+    spriteId: sprite.id,
+    channelId,
+    firstFrame: score.frame,
+    endFrame,
+  };
+
+  if (channel) {
+    const higherChannels = new Set(
+      sceneChannels.slice(sceneChannels.indexOf(channel) + 1).map(({ id }) => id),
+    );
+    const foreground = new Set(
+      active
+        .filter(({ channelId }) => higherChannels.has(channelId))
+        .map(({ spriteId }) => spriteId),
+    );
+    const before = project.sprites.findIndex(({ id }) => foreground.has(id));
+    if (before >= 0) {
+      sprites.pop();
+      sprites.splice(before, 0, sprite);
+    }
+  }
   return {
+    ...selection,
+    spanId: span.id,
     graph: withStudioProject(prepared, {
       ...project,
-      cast: [...project.cast, member],
-      sprites: [...project.sprites, sprite],
+      cast,
+      sprites,
+      channels,
+      spans: [...project.spans, span],
     }),
-    castId: member.id,
-    spriteId: sprite.id,
   };
 }
 

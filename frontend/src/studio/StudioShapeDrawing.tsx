@@ -120,7 +120,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
   const overlay = useRef<HTMLDivElement>(null);
   const drag = useRef<ShapeDrag>(undefined);
   const [outline, setOutline] = useState<StudioShapeClientBounds>();
-  const canInsertWithClick = shape === 'text' || shape === 'button';
+  const isContentPlacement = shape === 'text' || shape === 'button';
 
   useLayoutEffect(() => {
     const previous = document.activeElement;
@@ -181,7 +181,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
     const box = event.currentTarget.getBoundingClientRect();
     const end = localPoint(event, box);
     const result =
-      Math.hypot(end.x - active.start.x, end.y - active.start.y) < minExtent && canInsertWithClick
+      Math.hypot(end.x - active.start.x, end.y - active.start.y) < minExtent
         ? initialBounds(shape, box, active.start)
         : drawBounds(shape, active.start, end, box);
     commit(result, box);
@@ -222,7 +222,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
         className="studio-shape-drawing-surface"
         role="group"
         tabIndex={0}
-        aria-label={`${canInsertWithClick ? 'Place' : 'Draw'} ${shape} on Stage`}
+        aria-label={`${isContentPlacement ? 'Place' : 'Draw'} ${shape} on Stage`}
         aria-describedby={help}
         onKeyDown={key}
         onPointerDown={(event) => {
@@ -262,8 +262,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
       </div>
       <div className="studio-shape-drawing-controls">
         <p id={help}>
-          {canInsertWithClick ? 'Click to place or drag to size.' : 'Drag to draw.'} Arrow keys
-          move, Shift + arrows resize and Enter places.
+          Click to place or drag to size. Arrow keys move, Shift + arrows resize and Enter places.
         </p>
         <button type="button" onClick={onCancel}>
           <X size={14} aria-hidden="true" />
