@@ -20,6 +20,7 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   cast-behavior-library.spec.ts \
   copy-behavior-references.spec.ts \
   dock.spec.ts \
+  dock-tabs.spec.ts \
   explore.spec.ts \
   physics-controls.spec.ts \
   property-sources.spec.ts \

@@ -473,6 +473,20 @@ button.studio-dock-drag:active {
   margin-inline-end: auto;
 }
 
+.studio-dock-panel-header .studio-dock-group-drag {
+  display: none;
+}
+
+@media (any-pointer: coarse) {
+  .studio-dock-panel-header .studio-dock-group-drag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .studio-dock-panel-content {
   display: flex;
   flex: 1 1 auto;

@@ -4,6 +4,7 @@ import {
   Maximize,
   Maximize2,
   Minimize2,
+  Move,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -1651,14 +1652,19 @@ export function StudioDock({
     resizeSurfaces(clamp(size, min, max));
   };
 
-  const changeWithArrow = (event: KeyboardEvent, id: StudioPanelId, kind: GestureKind) => {
+  const changeWithArrow = (
+    event: KeyboardEvent,
+    id: StudioPanelId,
+    kind: GestureKind,
+    moveGroup = false,
+  ) => {
     if (event.ctrlKey || event.metaKey) return;
     if (kind === 'panel-move' && event.altKey && isVisible(id)) {
       const placement = moveShortcuts[event.key === 'F' ? 'f' : event.key];
       if (placement) {
         event.preventDefault();
         event.stopPropagation();
-        if (event.shiftKey && groupOf(id)) placeGroup(id, placement);
+        if ((moveGroup || event.shiftKey) && groupOf(id)) placeGroup(id, placement);
         else placePanel(id, placement);
       }
       return;
@@ -2493,6 +2499,21 @@ export function StudioDock({
                     onKeyDown={(event) => changeWithArrow(event, id, 'panel-move')}
                   >
                     <GripHorizontal size={16} aria-hidden="true" />
+                  </button>
+                )}
+                {visible && group && !compact && (
+                  <button
+                    type="button"
+                    className="studio-dock-drag studio-dock-group-drag"
+                    aria-label="Move tab group"
+                    aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+F"
+                    title="Drag to move the whole tab group. Alt+arrow docks and Alt+F floats."
+                    onPointerDown={(event) =>
+                      start(event, id, 'panel-move', event.currentTarget, group)
+                    }
+                    onKeyDown={(event) => changeWithArrow(event, id, 'panel-move', true)}
+                  >
+                    <Move size={16} aria-hidden="true" />
                   </button>
                 )}
                 {!group && <h2>{name}</h2>}

@@ -75,6 +75,7 @@ test('groups by drag and keeps Code mounted through tab switching, folding and m
   await expect(code).toHaveAttribute('data-dock', 'bottom');
   const codeTab = page.getByRole('tab', { name: 'Code', exact: true });
   const scoreTab = page.getByRole('tab', { name: 'Score', exact: true });
+  await expect(code.getByRole('button', { name: 'Move tab group', exact: true })).toBeHidden();
   await expect(codeTab).toHaveAttribute('aria-selected', 'true');
   await codeTab.press('ArrowLeft');
   await expect(scoreTab).toBeFocused();
@@ -169,7 +170,7 @@ test('drags a tab group from its header and moves a single tab from its grip', a
 test.describe('utility group touch', () => {
   test.use({ hasTouch: true, viewport: { width: 768, height: 1024 } });
 
-  test('moves both tabs by touching the group header', async ({ browserName, context, page }) => {
+  test('moves both tabs with the touch group grip', async ({ browserName, context, page }) => {
     test.skip(browserName !== 'chromium', 'Touch drag dispatch uses Chromium CDP.');
     await openStudio(page);
     await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'false');
@@ -177,9 +178,13 @@ test.describe('utility group touch', () => {
     const code = panel(page, 'Code');
     const score = panel(page, 'Score');
     await expect(code).toHaveAttribute('data-dock', 'bottom');
-    const header = code.locator('.studio-dock-panel-header').first();
+    const groupGrip = code.getByRole('button', { name: 'Move tab group', exact: true });
+    await expect(groupGrip).toBeVisible();
+    const handle = (await groupGrip.boundingBox())!;
+    expect(handle.width).toBeGreaterThanOrEqual(44);
+    expect(handle.height).toBeGreaterThanOrEqual(44);
     const dock = page.locator('.studio-dock-body');
-    const from = await plainHeaderPoint(header);
+    const from = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
     const bounds = await dock.boundingBox();
     expect(bounds).not.toBeNull();
     const to = { x: bounds!.x + bounds!.width / 2, y: bounds!.y + 8 };
@@ -206,6 +211,10 @@ test.describe('utility group touch', () => {
       'aria-selected',
       'true',
     );
+    await score.getByRole('button', { name: 'Move tab group', exact: true }).press('Alt+ArrowDown');
+    await expect(score).toHaveAttribute('data-dock', 'bottom');
+    await score.getByRole('tab', { name: 'Code', exact: true }).tap();
+    await expect(code).toHaveAttribute('data-dock', 'bottom');
   });
 });
 
