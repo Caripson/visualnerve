@@ -98,6 +98,8 @@ Player also uses the saved property bindings to sample current Work and body val
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection and clears any unsubmitted Explore edits. Open **Model assumptions** beside the experiment when the packaged model includes a description.
 
+Open **Chart as text** in **Charts** to read the published descriptions, nodes, connections and their direction. The text identifies objects highlighted by the current Explain step, shows whether an Explore-controlled route is open or closed, and includes the live queue and in-service count for each published Work node.
+
 If the worker does not respond when opening a run, Player releases that worker. Choose **Play** again to start a fresh run.
 
 If the worker does not confirm an Explore change or a Chart or sprite activation within 10 seconds, Player reports the unconfirmed input and continues processing queued controls. The worker may already have accepted the input. Play can apply a queued activation, and Reset restores the authored values.

@@ -174,6 +174,11 @@ function safeColor(value?: string) {
   return value && /^#[\da-f]{6}$/i.test(value) ? value : undefined;
 }
 
+function chartWorkValues(state: StudioRunState | undefined, nodeId: string) {
+  const work = state?.model.nodes[nodeId];
+  return work && `Queue ${work.queue.current} · in service ${work.busy}`;
+}
+
 function chartNodeArea(
   node: GraphNode,
   bounds: Viewport,
@@ -215,8 +220,10 @@ export function PlayerCharts({
   onActivate?: (nodeId: string) => void;
 }) {
   const arrow = useId();
+  const chartText = useId();
   const chart = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ width: 640, height: 380 });
+  const [chartTextOpen, setChartTextOpen] = useState(false);
   useLayoutEffect(() => {
     const element = chart.current;
     if (!element) return;
@@ -270,6 +277,7 @@ export function PlayerCharts({
           viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
           role="img"
           aria-label="Chart diagram"
+          aria-details={chartText}
         >
           <defs>
             <marker
@@ -330,8 +338,7 @@ export function PlayerCharts({
           })}
           {graph.nodes.map((node) => {
             const selected = focusNodes.has(node.id);
-            const model = state?.model.nodes[node.id];
-            const work = workNodes.has(node.id);
+            const values = workNodes.has(node.id) ? chartWorkValues(state, node.id) : undefined;
             return (
               <g
                 key={node.id}
@@ -358,12 +365,12 @@ export function PlayerCharts({
                   width={Math.max(1, node.width - 10)}
                   height={node.height}
                 >
-                  <text x="50%" y={model && work ? '40%' : '50%'}>
+                  <text x="50%" y={values ? '40%' : '50%'}>
                     {node.title}
                   </text>
-                  {model && work && (
+                  {values && (
                     <text x="50%" y="69%" className="standalone-chart-node-value">
-                      Queue {model.queue.current} · in service {model.busy}
+                      {values}
                     </text>
                   )}
                 </svg>
@@ -421,6 +428,71 @@ export function PlayerCharts({
           </div>
         </dl>
       )}
+      <details
+        id={chartText}
+        className="standalone-chart-text"
+        onToggle={({ currentTarget }) => setChartTextOpen(currentTarget.open)}
+      >
+        <summary>Chart as text</summary>
+        {chartTextOpen && (
+          <div className="standalone-chart-text-content">
+            {graph.diagram.description?.trim() && <p>{graph.diagram.description}</p>}
+            <section>
+              <h3 id={`${chartText}-nodes`}>Chart nodes</h3>
+              <ul aria-labelledby={`${chartText}-nodes`}>
+                {graph.nodes.map((node) => {
+                  const values = workNodes.has(node.id)
+                    ? chartWorkValues(state, node.id)
+                    : undefined;
+                  return (
+                    <li key={node.id}>
+                      <strong>{node.title}</strong>
+                      {focusNodes.has(node.id) && ' · Highlighted'}
+                      {node.description?.trim() && <p>{node.description}</p>}
+                      {values && <p>{values}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+            {graph.edges.length > 0 && (
+              <section>
+                <h3 id={`${chartText}-connections`}>Chart connections</h3>
+                <ul aria-labelledby={`${chartText}-connections`}>
+                  {graph.edges.map((edge) => {
+                    const source = nodes.get(edge.sourceNodeId);
+                    const target = nodes.get(edge.targetNodeId);
+                    if (!source || !target) return null;
+                    const [from, to] =
+                      edge.direction === 'backward' ? [target, source] : [source, target];
+                    const directed = edge.direction === 'forward' || edge.direction === 'backward';
+                    const connection = directed
+                      ? `From ${from.title} to ${to.title}`
+                      : `Between ${from.title} and ${to.title}`;
+                    const open = edgeEnabled?.[edge.id];
+                    return (
+                      <li key={edge.id}>
+                        <p>
+                          {[
+                            connection,
+                            edge.direction === 'both' && 'Both directions',
+                            edge.label,
+                            open !== undefined && (open ? 'Open' : 'Closed'),
+                            focusEdges.has(edge.id) && 'Highlighted',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                        {edge.description?.trim() && <p>{edge.description}</p>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+          </div>
+        )}
+      </details>
     </>
   );
 }

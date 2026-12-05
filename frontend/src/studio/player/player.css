@@ -336,3 +336,30 @@
   margin: 0;
   font-weight: 650;
 }
+
+.standalone-chart-text {
+  padding: 0.75rem;
+}
+
+.standalone-chart-text-content {
+  display: grid;
+  gap: 0.75rem;
+  margin-block-start: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.standalone-chart-text-content :is(h3, ul) {
+  margin: 0;
+}
+
+.standalone-chart-text-content h3 {
+  font-size: 0.9rem;
+}
+
+.standalone-chart-text-content li + li {
+  margin-block-start: 0.375rem;
+}
+
+.standalone-chart-text-content p {
+  white-space: pre-wrap;
+}

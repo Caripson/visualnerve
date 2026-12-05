@@ -146,6 +146,21 @@ async function expectOfflineAudience(page: Page, requests: string[]) {
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 }
 
+async function expectNoAccessibilityViolations(page: Page) {
+  await page.evaluate(axe.source);
+  const violations = await page.evaluate(async () => {
+    const scanner = (window as typeof window & { axe: typeof axe }).axe;
+    const result = await scanner.run({
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    });
+    return result.violations.map(({ id, nodes }) => ({
+      id,
+      targets: nodes.map(({ target }) => target),
+    }));
+  });
+  expect(violations).toEqual([]);
+}
+
 test('keeps hosted Player playback and its text readouts accessible across viewport sizes', async ({
   browser,
   browserName,
@@ -198,20 +213,8 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
             .getByRole('main')
             .getByRole('region', { name: 'Studio Player', exact: true });
           await expect(player.getByRole('heading', { name: graph.diagram.name })).toBeVisible();
-          if (viewport.width === 390 || viewport.width === 1280) {
-            await page.evaluate(axe.source);
-            const violations = await page.evaluate(async () => {
-              const scanner = (window as typeof window & { axe: typeof axe }).axe;
-              const result = await scanner.run({
-                runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-              });
-              return result.violations.map(({ id, nodes }) => ({
-                id,
-                targets: nodes.map(({ target }) => target),
-              }));
-            });
-            expect(violations).toEqual([]);
-          }
+          if (viewport.width === 390 || viewport.width === 1280)
+            await expectNoAccessibilityViolations(page);
           const stage = player.getByRole('region', { name: 'Stage', exact: true });
           const charts = player.getByRole('region', { name: 'Charts', exact: true });
           const status = player.getByLabel('Playback status', { exact: true });
@@ -228,17 +231,9 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
           await expect(player.getByText('Simulation 0.000 s', { exact: true })).toBeVisible();
           expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
 
-          let tab = 'Tab';
+          // macOS WebKit can require Option+Tab to reach form controls.
+          const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
           await page.keyboard.press(tab);
-          if (
-            browserName === 'webkit' &&
-            process.platform === 'darwin' &&
-            !(await open.evaluate((element) => document.activeElement === element))
-          ) {
-            // macOS WebKit can require Option+Tab to reach form controls.
-            tab = 'Alt+Tab';
-            await page.keyboard.press(tab);
-          }
           await expect(open).toBeFocused();
           await page.keyboard.press(tab);
           await expect(play).toBeFocused();
@@ -380,6 +375,117 @@ test('keeps keyboard focus through source approval and Player mode changes', asy
     await expect(free).toHaveAttribute('aria-pressed', 'true');
     await expect(free).toBeFocused();
     await expect(status).toHaveText('Ready');
+    await expectOfflineAudience(page, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('reads published Chart connections and live Work values as text on a narrow offline Player', async ({
+  browser,
+  browserName,
+  baseURL,
+}) => {
+  const { graph } = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const project = getStudioProject(graph)!;
+  const work = graph.nodes.find(({ title }) => title === 'Work')!;
+  const [arrival, delivery] = graph.edges;
+  graph.diagram.description = 'Queue stages from arrivals to revenue.';
+  work.description = 'Work serves one request at a time.';
+  arrival.label = 'Requests';
+  arrival.description = 'New work enters here.';
+  delivery.direction = 'backward';
+  delivery.label = 'Reconcile delivery';
+  const deliveryControl = {
+    id: crypto.randomUUID(),
+    label: 'Delivery route',
+    help: '',
+    unit: '',
+    target: { kind: 'edge-enabled' as const, edgeId: delivery.id },
+    input: { kind: 'boolean' as const, initial: true },
+  };
+  project.exploreControls = [deliveryControl];
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Review the delivery connection',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [delivery.id],
+    pauseForExperiment: false,
+  };
+  project.explainSteps = [step];
+  const { content } = projectStudioPlayer(
+    graph,
+    {
+      sceneIds: project.scenes.map(({ id }) => id),
+      explainStepIds: [step.id],
+      controlIds: [deliveryControl.id],
+    },
+    { seed: 42, durationSeconds: 30 },
+  );
+  const { archive } = await buildStudioPlayerPackage(content, new URL('/player-runtime/', baseURL));
+  const bytes = Buffer.from(await archive.arrayBuffer());
+  const hosting = await servePackage(unzipSync(bytes), false);
+  const viewer = await browser.newContext({
+    viewport: { width: 360, height: 800 },
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  try {
+    const page = await viewer.newPage();
+    await page.goto(hosting.url);
+    const open = page.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: 'chart-text.zip',
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = page.getByRole('region', { name: 'Studio Player', exact: true });
+    const charts = player.getByRole('region', { name: 'Charts', exact: true });
+    const chart = charts.getByRole('img', { name: 'Chart diagram' });
+    const summary = charts.getByText('Chart as text', { exact: true });
+    const nodes = charts.getByRole('list', { name: 'Chart nodes', exact: true });
+    const connections = charts.getByRole('list', { name: 'Chart connections', exact: true });
+    const workText = nodes.getByRole('listitem').filter({ hasText: work.description });
+    const route = connections.getByRole('listitem').filter({ hasText: 'Reconcile delivery' });
+
+    await expect(chart).toBeVisible();
+    await expect(charts.locator('details ul')).toHaveCount(0);
+    await expect(summary).toBeVisible();
+    await summary.press('Enter');
+    await expect(summary).toBeFocused();
+    await expect(summary).toHaveCSS('outline-style', 'solid');
+    await expect(charts.getByText(graph.diagram.description, { exact: true })).toBeVisible();
+    await expect(workText).toContainText('Work serves one request at a time.');
+    await expect(connections.getByText('From Arrivals to Work · Requests')).toBeVisible();
+    await expect(connections.getByText('New work enters here.')).toBeVisible();
+    await expect(route).toContainText('From Revenue to Work · Reconcile delivery · Open');
+    await expectNoAccessibilityViolations(page);
+
+    await playerButton(player, 'Play').press('Enter');
+    await expect(charts.getByLabel('Queue length', { exact: true })).toHaveText(/^[1-9]\d*$/);
+    await player.getByRole('checkbox', { name: 'Delivery route', exact: true }).press('Space');
+    await expect(route).toContainText('Closed');
+    await playerButton(player, 'Pause').press('Enter');
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Paused');
+    const values = await chart
+      .locator(`[data-node-id="${work.id}"] .standalone-chart-node-value`)
+      .textContent();
+    expect(values).toMatch(/^Queue \d+ · in service \d+$/);
+    await expect(workText.getByText(values!, { exact: true })).toBeVisible();
+
+    await playerButton(player, 'Explain').press('Enter');
+    await expect(player.getByRole('heading', { name: step.title, exact: true })).toBeVisible();
+    await expect(route).toContainText('Highlighted');
+    await expect(workText).toContainText('Highlighted');
+    await summary.press('Enter');
+    await expect(charts.locator('details ul')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      360,
+    );
     await expectOfflineAudience(page, requests);
   } finally {
     await viewer.close();
@@ -976,7 +1082,7 @@ test('activates a published Chart binding by touch and keyboard in an offline Pl
 
     await expect(decorative).toBeVisible();
     await expect(playerButton(charts, `Activate Chart node ${review.title}`)).toHaveCount(0);
-    await decorative.tap();
+    await decorative.locator('rect').tap({ position: { x: 6, y: 6 } });
     await expect(status).toHaveText('Ready');
     await expect(liveScene).toHaveText(firstScene.name);
     await expect(artwork).toHaveCount(0);
