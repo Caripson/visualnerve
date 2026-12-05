@@ -133,6 +133,8 @@ Ett avgränsat diagnosprov på samma frysta bygge jämförde normal visning med 
 
 Ett motsvarande prov behöll Charts synligt och satte `contain: paint` på diagrammets renderingsyta. Nodens träffyta, storlek och position vid anpassning till vyn var desamma. Med `contain: paint` låg p95 mellan bildrutecallbackar kvar på 33,3–33,4 ms och Score visade 16,8–16,9 uppdateringar per sekund mot 16,9–17,3 med ordinarie visning. Provet gav ingen mätbar förbättring av den synliga takten. [Prov med `contain: paint`](acceptance/studio-browser-compiled-staging.json)
 
+I ett nytt prov med Charts synligt fick renderingsytan `will-change: transform`. Fyra försök med ordinarie och ändrad rendering verifierade nodens träffyta och geometri efter anpassning till vyn. P95 mellan bildrutecallbackar gick från 50,0 ms i båda ordinarie körningarna till 16,8 och 16,7 ms. Score visade 17,3 respektive 17,0 uppdateringar per sekund med ordinarie CSS och 30,0 respektive 29,9 med ändringen. Reset varierade mellan 24,9 och 34,0 ms över de fyra försöken. Chromiums lagerdata gav ingen säker förklaring till skillnaden. Ett parat prov på nästa kompilerade bygge återstår för den ordinarie prestandakontrollen. [Prov med `will-change: transform`](acceptance/studio-browser-compiled-staging.json)
+
 ## Körningscykler och fysik
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)
