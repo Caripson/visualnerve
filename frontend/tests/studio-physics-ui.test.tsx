@@ -43,7 +43,7 @@ it('draws a circle through a square pointer preview and commits client bounds on
   expect(container.querySelector('.studio-shape-outline')).toBeNull();
 });
 
-it('bounds a rectangle to Stage and discards canceled or click-sized strokes', () => {
+it('bounds a rectangle to Stage, discards short or canceled drags and places a click', () => {
   const onDraw = vi.fn();
   const { container } = render(
     <StudioShapeDrawing shape="rectangle" onDraw={onDraw} onCancel={vi.fn()} />,
@@ -78,6 +78,28 @@ it('bounds a rectangle to Stage and discards canceled or click-sized strokes', (
   });
   fireEvent.pointerUp(surface, { pointerId: 3, clientX: 225, clientY: 125 });
   expect(onDraw).toHaveBeenCalledTimes(1);
+
+  fireEvent.pointerDown(surface, {
+    pointerId: 4,
+    isPrimary: true,
+    button: 0,
+    clientX: 220,
+    clientY: 120,
+  });
+  fireEvent.pointerMove(surface, { pointerId: 4, clientX: 300, clientY: 180 });
+  fireEvent.pointerUp(surface, { pointerId: 4, clientX: 220, clientY: 120 });
+  expect(onDraw).toHaveBeenCalledTimes(1);
+
+  fireEvent.pointerDown(surface, {
+    pointerId: 5,
+    isPrimary: true,
+    button: 0,
+    clientX: 220,
+    clientY: 120,
+  });
+  fireEvent.pointerUp(surface, { pointerId: 5, clientX: 220, clientY: 120 });
+  expect(onDraw).toHaveBeenCalledTimes(2);
+  expect(onDraw).toHaveBeenLastCalledWith({ left: 220, top: 120, right: 380, bottom: 152 });
 });
 
 it('places a shape by keyboard and restores the tool focus when canceled', () => {

@@ -712,7 +712,7 @@ export function StudioCastPanel({
           )}
           {selected && scorePlacement && !isAudio && (
             <CastScorePlacementControl
-              key={scorePlacement.sceneId}
+              sceneId={scorePlacement.sceneId}
               sceneName={scorePlacement.sceneName}
               frame={scorePlacement.frame}
               channels={scorePlacement.channels}
@@ -809,18 +809,21 @@ function CastBehaviorRemoval({
 }
 
 function CastScorePlacementControl({
+  sceneId,
   sceneName,
   frame,
   channels,
   busy,
   onPlace,
-}: Pick<CastScorePlacement, 'sceneName' | 'frame' | 'channels'> & {
+}: Pick<CastScorePlacement, 'sceneId' | 'sceneName' | 'frame' | 'channels'> & {
   busy: boolean;
   onPlace: (channelId?: string) => void;
 }) {
   const positionId = useId();
-  const [channelId, setChannelId] = useState(channels[0]?.id);
-  const channel = channels.find(({ id }) => id === channelId) ?? channels[0];
+  const [selection, setSelection] = useState<{ sceneId?: string; channelId: string }>();
+  const channel =
+    channels.find(({ id }) => selection?.sceneId === sceneId && selection?.channelId === id) ??
+    channels[0];
   return (
     <div className="studio-cast-score-placement" role="group" aria-label="Score placement">
       <span id={positionId}>
@@ -834,7 +837,7 @@ function CastScorePlacementControl({
           <select
             value={channel?.id}
             disabled={busy}
-            onChange={(event) => setChannelId(event.currentTarget.value)}
+            onChange={(event) => setSelection({ sceneId, channelId: event.currentTarget.value })}
           >
             {channels.map(({ id, name }) => (
               <option key={id} value={id}>

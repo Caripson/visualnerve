@@ -512,6 +512,8 @@ test('creates the first Score layer from Cast by keyboard', async ({ page }) => 
   const place = cast.getByRole('button', { name: 'Place at Score frame', exact: true });
   await expect(place).toHaveAccessibleDescription('New scene · Frame 0 · New channel');
   await place.press('Enter');
+  await expect(place).toHaveAccessibleDescription('Scene 1 · Frame 0 · Channel 1');
+  await expect(place).toBeFocused();
 
   const saved = authored(await exportStudio(page));
   expect(saved.cast).toEqual(project.cast);

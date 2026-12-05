@@ -31,6 +31,7 @@ interface Point {
 interface ShapeDrag {
   pointerId: number;
   start: Point;
+  moved: boolean;
 }
 
 const minExtent = 8;
@@ -121,6 +122,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
   const drag = useRef<ShapeDrag>(undefined);
   const [outline, setOutline] = useState<StudioShapeClientBounds>();
   const isContentPlacement = shape === 'text' || shape === 'button';
+  const clickTolerance = isContentPlacement ? minExtent : 4;
 
   useLayoutEffect(() => {
     const previous = document.activeElement;
@@ -167,7 +169,9 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const box = event.currentTarget.getBoundingClientRect();
-    setOutline(drawBounds(shape, active.start, localPoint(event, box), box));
+    const end = localPoint(event, box);
+    active.moved ||= Math.hypot(end.x - active.start.x, end.y - active.start.y) >= clickTolerance;
+    setOutline(drawBounds(shape, active.start, end, box));
   };
 
   const finish = (event: PointerEvent<HTMLDivElement>, apply: boolean) => {
@@ -181,7 +185,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
     const box = event.currentTarget.getBoundingClientRect();
     const end = localPoint(event, box);
     const result =
-      Math.hypot(end.x - active.start.x, end.y - active.start.y) < minExtent
+      !active.moved && Math.hypot(end.x - active.start.x, end.y - active.start.y) < clickTolerance
         ? initialBounds(shape, box, active.start)
         : drawBounds(shape, active.start, end, box);
     commit(result, box);
@@ -231,7 +235,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
           event.stopPropagation();
           const box = event.currentTarget.getBoundingClientRect();
           const start = localPoint(event, box);
-          drag.current = { pointerId: event.pointerId, start };
+          drag.current = { pointerId: event.pointerId, start, moved: false };
           event.currentTarget.focus({ preventScroll: true });
           try {
             event.currentTarget.setPointerCapture?.(event.pointerId);
