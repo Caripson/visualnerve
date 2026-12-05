@@ -61,7 +61,7 @@ func addUnderstandingPaths(add func(string, string, string, string, string, stri
 	add("DELETE", "/diagrams/{diagramId}/history/{snapshotId}", "Remove a snapshot and unreferenced archives; current diagram unchanged", "", "", "204")
 	add("GET", "/diagrams/{diagramId}/history/{snapshotId}/compare", "Compare semantic changes and modeled affected dependencies with current or another snapshot", "", "HistoryComparison", "200")
 	addQuery(paths, "/diagrams/{diagramId}/history/{snapshotId}/compare", "to", object{"type": "string", "default": "current", "description": "current or a snapshot UUID in this diagram"}, false)
-	add("POST", "/diagrams/{diagramId}/history/{snapshotId}/restore", "Restore at baseVersion with an atomic safety snapshot; preserve IDs and current shared owner profiles", "HistoryRestore", "HistoryRestoreResult", "200")
+	add("POST", "/diagrams/{diagramId}/history/{snapshotId}/restore", "Restore at baseVersion with an atomic safety snapshot. Verify archived Studio originals before writing. Preserve IDs and current shared owner profiles", "HistoryRestore", "HistoryRestoreResult", "200")
 	add("GET", "/diagrams/{diagramId}/build-specification", "Read reviewed app requirements and decision answers", "", "BuildSpecificationDraft", "200")
 	add("PUT", "/diagrams/{diagramId}/build-specification", "Save reviewed app requirements at baseVersion", "BuildSpecificationUpdate", "Graph", "200")
 	add("POST", "/diagrams/{diagramId}/build-brief", "Read-only complete Lovable brief and generated app specification; does not send or publish", "BuildBriefInput", "BuildBrief", "200")

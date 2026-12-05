@@ -1,4 +1,4 @@
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VaultCrypto } from '../src/security/vault-crypto';
 import { VaultLogicalRecordCodec } from '../src/security/vault-logical-record';
@@ -8,6 +8,7 @@ import { EncryptedWorkspaceDatabase } from '../src/storage/encrypted-database';
 import { Repository } from '../src/storage/repository';
 import type { WorkspaceStorage } from '../src/storage/contracts';
 import { blankGraph, newNode } from '../src/model/types';
+import { StorageError } from '../src/model/errors';
 import { ibmSymbols } from '../src/flowchart/ibm-symbols';
 import { parseCsv } from '../src/data/csv';
 import { HistoryStore } from '../src/history/store';
@@ -18,6 +19,8 @@ import { createSimulationGraph } from '../src/simulation/document';
 import { createBasicModel } from '../src/simulation/examples';
 import { SimulationEngine } from '../src/simulation/engine';
 import type { WorkerCommand, WorkerUpdate } from '../src/simulation/protocol';
+import { withStudioProject } from '../src/studio/authoring';
+import { emptyStudioProject, getStudioProject, type StudioAssetV1 } from '../src/studio/document';
 
 const password = 'test-only history and simulation vault password';
 const cipher = new VaultCrypto(webcrypto as unknown as Crypto);
@@ -116,7 +119,160 @@ async function simulator() {
   return { diagramId: graph.diagram.id, model: graph.simulation! };
 }
 
+function studioOriginal(): StudioAssetV1 {
+  const data =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  const bytes = Buffer.from(data, 'base64');
+  return {
+    id: crypto.randomUUID(),
+    formatVersion: 1,
+    mime: 'image/png',
+    encoding: 'base64',
+    data,
+    byteLength: bytes.length,
+    widthPx: 1,
+    heightPx: 1,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+
+async function archivedStudioImage(asset: StudioAssetV1) {
+  const graph = withStudioProject(blankGraph('Archived Cast'), {
+    ...emptyStudioProject(),
+    assets: [asset],
+    cast: [
+      {
+        id: crypto.randomUUID(),
+        name: 'Image from a previous editor',
+        content: { kind: 'asset', assetId: asset.id },
+      },
+    ],
+  });
+  const saved = await repo.saveGraph(graph, 0);
+  const snapshot = await repo.history.create(saved.diagram.id, {
+    name: 'Earlier Cast',
+    baseVersion: saved.diagram.version,
+  });
+  return { saved, snapshot };
+}
+
 describe('history and simulation retain their originating encrypted scope', () => {
+  it('leaves the live graph and history intact when an archived Cast original fails verification', async () => {
+    const asset = studioOriginal();
+    const { saved, snapshot } = await archivedStudioImage({ ...asset, sha256: '0'.repeat(64) });
+    const studio = getStudioProject(saved)!;
+    const current = await repo.saveGraph(
+      withStudioProject(saved, { ...studio, assets: [asset] }),
+      saved.diagram.version,
+    );
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 1, height: 1, close }));
+
+    await expect(
+      repo.history.restore(saved.diagram.id, snapshot.id, { baseVersion: current.diagram.version }),
+    ).rejects.toMatchObject({ status: 422 });
+
+    expect(close).toHaveBeenCalledOnce();
+    await session.lock();
+    await session.unlock(password);
+    expect(await repo.getGraph(saved.diagram.id)).toEqual(current);
+    expect(await repo.history.list(saved.diagram.id)).toEqual([snapshot]);
+  });
+
+  it('pins the verified archive and live revision while preparing an encrypted Studio restore', async () => {
+    const asset = studioOriginal();
+    const { saved, snapshot } = await archivedStudioImage(asset);
+    const diagramId = saved.diagram.id;
+    const edited = await repo.saveGraph(
+      { ...saved, diagram: { ...saved.diagram, name: 'Current Cast' } },
+      saved.diagram.version,
+    );
+    const newerSnapshot = await repo.history.create(diagramId, {
+      name: 'Current Cast',
+      baseVersion: edited.diagram.version,
+    });
+    const bitmap = { width: 1, height: 1, close: vi.fn() };
+    const decode = vi.fn().mockResolvedValue(bitmap);
+    vi.stubGlobal('createImageBitmap', decode);
+    const restore = () =>
+      repo.history.restore(diagramId, snapshot.id, {
+        baseVersion: edited.diagram.version,
+      });
+
+    const archiveGate = gate();
+    decode.mockImplementationOnce(async () => {
+      await archiveGate.promise;
+      return bitmap;
+    });
+    const changedArchive = expect(restore()).rejects.toMatchObject({ status: 409 });
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    await db.historySnapshots.put({ ...snapshot, contentId: newerSnapshot.contentId });
+    archiveGate.release();
+    await changedArchive;
+    expect(await repo.getGraph(diagramId)).toEqual(edited);
+    expect(await db.historySnapshots.count()).toBe(2);
+
+    await db.historySnapshots.put(snapshot);
+    const graphGate = gate();
+    decode.mockImplementationOnce(async () => {
+      await graphGate.promise;
+      return bitmap;
+    });
+    const changedGraph = expect(restore()).rejects.toMatchObject({ status: 409 });
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(2));
+    const newer = await repo.saveGraph(
+      { ...edited, diagram: { ...edited.diagram, name: 'Edited during restore' } },
+      edited.diagram.version,
+    );
+    graphGate.release();
+    await changedGraph;
+    expect(await repo.getGraph(diagramId)).toEqual(newer);
+    expect(await db.historySnapshots.count()).toBe(2);
+
+    const restored = await repo.history.restore(diagramId, snapshot.id, {
+      baseVersion: newer.diagram.version,
+    });
+    expect(restored.safetySnapshot.kind).toBe('pre-restore');
+    expect(getStudioProject(restored.graph)?.assets).toEqual([asset]);
+    expect(await db.historySnapshots.count()).toBe(3);
+  });
+
+  it.each(['lock', 'request revocation'] as const)(
+    'cancels a Studio restore during decode on %s and disposes its late bitmap',
+    async (cancel) => {
+      const { saved, snapshot } = await archivedStudioImage(studioOriginal());
+      const written = await repo.saveGraph(
+        { ...saved, diagram: { ...saved.diagram, name: 'Current file' } },
+        saved.diagram.version,
+      );
+      const release = gate();
+      const close = vi.fn();
+      const decode = vi.fn(async () => {
+        await release.promise;
+        return { width: 1, height: 1, close };
+      });
+      vi.stubGlobal('createImageBitmap', decode);
+      const controller = new AbortController();
+      const pending = repo.request(
+        `/diagrams/${saved.diagram.id}/history/${snapshot.id}/restore`,
+        'POST',
+        { baseVersion: written.diagram.version },
+        { signal: controller.signal },
+      );
+      const cancelled = expect(pending).rejects.toMatchObject({
+        status: cancel === 'lock' ? 423 : 403,
+      });
+      await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+      if (cancel === 'lock') await session.lock();
+      else controller.abort(new StorageError(403, 'The authorizing request was revoked.'));
+      await cancelled;
+      release.release();
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+      if (cancel === 'lock') await session.unlock(password);
+      expect(await repo.getGraph(saved.diagram.id)).toEqual(written);
+      expect(await repo.history.list(saved.diagram.id)).toEqual([snapshot]);
+    },
+  );
   it('preserves all IBM stencil appearances through encryption, snapshots and backup restoration', async () => {
     const source = blankGraph('Private IBM stencil catalog', 'flowchart');
     source.nodes = ibmSymbols.map((symbol, index) =>

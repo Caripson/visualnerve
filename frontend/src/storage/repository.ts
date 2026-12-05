@@ -1658,6 +1658,7 @@ export class Repository {
           method,
           payload,
           options.beforeHistoryWrite,
+          options.signal,
         )) as T;
       }
       if (!id) {

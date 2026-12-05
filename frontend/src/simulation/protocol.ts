@@ -135,12 +135,16 @@ export interface StudioRunState {
   message?: string;
 }
 
+export type StudioPreviewControl =
+  | { kind: 'studio-preview'; position: StudioScorePosition }
+  | { kind: 'studio-leave-preview' };
+
 export type StudioControlCommand =
-  | { kind: 'studio-play' | 'studio-pause' | 'studio-leave-preview' }
+  | { kind: 'studio-play' | 'studio-pause' }
   | { kind: 'studio-reset' }
   | { kind: 'studio-input'; intent: StudioRuntimeIntent }
   | { kind: 'studio-explain-marker'; markerId?: string; pause: boolean }
-  | { kind: 'studio-preview'; position: StudioScorePosition };
+  | StudioPreviewControl;
 
 export const studioBehaviorFaultPauseMessage =
   'Studio is paused on a Behavior fault. Reset or stop the run before continuing.';
@@ -156,6 +160,7 @@ export type StudioWorkerCommand =
   | Exclude<StudioControlCommand, { kind: 'studio-reset' }>
   | { kind: 'studio-reset'; resetRevision?: number }
   | { kind: 'studio-play-command'; requestId: string }
+  | { kind: 'studio-preview-command'; requestId: string; control: StudioPreviewControl }
   | { kind: 'studio-replay'; requestId: string; reportProgress?: true }
   | { kind: 'studio-replay-cancel'; requestId: string }
   | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
@@ -183,7 +188,7 @@ export type StudioAcknowledgedResult =
       tick: number;
     }
   | { kind: 'studio-replay-result'; requestId: string; verification: StudioReplayVerification }
-  | { kind: 'studio-play-result'; requestId: string };
+  | { kind: 'studio-play-result' | 'studio-preview-result'; requestId: string };
 
 export type StudioInputResult =
   | StudioAcknowledgedResult

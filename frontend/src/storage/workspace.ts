@@ -1624,7 +1624,13 @@ export class Workspace {
         method,
         data,
         {
-          signal: controller?.signal,
+          signal:
+            controller?.signal ??
+            ((import.meta.env.DEV || studioDevEnabled) &&
+            method === 'POST' &&
+            /^\/diagrams\/[^/]+\/history\/[^/]+\/restore$/.test(endpoint)
+              ? studioBridgeGrant()
+              : undefined),
           beforeRequest: authorize,
           beforeWrite: authorize,
           beforeHistoryWrite: authorize,

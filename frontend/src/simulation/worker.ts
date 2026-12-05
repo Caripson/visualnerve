@@ -33,6 +33,9 @@ let target = 0;
 let studioTarget = 0;
 let studioCatchup = false;
 let studioResetRevision = 0;
+let studioPreviewConfirmation:
+  | Extract<StudioWorkerCommand, { kind: 'studio-preview-command' }>
+  | undefined;
 const studioFrameIntervalMs = (1000 * studioScoreFrameTicks) / studioScoreTicksPerSecond;
 const studioMaxWakeGapMs = 100;
 const replayProgressIntervalMs = 500;
@@ -51,6 +54,7 @@ let loadingStudio: Promise<boolean> | undefined;
 const post = (update: WorkerUpdate | StudioWorkerUpdate) => scope.postMessage(update);
 const studioInputResults = {
   'studio-play-command': 'studio-play-result',
+  'studio-preview-command': 'studio-preview-result',
   'studio-physics-command': 'studio-physics-result',
   'studio-activation-command': 'studio-activation-result',
   'studio-explain-command': 'studio-explain-result',
@@ -103,13 +107,34 @@ function tick() {
 
 function publishStudio(run: StudioWorkerRun, periodic = false) {
   if (!run.canPublish) return;
+  const state = run.state();
+  const control = studioPreviewConfirmation?.control;
+  const previewReady =
+    control?.kind === 'studio-leave-preview'
+      ? !state.preview
+      : control &&
+        state.status !== 'running' &&
+        state.preview?.position.sceneId === control.position.sceneId &&
+        state.preview.position.frame === control.position.frame;
   post({
     kind: 'studio-state',
-    state: run.state(),
+    state,
     resetRevision: studioResetRevision,
-    ...(periodic ? { periodic: true } : {}),
+    ...(periodic && !previewReady ? { periodic: true } : {}),
   });
+  if (previewReady) settleStudioPreview();
   lastPublish = performance.now();
+}
+
+function settleStudioPreview(message?: string) {
+  const pending = studioPreviewConfirmation;
+  if (!pending) return;
+  studioPreviewConfirmation = undefined;
+  post({
+    kind: 'studio-preview-result',
+    requestId: pending.requestId,
+    ...(message ? { error: { status: 409, message } } : {}),
+  });
 }
 
 function startStudioPacing(run: StudioWorkerRun, exploreTarget?: number) {
@@ -151,6 +176,7 @@ function tickStudio(run: StudioWorkerRun) {
   } catch (error) {
     run.dispose();
     studio = undefined;
+    studioPreviewConfirmation = undefined;
     post({ kind: 'error', message: (error as Error).message });
   }
 }
@@ -249,6 +275,7 @@ function handleStudioCommand(
   let inputResult: StudioInputResult | undefined;
   if (command.kind === 'studio-start') {
     const run = new StudioWorkerRun(command.capture, physicsRuntime);
+    settleStudioPreview('A new Studio run replaced this preview.');
     const execution = command.capture.options;
     studio?.dispose();
     engine?.stop();
@@ -307,6 +334,7 @@ function handleStudioCommand(
         break;
       case 'studio-reset':
         studio.reset();
+        settleStudioPreview('Studio Reset replaced this preview.');
         studioResetRevision = command.resetRevision ?? studioResetRevision + 1;
         studioHistory = new StudioReplayHistory();
         studioTarget = 0;
@@ -326,6 +354,7 @@ function handleStudioCommand(
         try {
           if (command.kind === 'studio-explain-command') {
             const tick = enterStudioExplainMarker(studio, command.markerId, command.pause);
+            settleStudioPreview('Explain returned the Studio run to live Score.');
             inputResult = { kind, requestId, tick };
             break;
           }
@@ -355,13 +384,28 @@ function handleStudioCommand(
       }
       case 'studio-explain-marker':
         enterStudioExplainMarker(studio, command.markerId, command.pause);
+        settleStudioPreview('Explain returned the Studio run to live Score.');
         break;
       case 'studio-preview':
-        studioHistory.apply(studio, command);
-        break;
       case 'studio-leave-preview':
-        studioHistory.apply(studio, command);
+      case 'studio-preview-command': {
+        const control = command.kind === 'studio-preview-command' ? command.control : command;
+        try {
+          studioHistory.apply(studio, control);
+        } catch (error) {
+          if (command.kind !== 'studio-preview-command' || !(error instanceof RangeError))
+            throw error;
+          post({
+            kind: 'studio-preview-result',
+            requestId: command.requestId,
+            error: { status: 422, message: error.message },
+          });
+          return;
+        }
+        settleStudioPreview('A newer Studio preview command replaced this one.');
+        if (command.kind === 'studio-preview-command') studioPreviewConfirmation = command;
         break;
+      }
     }
     if (
       (command.kind === 'studio-input' ||
@@ -402,6 +446,7 @@ function receiveCommand(
     if (studio && command.kind !== 'start') return;
     if (command.kind === 'start') {
       if (timer) clearTimeout(timer);
+      settleStudioPreview('A simulation replaced the Studio run.');
       studio?.dispose();
       studio = undefined;
       engine?.stop();

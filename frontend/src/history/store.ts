@@ -5,6 +5,11 @@ import { graphDatasets } from '../data/model';
 import type { WorkspaceDatabase } from '../storage/database';
 import { asWorkspaceStorage } from '../storage/adapter';
 import { type WorkspaceStorage } from '../storage/contracts';
+import { studioDevEnabled } from '../studio/feature';
+import {
+  projectTransferHasStudioOriginals,
+  verifyStudioProjectTransferOriginals,
+} from '../studio/transfer';
 import { historyDigest, historyGraph, historyJsonBytes, historyStorageFailure } from './codec';
 import { compareHistoryGraphs } from './compare';
 import {
@@ -75,11 +80,13 @@ export class HistoryStore {
   private scoped(scope: WorkspaceStorage) {
     return new HistoryStore(scope, this.saveGraph, this.limits);
   }
-  private async withOperation<T>(work: (db: WorkspaceStorage) => Promise<T>): Promise<T> {
+  private async withOperation<T>(
+    work: (db: WorkspaceStorage, signal?: AbortSignal) => Promise<T>,
+  ): Promise<T> {
     if (this.db.inTransaction) return work(this.db);
     const operation = await this.db.captureOperation();
     try {
-      const result = await work(operation.storage);
+      const result = await work(operation.storage, operation.signal);
       await operation.check();
       return result;
     } catch (error) {
@@ -284,12 +291,7 @@ export class HistoryStore {
     diagramId: string,
     id: string,
   ): Promise<{ snapshot: HistorySnapshot; graph: Graph }> {
-    const snapshot = await this.db.historySnapshots.get(id);
-    if (!snapshot || snapshot.diagramId !== diagramId)
-      throw new StorageError(404, 'Snapshot does not exist in this diagram.');
-    const content = await this.db.historyContents.get(snapshot.contentId);
-    if (!content || content.diagramId !== diagramId)
-      throw new StorageError(422, 'Snapshot content is missing.');
+    const { snapshot, content } = await this.readArchive(diagramId, id);
     const sources: CsvDataset[] = [];
     for (const id of snapshot.sourceIds) {
       const source = await this.db.historySources.get(id);
@@ -304,6 +306,15 @@ export class HistoryStore {
     };
     validateGraph(graph, sources);
     return { snapshot, graph };
+  }
+  private async readArchive(diagramId: string, id: string) {
+    const snapshot = await this.db.historySnapshots.get(id);
+    if (!snapshot || snapshot.diagramId !== diagramId)
+      throw new StorageError(404, 'Snapshot does not exist in this diagram.');
+    const content = await this.db.historyContents.get(snapshot.contentId);
+    if (!content || content.diagramId !== diagramId)
+      throw new StorageError(422, 'Snapshot content is missing.');
+    return { snapshot, content };
   }
   async compare(diagramId: string, id: string, to: string = 'current'): Promise<HistoryComparison> {
     return this.db.atomic('r', historyGraphStoreNames, async (scope) => {
@@ -321,12 +332,34 @@ export class HistoryStore {
   async restore(
     diagramId: string,
     id: string,
-    options: { baseVersion: number; beforeWrite?: (scope: WorkspaceStorage) => Promise<void> },
+    options: {
+      baseVersion: number;
+      beforeWrite?: (scope: WorkspaceStorage) => Promise<void>;
+      signal?: AbortSignal;
+    },
   ): Promise<HistoryRestoreResult> {
     if (!this.saveGraph) throw new StorageError(500, 'History restore requires a graph saver.');
-    return this.withOperation(async (db) => {
+    return this.withOperation(async (db, operationSignal) => {
+      const signal =
+        options.signal && operationSignal
+          ? AbortSignal.any([options.signal, operationSignal])
+          : (options.signal ?? operationSignal);
+      signal?.throwIfAborted();
       const baseline = await this.scoped(db).current(diagramId);
       version(baseline.diagram.version, options.baseVersion);
+      // Archived images from earlier releases still need the same ingress checks
+      // as files. Browser decode must finish before the native write transaction.
+      let verifiedContentId: string | undefined;
+      if (import.meta.env.DEV || studioDevEnabled) {
+        const { snapshot, content } = await db.atomic(
+          'r',
+          ['historySnapshots', 'historyContents'],
+          (scope) => this.scoped(scope).readArchive(diagramId, id),
+        );
+        if (projectTransferHasStudioOriginals(content.graph.diagram))
+          await verifyStudioProjectTransferOriginals(content.graph, signal);
+        verifiedContentId = snapshot.contentId;
+      }
       const prepared = await this.scoped(db).prepared(baseline);
       // The graph saver may record document activity. Resolve its cold modules
       // before native IndexedDB opens and include its private profile preference.
@@ -335,11 +368,16 @@ export class HistoryStore {
         import('../collaboration/document/scope'),
       ]);
       return db.atomic('rw', [...historyGraphStoreNames, 'settings'], async (scope) => {
+        signal?.throwIfAborted();
         const store = this.scoped(scope);
         const current = await store.current(diagramId);
         version(current.diagram.version, options.baseVersion);
         await options.beforeWrite?.(scope);
         const target = await store.readScoped(diagramId, id);
+        // A replaced snapshot must not inherit the original archive's verification.
+        if (verifiedContentId !== undefined && target.snapshot.contentId !== verifiedContentId)
+          throw new StorageError(409, 'The snapshot changed. Review it before restoring.');
+        signal?.throwIfAborted();
         const safetySnapshot = await store.insert(
           prepared,
           `Before restoring ${target.snapshot.name}`.slice(0, 200),

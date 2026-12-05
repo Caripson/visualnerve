@@ -39,10 +39,11 @@ export async function understandingCommand(
   method: string,
   payload: unknown,
   beforeHistoryWrite?: (scope: WorkspaceStorage) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const action = parts[2];
   if (action === 'history')
-    return historyCommand(repo, id, parts, url, method, payload, beforeHistoryWrite);
+    return historyCommand(repo, id, parts, url, method, payload, beforeHistoryWrite, signal);
   if (
     parts.length !== 3 &&
     !(action === 'overview' && parts.length === 4 && parts[3] === 'projection')
@@ -129,6 +130,7 @@ async function historyCommand(
   method: string,
   payload: unknown,
   beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+  signal?: AbortSignal,
 ) {
   if (parts.length === 3) {
     if (method === 'GET') return repo.history.list(id);
@@ -157,6 +159,7 @@ async function historyCommand(
     return repo.history.restore(id, parts[3], {
       baseVersion: version(data.baseVersion),
       beforeWrite,
+      signal,
     });
   }
   throw new StorageError(404, 'Unknown history endpoint.');

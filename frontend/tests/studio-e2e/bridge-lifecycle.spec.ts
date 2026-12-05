@@ -324,12 +324,23 @@ test('rejects Play while previewing and keeps the exact capture available for li
     const read = () => rest<Run>({ path });
     const control = { path: `${path}/controls`, method: 'POST' as const };
     const position = { sceneId, frame: 15 };
-    expect((await rest({ ...control, data: { kind: 'preview', position } })).status).toBe(200);
-    await expect.poll(read).toMatchObject({
+    const previewOperation = await rest<{ operationId: string }>({
+      path: '/operations',
+      method: 'POST',
+      data: {},
+    });
+    const previewRequest = {
+      ...control,
+      operationId: previewOperation.body.operationId,
+      data: { kind: 'preview', position },
+    };
+    const preview = await rest<Run>(previewRequest);
+    expect(preview).toMatchObject({
       status: 200,
       body: { status: 'paused', snapshotId: expect.any(Number), state: { preview: { position } } },
     });
-    const preview = await read();
+    expect(await mcp(previewRequest)).toEqual(preview);
+    expect(await read()).toMatchObject({ status: 200, body: preview.body });
     const reserved = await rest<{ operationId: string }>({
       path: '/operations',
       method: 'POST',
@@ -345,9 +356,12 @@ test('rejects Play while previewing and keeps the exact capture available for li
     expect(rejected.status).toBe(409);
     expect(rejected.body).toEqual({ error: 'Leave Studio preview before playing.' });
     expect(await mcp(rejectedPlay)).toEqual(rejected);
-    expect(await read()).toEqual(preview);
+    expect(await read()).toMatchObject({ status: 200, body: preview.body });
 
-    expect((await mcp({ ...control, data: { kind: 'leave-preview' } })).status).toBe(200);
+    const live = await mcp<Run>({ ...control, data: { kind: 'leave-preview' } });
+    expect(live.status).toBe(200);
+    expect(live.body.state.preview).toBeUndefined();
+    expect(await read()).toMatchObject({ status: 200, body: live.body });
     const playOperation = await rest<{ operationId: string }>({
       path: '/operations',
       method: 'POST',

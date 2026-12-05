@@ -95,7 +95,7 @@ To start at a saved Score position, pass `start: {sceneId, frame}` or `start: {m
 
 ### Replace a Score preview
 
-Check `capabilities.replacePreview` in `GET /studio`. Use **Read + write** to send `preview` with a `position` through the active run's controls. Poll its run GET until `state.preview.position` matches the requested scene and frame. Read `snapshotId` and the run ID from the same response, and read the current saved `baseVersion` from `GET /studio`. Use them in **POST** `/diagrams/{diagramId}/studio/runs`. This body starts at frame 17 of the specified saved scene.
+Check `capabilities.replacePreview` in `GET /studio`. Use **Read + write** to send `preview` with a `position` through the active run's controls. The response includes the published `state.preview.position` and `snapshotId` after the active simulation boundary settles. Use that response's run ID and snapshot ID and read the current saved `baseVersion` from `GET /studio`. Use them in **POST** `/diagrams/{diagramId}/studio/runs`. This body starts at frame 17 of the specified saved scene.
 
 ```json
 {
@@ -111,6 +111,8 @@ Check `capabilities.replacePreview` in `GET /studio`. Use **Read + write** to se
 The browser keeps the old preview and its ownership until the new worker confirms the starting frame and the requested revision and authority are rechecked. Success returns 201 with the new run ID, `paused` status and tick zero. The previous run ID then returns 404. Send `play` to the new run to dispatch the destination arrival. To retry the same replacement without starting again, use the same retained operation ID and identical body through either transport. [Operation receipts](MCP.md)
 
 A missing `baseVersion` returns 428. An invalid replacement object or missing exact scene and frame returns 422. A stale revision, wrong or changed preview, or another pending start returns 409. The browser reports 504 if its candidate worker fails to confirm the starting state before its startup deadline. A rejected candidate keeps the existing preview, subject to that run's own authority. Revoking bridge access also ends an existing API-owned run. The same saved-source review and Read + write checks apply as for Play.
+
+`leave-preview` returns the published projection with live Score restored. A newer preview change can interrupt a pending one with 409. Both preview controls allow 10 seconds for confirmation. After a 504, check the current run and the original operation receipt before sending a fresh operation.
 
 ## Inspect a sprite message
 

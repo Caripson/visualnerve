@@ -774,6 +774,62 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     expect(state().preview).toBeUndefined();
   });
 
+  it('confirms only the preview published after a sliced boundary settles', async () => {
+    const config = capture([cueAtNormal(0)], 0);
+    config.model = createBasicModel({ particles: 700, processingSeconds: 0.01 });
+    config.options.animated = false;
+    send({ kind: 'studio-start', capture: config });
+    send({ kind: 'studio-play' });
+    await vi.advanceTimersToNextTimerAsync();
+    expect(state()).toMatchObject({ status: 'running', model: { metrics: { created: 0 } } });
+
+    const before = messages.length;
+    send({
+      kind: 'studio-preview-command',
+      requestId: 'earlier',
+      control: { kind: 'studio-preview', position: normal(5) },
+    });
+    expect(messages.slice(before)).toEqual([]);
+    send({
+      kind: 'studio-preview-command',
+      requestId: 'latest',
+      control: { kind: 'studio-preview', position: rush(12) },
+    });
+    expect(messages.slice(before)).toEqual([
+      {
+        kind: 'studio-preview-result',
+        requestId: 'earlier',
+        error: { status: 409, message: 'A newer Studio preview command replaced this one.' },
+      },
+    ]);
+    await vi.runAllTimersAsync();
+    expect(messages.slice(before + 1)).toMatchObject([
+      {
+        kind: 'studio-state',
+        state: {
+          status: 'paused',
+          tick: 0,
+          preview: { position: rush(12) },
+          model: { metrics: { created: 700 } },
+          score: { position: normal(0) },
+        },
+      },
+      { kind: 'studio-preview-result', requestId: 'latest' },
+    ]);
+    expect(messages.at(-2)).not.toHaveProperty('periodic');
+
+    const published = state();
+    send({
+      kind: 'studio-preview-command',
+      requestId: 'leave',
+      control: { kind: 'studio-leave-preview' },
+    });
+    expect(messages.at(-1)).toEqual({ kind: 'studio-preview-result', requestId: 'leave' });
+    const { preview, ...live } = published;
+    expect(preview?.position).toEqual(rush(12));
+    expect(state()).toEqual(live);
+  });
+
   it('confirms ordered Score inputs and leaves a completed run replayable after rejecting more inputs', async () => {
     const config = capture();
     config.options.animated = false;

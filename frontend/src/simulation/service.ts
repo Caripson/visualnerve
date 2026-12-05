@@ -795,7 +795,7 @@ export class SimulationService {
     command: StudioControlCommand | { kind: 'studio-stop' } | { kind: 'studio-replay' },
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
     requestGrant?: AbortSignal,
-    { confirmReset = false }: { confirmReset?: boolean } = {},
+    { confirmProjection = false }: { confirmProjection?: boolean } = {},
   ) {
     const live = this.studioRuns.get(diagramId);
     if (!live || live.view.id !== id || !live.client)
@@ -876,6 +876,13 @@ export class SimulationService {
         'Studio Play could not be confirmed. It may have started.',
         client.sendPlay,
       );
+    if (
+      confirmProjection &&
+      (command.kind === 'studio-preview' || command.kind === 'studio-leave-preview')
+    )
+      return confirmControl('The Studio preview change could not be confirmed.', (signal) =>
+        client.sendPreviewControl(command, signal),
+      );
     if (command.kind === 'studio-explain-marker' && command.markerId !== undefined) {
       const { markerId, pause } = command;
       return confirmControl('The Explain marker could not be confirmed.', (signal) =>
@@ -943,7 +950,7 @@ export class SimulationService {
       client.send(command);
       return;
     }
-    const reset = confirmReset
+    const reset = confirmProjection
       ? awaitStudioInputConfirmation(
           confirmationSignal(),
           'Studio Reset could not be confirmed. It may have taken effect.',
