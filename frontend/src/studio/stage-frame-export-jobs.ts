@@ -6,7 +6,7 @@ import type { StudioScorePosition } from './score-runtime';
 import { renderStudioStageFrame, type StudioStageFrameExportSource } from './stage-frame-export';
 
 export type StageFrameExportSourceSelection =
-  | { kind: 'saved'; baseVersion: number; position: StudioScorePosition }
+  | { kind: 'saved'; baseVersion: number; position?: StudioScorePosition }
   | { kind: 'run'; baseVersion: number; runId: string; snapshotId: number };
 
 export const stageFrameExportLimits = {

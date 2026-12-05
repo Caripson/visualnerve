@@ -35,10 +35,11 @@ func TestBrowserPayloadRoundTrips(t *testing.T) {
 			"run": &StudioRun{},
 		}},
 		{"frame-export", map[string]any{
-			"savedInput": &StageFrameExportInput{},
-			"runInput":   &StageFrameExportInput{},
-			"job":        &StageFrameExportJob{},
-			"result":     &StageFrameExportResult{},
+			"savedInput":     &StageFrameExportInput{},
+			"stageOnlyInput": &StageFrameExportInput{},
+			"runInput":       &StageFrameExportInput{},
+			"job":            &StageFrameExportJob{},
+			"result":         &StageFrameExportResult{},
 		}},
 		{"behavior-error", map[string]any{
 			"error": &Error{},

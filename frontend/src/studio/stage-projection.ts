@@ -224,11 +224,11 @@ export function captureStudioStageFrameExport(
   };
 }
 
-/** Freeze one authorized saved or published position before the renderer awaits asset decoding. */
+/** Freeze the authorized saved Stage or run snapshot before the renderer awaits asset decoding. */
 export function stageFrameExportAt(
   graph: Graph,
   source:
-    | { kind: 'saved'; position: StudioScorePosition }
+    | { kind: 'saved'; position?: StudioScorePosition }
     | { kind: 'run'; run: StudioSimulationView },
 ): StudioStageFrameExportSource {
   const run = source.kind === 'run' ? source.run : undefined;
@@ -242,14 +242,16 @@ export function stageFrameExportAt(
 
   let position: StudioScorePosition | undefined;
   if (source.kind === 'saved') {
-    position = source.position;
-    const { sceneId, frame } = position;
-    if (
-      !Number.isSafeInteger(frame) ||
-      frame < 0 ||
-      !project.scenes.some(({ id, frameCount }) => id === sceneId && frame < frameCount)
-    )
-      throw new StorageError(422, 'Choose a frame within an existing Studio scene.');
+    const saved = source.position;
+    const valid = saved
+      ? Number.isSafeInteger(saved.frame) &&
+        saved.frame >= 0 &&
+        project.scenes.some(
+          ({ id, frameCount }) => id === saved.sceneId && saved.frame < frameCount,
+        )
+      : project.scenes.length === 0;
+    if (!valid) throw new StorageError(422, 'Choose a frame within an existing Studio scene.');
+    position = saved;
   } else if (project.scenes.length) {
     position = live?.preview?.position ?? live?.score.position;
   }

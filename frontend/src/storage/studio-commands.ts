@@ -343,7 +343,11 @@ function stageFrameSelection(payload: unknown): StageFrameExportSourceSelection 
   if (baseVersion < 1) throw new StorageError(422, 'Base version must be positive.');
   if (input.kind === 'saved') {
     fields(input, ['kind', 'baseVersion', 'position'], 'a saved Stage frame source');
-    return { kind: 'saved', baseVersion, position: positionOf(input.position) };
+    return {
+      kind: 'saved',
+      baseVersion,
+      ...(Object.hasOwn(input, 'position') ? { position: positionOf(input.position) } : {}),
+    };
   }
   if (input.kind === 'run') {
     fields(input, ['kind', 'baseVersion', 'runId', 'snapshotId'], 'a run Stage frame source');
@@ -354,7 +358,7 @@ function stageFrameSelection(payload: unknown): StageFrameExportSourceSelection 
       snapshotId: nonnegative(input.snapshotId, 'Snapshot ID'),
     };
   }
-  throw new StorageError(422, 'Choose a saved scene frame or a published run snapshot.');
+  throw new StorageError(422, 'Choose a saved Stage frame or a published run snapshot.');
 }
 
 function frameExportInteger(query: URLSearchParams, key: string, fallback: number) {

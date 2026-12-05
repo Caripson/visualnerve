@@ -19,7 +19,7 @@ func TestStageFrameExportContractPinsSourceAndChunks(t *testing.T) {
 
 	variants := schemas["StageFrameExportSource"].(object)["oneOf"].([]any)
 	saved, run := variants[0].(object), variants[1].(object)
-	if !reflect.DeepEqual(saved["required"], []any{"kind", "baseVersion", "position"}) ||
+	if !reflect.DeepEqual(saved["required"], []any{"kind", "baseVersion"}) ||
 		!reflect.DeepEqual(run["required"], []any{"kind", "baseVersion", "runId", "snapshotId"}) ||
 		saved["additionalProperties"] != false || run["additionalProperties"] != false {
 		t.Fatalf("Unexpected export source shapes: saved=%#v run=%#v", saved, run)
@@ -28,7 +28,7 @@ func TestStageFrameExportContractPinsSourceAndChunks(t *testing.T) {
 		run["properties"].(object)["baseVersion"].(object)["minimum"] != float64(1) ||
 		run["properties"].(object)["runId"].(object)["format"] != "uuid" ||
 		saved["properties"].(object)["position"].(object)["$ref"] != "#/components/schemas/StudioPosition" {
-		t.Fatal("Stage frame exports must identify the exact saved position or run snapshot")
+		t.Fatal("Stage frame exports must identify the saved revision, supplied position or exact run snapshot")
 	}
 	if properties("StageFrameExportJob")["bytes"].(object)["maximum"] != float64(studioFrameExportMaxBytes) ||
 		properties("StageFrameExportResult")["data"].(object)["format"] != "byte" ||

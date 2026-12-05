@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { blankGraph } from '../src/model/types';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
+import { withStudioProject } from '../src/studio/authoring';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -91,6 +93,9 @@ it('freezes the saved Score frame and its theme before rendering', () => {
 
   project.stageFrame = { widthPx: 550, heightPx: 240, background: '#123456' };
   graph.diagram.settings.studio = project;
+  expect(() => stageFrameExportAt(graph, { kind: 'saved' })).toThrow(
+    'Choose a frame within an existing Studio scene',
+  );
   expect(() =>
     stageFrameExportAt(graph, { ...selection, position: { sceneId, frame: frameCount } }),
   ).toThrow('Choose a frame within an existing Studio scene');
@@ -111,6 +116,39 @@ it('freezes the saved Score frame and its theme before rendering', () => {
   } finally {
     style.setProperty('--surface', oldColor);
   }
+});
+
+it('exports an authored Stage without Score at its saved pose and rejects an invented position', () => {
+  const project = emptyStudioProject();
+  const castId = crypto.randomUUID();
+  project.stageFrame = { widthPx: 300, heightPx: 200, background: '#123456' };
+  project.cast = [
+    {
+      id: castId,
+      name: 'Shape',
+      content: { kind: 'shape', shape: 'rectangle', style: { fill: '#f48a12' } },
+    },
+  ];
+  project.sprites = [sprite(crypto.randomUUID(), castId, 25, 30)];
+  const graph = withStudioProject(blankGraph('No Score scenes'), project);
+
+  const frozen = stageFrameExportAt(graph, { kind: 'saved' });
+  expect(frozen.animation).toBeUndefined();
+  expect(frozen.project.sprites).toEqual(project.sprites);
+  const svg = parse(frozen);
+  expect(svg.documentElement.getAttribute('viewBox')).toBe('0 0 300 200');
+  expect(svg.querySelector('rect[fill="#123456"]')).not.toBeNull();
+  const artwork = svg.querySelector('rect[fill="#f48a12"]');
+  expect(artwork?.closest('g[transform]')?.getAttribute('transform')).toBe(
+    'translate(40 40) rotate(0) scale(1) translate(-15 -10)',
+  );
+
+  expect(() =>
+    stageFrameExportAt(graph, {
+      kind: 'saved',
+      position: { sceneId: crypto.randomUUID(), frame: 0 },
+    }),
+  ).toThrow('Choose a frame within an existing Studio scene');
 });
 
 it('exports unscheduled artwork from an Explore-only run without an authored Score scene', () => {

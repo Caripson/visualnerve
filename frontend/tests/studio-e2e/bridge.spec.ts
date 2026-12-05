@@ -609,6 +609,184 @@ test('REST and MCP admit one bound Chart activation and retain its receipt and p
   }
 });
 
+async function downloadStageFrame(page: Page, format: 'svg' | 'png', transparent = false) {
+  await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
+  await dialog
+    .getByRole('combobox', { name: 'Stage export format', exact: true })
+    .selectOption(format);
+  if (transparent) await dialog.getByLabel('Transparent background', { exact: true }).check();
+  const downloaded = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const bytes = await readFile((await (await downloaded).path())!);
+  await expect(dialog).toBeHidden();
+  return bytes;
+}
+
+test('exports a saved Stage without Score scenes through the editor, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const name = 'Untimed Stage artwork';
+  const frame = { widthPx: 96, heightPx: 64, background: '#123456' };
+  const castId = randomUUID();
+  const spriteId = randomUUID();
+  const graph = withStudioProject(blankGraph(name), {
+    ...emptyStudioProject(),
+    stageFrame: frame,
+    cast: [
+      {
+        id: castId,
+        name: 'Green card',
+        content: { kind: 'shape', shape: 'rectangle', style: { fill: '#2b875d' } },
+      },
+    ],
+    sprites: [
+      {
+        id: spriteId,
+        castId,
+        name: 'Green card',
+        opacity: 1,
+        transform: { xPx: 12, yPx: 14, widthPx: 38, heightPx: 22, rotationRad: 0 },
+      },
+    ],
+  });
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-without-score.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator(`.studio-dock-stage [data-sprite-id="${spriteId}"]`)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Score panel', exact: true })).toBeHidden();
+
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'read', bridge);
+    const diagram = `/diagrams/${graph.diagram.id}`;
+    const studio = `${diagram}/studio`;
+    const exports = `${studio}/frame-exports`;
+    const saved = await rest<Graph>(diagram);
+    const original = await rest<StudioDocument>(studio);
+    expect(original.activeRunId).toBeUndefined();
+    expect(original.project?.scenes).toEqual([]);
+    const source = { kind: 'saved', baseVersion: original.baseVersion };
+    const svgCommand = { format: 'svg', source };
+    const authoredSvg = await downloadStageFrame(page, 'svg');
+    expect(authoredSvg.toString()).toContain(frame.background);
+    expect(authoredSvg.toString()).toContain('#2b875d');
+
+    const decodePng = (bytes: Buffer) =>
+      page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const sample = (x: number, y: number) => {
+          const index = (y * canvas.width + x) * 4;
+          return Array.from(pixels.subarray(index, index + 4));
+        };
+        const hash = await crypto.subtle.digest('SHA-256', pixels);
+        return {
+          width: canvas.width,
+          height: canvas.height,
+          corner: sample(0, 0),
+          artwork: sample(20, 20),
+          hash: Array.from(new Uint8Array(hash)),
+        };
+      }, bytes.toString('base64'));
+    const authoredPng = await decodePng(await downloadStageFrame(page, 'png', true));
+    expect(authoredPng).toMatchObject({
+      width: 96,
+      height: 64,
+      corner: [0, 0, 0, 0],
+      artwork: [43, 135, 93, 255],
+    });
+
+    const resultPaths: string[] = [];
+    for (const invoke of [rest, mcp]) {
+      for (const format of ['svg', 'png'] as const) {
+        const job = await invoke<StageFrameExportJobStatus>(
+          exports,
+          'POST',
+          {
+            source,
+            format,
+            ...(format === 'png' ? { transparentBackground: true } : {}),
+          },
+          201,
+        );
+        expect(job.source).toEqual(source);
+        const jobPath = `${exports}/${job.jobId}`;
+        await expect
+          .poll(() => invoke<StageFrameExportJobStatus>(jobPath))
+          .toMatchObject({
+            state: 'succeeded',
+            source,
+            widthPx: frame.widthPx,
+            heightPx: frame.heightPx,
+          });
+        const resultPath = `${jobPath}/result`;
+        resultPaths.push(resultPath);
+        const result =
+          await invoke<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(resultPath);
+        expect(result).toMatchObject({
+          encoding: 'base64',
+          complete: true,
+          mimeType: format === 'svg' ? 'image/svg+xml' : 'image/png',
+        });
+        const bytes = Buffer.from(result.data, 'base64');
+        expect(bytes).toHaveLength(result.totalBytes);
+        if (format === 'svg') expect(bytes).toEqual(authoredSvg);
+        else expect(await decodePng(bytes)).toEqual(authoredPng);
+      }
+      expect(
+        await invoke(
+          exports,
+          'POST',
+          { ...svgCommand, source: { ...source, baseVersion: source.baseVersion + 1 } },
+          409,
+        ),
+      ).toMatchObject({ code: 'VERSION_CONFLICT' });
+      await invoke(exports, 'POST', { ...svgCommand, source: { kind: 'saved' } }, 428);
+      await invoke(exports, 'POST', { ...svgCommand, source: { ...source, position: null } }, 422);
+      await invoke(
+        exports,
+        'POST',
+        { ...svgCommand, source: { ...source, position: { sceneId: randomUUID(), frame: 0 } } },
+        422,
+      );
+    }
+    expect(await mcp<StudioDocument>(studio)).toEqual(original);
+    expect(await rest<Graph>(diagram)).toEqual(saved);
+
+    await page
+      .getByRole('button', { name: 'Local only: storage and privacy', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Lock now', exact: true }).click();
+    await expect(page.getByLabel('Workspace password', { exact: true })).toBeVisible();
+    for (const invoke of [rest, mcp]) {
+      await invoke(exports, 'POST', svgCommand, 423);
+      await invoke(resultPaths.at(-1)!, 'GET', undefined, 423);
+    }
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('exports exact saved and published Stage frames through REST and MCP', async ({
   page,
   playwright,
@@ -679,22 +857,14 @@ test('exports exact saved and published Stage frames through REST and MCP', asyn
       expect(bytes).toHaveLength(first.totalBytes);
       return bytes;
     };
-    const uiSvg = async () => {
-      await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
-      const downloaded = page.waitForEvent('download');
-      await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-      const bytes = await readFile((await (await downloaded).path())!);
-      await expect(dialog).toBeHidden();
-      return bytes;
-    };
-
     await bridgeAccess(page, request, 'read', bridge);
     const { baseVersion, capabilities } = await rest<StudioDocument>(studio);
     expect(capabilities.stageFrameExport).toBe(true);
     const position = { sceneId: scene.id, frame: 8 };
     const source = { kind: 'saved', baseVersion, position };
     const svg = { format: 'svg', source };
+    for (const invoke of [rest, mcp])
+      await invoke(exports, 'POST', { ...svg, source: { kind: 'saved', baseVersion } }, 422);
     await rest(exports, 'POST', { ...svg, source: { kind: 'saved', position } }, 428);
     await rest(
       exports,
@@ -712,7 +882,7 @@ test('exports exact saved and published Stage frames through REST and MCP', asyn
     await preview.getByLabel('Preview frame').fill(String(position.frame));
     await preview.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.getByText(`Previewing ${scene.name}, frame ${position.frame}`)).toBeVisible();
-    const authoredSvg = await uiSvg();
+    const authoredSvg = await downloadStageFrame(page, 'svg');
     const savedExport = await rest<StageFrameExportJobStatus>(exports, 'POST', svg, 201);
     expect(savedExport.source).toEqual(source);
     const svgBytes = await bytesOf(savedExport, 'image/svg+xml');

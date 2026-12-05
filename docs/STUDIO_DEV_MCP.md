@@ -177,13 +177,15 @@ Check `capabilities.stageFrameExport` in `GET /studio`. To render a frame from t
 }
 ```
 
+When `GET /studio` shows an empty `project.scenes` array, send `"source":{"kind":"saved","baseVersion":12}` to render the saved Stage artwork. A project with any Score scenes requires a valid `position`.
+
 For the state observed in a Studio run, set `source` to `{"kind":"run","baseVersion":12,"runId":"00000000-0000-4000-8000-000000000044","snapshotId":7}`. Read the captured revision and snapshot ID from the same `GET /studio/runs/{runId}` response. The run can publish a newer snapshot before the export request arrives. Read again if the browser reports a conflict. For either source, use `format: "png"` for a raster image. Leaving `transparentBackground` off or setting it to false preserves the authored background.
 
 The start response is 201 with the job ID, source, format, dimensions, timestamps and status. Poll `GET /studio/frame-exports/{jobId}` until the job succeeds or reports a failure. A failed job's status includes `error.code` and `error.message`. Once the job succeeds, request `GET /studio/frame-exports/{jobId}/result?offset=0&limit=786432`. The offset is measured in raw bytes and defaults to zero. The limit accepts 1 through 786,432 raw bytes and defaults to 786,432. Decode each padded `data` chunk separately, append the decoded bytes, and follow `nextOffset` until `complete` is true. Use the returned `mimeType` for the file. The result is the only route that accepts query parameters.
 
 These exact routes permit **Read only**. POST and DELETE use ordinary operation receipts. Under Read only, use the operation ID the bridge returns for the command. Pre-reserving an ID through `POST /operations` requires Read + write. Repeating an identical request with its retained operation ID recovers the original response. GET requests omit the operation ID. `DELETE /studio/frame-exports/{jobId}` discards the job and its result. The browser keeps jobs under their original unlocked vault session and grant. They expire after ten minutes, have a 90-second deadline, and use transient memory. At most two jobs can be active, with four completed jobs retained, 32 MiB per result and 64 MiB retained overall.
 
-Missing `source.baseVersion` returns 428. A changed revision returns `409 VERSION_CONFLICT`, a changed snapshot returns `409 STAGE_EXPORT_SNAPSHOT_CONFLICT`, and requesting a result before success returns `409 STAGE_EXPORT_NOT_READY`. An invalid position or absent Stage frame returns 422. An unavailable run or job returns 404. Busy export slots return `429 STAGE_EXPORT_BUSY`. Export leaves the project and run intact. [OpenAPI](openapi.yaml)
+Missing `source.baseVersion` returns 428. A changed revision returns `409 VERSION_CONFLICT`, a changed snapshot returns `409 STAGE_EXPORT_SNAPSHOT_CONFLICT`, and requesting a result before success returns `409 STAGE_EXPORT_NOT_READY`. An invalid position, a position missing for a project with scenes, or an absent Stage frame returns 422. An unavailable run or job returns 404. Busy export slots return `429 STAGE_EXPORT_BUSY`. Export leaves the project and run intact. [OpenAPI](openapi.yaml)
 
 ## Edit saved Studio objects
 

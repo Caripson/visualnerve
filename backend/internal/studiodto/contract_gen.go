@@ -591,7 +591,7 @@ func (*StageFrameExportSourceSaved) isStageFrameExportSourceVariant() {}
 func (*StageFrameExportSourceRun) isStageFrameExportSourceVariant()   {}
 
 var rulesForStageFrameExportSource = []variantRule{
-	{token: objectToken, required: []string{"kind", "baseVersion", "position"}, path: []string{"kind"}, values: []string{"saved"}},
+	{token: objectToken, required: []string{"kind", "baseVersion"}, path: []string{"kind"}, values: []string{"saved"}},
 	{token: objectToken, required: []string{"kind", "baseVersion", "runId", "snapshotId"}, path: []string{"kind"}, values: []string{"run"}},
 }
 
@@ -2496,11 +2496,11 @@ type StageFrameExportJobError struct {
 	Message string `json:"message"`
 }
 
-// StageFrameExportSourceSaved. Render an explicit Score position in the saved project revision.
+// StageFrameExportSourceSaved. Render the saved project revision. Supply a valid position when the project has any Score scenes. Omit position to render a project without Score scenes.
 type StageFrameExportSourceSaved struct {
-	BaseVersion int64          `json:"baseVersion"`
-	Kind        string         `json:"kind"`
-	Position    StudioPosition `json:"position"`
+	BaseVersion int64           `json:"baseVersion"`
+	Kind        string          `json:"kind"`
+	Position    *StudioPosition `json:"position,omitempty"`
 }
 
 // StageFrameExportSourceRun. Render the observed snapshot of the captured run. Use the baseVersion and snapshotId from the same run GET response.

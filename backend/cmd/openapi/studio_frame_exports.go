@@ -14,10 +14,10 @@ func addStudioFrameExportSchemas(schemas object) {
 	dimension := object{"type": "integer", "minimum": 1, "maximum": 8192}
 	timestamp := object{"type": "string", "format": "date-time"}
 	text := object{"type": "string"}
-	saved := studioShape("saved", []string{"baseVersion", "position"}, object{
+	saved := studioShape("saved", []string{"baseVersion"}, object{
 		"baseVersion": behaviorInteger(1), "position": ref("StudioPosition"),
 	})
-	saved["description"] = "Render an explicit Score position in the saved project revision."
+	saved["description"] = "Render the saved project revision. Supply a valid position when the project has any Score scenes. Omit position to render a project without Score scenes."
 	run := studioShape("run", []string{"baseVersion", "runId", "snapshotId"}, object{
 		"baseVersion": behaviorInteger(1), "runId": id, "snapshotId": behaviorInteger(0),
 	})
@@ -68,7 +68,7 @@ func addStudioFrameExportPaths(add func(string, string, string, string, string, 
 			operation["responses"].(object)[code] = object{"description": message, "content": object{"application/json": object{"schema": ref("Error")}}}
 		}
 	}
-	describe(start, "Use capabilities.stageFrameExport to discover support. Supply the saved revision and explicit Score position, or use a run's captured baseVersion and current snapshotId. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. An invalid position or absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.", map[string]string{
+	describe(start, "Use capabilities.stageFrameExport to discover support. Supply the saved revision and a valid Score position if the project has any scenes. Omit position for a saved project without Score scenes. For a run snapshot, use the captured baseVersion and current snapshotId. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. An invalid position, a position missing for a project with scenes, or an absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.", map[string]string{
 		"404": "Studio endpoint, diagram or requested run unavailable",
 		"405": "Use POST to start a Stage frame export job",
 		"428": "Source baseVersion is required (VERSION_REQUIRED)",

@@ -11,6 +11,13 @@
     },
     "transparentBackground": true
   },
+  "stageOnlyInput": {
+    "format": "svg",
+    "source": {
+      "kind": "saved",
+      "baseVersion": 2
+    }
+  },
   "runInput": {
     "format": "svg",
     "source": {
