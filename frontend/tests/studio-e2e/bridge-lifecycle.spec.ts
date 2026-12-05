@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
+import type { StudioRunState, StudioWorkerUpdate } from '../../src/simulation/protocol';
 import type { StudioBridgeProjection } from '../../src/studio/bridge-commands';
-import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
+import {
+  emptyStudioProject,
+  getStudioProject,
+  type StudioEnvelope,
+} from '../../src/studio/document';
+import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import type { StudioPlayerPackageSummary } from '../../src/studio/player/preparations';
 import type { StageFrameExportJobStatus } from '../../src/studio/stage-frame-export-jobs';
 import { openWorkspace } from './fixtures';
@@ -64,6 +70,174 @@ function bridgeClient(request: APIRequestContext, transport: 'rest' | 'mcp') {
     };
   };
 }
+
+async function openBridgeSettings(page: Page, bridge: URL) {
+  await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+  await page.getByText('Local connection details', { exact: true }).click();
+  await page.getByLabel('Local bridge address', { exact: true }).fill(`ws://${bridge.host}/bridge`);
+  await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+  await expect(
+    page.getByText(/Connection saved with MCP Off|Local connection updated/),
+  ).toBeVisible();
+}
+
+test('clears Explore drafts on confirmed same-run resets from Score, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  project.scenes.push({ id: randomUUID(), name: 'Draft reset test', frameCount: 300 });
+  const offeredLoad = project.exploreControls!.find(({ label }) => label === 'Offered load')!;
+  const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explore-draft-reset.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = bridgeClient(request, 'rest');
+    const mcp = bridgeClient(request, 'mcp');
+    await openBridgeSettings(page, bridge);
+    await page.getByLabel('MCP access', { exact: true }).selectOption('write');
+    await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+    await expect
+      .poll(async () => (await rest({ path: '/settings/mcp-access' })).body)
+      .toBe('write');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    const gate = await page.evaluateHandle(() => {
+      const NativeWorker = window.Worker;
+      let armed = false;
+      let waiting = false;
+      let held: (() => void) | undefined;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          this.addEventListener('message', (message: MessageEvent<StudioWorkerUpdate>) => {
+            const result = message.data;
+            if (!waiting || result.kind !== 'studio-state' || result.state.tick !== 0) return;
+            waiting = false;
+            message.stopImmediatePropagation();
+            held = () => this.onmessage?.call(this, message);
+          });
+        }
+
+        postMessage(
+          message: { kind: string },
+          options?: Transferable[] | StructuredSerializeOptions,
+        ) {
+          if (armed && message.kind === 'studio-reset') {
+            armed = false;
+            waiting = true;
+          }
+          if (Array.isArray(options)) super.postMessage(message, options);
+          else super.postMessage(message, options);
+        }
+      };
+      return {
+        arm: () => {
+          armed = true;
+        },
+        held: () => !!held,
+        release: async () => {
+          held?.();
+          held = undefined;
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        },
+      };
+    });
+
+    await page
+      .getByRole('group', { name: 'Studio mode', exact: true })
+      .getByRole('button', { name: 'Explore', exact: true })
+      .click();
+    const panel = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    const playback = panel.getByRole('group', { name: 'Explore playback', exact: true });
+    const offered = panel.getByRole('article', { name: offeredLoad.label, exact: true });
+    const draft = offered.getByRole('spinbutton', { name: 'Offered load value', exact: true });
+    const apply = offered.getByRole('button', { name: 'Apply Offered load', exact: true });
+    const value = offered.locator('output');
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    await playback.getByRole('button', { name: 'Play Explore', exact: true }).click();
+    const pause = playback.getByRole('button', { name: 'Pause Explore', exact: true });
+    await expect(pause).toBeEnabled();
+    const studioPath = `/diagrams/${graph.diagram.id}/studio`;
+    const { activeRunId } = (await rest<StudioDocument>({ path: studioPath })).body;
+    expect(activeRunId).toBeTruthy();
+    const runPath = `${studioPath}/runs/${activeRunId}`;
+    const read = () => rest<{ id: string; state: StudioRunState }>({ path: runPath });
+    const control = { path: `${runPath}/controls`, method: 'POST' as const };
+    await draft.fill('5400');
+    await apply.click();
+    await expect(value).toHaveText('5400 items/hour');
+
+    await draft.fill('7200');
+    const tick = (await read()).body.state.tick;
+    await expect.poll(async () => (await read()).body.state.tick).toBeGreaterThan(tick);
+    await expect(draft).toHaveValue('7200');
+    await pause.click();
+    await expect(pause).toBeDisabled();
+    const update = await rest({
+      ...control,
+      data: { kind: 'explore-set', controlId: offeredLoad.id, value: 1800 },
+    });
+    expect(update.status).toBe(200);
+    await expect(value).toHaveText('1800 items/hour');
+    await expect(draft).toHaveValue('7200');
+
+    const assertReset = async () => {
+      await expect.poll(read).toMatchObject({
+        status: 200,
+        body: { id: activeRunId, state: { tick: 0, status: 'paused', inputs: [] } },
+      });
+      await expect(value).toHaveText('3600 items/hour');
+      await expect(draft).toHaveValue('3600');
+      await expect(apply).toBeDisabled();
+    };
+    await test.step('Score Reset clears the draft on the current run', async () => {
+      await score.getByRole('button', { name: 'Reset', exact: true }).click();
+      await assertReset();
+    });
+    await test.step('REST Reset clears a focused draft even at the initial boundary', async () => {
+      await draft.fill('7200');
+      await draft.focus();
+      expect((await rest({ ...control, data: { kind: 'reset' } })).status).toBe(200);
+      await assertReset();
+      await expect(draft).toBeFocused();
+    });
+    await test.step('the next Worker publication can confirm MCP Reset when its first reply is delayed', async () => {
+      await draft.fill('7200');
+      await draft.focus();
+      await gate.evaluate((probe) => probe.arm());
+      const reset = mcp({ ...control, data: { kind: 'reset' } });
+      try {
+        await expect.poll(() => gate.evaluate((probe) => probe.held())).toBe(true);
+        await expect(draft).toHaveValue('7200');
+        await expect(apply).toBeEnabled();
+        expect((await reset).status).toBe(200);
+        expect((await rest({ ...control, data: { kind: 'pause' } })).status).toBe(200);
+        await assertReset();
+        await expect(draft).toBeFocused();
+        await draft.fill('5400');
+      } finally {
+        await gate.evaluate((probe) => probe.release());
+        await reset;
+      }
+      await expect(draft).toHaveValue('5400');
+      await expect(draft).toBeFocused();
+    });
+  } finally {
+    await request.dispose();
+  }
+});
 
 test('revokes Studio browser authority across grants, vault lock, unlock, and tab close', async ({
   page,
@@ -186,15 +360,7 @@ test('revokes Studio browser authority across grants, vault lock, unlock, and ta
     };
     const freshGrant = { error: 'Choose a fresh MCP access grant in browser Settings.' };
 
-    await settings();
-    await page.getByText('Local connection details', { exact: true }).click();
-    await page
-      .getByLabel('Local bridge address', { exact: true })
-      .fill(`ws://${bridge.host}/bridge`);
-    await page.getByRole('button', { name: 'Save connection', exact: true }).click();
-    await expect(
-      page.getByText(/Connection saved with MCP Off|Local connection updated/),
-    ).toBeVisible();
+    await openBridgeSettings(page, bridge);
     await closeSettingsAfterAccess('read');
 
     const saved = await readStudio();

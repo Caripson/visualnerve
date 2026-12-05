@@ -39,6 +39,7 @@ interface Run {
   client?: Client;
   capture: StudioRunCapture;
   lifetime: AbortController;
+  resetRevision: number;
   workerError?: string;
 }
 interface RuntimeView {
@@ -129,7 +130,7 @@ export class StudioPlayerRuntime {
     this.publish({ approved: new Set([...this.view.approved, id]), error: undefined });
   }
 
-  private stopRun() {
+  private stopRun(discardDraft = false) {
     const current = this.run;
     this.run = undefined;
     current?.lifetime.abort(aborted());
@@ -140,6 +141,7 @@ export class StudioPlayerRuntime {
       error: undefined,
       replaying: false,
       lastReplay: undefined,
+      ...(discardDraft && current ? { exploreRevision: this.view.exploreRevision + 1 } : {}),
     });
   }
 
@@ -147,7 +149,7 @@ export class StudioPlayerRuntime {
   clear = () => {
     ++this.epoch;
     this.queue = Promise.resolve();
-    this.stopRun();
+    this.stopRun(true);
   };
 
   selectPhysicsScenario(id?: string) {
@@ -200,15 +202,18 @@ export class StudioPlayerRuntime {
           : (physicsScenarioOverride ?? undefined),
     });
     this.stopRun();
-    const run: Run = { capture, lifetime: new AbortController() };
+    const run: Run = { capture, lifetime: new AbortController(), resetRevision: 0 };
     this.run = run;
     this.publish({ initializing: true });
     try {
       run.client = this.open(capture, (update) => {
         if (this.run !== run) return;
+        if (update.kind === 'studio-state' && update.resetRevision < run.resetRevision) return;
         run.workerError = update.kind === 'error' ? update.message : undefined;
         if (update.kind === 'error') this.publish({ error: update.message, initializing: false });
         else {
+          const confirmedReset = update.resetRevision > run.resetRevision;
+          run.resetRevision = update.resetRevision;
           const captureReady =
             !this.view.live &&
             !signal?.aborted &&
@@ -218,7 +223,9 @@ export class StudioPlayerRuntime {
             live: update.state,
             initializing: false,
             error: update.state.message || undefined,
-            ...(captureReady ? { exploreRevision: this.view.exploreRevision + 1 } : {}),
+            ...(captureReady || confirmedReset
+              ? { exploreRevision: this.view.exploreRevision + 1 }
+              : {}),
           });
         }
       });
@@ -233,7 +240,7 @@ export class StudioPlayerRuntime {
     run: Run,
     ready: (state: StudioRunState) => boolean,
     signal?: AbortSignal,
-    beforeReset?: StudioRunState,
+    afterResetRevision?: number,
   ) {
     return new Promise<void>((resolve, reject) => {
       const finish = (error?: unknown) => {
@@ -248,7 +255,8 @@ export class StudioPlayerRuntime {
         const { live } = this.view;
         if (this.run !== run) finish(aborted());
         else if (run.workerError) finish(new Error(run.workerError));
-        else if (beforeReset && (live === beforeReset || live?.behaviorFault)) return;
+        else if (afterResetRevision !== undefined && run.resetRevision <= afterResetRevision)
+          return;
         else if (live?.behaviorFault) finish(new Error(live.behaviorFault.message));
         else if (live?.status === 'failed')
           finish(new Error(live.message || 'The presentation run failed.'));
@@ -324,7 +332,7 @@ export class StudioPlayerRuntime {
   }
 
   private async resetRun(run: Run, signal?: AbortSignal) {
-    const beforeReset = this.view.live;
+    const beforeReset = run.resetRevision;
     this.send(run, { kind: 'studio-reset' });
     await this.wait(
       run,
@@ -334,7 +342,6 @@ export class StudioPlayerRuntime {
     );
     signal?.throwIfAborted();
     if (this.run !== run) throw aborted();
-    this.publish({ exploreRevision: this.view.exploreRevision + 1 });
   }
 
   reset() {

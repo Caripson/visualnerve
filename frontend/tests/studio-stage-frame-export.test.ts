@@ -132,6 +132,7 @@ it('exports unscheduled artwork from an Explore-only run without an authored Sco
       diagramId: graph.diagram.id,
       diagramVersion: graph.diagram.version,
       snapshotId: 1,
+      resetRevision: 0,
       project,
       stageChart: captureStudioStageChart(graph, project),
       model,

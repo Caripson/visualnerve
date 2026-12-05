@@ -69,6 +69,7 @@ function displayTransport() {
       const snapshot: StudioWorkerViewUpdate = {
         kind: 'studio-state',
         state: { ...initial, status, tick },
+        resetRevision: 0,
         ...(periodic ? { periodic: true } : {}),
       };
       worker.onmessage?.(new MessageEvent('message', { data: snapshot }));

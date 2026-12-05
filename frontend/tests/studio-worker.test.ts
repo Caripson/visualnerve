@@ -751,6 +751,25 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     return update.state;
   };
 
+  it('identifies completed Resets even when the previous and current states are both at tick zero', async () => {
+    send({ kind: 'studio-start', capture: capture() });
+    await vi.waitFor(() => expect(messages).not.toHaveLength(0));
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-state', resetRevision: 0 });
+    const initial = state();
+    send({ kind: 'studio-pause' });
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-state', resetRevision: 0 });
+    send({ kind: 'studio-reset' });
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-state', resetRevision: 1 });
+    expect(state()).toEqual(initial);
+    send({ kind: 'studio-pause' });
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-state', resetRevision: 1 });
+    send({ kind: 'studio-reset' });
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-state', resetRevision: 2 });
+    expect(state()).toEqual(initial);
+    send({ kind: 'studio-start', capture: capture() });
+    expect(messages.at(-1)).toMatchObject({ kind: 'studio-state', resetRevision: 0 });
+  });
+
   it('starts on an exact Score frame with an explicitly empty saved physics scenario', async () => {
     const config = capture([cueAtNormal(0), { ...cueAtNormal(5), id: 'target' }]);
     config.start = normal(5);
@@ -978,6 +997,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
 
   it('cancels a replay when a new live command arrives and leaves the original owner usable', async () => {
     send({ kind: 'studio-start', capture: capture() });
+    send({ kind: 'studio-reset' });
     send({ kind: 'studio-play' });
     await vi.advanceTimersByTimeAsync(1);
     send({ kind: 'studio-pause' });
@@ -1004,6 +1024,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
       requestId: 'after-change',
       verification: { version: 1, tick: before.tick, inputCount: 0 },
     });
+    expect(messages.at(-2)).toMatchObject({ kind: 'studio-state', resetRevision: 1 });
     expect(state()).toEqual({ ...before, pendingInputs: 1 });
     send({ kind: 'studio-play' });
     await vi.runAllTimersAsync();

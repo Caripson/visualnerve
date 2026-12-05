@@ -117,6 +117,7 @@ async function studioPreviewFixture() {
   class PreviewWorker {
     onmessage?: (event: MessageEvent<StudioWorkerUpdate>) => void;
     run?: InstanceType<typeof StudioWorkerRun>;
+    resetRevision = 0;
     terminated = false;
     constructor() {
       workers.push(this);
@@ -127,6 +128,7 @@ async function studioPreviewFixture() {
       else if (command.kind === 'studio-input') this.run!.input(command.intent);
       else if (command.kind === 'studio-reset') {
         this.run!.reset();
+        this.resetRevision++;
         this.ack();
       } else if (command.kind === 'studio-preview') {
         this.run!.seekPreview(command.position);
@@ -140,7 +142,11 @@ async function studioPreviewFixture() {
       this.onmessage?.(new MessageEvent('message', { data }));
     }
     ack() {
-      this.emit({ kind: 'studio-state', state: this.run!.state() });
+      this.emit({
+        kind: 'studio-state',
+        state: this.run!.state(),
+        resetRevision: this.resetRevision,
+      });
     }
     terminate() {
       this.terminated = true;

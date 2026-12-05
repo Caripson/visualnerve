@@ -27,8 +27,9 @@ function workers() {
   const open = vi.fn(
     (capture: StudioRunCapture, update: (value: StudioWorkerViewUpdate) => void) => {
       const run = new StudioWorkerRun(capture, StudioPhysicsRuntime);
+      let resetRevision = 0;
       function publish() {
-        update({ kind: 'studio-state', state: run.state() });
+        update({ kind: 'studio-state', state: run.state(), resetRevision });
       }
       publish();
       return {
@@ -45,6 +46,7 @@ function workers() {
               break;
             case 'studio-reset':
               run.reset();
+              resetRevision += 1;
               break;
             case 'studio-input':
               run.input(command.intent);
@@ -121,6 +123,7 @@ it('disposes a worker that misses its initial response and retries with the same
     });
     const [source] = runtime.sources;
     runtime.approve(source.id, source.version, source.source);
+    const initialRevision = runtime.getState().exploreRevision;
     const failure = expect(runtime.play()).rejects.toThrow(
       'The presentation worker did not respond',
     );
@@ -134,6 +137,7 @@ it('disposes a worker that misses its initial response and retries with the same
       initializing: false,
       live: undefined,
       error: 'The presentation worker did not respond.',
+      exploreRevision: initialRevision,
     });
 
     await runtime.play();
@@ -265,6 +269,64 @@ it('admits only a published Explore control with its authored value bounds', asy
   rejectReset = true;
   await expect(runtime.reset()).rejects.toThrow('Reset failed');
   expect(runtime.getState().exploreRevision).toBe(resetRevision);
+});
+
+it('waits for the Worker Reset revision and invalidates Explore proposals when a later state confirms it', async () => {
+  vi.useFakeTimers();
+  try {
+    const graph = createStudioExploreExample('queue');
+    const [load] = getStudioProject(graph)!.exploreControls!;
+    const { content } = projectStudioPlayer(
+      graph,
+      { sceneIds: [], explainStepIds: [], controlIds: [load.id] },
+      { seed: 1, durationSeconds: 8 },
+    );
+    const { open } = workers();
+    let publishPreviousRevision!: () => void;
+    const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+      let suppressResetState = false;
+      const client = open(capture, (message) => {
+        if (suppressResetState) return;
+        publishPreviousRevision ||= () => update(structuredClone(message));
+        update(message);
+      });
+      return {
+        ...client,
+        send(command) {
+          if (command.kind === 'studio-reset') publishPreviousRevision();
+          suppressResetState = command.kind === 'studio-reset';
+          client.send(command);
+          suppressResetState = false;
+        },
+      };
+    });
+
+    await runtime.setControl(load.id, 5400);
+    const captureRevision = runtime.getState().exploreRevision;
+    expect(runtime.getState().live?.explore?.values[load.id]).toBe(5400);
+    const outcome = runtime.reset().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.getState().exploreRevision).toBe(captureRevision);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await outcome).toMatchObject({ message: 'The presentation worker did not respond.' });
+
+    await runtime.play();
+    expect(runtime.getState().live?.explore?.values[load.id]).toBe(3600);
+    expect(runtime.getState().exploreRevision).toBe(captureRevision + 1);
+    const running = runtime.getState().live;
+    publishPreviousRevision();
+    expect(runtime.getState().live).toBe(running);
+    await runtime.pause();
+    expect(runtime.getState().exploreRevision).toBe(captureRevision + 1);
+    runtime.clear();
+    expect(runtime.getState().live).toBeUndefined();
+    expect(runtime.getState().exploreRevision).toBe(captureRevision + 2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('plays and resets markerless Explain experiments on the same captured worker', async () => {
@@ -568,7 +630,7 @@ it('preserves a paused Behavior fault instead of entering the Explain experiment
         if (command.kind === 'studio-reset') {
           // A pending update can echo the latched fault before Reset confirms a fresh state.
           const state = structuredClone(runtime.getState().live!);
-          update({ kind: 'studio-state', state });
+          update({ kind: 'studio-state', state, resetRevision: 0 });
           queueMicrotask(() => client.send(command));
         } else client.send(command);
       },

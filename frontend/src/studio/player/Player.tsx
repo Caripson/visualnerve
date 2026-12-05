@@ -551,7 +551,8 @@ function PlayerSession({
       )}
       {controls.length > 0 && (
         <StudioExploreControls
-          key={`${explain ? stepId : 'free'}:${state.exploreRevision}`}
+          key={explain ? stepId : 'free'}
+          resetRevision={state.exploreRevision}
           controls={controls}
           values={live?.explore?.values}
           status={

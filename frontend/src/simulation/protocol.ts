@@ -184,7 +184,7 @@ export type StudioInputResult =
     };
 
 export type StudioWorkerViewUpdate =
-  | { kind: 'studio-state'; state: StudioRunState; periodic?: true }
+  | { kind: 'studio-state'; state: StudioRunState; resetRevision: number; periodic?: true }
   | Extract<WorkerUpdate, { kind: 'error' }>;
 
 export type StudioWorkerUpdate =

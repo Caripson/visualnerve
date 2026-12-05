@@ -532,7 +532,6 @@ function StudioWorkspaceView({
   const [stagePreview, setStagePreview] = useState(false);
   const [openedFromExplore] = useState(() => openingExploreDiagram === diagramId);
   const [exploreMode, setExploreMode] = useState(openedFromExplore);
-  const [exploreReset, setExploreReset] = useState(0);
   const [creatingExploreExample, setCreatingExploreExample] = useState(false);
   const [stageExport, setStageExport] = useState<StudioStageFrameExportSource>();
   const [playerExport, setPlayerExport] = useState<
@@ -2146,7 +2145,6 @@ function StudioWorkspaceView({
       if (!current()) return session !== playbackSession.current;
       if (action.kind === 'studio-input') await sendPlaybackInput(active.id, action);
       else await simulationService.controlStudio(diagramId, active.id, action);
-      if (action.kind === 'studio-reset') setExploreReset((before) => before + 1);
       return true;
     });
     playbackQueue.current = work.then(
@@ -3021,7 +3019,8 @@ function StudioWorkspaceView({
             </details>
           )}
           <StudioExploreControls
-            key={`${run?.id ?? 'draft'}:${exploreReset}`}
+            key={run?.id ?? 'draft'}
+            resetRevision={run?.resetRevision}
             controls={exploreControls}
             values={live?.explore?.values}
             status={exploreControls.length ? exploreStatus : undefined}

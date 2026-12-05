@@ -53,7 +53,7 @@ Select **Play** in Score. The 30-frame-per-second scene counts **3**, **2**, **1
 
 ### Network redundancy
 
-Open **Explore** and select **Play**. The abstract model offers one item per second at the start and sends each new item to the first open route. Turn off **Primary route** and look for **Last route: Reserve route** in the readout. Turn off the reserve too and watch **Failed deliveries** increase. Open either route to resume new deliveries. Change **Offered load** to test a different input rate. **Reset** clears the run and restores the original routes and input rate.
+Open **Explore** and select **Play**. The abstract model offers one item per second at the start and sends each new item to the first open route. Turn off **Primary route** and look for **Last route: Reserve route** in the readout. Turn off the reserve too and watch **Failed deliveries** increase. Open either route to resume new deliveries. Change **Offered load** to test a different input rate. **Reset** clears the run, restores the original routes and input rate, and discards any Explore edits you have yet to apply.
 
 Select **Pause**, then **Verify replay** to reproduce the current point using the recorded route and load changes. After verification, **Play** continues from that point.
 

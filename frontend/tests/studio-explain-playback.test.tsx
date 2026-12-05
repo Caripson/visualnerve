@@ -4,10 +4,12 @@ import { blankGraph } from '../src/model/types';
 import { waitForStudioExplainHost } from '../src/presentation/service';
 import { createBasicModel } from '../src/simulation/examples';
 import { simulationService } from '../src/simulation/service';
+import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { useEditor } from '../src/state/editor';
 import { workspace } from '../src/storage/workspace';
 import { withStudioProject } from '../src/studio/authoring';
 import { emptyStudioProject, type StudioExplainStep } from '../src/studio/document';
+import { StudioPhysicsRuntime } from '../src/studio/physics-runtime';
 import { captureStudioStageChart } from '../src/studio/stage-projection';
 import { useStudioExplainPlayback } from '../src/studio/useStudioExplainPlayback';
 
@@ -57,6 +59,7 @@ async function setup() {
       diagramId,
       diagramVersion: saved.diagram.version,
       snapshotId: 1,
+      resetRevision: 0,
       project,
       stageChart: captureStudioStageChart(saved, project),
       model,
@@ -134,4 +137,33 @@ it('continues the existing run regardless of the current physics playback select
   );
   expect(stop).not.toHaveBeenCalled();
   expect(start).not.toHaveBeenCalled();
+});
+
+it('waits for the Worker to confirm a markerless Explain restart at the initial boundary', async () => {
+  const { host, signal, step, existingRun } = await setup();
+  const existing = existingRun();
+  const state = new StudioWorkerRun(existing, StudioPhysicsRuntime).state();
+  let live = { ...existing, state };
+  vi.spyOn(simulationService, 'studioView').mockImplementation(() => live);
+  vi.spyOn(simulationService, 'controlStudio').mockResolvedValue(undefined);
+  let publish = () => {};
+  const subscription = vi.spyOn(simulationService, 'subscribe').mockImplementation((inspect) => {
+    publish = inspect;
+    return () => {};
+  });
+  const confirmed = vi.fn();
+  const restart = Promise.resolve(
+    host.enterStep({ ...step, score: undefined }, signal, 'restart'),
+  ).then(confirmed);
+  await vi.waitFor(() => expect(subscription).toHaveBeenCalled());
+
+  live = { ...live, snapshotId: 2 };
+  publish();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(confirmed).not.toHaveBeenCalled();
+
+  live = { ...live, snapshotId: 3, resetRevision: 1 };
+  publish();
+  await restart;
+  expect(confirmed).toHaveBeenCalledOnce();
 });

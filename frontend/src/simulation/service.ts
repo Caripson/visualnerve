@@ -97,6 +97,7 @@ export interface StudioSimulationView {
   diagramId: string;
   diagramVersion: number;
   snapshotId: number;
+  resetRevision: number;
   project: StudioRunCapture['project'];
   stageChart: StudioStageChart;
   behaviorSources?: readonly Readonly<StudioBehaviorSource>[];
@@ -637,6 +638,7 @@ export class SimulationService {
           diagramId,
           diagramVersion,
           snapshotId: 0,
+          resetRevision: 0,
           project: capture.project,
           stageChart,
           behaviorSources: capture.behaviorSources,
@@ -717,12 +719,19 @@ export class SimulationService {
     entry.view =
       update.kind === 'error'
         ? { ...entry.view, snapshotId, error: update.message }
-        : { ...entry.view, snapshotId, state: update.state, error: undefined };
+        : {
+            ...entry.view,
+            snapshotId,
+            state: update.state,
+            resetRevision: update.resetRevision,
+            error: undefined,
+          };
   }
 
   private publishStudioUpdate(entry: LiveStudioRun, update: StudioWorkerViewUpdate) {
     if (this.studioRuns.get(entry.view.diagramId) !== entry || entry.operation.signal.aborted)
       return;
+    if (update.kind === 'studio-state' && update.resetRevision < entry.view.resetRevision) return;
     this.updateStudioView(entry, update);
     if (update.kind === 'studio-state')
       void entry.ownership?.setPaused(update.state.status !== 'running').catch(() => undefined);

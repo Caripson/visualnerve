@@ -15,7 +15,7 @@ function waitForStudioState(
   runId: string,
   signal: AbortSignal,
   afterSnapshotId: number,
-  ready: (state: StudioRunState) => boolean,
+  ready: (state: StudioRunState, resetRevision: number) => boolean,
 ) {
   return new Promise<void>((resolve, reject) => {
     const cleanup = () => {
@@ -38,7 +38,7 @@ function waitForStudioState(
         if (current.state?.behaviorFault)
           finish(new StorageError(409, current.state.behaviorFault.message));
         else if (current.error) finish(new StorageError(409, current.error));
-        else if (current.state && ready(current.state)) finish();
+        else if (current.state && ready(current.state, current.resetRevision)) finish();
         else if (current.state?.status === 'failed' || current.state?.status === 'completed')
           finish(
             new StorageError(
@@ -101,8 +101,11 @@ export function useStudioExplainPlayback(
         signal: combined,
         control: (runId: string, command: StudioControlCommand) =>
           simulationService.controlStudio(diagramId, runId, command, beforeWrite, combined),
-        wait: (runId: string, afterSnapshotId: number, ready: (state: StudioRunState) => boolean) =>
-          waitForStudioState(diagramId, runId, combined, afterSnapshotId, ready),
+        wait: (
+          runId: string,
+          afterSnapshotId: number,
+          ready: (state: StudioRunState, resetRevision: number) => boolean,
+        ) => waitForStudioState(diagramId, runId, combined, afterSnapshotId, ready),
       };
     };
     const enqueue = (
@@ -140,7 +143,10 @@ export function useStudioExplainPlayback(
               await wait(
                 existing.id,
                 existing.snapshotId,
-                (state) => state.status === 'paused' && !state.score.started,
+                (state, resetRevision) =>
+                  resetRevision > existing.resetRevision &&
+                  state.status === 'paused' &&
+                  !state.score.started,
               );
             } else if (step.pauseForExperiment && existing.state?.status === 'running') {
               await control(existing.id, { kind: 'studio-pause' });

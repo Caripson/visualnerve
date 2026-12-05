@@ -32,6 +32,7 @@ let lastPublish = 0;
 let target = 0;
 let studioTarget = 0;
 let studioCatchup = false;
+let studioResetRevision = 0;
 const studioFrameIntervalMs = (1000 * studioScoreFrameTicks) / studioScoreTicksPerSecond;
 const studioMaxWakeGapMs = 100;
 const replayProgressIntervalMs = 500;
@@ -99,7 +100,12 @@ function tick() {
 
 function publishStudio(run: StudioWorkerRun, periodic = false) {
   if (!run.canPublish) return;
-  post({ kind: 'studio-state', state: run.state(), ...(periodic ? { periodic: true } : {}) });
+  post({
+    kind: 'studio-state',
+    state: run.state(),
+    resetRevision: studioResetRevision,
+    ...(periodic ? { periodic: true } : {}),
+  });
   lastPublish = performance.now();
 }
 
@@ -234,6 +240,7 @@ function handleStudioCommand(
     engine = undefined;
     studio = run;
     studioHistory = new StudioReplayHistory();
+    studioResetRevision = 0;
     studioTarget = 0;
     studioCatchup = false;
     studioPacing = undefined;
@@ -271,6 +278,7 @@ function handleStudioCommand(
         break;
       case 'studio-reset':
         studio.reset();
+        studioResetRevision++;
         studioHistory = new StudioReplayHistory();
         studioTarget = 0;
         studioCatchup = false;

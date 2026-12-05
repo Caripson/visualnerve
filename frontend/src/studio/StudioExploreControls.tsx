@@ -14,6 +14,7 @@ interface StudioExploreControlsProps {
   status?: string;
   error?: string;
   disabled?: boolean;
+  resetRevision?: number;
 }
 
 function NumericControl({
@@ -21,6 +22,7 @@ function NumericControl({
   value,
   helpId,
   disabled,
+  resetRevision,
   onCommit,
   onError,
 }: {
@@ -30,12 +32,14 @@ function NumericControl({
   value: number;
   helpId?: string;
   disabled: boolean;
+  resetRevision: number;
   onCommit: (value: number) => Promise<boolean>;
   onError: (message: string) => void;
 }) {
-  const [proposal, setProposal] = useState<string>();
+  const [draft, setDraft] = useState<{ resetRevision: number; text: string }>();
+  const proposal = draft?.resetRevision === resetRevision ? draft : undefined;
   const { input, label } = control;
-  const text = proposal ?? String(value);
+  const text = proposal?.text ?? String(value);
   const numeric = text.trim() ? Number(text) : Number.NaN;
   const slider = Number.isFinite(numeric) ? numeric : value;
   const min = input.min;
@@ -50,12 +54,13 @@ function NumericControl({
       onError(issue instanceof Error ? issue.message : 'Enter an available value.');
       return;
     }
-    if (await onCommit(numeric)) setProposal(undefined);
+    if (await onCommit(numeric))
+      setDraft((current) => (current === proposal ? undefined : current));
   }
 
   function update(text: string) {
     onError('');
-    setProposal(text);
+    setDraft({ resetRevision, text });
   }
 
   return (
@@ -101,12 +106,14 @@ function PublishedControl({
   control,
   value,
   disabled,
+  resetRevision,
   onCommit,
   onError,
 }: {
   control: StudioExploreControl;
   value: ExploreValue | undefined;
   disabled: boolean;
+  resetRevision: number;
   onCommit: (id: string, value: ExploreValue) => Promise<boolean>;
   onError: (message: string) => void;
 }) {
@@ -162,6 +169,7 @@ function PublishedControl({
         value={typeof baseline === 'number' ? baseline : input.initial}
         helpId={helpId}
         disabled={disabled}
+        resetRevision={resetRevision}
         onCommit={(next) => onCommit(id, next)}
         onError={onError}
       />
@@ -191,32 +199,36 @@ export function StudioExploreControls({
   status,
   error,
   disabled,
+  resetRevision = 0,
 }: StudioExploreControlsProps) {
   const titleId = useId();
-  const [pendingId, setPendingId] = useState<string>();
-  const [inputError, setInputError] = useState('');
+  const [input, setInput] = useState<{
+    resetRevision: number;
+    pending?: boolean;
+    error?: string;
+  }>();
+  const currentInput = input?.resetRevision === resetRevision ? input : undefined;
 
   async function commit(id: string, value: ExploreValue) {
-    if (disabled || pendingId) return false;
-    setPendingId(id);
-    setInputError('');
+    if (disabled || currentInput?.pending) return false;
+    const request = { resetRevision, pending: true };
+    setInput(request);
+    let message: string | undefined;
     try {
       if ((await onChange(id, value)) === false) {
-        setInputError('The Explore value could not be applied.');
+        message = 'The Explore value could not be applied.';
         return false;
       }
       return true;
     } catch (issue) {
-      setInputError(
-        issue instanceof Error ? issue.message : 'The Explore value could not be applied.',
-      );
+      message = issue instanceof Error ? issue.message : 'The Explore value could not be applied.';
       return false;
     } finally {
-      setPendingId(undefined);
+      setInput((current) => (current === request ? { resetRevision, error: message } : current));
     }
   }
 
-  const message = error || inputError;
+  const message = error || currentInput?.error;
   return (
     <section className="studio-explore studio-explore-audience" aria-labelledby={titleId}>
       <h2 id={titleId}>Explore controls</h2>
@@ -231,9 +243,10 @@ export function StudioExploreControls({
           key={control.id}
           control={control}
           value={values?.[control.id]}
-          disabled={!!disabled || !!pendingId}
+          disabled={!!disabled || !!currentInput?.pending}
+          resetRevision={resetRevision}
           onCommit={commit}
-          onError={setInputError}
+          onError={(error) => setInput({ resetRevision, error })}
         />
       ))}
     </section>
