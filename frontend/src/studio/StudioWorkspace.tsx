@@ -590,9 +590,11 @@ function StudioWorkspaceView({
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
   const lastShape = useRef<StudioShape>('rectangle');
   const preview = live?.preview;
+  const editingScene = project?.scenes.find(({ id }) => id === editingSceneId);
   const validEditorPreview =
     !run &&
     editorPreview &&
+    (!editingScene || editorPreview.sceneId === editingScene.id) &&
     project?.scenes.some(
       ({ id, frameCount }) => id === editorPreview.sceneId && editorPreview.frame < frameCount,
     )
@@ -835,7 +837,6 @@ function StudioWorkspaceView({
   const linkedSprite = selectedNodeId
     ? project?.sprites.find((sprite) => sprite.nodeId === selectedNodeId)
     : undefined;
-  const editingScene = project?.scenes.find(({ id }) => id === editingSceneId);
   const scene =
     editingScene ??
     project?.scenes.find(({ id }) => id === livePosition?.sceneId) ??
@@ -1295,10 +1296,11 @@ function StudioWorkspaceView({
   }
 
   function stageScoreTarget(): StudioStageScoreTarget {
-    const position = validEditorPreview ?? { sceneId: scene?.id, frame: 0 };
-    const channelId =
-      scoreChannelChoice.current ?? (selection.spanId ? selectedSpan?.channelId : undefined);
-    return { ...position, channelId, stillDurationFrames };
+    const channelId = [
+      scoreChannelChoice.current,
+      selection.spanId ? selectedSpan?.channelId : undefined,
+    ].find((candidate) => sceneChannels.some(({ id }) => id === candidate));
+    return { sceneId: scene?.id, frame: scorePlacementFrame, channelId, stillDurationFrames };
   }
 
   function editAtStagePlayhead(
@@ -1829,6 +1831,7 @@ function StudioWorkspaceView({
   function chooseScoreScene(id?: string) {
     setScoreEditError('');
     setEditingSceneId(id);
+    if (!run && id && id !== scene?.id && editorPreview) changeEditorPreview();
   }
 
   function changeEditorPreview(position?: StudioScorePosition) {

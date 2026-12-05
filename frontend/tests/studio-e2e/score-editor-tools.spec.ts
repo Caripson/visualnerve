@@ -334,14 +334,24 @@ test('drawing on Stage creates a selected Score layer at the editing playhead', 
     graph,
   });
   const stage = page.locator('.studio-stage');
-  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const rectangleTool = stage.getByRole('button', { name: 'Draw rectangle', exact: true });
+  await rectangleTool.click();
   const drawing = page.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
   const { x, y, width, height } = (await drawing.boundingBox())!;
   await page.mouse.move(x + width * 0.3, y + height * 0.25);
   await page.mouse.down();
   await page.mouse.move(x + width * 0.65, y + height * 0.6, { steps: 6 });
   await page.mouse.up();
-  await drawing.press('Escape');
+
+  const selectedArtwork = stage.locator('.studio-stage-sprite[data-selected="true"]');
+  await expect(selectedArtwork).toBeVisible();
+  await expect(selectedArtwork).toHaveCSS('outline-style', 'solid');
+  await expect(rectangleTool).toHaveAttribute('aria-pressed', 'true');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await expect(cast.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 
   const first = authored(await exportStudio(page));
   const [scene] = first.scenes;
@@ -359,11 +369,21 @@ test('drawing on Stage creates a selected Score layer at the editing playhead', 
   expect(first.channels).toEqual([
     { id: rectangleChannel.id, sceneId: scene.id, name: 'Channel 1' },
   ]);
-  await expect(stageArtwork(page, rectangle.id)).toBeVisible();
+  await expect(selectedArtwork).toHaveAttribute('data-sprite-id', rectangle.id);
 
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Open Score', exact: true }).click();
   const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const rectangleSpan = score.locator(`[data-span-id="${first.spans[0].id}"]`).getByRole('button');
+  await expect(rectangleSpan).toBeVisible();
+  await expect(rectangleSpan).toHaveAttribute('aria-pressed', 'true');
+  await expect(rectangleTool).toHaveAttribute('aria-pressed', 'true');
+  await drawing.press('v');
+  await expect(stage.getByRole('button', { name: 'Select and move', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(selectedArtwork).toHaveAttribute('data-sprite-id', rectangle.id);
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   await ruler.press('PageUp');
   await expect(ruler).toHaveAttribute('aria-valuenow', '10');
@@ -425,6 +445,54 @@ test('drawing on Stage creates a selected Score layer at the editing playhead', 
     firstFrame: 5,
     endFrame: scene.frameCount,
   });
+});
+
+test('draws a rectangle in the newly selected Score scene after scrubbing another scene', async ({
+  page,
+}) => {
+  const { envelope, parallelId } = scoreFixture();
+  const project = authored(envelope);
+  const secondScene = { id: randomUUID(), name: 'Review', frameCount: 48 };
+  const secondChannel = { id: randomUUID(), sceneId: secondScene.id, name: 'Review drawings' };
+  project.scenes.push(secondScene);
+  project.channels.push(secondChannel);
+  await openScore(page, envelope);
+
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const scene = score.getByRole('combobox', { name: 'Scene to edit', exact: true });
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await expect(stageArtwork(page, parallelId)).toBeVisible();
+  await scene.selectOption(secondScene.id);
+  await expect(ruler).toHaveAttribute('aria-valuenow', '0');
+
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  const { x, y, width, height } = (await drawing.boundingBox())!;
+  await page.mouse.move(x + width * 0.3, y + height * 0.25);
+  await page.mouse.down();
+  await page.mouse.move(x + width * 0.55, y + height * 0.55, { steps: 4 });
+  await page.mouse.up();
+
+  const saved = authored(await exportStudio(page));
+  const member = saved.cast.find(({ name }) => name === 'Rectangle')!;
+  const rectangle = saved.sprites.find(({ castId }) => castId === member.id)!;
+  const span = saved.spans.find(({ spriteId }) => spriteId === rectangle.id)!;
+  expect(span).toMatchObject({
+    channelId: secondChannel.id,
+    firstFrame: 0,
+    endFrame: secondScene.frameCount,
+  });
+  expect(saved.spans.filter(({ spriteId }) => spriteId !== rectangle.id)).toEqual(project.spans);
+  await expect(scene).toHaveValue(secondScene.id);
+  await expect(ruler).toHaveAttribute('aria-valuenow', '0');
+  await expect(stageArtwork(page, rectangle.id)).toHaveAttribute('data-selected', 'true');
+  await expect(score.locator(`[data-span-id="${span.id}"]`).getByRole('button')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
 test('ends selected sprite spans on the playhead with one undoable edit', async ({ page }) => {
