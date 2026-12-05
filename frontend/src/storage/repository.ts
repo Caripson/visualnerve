@@ -87,7 +87,7 @@ import { remapNotationGraph } from '../notation/remap';
 import { NotationLifecycle } from '../notation/lifecycle';
 import { notationAttachmentMoves } from '../notation/attachments';
 import { documentProfilePreference } from '../collaboration/profile-preference';
-import { getStudioProject } from '../studio/document';
+import { createStudioIdMap, getStudioProject, type StudioIdMap } from '../studio/document';
 import { remapStudioGraph } from '../studio/graph-remap';
 import { studioDevEnabled } from '../studio/feature';
 import {
@@ -612,6 +612,7 @@ export class Repository {
   private async importPreparedGraph(
     source: Graph,
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
+    studioIds?: StudioIdMap,
   ): Promise<Graph> {
     const collaboration = source?.diagram?.collaboration
       ? await import('../collaboration/model/remap')
@@ -691,6 +692,7 @@ export class Repository {
           remapStudioGraph(graph, nodeIds, {
             clone: collision,
             edgeIds,
+            idMap: studioIds,
             relatedIds: [ownerIds, sourceIds],
           }),
         );
@@ -902,12 +904,14 @@ export class Repository {
           ...(additional.length ? { datasets: additional } : {}),
         };
         if (ownerIdsChanged) remapStudioGraph(sourceGraph, new Map(), { relatedIds: [ownerIds] });
-        const importedGraph = await scoped.importPreparedGraph(sourceGraph);
+        const studioIds =
+          sourceGraph.diagram.settings.studio === undefined ? undefined : createStudioIdMap();
+        const importedGraph = await scoped.importPreparedGraph(sourceGraph, undefined, studioIds);
         graphs.push(importedGraph);
         archiveMappings.push({
           sourceGraph,
           importedGraph,
-          identity: backupGraphIdentity(sourceGraph, importedGraph),
+          identity: backupGraphIdentity(sourceGraph, importedGraph, studioIds),
         });
       }
       await historyRestore?.importHistoryBackup(

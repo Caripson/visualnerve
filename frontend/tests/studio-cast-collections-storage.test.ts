@@ -13,6 +13,12 @@ import { Workspace } from '../src/storage/workspace';
 import { withStudioProject } from '../src/studio/authoring';
 import type { StudioCastCollection } from '../src/studio/cast-collections';
 import { emptyStudioProject, getStudioProject, type StudioAssetV1 } from '../src/studio/document';
+import {
+  drawStudioShape,
+  enableStudioSpritePhysics,
+  removeStudioPhysicsBody,
+} from '../src/studio/physics-authoring';
+import { upsertStudioPropertyBinding } from '../src/studio/property-binding-authoring';
 import { decodeWorkspaceTransfer, encodeWorkspaceTransfer } from '../src/studio/transfer';
 
 vi.mock(import('../src/studio/feature'), async (load) => ({
@@ -167,6 +173,70 @@ it('restores valid Studio backups atomically and preserves divergent copies with
   settings.value = { formatVersion: 1, collections: [{ ...incoming, approved: true }] };
   await expect(repo.restore(backup, 'replace')).rejects.toMatchObject({ status: 422 });
   expect(await workspace.readStudioCastCollections()).toEqual(merged);
+});
+
+it('keeps archive-only body identity consistent with unavailable live bindings through backup merge', async () => {
+  const drawn = drawStudioShape(blankGraph('Archived physics binding'), 'rectangle', {
+    xPx: 20,
+    yPx: 30,
+    widthPx: 60,
+    heightPx: 40,
+  });
+  const withBody = enableStudioSpritePhysics(drawn.graph, drawn.spriteId);
+  const bodyId = getStudioProject(withBody)!.bodies![0].id;
+  const bindingId = crypto.randomUUID();
+  const original = await repo.importGraph(
+    upsertStudioPropertyBinding(withBody, {
+      id: bindingId,
+      spriteId: drawn.spriteId,
+      source: { kind: 'body', bodyId, metric: 'xM' },
+      min: 0,
+      max: 1,
+      target: { kind: 'opacity', from: 0, to: 1 },
+    }),
+  );
+  await repo.history.create(original.diagram.id, {
+    baseVersion: original.diagram.version,
+    name: 'With physics body',
+  });
+  const removed = await repo.saveGraph(
+    removeStudioPhysicsBody(original, bodyId),
+    original.diagram.version,
+  );
+  const transfer = encodeWorkspaceTransfer(await db.backup());
+  const [copy] = await repo.restore(
+    decodeWorkspaceTransfer(JSON.parse(JSON.stringify(transfer))),
+    'merge',
+  );
+
+  await session.lock();
+  await session.unlock(password);
+  expect(getStudioProject(await repo.getGraph(original.diagram.id))).toEqual(
+    getStudioProject(removed),
+  );
+  const live = await repo.getGraph(copy.diagram.id);
+  const current = getStudioProject(live)!;
+  expect(current.bodies).toEqual([]);
+  const [binding] = current.propertyBindings!;
+  expect(binding.id).not.toBe(bindingId);
+  const source = binding.source;
+  expect(source).toMatchObject({ kind: 'body', bodyId: expect.any(String) });
+  if (source.kind !== 'body') throw new Error('Expected the saved physics source.');
+  expect(source.bodyId).not.toBe(bodyId);
+
+  const [archived] = await repo.history.list(copy.diagram.id);
+  const saved = getStudioProject((await repo.history.read(copy.diagram.id, archived.id)).graph)!;
+  expect(saved.bodies?.map(({ id }) => id)).toEqual([source.bodyId]);
+  expect(saved.propertyBindings).toEqual([binding]);
+  expect(saved.sprites[0].bodyId).toBe(source.bodyId);
+
+  const restored = await repo.history.restore(copy.diagram.id, archived.id, {
+    baseVersion: live.diagram.version,
+  });
+  expect(getStudioProject(restored.graph)).toEqual(saved);
+  expect(
+    getStudioProject((await repo.history.read(copy.diagram.id, restored.safetySnapshot.id)).graph),
+  ).toEqual(current);
 });
 
 it('treats a Cast-only workspace as existing work and validates catalog migration before replacement', async () => {

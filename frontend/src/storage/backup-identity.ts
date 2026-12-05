@@ -29,11 +29,17 @@ function pair(before: readonly { id: string }[], after: readonly { id: string }[
 }
 
 /** Seed a restore's identity maps with its live graph. Archive importers add missing IDs. */
-export function backupGraphIdentity(source: Graph, imported: Graph): BackupGraphIdentity {
+export function backupGraphIdentity(
+  source: Graph,
+  imported: Graph,
+  studioIds?: StudioIdMap,
+): BackupGraphIdentity {
   const identity: BackupGraphIdentity = {
     nodes: pair(source.nodes, imported.nodes),
     edges: pair(source.edges, imported.edges),
   };
+  // The actual live map can include IDs that are currently present only in references.
+  if (studioIds) return { ...identity, studio: studioIds };
   const before = getStudioProject(source);
   const after = getStudioProject(imported);
   if (before && after) {
