@@ -2008,6 +2008,138 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
   }
 });
 
+test('REST and MCP enable a caller-identified body and configure its references in one batch', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  await openWorkspace(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const original = await rest<Graph>(
+      '/import',
+      'POST',
+      { format: 'json', data: blankGraph('Atomic physics body') },
+      201,
+    );
+    const graphPath = `/diagrams/${original.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const edits = `${studio}/commands`;
+    const validate = `${edits}/validate`;
+    const [sceneId, castId, spriteId, projectionId, bodyId, scenarioId] = Array.from(
+      { length: 6 },
+      () => randomUUID(),
+    );
+    const scenario = { id: scenarioId, name: 'Ball only', initialBodyIds: [bodyId] };
+    const enable = { type: 'physics.enable', spriteId, bodyId };
+    const create = [
+      { type: 'scene.upsert', scene: { id: sceneId, name: 'Ball stage', frameCount: 90 } },
+      {
+        type: 'cast.upsert',
+        member: { id: castId, name: 'Ball', content: { kind: 'shape', shape: 'ellipse' } },
+      },
+      { type: 'sprite.place', spriteId, castId, position: { xPx: 20, yPx: 20 } },
+      { type: 'sprite.place', spriteId: projectionId, castId, position: { xPx: 90, yPx: 45 } },
+      enable,
+    ];
+    const baseVersion = original.diagram.version;
+    const collision = {
+      baseVersion,
+      actions: [...create, { ...enable, spriteId: projectionId }],
+    };
+    const expectedConflict = await rest(validate, 'POST', collision, 409);
+    expect(expectedConflict).toMatchObject({
+      code: 'STUDIO_ID_CONFLICT',
+      issues: [{ path: `actions.${create.length}.bodyId` }],
+    });
+    expect(await mcp(edits, 'POST', collision, 409)).toEqual(expectedConflict);
+    expect(await rest<Graph>(graphPath)).toEqual(original);
+    expect(await mcp<StudioDocument>(studio)).toMatchObject({
+      baseVersion,
+      project: null,
+      capabilities: { physicsEnableBodyId: true },
+    });
+
+    const complete = {
+      baseVersion,
+      actions: [
+        ...create,
+        { type: 'physics.body.update', bodyId, changes: { massKg: 2 } },
+        { type: 'physics.link', spriteId: projectionId, bodyId },
+        { type: 'physics.scenario.upsert', scenario },
+      ],
+    };
+    const validated = { diagramId: original.diagram.id, baseVersion, actionCount: 8 };
+    expect(await rest(validate, 'POST', complete)).toEqual(validated);
+    expect(await mcp(validate, 'POST', complete)).toEqual(validated);
+    expect(await mcp<Graph>(graphPath)).toEqual(original);
+
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const saved = await mcp<AuthoringResult>(edits, 'POST', complete, 200, operationId);
+    expect(saved).toMatchObject({ baseVersion: baseVersion + 1 });
+    expect(saved.results.slice(-4)).toEqual([
+      { type: 'physics.enable', id: bodyId },
+      { type: 'physics.body.update', id: bodyId },
+      { type: 'physics.link', id: projectionId },
+      { type: 'physics.scenario.upsert', id: scenarioId },
+    ]);
+    expect(await rest(edits, 'POST', complete, 200, operationId)).toEqual(saved);
+    const current = await rest<StudioDocument>(studio);
+    expect(current).toMatchObject({
+      baseVersion: saved.baseVersion,
+      project: {
+        bodies: [{ id: bodyId, massKg: 2 }],
+        sprites: [
+          { id: spriteId, bodyId },
+          { id: projectionId, bodyId },
+        ],
+        physicsScenarios: [scenario],
+      },
+    });
+
+    expect(
+      await rest(edits, 'POST', { baseVersion: saved.baseVersion, actions: [enable] }),
+    ).toEqual({
+      diagramId: original.diagram.id,
+      baseVersion: saved.baseVersion,
+      results: [{ type: 'physics.enable', id: bodyId }],
+    });
+    expect(
+      await mcp(
+        edits,
+        'POST',
+        { baseVersion: saved.baseVersion, actions: [{ ...enable, bodyId: randomUUID() }] },
+        409,
+      ),
+    ).toMatchObject({ code: 'STUDIO_ID_CONFLICT', issues: [{ path: 'actions.0.bodyId' }] });
+    expect(await mcp<StudioDocument>(studio)).toEqual(current);
+
+    const runs = `${studio}/runs`;
+    const started = await rest<Run>(
+      runs,
+      'POST',
+      { baseVersion: saved.baseVersion, physicsScenarioId: scenarioId, durationSeconds: 2 },
+      201,
+    );
+    const run = `${runs}/${started.id}`;
+    await expect
+      .poll(() => mcp<Run>(run))
+      .toMatchObject({
+        physicsScenarioId: scenarioId,
+        state: { physics: { bodies: [{ id: bodyId }] } },
+      });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('REST and MCP edit saved physics bodies and keep live removal separate', async ({
   page,
   playwright,

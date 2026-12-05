@@ -122,13 +122,36 @@ export function drawStudioShape(graph: Graph, shape: StudioShape, bounds: Bounds
   };
 }
 
-export function enableStudioSpritePhysics(graph: Graph, spriteId: string): Graph {
+export function enableStudioSpritePhysics(
+  graph: Graph,
+  spriteId: string,
+  {
+    bodyId,
+    bodyIdPath = 'diagram.settings.studio.bodies',
+  }: { bodyId?: string; bodyIdPath?: string } = {},
+): Graph {
   const project = projectOf(graph);
   const sprite = project.sprites.find(({ id }) => id === spriteId);
   const member = project.cast.find(({ id }) => id === sprite?.castId);
   if (!sprite || (member?.content.kind !== 'shape' && member?.content.kind !== 'asset'))
     throw new StorageError(422, 'Select a shape or image to enable physics.');
-  if (sprite.bodyId) return graph;
+  if (sprite.bodyId) {
+    if (bodyId !== undefined && bodyId !== sprite.bodyId)
+      throw new StudioDocumentError(
+        409,
+        'STUDIO_ID_CONFLICT',
+        bodyIdPath,
+        'This sprite already links to a different physics body. Use the existing ID or change its link explicitly.',
+      );
+    return graph;
+  }
+  if (bodyId !== undefined && project.bodies?.some(({ id }) => id === bodyId))
+    throw new StudioDocumentError(
+      409,
+      'STUDIO_ID_CONFLICT',
+      bodyIdPath,
+      'This physics body ID already exists. Link the sprite to the saved body or choose a new ID.',
+    );
   const physics: StudioPhysicsSettings = project.physics ?? {
     id: crypto.randomUUID(),
     pixelsPerMetre: studioPhysicsPixelsPerMetre,
@@ -140,7 +163,7 @@ export function enableStudioSpritePhysics(graph: Graph, spriteId: string): Graph
   const { widthPx, heightPx } = sprite.transform;
   const round = member.content.kind === 'shape' && member.content.shape === 'ellipse';
   const common = {
-    id: crypto.randomUUID(),
+    id: bodyId ?? crypto.randomUUID(),
     pose: bodyPose(sprite.transform, pixelsPerMetre),
     restitution: round ? 0.7 : 0,
     friction: 0.3,

@@ -357,6 +357,7 @@ it('rejects stale captured sources and rechecks the saved revision after candida
     await vi.waitFor(() => expect(workers).toHaveLength(2));
     const latest = structuredClone(saved);
     latest.diagram.version++;
+    latest.diagram.settings.viewport = { x: 45, y: 120, zoom: 2 };
     await db.diagrams.put(latest.diagram);
     workers[1].ack();
     await stale;

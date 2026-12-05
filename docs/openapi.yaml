@@ -39911,7 +39911,12 @@
           },
           {
             "additionalProperties": false,
+            "description": "Enable physics on a saved shape or image sprite and return its body UUID. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly.",
             "properties": {
+              "bodyId": {
+                "format": "uuid",
+                "type": "string"
+              },
               "spriteId": {
                 "format": "uuid",
                 "type": "string"
@@ -40320,6 +40325,10 @@
               32
             ],
             "type": "integer"
+          },
+          "physicsEnableBodyId": {
+            "description": "The connected browser accepts an optional stable bodyId when enabling physics in an authoring batch.",
+            "type": "boolean"
           },
           "preparePlayerPackage": {
             "type": "boolean"

@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Page } from '@playwright/test';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 
 test('imports, places, replaces, locks and reopens a shared Cast original', async ({ page }) => {
@@ -125,4 +126,166 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(cast.getByText('image/png · 2 uses')).toBeVisible();
   expect(authored(await exportStudio(page))).toEqual(original);
+});
+
+type ImportFault = 'abort' | 'quota';
+type ImportProbe = {
+  queuedRecords: number;
+  recordSucceeded: boolean;
+  aborted: boolean;
+  committed: boolean;
+};
+type ImportTestWindow = Window & { castImportProbe?: ImportProbe };
+
+async function injectImportFault(page: Page, fault: ImportFault) {
+  await page.evaluate(
+    ({ database, fault }) => {
+      const prototype = IDBObjectStore.prototype;
+      const put = prototype.put;
+      const writes = new WeakMap<IDBTransaction, number>();
+      let injected = false;
+
+      function recordFailure(transaction: IDBTransaction, recordSucceeded: boolean) {
+        injected = true;
+        prototype.put = put;
+        const probe: ImportProbe = {
+          queuedRecords: writes.get(transaction)!,
+          recordSucceeded,
+          aborted: false,
+          committed: false,
+        };
+        (window as ImportTestWindow).castImportProbe = probe;
+        transaction.addEventListener('abort', () => (probe.aborted = true), { once: true });
+        transaction.addEventListener('complete', () => (probe.committed = true), { once: true });
+      }
+
+      prototype.put = function (...args) {
+        const transaction = this.transaction;
+        if (injected || transaction.mode !== 'readwrite' || transaction.db.name !== database)
+          return put.apply(this, args);
+
+        if (fault === 'quota' && this.name === 'metadata' && writes.has(transaction)) {
+          recordFailure(transaction, false);
+          throw new DOMException(
+            'Injected Studio project import quota failure.',
+            'QuotaExceededError',
+          );
+        }
+
+        const request = put.apply(this, args);
+        if (this.name === 'records') {
+          writes.set(transaction, (writes.get(transaction) ?? 0) + 1);
+          if (fault === 'abort')
+            request.addEventListener(
+              'success',
+              () => {
+                if (injected) return;
+                recordFailure(transaction, true);
+                transaction.abort();
+              },
+              { once: true },
+            );
+        }
+        return request;
+      };
+    },
+    { database: 'visual-nerve-studio-dev-vault', fault },
+  );
+}
+
+test('preserves the saved project when a valid Studio file import aborts or runs out of storage', async ({
+  page,
+}) => {
+  const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  const originalName = 'Studio · Shared Cast and two sprites';
+  const copyName = 'Import Studio graph during transaction fault';
+  const password = await openWorkspace(page);
+  const file = page.getByLabel('Import file', { exact: true });
+  const originalHeading = page.getByRole('heading', { name: originalName, exact: true, level: 1 });
+  const copyInSidebar = page.getByRole('button', { name: copyName, exact: true });
+  await file.setInputFiles(projectFile);
+  await expect(originalHeading).toBeVisible();
+  const artwork = await whiteboard(page, 'Quota retry artwork.png', '#99511a');
+  await page.getByLabel('Import image to Cast', { exact: true }).setInputFiles(artwork);
+  await expect(page.getByRole('button', { name: artwork.name, exact: true })).toBeVisible();
+  const saved = await exportStudio(page);
+  const original = authored(saved);
+  const candidate = structuredClone(saved);
+  candidate.graph.diagram.name = copyName;
+  const duplicate = {
+    name: 'faulted-studio-import.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(candidate)),
+  };
+
+  for (const [fault, diagnostic] of [
+    ['abort', 'Encrypted workspace transaction aborted.'],
+    ['quota', 'Injected Studio project import quota failure.'],
+  ] as const) {
+    await test.step(`native ${fault} during colliding import`, async () => {
+      await injectImportFault(page, fault);
+      await file.setInputFiles(duplicate);
+      await expect(page.getByText(`Import failed: ${diagnostic}`, { exact: true })).toBeVisible();
+      const probe = await page.evaluate(() => (window as ImportTestWindow).castImportProbe);
+      expect(probe).toMatchObject({
+        aborted: true,
+        committed: false,
+        recordSucceeded: fault === 'abort',
+      });
+      expect(probe?.queuedRecords).toBeGreaterThan(1);
+      await expect(originalHeading).toBeVisible();
+      await expect(copyInSidebar).toHaveCount(0);
+
+      await page.reload();
+      await page.getByLabel('Workspace password', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await expect(originalHeading).toBeVisible();
+      const reopened = await exportStudio(page);
+      expect(authored(reopened)).toEqual(original);
+      expect(reopened.graph.nodes).toEqual(saved.graph.nodes);
+      expect(reopened.graph.edges).toEqual(saved.graph.edges);
+      expect(reopened.graph.diagram.settings.behaviors).toEqual(
+        saved.graph.diagram.settings.behaviors,
+      );
+      await expect(copyInSidebar).toHaveCount(0);
+    });
+  }
+
+  await file.setInputFiles(duplicate);
+  await expect(page.getByRole('heading', { name: copyName, exact: true, level: 1 })).toBeVisible();
+  const imported = await exportStudio(page);
+  const copied = authored(imported);
+  expect(imported.graph.diagram.id).not.toBe(saved.graph.diagram.id);
+  expect(imported.graph.nodes.map(({ id }) => id)).not.toEqual(
+    saved.graph.nodes.map(({ id }) => id),
+  );
+  expect(copied.assets).toEqual([{ ...original.assets[0], id: copied.assets[0].id }]);
+  expect(copied.assets[0].id).not.toBe(original.assets[0].id);
+  expect(copied.cast).toMatchObject([
+    { name: original.cast[0].name, content: { kind: 'chartNode' } },
+    { name: artwork.name, content: { kind: 'asset', assetId: copied.assets[0].id } },
+  ]);
+  expect(copied.cast.map(({ id }) => id)).not.toEqual(original.cast.map(({ id }) => id));
+  expect(copied.sprites).toMatchObject(
+    original.sprites.map(({ name, transform, opacity }) => ({
+      name,
+      transform,
+      opacity,
+      castId: copied.cast[0].id,
+      nodeId: imported.graph.nodes[0].id,
+    })),
+  );
+  expect(copied.channels).toMatchObject([{ sceneId: copied.scenes[0].id }]);
+  expect(copied.spans).toMatchObject(
+    original.spans.map(({ firstFrame, endFrame }, index) => ({
+      firstFrame,
+      endFrame,
+      channelId: copied.channels[0].id,
+      spriteId: copied.sprites[index].id,
+    })),
+  );
+  expect(copied.behaviorInstances).toMatchObject([
+    { spriteId: copied.sprites[0].id, parameters: { recipient: imported.graph.nodes[1].id } },
+    { spriteId: copied.sprites[1].id, parameters: { recipient: imported.graph.nodes[0].id } },
+  ]);
 });

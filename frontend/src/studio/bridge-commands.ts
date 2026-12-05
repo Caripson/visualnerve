@@ -169,6 +169,11 @@ const actionFields = {
   'physics.gravity.update': ['gravityMps2'],
 } as const;
 
+const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
+  'sprite.place': ['name', 'nodeId'],
+  'physics.enable': ['bodyId'],
+};
+
 const actionLimit = 32;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
@@ -196,6 +201,7 @@ export interface StudioBridgeProjection {
     studioMessages: boolean;
     spriteHighlights: boolean;
     replacePreview: boolean;
+    physicsEnableBodyId?: boolean;
   };
   project:
     | (Omit<StudioProjectV1, 'assets' | 'mediaAssets'> & {
@@ -323,6 +329,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       studioMessages: true,
       spriteHighlights: true,
       replacePreview: true,
+      physicsEnableBodyId: true,
     },
     project: project
       ? {
@@ -353,12 +360,7 @@ function applyAction(
   if (typeof raw.type !== 'string' || !Object.hasOwn(actionFields, raw.type))
     invalid(`${path}.type`, 'Choose a supported Studio command.');
   const type = raw.type as keyof typeof actionFields;
-  const input = fields(
-    raw,
-    path,
-    ['type', ...actionFields[type]],
-    type === 'sprite.place' ? ['name', 'nodeId'] : [],
-  );
+  const input = fields(raw, path, ['type', ...actionFields[type]], optionalActionFields[type]);
   const project = studioProject(graph) ?? emptyStudioProject();
   if (
     graph.diagram.settings.studio === undefined &&
@@ -783,7 +785,11 @@ function applyAction(
     }
     case 'physics.enable': {
       const spriteId = stableId(input.spriteId, `${path}.spriteId`);
-      const next = enableStudioSpritePhysics(graph, spriteId);
+      const bodyIdPath = `${path}.bodyId`;
+      const bodyId = Object.hasOwn(input, 'bodyId')
+        ? stableId(input.bodyId, bodyIdPath)
+        : undefined;
+      const next = enableStudioSpritePhysics(graph, spriteId, { bodyId, bodyIdPath });
       const id = studioProject(next)?.sprites.find((sprite) => sprite.id === spriteId)?.bodyId;
       if (!id) invalid(`${path}.spriteId`, 'Choose a sprite that can use physics.');
       return done(next, id);

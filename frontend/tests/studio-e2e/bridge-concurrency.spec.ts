@@ -225,12 +225,20 @@ test('one distinct Studio start wins and an in-flight stale capture never starts
         body: { baseVersion: version, seed: 77, status: 'paused' },
       });
       await expect.poll(() => workersStarted).toBe(2);
-      expect((await readStudio()).body.activeRunId).toBe(started.body.id);
+      expect(await readStudio()).toMatchObject({
+        status: 200,
+        body: { baseVersion: version + 1, activeRunId: started.body.id },
+      });
       expect(
         (await mcp(`${runs}/${started.body.id}/controls`, 'POST', { kind: 'stop' })).status,
       ).toBe(200);
       await expect.poll(gate.held).toBe(0);
+      expect(await mcp(runs, 'POST', { baseVersion: version, seed: 78 })).toMatchObject({
+        status: 409,
+        body: { error: 'The saved Studio revision changed. Read the current project again.' },
+      });
       expect((await readStudio()).body.activeRunId).toBeUndefined();
+      expect(workersStarted).toBe(2);
     });
 
     await test.step('commit a new native model revision while MCP is starting', async () => {

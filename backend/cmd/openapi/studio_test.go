@@ -111,6 +111,11 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		}
 		name := props["type"].(map[string]any)["enum"].([]any)[0].(string)
 		actionNames = append(actionNames, name)
+		if name == "physics.enable" && (!reflect.DeepEqual(action["required"], []any{"type", "spriteId"}) || len(props) != 3 ||
+			props["bodyId"].(map[string]any)["format"] != "uuid" || props["bodyId"].(map[string]any)["nullable"] == true ||
+			!strings.Contains(action["description"].(string), "409 STUDIO_ID_CONFLICT")) {
+			t.Fatal("Physics enable must accept an optional non-null UUID and document collisions", action)
+		}
 		if required, ok := addedActions[name]; ok {
 			if !reflect.DeepEqual(action["required"], required) || len(props) != len(required) {
 				t.Fatal("Studio authoring action has unexpected fields", action)

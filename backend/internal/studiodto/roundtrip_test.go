@@ -166,6 +166,29 @@ func TestPhysicsLinkRoundTripsRequiredNullableBodyID(t *testing.T) {
 	}
 }
 
+func TestPhysicsEnableRoundTripsOptionalBodyID(t *testing.T) {
+	const spriteID = "145b8bca-65ba-4414-bcc3-6886947d2487"
+	const bodyID = "a6bfeebc-5fc0-477e-a9ce-836bfc75dbf8"
+	const action = `{"type":"physics.enable","spriteId":"` + spriteID + `"`
+	for _, test := range []struct {
+		name  string
+		input string
+		want  *string
+	}{
+		{"generated ID", action + `}`, nil},
+		{"requested ID", action + `,"bodyId":"` + bodyID + `"}`, new(bodyID)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var envelope StudioAction
+			roundTrip(t, []byte(test.input), &envelope)
+			decoded, ok := envelope.Value.(*StudioActionPhysicsEnable)
+			if !ok || decoded.SpriteID != spriteID || !reflect.DeepEqual(decoded.BodyID, test.want) {
+				t.Fatalf("unexpected physics enable action %#v", envelope.Value)
+			}
+		})
+	}
+}
+
 func TestRejectsUnknownWireVariants(t *testing.T) {
 	tests := []struct {
 		name   string

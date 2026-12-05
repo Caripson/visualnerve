@@ -269,6 +269,7 @@ describe('Studio bridge edits', () => {
       studioMessages: true,
       spriteHighlights: true,
       replacePreview: true,
+      physicsEnableBodyId: true,
       authoringActions: expect.arrayContaining(['sprite.update', ...edits.map(({ type }) => type)]),
     });
   });
@@ -437,6 +438,7 @@ describe('Studio bridge edits', () => {
         studioMessages: true,
         spriteHighlights: true,
         replacePreview: true,
+        physicsEnableBodyId: true,
       },
       project: null,
       definitions: [],
@@ -492,6 +494,48 @@ describe('Studio bridge edits', () => {
     expect(() =>
       applyStudioBridgeCommands(first, { baseVersion: 9, actions: [actions[3]] }),
     ).toThrow(expect.objectContaining({ status: 409, code: 'STUDIO_ID_CONFLICT' }));
+  });
+
+  it('creates and references a caller-identified body in one batch without implicitly relinking sprites', () => {
+    const { graph, actions, ball, second } = fixture();
+    const bodyId = id();
+    const scenario = { id: id(), name: 'Ball only', initialBodyIds: [bodyId] };
+    const create = actions.map((action) =>
+      action.type === 'physics.enable' ? { ...action, bodyId } : action,
+    );
+    const enable = (spriteId: string, requestedId: unknown) => ({
+      type: 'physics.enable',
+      spriteId,
+      bodyId: requestedId,
+    });
+    const apply = (source: typeof graph, edits: unknown[]) =>
+      applyStudioBridgeCommands(source, { baseVersion: 9, actions: edits });
+    expect(() => apply(graph, [...create, enable(second, bodyId)])).toThrow(
+      expect.objectContaining({ status: 409, code: 'STUDIO_ID_CONFLICT' }),
+    );
+    expect(graph.diagram.settings.studio).toBeUndefined();
+
+    const updated = apply(graph, [
+      ...create,
+      { type: 'physics.body.update', bodyId, changes: { angularDamping: 0.4 } },
+      { type: 'physics.link', spriteId: second, bodyId },
+      { type: 'physics.scenario.upsert', scenario },
+    ]);
+    expect(updated.results).toContainEqual({ type: 'physics.enable', id: bodyId });
+    expect(getStudioProject(updated.graph)).toMatchObject({
+      bodies: [{ id: bodyId, angularDamping: 0.4 }],
+      sprites: [{ id: ball, bodyId }, { id: second, bodyId }, expect.anything()],
+      physicsScenarios: [scenario],
+    });
+    const repeated = apply(updated.graph, [enable(ball, bodyId)]);
+    expect(repeated.graph).toBe(updated.graph);
+    expect(repeated.results).toEqual([{ type: 'physics.enable', id: bodyId }]);
+    expect(() => apply(updated.graph, [enable(ball, id())])).toThrow(
+      expect.objectContaining({ status: 409, code: 'STUDIO_ID_CONFLICT' }),
+    );
+    expect(() => apply(updated.graph, [enable(ball, null)])).toThrow(
+      expect.objectContaining({ status: 422, code: 'STUDIO_INVALID_INPUT' }),
+    );
   });
 
   it('applies signed rotation and outgoing easing while protecting linked physics bodies', () => {

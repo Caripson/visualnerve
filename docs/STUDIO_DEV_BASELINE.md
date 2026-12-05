@@ -78,3 +78,17 @@ The focused runtime test injects a version change before the archive write. It g
 ## Dev sprint order and estimate
 
 Allow 10–18 focused engineering days including integration and regression, subject to the asset and physics adapter prototypes. Freeze identity, undo, clock and host contracts first. Spend 2–4 days on the model, Cast import and common Stage/Score/Inspector edits. After that, panel work and Score/script cues can progress in parallel. Budget 3–6 days for those paths and animation, 2–4 days for the physics/Behavior integration, then 2–3 days for bridge parity, the four demos and regressions. Reserve review time for CAR-320 separately. [CAR-342 model contract](https://linear.app/caripson/issue/CAR-342) · [CAR-320 dev acceptance](https://linear.app/caripson/issue/CAR-320)
+
+## 5 December 2026 staging verification
+
+The live bridge release manifests returned a clean source revision on each origin. The exact CI and the manual staging deployment for `874ee6b604d0357f1ef54bf2b23ca8a6960ed41a` passed. [CI](https://github.com/Caripson/visualnerve/actions/runs/47345894604) · [Deploy S3](https://github.com/Caripson/visualnerve/actions/runs/47512348348)
+
+| Surface | Live revision | Editor configuration |
+| --- | --- | --- |
+| [Staging](https://visualnerve.caripson.com/app/?behaviors=1) | `874ee6b604d0357f1ef54bf2b23ca8a6960ed41a` | `VITE_VISUAL_NERVE_BEHAVIORS_PREVIEW=1` with `?behaviors=1` |
+| [Production website](https://www.visualnerve.com/) | `b1b1c21b64e357222ff97caea360b6483d92f343` | Application entry links to the isolated editor |
+| [Production editor](https://app.visualnerve.com/) | `b1b1c21b64e357222ff97caea360b6483d92f343` | `VITE_VISUAL_NERVE_BEHAVIORS=1` on the encrypted app origin |
+
+A fresh Chrome profile opened a staging diagram and its Behavior library. All six desktop site links stayed visible in the upper-right navigation. The home page, Studio recipes, language reference, API reference, privacy and license pages returned HTTP 200. The browser displayed all five Studio recipes.
+
+The loopback Studio editor uses the separate encrypted vault and requires `VITE_VISUAL_NERVE_STUDIO_DEV=1` plus `?studio=1`. Its source at the staged revision records Studio runtime version 1 and physics adapter `planck@1.4.2`. Full Studio release verification is tracked in [CAR-363](https://linear.app/caripson/issue/CAR-363). [Studio dev contract](STUDIO_DEV_CONTRACT.md) · [Physics adapter](../frontend/src/studio/physics-definition.ts)

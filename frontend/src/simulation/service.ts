@@ -581,8 +581,8 @@ export class SimulationService {
       await operation.check();
       checkStart();
       if (!current) throw new StorageError(404, 'Studio project does not exist.');
-      checkRevision(current.diagram);
-      // Local playback can retain its inputs across saves that do not alter the capture.
+      if (preview) checkRevision(current.diagram);
+      // An admitted run can retain its inputs across saves that do not alter its capture.
       if (
         JSON.stringify(current.diagram.settings.studio) !== JSON.stringify(capture.project) ||
         JSON.stringify(current.simulation ?? createEmptySimulationModel()) !==

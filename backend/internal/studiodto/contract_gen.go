@@ -1083,6 +1083,7 @@ type StudioAuthoringCapabilities struct {
 	ChartActivation      *bool    `json:"chartActivation,omitempty"`
 	ExplainPlayback      *bool    `json:"explainPlayback,omitempty"`
 	MaxBatchActions      int64    `json:"maxBatchActions"`
+	PhysicsEnableBodyID  *bool    `json:"physicsEnableBodyId,omitempty"`
 	PreparePlayerPackage bool     `json:"preparePlayerPackage"`
 	ReplacePreview       *bool    `json:"replacePreview,omitempty"`
 	SpanBehaviorBindings bool     `json:"spanBehaviorBindings"`
@@ -2715,9 +2716,11 @@ type StudioActionBehaviorBindingRemove struct {
 	Type      string               `json:"type"`
 }
 
+// StudioActionPhysicsEnable. Enable physics on a saved shape or image sprite and return its body UUID. With capabilities.physicsEnableBodyId, supply an optional bodyId to reference the body in later actions in the same batch. Omitting the ID or supplying the matching linked ID preserves an existing link. A different existing link or a body ID already in the project returns 409 STUDIO_ID_CONFLICT. Use physics.link to share a saved body explicitly.
 type StudioActionPhysicsEnable struct {
-	SpriteID string `json:"spriteId"`
-	Type     string `json:"type"`
+	BodyID   *string `json:"bodyId,omitempty"`
+	SpriteID string  `json:"spriteId"`
+	Type     string  `json:"type"`
 }
 
 // StudioActionPhysicsLink. Link a saved Stage sprite to an existing physics body in the same project. An explicit null detaches only the sprite. Its saved transform is retained as a visual offset while linked, and body and collider records are preserved. An incompatible transform track or property binding fails validation. The result id is the sprite UUID. Repeating the same link is a no-op. Existing runs retain their captured links.
