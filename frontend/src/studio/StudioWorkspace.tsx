@@ -612,7 +612,9 @@ function StudioWorkspaceView({
   const fullscreen = useStudioFullscreen(root);
   const pending = useRef<AbortController | undefined>(undefined);
   const playbackQueue = useRef(Promise.resolve());
+  const playbackConfirmation = useRef<AbortController | undefined>(undefined);
   const physicsQueue = useRef(Promise.resolve());
+  const pendingForceStarts = useRef<Map<string, AbortController>>(undefined);
   useStudioExplainPlayback(diagramId, playbackQueue, studioStartOptions, prepareExplainView);
   const playbackSession = useRef(Symbol());
   const previewRevision = useRef(0);
@@ -649,6 +651,7 @@ function StudioWorkspaceView({
   useEffect(
     () => () => {
       playbackSession.current = Symbol();
+      playbackConfirmation.current?.abort();
       previewStartRequest.current?.controller.abort();
       previewStartRequest.current = undefined;
       simulationService.stopStudio(diagramId);
@@ -1739,6 +1742,7 @@ function StudioWorkspaceView({
       if (blockedByStudioBehaviorFault(command.kind)) return;
       if (command.kind === 'studio-reset' && explainAudience) presentation.close();
     }
+    if (command.kind === 'studio-pause' || command.kind === 'studio-reset') interruptPlayback();
     setRunError('');
     void simulationService
       .controlStudio(diagramId, run.id, command)
@@ -1782,35 +1786,81 @@ function StudioWorkspaceView({
 
   function stopRun() {
     if (!run) return;
+    interruptPlayback();
+    setRunError('');
     if (behaviorFault && explainAudience) presentation.close();
     simulationService.stopStudio(diagramId, run.id);
+  }
+
+  function interruptPlayback() {
+    playbackSession.current = Symbol();
+    playbackConfirmation.current?.abort();
+  }
+
+  async function sendPlaybackInput(
+    runId: string,
+    command: Extract<StudioControlCommand, { kind: 'studio-input' }>,
+  ) {
+    const request = new AbortController();
+    playbackConfirmation.current = request;
+    try {
+      await simulationService.controlStudio(diagramId, runId, command, undefined, request.signal);
+      return true;
+    } catch (issue) {
+      if (!request.signal.aborted) throw issue;
+      return false;
+    } finally {
+      if (playbackConfirmation.current === request) playbackConfirmation.current = undefined;
+    }
   }
 
   function sendPhysicsCommand(command: StudioPhysicsCommand, stageSceneId?: string) {
     if (!run) return;
     const runId = run.id;
+    const sceneId =
+      command.kind === 'force-start' || command.kind === 'force-stop'
+        ? live?.score.position.sceneId
+        : stageSceneId;
     const current = () => {
       const active = simulationService.studioView(diagramId);
       return (
         active?.id === runId &&
         !active.state?.behaviorFault &&
-        (stageSceneId === undefined ||
-          (active.state?.status === 'running' &&
-            active.state.score.position.sceneId === stageSceneId))
+        (sceneId === undefined ||
+          (active.state?.status === 'running' && active.state.score.position.sceneId === sceneId))
       );
     };
-    physicsQueue.current = physicsQueue.current
-      .then(async () => {
-        if (!current()) return;
-        if (command.kind !== 'force-stop') setRunError('');
-        await simulationService.controlStudio(diagramId, runId, {
-          kind: 'studio-input',
-          intent: { kind: 'physics-command', command },
-        });
-      })
-      .catch((cause) => {
-        if (current()) setRunError(cause instanceof Error ? cause.message : String(cause));
-      });
+    const send = async (signal?: AbortSignal) => {
+      if (signal?.aborted || !current()) return;
+      if (command.kind !== 'force-stop') setRunError('');
+      try {
+        await simulationService.controlStudio(
+          diagramId,
+          runId,
+          { kind: 'studio-input', intent: { kind: 'physics-command', command } },
+          undefined,
+          signal,
+        );
+      } catch (cause) {
+        if (!signal?.aborted && current())
+          setRunError(cause instanceof Error ? cause.message : String(cause));
+      }
+    };
+    if (command.kind === 'force-stop') {
+      // Releasing a gesture must reach the worker even if its start was never confirmed.
+      pendingForceStarts.current?.get(command.forceId)?.abort();
+      const released = send();
+      physicsQueue.current = Promise.all([physicsQueue.current, released]).then(() => undefined);
+    } else if (command.kind === 'force-start') {
+      const request = new AbortController();
+      const starts = (pendingForceStarts.current ??= new Map());
+      starts.set(command.forceId, request);
+      physicsQueue.current = physicsQueue.current
+        .then(() => send(request.signal))
+        .finally(() => starts.delete(command.forceId));
+    } else {
+      physicsQueue.current = physicsQueue.current.then(() => send());
+    }
   }
 
   function renderPhysicsInspector({
@@ -2067,21 +2117,22 @@ function StudioWorkspaceView({
       revision === previewRevision.current &&
       useEditor.getState().graph?.diagram.id === diagramId;
     const work = playbackQueue.current.then(async () => {
-      if (!current()) return false;
+      if (!current()) return session !== playbackSession.current;
       setRunError('');
       let active = simulationService.studioView(diagramId);
       if (active?.state?.behaviorFault && blockedByStudioBehaviorFault(action.kind)) return false;
       if (!active && (action.kind === 'studio-play' || action.kind === 'studio-input')) {
         await workspace.settled();
         const saved = useEditor.getState().graph;
-        if (!saved || !current()) return false;
+        if (!current()) return session !== playbackSession.current;
+        if (!saved) return false;
         active = await simulationService.startStudio(
           saved,
           getStudioProject(saved)?.scenes.length ? studioStartOptions(saved) : undefined,
         );
         if (!current()) {
           simulationService.stopStudio(diagramId, active.id);
-          return false;
+          return session !== playbackSession.current;
         }
       }
       if (!active) return false;
@@ -2089,8 +2140,9 @@ function StudioWorkspaceView({
         await simulationService.controlStudio(diagramId, active.id, {
           kind: 'studio-leave-preview',
         });
-      if (!current()) return false;
-      await simulationService.controlStudio(diagramId, active.id, action);
+      if (!current()) return session !== playbackSession.current;
+      if (action.kind === 'studio-input') await sendPlaybackInput(active.id, action);
+      else await simulationService.controlStudio(diagramId, active.id, action);
       if (action.kind === 'studio-reset') setExploreReset((before) => before + 1);
       return true;
     });
@@ -2102,6 +2154,11 @@ function StudioWorkspaceView({
   }
 
   function runExploreAction(kind: 'studio-play' | 'studio-pause' | 'studio-reset' | 'studio-stop') {
+    if (kind === 'studio-stop') {
+      stopRun();
+      return;
+    }
+    if (kind === 'studio-pause' || kind === 'studio-reset') interruptPlayback();
     void updateExplore({ kind }).catch((cause) =>
       setRunError(cause instanceof Error ? cause.message : String(cause)),
     );
@@ -2162,10 +2219,11 @@ function StudioWorkspaceView({
         if (activation?.kind === 'chart') {
           if (active.state?.preview)
             throw new Error('Return to live Score to use Chart interactions.');
-          await simulationService.controlStudio(diagramId, active.id, {
+          const confirmed = await sendPlaybackInput(active.id, {
             kind: 'studio-input',
             intent: { kind: 'chart-activate', nodeId: activation.nodeId },
           });
+          if (!confirmed) return;
         }
         if (activation?.kind === 'stage-sprite') {
           if (active.state?.preview)
@@ -2179,10 +2237,11 @@ function StudioWorkspaceView({
               ? ({ kind: 'goto', markerId } as const)
               : undefined;
           if (!intent) throw new Error('This Stage sprite has no activation in the captured run.');
-          await simulationService.controlStudio(diagramId, active.id, {
+          const confirmed = await sendPlaybackInput(active.id, {
             kind: 'studio-input',
             intent,
           });
+          if (!confirmed) return;
         }
         if (current() && active.state?.status !== 'running')
           await simulationService.controlStudio(diagramId, active.id, { kind: 'studio-play' });

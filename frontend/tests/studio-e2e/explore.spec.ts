@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import type { StudioWorkerUpdate } from '../../src/simulation/protocol';
 import { getStudioProject, type StudioExploreControl } from '../../src/studio/document';
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
@@ -53,7 +54,7 @@ async function openExample(page: Page, example: 'Redundancy' | 'Queue', touch = 
   await expect(exploreControls(page)).toBeVisible();
 }
 
-function runAction(page: Page, action: 'Play' | 'Pause' | 'Reset') {
+function runAction(page: Page, action: 'Play' | 'Pause' | 'Reset' | 'Stop') {
   return inspector(page).getByRole('button', { name: `${action} Explore`, exact: true });
 }
 
@@ -73,6 +74,44 @@ async function metric(surface: Locator, label: string) {
       .replaceAll(',', '')
       .trim(),
   );
+}
+
+async function holdExploreConfirmation(page: Page) {
+  const gate = await page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    let armed = false;
+    let held: { tick: number; deliver: () => void } | undefined;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (!new URL(url, location.href).pathname.endsWith('/simulation/worker.ts')) return;
+        this.addEventListener('message', (message: MessageEvent<StudioWorkerUpdate>) => {
+          const reply = message.data;
+          if (!armed || reply.kind !== 'studio-explore-result' || !('tick' in reply)) return;
+          armed = false;
+          message.stopImmediatePropagation();
+          held = { tick: reply.tick, deliver: () => this.onmessage?.call(this, message) };
+        });
+      }
+    };
+    return {
+      arm: () => {
+        armed = true;
+      },
+      heldTick: () => held?.tick,
+      release: async () => {
+        held?.deliver();
+        held = undefined;
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      },
+    };
+  });
+  return {
+    arm: () => gate.evaluate((probe) => probe.arm()),
+    expectHeld: () =>
+      expect.poll(() => gate.evaluate((probe) => probe.heldTick())).toBeGreaterThan(0),
+    release: () => gate.evaluate((probe) => probe.release()),
+  };
 }
 
 test('applies a reviewed fractional Explore rate in Studio and an offline Player ZIP', async ({
@@ -327,6 +366,101 @@ test('switches real deliveries to reserve, measures an outage, then recovers, ve
   await expectBothReadouts(page, 'Last route: Primary route');
   await expectBothReadouts(page, 'Failed deliveries: 0');
   expect((await exportStudio(page)).graph).toEqual(saved.graph);
+});
+
+test('pauses, resets and stops Explore while its Worker confirmation is held', async ({ page }) => {
+  await openExample(page, 'Redundancy');
+  const confirmation = await holdExploreConfirmation(page);
+  const controls = exploreControls(page);
+  const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
+  const reserve = controls.getByRole('checkbox', { name: 'Reserve route', exact: true });
+  const warning = controls.getByRole('alert');
+  const play = runAction(page, 'Play');
+  const pause = runAction(page, 'Pause');
+  const reset = runAction(page, 'Reset');
+  const stop = runAction(page, 'Stop');
+  const runtimeWorkers = () =>
+    page
+      .workers()
+      .filter((worker) => new URL(worker.url()).pathname.endsWith('/simulation/worker.ts'));
+
+  await play.click();
+  await expectBothReadouts(page, 'Last route: Primary route');
+  await confirmation.arm();
+  await primary.press('Space');
+  await confirmation.expectHeld();
+  await expect(reserve).toBeDisabled();
+  await expectBothReadouts(page, 'Last route: Reserve route');
+
+  await pause.click();
+  await expect(play).toBeEnabled({ timeout: 3000 });
+  await expect(pause).toBeDisabled();
+  await expect(primary).not.toBeChecked();
+  await expect(reserve).toBeEnabled();
+  await reset.click();
+  await expect(primary).toBeChecked({ timeout: 3000 });
+  await expectBothReadouts(page, 'Last route: Waiting for traffic');
+  await expect(warning).toHaveCount(0);
+  await confirmation.release();
+  await expect(primary).toBeChecked();
+  await expect(warning).toHaveCount(0);
+
+  await play.click();
+  await expectBothReadouts(page, 'Last route: Primary route');
+  await confirmation.arm();
+  await reserve.press('Space');
+  await confirmation.expectHeld();
+  await expect(reserve).not.toBeChecked();
+  await expect(primary).toBeDisabled();
+  expect(runtimeWorkers()).toHaveLength(1);
+
+  await stop.click();
+  await expect.poll(() => runtimeWorkers().length, { timeout: 3000 }).toBe(0);
+  await expect(stop).toBeDisabled();
+  await expect(reserve).toBeChecked();
+  await confirmation.release();
+  await expect(warning).toHaveCount(0);
+
+  await play.click();
+  await expectBothReadouts(page, 'Last route: Primary route');
+  await primary.press('Space');
+  await expectBothReadouts(page, 'Last route: Reserve route');
+  await expect(reserve).toBeEnabled();
+  await expect(warning).toHaveCount(0);
+});
+
+test('reports uncertain Explore confirmation and accepts new input after the deadline', async ({
+  page,
+}) => {
+  await openExample(page, 'Redundancy');
+  const confirmation = await holdExploreConfirmation(page);
+  const controls = exploreControls(page);
+  const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
+  const reserve = controls.getByRole('checkbox', { name: 'Reserve route', exact: true });
+  const warning = controls.getByRole('alert');
+  await runAction(page, 'Play').click();
+  await expectBothReadouts(page, 'Last route: Primary route');
+
+  await confirmation.arm();
+  await primary.press('Space');
+  await confirmation.expectHeld();
+  await expect(reserve).toBeDisabled();
+  await expectBothReadouts(page, 'Last route: Reserve route');
+  await expect(warning).toHaveText(
+    'The Explore change could not be confirmed. It may have been applied.',
+    {
+      timeout: 12_000,
+    },
+  );
+  await expect(primary).not.toBeChecked();
+  await expect(primary).toBeEnabled();
+
+  await primary.press('Space');
+  await expect(primary).toBeChecked();
+  await expectBothReadouts(page, 'Last route: Primary route');
+  await expect(reserve).toBeEnabled();
+  await confirmation.release();
+  await expect(warning).toHaveCount(0);
 });
 
 test('shows actual reserve deliveries when only the primary route has an Explore control', async ({

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
+import type { StudioWorkerUpdate } from '../../src/simulation/protocol';
 import { withStudioProject } from '../../src/studio/authoring';
 import { getStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import { drawStudioShape, enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
@@ -470,6 +471,78 @@ test('removes and restores a live body, then releases a held force without chang
   expect(await readNumber(velocity)).toBe(steady);
   await action(player, 'Stop run').click();
   expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
+test('releases a held force while its Worker start acknowledgement is missing', async ({
+  page,
+}) => {
+  await createBlank(page, 'Held force without confirmation');
+  await openPanel(page, 'Stage');
+  await openPanel(page, 'Inspector');
+  await draw(page, 'circle', 110, 44, 44);
+  const inspector = physics(page);
+  await setNumber(inspector, 'Gravity (m/s²)', '0');
+  await openPanel(page, 'Score');
+
+  const gate = await page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    let start: { tick: number; deliver: () => void } | undefined;
+    const laterTicks: number[] = [];
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', (message: MessageEvent<StudioWorkerUpdate>) => {
+          const result = message.data;
+          if (result.kind !== 'studio-physics-result' || !('tick' in result)) return;
+          if (start) {
+            laterTicks.push(result.tick);
+          } else {
+            message.stopImmediatePropagation();
+            start = { tick: result.tick, deliver: () => this.onmessage?.call(this, message) };
+          }
+        });
+      }
+    };
+    return {
+      startTick: () => start?.tick ?? 0,
+      laterTicks: () => laterTicks,
+      releaseStart: () => start?.deliver(),
+    };
+  });
+
+  const player = score(page);
+  const velocity = inspector.getByLabel('Body X velocity (m/s)', { exact: true });
+  await action(player, 'Play').click();
+  await action(player, 'Hold Score').click();
+  const heldForce = action(inspector, 'Hold force');
+  await inspector.getByRole('spinbutton', { name: 'Held force X (N)', exact: true }).fill('3');
+  await heldForce.hover();
+  await page.mouse.down();
+  try {
+    await expect.poll(() => gate.evaluate((control) => control.startTick())).toBeGreaterThan(0);
+    await expect.poll(() => readNumber(velocity)).toBeGreaterThan(0.1);
+  } finally {
+    await page.mouse.up();
+  }
+
+  await expect(heldForce).toHaveAttribute('aria-pressed', 'false');
+  // The only command since the intercepted start is the gesture's release.
+  await expect.poll(() => gate.evaluate((control) => control.laterTicks().length)).toBe(1);
+  const releasedAt = await studioSeconds(player);
+  await expect.poll(() => studioSeconds(player)).toBeGreaterThan(releasedAt + 0.15);
+  const stoppedVelocity = await readNumber(velocity);
+  const measuredAt = await studioSeconds(player);
+  await expect.poll(() => studioSeconds(player)).toBeGreaterThan(measuredAt + 0.2);
+  expect(await readNumber(velocity)).toBe(stoppedVelocity);
+
+  const command = inspector.getByRole('form', { name: 'Live physics command', exact: true });
+  await command.getByRole('spinbutton', { name: 'Impulse X (N·s)', exact: true }).fill('1');
+  await action(command, 'Apply impulse').click();
+  await expect.poll(() => readNumber(velocity)).toBeGreaterThan(stoppedVelocity);
+  await gate.evaluate((control) => control.releaseStart());
+  await expect(player.getByRole('alert')).toHaveCount(0);
+  await action(player, 'Pause').click();
+  await expect(player.getByText('Paused · Score held', { exact: true })).toBeVisible();
 });
 
 test('keeps a removed saved body inspectable and controllable until its run stops', async ({

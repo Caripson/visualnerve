@@ -1,7 +1,10 @@
 import { getBehaviorLibrary } from '../../behaviors/document';
 import type { StudioSpriteActivationInput } from '../../behaviors/language';
 import type { StudioExplainHost } from '../../presentation/runtime';
-import { createStudioSimulationClient } from '../../simulation/studio-client';
+import {
+  awaitStudioInputConfirmation,
+  createStudioSimulationClient,
+} from '../../simulation/studio-client';
 import {
   blockedByStudioBehaviorFault,
   type StudioActivationIntent,
@@ -289,15 +292,7 @@ export class StudioPlayerRuntime {
   ) {
     signal.throwIfAborted();
     if (this.view.lastReplay) this.publish({ lastReplay: undefined });
-    const deadline = new AbortController();
-    const confirmation = AbortSignal.any([signal, deadline.signal]);
-    const timeout = setTimeout(() => deadline.abort(new Error(timeoutMessage)), responseTimeoutMs);
-    try {
-      await send(confirmation);
-      confirmation.throwIfAborted();
-    } finally {
-      clearTimeout(timeout);
-    }
+    await awaitStudioInputConfirmation(signal, timeoutMessage, send);
   }
 
   private async setPaused(run: Run, paused: boolean, signal?: AbortSignal) {

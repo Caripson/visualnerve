@@ -20,6 +20,28 @@ type AcknowledgedCommand =
 const delayedDisplayMs = 45;
 const reducedDisplayIntervalMs = 64;
 const displayRecoveryProbeMs = 1200;
+const studioInputTimeoutMs = 10_000;
+
+export async function awaitStudioInputConfirmation<T>(
+  signal: AbortSignal,
+  timeoutMessage: string,
+  send: (confirmation: AbortSignal) => Promise<T>,
+): Promise<T> {
+  signal.throwIfAborted();
+  const deadline = new AbortController();
+  const confirmation = AbortSignal.any([signal, deadline.signal]);
+  const timer = setTimeout(
+    () => deadline.abort(new StorageError(504, timeoutMessage)),
+    studioInputTimeoutMs,
+  );
+  try {
+    const result = await send(confirmation);
+    confirmation.throwIfAborted();
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function createStudioSimulationClient(
   capture: StudioRunCapture,

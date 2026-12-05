@@ -16,6 +16,7 @@ import {
 import { collaborationPermissions } from '../collaboration/access';
 import { createStudioSimulationClient, SimulationClient } from './client';
 import { SimulationRunStore, simulationRetentionLimits } from './run-store';
+import { awaitStudioInputConfirmation } from './studio-client';
 import { StudioReplayInterrupted, verifyStudioReplayWithDeadline } from './studio-replay-request';
 import { assertSimulationModel, resolveScenario } from './schema';
 import { compareSimulationResults } from './engine';
@@ -856,11 +857,19 @@ export class SimulationService {
       ]);
       this.cancelStudioStart(diagramId);
       live.replay?.abort(new StudioReplayInterrupted());
-      const tick = await (intent.kind === 'physics-command'
-        ? client.sendPhysics(intent.command, signal)
-        : intent.kind === 'explore-set'
-          ? client.sendExplore(intent, signal)
-          : client.sendActivation(intent, signal));
+      const message =
+        intent.kind === 'physics-command'
+          ? 'The physics command could not be confirmed. It may have been accepted.'
+          : intent.kind === 'explore-set'
+            ? 'The Explore change could not be confirmed. It may have been applied.'
+            : 'The activation could not be confirmed. It may have been accepted.';
+      const tick = await awaitStudioInputConfirmation(signal, message, (confirmation) =>
+        intent.kind === 'physics-command'
+          ? client.sendPhysics(intent.command, confirmation)
+          : intent.kind === 'explore-set'
+            ? client.sendExplore(intent, confirmation)
+            : client.sendActivation(intent, confirmation),
+      );
       signal.throwIfAborted();
       checkAuthority();
       return tick;

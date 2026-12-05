@@ -7,7 +7,10 @@ import type {
   StudioWorkerUpdate,
   StudioWorkerViewUpdate,
 } from '../src/simulation/protocol';
-import { createStudioSimulationClient } from '../src/simulation/studio-client';
+import {
+  awaitStudioInputConfirmation,
+  createStudioSimulationClient,
+} from '../src/simulation/studio-client';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
 import { emptyStudioProject } from '../src/studio/document';
 
@@ -168,4 +171,38 @@ it('cancels display work on disposal and ignores late worker messages', () => {
   display.paint();
   vi.runOnlyPendingTimers();
   expect(display.update).not.toHaveBeenCalled();
+});
+
+it('expires only the missing input confirmation and lets the next command receive its own tick', async () => {
+  const { client, worker } = displayTransport();
+  const signal = new AbortController().signal;
+  const intent = { kind: 'explore-set', controlId: 'route', value: false } as const;
+  const message = 'Explore confirmation missing. The input may have been applied.';
+  const send = () =>
+    awaitStudioInputConfirmation(signal, message, (confirmation) =>
+      client.sendExplore(intent, confirmation),
+    );
+  const expired = expect(send()).rejects.toMatchObject({ status: 504, message });
+  await vi.advanceTimersByTimeAsync(10_000);
+  await expired;
+  expect(worker.postMessage.mock.calls.map(([command]) => command.kind)).toEqual([
+    'studio-start',
+    'studio-explore-command',
+  ]);
+  expect(worker.terminate).not.toHaveBeenCalled();
+
+  const completed = vi.fn();
+  const next = send().then(completed);
+  const confirm = (requestId: string, tick: number) => {
+    const data: StudioWorkerUpdate = { kind: 'studio-explore-result', requestId, tick };
+    worker.onmessage?.(new MessageEvent('message', { data }));
+  };
+  confirm('1', 17);
+  await Promise.resolve();
+  expect(completed).not.toHaveBeenCalled();
+  confirm('2', 23);
+  await next;
+  expect(completed).toHaveBeenCalledExactlyOnceWith(23);
+  expect(vi.getTimerCount()).toBe(0);
+  client.dispose();
 });
