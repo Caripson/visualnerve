@@ -155,6 +155,7 @@ export type StudioWorkerCommand =
   | { kind: 'studio-start'; capture: StudioRunCapture }
   | Exclude<StudioControlCommand, { kind: 'studio-reset' }>
   | { kind: 'studio-reset'; resetRevision?: number }
+  | { kind: 'studio-play-command'; requestId: string }
   | { kind: 'studio-replay'; requestId: string; reportProgress?: true }
   | { kind: 'studio-replay-cancel'; requestId: string }
   | { kind: 'studio-physics-command'; requestId: string; command: StudioPhysicsCommand }
@@ -181,7 +182,8 @@ export type StudioAcknowledgedResult =
       requestId: string;
       tick: number;
     }
-  | { kind: 'studio-replay-result'; requestId: string; verification: StudioReplayVerification };
+  | { kind: 'studio-replay-result'; requestId: string; verification: StudioReplayVerification }
+  | { kind: 'studio-play-result'; requestId: string };
 
 export type StudioInputResult =
   | StudioAcknowledgedResult

@@ -263,7 +263,7 @@ export class StudioWorkerRun {
   play() {
     this.requireNoBehaviorFault();
     if (this.preview || this.pendingPreview)
-      throw new Error('Leave Studio preview before playing.');
+      throw new StorageError(409, 'Leave Studio preview before playing.');
     if (this.status === 'paused') this.status = 'running';
     this.pauseRequested = false;
     this.pauseAfterExplore = undefined;

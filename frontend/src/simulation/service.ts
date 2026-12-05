@@ -859,21 +859,26 @@ export class SimulationService {
         ...(requestGrant ? [requestGrant] : []),
         ...(live.bridgeGrant ? [live.bridgeGrant] : []),
       ]);
-    const confirmInput = async (
+    const confirmControl = async <T>(
       message: string,
-      send: (signal: AbortSignal) => Promise<number>,
+      send: (signal: AbortSignal) => Promise<T>,
     ) => {
       const signal = confirmationSignal();
       this.cancelStudioStart(diagramId);
       live.replay?.abort(new StudioReplayInterrupted());
-      const tick = await awaitStudioInputConfirmation(signal, message, send);
+      const result = await awaitStudioInputConfirmation(signal, message, send);
       signal.throwIfAborted();
       checkAuthority();
-      return tick;
+      return result;
     };
+    if (command.kind === 'studio-play')
+      return confirmControl(
+        'Studio Play could not be confirmed. It may have started.',
+        client.sendPlay,
+      );
     if (command.kind === 'studio-explain-marker' && command.markerId !== undefined) {
       const { markerId, pause } = command;
-      return confirmInput('The Explain marker could not be confirmed.', (signal) =>
+      return confirmControl('The Explain marker could not be confirmed.', (signal) =>
         client.sendExplainMarker(markerId, pause, signal),
       );
     }
@@ -905,23 +910,23 @@ export class SimulationService {
         throw new StorageError(409, 'Reset the Studio run before sending more inputs.');
       switch (intent.kind) {
         case 'physics-command':
-          return confirmInput(
+          return confirmControl(
             'The physics command could not be confirmed. It may have been accepted.',
             (confirmation) => client.sendPhysics(intent.command, confirmation),
           );
         case 'explore-set':
-          return confirmInput(
+          return confirmControl(
             'The Explore change could not be confirmed. It may have been applied.',
             (confirmation) => client.sendExplore(intent, confirmation),
           );
         case 'sprite-activate':
         case 'chart-activate':
-          return confirmInput(
+          return confirmControl(
             'The activation could not be confirmed. It may have been accepted.',
             (confirmation) => client.sendActivation(intent, confirmation),
           );
         default:
-          await confirmInput(
+          await confirmControl(
             'The Score input could not be confirmed. It may have been accepted.',
             (confirmation) => client.sendScore(intent, confirmation),
           );

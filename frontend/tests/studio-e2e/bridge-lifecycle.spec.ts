@@ -283,6 +283,90 @@ test('clears Explore drafts on confirmed same-run resets from Score, REST and MC
   }
 });
 
+test('rejects Play while previewing and keeps the exact capture available for live playback', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const graph = createStudioExploreExample('queue');
+  const sceneId = randomUUID();
+  getStudioProject(graph)!.scenes.push({ id: sceneId, name: 'Preview check', frameCount: 90 });
+  const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'play-preview-conflict.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = bridgeClient(request, 'rest');
+    const mcp = bridgeClient(request, 'mcp');
+    await openBridgeSettings(page, bridge);
+    await page.getByLabel('MCP access', { exact: true }).selectOption('write');
+    await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const saved = await rest<StudioDocument>({ path: studio });
+    type Run = { id: string; status: string; state: StudioRunState; snapshotId: number };
+    const started = await rest<Run>({
+      path: `${studio}/runs`,
+      method: 'POST',
+      data: { baseVersion: saved.body.baseVersion, durationSeconds: 10 },
+    });
+    expect(started.status).toBe(201);
+    const path = `${studio}/runs/${started.body.id}`;
+    const read = () => rest<Run>({ path });
+    const control = { path: `${path}/controls`, method: 'POST' as const };
+    const position = { sceneId, frame: 15 };
+    expect((await rest({ ...control, data: { kind: 'preview', position } })).status).toBe(200);
+    await expect.poll(read).toMatchObject({
+      status: 200,
+      body: { status: 'paused', snapshotId: expect.any(Number), state: { preview: { position } } },
+    });
+    const preview = await read();
+    const reserved = await rest<{ operationId: string }>({
+      path: '/operations',
+      method: 'POST',
+      data: {},
+    });
+    expect(reserved.status).toBe(201);
+    const rejectedPlay = {
+      ...control,
+      operationId: reserved.body.operationId,
+      data: { kind: 'play' },
+    };
+    const rejected = await rest(rejectedPlay);
+    expect(rejected.status).toBe(409);
+    expect(rejected.body).toEqual({ error: 'Leave Studio preview before playing.' });
+    expect(await mcp(rejectedPlay)).toEqual(rejected);
+    expect(await read()).toEqual(preview);
+
+    expect((await mcp({ ...control, data: { kind: 'leave-preview' } })).status).toBe(200);
+    const playOperation = await rest<{ operationId: string }>({
+      path: '/operations',
+      method: 'POST',
+      data: {},
+    });
+    expect(playOperation.status).toBe(201);
+    const play = { ...rejectedPlay, operationId: playOperation.body.operationId };
+    const played = await rest<Run>(play);
+    expect(played).toMatchObject({
+      status: 200,
+      body: { id: started.body.id, status: 'running', state: { status: 'running' } },
+    });
+    expect(played.body.state.preview).toBeUndefined();
+    expect(await mcp(play)).toEqual(played);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('revokes Studio browser authority across grants, vault lock, unlock, and tab close', async ({
   page,
   playwright,

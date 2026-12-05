@@ -91,6 +91,8 @@ Read `baseVersion` from `GET /studio` before submitting a start. A stale version
 
 To start at a saved Score position, pass `start: {sceneId, frame}` or `start: {markerId}`. Select the model and physics starting conditions with `scenarioId` and `physicsScenarioId` independently. The new capture starts paused at simulation tick zero. Play runs the destination arrival and its cues. Reset returns to that position and those starting conditions.
 
+`play` returns after the Worker accepts the command. During a Score preview it returns 409 and preserves the published preview and its snapshot ID. Send `leave-preview` before Play to resume the same capture. Missing Play confirmation returns 504 after 10 seconds, and playback may have started. Check the original operation receipt and the current run before issuing a fresh command.
+
 ### Replace a Score preview
 
 Check `capabilities.replacePreview` in `GET /studio`. Use **Read + write** to send `preview` with a `position` through the active run's controls. Poll its run GET until `state.preview.position` matches the requested scene and frame. Read `snapshotId` and the run ID from the same response, and read the current saved `baseVersion` from `GET /studio`. Use them in **POST** `/diagrams/{diagramId}/studio/runs`. This body starts at frame 17 of the specified saved scene.

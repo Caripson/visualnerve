@@ -13,6 +13,7 @@ import type { StudioPhysicsCommand } from '../studio/physics-definition';
 import type { StudioScoreIntent } from '../studio/score-runtime';
 
 type AcknowledgedCommand =
+  | Omit<Extract<StudioWorkerCommand, { kind: 'studio-play-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-physics-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-activation-command' }>, 'requestId'>
   | Omit<Extract<StudioWorkerCommand, { kind: 'studio-explain-command' }>, 'requestId'>
@@ -263,7 +264,7 @@ export function createStudioSimulationClient(
   }
 
   async function sendInput(
-    command: Exclude<AcknowledgedCommand, { kind: 'studio-replay' }>,
+    command: Exclude<AcknowledgedCommand, { kind: 'studio-replay' | 'studio-play-command' }>,
     signal?: AbortSignal,
   ) {
     const result = await sendAcknowledged(command, signal);
@@ -280,6 +281,11 @@ export function createStudioSimulationClient(
   return {
     send,
     sendReset,
+    sendPlay: async (signal?: AbortSignal) => {
+      const result = await sendAcknowledged({ kind: 'studio-play-command' }, signal);
+      if (result.kind !== 'studio-play-result')
+        throw new StorageError(500, 'Studio sent an invalid Play response.');
+    },
     sendPhysics: (command: StudioPhysicsCommand, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-physics-command', command }, signal),
     sendActivation: (intent: StudioActivationIntent, signal?: AbortSignal) =>

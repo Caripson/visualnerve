@@ -50,6 +50,7 @@ let activeReplay:
 let loadingStudio: Promise<boolean> | undefined;
 const post = (update: WorkerUpdate | StudioWorkerUpdate) => scope.postMessage(update);
 const studioInputResults = {
+  'studio-play-command': 'studio-play-result',
   'studio-physics-command': 'studio-physics-result',
   'studio-activation-command': 'studio-activation-result',
   'studio-explain-command': 'studio-explain-result',
@@ -280,11 +281,25 @@ function handleStudioCommand(
       return;
     }
     switch (command.kind) {
-      case 'studio-play': {
+      case 'studio-play':
+      case 'studio-play-command': {
         const exploreTarget = studio.pausedExploreTarget;
         const wasPlaying = studio.running && exploreTarget === undefined;
-        studioHistory.apply(studio, command);
+        try {
+          studioHistory.apply(studio, { kind: 'studio-play' });
+        } catch (error) {
+          if (command.kind !== 'studio-play-command' || !(error instanceof StorageError))
+            throw error;
+          post({
+            kind: 'studio-play-result',
+            requestId: command.requestId,
+            error: { status: error.status, message: error.message },
+          });
+          return;
+        }
         if (!wasPlaying && studio.running) startStudioPacing(studio, exploreTarget);
+        if (command.kind === 'studio-play-command')
+          inputResult = { kind: 'studio-play-result', requestId: command.requestId };
         break;
       }
       case 'studio-pause':

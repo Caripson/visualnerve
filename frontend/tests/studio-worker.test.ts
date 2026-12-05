@@ -751,6 +751,29 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     return update.state;
   };
 
+  it('reports a Play rejection without publishing an error for the Score preview', () => {
+    send({ kind: 'studio-start', capture: capture() });
+    send({ kind: 'studio-preview', position: normal(5) });
+    const preview = state();
+    expect(preview.preview?.position).toEqual(normal(5));
+    const before = messages.length;
+    send({ kind: 'studio-play-command', requestId: 'play-in-preview' });
+    expect(messages.slice(before)).toEqual([
+      {
+        kind: 'studio-play-result',
+        requestId: 'play-in-preview',
+        error: { status: 409, message: 'Leave Studio preview before playing.' },
+      },
+    ]);
+    expect(state()).toEqual(preview);
+
+    send({ kind: 'studio-leave-preview' });
+    send({ kind: 'studio-play-command', requestId: 'play-live' });
+    expect(messages.at(-1)).toEqual({ kind: 'studio-play-result', requestId: 'play-live' });
+    expect(state().status).toBe('running');
+    expect(state().preview).toBeUndefined();
+  });
+
   it('confirms ordered Score inputs and leaves a completed run replayable after rejecting more inputs', async () => {
     const config = capture();
     config.options.animated = false;
