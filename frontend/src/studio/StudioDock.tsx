@@ -314,6 +314,7 @@ interface Gesture {
   group?: StudioPanelTabGroup;
   source: StudioPanelStateV1;
   origin: StudioPanelStateV1;
+  startingZone?: StudioPanelPlacement;
   startX: number;
   startY: number;
 }
@@ -400,6 +401,15 @@ function dropPlacement(bounds: DOMRect, x: number, y: number): StudioPanelPlacem
   if (y < bounds.top + stack) return 'top';
   if (y > bounds.bottom - stack) return 'bottom';
   return 'floating';
+}
+
+function dropDockEdge(
+  gesture: { startingZone?: StudioPanelPlacement },
+  zone: StudioPanelPlacement | undefined,
+): SurfacePlacement | undefined {
+  // An edge becomes a dock target only after leaving the zone where the drag began.
+  if (zone !== gesture.startingZone) gesture.startingZone = undefined;
+  return zone !== 'floating' && zone !== gesture.startingZone ? zone : undefined;
 }
 
 function fitFloating(rect: FloatingRect, bounds: Bounds): FloatingRect {
@@ -1279,6 +1289,10 @@ export function StudioDock({
     const source = layout.panels[id];
     const origin = { ...source, floating: fitFloating(source.floating, dimensions) };
     if (kind === 'dock-size') origin.size = resizeLimits(id, origin.placement).size;
+    const bounds =
+      kind === 'panel-move' && source.placement === 'floating'
+        ? body.current?.getBoundingClientRect()
+        : undefined;
     drag.current = {
       id,
       pointerId: event.pointerId,
@@ -1286,6 +1300,7 @@ export function StudioDock({
       group,
       source,
       origin,
+      startingZone: bounds && dropPlacement(bounds, event.clientX, event.clientY),
       startX: event.clientX,
       startY: event.clientY,
     };
@@ -1444,15 +1459,8 @@ export function StudioDock({
       }
       const { clientX, clientY } = event;
       const zone = dropPlacement(bounds, clientX, clientY);
-      // Moving inside the edge where a floating window was grabbed should translate it.
-      if (zone !== active.startingZone) active.startingZone = undefined;
-      const edge =
-        zone &&
-        zone !== 'floating' &&
-        zone !== active.startingZone &&
-        availableSurfacePlacements.includes(zone)
-          ? zone
-          : undefined;
+      const dockEdge = dropDockEdge(active, zone);
+      const edge = dockEdge && availableSurfacePlacements.includes(dockEdge) ? dockEdge : undefined;
       if (active.origin) {
         const rect =
           zone && !edge
@@ -1526,6 +1534,11 @@ export function StudioDock({
         setDrop(undefined);
         return;
       }
+      if (!bounds?.width || !bounds.height) return;
+      const zone = dropPlacement(bounds, event.clientX, event.clientY);
+      const movingFloat =
+        active.source.placement === 'floating' && regular && (!group || !!active.group);
+      const edge = movingFloat ? dropDockEdge(active, zone) : undefined;
       const header = active.group
         ? undefined
         : document
@@ -1545,10 +1558,7 @@ export function StudioDock({
         }
         return;
       }
-      if (!bounds?.width || !bounds.height) return;
-      const placement = dropPlacement(bounds, event.clientX, event.clientY);
-      const movingFloat =
-        active.source.placement === 'floating' && regular && (!group || !!active.group);
+      const placement = movingFloat && zone ? (edge ?? 'floating') : zone;
       const floating =
         placement === 'floating'
           ? movingFloat

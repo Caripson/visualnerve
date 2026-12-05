@@ -44,6 +44,75 @@ function plainHeaderPoint(header: Locator) {
   });
 }
 
+async function moveAlongTopAndDock(page: Page, target: Locator) {
+  const dock = page.locator('.studio-dock-body');
+  const header = target.locator('.studio-dock-panel-header').first();
+  const top = dock.locator('[data-dock-zone="top"]');
+  const body = (await dock.boundingBox())!;
+  const edgeDepth = Math.min(56, body.height * 0.2);
+  const initial = (await target.boundingBox())!;
+  const from = await plainHeaderPoint(header);
+  expect(from.y).toBeLessThan(body.y + edgeDepth);
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(from.x + 80, from.y, { steps: 10 });
+    await expect(top).toHaveAttribute('data-active', 'false');
+    expect((await target.boundingBox())!.x).toBeCloseTo(initial.x + 80, 0);
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(target).toHaveAttribute('data-dock', 'floating');
+  expect((await target.boundingBox())!.x).toBeCloseTo(initial.x + 80, 0);
+
+  const moved = await plainHeaderPoint(header);
+  await page.mouse.move(moved.x, moved.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(moved.x + 30, body.y + edgeDepth + 30, { steps: 10 });
+    await expect(top).toHaveAttribute('data-active', 'false');
+    await page.mouse.move(moved.x + 30, moved.y, { steps: 10 });
+    await expect(top).toHaveAttribute('data-active', 'true');
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(target).toHaveAttribute('data-dock', 'top');
+}
+
+test('moves a floating utility panel along the top edge and docks after re-entering', async ({
+  page,
+}) => {
+  await openStudio(page);
+  const inspector = panel(page, 'Inspector');
+  await inspector.getByRole('combobox', { name: 'Dock Inspector panel' }).selectOption('floating');
+  await expect(inspector).toHaveAttribute('data-dock', 'floating');
+  await moveAlongTopAndDock(page, inspector);
+  await expect(
+    inspector.getByRole('button', { name: 'Move Inspector panel', exact: true }),
+  ).toBeFocused();
+});
+
+test('moves a floating tab group along the top edge and docks both tabs after re-entering', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await groupCodeWithScore(page);
+  const code = panel(page, 'Code');
+  const frame = code.getByLabel('Frame for code', { exact: true });
+  await frame.fill('17');
+  await code.getByRole('button', { name: 'Move Code panel', exact: true }).press('Alt+Shift+f');
+  await expect(code).toHaveAttribute('data-dock', 'floating');
+  const grip = code.getByRole('button', { name: 'Move floating Code panel', exact: true });
+  for (let move = 0; move < 4; move++) await grip.press('Shift+ArrowUp');
+  await moveAlongTopAndDock(page, code);
+  await expect(frame).toHaveValue('17');
+  const codeTab = code.getByRole('tab', { name: 'Code', exact: true });
+  await expect(codeTab).toHaveAttribute('aria-selected', 'true');
+  await codeTab.press('ArrowLeft');
+  await expect(panel(page, 'Score')).toHaveAttribute('data-dock', 'top');
+});
+
 test('groups by drag and keeps Code mounted through tab switching, folding and moves', async ({
   page,
 }) => {
