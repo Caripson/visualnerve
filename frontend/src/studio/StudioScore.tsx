@@ -111,6 +111,8 @@ interface SpanDrag {
   scrollLeft: number;
   pixelsPerFrame: number;
   pendingTap: boolean;
+  movedHorizontally: boolean;
+  movedVertically: boolean;
 }
 
 interface ScoreTimeline {
@@ -130,6 +132,7 @@ interface SpanSelection {
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const zoomLevels = [50, 100, 150, 200, 300];
 const pointSize = 24;
+const spanDragThresholdPx = 3;
 
 type ScoreEventKind = 'markers' | 'cues';
 type EditablePointKind = ScoreEventKind | 'tempo' | 'transition';
@@ -1491,17 +1494,28 @@ export function StudioScore({
       scrollLeft: scrollport.current?.scrollLeft ?? 0,
       pixelsPerFrame,
       pendingTap,
+      movedHorizontally: false,
+      movedVertically: false,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     if (!pendingTap) selectSpan(span, selection);
   };
 
   const rangesAtPointer = (event: PointerEvent, drag: SpanDrag) => {
-    const deltaPx =
-      event.clientX - drag.clientX + (scrollport.current?.scrollLeft ?? 0) - drag.scrollLeft;
-    const frames = Math.abs(deltaPx) < 3 ? 0 : Math.round(deltaPx / drag.pixelsPerFrame);
+    const pointerX = event.clientX - drag.clientX;
+    const pointerY = event.clientY - drag.clientY;
+    // Selection may scroll or reflow Score before pointerup. Only pointer motion starts a drag.
+    drag.movedHorizontally ||= Math.abs(pointerX) >= spanDragThresholdPx;
+    drag.movedVertically ||= Math.abs(pointerY) >= spanDragThresholdPx;
+    if (!drag.movedHorizontally && !drag.movedVertically) return;
+
+    const deltaPx = drag.movedHorizontally
+      ? pointerX + (scrollport.current?.scrollLeft ?? 0) - drag.scrollLeft
+      : 0;
+    const frames =
+      Math.abs(deltaPx) < spanDragThresholdPx ? 0 : Math.round(deltaPx / drag.pixelsPerFrame);
     let rows = 0;
-    if (drag.mode === 'move') {
+    if (drag.mode === 'move' && drag.movedVertically) {
       for (const [id, track] of tracks.current) {
         const { top, bottom } = track.getBoundingClientRect();
         if (top <= event.clientY && event.clientY < bottom) {
@@ -1511,17 +1525,15 @@ export function StudioScore({
         }
       }
     }
-    return {
-      edits: offsetRanges(timeline, drag.spans, drag.mode, frames, rows),
-      moved: rows !== 0 || Math.abs(deltaPx) >= 3 || Math.abs(event.clientY - drag.clientY) >= 3,
-    };
+    return offsetRanges(timeline, drag.spans, drag.mode, frames, rows);
   };
 
   const updateDrag = (event: PointerEvent) => {
     const drag = gesture.current;
     if (!drag || drag.pointerId !== event.pointerId || drag.timeline !== timeline) return;
-    const { edits, moved } = rangesAtPointer(event, drag);
-    if (drag.pendingTap && moved) {
+    const edits = rangesAtPointer(event, drag);
+    if (!edits) return;
+    if (drag.pendingTap) {
       drag.pendingTap = false;
       selectSpan(drag.anchor, drag.spans);
     }
@@ -1535,14 +1547,12 @@ export function StudioScore({
     if (!drag || drag.pointerId !== event.pointerId) return;
     cancelDrag();
     if (!apply || drag.timeline !== timeline) return;
-    const { edits, moved } = rangesAtPointer(event, drag);
-    if (drag.pendingTap) {
-      if (!moved) {
-        spanTap(drag.anchor, !!onUpdateSpans && multiple);
-        return;
-      }
-      selectSpan(drag.anchor, drag.spans);
+    const edits = rangesAtPointer(event, drag);
+    if (!edits) {
+      if (drag.pendingTap) spanTap(drag.anchor, !!onUpdateSpans && multiple);
+      return;
     }
+    if (drag.pendingTap) selectSpan(drag.anchor, drag.spans);
     commitRanges(edits);
   };
 

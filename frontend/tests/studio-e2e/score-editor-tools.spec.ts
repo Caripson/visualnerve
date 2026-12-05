@@ -93,6 +93,107 @@ function stageArtwork(page: Page, id: string) {
   return page.locator(`.studio-stage-viewport [data-sprite-id="${id}"]`);
 }
 
+test('requires pointer movement before a Score span can move', async ({ page }) => {
+  const { envelope, channelId } = scoreFixture();
+  const project = authored(envelope);
+  const [span, , concurrent] = project.spans;
+  const sceneId = project.scenes[0].id;
+  const destination = randomUUID();
+  project.channels.push({ id: destination, sceneId, name: 'Destination lane' });
+  project.channels.push(
+    ...Array.from({ length: 10 }, (_, index) => ({
+      id: randomUUID(),
+      sceneId,
+      name: `Extra lane ${index + 1}`,
+    })),
+  );
+  await openScore(page, envelope);
+  const scrollport = page.getByRole('region', { name: 'Score channels and frames', exact: true });
+  const spanCell = scrollport.locator(`[data-span-id="${span.id}"]`);
+  const spanButton = spanCell.getByRole('button');
+  const originalLane = scrollport.locator(`[data-channel-id="${channelId}"]`);
+  const destinationLane = scrollport.locator(`[data-channel-id="${destination}"]`);
+  const grabSpan = async () => {
+    await scrollport.evaluate((scroll) => {
+      scroll.scrollTop = 0;
+      scroll.scrollLeft = 0;
+    });
+    await spanButton.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await spanButton.boundingBox())!;
+    const pointer = { x: x + width / 2, y: y + height / 2 };
+    await page.mouse.move(pointer.x, pointer.y);
+    await page.mouse.down();
+    await expect(spanButton).toHaveAttribute('aria-pressed', 'true');
+    return pointer;
+  };
+  // Selection can scroll Score. Put a different lane under the held pointer on purpose.
+  const scrollToLaneUnderPointer = async (clientY: number, horizontalPixels: number) => {
+    await destinationLane.evaluate(
+      (lane, { clientY, horizontalPixels }) => {
+        const scroll = lane.closest('.studio-score-scroll')!;
+        const bounds = lane.getBoundingClientRect();
+        scroll.scrollTop += bounds.top + bounds.height / 2 - clientY;
+        scroll.scrollLeft += horizontalPixels;
+      },
+      { clientY, horizontalPixels },
+    );
+    await expect
+      .poll(() =>
+        destinationLane.evaluate((lane, clientY) => {
+          const bounds = lane.getBoundingClientRect();
+          return bounds.top <= clientY && clientY < bounds.bottom;
+        }, clientY),
+      )
+      .toBe(true);
+  };
+
+  await test.step('stationary selection keeps the original lane and frame range', async () => {
+    const pointer = await grabSpan();
+    await scrollToLaneUnderPointer(pointer.y, 20);
+    await page.mouse.up();
+    await expect(originalLane.locator(`[data-span-id="${span.id}"]`)).toHaveCount(1);
+    expect(authored(await exportStudio(page)).spans).toEqual(project.spans);
+  });
+
+  const pixelsPerFrame = (await spanCell.boundingBox())!.width / (span.endFrame - span.firstFrame);
+  await test.step('horizontal motion includes horizontal scroll and keeps the lane', async () => {
+    const pointer = await grabSpan();
+    await scrollToLaneUnderPointer(pointer.y, 2 * pixelsPerFrame);
+    await page.mouse.move(pointer.x + 2 * pixelsPerFrame, pointer.y);
+    await page.mouse.up();
+    await expect(spanButton).toHaveAccessibleName(
+      'Scheduled drawing, Editing lane, frames 4 through 9',
+    );
+  });
+
+  await test.step('vertical motion changes lane and keeps the frame range', async () => {
+    const pointer = await grabSpan();
+    await scrollToLaneUnderPointer(pointer.y + 8, 20);
+    await page.mouse.move(pointer.x, pointer.y + 8);
+    await page.mouse.up();
+    await expect(spanButton).toHaveAccessibleName(
+      'Scheduled drawing, Destination lane, frames 4 through 9',
+    );
+  });
+
+  await spanButton.press('ArrowUp');
+  await spanButton.press('ArrowLeft');
+  await expect(spanButton).toHaveAccessibleName(
+    'Scheduled drawing, Editing lane, frames 3 through 8',
+  );
+  await page.getByRole('button', { name: 'Select multiple spans', exact: true }).tap();
+  const concurrentButton = scrollport
+    .locator(`[data-span-id="${concurrent.id}"]`)
+    .getByRole('button');
+  await concurrentButton.tap();
+  await expect(concurrentButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(spanButton).toHaveAttribute('aria-pressed', 'true');
+  expect(authored(await exportStudio(page)).spans).toEqual([
+    { ...span, firstFrame: 3, endFrame: 9 },
+    ...project.spans.slice(1),
+  ]);
+});
+
 test('hides and solos channels only in the editor even while a Score run is paused', async ({
   page,
 }) => {

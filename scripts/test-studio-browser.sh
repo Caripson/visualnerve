@@ -25,5 +25,6 @@ exec npm run test:e2e -- --config playwright.studio.config.ts \
   explore.spec.ts \
   physics-controls.spec.ts \
   property-sources.spec.ts \
+  score-editor-tools.spec.ts \
   score-replay.spec.ts \
   stage-artwork.spec.ts
