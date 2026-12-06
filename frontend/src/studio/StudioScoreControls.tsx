@@ -9,6 +9,7 @@ import {
   type StudioScoreIntent,
   type StudioScorePosition,
   type StudioScoreSnapshot,
+  type StudioScoreStart,
 } from './score-runtime';
 import {
   parseScoreFrame,
@@ -38,6 +39,7 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   project: StudioProjectV1;
   sceneId: string;
   snapshot?: StudioScoreSnapshot;
+  capture?: { id: string; resetRevision: number; start?: StudioScoreStart };
   modelTick?: number;
   status?: 'paused' | 'running' | 'completed' | 'failed';
   scenario?: ScoreScenarioChoice;
@@ -46,7 +48,7 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   pausedOnBehaviorFault?: boolean;
   preview?: StudioScorePosition;
   error?: string;
-  onPlay: (markerId?: string) => void;
+  onPlay: (markerId?: string | null) => void;
   onPause: () => void;
   onReset: () => void;
   onReplay?: () => void;
@@ -58,6 +60,8 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   onLeavePreview: () => void;
   onStartFromPreview?: () => void;
 }
+
+const capturedStartValue = 'captured-start';
 
 function ScoreScenarioSelect({
   choice,
@@ -219,6 +223,7 @@ export function StudioScoreControls({
   project,
   sceneId,
   snapshot,
+  capture,
   modelTick = 0,
   status,
   scenario,
@@ -246,12 +251,29 @@ export function StudioScoreControls({
   onRemoveCue,
 }: StudioScoreControlsProps) {
   const [selectedMarker, setSelectedMarker] = useState('');
+  const [startChoice, setStartChoice] = useState<{ boundary: string; value: string }>();
   const [draft, setDraft] = useState<{ sceneId: string; frame: string }>();
   const scenes = new Map(project.scenes.map((scene) => [scene.id, scene]));
   const scene = scenes.get(sceneId);
   if (!scene) return null;
 
   const markers = project.markers ?? [];
+  const choosingStart = !snapshot?.started;
+  const boundary = capture ? `${capture.id}:${capture.resetRevision}` : '';
+  const captureStart = capture?.start;
+  const capturedMarker = captureStart && 'markerId' in captureStart ? captureStart.markerId : '';
+  const openingSelection = !captureStart
+    ? ''
+    : markers.some(({ id }) => id === capturedMarker)
+      ? capturedMarker
+      : capturedStartValue;
+  const startMarker =
+    startChoice?.boundary === boundary &&
+    (!startChoice.value ||
+      startChoice.value === openingSelection ||
+      markers.some(({ id }) => id === startChoice.value))
+      ? startChoice.value
+      : openingSelection;
   const markerId = markers.some(({ id }) => id === selectedMarker) ? selectedMarker : '';
   const livePosition = snapshot?.position;
   const liveScene = livePosition && scenes.get(livePosition.sceneId);
@@ -283,7 +305,11 @@ export function StudioScoreControls({
           <button
             type="button"
             disabled={running || !!preview || !!snapshot?.fault || pausedOnBehaviorFault}
-            onClick={() => onPlay(snapshot?.started ? undefined : markerId || undefined)}
+            onClick={() =>
+              onPlay(
+                choosingStart && startMarker !== openingSelection ? startMarker || null : undefined,
+              )
+            }
           >
             <Play size={14} aria-hidden="true" />
             Play
@@ -355,10 +381,17 @@ export function StudioScoreControls({
           <select
             aria-label="Score marker"
             disabled={pausedOnBehaviorFault}
-            value={markerId}
-            onChange={(event) => setSelectedMarker(event.target.value)}
+            value={choosingStart ? startMarker : markerId}
+            onChange={(event) => {
+              const { value } = event.currentTarget;
+              if (choosingStart) setStartChoice({ boundary, value });
+              setSelectedMarker(value === capturedStartValue ? '' : value);
+            }}
           >
-            <option value="">{snapshot?.started ? 'Choose marker' : 'Scene start'}</option>
+            <option value="">{choosingStart ? 'Scene start' : 'Choose marker'}</option>
+            {choosingStart && openingSelection === capturedStartValue && (
+              <option value={capturedStartValue}>Captured start</option>
+            )}
             {markers.map((marker) => (
               <option key={marker.id} value={marker.id}>
                 {scoreMarkerLabel(marker, scenes, sceneId)}

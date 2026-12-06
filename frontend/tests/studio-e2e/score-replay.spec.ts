@@ -1,10 +1,13 @@
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type {
   StudioReplayVerification,
+  StudioRunState,
   StudioWorkerCommand,
   StudioWorkerUpdate,
 } from '../../src/simulation/protocol';
+import type { StudioEnvelope } from '../../src/studio/document';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 import {
   actor,
@@ -16,6 +19,134 @@ import {
 } from './scripted-stage';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
+
+test('starts Score at a newly selected marker or scene start after Reset', async ({ page }) => {
+  await openWorkspace(page);
+  const project = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
+  const sequence = authored(project);
+  const [openingCue, laterCue] = sequence.cues!;
+  const laterMarker = sequence.markers![1];
+  openingCue.action = { kind: 'wait', signal: 'openingOnly' };
+  laterCue.action = { kind: 'wait', signal: 'laterOnly' };
+  const scenarioId = 'opening-checkout';
+  const work = project.graph.simulation!.nodes.find(({ type }) => type === 'work')!;
+  project.graph.simulation!.scenarios = [
+    {
+      id: scenarioId,
+      name: 'Two cashiers',
+      overrides: { nodes: { [work.id]: { work: { capacity: 2 } } } },
+    },
+  ];
+  const physicsScenarioId = crypto.randomUUID();
+  sequence.physics = { id: crypto.randomUUID(), pixelsPerMetre: 100, gravityMps2: 9.81 };
+  sequence.bodies = [];
+  sequence.physicsScenarios = [{ id: physicsScenarioId, name: 'Empty Stage', initialBodyIds: [] }];
+  const probe = await page.evaluateHandle(() => {
+    const NativeWorker = window.Worker;
+    const starts: {
+      runId?: string;
+      seed: number;
+      durationSeconds: number;
+      scenarioId?: string;
+      physicsScenarioId?: string;
+    }[] = [];
+    let state: StudioRunState | undefined;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
+          if (data.kind === 'studio-state') state = data.state;
+        });
+      }
+
+      postMessage(message: StudioWorkerCommand) {
+        if (message.kind === 'studio-start') {
+          const { runId, seed, durationSeconds, scenarioId } = message.capture.options;
+          starts.push({
+            runId,
+            seed,
+            durationSeconds,
+            scenarioId,
+            physicsScenarioId: message.capture.physicsScenarioId,
+          });
+        }
+        super.postMessage(message);
+      }
+    };
+    return {
+      starts: () => [...starts],
+      arrivals: () => state?.trace.filter(({ kind }) => kind === 'arrival' || kind === 'cue'),
+    };
+  });
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'choose-score-start.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  const saved = await exportStudio(page);
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await score
+    .getByRole('combobox', { name: 'Score scenario', exact: true })
+    .selectOption(scenarioId);
+  await score
+    .getByRole('combobox', { name: 'Physics scenario', exact: true })
+    .selectOption(physicsScenarioId);
+  const marker = score.getByRole('combobox', { name: 'Score marker', exact: true });
+  const play = score.getByRole('button', { name: 'Play', exact: true });
+  const pause = score.getByRole('button', { name: 'Pause', exact: true });
+  const reset = async () => {
+    await score.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+  };
+  const playAt = async (frame: number, signal: string) => {
+    await play.click();
+    await expect(score.getByText(`Live frame ${frame}`, { exact: true })).toBeVisible();
+    await expect(score.getByText(`Waiting for ${signal}`, { exact: true })).toBeVisible();
+  };
+  await playAt(0, 'openingOnly');
+  const initial = await probe.evaluate((value) => value.starts());
+  expect(initial).toHaveLength(1);
+  expect(initial[0]).toMatchObject({ scenarioId, physicsScenarioId });
+
+  await pause.click();
+  await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+  await marker.selectOption(laterMarker.id);
+  await playAt(0, 'openingOnly');
+  expect(await probe.evaluate((value) => value.starts())).toEqual(initial);
+
+  await reset();
+  await expect(marker).toHaveValue('');
+  await marker.selectOption(laterMarker.id);
+  await playAt(30, 'laterOnly');
+  const afterMarker = await probe.evaluate((value) => value.starts());
+  expect(afterMarker).toHaveLength(2);
+  const { runId: initialRunId, ...captureOptions } = initial[0];
+  const { runId: markerRunId, ...markerOptions } = afterMarker[1];
+  expect(markerRunId).not.toBe(initialRunId);
+  expect(markerOptions).toEqual(captureOptions);
+  expect(await probe.evaluate((value) => value.arrivals())).toEqual([
+    expect.objectContaining({ kind: 'arrival', via: 'start', markerId: laterMarker.id, tick: 0 }),
+    expect.objectContaining({ kind: 'cue', cueId: laterCue.id, tick: 0 }),
+  ]);
+
+  await reset();
+  await expect(marker).toHaveValue(laterMarker.id);
+  await playAt(30, 'laterOnly');
+  expect(await probe.evaluate((value) => value.starts())).toEqual(afterMarker);
+
+  await reset();
+  await marker.selectOption('');
+  await playAt(0, 'openingOnly');
+  expect(await probe.evaluate((value) => value.starts())).toHaveLength(3);
+  expect(await probe.evaluate((value) => value.arrivals())).toEqual([
+    expect.objectContaining({ kind: 'arrival', via: 'start', tick: 0 }),
+    expect.objectContaining({ kind: 'cue', cueId: openingCue.id, tick: 0 }),
+  ]);
+  const after = await exportStudio(page);
+  expect(authored(after)).toEqual(authored(saved));
+  expect(after.graph.simulation).toEqual(saved.graph.simulation);
+  await probe.dispose();
+});
 
 test('keeps queue, Score and physics deterministic with sparse or suspended display callbacks', async ({
   page,

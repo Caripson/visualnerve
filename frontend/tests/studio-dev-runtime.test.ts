@@ -402,6 +402,67 @@ it('never publishes an idle preview candidate that is cancelled before worker co
   }
 });
 
+it('keeps the Ready Score run and its lease when Reset supersedes a new start', async () => {
+  const { db, graph, diagramId, position, service, workers, cleanup, requests, held, projectOf } =
+    await studioPreviewFixture();
+  try {
+    const markerId = crypto.randomUUID();
+    projectOf(graph)!.markers = [{ id: markerId, name: 'Later', ...position }];
+    await db.diagrams.put(graph.diagram);
+    await service.startStudio(graph);
+    workers[0].ack();
+    const original = service.studioView(diagramId)!;
+    const ownership = [...held];
+    const input = { start: { markerId } };
+    const ready = {
+      runId: original.id,
+      snapshotId: original.snapshotId,
+      resetRevision: original.resetRevision,
+      isCurrent: () => true,
+    };
+    const start = service.startStudioFromReady(graph, input, ready);
+    const cancelled = expect(start).rejects.toMatchObject({ status: 409 });
+    await vi.waitFor(() => expect(workers).toHaveLength(2));
+    expect(service.studioView(diagramId)).toBe(original);
+    await service.controlStudio(diagramId, original.id, { kind: 'studio-reset' });
+    await cancelled;
+    workers[1].ack();
+    const reset = service.studioView(diagramId)!;
+    expect(reset).toMatchObject({
+      id: original.id,
+      resetRevision: original.resetRevision + 1,
+      state: { tick: 0, score: { started: false, position: { frame: 0 } } },
+    });
+    expect(workers.map(({ terminated }) => terminated)).toEqual([false, true]);
+    expect(requests).toEqual(ownership);
+    expect([...held]).toEqual(ownership);
+
+    await expect(
+      service.startStudioFromReady(graph, input, { ...ready, snapshotId: reset.snapshotId }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('Ready Score run changed'),
+    });
+    await service.controlStudio(diagramId, original.id, {
+      kind: 'studio-input',
+      intent: { kind: 'signal', signal: 'queued at Ready' },
+    });
+    const queued = service.studioView(diagramId)!;
+    await expect(
+      service.startStudioFromReady(graph, input, {
+        ...ready,
+        snapshotId: queued.snapshotId,
+        resetRevision: queued.resetRevision,
+      }),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining('queued input') });
+    expect(service.studioView(diagramId)).toBe(queued);
+    expect(queued.state?.pendingInputs).toBe(1);
+    expect(workers).toHaveLength(2);
+  } finally {
+    await cleanup();
+  }
+});
+
 it('rejects stale captured sources and rechecks the saved revision after candidate acknowledgement', async () => {
   const { db, service, workers, graph, diagramId, position, pausedPreview, cleanup } =
     await studioPreviewFixture();

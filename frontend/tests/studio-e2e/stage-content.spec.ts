@@ -417,6 +417,68 @@ test('cancels or saves inline Stage text with the keyboard in one Score edit', a
   expect(authored(await exportStudio(page))).toEqual(original);
 });
 
+test('resumes Stage drafts after Window and layout changes at the original Score frame', async ({
+  page,
+}) => {
+  const projectName = 'Caption across Studio panels';
+  const password = await openBlankStudio(page, projectName);
+  const original = authored(await exportStudio(page));
+  const stage = page.locator('.studio-dock-stage .studio-stage');
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  const text = stage.getByRole('textbox', { name: 'Text', exact: true });
+  const begin = async () => {
+    await stage.press('t');
+    await stage.getByRole('group', { name: 'Place text on Stage', exact: true }).press('Enter');
+    await expect(text).toBeFocused();
+  };
+
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await begin();
+  const caption = 'Stage text\nfrom the earlier frame';
+  await text.fill(caption);
+  await window.press('Enter');
+  await expect(window).toHaveAttribute('aria-expanded', 'true');
+  await expect(text).toHaveValue(caption);
+  const stageTools = page.getByRole('button', { name: 'Stage tools', exact: true });
+  await stageTools.press('Enter');
+  await expect(stage.getByRole('group', { name: 'Stage tools', exact: true })).toBeHidden();
+  await expect(text).toHaveValue(caption);
+  await stageTools.press('Enter');
+  await expect(stage.getByRole('group', { name: 'Stage tools', exact: true })).toBeVisible();
+  await expect(text).toHaveValue(caption);
+  await page.getByRole('button', { name: 'Close Stage', exact: true }).press('Enter');
+  await expect(stage).toBeHidden();
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '20');
+  expect(authored(await exportStudio(page))).toEqual(original);
+
+  await window.press('Enter');
+  await page.getByRole('button', { name: 'Open Stage', exact: true }).press('Enter');
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue(caption);
+  await page.keyboard.press('Control+Enter');
+  await expect(text).toBeHidden();
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  const timed = authored(await exportStudio(page));
+  expect(timed.cast).toMatchObject([{ content: { kind: 'text', text: caption } }]);
+  expect(timed.sprites).toMatchObject([{ castId: timed.cast[0].id }]);
+  expect(timed.spans).toMatchObject([{ spriteId: timed.sprites[0].id, firstFrame: 10 }]);
+
+  await begin();
+  await text.fill('Session-only draft');
+  await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
+  await page.getByRole('button', { name: 'Lock now', exact: true }).click();
+  await unlockStudioWorkspace(page, password);
+  await expect(
+    page.getByRole('heading', { name: projectName, exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(stage).toBeVisible();
+  await expect(text).toBeHidden();
+  expect(authored(await exportStudio(page))).toEqual(timed);
+});
+
 test('preserves individual sprite fill and tint through Preview, Player and Stage export', async ({
   page,
 }) => {

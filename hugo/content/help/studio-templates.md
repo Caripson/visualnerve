@@ -40,6 +40,8 @@ In Score, **Alt-click** a channel's visibility control (**Option-click** on macO
 
 Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 
+In Build, you can close Stage from **Window** while working in another panel. Reopen Stage to continue typing in the same draft. When you create the sprite, it keeps the Score placement you chose before drawing.
+
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
 
 **Preview Stage** shows the scrubbed or running Score frame. When you open it before scrubbing or playing, it shows frame 0 of the first scene. A timed sprite appears when the playhead is inside its span.
@@ -140,5 +142,7 @@ Select **Light ball** on Stage. Open **Sprite Behaviors** in Inspector, select *
 7. Open **Window → Export Player package**, select the scene and your saved Explain step, and choose **Review package**. Choose **Open audience preview** to open the reviewed package in a separate Player tab. Open **Behavior sources** in Player and review and allow the included source for that session. Try the picture in **Free play** and choose **Explain** to see the saved step. Back in the editor, choose **Download Player package** to save the reviewed ZIP. [Player and publication guide](/help/presentations/)
 
 To compare a fresh playthrough with the current one, pause it and choose **Verify replay**. Use **Reset** to return to the captured starting state. After editing a saved project, use **Stop run** and **Play** to start with the new revision. Scrubbing **Preview frame** lets you inspect the picture and animation while retaining the live run position.
+
+When Score shows **Ready**, choose a **Score marker** or **Scene start** before pressing **Play** to change where the run starts. After **Pause**, **Play** continues from the paused position.
 
 Continue with [Studio recipes](/help/studio-recipes/) or the [Language Reference](/help/visual-nerve-script/#studio-events).

@@ -144,8 +144,16 @@ interface StudioExplainStartRequest {
   signal: AbortSignal;
   pauseAtStart?: boolean;
 }
+interface StudioReadyStartRequest {
+  runId: string;
+  snapshotId: number;
+  resetRevision: number;
+  isCurrent: () => boolean;
+  signal?: AbortSignal;
+}
 type StudioStartRequest =
   | (StudioPreviewRequest & { kind: 'preview'; position: StudioScorePosition })
+  | (StudioReadyStartRequest & { kind: 'ready' })
   | (StudioExplainStartRequest & { kind: 'explain' });
 interface LiveStudioRun {
   view: StudioSimulationView;
@@ -261,7 +269,11 @@ function requireHealthyStudioStart(view: StudioSimulationView) {
   if (failure !== undefined) throw new StorageError(500, failure);
 }
 
-function requireStudioStartup(view: StudioSimulationView, position?: StudioScorePosition) {
+function requireStudioStartup(
+  view: StudioSimulationView,
+  kind: StudioStartRequest['kind'],
+  position?: StudioScorePosition,
+) {
   requireHealthyStudioStart(view);
   const { state } = view;
   if (
@@ -275,9 +287,11 @@ function requireStudioStartup(view: StudioSimulationView, position?: StudioScore
   )
     throw new StorageError(
       500,
-      position
+      kind === 'preview'
         ? 'Studio worker did not initialize at the selected preview frame.'
-        : 'Studio worker did not initialize the new Explain run.',
+        : kind === 'ready'
+          ? 'Studio worker did not initialize at the selected Score start.'
+          : 'Studio worker did not initialize the new Explain run.',
     );
 }
 
@@ -462,6 +476,18 @@ export class SimulationService {
     );
   }
 
+  startStudioFromReady(
+    graph: Graph,
+    input: StudioSimulationStart,
+    request: StudioReadyStartRequest,
+  ): Promise<StudioSimulationView> {
+    return this.startStudioRun(
+      graph,
+      { ...input, baseVersion: graph.diagram.version },
+      { ...request, kind: 'ready' },
+    );
+  }
+
   startStudioForExplain(
     graph: Graph,
     input: StudioSimulationStart,
@@ -483,6 +509,7 @@ export class SimulationService {
     request?: StudioStartRequest,
   ): Promise<StudioSimulationView> {
     const preview = request?.kind === 'preview' ? request : undefined;
+    const ready = request?.kind === 'ready' ? request : undefined;
     const { id: diagramId, version: diagramVersion } = graph.diagram;
     if (!studioDevEnabled || collaborationPermissions.role(diagramId))
       throw new StorageError(
@@ -505,6 +532,31 @@ export class SimulationService {
     const previous = this.studioRuns.get(diagramId);
     function checkRequest(active: LiveStudioRun | undefined) {
       request?.signal?.throwIfAborted();
+      if (ready) {
+        if (!ready.isCurrent()) throw studioStartCancelled();
+        const state = active?.view.state;
+        if (
+          active !== previous ||
+          active?.view.id !== ready.runId ||
+          active.view.snapshotId !== ready.snapshotId ||
+          active.view.resetRevision !== ready.resetRevision ||
+          active.view.error ||
+          !active.client ||
+          state?.status !== 'paused' ||
+          state.preview ||
+          state.behaviorFault ||
+          state.score.started
+        )
+          throw new StorageError(
+            409,
+            'The Ready Score run changed. Choose its starting point again.',
+          );
+        if (state.pendingInputs)
+          throw new StorageError(
+            409,
+            'The Ready Score run has queued input. Play or reset it before choosing another start.',
+          );
+      }
       if (request?.kind === 'explain') {
         if (active !== previous || active?.view.id !== request.runId)
           throw new StorageError(409, 'The Score run changed while entering this Explain step.');
@@ -527,6 +579,18 @@ export class SimulationService {
         throw new StorageError(409, 'The paused Score preview changed. Preview the frame again.');
     }
     checkRequest(previous);
+    let startupPosition = preview?.position;
+    if (ready) {
+      const { start } = input;
+      const scene = project.scenes[0];
+      startupPosition = start
+        ? 'markerId' in start
+          ? project.markers?.find(({ id }) => id === start.markerId)
+          : start
+        : scene && { sceneId: scene.id, frame: 0 };
+      if (!startupPosition)
+        throw new StorageError(422, 'Choose a saved Score marker or the scene start.');
+    }
     if (preview) {
       if (input.baseVersion === undefined)
         throw new StorageError(428, 'Save the Studio project before starting from its preview.');
@@ -780,9 +844,16 @@ export class SimulationService {
             );
           }
         };
-        await this.awaitStudioStartup(entry, capture, request, signal, checkCandidate);
+        await this.awaitStudioStartup(
+          entry,
+          capture,
+          request,
+          signal,
+          checkCandidate,
+          startupPosition,
+        );
         await checkCandidate();
-        if (preview) requireStudioStartup(entry.view, preview.position);
+        if (preview || ready) requireStudioStartup(entry.view, request.kind, startupPosition);
         else requireHealthyStudioStart(entry.view);
         // Keep the existing cross-tab lease held until the replacement owns it.
         if (previous) {
@@ -850,6 +921,7 @@ export class SimulationService {
     request: StudioStartRequest,
     signal: AbortSignal,
     checkCandidate: () => Promise<void>,
+    startupPosition?: StudioScorePosition,
   ) {
     let inspect: (() => void) | undefined;
     const wait = (ready: (state: StudioRunState) => boolean, timeout: string) =>
@@ -893,14 +965,15 @@ export class SimulationService {
       this.updateStudioView(entry, update);
       inspect?.();
     });
-    const preview = request.kind === 'preview';
     await wait(
       () => true,
-      preview
+      request.kind === 'preview'
         ? 'Studio worker did not confirm the preview start.'
-        : 'Studio worker did not confirm the new Explain run.',
+        : request.kind === 'ready'
+          ? 'Studio worker did not confirm the selected Score start.'
+          : 'Studio worker did not confirm the new Explain run.',
     );
-    requireStudioStartup(entry.view, preview ? request.position : undefined);
+    requireStudioStartup(entry.view, request.kind, startupPosition);
     if (request.kind === 'explain' && request.pauseAtStart !== undefined) {
       await checkCandidate();
       signal.throwIfAborted();

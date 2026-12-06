@@ -202,6 +202,7 @@ import {
 } from './property-binding-authoring';
 import { StudioPropertyBindings } from './StudioPropertyBindings';
 import {
+  sameStudioScoreStart,
   studioScoreTicksPerSecond,
   type StudioMarker,
   type StudioScoreCue,
@@ -995,13 +996,14 @@ function StudioWorkspaceView({
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && (!previewPosition || !!stageEditPosition);
   const canAuthorStage = canEditStage && !run;
-  const activeStageMemberDraft =
-    canAuthorStage && layout.stageOpen && stageMemberDraft?.documentSession === documentSession
+  const retainedStageMemberDraft =
+    canAuthorStage && stageMemberDraft?.documentSession === documentSession
       ? stageMemberDraft
       : undefined;
+  const activeStageMemberDraft = layout.stageOpen ? retainedStageMemberDraft : undefined;
   useEffect(() => {
-    if (stageMemberDraft && !activeStageMemberDraft) setStageMemberDraft(undefined);
-  }, [activeStageMemberDraft, stageMemberDraft]);
+    if (stageMemberDraft && !retainedStageMemberDraft) setStageMemberDraft(undefined);
+  }, [retainedStageMemberDraft, stageMemberDraft]);
   const canDropScoreAudio = canAuthorStage && !busy && !scoreEffectsLanesHidden && !!scene;
   const drawingTool = canAuthorStage ? shapeTool : undefined;
   const legacyBehaviorIds = new Set(
@@ -2806,12 +2808,14 @@ function StudioWorkspaceView({
   }
 
   function playStudio(
-    markerId?: string,
+    markerId?: string | null,
     activation?: StudioPreviewActivation,
     leavePreview = false,
   ) {
     const requestSession = playbackSession.current;
     const requestPreview = previewRevision.current;
+    const clickedScore =
+      markerId === undefined ? undefined : reusableRun(simulationService.studioView(diagramId));
     const clickedRun = activation && reusableRun(simulationService.studioView(diagramId));
     let automaticPlay = clickedRun
       ? simulationService.studioAutomaticPlaySignal(diagramId, clickedRun.id)
@@ -2827,8 +2831,23 @@ function StudioWorkspaceView({
         const existing = simulationService.studioView(diagramId);
         if (existing?.state?.behaviorFault) return;
         let active = reusableRun(existing);
-        if (!active) {
-          if (existing) simulationService.stopStudio(diagramId, existing.id);
+        const start = markerId ? { markerId } : undefined;
+        if (
+          markerId !== undefined &&
+          (active?.id !== clickedScore?.id ||
+            active?.snapshotId !== clickedScore?.snapshotId ||
+            active?.resetRevision !== clickedScore?.resetRevision)
+        )
+          throw new StorageError(
+            409,
+            'The Ready Score run changed. Choose its starting point again.',
+          );
+        const replace =
+          active && markerId !== undefined && !sameStudioScoreStart(active.opening.start, start)
+            ? active
+            : undefined;
+        if (!active || replace) {
+          if (existing && !replace) simulationService.stopStudio(diagramId, existing.id);
           await workspace.settled();
           const saved = useEditor.getState().graph;
           if (!saved || !current()) return;
@@ -2847,10 +2866,26 @@ function StudioWorkspaceView({
                 )))
           )
             throw new Error('This Stage sprite has no saved activation.');
-          active = await simulationService.startStudio(saved, {
-            ...studioStartOptions(saved),
-            ...(markerId ? { start: { markerId } } : {}),
-          });
+          active = replace
+            ? await simulationService.startStudioFromReady(
+                saved,
+                {
+                  start,
+                  seed: replace.options.seed,
+                  durationSeconds: replace.options.durationSeconds,
+                  scenarioId: replace.options.scenarioId,
+                  physicsScenarioId: replace.physicsScenarioId,
+                  useModelBehaviors: replace.opening.useModelBehaviors,
+                  queueSignals: replace.opening.queueSignals,
+                },
+                {
+                  runId: replace.id,
+                  snapshotId: replace.snapshotId,
+                  resetRevision: replace.resetRevision,
+                  isCurrent: current,
+                },
+              )
+            : await simulationService.startStudio(saved, { ...studioStartOptions(saved), start });
           if (!current()) {
             simulationService.stopStudio(diagramId, active.id);
             return;
@@ -3915,6 +3950,9 @@ function StudioWorkspaceView({
           project={project}
           sceneId={scene.id}
           snapshot={live?.score}
+          capture={
+            run && { id: run.id, resetRevision: run.resetRevision, start: run.opening.start }
+          }
           modelTick={live?.tick}
           status={live?.status}
           scenario={
@@ -4928,7 +4966,7 @@ function StudioWorkspaceView({
               aria-pressed={layout.stageToolsVisible !== false}
               onClick={() => {
                 const current = currentLayout.current;
-                if (current.stageToolsVisible !== false) chooseStageTool();
+                if (current.stageToolsVisible !== false) setShapeTool(undefined);
                 rearrangePanels({
                   ...current,
                   stageToolsVisible: current.stageToolsVisible === false,
@@ -4943,7 +4981,7 @@ function StudioWorkspaceView({
               onApply={(id) => {
                 const selectedSet = layoutSets.find((entry) => entry.id === id);
                 if (!selectedSet) return;
-                if (selectedSet.layout.stageToolsVisible === false) chooseStageTool();
+                if (selectedSet.layout.stageToolsVisible === false) setShapeTool(undefined);
                 rearrangePanels(parseStudioPanelLayout(selectedSet.layout));
                 setLayoutSetError('');
                 dismissWindow();

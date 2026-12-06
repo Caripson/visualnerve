@@ -71,6 +71,32 @@ it('starts at a chosen marker and resumes a paused live run from its existing po
   expect(props.onIntent).not.toHaveBeenCalled();
 });
 
+it.each([
+  { opening: 'a preview frame', start: { sceneId: 'later', frame: 14 } },
+  { opening: 'a removed marker', start: { markerId: 'no-longer-saved' } },
+])('keeps $opening separate from the scene start option', ({ start }) => {
+  const props = controlsProps();
+  const capture = { id: 'existing', resetRevision: 0, start };
+  const ready = snapshot({ started: false });
+  const { rerender } = render(
+    <StudioScoreControls {...props} capture={capture} snapshot={ready} />,
+  );
+  const choose = screen.getByRole('combobox', { name: 'Score marker' });
+  const play = screen.getByRole('button', { name: 'Play' });
+  const captured = within(choose).getByRole('option', { name: 'Captured start' });
+  expect(choose).toHaveValue((captured as HTMLOptionElement).value);
+  fireEvent.click(play);
+  expect(props.onPlay).toHaveBeenLastCalledWith(undefined);
+  fireEvent.change(choose, { target: { value: '' } });
+  fireEvent.click(play);
+  expect(props.onPlay).toHaveBeenLastCalledWith(null);
+  rerender(
+    <StudioScoreControls {...props} capture={{ ...capture, resetRevision: 1 }} snapshot={ready} />,
+  );
+  fireEvent.click(play);
+  expect(props.onPlay).toHaveBeenLastCalledWith(undefined);
+});
+
 it('routes Pause and Reset independently of Hold, Resume, Next and Goto', () => {
   const props = controlsProps();
   const { rerender } = render(<StudioScoreControls {...props} running snapshot={snapshot()} />);
