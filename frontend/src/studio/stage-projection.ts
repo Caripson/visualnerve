@@ -230,6 +230,7 @@ export function stageFrameExportAt(
   source:
     | { kind: 'saved'; position?: StudioScorePosition }
     | { kind: 'run'; run: StudioSimulationView },
+  animationsEnabled = true,
 ): StudioStageFrameExportSource {
   const run = source.kind === 'run' ? source.run : undefined;
   const live = run?.state;
@@ -259,7 +260,7 @@ export function stageFrameExportAt(
   return captureStudioStageFrameExport(project, {
     frame: project.stageFrame,
     chart: run?.stageChart ?? captureStudioStageChart(graph, project),
-    animation: position && projectStudioKeyframes(project, position),
+    animation: position && projectStudioKeyframes(project, position, animationsEnabled),
     effects: projectStudioStageEffects(project, { position, live, preview: !!live?.preview }),
   });
 }

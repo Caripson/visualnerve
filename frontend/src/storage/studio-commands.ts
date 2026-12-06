@@ -436,15 +436,17 @@ async function stageFrameExportCommand(
     );
   }
 
-  const { source, format, transparentBackground } = fields(
+  const { source, format, transparentBackground, animationsEnabled } = fields(
     payload,
-    ['source', 'format', 'transparentBackground'],
+    ['source', 'format', 'transparentBackground', 'animationsEnabled'],
     'a Stage frame export',
   );
   if (format !== 'svg' && format !== 'png')
     throw new StorageError(422, 'Choose svg or png for Stage frame export.');
   if (transparentBackground !== undefined && typeof transparentBackground !== 'boolean')
     throw new StorageError(422, 'transparentBackground must be a boolean.');
+  if (animationsEnabled !== undefined && typeof animationsEnabled !== 'boolean')
+    throw new StorageError(422, 'animationsEnabled must be a boolean.');
   const selection = stageFrameSelection(source);
   const { stageFrameExportAt } = await import('../studio/stage-projection');
   const original = await externalJobAuthority();
@@ -468,7 +470,7 @@ async function stageFrameExportCommand(
     let projected;
     if (selection.kind === 'saved') {
       assertStudioBridgeVersion(graph, selection.baseVersion);
-      projected = stageFrameExportAt(graph, selection);
+      projected = stageFrameExportAt(graph, selection, animationsEnabled);
     } else {
       const run = simulationService.studioView(diagramId);
       if (!run || run.id !== selection.runId)
@@ -487,7 +489,7 @@ async function stageFrameExportCommand(
           'source.snapshotId',
           'The Studio run advanced. Read the latest published snapshot and try again.',
         );
-      projected = stageFrameExportAt(graph, { kind: 'run', run });
+      projected = stageFrameExportAt(graph, { kind: 'run', run }, animationsEnabled);
     }
     if (transparentBackground)
       projected = { ...projected, frame: { ...projected.frame, background: 'transparent' } };

@@ -62,6 +62,8 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   const inlineText = inline.getByRole('textbox', { name: 'Text', exact: true });
   await expect(inlineText).toBeFocused();
   await inlineText.fill('Opening note');
+  await inlineText.press('ArrowLeft');
+
   const settings = inline.getByRole('button', { name: 'Content settings', exact: true });
   await settings.click();
   const creation = page.getByRole('dialog', { name: 'Add text to Stage', exact: true });
@@ -69,6 +71,12 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   await page.keyboard.press('Escape');
   await expect(inlineText).toBeFocused();
   await expect(inlineText).toHaveValue('Opening note');
+  expect(
+    await inlineText.evaluate((field: HTMLTextAreaElement) => [
+      field.selectionStart,
+      field.selectionEnd,
+    ]),
+  ).toEqual([11, 11]);
   await settings.click();
   await expect(creation.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue(
     'Opening note',
@@ -438,6 +446,7 @@ test('resumes Stage drafts after Window and layout changes at the original Score
   await begin();
   const caption = 'Stage text\nfrom the earlier frame';
   await text.fill(caption);
+  await text.press('ArrowLeft');
   await window.press('Enter');
   await expect(window).toHaveAttribute('aria-expanded', 'true');
   await expect(text).toHaveValue(caption);
@@ -458,6 +467,9 @@ test('resumes Stage drafts after Window and layout changes at the original Score
   await page.getByRole('button', { name: 'Open Stage', exact: true }).press('Enter');
   await expect(text).toBeFocused();
   await expect(text).toHaveValue(caption);
+  expect(
+    await text.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd]),
+  ).toEqual([caption.length - 1, caption.length - 1]);
   await page.keyboard.press('Control+Enter');
   await expect(text).toBeHidden();
   await expect(ruler).toHaveAttribute('aria-valuenow', '10');
@@ -477,6 +489,111 @@ test('resumes Stage drafts after Window and layout changes at the original Score
   await expect(stage).toBeVisible();
   await expect(text).toBeHidden();
   expect(authored(await exportStudio(page))).toEqual(timed);
+});
+
+test('resumes character selection in a Stage button after reopening the panel', async ({
+  page,
+}) => {
+  await openBlankStudio(page, 'Button label across Stage windows');
+  const stage = page.locator('.studio-dock-stage');
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('PageUp');
+  await stage.getByRole('button', { name: 'Add button', exact: true }).click();
+  await stage.getByRole('group', { name: 'Place button on Stage', exact: true }).press('Enter');
+
+  const label = stage.getByRole('textbox', { name: 'Button label', exact: true });
+  await expect(label).toBeFocused();
+  await page.keyboard.insertText('Publish quickly');
+  await expect(label).toHaveValue('Publish quickly');
+  for (const _ of 'quickly') await page.keyboard.press('Shift+ArrowLeft');
+  const readSelection = () =>
+    label.evaluate((field: HTMLInputElement) => ({
+      start: field.selectionStart,
+      end: field.selectionEnd,
+      direction: field.selectionDirection,
+    }));
+  const selected = await readSelection();
+  expect(selected).toMatchObject({ start: 8, end: 15 });
+
+  await window.press('Enter');
+  await page.getByRole('button', { name: 'Close Stage', exact: true }).press('Enter');
+  await expect(stage).toBeHidden();
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '20');
+  await window.press('Enter');
+  await page.getByRole('button', { name: 'Open Stage', exact: true }).press('Enter');
+  await expect(label).toBeFocused();
+  expect(await readSelection()).toEqual(selected);
+  await page.keyboard.insertText('later');
+  await expect(label).toHaveValue('Publish later');
+  await page.keyboard.press('Enter');
+  await expect(label).toBeHidden();
+
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toMatchObject([{ content: { kind: 'button', text: 'Publish later' } }]);
+  expect(saved.sprites).toMatchObject([{ castId: saved.cast[0].id }]);
+  expect(saved.spans).toMatchObject([{ spriteId: saved.sprites[0].id, firstFrame: 10 }]);
+});
+
+test('keeps a focused Stage draft action when the tools move into and out of the rail', async ({
+  page,
+  browserName,
+}) => {
+  await openBlankStudio(page, 'Stage actions across workspace sizes');
+  const stage = page.locator('.studio-dock-stage');
+  const surface = stage.locator('.studio-stage-surface');
+  const rail = stage.locator('.studio-stage-draft-action-rail');
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('PageUp');
+  await stage.getByRole('button', { name: 'Add text', exact: true }).click();
+  const drawing = surface.getByRole('group', { name: 'Place text on Stage', exact: true });
+  const area = (await drawing.boundingBox())!;
+  await page.mouse.move(area.x + area.width * 0.12, area.y + area.height * 0.12);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width * 0.8, area.y + area.height * 0.7, { steps: 10 });
+  await page.mouse.up();
+
+  const field = stage.getByRole('textbox', { name: 'Text', exact: true });
+  const create = stage.getByRole('button', { name: 'Create content', exact: true });
+  const inlineCreate = surface.getByRole('button', { name: 'Create content', exact: true });
+  const railCreate = rail.getByRole('button', { name: 'Create content', exact: true });
+  const caption = 'Save after resizing the workspace';
+  await expect(field).toBeFocused();
+  await field.fill(caption);
+  await expect(inlineCreate).toBeVisible();
+  const tabToCreate = async () => {
+    await field.press('Tab');
+    if (
+      browserName === 'webkit' &&
+      process.platform === 'darwin' &&
+      !(await create.evaluate((element) => element === document.activeElement))
+    )
+      await field.press('Alt+Tab');
+    await expect(create).toBeFocused();
+  };
+  await tabToCreate();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(railCreate).toBeFocused();
+  await expect(field).toHaveValue(caption);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(inlineCreate).toBeFocused();
+
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  await window.focus();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(railCreate).toBeVisible();
+  await expect(window).toBeFocused();
+  await tabToCreate();
+  await page.keyboard.press('Enter');
+  await expect(field).toBeHidden();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toMatchObject([{ content: { kind: 'text', text: caption } }]);
+  expect(saved.sprites).toMatchObject([{ castId: saved.cast[0].id }]);
+  expect(saved.spans).toMatchObject([{ spriteId: saved.sprites[0].id, firstFrame: 10 }]);
 });
 
 test('keeps new Stage text and button fields visible when restoring a smaller floating Stage', async ({

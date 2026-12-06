@@ -9,7 +9,8 @@
         "frame": 8
       }
     },
-    "transparentBackground": true
+    "transparentBackground": true,
+    "animationsEnabled": false
   },
   "stageOnlyInput": {
     "format": "svg",
@@ -25,7 +26,8 @@
       "runId": "c0533f6d-1495-4ac8-a473-0bd0215fc76f",
       "baseVersion": 2,
       "snapshotId": 2
-    }
+    },
+    "animationsEnabled": true
   },
   "job": {
     "jobId": "10911af6-3ee6-4d6f-9a49-3e1b735ec7f8",

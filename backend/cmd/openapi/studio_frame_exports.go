@@ -26,6 +26,7 @@ func addStudioFrameExportSchemas(schemas object) {
 	schemas["StageFrameExportInput"] = strictObject([]string{"format", "source"}, object{
 		"format": format, "source": ref("StageFrameExportSource"),
 		"transparentBackground": object{"type": "boolean", "default": false, "description": "True omits the backdrop and preserves the artwork. Omission or false preserves the authored background."},
+		"animationsEnabled":     object{"type": "boolean", "default": true, "description": "True or omission samples Score keyframes. False uses authored values in the active spans, as with Animate keyframes turned off in Studio. The specified frame and captured run effects still apply."},
 	})
 	schemas["StageFrameExportJob"] = strictObject([]string{
 		"jobId", "diagramId", "source", "format", "state", "widthPx", "heightPx", "createdAt", "updatedAt",
@@ -68,7 +69,7 @@ func addStudioFrameExportPaths(add func(string, string, string, string, string, 
 			operation["responses"].(object)[code] = object{"description": message, "content": object{"application/json": object{"schema": ref("Error")}}}
 		}
 	}
-	describe(start, "Use capabilities.stageFrameExport to discover support. Supply the saved revision and a valid Score position if the project has any scenes. Omit position for a saved project without Score scenes. For a run snapshot, use the captured baseVersion and current snapshotId. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. An invalid position, a position missing for a project with scenes, or an absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.", map[string]string{
+	describe(start, "Use capabilities.stageFrameExport to discover support. Supply the saved revision and a valid Score position if the project has any scenes. Omit position for a saved project without Score scenes. For a run snapshot, use the captured baseVersion and current snapshotId. With capabilities.stageFrameExportAnimationToggle, set animationsEnabled to false for authored sprite values within the chosen frame. Keyframe sampling defaults to true. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. Invalid options, an invalid position, a position missing for a project with scenes, or an absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.", map[string]string{
 		"404": "Studio endpoint, diagram or requested run unavailable",
 		"405": "Use POST to start a Stage frame export job",
 		"428": "Source baseVersion is required (VERSION_REQUIRED)",

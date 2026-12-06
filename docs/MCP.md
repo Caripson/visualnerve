@@ -564,6 +564,8 @@ When `capabilities.chartActivation` is true, use `visual_nerve_request` with met
 
 When `capabilities.stageFrameExport` is true, call `visual_nerve_request` with method `POST` and path `/diagrams/{diagramId}/studio/frame-exports` to render a PNG or SVG from a saved Score position or a published run snapshot. The exact start and cancellation operations permit **Read only** and use the ordinary `operationId` receipt. Once the job succeeds, read its `/result` in raw-byte offsets with no operation ID. Decode each base64 chunk separately and join the decoded bytes. [Stage frame export fields, errors and limits](STUDIO_DEV_MCP.md#export-a-stage-frame)
 
+When `capabilities.stageFrameExportAnimationToggle` is true, set `animationsEnabled: false` in the export request to use authored sprite values inside the selected frame. If omitted or set to `true`, Score keyframes are sampled. This matches the animation choice in Studio's Stage export. [Stage frame export options](STUDIO_DEV_MCP.md#export-a-stage-frame)
+
 When `capabilities.explainPlayback` is true, call `visual_nerve_request` with method `POST`, path `/presentation/open` and `data: {source: "explain", stepId?: "<saved UUID>"}`. Omit `stepId` to start at the first step. Seek by saved ID or zero-based index and use the ordinary presentation controls. `POST /presentation/restart` returns to the first Explain step. These commands use **Read + write** and the ordinary `operationId` receipt. Read `GET /presentation` for `explainStepId` and the playback status. [Explain playback examples and errors](STUDIO_DEV_MCP.md#play-and-navigate-explain)
 
 Each step temporarily shows its Charts or Stage view in the connected browser. The previous workspace view returns when Explain closes.

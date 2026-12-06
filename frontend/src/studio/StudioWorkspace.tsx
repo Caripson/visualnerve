@@ -12,6 +12,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { Canvas } from '../canvas/Canvas';
 import { collaborationPermissions } from '../collaboration/access';
@@ -146,7 +147,7 @@ import {
 import { StudioPhysicsReadouts } from './StudioPhysicsReadouts';
 import { createStudioPhysicsExample, type StudioPhysicsExampleKind } from './physics-examples';
 import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeDrawing';
-import { StudioStageContentDraft } from './StudioStageContentDraft';
+import { StudioStageContentDraft, type StudioStageDraftSelection } from './StudioStageContentDraft';
 import {
   drawStudioShape,
   enableStudioSpritePhysics,
@@ -275,6 +276,7 @@ type StageMemberDraft = {
   position: StagePosition & { widthPx: number; heightPx: number };
   target: StudioStageScoreTarget;
   documentSession: number;
+  fieldSelection: RefObject<StudioStageDraftSelection | null>;
   settingsOpen?: boolean;
 };
 type StudioPreviewActivation =
@@ -1964,6 +1966,7 @@ function StudioWorkspaceView({
         position,
         target: stageScoreTarget(),
         documentSession,
+        fieldSelection: { current: null },
       });
       return;
     }
@@ -3180,6 +3183,7 @@ function StudioWorkspaceView({
                 kind={activeStageMemberDraft.member.content.kind}
                 text={activeStageMemberDraft.member.content.text}
                 position={activeStageMemberDraft.position}
+                fieldSelection={activeStageMemberDraft.fieldSelection}
                 actionRail={stageDraftActionRail}
                 onChange={(text) =>
                   setStageMemberDraft({

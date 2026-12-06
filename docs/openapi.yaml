@@ -38453,6 +38453,11 @@
       "StageFrameExportInput": {
         "additionalProperties": false,
         "properties": {
+          "animationsEnabled": {
+            "default": true,
+            "description": "True or omission samples Score keyframes. False uses authored values in the active spans, as with Animate keyframes turned off in Studio. The specified frame and captured run effects still apply.",
+            "type": "boolean"
+          },
           "format": {
             "enum": [
               "svg",
@@ -40677,6 +40682,10 @@
           },
           "stageFrameExport": {
             "description": "The connected browser can render Studio Stage frame export jobs.",
+            "type": "boolean"
+          },
+          "stageFrameExportAnimationToggle": {
+            "description": "The connected browser accepts animationsEnabled on Studio Stage frame export jobs.",
             "type": "boolean"
           },
           "studioMessages": {
@@ -74398,7 +74407,7 @@
     },
     "/diagrams/{diagramId}/studio": {
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export and its animation choice, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
         "operationId": "get_diagrams_diagramId_studio",
         "parameters": [
           {
@@ -74933,7 +74942,7 @@
     },
     "/diagrams/{diagramId}/studio/frame-exports": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Use capabilities.stageFrameExport to discover support. Supply the saved revision and a valid Score position if the project has any scenes. Omit position for a saved project without Score scenes. For a run snapshot, use the captured baseVersion and current snapshotId. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. An invalid position, a position missing for a project with scenes, or an absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.",
+        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Stage frames are rendered in the connected browser with the Studio renderer. Read only or Read + write is sufficient for these exact routes. Each job uses the original unlocked vault session and grant. Jobs and artifacts are transient browser memory and are discarded on expiry or loss of the original authority. Export leaves the authored project and its run intact. Use capabilities.stageFrameExport to discover support. Supply the saved revision and a valid Score position if the project has any scenes. Omit position for a saved project without Score scenes. For a run snapshot, use the captured baseVersion and current snapshotId. With capabilities.stageFrameExportAnimationToggle, set animationsEnabled to false for authored sprite values within the chosen frame. Keyframe sampling defaults to true. An admitted job returns 201 with status only. The ordinary operation receipt applies. The browser allows two active jobs, retains four completed jobs within 64 MiB total, and caps each result at 32 MiB. Jobs expire after ten minutes and have a 90-second deadline. Invalid options, an invalid position, a position missing for a project with scenes, or an absent Stage frame returns 422. A stale revision or snapshot returns 409. Busy export slots return 429 STAGE_EXPORT_BUSY. Query parameters are rejected.",
         "operationId": "post_diagrams_diagramId_studio_frame-exports",
         "parameters": [
           {

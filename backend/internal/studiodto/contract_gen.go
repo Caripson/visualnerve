@@ -552,6 +552,7 @@ type SpatialCameraUp struct {
 }
 
 type StageFrameExportInput struct {
+	AnimationsEnabled     *bool                  `json:"animationsEnabled,omitempty"`
 	Format                string                 `json:"format"`
 	Source                StageFrameExportSource `json:"source"`
 	TransparentBackground *bool                  `json:"transparentBackground,omitempty"`
@@ -1126,23 +1127,24 @@ type StudioAudioClip struct {
 }
 
 type StudioAuthoringCapabilities struct {
-	AuthoringActions     []string `json:"authoringActions"`
-	BehaviorFaultPause   *bool    `json:"behaviorFaultPause,omitempty"`
-	ChartActivation      *bool    `json:"chartActivation,omitempty"`
-	DecimalExploreValues *bool    `json:"decimalExploreValues,omitempty"`
-	ExplainPlayback      *bool    `json:"explainPlayback,omitempty"`
-	ExploreAdmission     *bool    `json:"exploreAdmission,omitempty"`
-	MaxBatchActions      int64    `json:"maxBatchActions"`
-	PhysicsEnableBodyID  *bool    `json:"physicsEnableBodyId,omitempty"`
-	PreparePlayerPackage bool     `json:"preparePlayerPackage"`
-	ReplacePreview       *bool    `json:"replacePreview,omitempty"`
-	ReplaceReady         *bool    `json:"replaceReady,omitempty"`
-	SpanBehaviorBindings bool     `json:"spanBehaviorBindings"`
-	SpriteActivation     bool     `json:"spriteActivation"`
-	SpriteHighlights     *bool    `json:"spriteHighlights,omitempty"`
-	StageFrameExport     *bool    `json:"stageFrameExport,omitempty"`
-	StudioMessages       *bool    `json:"studioMessages,omitempty"`
-	ValidateBatch        bool     `json:"validateBatch"`
+	AuthoringActions                []string `json:"authoringActions"`
+	BehaviorFaultPause              *bool    `json:"behaviorFaultPause,omitempty"`
+	ChartActivation                 *bool    `json:"chartActivation,omitempty"`
+	DecimalExploreValues            *bool    `json:"decimalExploreValues,omitempty"`
+	ExplainPlayback                 *bool    `json:"explainPlayback,omitempty"`
+	ExploreAdmission                *bool    `json:"exploreAdmission,omitempty"`
+	MaxBatchActions                 int64    `json:"maxBatchActions"`
+	PhysicsEnableBodyID             *bool    `json:"physicsEnableBodyId,omitempty"`
+	PreparePlayerPackage            bool     `json:"preparePlayerPackage"`
+	ReplacePreview                  *bool    `json:"replacePreview,omitempty"`
+	ReplaceReady                    *bool    `json:"replaceReady,omitempty"`
+	SpanBehaviorBindings            bool     `json:"spanBehaviorBindings"`
+	SpriteActivation                bool     `json:"spriteActivation"`
+	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
+	StageFrameExport                *bool    `json:"stageFrameExport,omitempty"`
+	StageFrameExportAnimationToggle *bool    `json:"stageFrameExportAnimationToggle,omitempty"`
+	StudioMessages                  *bool    `json:"studioMessages,omitempty"`
+	ValidateBatch                   bool     `json:"validateBatch"`
 }
 
 type StudioBehaviorEvent struct {

@@ -322,6 +322,8 @@ The sprite Inspector shows **Rendered properties** for position, rotation, scale
 
 Stage sprites that display Chart node titles use the titles from the run's saved revision. Stage frame exports use the same titles and captured project name. The authoring Stage reads the current diagram when the run is stopped. A new run captures any titles saved since the previous start.
 
+**Export Stage** uses the editor's **Animate keyframes** setting. REST and MCP can make the same choice for each saved-frame or run-snapshot export by passing `animationsEnabled`. These requests sample the keys by default. [Stage frame export options](STUDIO_DEV_MCP.md#export-a-stage-frame)
+
 Physics owns a dynamic body's position and rotation, including when projected through multiple sprites. Score can drive visual properties such as color and opacity. Authoring scale changes the initial collider before the next start. Reject runtime scale tracks on a physical sprite and use a separate visual representation where visual scaling is needed. A kinematic-body controller writes an explicit target through the physics host.
 
 ### Presentation property bindings

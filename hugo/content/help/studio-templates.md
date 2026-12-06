@@ -40,7 +40,7 @@ In Score, **Alt-click** a channel's visibility control (**Option-click** on macO
 
 Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 
-In Build, you can close Stage from **Window** while working in another panel. Reopen Stage to continue typing in the same draft. If a smaller Stage would crop the text or button while you type, the view adjusts to keep the draft visible. When you create the sprite, it keeps the position and Score placement you chose before drawing.
+In Build, you can close Stage from **Window** while working in another panel. Reopen Stage to continue typing at the same caret or text selection. If a smaller Stage would crop the text or button while you type, the view adjusts to keep the draft visible. Keyboard focus follows a draft action as it moves between Stage and the tool strip. When you create the sprite, it keeps the position and Score placement you chose before drawing.
 
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
 

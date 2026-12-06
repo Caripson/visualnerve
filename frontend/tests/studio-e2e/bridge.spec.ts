@@ -789,12 +789,7 @@ test('exports a saved Stage without Score scenes through the editor, REST and MC
   }
 });
 
-test('exports exact saved and published Stage frames through REST and MCP', async ({
-  page,
-  playwright,
-}) => {
-  const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+async function importAnimatedStageFrame(page: Page) {
   const fixture = new URL('../fixtures/studio/project.json', import.meta.url);
   const envelope = JSON.parse(await readFile(fixture, 'utf8')) as StudioEnvelope;
   const project = authored(envelope);
@@ -820,6 +815,16 @@ test('exports exact saved and published Stage frames through REST and MCP', asyn
   });
   const { diagram } = envelope.graph;
   await expect(page.getByRole('heading', { name: diagram.name, level: 1 })).toBeVisible();
+  return { password, diagram, scene };
+}
+
+test('exports exact saved and published Stage frames through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
+  const { password, diagram, scene } = await importAnimatedStageFrame(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
@@ -974,6 +979,112 @@ test('exports exact saved and published Stage frames through REST and MCP', asyn
     await expect(page.getByRole('heading', { name: diagram.name, level: 1 })).toBeVisible();
     await bridgeAccess(page, request, 'read');
     await mcp(`${jobPath(exported)}/result`, 'GET', undefined, 404);
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('matches Studio keyframe animation choices in REST and MCP Stage frame exports', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const { diagram, scene } = await importAnimatedStageFrame(page);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const graphPath = `/diagrams/${diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const exports = `${studio}/frame-exports`;
+    const position = { sceneId: scene.id, frame: 8 };
+    const formats = ['svg', 'png'] as const;
+    const animate = page.getByRole('checkbox', { name: 'Animate keyframes', exact: true });
+    const sampleStage = async (animationsEnabled: boolean) => {
+      await animate.setChecked(animationsEnabled);
+      return {
+        svg: await downloadStageFrame(page, 'svg'),
+        png: await downloadStageFrame(page, 'png', true),
+      };
+    };
+    const compareExports = async (source: StageFrameExportJobStatus['source']) => {
+      const animated = await sampleStage(true);
+      const authored = await sampleStage(false);
+      for (const format of formats) expect(authored[format]).not.toEqual(animated[format]);
+      for (const transport of [rest, mcp]) {
+        expect(
+          await transport(
+            exports,
+            'POST',
+            { source, format: 'svg', animationsEnabled: 'false' },
+            422,
+          ),
+        ).toMatchObject({
+          error: 'animationsEnabled must be a boolean.',
+        });
+        for (const format of formats) {
+          for (const animationsEnabled of [false, true, undefined]) {
+            const job = await transport<StageFrameExportJobStatus>(
+              exports,
+              'POST',
+              { source, format, transparentBackground: format === 'png', animationsEnabled },
+              201,
+            );
+            const path = `${exports}/${job.jobId}`;
+            await expect
+              .poll(async () => (await transport<StageFrameExportJobStatus>(path)).state)
+              .toBe('succeeded');
+            const result = await transport<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
+              `${path}/result`,
+            );
+            expect(result.complete).toBe(true);
+            expect(Buffer.from(result.data, 'base64')).toEqual(
+              (animationsEnabled === false ? authored : animated)[format],
+            );
+            await transport(path, 'DELETE');
+          }
+        }
+      }
+    };
+    await bridgeAccess(page, request, 'read', bridge);
+    const saved = await rest<Graph>(graphPath);
+    const { baseVersion, capabilities } = await rest<StudioDocument>(studio);
+    expect(capabilities.stageFrameExportAnimationToggle).toBe(true);
+    const editorPreview = page.getByRole('form', { name: 'Preview Score position', exact: true });
+    await editorPreview.getByLabel('Preview frame').fill(String(position.frame));
+    await editorPreview.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(page.getByText(`Previewing ${scene.name}, frame ${position.frame}`)).toBeVisible();
+    await compareExports({ kind: 'saved', baseVersion, position });
+    await page.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+
+    await bridgeAccess(page, request, 'write');
+    const started = await rest<Run>(
+      `${studio}/runs`,
+      'POST',
+      { baseVersion, start: position },
+      201,
+    );
+    const runPath = `${studio}/runs/${started.id}`;
+    const readRun = () => mcp<Run>(runPath);
+    await expect.poll(readRun).toMatchObject({
+      status: 'paused',
+      snapshotId: expect.any(Number),
+      state: { tick: 0, score: { position } },
+    });
+    const snapshot = await readRun();
+    await compareExports({
+      kind: 'run',
+      runId: snapshot.id,
+      baseVersion,
+      snapshotId: snapshot.snapshotId!,
+    });
+    expect(await readRun()).toEqual(snapshot);
+    expect(await mcp<Graph>(graphPath)).toEqual(saved);
+    await rest(`${runPath}/controls`, 'POST', { kind: 'stop' });
   } finally {
     await request.dispose();
   }

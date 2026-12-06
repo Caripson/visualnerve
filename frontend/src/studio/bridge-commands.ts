@@ -238,6 +238,7 @@ export interface StudioBridgeProjection {
     validateBatch: boolean;
     preparePlayerPackage: boolean;
     stageFrameExport?: boolean;
+    stageFrameExportAnimationToggle?: boolean;
     explainPlayback?: boolean;
     chartActivation: boolean;
     spriteActivation: boolean;
@@ -385,6 +386,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       validateBatch: true,
       preparePlayerPackage: true,
       stageFrameExport: true,
+      stageFrameExportAnimationToggle: true,
       explainPlayback: true,
       chartActivation: true,
       spriteActivation: true,

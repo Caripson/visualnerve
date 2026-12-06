@@ -10,11 +10,18 @@ func TestStageFrameExportContractPinsSourceAndChunks(t *testing.T) {
 	schemas := doc["components"].(object)["schemas"].(object)
 	properties := func(name string) object { return schemas[name].(object)["properties"].(object) }
 	input := properties("StageFrameExportInput")
+	animation := input["animationsEnabled"].(object)
+	capabilities := properties("StudioAuthoringCapabilities")
 	if input["source"].(object)["$ref"] != "#/components/schemas/StageFrameExportSource" ||
 		input["transparentBackground"].(object)["default"] != false ||
 		properties("StudioRun")["snapshotId"].(object)["minimum"] != float64(0) ||
-		properties("StudioAuthoringCapabilities")["stageFrameExport"].(object)["type"] != "boolean" {
+		capabilities["stageFrameExport"].(object)["type"] != "boolean" {
 		t.Fatal("Stage frame exports must discover a pinned source and preserve authored backgrounds by default")
+	}
+	if animation["type"] != "boolean" || animation["default"] != true ||
+		capabilities["stageFrameExportAnimationToggle"].(object)["type"] != "boolean" ||
+		!reflect.DeepEqual(schemas["StageFrameExportInput"].(object)["required"], []any{"format", "source"}) {
+		t.Fatal("Stage frame exports must discover an optional animation choice and sample keyframes by default")
 	}
 
 	variants := schemas["StageFrameExportSource"].(object)["oneOf"].([]any)

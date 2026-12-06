@@ -1,13 +1,31 @@
 import { useStore } from '@xyflow/react';
 import { Check, Settings2, X } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type RefObject,
+  type SyntheticEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import './stage-content-draft.css';
+
+type StageDraftField = HTMLInputElement | HTMLTextAreaElement;
+
+export type StudioStageDraftSelection = {
+  start: number;
+  end: number;
+  direction: StageDraftField['selectionDirection'];
+};
 
 export function StudioStageContentDraft({
   kind,
   text,
   position,
+  fieldSelection,
   actionRail,
   onChange,
   onSave,
@@ -17,6 +35,7 @@ export function StudioStageContentDraft({
   kind: 'text' | 'button';
   text: string;
   position: { xPx: number; yPx: number; widthPx: number; heightPx: number };
+  fieldSelection: RefObject<StudioStageDraftSelection | null>;
   actionRail: HTMLElement | null;
   onChange: (text: string) => void;
   onSave: () => boolean;
@@ -30,6 +49,7 @@ export function StudioStageContentDraft({
   const formId = useId();
   const [error, setError] = useState(false);
   const stageBackgroundPress = useRef(false);
+  const detachedAction = useRef<string | null>(null);
   const label = kind === 'button' ? 'Button label' : 'Text';
   const field = {
     left: offsetX + position.xPx * zoom,
@@ -50,19 +70,39 @@ export function StudioStageContentDraft({
       };
 
   useLayoutEffect(() => {
-    const control = form.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-      '.studio-stage-content-field',
-    );
+    const control = form.current?.querySelector<StageDraftField>('.studio-stage-content-field');
     if (!control) return;
+    const doc = control.ownerDocument;
     const focus = () => {
-      if (document.activeElement === control) return;
+      if (doc.activeElement === control) return;
+      const selection = fieldSelection.current;
       control.focus({ preventScroll: true });
-      if (control instanceof HTMLInputElement) control.select();
+      if (selection)
+        control.setSelectionRange(selection.start, selection.end, selection.direction ?? undefined);
+      else if (control instanceof HTMLInputElement) control.select();
     };
     focus();
     // Closing Content settings can restore the dialog's previous focus after this mount.
     const frame = requestAnimationFrame(focus);
     return () => cancelAnimationFrame(frame);
+  }, [fieldSelection]);
+
+  const attachActions = useCallback((group: HTMLDivElement | null) => {
+    if (!group) return;
+    const doc = group.ownerDocument;
+    const action = detachedAction.current;
+    detachedAction.current = null;
+    if (action && doc.activeElement === doc.body) {
+      group.querySelector<HTMLElement>(`[data-stage-draft-action="${action}"]`)?.focus({
+        preventScroll: true,
+      });
+    }
+    return () => {
+      // Capture focus before React detaches the actions when switching portal targets.
+      const active = doc.activeElement;
+      if (active instanceof HTMLButtonElement && group.contains(active))
+        detachedAction.current = active.dataset.stageDraftAction ?? null;
+    };
   }, []);
 
   const save = () => {
@@ -74,6 +114,16 @@ export function StudioStageContentDraft({
     if (!onSave()) setError(true);
   };
 
+  const rememberSelection = ({ currentTarget }: SyntheticEvent<StageDraftField>) => {
+    const { selectionStart, selectionEnd, selectionDirection } = currentTarget;
+    if (selectionStart !== null && selectionEnd !== null)
+      fieldSelection.current = {
+        start: selectionStart,
+        end: selectionEnd,
+        direction: selectionDirection,
+      };
+  };
+
   const control = {
     className: 'studio-stage-content-field',
     'aria-label': label,
@@ -81,7 +131,10 @@ export function StudioStageContentDraft({
     placeholder: label,
     value: text,
     style: field,
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    onSelect: rememberSelection,
+    onBlur: rememberSelection,
+    onChange: (event: ChangeEvent<StageDraftField>) => {
+      rememberSelection(event);
       onChange(event.currentTarget.value);
       setError(false);
     },
@@ -89,19 +142,33 @@ export function StudioStageContentDraft({
 
   const actions = (
     <div
+      ref={attachActions}
       className="studio-stage-content-tools"
       role="group"
       aria-label="Stage draft actions"
       style={toolPosition}
     >
-      <button type="submit" form={formId} title="Create content" aria-label="Create content">
+      <button
+        type="submit"
+        form={formId}
+        data-stage-draft-action="create"
+        title="Create content"
+        aria-label="Create content"
+      >
         <Check size={16} aria-hidden="true" />
       </button>
-      <button type="button" title="Cancel" aria-label="Cancel" onClick={onCancel}>
+      <button
+        type="button"
+        data-stage-draft-action="cancel"
+        title="Cancel"
+        aria-label="Cancel"
+        onClick={onCancel}
+      >
         <X size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
+        data-stage-draft-action="settings"
         title="Content settings"
         aria-label="Content settings"
         onClick={onSettings}
