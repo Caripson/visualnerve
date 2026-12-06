@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type {
@@ -6,16 +5,14 @@ import type {
   StudioWorkerCommand,
   StudioWorkerUpdate,
 } from '../../src/simulation/protocol';
-import type { StudioEnvelope } from '../../src/studio/document';
-import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace } from './fixtures';
 import {
   actor,
   approveScriptedStageSource,
   highlightedStageFixture,
   openScriptedStage,
+  queueWithBouncingBall,
   scriptedStageFixture,
-  title,
 } from './scripted-stage';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
@@ -23,18 +20,9 @@ const fixture = fileURLToPath(new URL('../fixtures/studio/queue-score.json', imp
 test('keeps queue, Score and physics deterministic with sparse or suspended display callbacks', async ({
   page,
 }) => {
-  const project: StudioEnvelope = JSON.parse(readFileSync(fixture, 'utf8'));
-  const bounce = createStudioPhysicsExample('bounce');
-  project.graph.diagram.name = title;
-  project.graph.diagram.settings.studio = bounce.diagram.settings.studio;
-  project.graph.diagram.settings.behaviors = bounce.diagram.settings.behaviors;
-  project.graph.simulation!.defaults = { seed: 42, durationSeconds: 3 };
-  const liveProject = authored(project);
-  const definition = bounce.diagram.settings.behaviors!.definitions[0];
-  const { spriteId } = liveProject.behaviorInstances![0];
-
-  await openScriptedStage(page, { envelope: project });
-  await approveScriptedStageSource(page, { definition, spriteId }, 'Ball');
+  const project = queueWithBouncingBall();
+  await openScriptedStage(page, project);
+  await approveScriptedStageSource(page, project, 'Ball');
   const probe = await page.evaluateHandle(() => {
     let state: Extract<StudioWorkerUpdate, { kind: 'studio-state' }>['state'] | undefined;
     let rate: number | undefined;

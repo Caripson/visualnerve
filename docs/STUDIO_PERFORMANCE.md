@@ -33,7 +33,16 @@ Playwright kör normalt fem försök per profil och yta. `VN_PERF_ATTEMPTS`, `VN
 
 Långprovet kör editorn och den paketerade Playern i var sin Chromium-process under 30 minuters väggtid. Vite-servern på port 5294 kör utan filbevakning och liveomladdning. Rapporterna `editor.json` och `player.json` uppdateras varje minut med klockor, heap efter GC och det aktiva antalet Workers. Provet kontrollerar att körningen håller takt och att workern stängs när redigeraren väljer **Stop run** eller Player byter paket. Använd en ny rapportkatalog för varje körning. `VN_SOAK_SECONDS=7 VN_SOAK_SAMPLE_SECONDS=2` ger ett kort prov med samma kontroller.
 
-Ett webbläsarprov kombinerar checkout-kön med Bouncing ball vid seed 42 och samma tresekundershorisont. Det använder webbläsarens vanliga bildrutecallbackar, fördröjer dem med inställningar motsvarande 15, 30, 60 och 120 per sekund och håller dem sedan helt tillbaka under en körning. Workern använder sin ordinarie klocka i alla sex körningar. Provet jämför hela slutläget inklusive modellhändelser, kontakter, Score och Behavior-spår. Det kontrollerar också att klockan uppdateras under körningen utan en enda bildrutecallback och att Replay verifierar varje slutläge. Provet styr callbackfördröjningen. Faktisk bildfrekvens och uppförande i en bakgrundsflik kräver egna mätningar. [Webbläsarprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
+Ett webbläsarprov kombinerar checkout-kön med Bouncing ball vid seed 42 och samma tresekundershorisont. Det använder webbläsarens vanliga bildrutecallbackar, fördröjer dem med inställningar motsvarande 15, 30, 60 och 120 per sekund och håller dem sedan helt tillbaka under en körning. Workern använder sin ordinarie klocka i alla sex körningar. Provet jämför hela slutläget inklusive modellhändelser, kontakter, Score och Behavior-spår. Det kontrollerar också att klockan uppdateras under körningen utan en enda bildrutecallback och att Replay verifierar varje slutläge. Bildfrekvensen mäts i prestandaproven. [Webbläsarprov](../frontend/tests/studio-e2e/score-replay.spec.ts)
+
+Bakgrundsprovet startar installerad Chrome med en tillfällig profil och växlar mellan två flikar i samma fönster. Webbläsarens `visibilitychange` bekräftar att Studio hamnar i bakgrunden före den första simulerade sekunden och stannar där tills körningen är klar. Provet jämför hela slutläget i förgrund och bakgrund, med och utan **Animate keyframes**, och verifierar Replay efter varje körning. Kör det från `frontend` på en värd med ett skrivbord och en installerad Chrome. [Bakgrundsprov](../frontend/perf/studio-background.spec.ts)
+
+```sh
+VN_STUDIO_ALPHA_BUILD=../public \
+VN_STUDIO_ALPHA_REVISION="$(git rev-parse HEAD)" \
+VN_STUDIO_NATIVE_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  npx playwright test -c perf/studio-background.config.ts
+```
 
 ## Tolka mätvärdena
 

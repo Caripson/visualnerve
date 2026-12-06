@@ -6,11 +6,13 @@ import type { StudioEnvelope, StudioProjectV1 } from '../../src/studio/document'
 export async function openWorkspace(page: Page) {
   const password = 'Disposable Studio browser testing passphrase';
   const compiledBuild = process.env.VN_STUDIO_ALPHA_BUILD;
+  const compiledOrigin = 'https://visualnerve.caripson.com';
   if (compiledBuild) {
-    const origin = 'https://visualnerve.caripson.com';
     await page.context().route(/^https?:\/\//, async (route) => {
       const { origin: authority, pathname } = new URL(route.request().url());
-      if (authority !== origin || route.request().method() !== 'GET') return route.abort();
+      if (authority !== compiledOrigin || route.request().method() !== 'GET') return route.abort();
+      // Serve the exact test build directly from disk, including in native browser profiles.
+      if (pathname === '/sw.js') return route.abort();
       const filename = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
       try {
         await route.fulfill({ path: join(compiledBuild, filename) });
@@ -20,7 +22,7 @@ export async function openWorkspace(page: Page) {
       }
     });
   }
-  await page.goto(compiledBuild ? '/app/?studio=1' : '/?studio=1');
+  await page.goto(compiledBuild ? `${compiledOrigin}/app/?studio=1` : '/?studio=1');
   await page.getByLabel('New workspace password', { exact: true }).fill(password);
   await page.getByLabel('Confirm new password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Create encrypted workspace', exact: true }).click();

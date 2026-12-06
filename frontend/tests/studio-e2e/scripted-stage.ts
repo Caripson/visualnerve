@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import type { BehaviorDefinition } from '../../src/behaviors/document';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
+import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, openWorkspace } from './fixtures';
 
 export const title = 'Stage sprite activation';
@@ -10,6 +12,39 @@ export const actor = 'Open details artwork';
 export const futureActor = 'Later artwork';
 export const offstageActor = 'Outside the frame';
 export const decorative = 'Decorative artwork';
+
+export function queueWithBouncingBall() {
+  const envelope: StudioEnvelope = JSON.parse(
+    readFileSync(new URL('../fixtures/studio/queue-score.json', import.meta.url), 'utf8'),
+  );
+  const bounce = createStudioPhysicsExample('bounce');
+  const { graph } = envelope;
+  graph.diagram.name = title;
+  graph.diagram.settings.studio = bounce.diagram.settings.studio;
+  graph.diagram.settings.behaviors = bounce.diagram.settings.behaviors;
+  graph.simulation!.defaults = { seed: 42, durationSeconds: 3 };
+
+  const project = authored(envelope);
+  const legend = project.sprites.find(({ name }) => name === 'Bouncing ball')!;
+  const legendSpan = project.spans.find(({ spriteId }) => spriteId === legend.id)!;
+  project.tracks = [
+    {
+      id: randomUUID(),
+      spanId: legendSpan.id,
+      property: 'opacity',
+      keyframes: [
+        { id: randomUUID(), frame: 0, value: 0.8 },
+        { id: randomUUID(), frame: 30, value: 0.55 },
+      ],
+    },
+  ];
+  return {
+    envelope,
+    definition: bounce.diagram.settings.behaviors!.definitions[0],
+    spriteId: project.behaviorInstances![0].spriteId,
+    legendId: legend.id,
+  };
+}
 
 export function scriptedStageFixture() {
   const graph = blankGraph(title);
@@ -186,6 +221,7 @@ export async function approveScriptedStageSource(
   page: Page,
   fixture: { spriteId: string; definition: Pick<BehaviorDefinition, 'id' | 'name' | 'source'> },
   spriteName = actor,
+  input?: 'keyboard',
 ) {
   const panel = page.getByRole('region', { name: 'Inspector panel', exact: true });
   await expect(panel).toBeVisible();
@@ -199,13 +235,17 @@ export async function approveScriptedStageSource(
   await editor
     .getByRole('combobox', { name: 'Saved Behavior', exact: true })
     .selectOption(fixture.definition.id);
-  await editor.getByRole('button', { name: 'Review saved source', exact: true }).click();
+  const openReview = editor.getByRole('button', { name: 'Review saved source', exact: true });
+  if (input === 'keyboard') await openReview.press('Enter');
+  else await openReview.click();
   const review = editor.getByRole('group', {
     name: `Review ${fixture.definition.name}`,
     exact: true,
   });
   expect(await review.locator('code').textContent()).toBe(fixture.definition.source);
-  await review.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+  const allow = review.getByRole('button', { name: 'Allow saved source', exact: true });
+  if (input === 'keyboard') await allow.press('Enter');
+  else await allow.click();
   await expect(
     editor.getByRole('button', { name: 'Revoke execution trust', exact: true }),
   ).toBeVisible();
