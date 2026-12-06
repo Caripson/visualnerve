@@ -384,7 +384,25 @@ test('keeps hosted Player playback and its text readouts accessible across viewp
           const pause = playerButton(player, 'Pause');
           const play = playerButton(player, 'Play');
           const reset = playerButton(player, 'Reset');
+          const stop = playerButton(player, 'Stop run');
           const open = page.getByLabel('Open Player package', { exact: true });
+          for (const [control, name] of [
+            [play, 'Play'],
+            [pause, 'Pause'],
+            [reset, 'Reset'],
+            [stop, 'Stop run'],
+          ] as const) {
+            await expect(control).toHaveAttribute('title', name);
+            await expect(control.locator('svg[aria-hidden="true"]')).toBeVisible();
+            const { offsetWidth, offsetHeight } = await control.evaluate(
+              (button: HTMLButtonElement) => ({
+                offsetWidth: button.offsetWidth,
+                offsetHeight: button.offsetHeight,
+              }),
+            );
+            expect(offsetWidth).toBeGreaterThanOrEqual(44);
+            expect(offsetHeight).toBeGreaterThanOrEqual(44);
+          }
           await expect(stage.getByText('Normalday', { exact: true })).toBeVisible();
           await expect(charts.getByRole('img', { name: 'Chart diagram' })).toBeVisible();
           expect(

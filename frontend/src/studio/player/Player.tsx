@@ -1,3 +1,4 @@
+import { Pause, Play, RotateCcw, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { BehaviorSourceCode } from '../../behaviors/BehaviorSource';
 import type { BehaviorSource } from '../../behaviors/source-tools';
@@ -437,33 +438,42 @@ function PlayerSession({
           <button
             ref={playButton}
             type="button"
+            className="standalone-player-action-icon"
+            aria-label="Play"
+            title="Play"
             aria-disabled={!canPlay}
             tabIndex={canPlay ? undefined : -1}
             onClick={() => {
               if (canPlay) void act(play);
             }}
           >
-            Play
+            <Play size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
+            className="standalone-player-action-icon"
+            aria-label="Pause"
+            title="Pause"
             aria-disabled={!canPause}
             tabIndex={canPause ? undefined : -1}
             onClick={() => {
               if (canPause) void act(() => (explain ? presentation.pause() : runtime.pause()));
             }}
           >
-            Pause
+            <Pause size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
+            className="standalone-player-action-icon"
+            aria-label="Reset"
+            title="Reset"
             aria-disabled={!canReset}
             tabIndex={canReset ? undefined : -1}
             onClick={() => {
               if (canReset) void act(reset);
             }}
           >
-            Reset
+            <RotateCcw size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -474,8 +484,15 @@ function PlayerSession({
           >
             {replaying ? 'Cancel replay' : 'Verify replay'}
           </button>
-          <button type="button" disabled={!canStop} onClick={stop}>
-            Stop run
+          <button
+            type="button"
+            className="standalone-player-action-icon"
+            aria-label="Stop run"
+            title="Stop run"
+            disabled={!canStop}
+            onClick={stop}
+          >
+            <Square size={18} aria-hidden="true" />
           </button>
         </div>
         <div className="standalone-player-tools">

@@ -174,7 +174,7 @@ Include those controls when exporting the Player package. An experiment step can
 
 In Studio, select a Chart node, then choose a saved marker under **Inspector → Behaviors → On click**. Test the link in **Preview**. If the Player package includes the node, it also includes the target scene. In Player, click or tap the node, or focus it and press Enter or Space, to jump Stage to that marker. If you're in Explain, the selected step stays open.
 
-Pause the run and choose **Verify replay** to check that the same actions reproduce its current state. **Cancel replay** leaves the run where you paused it. **Stop run** returns to Ready and clears the current run.
+The Player transport uses icons for **Play**, **Pause**, **Reset** and **Stop run**. Pause the run and choose **Verify replay** to check that the same actions reproduce its current state. **Cancel replay** leaves the run where you paused it. **Stop run** returns to Ready and clears the current run.
 
 Use **Pause** or **Reset** while a Chart, Stage or Explore action is waiting for confirmation. Player stops waiting for that action and discards older actions it has yet to send. **Reset** restores the starting state.
 

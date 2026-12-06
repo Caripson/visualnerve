@@ -3,6 +3,8 @@ import {
   BookOpen,
   Diamond,
   Download,
+  Maximize,
+  Minimize,
   Pause,
   Play,
   RotateCcw,
@@ -4878,10 +4880,13 @@ function StudioWorkspaceView({
       )}
       <button
         type="button"
+        className="studio-action-icon"
+        aria-label="Workspace fullscreen"
+        title="Workspace fullscreen"
         hidden={!!fullscreen.mode}
         onClick={(event) => void fullscreen.enter('workspace', event.currentTarget)}
       >
-        Workspace fullscreen
+        <Maximize size={16} aria-hidden="true" />
       </button>
       {layoutStatus && (
         <span className="studio-layout-status" role="status">
@@ -4905,10 +4910,12 @@ function StudioWorkspaceView({
         <button
           ref={fullscreenExit}
           type="button"
-          className="studio-exit-fullscreen"
+          className="studio-exit-fullscreen studio-action-icon"
+          aria-label="Exit fullscreen"
+          title="Exit fullscreen"
           onClick={fullscreen.exit}
         >
-          Exit fullscreen
+          <Minimize size={16} aria-hidden="true" />
         </button>
       )}
       {behaviorFault && run && (

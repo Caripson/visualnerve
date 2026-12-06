@@ -396,9 +396,14 @@ export function StudioScoreControls({
             </button>
           )}
           {onStop && (
-            <button type="button" onClick={onStop}>
-              <Square size={14} aria-hidden="true" />
-              Stop run
+            <button
+              type="button"
+              className="studio-action-icon"
+              aria-label="Stop run"
+              title="Stop run"
+              onClick={onStop}
+            >
+              <Square size={16} aria-hidden="true" />
             </button>
           )}
         </div>

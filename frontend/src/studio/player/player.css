@@ -64,6 +64,14 @@
   background: var(--surface);
 }
 
+.standalone-player button.standalone-player-action-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  padding: 0;
+}
+
 .standalone-player button:not(:disabled, [aria-disabled='true']),
 .standalone-player summary {
   cursor: pointer;

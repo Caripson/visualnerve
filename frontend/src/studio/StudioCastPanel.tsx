@@ -924,6 +924,9 @@ export function StudioCastPanel({
           {onDelete && (
             <button
               type="button"
+              className="studio-action-icon"
+              aria-label="Delete"
+              title="Delete"
               disabled={busy || !selected || hasSelectedUses}
               aria-describedby={hasSelectedUses ? `${usageId} ${usageHelp}` : undefined}
               onClick={() => {
@@ -933,8 +936,7 @@ export function StudioCastPanel({
                 onDelete(selected.id);
               }}
             >
-              <Trash2 size={15} aria-hidden="true" />
-              Delete
+              <Trash2 size={16} aria-hidden="true" />
             </button>
           )}
           {isAudio && selected && onPlaceAudio && (

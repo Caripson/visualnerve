@@ -36,13 +36,13 @@ Open **Window → Export Player package** from a maximized panel to review a pac
 
 Open a panel from **Window** to show its contents again when its tab group is folded. The selected panel keeps its draft.
 
-When Studio uses fullscreen inside the page, **Escape** closes the open dialog or menu first and returns focus to its control. Press **Escape** again to leave fullscreen and return to the control that opened it.
+Use the expand icon for **Workspace fullscreen** and the inward corners for **Exit fullscreen**. When Studio uses fullscreen inside the page, **Escape** closes the open dialog or menu first and returns focus to its control. Press **Escape** again to leave fullscreen and return to the control that opened it.
 
 With no active run, choose **Scene to edit** in Score to start at frame 0 of a different scene. Click an empty spot in a Score channel to choose the channel and first frame together, or move the playhead with the ruler. Draw a rectangle or circle on Stage to save a reusable Cast member, a sprite on Stage and a span in Score in one edit. Stage outlines the new sprite at the editing playhead. Adding text or a button and dragging an image file or a visual Cast member onto Stage also place a timed sprite. A free channel you select in Score gets the new sprite unless the channel is hidden. Otherwise Studio prefers a free solo channel and can use another visible channel or create one. A placement outside the solo channel ends solo so you can see the new sprite. Still artwork continues to the next span on that channel or the end of the scene. Video also ends when its clip ends.
 
 In Score, **Alt-click** a channel's visibility control (**Option-click** on macOS) to solo it. Repeat to restore the previous channel visibility.
 
-The Score transport uses icons for **Play**, **Pause**, **Reset** and **Next frame**. In the Score timeline toolbar, the pencil opens **Edit Score** and the dashed selection icon switches on **Select multiple spans**. Hover over an icon to see its name.
+The Score transport uses icons for **Play**, **Pause**, **Reset**, **Stop run** and **Next frame**. In the Score timeline toolbar, the pencil opens **Edit Score** and the dashed selection icon switches on **Select multiple spans**. The trash can in Cast deletes the selected unused member. Hover over an icon to see its name.
 
 Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 

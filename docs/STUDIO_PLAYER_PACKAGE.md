@@ -152,7 +152,7 @@ When playback makes a focused Stage button invisible or moves it outside the pre
 
 When the system requests reduced motion, whole-Stage fades switch between visible and hidden at their usual endpoints. Score and simulation keep their authored timing, and sprite keyframes and video play normally.
 
-On a paused or completed run, **Verify replay** reconstructs the captured run and compares its result with the displayed state. **Cancel replay** returns to the paused or completed state so you can continue. Player ends the verification after 30 seconds in the foreground without progress or a result. **Stop run** releases the worker and returns the presentation to Ready, including during verification.
+Player uses transport icons for **Play**, **Pause**, **Reset** and **Stop run**. Hover over an icon to see its name. On a paused or completed run, **Verify replay** reconstructs the captured run and compares its result with the displayed state. **Cancel replay** returns to the paused or completed state so you can continue. Player ends the verification after 30 seconds in the foreground without progress or a result. **Stop run** releases the worker and returns the presentation to Ready, including during verification.
 
 A version 4 Behavior fault pauses the current run. Player shows the Behavior name, attachment, triggering event, scene, frame and source location. Choose **Inspect fault source** to open the failing line in the package's copy of the script. Use **Reset** to rebuild the captured scene and scenario, or **Stop run** to end that run.
 

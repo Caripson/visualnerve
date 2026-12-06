@@ -651,6 +651,10 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   const member = cast.getByRole('button', { name: 'Queue sketch.png', exact: true });
   await expect(member).toBeVisible();
   await expect(cast.getByText('image/png · 0 uses')).toBeVisible();
+  const remove = cast.getByRole('button', { name: 'Delete', exact: true });
+  await expect(remove).toBeEnabled();
+  await expect(remove).toHaveAttribute('title', 'Delete');
+  await expect(remove.locator('svg[aria-hidden="true"]')).toBeVisible();
 
   const stage = page.locator('.studio-stage');
   await cast.getByRole('button', { name: 'Place untimed on Stage' }).click();
@@ -665,6 +669,7 @@ test('imports, places, replaces, locks and reopens a shared Cast original', asyn
   });
   await expect(stage.locator('[data-sprite-id]')).toHaveCount(2);
   await expect(cast.getByText('image/png · 2 uses')).toBeVisible();
+  await expect(remove).toBeDisabled();
 
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Open Inspector', exact: true }).click();

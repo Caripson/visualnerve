@@ -150,7 +150,13 @@ for (const mode of ['Workspace', 'Stage'] as const) {
     const nativeFullscreen = () =>
       page.evaluate(() => document.fullscreenElement === document.body);
 
+    if (mode === 'Workspace') {
+      await expect(invoker).toHaveAttribute('title', 'Workspace fullscreen');
+      await expect(invoker.locator('svg[aria-hidden="true"]')).toBeVisible();
+    }
     await invoker.click();
+    await expect(exit).toHaveAttribute('title', 'Exit fullscreen');
+    await expect(exit.locator('svg[aria-hidden="true"]')).toBeVisible();
     await expect(root).toHaveAttribute('data-studio-fullscreen', mode.toLowerCase());
     await guide.click({ trial: true, timeout: 2500 });
     await expect.poll(nativeFullscreen).toBe(true);
@@ -819,6 +825,16 @@ test.describe('Score transport with touch', () => {
     await expect(clock).not.toHaveText('Simulation 0.000 s');
     await pause.tap();
     await expect(status).toHaveText('Paused');
+    await expect(stop).toHaveAttribute('title', 'Stop run');
+    await expect(stop.locator('svg[aria-hidden="true"]')).toBeVisible();
+    if (await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches)) {
+      const { offsetWidth, offsetHeight } = await stop.evaluate((button: HTMLButtonElement) => ({
+        offsetWidth: button.offsetWidth,
+        offsetHeight: button.offsetHeight,
+      }));
+      expect(offsetWidth).toBeGreaterThanOrEqual(44);
+      expect(offsetHeight).toBeGreaterThanOrEqual(44);
+    }
     const pausedTime = await clock.textContent();
     const queued = score.getByText('4 inputs queued for Play', { exact: true });
 
