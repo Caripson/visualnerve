@@ -2137,7 +2137,8 @@ export function StudioScore({
       pendingFrameCode.current = undefined;
       setSelectedAudioId(undefined);
       setPointEditor(undefined);
-      onSelectFrameBehavior?.(frame, action === 'edit-source' ? action : undefined);
+      if (action === 'edit-source') onSelectFrameBehavior?.(frame, action);
+      else onSelectFrameBehavior?.(frame);
     };
     // Revealing Code can move or hide Score before the browser delivers a double-click.
     if (action === 'mouse-click') pendingFrameCode.current = setTimeout(select, 500);
