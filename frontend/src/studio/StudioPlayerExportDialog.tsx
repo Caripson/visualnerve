@@ -32,6 +32,7 @@ import { StudioPlayerModelContentReview } from './StudioPlayerModelContentReview
 import {
   StudioPlayerExplainPlaybackReview,
   StudioPlayerPlaybackReview,
+  StudioPlayerScoreCueReview,
 } from './StudioPlayerPlaybackReview';
 import { StudioPlayerPropertyBindingReview } from './StudioPlayerPropertyBindingReview';
 import { StudioPlayerStageTextReview } from './StudioPlayerStageTextReview';
@@ -586,6 +587,7 @@ export function StudioPlayerExportDialog({
                   .join(', ')}
               </p>
             )}
+            <StudioPlayerScoreCueReview project={prepared} />
             {!!prepared.explainSteps?.length && (
               <details>
                 <summary>Explain steps and Explore controls</summary>

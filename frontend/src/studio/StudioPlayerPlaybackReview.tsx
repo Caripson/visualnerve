@@ -1,6 +1,72 @@
 import type { SimulationModel } from '../simulation/types';
 import type { StudioExplainStep, StudioProjectV1 } from './document';
 import { studioPlayerStartPosition, type StudioPlayerRunOptions } from './player/document';
+import type { StudioScoreCue } from './score-runtime';
+
+export function StudioPlayerScoreCueReview({ project }: { project: StudioProjectV1 }) {
+  const { cues, markers, scenes } = project;
+  if (!cues?.length) return null;
+
+  const sceneNames = new Map(scenes.map(({ id, name }) => [id, name]));
+  const destinations = new Map(
+    markers?.map(({ id, name, sceneId, frame }) => [
+      id,
+      `${name} · ${sceneNames.get(sceneId) ?? sceneId} · Frame ${frame}`,
+    ]),
+  );
+  const cuesByScene = new Map<string, StudioScoreCue[]>();
+  for (const cue of cues) {
+    const entries = cuesByScene.get(cue.sceneId);
+    if (entries) entries.push(cue);
+    else cuesByScene.set(cue.sceneId, [cue]);
+  }
+
+  return (
+    <details>
+      <summary>Included Score cues ({cues.length})</summary>
+      {cues.some(({ action }) => action.kind === 'wait') && (
+        <p>
+          In Player, a wait responds to a matching signal from the published model or Behaviors.
+        </p>
+      )}
+      {scenes.map(({ id, name }) => {
+        const sceneCues = cuesByScene.get(id);
+        if (!sceneCues) return null;
+        return (
+          <div key={id}>
+            <h4>{name}</h4>
+            <ul aria-label={`${name} cues`}>
+              {sceneCues
+                .sort((a, b) => a.frame - b.frame)
+                .map(({ id, frame, action }) => {
+                  const destination =
+                    action.markerId === undefined
+                      ? undefined
+                      : (destinations.get(action.markerId) ?? action.markerId);
+                  return (
+                    <li key={id}>
+                      Frame {frame} ·{' '}
+                      {action.kind === 'wait' ? (
+                        <>
+                          Wait for signal{' '}
+                          <code style={{ whiteSpace: 'pre-wrap' }}>{action.signal}</code>
+                          {destination ? ` · Then go to marker ${destination}` : ' · Then continue'}
+                        </>
+                      ) : (
+                        <>
+                          {action.kind === 'loop' ? 'Loop to marker' : 'Go to marker'} {destination}
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+          </div>
+        );
+      })}
+    </details>
+  );
+}
 
 export function StudioPlayerPlaybackReview({
   project,

@@ -24,6 +24,8 @@ Expand **Included Chart content** to see every Chart node and connection carried
 
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.
 
+Expand **Included Score cues** to inspect waits, jumps and loops in each published scene, including scenes pulled in by those cues. The review shows each cue's frame, its exact signal name for waits, and the marker, scene and frame it leads to. A published wait responds to a matching signal from the packaged model or Behaviors.
+
 Expand **Included image originals** to inspect the exact images carried in the ZIP. Each original is listed once with its Cast names, format and dimensions. Image, audio and video originals carry the metadata embedded in their files.
 
 Expand **Included Stage text** to read the exact Cast text and button titles carried in the ZIP. Each item lists its Stage placements and retained Score spans, including text whose saved position is outside the Stage frame or that appears later in a scene. Button titles show their saved target marker.

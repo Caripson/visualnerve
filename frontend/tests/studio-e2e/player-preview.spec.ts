@@ -1337,6 +1337,154 @@ test('discloses the Chart actions with the exact Score destinations in the revie
   await tab.close();
 });
 
+test('discloses Score waits and jumps from the exact published scenes', async ({
+  context,
+  page,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  const graph = blankGraph('Reviewed Score cues');
+  const project = emptyStudioProject();
+  const opening = { id: crypto.randomUUID(), name: 'Published Opening', frameCount: 48 };
+  const outro = { id: crypto.randomUUID(), name: 'Referenced Outro', frameCount: 48 };
+  const draft = { id: crypto.randomUUID(), name: 'Unpublished Draft', frameCount: 48 };
+  const landing = { id: crypto.randomUUID(), name: 'Audience outro', sceneId: outro.id, frame: 6 };
+  const repeat = { id: crypto.randomUUID(), name: 'Repeat passage', sceneId: outro.id, frame: 16 };
+  const openingCue = {
+    id: crypto.randomUUID(),
+    sceneId: opening.id,
+    frame: 0,
+    action: { kind: 'wait', signal: 'release opening', markerId: landing.id },
+  } as const;
+  const outroCues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId: outro.id,
+      frame: landing.frame,
+      action: { kind: 'wait', signal: 'outro arrived' },
+    },
+    {
+      id: crypto.randomUUID(),
+      sceneId: outro.id,
+      frame: 12,
+      action: { kind: 'goto', markerId: repeat.id },
+    },
+    {
+      id: crypto.randomUUID(),
+      sceneId: outro.id,
+      frame: 24,
+      action: { kind: 'loop', markerId: repeat.id },
+    },
+  ] as const;
+  const excludedCue = {
+    id: crypto.randomUUID(),
+    sceneId: draft.id,
+    frame: 0,
+    action: { kind: 'wait', signal: 'private-draft-signal' },
+  } as const;
+  const definition = {
+    id: crypto.randomUUID(),
+    name: 'Release the opening',
+    version: 4,
+    source: 'on spriteActivated\n  signal score "release opening"\nend',
+  };
+  const channelId = crypto.randomUUID();
+  const castId = crypto.randomUUID();
+  const spriteId = crypto.randomUUID();
+  project.scenes.push(opening, outro, draft);
+  project.markers = [landing, repeat];
+  project.cues = [openingCue, ...outroCues, excludedCue];
+  project.stageFrame = { widthPx: 320, heightPx: 180, background: '#ffffff' };
+  project.cast.push({
+    id: castId,
+    name: 'Continue',
+    content: { kind: 'button', text: 'Continue' },
+  });
+  project.sprites.push({
+    id: spriteId,
+    castId,
+    name: 'Continue',
+    opacity: 1,
+    transform: { xPx: 30, yPx: 45, widthPx: 145, heightPx: 44, rotationRad: 0 },
+  });
+  project.channels.push({ id: channelId, sceneId: opening.id, name: 'Opening actions' });
+  project.spans.push({ id: crypto.randomUUID(), channelId, spriteId, firstFrame: 0, endFrame: 48 });
+  project.behaviorInstances = [
+    {
+      id: crypto.randomUUID(),
+      spriteId,
+      definitionId: definition.id,
+      enabled: true,
+      parameters: {},
+    },
+  ];
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'review-score-cues.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  await expect(dialog.getByRole('checkbox', { name: opening.name, exact: true })).toBeChecked();
+  for (const { name } of [outro, draft])
+    await expect(dialog.getByRole('checkbox', { name, exact: true })).not.toBeChecked();
+  const included = await review(dialog);
+  await expect(
+    included.getByText('Referenced scenes included · Referenced Outro', { exact: true }),
+  ).toBeVisible();
+  const summary = included.getByText('Included Score cues (4)', { exact: true });
+  const scoreCues = summary.locator('..');
+  const sceneCues = (name: string) =>
+    scoreCues.getByRole('list', { name: `${name} cues`, exact: true });
+  await expect(sceneCues(opening.name)).toBeHidden();
+  await summary.press('Enter');
+  await expect(sceneCues(opening.name).getByRole('listitem')).toHaveText([
+    'Frame 0 · Wait for signal release opening · Then go to marker Audience outro · Referenced Outro · Frame 6',
+  ]);
+  await expect(sceneCues(outro.name).getByRole('listitem')).toHaveText([
+    'Frame 6 · Wait for signal outro arrived · Then continue',
+    'Frame 12 · Go to marker Repeat passage · Referenced Outro · Frame 16',
+    'Frame 24 · Loop to marker Repeat passage · Referenced Outro · Frame 16',
+  ]);
+  await expect(scoreCues).not.toContainText(excludedCue.action.signal);
+  await expect(sceneCues(draft.name)).toHaveCount(0);
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+  await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
+  await button(sources, `Allow ${definition.name}`).click();
+  await button(player, 'Play').click();
+  await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+  await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+  await expect(button(player, 'Send release opening signal')).toHaveCount(0);
+  await button(player.getByRole('region', { name: 'Stage', exact: true }), 'Continue').click();
+  await expect(player.getByLabel('Live scene', { exact: true })).toHaveText(outro.name);
+  await expect(player.getByText('Live frame 6', { exact: true })).toBeVisible();
+  await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+
+  const digest = await reviewedDigest(page);
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect(digest).toEqual({
+    bytes: bytes.length,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  });
+  const data = new TextDecoder().decode(unzipSync(bytes)['content.json']);
+  const { graph: published } = JSON.parse(data) as StudioPlayerContent;
+  expect(getStudioProject(published)).toMatchObject({
+    scenes: [opening, outro],
+    cues: [openingCue, ...outroCues],
+  });
+  expect(data).not.toContain(excludedCue.action.signal);
+  expect(writes).toEqual([]);
+  await tab.close();
+});
+
 test('reviews and previews the selected Explore controls and readout for each Explain step', async ({
   context,
   page,
