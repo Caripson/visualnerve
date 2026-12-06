@@ -52,7 +52,7 @@ If the active span has position keyframes, the selected sprite shows its motion 
 
 Drag the right or bottom handle of a selected, unlocked sprite to set its width or height. With a handle focused, use its arrow keys for one-pixel steps or hold **Shift** for ten pixels. Press **Escape** during a drag to cancel. Resize changes that sprite and keeps its Score timing. If a keyframe or binding controls its position, enter the dimensions in Inspector.
 
-Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member.
+Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member. New video placements take their size from the video in Cast, scaled proportionally to fit within 480 × 480 pixels.
 
 Select a sprite and choose **Inspector → Sprite appearance → Cast member** to use a different saved original on that sprite. Its position, size, Score spans, animation and Behaviors stay with it. To change the original for all sprites that share it, edit or replace the member in Cast.
 
@@ -64,7 +64,7 @@ On a stopped frame, **Shift-click** sprites in Stage or their spans in Score. Wi
 
 With several sprites selected, Inspector shows their shared opacity and geometry lock. **Mixed** means the saved values differ. Enter one opacity or change **Lock geometry** to apply that value to the group in one Undo step. If a selected sprite has opacity keyframes or an opacity binding, Inspector identifies it and keeps the group's current opacity values. You can still change the geometry lock.
 
-In Cast, use **Place at Score frame** for keyboard or touch placement. **Automatic** follows the same channel and duration rules as dropping a Cast member on Stage. You can also choose a specific channel. Dropping Cast artwork onto Score or using **Place at Score frame** centers the new sprite in the Stage frame, including when the Stage panel is closed. With the run stopped, Studio moves the editing playhead to the drop frame so you can position the sprite immediately. Use **Place untimed on Stage** for artwork such as a persistent background. To see timed sprites when Score is closed, open **Window → Score**. **Stage fullscreen** keeps **Play**, **Pause** and **Reset** available for a project with a Score.
+In Cast, use **Place at Score frame** for keyboard or touch placement. **Automatic** follows the same channel and duration rules as dropping a Cast member on Stage. You can also choose a specific channel. Dropping Cast artwork onto Score or using **Place at Score frame** centers the new sprite in the Stage frame, including when the Stage panel is closed. With the run stopped, Studio moves the editing playhead to the drop frame so you can position the sprite immediately. Use **Place untimed on Stage** for artwork such as a persistent background. To see timed sprites when Score is closed, open **Window → Score**. **Stage fullscreen** keeps **Play**, **Pause** and **Reset** available for a project with a Score. It shows the opening frame when no run or explicit frame preview is active.
 
 For a Chart Cast member, choose **Chart node** before placing or dragging it. If the member already has sprites, the chooser starts with the node used by its first sprite. Your choice applies to new placements, so you can also place a member after its last sprite was deleted or after importing it from a collection.
 
@@ -75,6 +75,8 @@ When the workspace becomes compact, the panel or canvas you are using stays visi
 In **Window → Arrange panels**, keyboard focus moves to **Panel placement** after **Separate tab** or when grouping uses the last available target. Press **Escape** to close the menu and return focus to **Window**.
 
 When the workspace changes between compact and desktop layouts, **Window** keeps focus on the current control while it is available. If the control disappears in the new layout, focus moves to the **Window** button. Press **Escape** to close the open menu.
+
+While a panel is maximized, use **Window** to switch to another panel. Choose **Stage** or **Charts** in **Window** to return to the docked workspace and show that canvas.
 
 When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work. If a floating window covers a docked control, moving keyboard focus to the control brings it into view until focus leaves that panel.
 

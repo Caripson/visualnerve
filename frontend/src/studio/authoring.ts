@@ -302,10 +302,13 @@ export function placeStudioMember(
   const mediaId = cast.content.kind === 'media' ? cast.content.assetId : undefined;
   const media = studio.mediaAssets?.find(({ id }) => id === mediaId);
   if (media?.kind === 'audio') throw new StorageError(422, 'Place audio on its Score track.');
-  const mediaScale = media ? Math.min(1, 480 / Math.max(media.widthPx, media.heightPx)) : 1;
   const reference = studio.sprites.find((sprite) => sprite.castId === castId);
   const intrinsicSize = 'intrinsicSize' in cast.content ? cast.content.intrinsicSize : undefined;
-  const size = intrinsicSize ?? reference?.transform;
+  let size = intrinsicSize ?? reference?.transform;
+  if (media) {
+    const scale = Math.min(1, 480 / Math.max(media.widthPx, media.heightPx));
+    size = { widthPx: media.widthPx * scale, heightPx: media.heightPx * scale };
+  }
   const nodeId =
     placement.nodeId ?? (cast.content.kind === 'chartNode' ? reference?.nodeId : undefined);
   if (cast.content.kind === 'chartNode' && !nodeId)
@@ -317,8 +320,8 @@ export function placeStudioMember(
     ...(nodeId === undefined ? {} : { nodeId }),
     transform: studioPlacementTransform(
       position,
-      position.widthPx ?? size?.widthPx ?? (media ? media.widthPx * mediaScale : 180),
-      position.heightPx ?? size?.heightPx ?? (media ? media.heightPx * mediaScale : 80),
+      position.widthPx ?? size?.widthPx ?? 180,
+      position.heightPx ?? size?.heightPx ?? 80,
     ),
     opacity: 1,
   };

@@ -178,6 +178,7 @@ func addStudioSchemas(schemas object) {
 	})
 	dimensions := object{"xPx": number, "yPx": number, "widthPx": positive, "heightPx": positive}
 	schemas["StudioPlacement"] = strictObject([]string{"xPx", "yPx"}, dimensions)
+	schemas["StudioPlacement"].(object)["description"] = "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels."
 	transform := clone(dimensions)
 	transform["rotationRad"] = number
 	savedSpriteColor := clone(hexColor)

@@ -43772,6 +43772,7 @@
       },
       "StudioPlacement": {
         "additionalProperties": false,
+        "description": "Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels.",
         "properties": {
           "heightPx": {
             "exclusiveMinimum": true,

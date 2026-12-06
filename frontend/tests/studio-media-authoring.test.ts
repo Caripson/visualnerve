@@ -66,6 +66,46 @@ function fixture() {
   return { graph, scene, channel, audio: cast[0], video: cast[1] };
 }
 
+it('defaults each video placement axis to the shared original throughout bridge commands', () => {
+  const { graph, scene, video } = fixture();
+  const original = placeStudioMember(graph, video.id, { xPx: 0, yPx: 0 });
+  const [sprite] = getStudioProject(original.graph)!.sprites;
+  const resized = updateStudioSprite(original.graph, sprite.id, {
+    transform: { ...sprite.transform, widthPx: 210, heightPx: 110 },
+  });
+  const untimed = crypto.randomUUID();
+  const timed = crypto.randomUUID();
+  const spanId = crypto.randomUUID();
+  const result = applyStudioBridgeCommands(resized, {
+    baseVersion: resized.diagram.version,
+    actions: [
+      {
+        type: 'sprite.place',
+        spriteId: untimed,
+        castId: video.id,
+        position: { xPx: 4, yPx: 6, widthPx: 165 },
+      },
+      {
+        type: 'sprite.placeAtPlayhead',
+        spriteId: timed,
+        castId: video.id,
+        position: { xPx: 10, yPx: 20, heightPx: 145 },
+        sceneId: scene.id,
+        frame: 2,
+        spanId,
+      },
+    ],
+  });
+  const saved = getStudioProject(result.graph)!;
+  expect(saved.sprites).toMatchObject([
+    { id: sprite.id, castId: video.id, transform: { widthPx: 210, heightPx: 110 } },
+    { id: untimed, castId: video.id, transform: { widthPx: 165, heightPx: 360 } },
+    { id: timed, castId: video.id, transform: { widthPx: 480, heightPx: 145 } },
+  ]);
+  expect(saved.spans).toMatchObject([{ id: spanId, spriteId: timed, firstFrame: 2, endFrame: 8 }]);
+  expect(saved.mediaAssets).toEqual(getStudioProject(graph)!.mediaAssets);
+});
+
 it('preserves video volume and rejects incompatible Cast sources during sprite reassignment', () => {
   const { graph, scene, channel, audio, video } = fixture();
   const replacement = { ...video, name: 'Alternate video', id: crypto.randomUUID() };

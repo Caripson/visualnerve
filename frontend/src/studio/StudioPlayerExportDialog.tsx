@@ -290,25 +290,58 @@ function PackageExploreValues({
   scope: 'Viewer' | 'Internal';
   controls: readonly StudioExploreControl[];
 }) {
+  const [open, setOpen] = useState(false);
   if (!controls.length) return null;
   return (
-    <details>
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         {scope} controls · {controls.map(({ label }) => label).join(', ')}
       </summary>
-      <p>
-        {scope === 'Internal'
-          ? 'Starting values applied internally when a run starts.'
-          : 'Starting values for a fresh run.'}
-      </p>
-      <dl>
-        {controls.map((control) => (
-          <div key={control.id}>
-            <dt>{control.label}</dt>
-            <dd>{formatStudioExploreValue(control, control.input.initial)}</dd>
-          </div>
-        ))}
-      </dl>
+      {open && (
+        <>
+          <p>
+            {scope === 'Internal'
+              ? 'Starting values applied internally when a run starts.'
+              : 'Starting values for a fresh run.'}
+          </p>
+          <dl className="studio-player-control-review">
+            {controls.map((control) => {
+              const { input, label, help } = control;
+              const unit = control.unit ? ` ${control.unit}` : '';
+              return (
+                <div key={control.id}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <p>
+                      Starting value ·{' '}
+                      <span>{formatStudioExploreValue(control, input.initial)}</span>
+                    </p>
+                    {help && <p className="studio-player-control-help">{help}</p>}
+                    {input.kind === 'number' && (
+                      <p>
+                        Range · {input.min}
+                        {unit} to {input.max}
+                        {unit} · Increment {input.step}
+                        {unit}
+                      </p>
+                    )}
+                    {input.kind === 'choice' && (
+                      <ul aria-label={`${label} choices`}>
+                        {input.options.map(({ label, value }) => (
+                          <li key={value}>
+                            {label} ({value}
+                            {unit})
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </>
+      )}
     </details>
   );
 }

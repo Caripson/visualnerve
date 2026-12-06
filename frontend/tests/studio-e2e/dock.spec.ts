@@ -173,8 +173,12 @@ for (const mode of ['Workspace', 'Stage'] as const) {
       await exit.press('Enter');
     } else {
       await expect(stageTools).toBeHidden();
-      await expect(selectedSprite).toBeVisible();
-      await expect(selectedSprite).toHaveAttribute('data-selected', 'false');
+      // Selecting a later sprite in the editor does not seek the presentation.
+      await expect(selectedSprite).toHaveCount(0);
+      const openingSprite = stage.locator('[data-sprite-id]');
+      await expect(openingSprite).toHaveCount(1);
+      await expect(openingSprite).toBeVisible();
+      await expect(openingSprite).toHaveAttribute('data-selected', 'false');
       await expect(root.getByRole('navigation', { name: 'Studio panels' })).toBeHidden();
       await expect(windowButton(page)).toBeHidden();
       for (const name of ['Cast', 'Inspector', 'Score'])
@@ -258,6 +262,50 @@ test('dismisses the Score modal before exiting Workspace fullscreen fallback wit
   await edit.press('Escape');
   await expect(root).not.toHaveAttribute('data-studio-fullscreen');
   await expect(invoker).toBeFocused();
+});
+
+test('opens other panels and Stage from Window while Score is maximized', async ({ page }) => {
+  await openStudio(page);
+  const score = panel(page, 'Score');
+  const code = panel(page, 'Code');
+  const stage = studio(page).locator('.studio-dock-stage');
+  const frame = code.getByLabel('Frame for code', { exact: true });
+  const source = code.getByRole('textbox', { name: /Visual Nerve Script/ });
+  const draft = 'on frameEntered\n  signal score "opening"\nend';
+  const selectWindowItem = async (label: string) => {
+    await windowButton(page).press('Enter');
+    const item = page.getByRole('button', { name: label, exact: true });
+    await expect(item).toBeVisible();
+    await item.press('Enter');
+    await expect(windowButton(page)).toBeFocused();
+  };
+
+  await score.getByRole('button', { name: 'Maximize Score panel', exact: true }).press('Enter');
+  await expect(score).toHaveAttribute('data-expanded', 'true');
+  await expect(code).toBeHidden();
+  await selectWindowItem('Open Code');
+  await expect(code).toHaveAttribute('data-expanded', 'true');
+  await expect(frame).toBeVisible();
+  await frame.fill('17');
+  await code.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  await source.fill(draft);
+
+  await selectWindowItem('Open Score');
+  await expect(score).toHaveAttribute('data-expanded', 'true');
+  await expect(code).toBeHidden();
+  await selectWindowItem('Open Code');
+  await expect(code).toHaveAttribute('data-expanded', 'true');
+  await expect(frame).toHaveValue('17');
+  await expect(source).toHaveValue(draft);
+
+  await selectWindowItem('Open Stage');
+  await expect(stage).toBeVisible();
+  await expect(score).toHaveAttribute('data-expanded', 'false');
+  await expect(score).toHaveAttribute('data-dock', 'bottom');
+  await expect(score).toBeVisible();
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveValue('17');
+  await expect(source).toHaveValue(draft);
 });
 
 test('switches between Charts, Stage and individual panels in a compact workspace', async ({

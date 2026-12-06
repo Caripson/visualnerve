@@ -1678,10 +1678,13 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   graph.nodes.push(excluded);
   const project = getStudioProject(graph)!;
   const [load, primary, reserve] = project.exploreControls!;
+  const staffingHelp = 'Compare checkout capacity at different staffing levels.';
+  const reserveHelp = 'Internal reserve route notes.\nUse the base scenario.';
+  reserve.help = reserveHelp;
   const staffing: StudioExploreControl = {
     id: crypto.randomUUID(),
     label: 'Staffing',
-    help: '',
+    help: staffingHelp,
     unit: 'workers',
     target: {
       kind: 'work-capacity',
@@ -1713,6 +1716,7 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   ];
   project.explainSteps = steps;
   const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  const traffic = await auditAudienceTraffic(context, page);
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'explain-controls.json',
@@ -1732,23 +1736,32 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   const included = await review(dialog);
   const viewerSummary = 'Viewer controls · Offered load, Primary route, Staffing';
   const internalSummary = 'Internal controls · Reserve route';
-  const values = (summary: string) =>
-    included
-      .locator('details')
-      .filter({ has: page.getByText(summary, { exact: true }) })
-      .locator('dd');
-  await expect(values(viewerSummary).first()).toBeHidden();
-  await expect(values(internalSummary).first()).toBeHidden();
+  const viewerReview = included.getByText(viewerSummary, { exact: true }).locator('..');
+  const internalReview = included.getByText(internalSummary, { exact: true }).locator('..');
+  const values = (section: typeof viewerReview) => section.locator('dd > p:first-child > span');
+  await expect(values(viewerReview).first()).toBeHidden();
+  await expect(values(internalReview).first()).toBeHidden();
   await included.getByText(viewerSummary, { exact: true }).press('Enter');
   await included.getByText(internalSummary, { exact: true }).press('Enter');
-  await expect(values(viewerSummary).first()).toBeVisible();
-  await expect(values(internalSummary).first()).toBeVisible();
-  await expect(values(viewerSummary)).toHaveText([
+  await expect(values(viewerReview).first()).toBeVisible();
+  await expect(values(internalReview).first()).toBeVisible();
+  await expect(values(viewerReview)).toHaveText([
     '3600 items/hour',
     'On',
     'Two workers (2 workers)',
   ]);
-  await expect(values(internalSummary)).toHaveText(['On']);
+  await expect(values(internalReview)).toHaveText(['On']);
+  await expect(viewerReview.getByText(staffingHelp, { exact: true })).toBeVisible();
+  await expect(internalReview.getByText(reserveHelp, { exact: true })).toHaveJSProperty(
+    'textContent',
+    reserveHelp,
+  );
+  await expect(
+    viewerReview.getByText('Range · 0 items/hour to 7200 items/hour · Increment 1800 items/hour'),
+  ).toBeVisible();
+  await expect(
+    viewerReview.getByRole('list', { name: 'Staffing choices' }).getByRole('listitem'),
+  ).toHaveText(['One worker (1 workers)', 'Two workers (2 workers)']);
   const reviewedAssumptions = included.getByText(assumptions, { exact: true });
   await expect(reviewedAssumptions).toBeHidden();
   await included.getByText('Model assumptions', { exact: true }).press('Enter');
@@ -1801,13 +1814,16 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   const headings = controls.getByRole('heading', { level: 3 });
   const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
   await expect(headings).toHaveText([load.label, primary.label, staffing.label]);
-  await expect(
-    controls.getByRole('spinbutton', { name: 'Offered load value', exact: true }),
-  ).toHaveValue('3600');
+  await expect(controls.getByText(staffingHelp, { exact: true })).toBeVisible();
+  await expect(controls.getByText(reserveHelp, { exact: true })).toHaveCount(0);
+  const numeric = controls.getByRole('spinbutton', { name: 'Offered load value', exact: true });
+  await expect(numeric).toHaveValue('3600');
+  await expect(numeric).toHaveAttribute('min', '0');
+  await expect(numeric).toHaveAttribute('max', '7200');
+  await expect(numeric).toHaveAttribute('step', '1800');
   await expect(controls.getByRole('checkbox', { name: primary.label, exact: true })).toBeChecked();
-  await expect(controls.getByRole('combobox', { name: staffing.label, exact: true })).toHaveValue(
-    '2',
-  );
+  const choice = controls.getByRole('combobox', { name: staffing.label, exact: true });
+  await expect(choice).toHaveValue('2');
   await button(player, 'Explain').click();
   const currentStep = player.getByRole('region', { name: 'Current Explain step', exact: true });
   const status = player.getByLabel('Playback status', { exact: true });
@@ -1826,6 +1842,8 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   await expect(readout).toContainText('Staffing: Two workers (2 workers)');
   await button(player, 'Pause').click();
   await expect(status).toHaveText('Paused');
+  await choice.selectOption({ label: 'One worker' });
+  await expect(readout).toContainText('Staffing: One worker (1 workers)');
   await controls.getByRole('checkbox', { name: primary.label, exact: true }).click();
   await expect(readout).toContainText('Primary route: Off');
   await button(player, 'Play').click();
@@ -1853,7 +1871,12 @@ test('reviews and previews the selected Explore controls and readout for each Ex
 
   const downloading = page.waitForEvent('download');
   await button(dialog, 'Download Player package').click();
-  const files = unzipSync(await readFile((await (await downloading).path())!));
+  const archive = await readFile((await (await downloading).path())!);
+  expect(await reviewedDigest(page)).toEqual({
+    bytes: archive.length,
+    hash: createHash('sha256').update(archive).digest('hex'),
+  });
+  const files = unzipSync(archive);
   const content = JSON.parse(
     new TextDecoder().decode(files['content.json']),
   ) as StudioPlayerContent;
@@ -1870,6 +1893,9 @@ test('reviews and previews the selected Explore controls and readout for each Ex
   const packed = getStudioProject(content.graph)!;
   expect(packed.scenes).toEqual([]);
   const [packedLoad, packedPrimary, packedReserve, packedStaffing] = packed.exploreControls!;
+  expect(packedReserve.help).toBe(reserveHelp);
+  expect(packedStaffing.help).toBe(staffingHelp);
+  expect(packedStaffing.input).toEqual(staffing.input);
   expect(packed.exploreControls!.map(({ input }) => input.initial)).toEqual([3600, true, true, 2]);
   expect(content.exposedControlIds).toEqual([packedLoad.id, packedPrimary.id, packedStaffing.id]);
   expect(packed.explainSteps?.map(({ exploreControlIds }) => exploreControlIds)).toEqual([
@@ -1878,6 +1904,7 @@ test('reviews and previews the selected Explore controls and readout for each Ex
     undefined,
   ]);
   await tab.close();
+  expect(traffic.writes).toEqual([]);
 });
 
 test('discloses the saved model descriptions and scenario overrides in the Player ZIP', async ({

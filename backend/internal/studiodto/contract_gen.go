@@ -1892,6 +1892,7 @@ type StudioPhysicsWorldChanges struct {
 	ImpactThresholdNs *float64 `json:"impactThresholdNs,omitempty"`
 }
 
+// StudioPlacement. Each explicit placement dimension takes precedence on its axis. A video placement defaults to the saved original dimensions, scaled proportionally to fit within 480 by 480 pixels.
 type StudioPlacement struct {
 	HeightPx *float64 `json:"heightPx,omitempty"`
 	WidthPx  *float64 `json:"widthPx,omitempty"`

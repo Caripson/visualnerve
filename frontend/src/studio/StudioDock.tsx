@@ -1253,14 +1253,14 @@ export function StudioDock({
       revealTab(id);
       return;
     }
-    if (compact || (!desk && overlay)) {
+    if (compact || overlay) {
       if (overlay === id) {
         if (compact) showWorkspace();
         else close(id);
       } else {
         if (compact) setCompactPanel(id);
         else setMaximized(id);
-        update(id, { ...panel, open: true });
+        if (!panel.open) update(id, { ...panel, open: true });
       }
     } else if (panel.open && !surfaceOverlay) close(id);
     else {
@@ -1980,13 +1980,13 @@ export function StudioDock({
     {
       key: 'charts',
       label: 'Charts',
-      open: compact || surfaceOverlay ? !chartsCovered : chartsOpen,
+      open: regular ? chartsOpen : !chartsCovered,
       savedOpen: savedChartsOpen,
     },
     {
       key: 'stage',
       label: 'Stage',
-      open: compact || surfaceOverlay ? !stageCovered : stageOpen,
+      open: regular ? stageOpen : !stageCovered,
       savedOpen: savedStageOpen,
     },
   ] as const;
@@ -2001,7 +2001,7 @@ export function StudioDock({
     }
     const nextChartsOpen = key === 'charts' ? opening : savedChartsOpen || !opening;
     const nextStageOpen = key === 'stage' ? opening : savedStageOpen || !opening;
-    if (compact) showWorkspace(opening ? key : other);
+    if (compact || overlay) showWorkspace(opening ? key : other);
     else if (surfaceOverlay) setMaximizedSurface(undefined);
     if (opening && floatingSurfaces?.[key]) setRaised(key);
     if (savedChartsOpen !== nextChartsOpen || savedStageOpen !== nextStageOpen)
@@ -2156,8 +2156,7 @@ export function StudioDock({
                 </button>
               ))}
               {availablePanels.map((id) => {
-                const open =
-                  compact || surfaceOverlay || groupOf(id) ? isVisible(id) : view[id].open;
+                const open = regular && !groupOf(id) ? view[id].open : isVisible(id);
                 return (
                   <button
                     type="button"

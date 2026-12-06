@@ -41,6 +41,7 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   snapshot?: StudioScoreSnapshot;
   capture?: { id: string; resetRevision: number; start?: StudioScoreStart };
   modelTick?: number;
+  pendingInputs?: number;
   status?: 'paused' | 'running' | 'completed' | 'failed';
   scenario?: ScoreScenarioChoice;
   physicsScenario?: ScoreScenarioChoice;
@@ -229,6 +230,7 @@ export function StudioScoreControls({
   snapshot,
   capture,
   modelTick = 0,
+  pendingInputs = 0,
   status,
   scenario,
   physicsScenario,
@@ -297,8 +299,9 @@ export function StudioScoreControls({
         : 0;
   const previewFrame = activeDraft?.frame ?? String(currentFrame);
   const runError = error || (pausedOnBehaviorFault ? undefined : snapshot?.fault?.message);
-  const canControl =
-    running && !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
+  const liveScore = !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
+  const canControl = liveScore && running;
+  const pausedScore = liveScore && status === 'paused';
 
   return (
     <section className="studio-score-controls" aria-label="Score controls">
@@ -456,6 +459,13 @@ export function StudioScoreControls({
           <span title={`Simulation tick ${modelTick}`}>
             Simulation {(modelTick / studioScoreTicksPerSecond).toFixed(3)} s
           </span>
+          {pausedScore && pendingInputs > 0 && (
+            <span role="status">
+              {pendingInputs === 1
+                ? '1 input queued for Play'
+                : `${pendingInputs} inputs queued for Play`}
+            </span>
+          )}
         </div>
         <form
           className="studio-score-preview-control"
@@ -528,7 +538,7 @@ export function StudioScoreControls({
               <span>Waiting for {wait.signal}</span>
               <button
                 type="button"
-                disabled={!canControl}
+                disabled={!canControl && !pausedScore}
                 aria-label={`Send ${wait.signal} signal`}
                 onClick={() =>
                   onIntent({

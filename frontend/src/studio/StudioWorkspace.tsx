@@ -4107,6 +4107,7 @@ function StudioWorkspaceView({
             run && { id: run.id, resetRevision: run.resetRevision, start: run.opening.start }
           }
           modelTick={live?.tick}
+          pendingInputs={live?.pendingInputs}
           status={live?.status}
           scenario={
             scoreScenarios.length

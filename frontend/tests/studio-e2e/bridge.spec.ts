@@ -7874,6 +7874,102 @@ test('preserves exact Score wait signal names through Studio, Script, REST and M
   }
 });
 
+test('queues a paused Score wait signal through Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Pause at a Score wait');
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 60 };
+  const marker = { id: randomUUID(), sceneId: scene.id, frame: 20, name: 'Approved section' };
+  const cue = {
+    id: randomUUID(),
+    sceneId: scene.id,
+    frame: 0,
+    action: { kind: 'wait', signal: 'continue', markerId: marker.id },
+  } as const;
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [scene],
+      markers: [marker],
+      cues: [cue],
+    }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'paused-score-wait.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const play = score.getByRole('button', { name: 'Play', exact: true });
+    const pause = score.getByRole('button', { name: 'Pause', exact: true });
+    const reset = score.getByRole('button', { name: 'Reset', exact: true });
+    const wait = score.getByText('Waiting for continue', { exact: true });
+    const send = score.getByRole('button', { name: 'Send continue signal', exact: true });
+    const queuedNotice = score.getByText('1 input queued for Play', { exact: true });
+
+    for (const transport of [undefined, rest, mcp]) {
+      await play.click();
+      await expect(wait).toBeVisible();
+      const { activeRunId } = await rest<StudioDocument>(studio);
+      const run = `${studio}/runs/${activeRunId}`;
+      await pause.click();
+      await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+      await expect(queuedNotice).toBeHidden();
+      const before = await rest<Run>(run);
+      const [{ signal, arrivalOrdinal }] = before.state!.score.waits;
+      const intent = { kind: 'signal', signal, arrivalOrdinal };
+      if (transport)
+        await transport(`${run}/controls`, 'POST', {
+          ...intent,
+          resetRevision: before.resetRevision,
+        });
+      else await send.click();
+
+      await expect(queuedNotice).toBeVisible();
+      await expect(wait).toBeVisible();
+      const queued = (await mcp<Run>(run)).state!;
+      expect(queued).toMatchObject({
+        status: 'paused',
+        tick: before.state!.tick,
+        model: before.state!.model,
+        score: before.state!.score,
+        pendingInputs: 1,
+        inputs: [],
+      });
+
+      await play.click();
+      await expect(wait).toBeHidden();
+      await expect(queuedNotice).toBeHidden();
+      const resumed = (await rest<Run>(run)).state!;
+      expect(resumed.inputs).toEqual([{ tick: before.state!.tick + 1, sequence: 1, intent }]);
+      expect(resumed.trace).toContainEqual(
+        expect.objectContaining({ kind: 'arrival', via: 'signal', markerId: marker.id }),
+      );
+      await reset.click();
+      await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+      await expect(send).toBeHidden();
+    }
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('rejects stale Score wait signals across Reset through REST and MCP', async ({
   page,
   playwright,

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { authored, dragStudioItem, exportStudio, openWorkspace } from './fixtures';
 import {
@@ -9,6 +10,54 @@ import {
   sampleSwatchVideo,
   toneWav,
 } from './media-clip-fixtures';
+
+test('keeps new Cast video placements at the original size after resizing and reopening', async ({
+  page,
+}) => {
+  const password = await openWorkspace(page);
+  const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Shared Cast and two sprites', level: 1 }),
+  ).toBeVisible();
+
+  // The checked-in sample is one second of synthetic 160×96 VP8 from FFmpeg's color source.
+  const video = fileURLToPath(new URL('../fixtures/studio/cast-original.webm', import.meta.url));
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const member = cast.getByRole('button', { name: 'cast-original.webm', exact: true });
+  const place = cast.getByRole('button', { name: 'Place untimed on Stage', exact: true });
+  await cast.getByLabel('Import audio or video to Cast', { exact: true }).setInputFiles(video);
+  await member.click();
+  await place.click();
+  const first = authored(await exportStudio(page));
+  const { id: castId } = first.cast.find(({ name }) => name === 'cast-original.webm')!;
+  const firstVideo = first.sprites.find((sprite) => sprite.castId === castId)!;
+  expect(first.mediaAssets).toMatchObject([{ widthPx: 160, heightPx: 96 }]);
+  expect(firstVideo.transform).toMatchObject({ widthPx: 160, heightPx: 96 });
+
+  const stage = page.locator('.studio-stage');
+  const width = stage.getByRole('button', {
+    name: 'Resize width of cast-original.webm',
+    exact: true,
+  });
+  await width.press('Shift+ArrowRight');
+  await width.press('Shift+ArrowRight');
+  const resized = authored(await exportStudio(page)).sprites.find(({ id }) => id === firstVideo.id);
+  expect(resized?.transform).toMatchObject({ widthPx: 180, heightPx: 96 });
+
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await member.click();
+  await place.click();
+  const reused = authored(await exportStudio(page));
+  expect(reused.mediaAssets).toEqual(first.mediaAssets);
+  expect(reused.cast).toEqual(first.cast);
+  const videos = reused.sprites.filter((sprite) => sprite.castId === castId);
+  expect(videos).toHaveLength(2);
+  expect(videos[0]).toEqual(resized);
+  expect(videos[1].transform).toMatchObject({ widthPx: 160, heightPx: 96 });
+});
 
 test('drags Cast audio to an exact Score frame without creating a Stage sprite', async ({
   page,

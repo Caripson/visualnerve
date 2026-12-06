@@ -34,8 +34,29 @@
 
 .studio-player-export pre.studio-player-stage-text-value,
 .studio-player-chart-review p,
+.studio-player-control-help,
 .studio-player-behavior-value {
   white-space: pre-wrap;
+}
+
+.studio-player-control-review {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.studio-player-control-review dt {
+  font-weight: 600;
+}
+
+.studio-player-control-review dd {
+  display: grid;
+  gap: 0.2rem;
+  margin-inline-start: 0.85rem;
+}
+
+.studio-player-control-review ul {
+  margin: 0;
+  padding-inline-start: 1.2rem;
 }
 
 .studio-player-chart-review h4 {
