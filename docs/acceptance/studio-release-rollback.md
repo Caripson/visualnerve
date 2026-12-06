@@ -83,6 +83,8 @@ Revision `64ebd734d7b3374a74cb849388e0c38335245ab3` passed with the archived `b1
 
 Revision `ba3e907441538ec34bd2eaaa771fcfcd6b2606eb` passed with the archived `b1b1c21` editor in Chromium (9.3 seconds) and WebKit (10.9 seconds). The candidate editor SHA-256 was `84128fc56e7a77ee0904b4c4b79b13e9719ebf2fe3fbc34b5a21ed7b9bacf01d`. The Player manifest and all runtime files matched the reviewed ZIP from `64ebd73` byte for byte. [Exact media review and rollback](studio-player-media-review-ba3e907.json) · [Four-browser Player verification](studio-player-browser-matrix-64ebd73.json)
 
+Revision `e9288d139bfa6d0918898e5c836dc2571a076435` passed with the archived `b1b1c21` editor in Chromium (8.6 seconds) and WebKit (10.5 seconds). The candidate editor SHA-256 was `f8de3aeef2661b68884dc00b793bc9adbd1436199a2521406cf8fde41e1be8d3`. Both browsers reopened the encrypted Studio project and played a reviewed ZIP with Player runtime `b012edc9c7dc724f59d0bf2ea8bbc8f08d1fef44a3a25a36a2373b3310427e95`. [Studio release verification](../STUDIO_RELEASE.md)
+
 ## Reproduce
 
 Use the static staging artifact for the candidate and an archived static root for the earlier editor. Each directory provides `app/index.html` and `editor/app.js`; the candidate also provides `player-runtime/`. To rebuild either artifact from its revision, extract with `git archive` into a disposable directory, install the revision's locked frontend dependencies with `npm ci`, run its frontend asset preparation and build with the flags above, then render Hugo with `HUGO_PARAMS_ENVIRONMENT=staging` and base URL `https://visualnerve.caripson.com/`. For the candidate set `HUGO_STUDIO_PREVIEW=1` at render time. The archived installer and bridge binaries are not needed for this exercise.
