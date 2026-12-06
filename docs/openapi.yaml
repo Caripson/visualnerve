@@ -64863,6 +64863,7 @@
         "summary": "List named local versions and pre-refresh/pre-restore checkpoints"
       },
       "post": {
+        "description": "Returns 409 if the diagram version or workspace changes before saving the snapshot, or an encrypted transfer is awaiting verification.",
         "operationId": "post_diagrams_diagramId_history",
         "parameters": [
           {
@@ -65501,6 +65502,7 @@
     },
     "/diagrams/{diagramId}/history/{snapshotId}/restore": {
       "post": {
+        "description": "Returns 409 if the diagram version, workspace or verified archive changes before restore, or an encrypted transfer is awaiting verification.",
         "operationId": "post_diagrams_diagramId_history_snapshotId_restore",
         "parameters": [
           {

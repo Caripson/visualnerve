@@ -8,6 +8,7 @@ import { EncryptedWorkspaceDatabase } from '../src/storage/encrypted-database';
 import { Repository } from '../src/storage/repository';
 import type { WorkspaceStorage } from '../src/storage/contracts';
 import { migrateWorkspace, verifyPendingMigration } from '../src/storage/migration';
+import { readWorkspaceIdentity } from '../src/storage/migration-settings';
 import { blankGraph, newNode } from '../src/model/types';
 import { StorageError } from '../src/model/errors';
 import { ibmSymbols } from '../src/flowchart/ibm-symbols';
@@ -422,6 +423,132 @@ describe('history and simulation retain their originating encrypted scope', () =
     expect(await db.historyContents.count()).toBe(0);
     expect(await repo.getGraph(original.diagram.id)).toEqual(original);
   });
+
+  it.each([
+    ['named', 'backup restore'],
+    ['pre-restore', 'backup restore'],
+    ['named', 'verified transfer'],
+    ['pre-restore', 'verified transfer'],
+  ] as const)(
+    'rejects a pending %s checkpoint after %s replaces its workspace',
+    async (kind, mode) => {
+      const workspaceId = crypto.randomUUID();
+      await db.settings.put({ key: 'workspace-id', value: workspaceId });
+      await db.settings.put({ key: 'mcp-access', value: 'off' });
+      const original = await diagram(true);
+      const id = original.diagram.id;
+      const common = await repo.history.create(id, {
+        name: 'Common checkpoint',
+        baseVersion: original.diagram.version,
+      });
+      const branchStorage = new VaultRecordStorage(`vault-history-branch-${crypto.randomUUID()}`);
+      await branchStorage.create(created.header);
+      const branchSession = new VaultSession(branchStorage, cipher);
+      const branch = new EncryptedWorkspaceDatabase(branchSession, codec);
+      try {
+        await branchSession.initialize();
+        await branchSession.unlock(password);
+        await migrateWorkspace(branch, await db.backup(), { replaceExisting: true });
+        const branchRepo = new Repository(branch);
+        const copied = await branchRepo.getGraph(id);
+        const first = await repo.saveGraph(
+          {
+            ...original,
+            nodes: [{ ...original.nodes[0], title: 'First draft' }],
+            dataset: { ...original.dataset!, name: 'First source', rows: [['Example', '30']] },
+          },
+          original.diagram.version,
+        );
+        const second = await branchRepo.saveGraph(
+          {
+            ...copied,
+            nodes: [{ ...copied.nodes[0], title: 'Second draft' }],
+            dataset: { ...copied.dataset!, name: 'Second source', rows: [['Example', '45']] },
+          },
+          copied.diagram.version,
+        );
+        const backup = await branch.backup();
+        const originalIdentity = await db.atomic('r', ['settings'], readWorkspaceIdentity);
+        expect(second.diagram.id).toBe(id);
+        expect(second.diagram.version).toBe(first.diagram.version);
+        expect(second.dataset!.version).toBe(first.dataset!.version);
+        expect(await branchRepo.history.list(id)).toEqual([common]);
+
+        const hashing = gate(),
+          resumeHash = gate();
+        const digest = historyCodec.historyDigest;
+        vi.spyOn(historyCodec, 'historyDigest').mockImplementationOnce(async (input) => {
+          hashing.release();
+          await resumeHash.promise;
+          return digest(input);
+        });
+        const baseVersion = first.diagram.version;
+        const pending = (
+          kind === 'named'
+            ? repo.history.create(id, { name: 'Pending checkpoint', baseVersion })
+            : repo.history.restore(id, common.id, { baseVersion })
+        ).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        await hashing.promise;
+        let restored: Awaited<ReturnType<Repository['getGraph']>>;
+        try {
+          if (mode === 'backup restore') await repo.restore(backup, 'replace');
+          else {
+            await expect(
+              migrateWorkspace(db, backup, { replaceExisting: true }),
+            ).resolves.toMatchObject({
+              status: 'verified',
+              firstDiagramId: id,
+            });
+            expect((await db.settings.get('workspace-id'))?.value).toBe(workspaceId);
+          }
+          expect(await db.atomic('r', ['settings'], readWorkspaceIdentity)).not.toEqual(
+            originalIdentity,
+          );
+          restored = await repo.getGraph(id);
+          expect(restored.diagram.version).toBe(baseVersion);
+          expect(restored.nodes[0].title).toBe('Second draft');
+          expect(restored.dataset).toMatchObject({
+            name: 'Second source',
+            rows: [['Example', '45']],
+          });
+        } finally {
+          resumeHash.release();
+        }
+
+        expect(await pending).toMatchObject({
+          status: 409,
+          message: expect.stringMatching(/workspace changed/i),
+        });
+        expect(await repo.getGraph(id)).toEqual(restored);
+        expect(await repo.history.list(id)).toMatchObject([{ name: 'Common checkpoint' }]);
+        expect(await db.historyContents.count()).toBe(1);
+        expect(await db.historySources.count()).toBe(1);
+        expect(await db.historyRows.count()).toBe(1);
+
+        // The authoring tab can still hold same-version source rows before its change notice.
+        db.rememberDataset(first.diagram, first.dataset, first.datasets);
+        const fresh = await repo.history.create(id, { name: 'Current checkpoint', baseVersion });
+        const safe = await repo.history.read(id, fresh.id);
+        expect(safe.graph.nodes[0].title).toBe('Second draft');
+        expect(safe.graph.dataset).toMatchObject({
+          name: 'Second source',
+          rows: [['Example', '45']],
+        });
+      } finally {
+        branch.dispose();
+        await branchSession.dispose();
+        await new Promise<void>((resolve, reject) => {
+          const request = indexedDB.deleteDatabase(branchStorage.name);
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+          request.onblocked = () => reject(new Error('Encrypted history branch remained open.'));
+        });
+      }
+    },
+  );
 
   it('guards archive writes in their actual scope and excludes callbacks from worker and stored options', async () => {
     const { diagramId, model } = await simulator();

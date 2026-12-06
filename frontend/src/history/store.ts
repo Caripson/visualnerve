@@ -5,6 +5,8 @@ import { graphDatasets } from '../data/model';
 import type { WorkspaceDatabase } from '../storage/database';
 import { asWorkspaceStorage } from '../storage/adapter';
 import { type WorkspaceStorage } from '../storage/contracts';
+import { readWorkspaceIdentity } from '../storage/migration-settings';
+import { graphStoreNames, readWorkspaceGraph } from '../storage/operations';
 import { studioDevEnabled } from '../studio/feature';
 import {
   historyDigest,
@@ -43,15 +45,7 @@ export const historyStoreNames = [
   'historySources',
   'historyRows',
 ] as const;
-const historyGraphStoreNames = [
-  'diagrams',
-  'nodes',
-  'edges',
-  'owners',
-  'datasets',
-  'simulationModels',
-  ...historyStoreNames,
-] as const;
+const historyArchiveStoreNames = ['historySnapshots', 'historyContents'] as const;
 export const historyTables = (input: WorkspaceStorage | WorkspaceDatabase) => {
   const db = asWorkspaceStorage(input);
   return [db.historySnapshots, db.historyContents, db.historySources, db.historyRows] as const;
@@ -65,6 +59,29 @@ function version(actual: number, expected: number) {
       'Another tab changed this diagram. Review its current version before continuing.',
     );
 }
+
+async function historyWorkspace(scope: WorkspaceStorage, expected?: string) {
+  const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+  if (transferPending)
+    throw new StorageError(
+      409,
+      'Wait for the encrypted transfer to be verified before saving history.',
+    );
+  if (expected !== undefined && expected !== incarnation)
+    throw new StorageError(409, 'The workspace changed. Reopen version history before continuing.');
+  return incarnation;
+}
+
+async function checkDiagramVersion(
+  scope: WorkspaceStorage,
+  diagramId: string,
+  baseVersion: number,
+) {
+  const diagram = await scope.diagrams.get(diagramId);
+  if (!diagram) throw new StorageError(404, 'Diagram does not exist.');
+  version(diagram.version, baseVersion);
+}
+
 export class HistoryStore {
   public db: WorkspaceStorage;
   constructor(
@@ -136,6 +153,32 @@ export class HistoryStore {
     }
     return { graph, content, bytes, digest, sources };
   }
+
+  private readPreparation(
+    db: WorkspaceStorage,
+    diagramId: string,
+    baseVersion: number,
+    archiveId?: string,
+  ) {
+    const stores = [
+      ...graphStoreNames,
+      'settings',
+      ...(archiveId === undefined ? [] : historyArchiveStoreNames),
+    ] as const;
+    return db.atomic('r', stores, async (scope) => {
+      // Replacement can retain diagram versions before a sibling tab clears its dataset cache.
+      const graph = await readWorkspaceGraph(scope, diagramId, () => undefined);
+      if (!graph) throw new StorageError(404, 'Diagram does not exist.');
+      version(graph.diagram.version, baseVersion);
+      const incarnation = await historyWorkspace(scope);
+      const archive =
+        archiveId === undefined
+          ? undefined
+          : await this.scoped(scope).readArchive(diagramId, archiveId);
+      return { graph, incarnation, archive };
+    });
+  }
+
   async create(
     diagramId: string,
     options: {
@@ -147,22 +190,16 @@ export class HistoryStore {
   ): Promise<HistorySnapshot> {
     return this.withOperation(async (db) => {
       const store = this.scoped(db);
-      const graph = await store.current(diagramId);
-      version(graph.diagram.version, options.baseVersion);
+      const { graph, incarnation } = await this.readPreparation(db, diagramId, options.baseVersion);
       // Legacy readers must not hold the native write lock while hashing: a
-      // concurrent tab can finish its save, and the final version check wins.
+      // concurrent tab can finish its save, and the final write rechecks the graph and workspace.
       const prepared = await store.prepared(graph);
-      return db.atomic(
-        'rw',
-        ['diagrams', ...historyStoreNames, ...(options.beforeWrite ? ['settings' as const] : [])],
-        async (scope) => {
-          await options.beforeWrite?.(scope);
-          const diagram = await scope.diagrams.get(diagramId);
-          if (!diagram) throw new StorageError(404, 'Diagram does not exist.');
-          version(diagram.version, options.baseVersion);
-          return this.scoped(scope).insert(prepared, options.name, options.kind ?? 'named');
-        },
-      );
+      return db.atomic('rw', ['diagrams', ...historyStoreNames, 'settings'], async (scope) => {
+        await options.beforeWrite?.(scope);
+        await checkDiagramVersion(scope, diagramId, options.baseVersion);
+        await historyWorkspace(scope, incarnation);
+        return this.scoped(scope).insert(prepared, options.name, options.kind ?? 'named');
+      });
     }).catch(historyStorageFailure);
   }
   private async insert(
@@ -319,7 +356,7 @@ export class HistoryStore {
   }
   async compare(diagramId: string, id: string, to: string = 'current'): Promise<HistoryComparison> {
     const { compareHistoryGraphs } = await import('./compare');
-    return this.db.atomic('r', historyGraphStoreNames, async (scope) => {
+    return this.db.atomic('r', [...graphStoreNames, ...historyStoreNames], async (scope) => {
       const store = this.scoped(scope);
       const current = await store.current(diagramId);
       const before = await store.readScoped(diagramId, id);
@@ -348,91 +385,97 @@ export class HistoryStore {
           ? AbortSignal.any([options.signal, operationSignal])
           : (options.signal ?? operationSignal);
       signal?.throwIfAborted();
-      const baseline = await this.scoped(db).current(diagramId);
-      version(baseline.diagram.version, options.baseVersion);
+      const {
+        graph: current,
+        incarnation,
+        archive,
+      } = await this.readPreparation(
+        db,
+        diagramId,
+        options.baseVersion,
+        import.meta.env.DEV || studioDevEnabled ? id : undefined,
+      );
       // Archived images from earlier releases still need the same ingress checks
       // as files. Browser decode must finish before the native write transaction.
-      let verifiedContentId: string | undefined;
-      if (import.meta.env.DEV || studioDevEnabled) {
-        const { snapshot, content } = await db.atomic(
-          'r',
-          ['historySnapshots', 'historyContents'],
-          (scope) => this.scoped(scope).readArchive(diagramId, id),
-        );
+      if (archive) {
+        const { content } = archive;
         const { projectTransferHasStudioOriginals, verifyStudioProjectTransferOriginals } =
           await import('../studio/transfer');
         if (projectTransferHasStudioOriginals(content.graph.diagram))
           await verifyStudioProjectTransferOriginals(content.graph, signal);
-        verifiedContentId = snapshot.contentId;
       }
-      const prepared = await this.scoped(db).prepared(baseline);
+      const prepared = await this.scoped(db).prepared(current);
       // The graph saver may record document activity. Resolve its cold modules
       // before native IndexedDB opens and include its private profile preference.
       await Promise.all([
         import('../collaboration/model'),
         import('../collaboration/document/scope'),
       ]);
-      return db.atomic('rw', [...historyGraphStoreNames, 'settings'], async (scope) => {
-        signal?.throwIfAborted();
-        const store = this.scoped(scope);
-        const current = await store.current(diagramId);
-        version(current.diagram.version, options.baseVersion);
-        await options.beforeWrite?.(scope);
-        const target = await store.readScoped(diagramId, id);
-        // A replaced snapshot must not inherit the original archive's verification.
-        if (verifiedContentId !== undefined && target.snapshot.contentId !== verifiedContentId)
-          throw new StorageError(409, 'The snapshot changed. Review it before restoring.');
-        signal?.throwIfAborted();
-        const safetySnapshot = await store.insert(
-          prepared,
-          `Before restoring ${target.snapshot.name}`.slice(0, 200),
-          'pre-restore',
-        );
-        const currentNodes = new Set(current.nodes.map((node) => node.id)),
-          currentEdges = new Set(current.edges.map((edge) => edge.id));
-        const currentSources = new Set(graphDatasets(current).map((source) => source.id));
-        const archivedSources = await scope.historySources
-          .where('diagramId')
-          .equals(diagramId)
-          .toArray();
-        const datasets = graphDatasets(target.graph).map((source) => {
-          if (currentSources.has(source.id)) return source;
-          const latest = archivedSources
-            .filter((archive) => archive.datasetId === source.id)
-            .reduce((max, archive) => Math.max(max, archive.datasetVersion), source.version);
-          return { ...source, version: Math.max(latest, current.diagram.version) + 1 };
-        });
-        const restored: Graph = {
-          ...target.graph,
-          dataset: datasets[0],
-          datasets: datasets.slice(1),
-          nodes: target.graph.nodes.map((node) =>
-            currentNodes.has(node.id)
-              ? node
-              : { ...node, version: Math.max(node.version, current.diagram.version) + 1 },
-          ),
-          edges: target.graph.edges.map((edge) =>
-            currentEdges.has(edge.id)
-              ? edge
-              : { ...edge, version: Math.max(edge.version, current.diagram.version) + 1 },
-          ),
-        };
-        const graph = await this.saveGraph!(
-          {
-            ...restored,
-            diagram: {
-              ...target.graph.diagram,
-              version: current.diagram.version,
-              createdAt: current.diagram.createdAt,
+      return db.atomic(
+        'rw',
+        [...graphStoreNames, ...historyStoreNames, 'settings'],
+        async (scope) => {
+          signal?.throwIfAborted();
+          await checkDiagramVersion(scope, diagramId, options.baseVersion);
+          await options.beforeWrite?.(scope);
+          await historyWorkspace(scope, incarnation);
+          const store = this.scoped(scope);
+          const target = await store.readScoped(diagramId, id);
+          // A replaced snapshot must not inherit the original archive's verification.
+          if (archive && target.snapshot.contentId !== archive.snapshot.contentId)
+            throw new StorageError(409, 'The snapshot changed. Review it before restoring.');
+          signal?.throwIfAborted();
+          const safetySnapshot = await store.insert(
+            prepared,
+            `Before restoring ${target.snapshot.name}`.slice(0, 200),
+            'pre-restore',
+          );
+          const currentNodes = new Set(current.nodes.map((node) => node.id)),
+            currentEdges = new Set(current.edges.map((edge) => edge.id));
+          const currentSources = new Set(graphDatasets(current).map((source) => source.id));
+          const archivedSources = await scope.historySources
+            .where('diagramId')
+            .equals(diagramId)
+            .toArray();
+          const datasets = graphDatasets(target.graph).map((source) => {
+            if (currentSources.has(source.id)) return source;
+            const latest = archivedSources
+              .filter((archive) => archive.datasetId === source.id)
+              .reduce((max, archive) => Math.max(max, archive.datasetVersion), source.version);
+            return { ...source, version: Math.max(latest, current.diagram.version) + 1 };
+          });
+          const restored: Graph = {
+            ...target.graph,
+            dataset: datasets[0],
+            datasets: datasets.slice(1),
+            nodes: target.graph.nodes.map((node) =>
+              currentNodes.has(node.id)
+                ? node
+                : { ...node, version: Math.max(node.version, current.diagram.version) + 1 },
+            ),
+            edges: target.graph.edges.map((edge) =>
+              currentEdges.has(edge.id)
+                ? edge
+                : { ...edge, version: Math.max(edge.version, current.diagram.version) + 1 },
+            ),
+          };
+          const graph = await this.saveGraph!(
+            {
+              ...restored,
+              diagram: {
+                ...target.graph.diagram,
+                version: current.diagram.version,
+                createdAt: current.diagram.createdAt,
+              },
             },
-          },
-          current.diagram.version,
-          scope,
-        );
-        const result = { graph, safetySnapshot };
-        options.validateResult?.(result);
-        return result;
-      });
+            current.diagram.version,
+            scope,
+          );
+          const result = { graph, safetySnapshot };
+          options.validateResult?.(result);
+          return result;
+        },
+      );
     }).catch(historyStorageFailure);
   }
   async remove(

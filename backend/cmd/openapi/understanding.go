@@ -62,6 +62,12 @@ func addUnderstandingPaths(add func(string, string, string, string, string, stri
 	add("GET", "/diagrams/{diagramId}/history/{snapshotId}/compare", "Compare semantic changes and modeled affected dependencies with current or another snapshot", "", "HistoryComparison", "200")
 	addQuery(paths, "/diagrams/{diagramId}/history/{snapshotId}/compare", "to", object{"type": "string", "default": "current", "description": "current or a snapshot UUID in this diagram"}, false)
 	add("POST", "/diagrams/{diagramId}/history/{snapshotId}/restore", "Restore at baseVersion with an atomic safety snapshot. Verify archived Studio originals before writing. Preserve IDs and current shared owner profiles", "HistoryRestore", "HistoryRestoreResult", "200")
+	for path, description := range map[string]string{
+		"/diagrams/{diagramId}/history":                      "Returns 409 if the diagram version or workspace changes before saving the snapshot, or an encrypted transfer is awaiting verification.",
+		"/diagrams/{diagramId}/history/{snapshotId}/restore": "Returns 409 if the diagram version, workspace or verified archive changes before restore, or an encrypted transfer is awaiting verification.",
+	} {
+		paths[path].(object)["post"].(object)["description"] = description
+	}
 	for method, path := range map[string]string{
 		"get":  "/diagrams/{diagramId}/history/{snapshotId}",
 		"post": "/diagrams/{diagramId}/history/{snapshotId}/restore",

@@ -28,6 +28,8 @@ REST/MCP: read-only `POST /diagrams/{id}/questions` accepts exact `{startId,kind
 
 **Understand → Version history** saves named snapshots, compares one with the current diagram or another snapshot, and restores a reviewed version. Ordinary autosaves do not create history. Source refresh creates a checkpoint before applying changes; restore atomically creates a safety checkpoint of current work first. A stale version or failed checkpoint prevents the replacement.
 
+Saving or restoring a snapshot stops if another tab replaces the workspace while the action is preparing. An encrypted transfer awaiting verification also pauses history writes. Reopen Version history in the current workspace before trying again.
+
 Comparison covers semantic object, connection, source, settings and calculation changes, plus modeled affected dependencies. Routine camera movements and save timestamps are ignored. Lists are bounded at 500 changes and 2,000 affected node/edge references; complete counts and truncation flags stay visible. Detailed field paths are bounded at 100 per object, with an explicit warning. Modeled affected dependencies are not a runtime guarantee.
 
 Restore preserves IDs and exact saved 2D/3D positions. Shared owner profiles remain current so another diagram's owner registry is not rewound; saved assignments are restored. History is separate from Undo/Redo. There are at most 50 versions per diagram, 1,000 per workspace, 256 MiB of archived content and 32 MiB per structural graph. The encoded bytes of supported Studio image and media originals count toward the archive total. Unchanged immutable CSV rows are shared between snapshots. Capacity errors preserve work and never silently evict named versions; delete unwanted snapshots explicitly.
