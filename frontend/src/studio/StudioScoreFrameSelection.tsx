@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { revealScoreRange } from './score-scroll';
 
 interface ScoreFrameSelectionProps {
   label: string;
@@ -21,8 +22,12 @@ export function StudioScoreFrameSelection({
 }: ScoreFrameSelectionProps) {
   const gesture = useRef<{ pointerId: number; frame: number }>(undefined);
   const mouseFrame = useRef<{ frame: number; repeated: boolean }>(undefined);
+  const marker = useRef<HTMLSpanElement>(null);
   const [pointerRange, setPointerRange] = useState<{ start: number; end: number }>();
-  const [keyboardFrame, setKeyboardFrame] = useState<number>();
+  const [framePreview, setFramePreview] = useState<{
+    frame: number;
+    source: 'keyboard' | 'pointer';
+  }>();
   const lastFrame = frameCount - 1;
   const lastStart = Math.max(0, lastFrame - Number(range));
   const limitFrame = (frame: number, max: number) => Math.max(0, Math.min(max, frame));
@@ -42,10 +47,30 @@ export function StudioScoreFrameSelection({
     setPointerRange(undefined);
   };
   useLayoutEffect(cancel, [frameCount, pixelsPerFrame]);
-  const keyboardStart = limitFrame(keyboardFrame ?? currentFrame, lastStart);
-  const selection =
-    pointerRange ??
-    (keyboardFrame === undefined ? undefined : selectedFrames(keyboardStart, keyboardStart));
+  const keyboardStart = limitFrame(framePreview?.frame ?? currentFrame, lastStart);
+  const selection = pointerRange ?? (framePreview && selectedFrames(keyboardStart, keyboardStart));
+  useLayoutEffect(() => {
+    const preview = marker.current;
+    const button = preview?.parentElement;
+    const scrollport = button?.closest<HTMLElement>('.studio-score-scroll');
+    if (framePreview?.source !== 'keyboard' || pointerRange || !preview || !button || !scrollport)
+      return;
+
+    const label = button.closest('.studio-score-row')?.querySelector('.studio-score-track-label');
+    const reveal = () => {
+      if (button.ownerDocument.activeElement === button && !gesture.current)
+        revealScoreRange(
+          scrollport,
+          preview.getBoundingClientRect(),
+          label?.getBoundingClientRect().width ?? 0,
+        );
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(scrollport);
+    return () => observer.disconnect();
+  }, [framePreview, keyboardStart, pixelsPerFrame, pointerRange]);
 
   return (
     <button
@@ -79,7 +104,7 @@ export function StudioScoreFrameSelection({
         mouseFrame.current = mouseClick
           ? { frame: end, repeated: mouseFrame.current?.frame === end }
           : undefined;
-        if (mouseClick) setKeyboardFrame(frames.start);
+        setFramePreview(mouseClick ? { frame: frames.start, source: 'pointer' } : undefined);
         onSelect(frames.start, frames.end - frames.start, mouseClick ? 'mouse-click' : undefined);
       }}
       onPointerCancel={cancel}
@@ -105,9 +130,9 @@ export function StudioScoreFrameSelection({
         }
         event.preventDefault();
         event.stopPropagation();
-        setKeyboardFrame(limitFrame(next, lastStart));
+        setFramePreview({ frame: limitFrame(next, lastStart), source: 'keyboard' });
       }}
-      onBlur={() => setKeyboardFrame(undefined)}
+      onBlur={() => setFramePreview(undefined)}
       onClick={(event) => {
         if (event.detail === 0) onSelect(keyboardStart, Number(range));
       }}
@@ -124,6 +149,7 @@ export function StudioScoreFrameSelection({
     >
       {selection && (
         <span
+          ref={marker}
           className="studio-score-frame-selection-preview"
           style={{
             left: selection.start * pixelsPerFrame,

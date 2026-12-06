@@ -253,6 +253,77 @@ test('opens the saved frame code from its timeline position with the keyboard', 
   await expect(point).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('keeps keyboard transition and frame code selections visible while Score resizes', async ({
+  page,
+}) => {
+  await loadProject(page, 'queue-behaviors', 'Studio · Checkout Behaviors');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const scrollport = score.getByRole('region', { name: 'Score channels and frames', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const transition = score.getByRole('button', { name: 'Add transition on timeline', exact: true });
+  const marker = (lane: Locator) => lane.locator('.studio-score-frame-selection-preview');
+  const clipping = (lane: Locator) =>
+    marker(lane).evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const port = element.closest('.studio-score-scroll')!;
+      const label = element
+        .closest('.studio-score-row')!
+        .querySelector('.studio-score-track-label')!;
+      const left = label.getBoundingClientRect().right;
+      const right = port.getBoundingClientRect().left + port.clientLeft + port.clientWidth;
+      return Math.max(left - bounds.left, bounds.right - right, 0);
+    });
+  const scrollLeft = () => scrollport.evaluate((element) => element.scrollLeft);
+
+  await ruler.press('End');
+  const lastFrame = Number(await ruler.getAttribute('aria-valuemax'));
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(lastFrame));
+  await transition.press('ArrowLeft');
+  await expect(transition).toBeFocused();
+  await expect.poll(() => clipping(transition)).toBeLessThan(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'true');
+  await expect(transition).toBeFocused();
+  await expect.poll(() => clipping(transition)).toBeLessThan(1);
+
+  const selectedPosition = await scrollLeft();
+  const port = (await scrollport.boundingBox())!;
+  const lane = (await transition.boundingBox())!;
+  await page.mouse.move(port.x + port.width * 0.65, lane.y + lane.height / 2);
+  expect(await scrollLeft()).toBe(selectedPosition);
+  await expect(transition).toBeFocused();
+  await page.keyboard.press('Enter');
+  const edit = page.getByRole('dialog', { name: 'Add transition', exact: true });
+  await expect(edit.getByRole('spinbutton', { name: 'Transition frame', exact: true })).toHaveValue(
+    String(lastFrame - 2),
+  );
+  await edit.getByRole('button', { name: 'Cancel transition edit', exact: true }).press('Enter');
+  await expect(transition).toBeFocused();
+
+  await page.keyboard.press('Home');
+  await expect.poll(() => clipping(transition)).toBeLessThan(1);
+  await page.keyboard.press('End');
+  await expect.poll(() => clipping(transition)).toBeLessThan(1);
+  await page.keyboard.press('Home');
+  await expect.poll(scrollLeft).toBe(0);
+
+  const window = page.getByRole('button', { name: 'Window', exact: true });
+  await window.focus();
+  await expect(marker(transition)).toHaveCount(0);
+  await page.setViewportSize({ width: 520, height: 844 });
+  await expect(window).toBeFocused();
+  await expect.poll(scrollLeft).toBe(0);
+
+  const frameCode = score.getByRole('button', { name: 'Open frame code on timeline', exact: true });
+  await frameCode.press('End');
+  await expect(frameCode).toBeFocused();
+  await expect.poll(() => clipping(frameCode)).toBeLessThan(1);
+  await page.keyboard.press('Enter');
+  const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue(String(lastFrame));
+});
+
 async function doubleClickScoreFrame(page: Page, score: Locator, frame: number) {
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   const lane = score.getByRole('button', { name: 'Open frame code on timeline', exact: true });

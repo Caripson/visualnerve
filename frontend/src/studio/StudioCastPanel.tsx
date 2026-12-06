@@ -125,6 +125,7 @@ function ordered<T>(
 interface StudioCastPanelProps {
   project: StudioProjectV1 | undefined;
   graph?: Graph;
+  documentSession?: number;
   selectedCastId?: string;
   onSelect: (id: string) => void;
   onImport: (file: File, media?: boolean) => void;
@@ -190,6 +191,7 @@ function CastUsageReference({
 export function StudioCastPanel({
   project,
   graph,
+  documentSession = 0,
   selectedCastId,
   onSelect,
   onImport,
@@ -225,7 +227,12 @@ export function StudioCastPanel({
   const dragDepth = useRef(0);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [dropError, setDropError] = useState('');
-  const [rename, setRename] = useState<{ id: string; name: string }>();
+  const [renameDraft, setRename] = useState<{
+    documentSession: number;
+    id: string;
+    name: string;
+  }>();
+  const rename = renameDraft?.documentSession === documentSession ? renameDraft : undefined;
   const [query, setQuery] = useState('');
   const [castType, setCastType] = useState<CastType>('all');
   const [sort, setSort] = useState<CastSort>('project');
@@ -719,7 +726,7 @@ export function StudioCastPanel({
             Cast member name
             <input
               value={rename.name}
-              onChange={(event) => setRename({ id: selected.id, name: event.currentTarget.value })}
+              onChange={(event) => setRename({ ...rename, name: event.currentTarget.value })}
               required
               autoFocus
               disabled={busy}
@@ -783,7 +790,9 @@ export function StudioCastPanel({
               ref={renameButton}
               type="button"
               disabled={busy || !selected}
-              onClick={() => selected && setRename({ id: selected.id, name: selected.name })}
+              onClick={() =>
+                selected && setRename({ documentSession, id: selected.id, name: selected.name })
+              }
             >
               <Pencil size={15} aria-hidden="true" />
               Rename

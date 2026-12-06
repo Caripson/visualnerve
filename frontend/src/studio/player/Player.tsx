@@ -158,6 +158,11 @@ function PlayerSession({
     live?.status !== 'failed';
   const running = live ? live.status === 'running' : explain && player.status === 'playing';
   const canPlay = !trustNeeded && !playbackBusy && !running && !behaviorFault;
+  const canPause = running && !playbackBusy;
+  const canReset =
+    !trustNeeded &&
+    !replaying &&
+    (!!behaviorFault || (!moving && (explain ? player.open : !!live)));
   const canStop = !!(live || state.initializing || replaying || (explain && player.open));
   useEffect(() => {
     if (!focusPlayAfterStop.current || canStop || !canPlay) return;
@@ -417,24 +422,35 @@ function PlayerSession({
       )}
       <div className="standalone-player-transport" role="group" aria-label="Playback">
         <div className="standalone-player-tools">
-          <button ref={playButton} type="button" disabled={!canPlay} onClick={() => void act(play)}>
+          {/* Keep focus on the last action as it becomes unavailable, while skipping it on Tab. */}
+          <button
+            ref={playButton}
+            type="button"
+            aria-disabled={!canPlay}
+            tabIndex={canPlay ? undefined : -1}
+            onClick={() => {
+              if (canPlay) void act(play);
+            }}
+          >
             Play
           </button>
           <button
             type="button"
-            disabled={!running || playbackBusy}
-            onClick={() => void act(() => (explain ? presentation.pause() : runtime.pause()))}
+            aria-disabled={!canPause}
+            tabIndex={canPause ? undefined : -1}
+            onClick={() => {
+              if (canPause) void act(() => (explain ? presentation.pause() : runtime.pause()));
+            }}
           >
             Pause
           </button>
           <button
             type="button"
-            disabled={
-              trustNeeded ||
-              replaying ||
-              (!behaviorFault && (moving || (explain ? !player.open : !live)))
-            }
-            onClick={() => void act(reset)}
+            aria-disabled={!canReset}
+            tabIndex={canReset ? undefined : -1}
+            onClick={() => {
+              if (canReset) void act(reset);
+            }}
           >
             Reset
           </button>

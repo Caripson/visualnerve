@@ -64,7 +64,7 @@
   background: var(--surface);
 }
 
-.standalone-player button:not(:disabled),
+.standalone-player button:not(:disabled, [aria-disabled='true']),
 .standalone-player summary {
   cursor: pointer;
 }
@@ -74,7 +74,7 @@
   background: var(--accent-bg);
 }
 
-.standalone-player button:disabled {
+.standalone-player button:is(:disabled, [aria-disabled='true']) {
   opacity: 0.56;
 }
 

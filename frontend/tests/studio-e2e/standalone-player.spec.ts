@@ -462,6 +462,102 @@ test('opens the reviewed queue ZIP from disk without HTTP', async ({ browser, br
   }
 });
 
+test('keeps transport focus through playback, reset and completion in a reviewed offline Player', async ({
+  browser,
+  browserName,
+  page,
+}) => {
+  const { envelope, title } = await tempoScoreFixture();
+  envelope.graph.simulation!.defaults.durationSeconds = 3;
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'playback-focus.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const archive = await downloadPackage(page);
+  await page.close();
+
+  const hosting = await servePackage(archive.files, false);
+  const viewer = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+    serviceWorkers: 'block',
+  });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: archive.name,
+      mimeType: 'application/zip',
+      buffer: archive.bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const play = playerButton(player, 'Play');
+    const pause = playerButton(player, 'Pause');
+    const reset = playerButton(player, 'Reset');
+    const status = player.getByLabel('Playback status', { exact: true });
+    const clock = player.getByText(/^Simulation .+ s$/);
+    const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+    const keyboard = standalone.keyboard;
+    await expect(status).toHaveText('Ready');
+    await open.focus();
+    await keyboard.press(tab);
+    await expect(play).toBeFocused();
+    await keyboard.press('Enter');
+    await expect(status).toHaveText('Playing');
+    await expect(play).toBeDisabled();
+    await expect(play).toBeFocused();
+    await expect(play).toHaveCSS('outline-width', '2px');
+    await keyboard.press('Enter');
+    await expect(status).toHaveText('Playing');
+
+    await keyboard.press(tab);
+    await expect(pause).toBeFocused();
+    await keyboard.press('Space');
+    await expect(status).toHaveText('Paused');
+    await expect(pause).toBeDisabled();
+    await expect(pause).toBeFocused();
+    await expect(pause).toHaveCSS('outline-width', '2px');
+    await keyboard.press('Space');
+    await expect(status).toHaveText('Paused');
+
+    await keyboard.press(tab);
+    await expect(reset).toBeFocused();
+    await keyboard.press('Space');
+    await expect(status).toHaveText('Ready');
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(reset).toBeFocused();
+    await keyboard.press(`Shift+${tab}`);
+    await expect(play).toBeFocused();
+
+    await keyboard.press('Enter');
+    await expect(status).toHaveText('Playing');
+    await keyboard.press(tab);
+    await expect(pause).toBeFocused();
+    await expect(status).toHaveText('Completed');
+    await expect(pause).toBeDisabled();
+    await expect(pause).toBeFocused();
+    await expect(pause).toHaveCSS('outline-width', '2px');
+    await keyboard.press('Enter');
+    await expect(status).toHaveText('Completed');
+    await keyboard.press(tab);
+    await expect(reset).toBeFocused();
+    await keyboard.press('Enter');
+    await expect(status).toHaveText('Ready');
+    await expect(clock).toHaveText('Simulation 0.000 s');
+    await expect(reset).toBeFocused();
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('keeps keyboard focus through source approval and Player mode changes', async ({
   browser,
   browserName,

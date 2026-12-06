@@ -156,6 +156,8 @@ To play from a previewed frame, choose **Start from preview** in Score. Select *
 
 Drag a saved marker or cue along its track, or focus it and press Left or Right Arrow. Hold Shift with an arrow key to move ten frames. One **Undo** restores the previous frame. Start a new run to play the saved timing. Select a point on the frame code track to open that frame in **Code**.
 
+On the **Transitions** or **Frame code** track, focus the timeline control and use Left or Right Arrow to choose a frame. **Home** and **End** jump to the first or last available frame. Score keeps the selected frame in view while you resize the panel. Press **Enter** to open the editor for that frame.
+
 ## Add an experiment to an Explain step
 
 When you preview an Explain step in Studio, a step with Chart objects or a saved camera view shows Charts. A Stage-only step shows Stage. Explain opens the view temporarily if you closed it. Close Explain to return to your workspace layout.

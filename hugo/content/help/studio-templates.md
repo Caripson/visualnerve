@@ -78,6 +78,8 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 ## Edit on Score, Stage and Cast
 
+After a workspace restore, Cast starts with the restored content. Unsaved member names, content edits and Cast script drafts from the previous session are discarded.
+
 - **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
 - **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Score → Edit → Show Effects Lanes**.
 - **Layer sprites by Score channel.** New Studio projects use **Inspector → Stage → Stage layer order mode → Score channels**. At the current frame, sprites in lower Score rows appear in front of sprites in higher rows. Move a span to another channel to change its depth. Untimed sprites keep their saved layer slots. Projects with no saved mode use **Saved sprite order**. You can choose either mode for a project. Stage export and Player use the same order as the captured project.

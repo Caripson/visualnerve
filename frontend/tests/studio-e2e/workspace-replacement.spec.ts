@@ -11,6 +11,126 @@ import {
   unlockStudioWorkspace,
 } from './fixtures';
 
+async function openCastRecoveryFixture(page: Page) {
+  const graph = blankGraph('Saved Cast project');
+  const project = emptyStudioProject();
+  const member = {
+    id: randomUUID(),
+    name: 'Cast caption',
+    content: { kind: 'text' as const, text: 'Saved caption' },
+  };
+  project.cast.push(member);
+  graph.diagram.settings.studio = project;
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'cast-recovery.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph })),
+  });
+  const title = page.locator('.document-title h1');
+  await expect(title).toHaveText(graph.diagram.name);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  await title.getByRole('button').click();
+  const projectName = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await projectName.fill('Working Cast project');
+  await projectName.press('Enter');
+  await expect(title).toHaveText('Working Cast project');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  if (!(await cast.isVisible())) {
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Cast', exact: true }).click();
+  }
+  return { graph, member, password, backup, title, cast };
+}
+
+test('discards unsaved Cast content when the workspace restores the same original', async ({
+  page,
+  context,
+}) => {
+  const { graph, member, password, backup, title, cast } = await openCastRecoveryFixture(page);
+  await cast.getByRole('button', { name: member.name, exact: true }).click();
+  await cast.getByRole('button', { name: 'Edit content', exact: true }).click();
+  const content = page.getByRole('form', { name: 'Cast content', exact: true });
+  const text = content.getByRole('textbox', { name: 'Text', exact: true });
+  const save = content.getByRole('button', { name: 'Save content', exact: true });
+  await text.fill('Unsubmitted Cast caption');
+  await expect(save).toBeEnabled();
+  await cast.getByRole('button', { name: 'Rename', exact: true }).click();
+  const castName = cast.getByRole('textbox', { name: 'Cast member name', exact: true });
+  await castName.fill('Unsubmitted Cast name');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(title).toHaveText(graph.diagram.name);
+
+    if (await castName.isVisible()) await castName.press('Enter');
+    if (await save.isEnabled()) await save.click();
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(graph.diagram.id);
+    expect(authored(restored).cast).toEqual([member]);
+    await expect(castName).toBeHidden();
+    await expect(text).toHaveValue(member.content.text);
+    await expect(save).toBeDisabled();
+
+    await text.fill('Caption chosen after restore');
+    await save.click();
+    expect(authored(await exportStudio(page)).cast).toEqual([
+      { ...member, content: { kind: 'text', text: 'Caption chosen after restore' } },
+    ]);
+    await cast.getByRole('button', { name: 'Rename', exact: true }).click();
+    await expect(castName).toHaveValue(member.name);
+    await castName.fill('Name chosen after restore');
+    await castName.press('Enter');
+    expect(authored(await exportStudio(page)).cast[0].name).toBe('Name chosen after restore');
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('closes an unsaved Cast script when the workspace restores the same project UUID', async ({
+  page,
+  context,
+}) => {
+  const { graph, password, backup, title, cast } = await openCastRecoveryFixture(page);
+  await cast.getByText('Behaviors (0)', { exact: true }).click();
+  const newScript = cast.getByRole('button', { name: 'New Cast script', exact: true });
+  await newScript.click();
+  const script = page.getByRole('dialog', { name: 'New Cast script', exact: true });
+  const name = script.getByLabel('Name', { exact: true });
+  const save = script.getByRole('button', { name: 'Save source', exact: true });
+  await name.fill('Unsubmitted Cast script');
+  await expect(save).toBeEnabled();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(title).toHaveText(graph.diagram.name);
+
+    if (await script.isVisible()) await save.click();
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(graph.diagram.id);
+    expect(restored.graph.diagram.settings.behaviors).toBeUndefined();
+    await expect(script).toBeHidden();
+
+    await newScript.click();
+    await name.fill('Script chosen after restore');
+    await save.click();
+    await expect(script).toBeHidden();
+    const updated = await exportStudio(page);
+    expect(updated.graph.diagram.settings.behaviors).toMatchObject({
+      definitions: [{ name: 'Script chosen after restore' }],
+    });
+  } finally {
+    await sibling.close();
+  }
+});
+
 test('requires a new history review after restoring a different project at the same version', async ({
   page,
   context,

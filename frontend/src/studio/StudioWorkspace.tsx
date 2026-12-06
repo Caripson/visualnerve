@@ -682,10 +682,13 @@ function StudioWorkspaceView({
   const chartPlacementNodes =
     castChartTargets?.session === documentSession ? castChartTargets.nodes : undefined;
   const [castCollectionsOpen, setCastCollectionsOpen] = useState(false);
-  const [castScript, setCastScript] = useState<{
+  const [castScriptDraft, setCastScript] = useState<{
+    documentSession: number;
     definition?: BehaviorDefinition;
     scope: BehaviorStudioScope;
   }>();
+  const castScript =
+    castScriptDraft?.documentSession === documentSession ? castScriptDraft : undefined;
   const [selection, setSelection] = useState<StudioSelection>({ spriteId: '' });
   const [scoreSpanSelection, setScoreSpanSelection] = useState<StudioScoreSpanSelection>();
   const [scoreKeyframeSelection, setScoreKeyframeSelection] =
@@ -1009,8 +1012,8 @@ function StudioWorkspaceView({
     if (behaviorAttachment && (!attachingDefinition || !editable)) setBehaviorAttachment(undefined);
   }, [attachingDefinition, behaviorAttachment, editable]);
   useEffect(() => {
-    if (castScript && !editable) setCastScript(undefined);
-  }, [castScript, editable]);
+    if (castScriptDraft && (!castScript || !editable)) setCastScript(undefined);
+  }, [castScript, castScriptDraft, editable]);
   const authoredActivationIndex = useMemo(
     () => indexStudioSpriteActivations(stageAudience ? project : undefined, behaviorDefinitions),
     [behaviorDefinitions, project, stageAudience],
@@ -1441,6 +1444,8 @@ function StudioWorkspaceView({
 
   function edit(label: string, change: (current: Graph) => StudioEdit) {
     const state = useEditor.getState();
+    if (state.documentSession !== documentSession)
+      throw new Error('The Studio project changed. Open the editor again.');
     if (state.graph?.diagram.id !== diagramId || collaborationPermissions.role(diagramId))
       throw new Error('Open an editable Studio diagram first.');
     const current = state.graph;
@@ -2130,7 +2135,7 @@ function StudioWorkspaceView({
       ).ok
         ? 'frame'
         : 'sprite';
-    setCastScript({ definition, scope });
+    setCastScript({ documentSession, definition, scope });
   }
 
   function openSpriteScripts(spriteId: string, spanId?: string) {
@@ -3327,6 +3332,7 @@ function StudioWorkspaceView({
     <StudioCastPanel
       graph={graph}
       project={project}
+      documentSession={documentSession}
       compact={!!castHost && !fullscreen.mode && layout.panels.cast.placement === 'left'}
       selectedCastId={castId}
       onSelect={setCastId}
@@ -3854,7 +3860,7 @@ function StudioWorkspaceView({
       {editableCastMember && project && (
         <div hidden={target !== 'cast'}>
           <StudioCastContentEditor
-            key={editableCastMember.id}
+            key={`${documentSession}:${editableCastMember.id}`}
             member={editableCastMember}
             markers={project.markers}
             scenes={project.scenes}

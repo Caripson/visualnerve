@@ -42,6 +42,7 @@ import {
   type StudioScriptMenuAnchor,
 } from './StudioScriptMenu';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
+import { revealScoreRange } from './score-scroll';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
 import {
   studioTransitionKinds,
@@ -1778,14 +1779,10 @@ export function StudioScore({
     keyboardFrame.current = { sceneId, frame };
     const scroll = scrollport.current;
     if (scroll) {
-      const bounds = scroll.getBoundingClientRect();
       const labelWidth =
         event.currentTarget.previousElementSibling?.getBoundingClientRect().width ?? 0;
       const x = event.currentTarget.getBoundingClientRect().left + frame * pixelsPerFrame;
-      const left = bounds.left + labelWidth;
-      const right = bounds.left + scroll.clientWidth - 2;
-      if (x < left) scroll.scrollLeft += x - left;
-      else if (x > right) scroll.scrollLeft += x - right;
+      revealScoreRange(scroll, { left: x, right: x + 2 }, labelWidth);
     }
     onPreviewFrame(frame);
   };
