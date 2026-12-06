@@ -259,6 +259,8 @@ export function StudioScoreControls({
 
   const markers = project.markers ?? [];
   const choosingStart = !snapshot?.started;
+  const completed = status === 'completed';
+  const showingOpening = choosingStart || completed;
   const boundary = capture ? `${capture.id}:${capture.resetRevision}` : '';
   const captureStart = capture?.start;
   const capturedMarker = captureStart && 'markerId' in captureStart ? captureStart.markerId : '';
@@ -380,16 +382,16 @@ export function StudioScoreControls({
         <div className="studio-score-marker-control">
           <select
             aria-label="Score marker"
-            disabled={pausedOnBehaviorFault}
-            value={choosingStart ? startMarker : markerId}
+            disabled={pausedOnBehaviorFault || completed}
+            value={showingOpening ? startMarker : markerId}
             onChange={(event) => {
               const { value } = event.currentTarget;
               if (choosingStart) setStartChoice({ boundary, value });
               setSelectedMarker(value === capturedStartValue ? '' : value);
             }}
           >
-            <option value="">{choosingStart ? 'Scene start' : 'Choose marker'}</option>
-            {choosingStart && openingSelection === capturedStartValue && (
+            <option value="">{showingOpening ? 'Scene start' : 'Choose marker'}</option>
+            {showingOpening && openingSelection === capturedStartValue && (
               <option value={capturedStartValue}>Captured start</option>
             )}
             {markers.map((marker) => (

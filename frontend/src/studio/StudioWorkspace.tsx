@@ -2888,9 +2888,11 @@ function StudioWorkspaceView({
   ) {
     const requestSession = playbackSession.current;
     const requestPreview = previewRevision.current;
-    const clickedScore =
-      markerId === undefined ? undefined : reusableRun(simulationService.studioView(diagramId));
-    const clickedRun = activation && reusableRun(simulationService.studioView(diagramId));
+    const clicked = simulationService.studioView(diagramId);
+    const completed =
+      !activation && clicked?.state?.status === 'completed' && !clicked.error ? clicked : undefined;
+    const clickedScore = markerId === undefined ? undefined : reusableRun(clicked);
+    const clickedRun = activation && reusableRun(clicked);
     let automaticPlay = clickedRun
       ? simulationService.studioAutomaticPlaySignal(diagramId, clickedRun.id)
       : undefined;
@@ -2902,6 +2904,14 @@ function StudioWorkspaceView({
       if (!current()) return;
       setRunError('');
       try {
+        if (completed) {
+          await simulationService.restartCompletedStudio(diagramId, completed.id, {
+            snapshotId: completed.snapshotId,
+            resetRevision: completed.resetRevision,
+            isCurrent: current,
+          });
+          return;
+        }
         const existing = simulationService.studioView(diagramId);
         if (existing?.state?.behaviorFault) return;
         let active = reusableRun(existing);

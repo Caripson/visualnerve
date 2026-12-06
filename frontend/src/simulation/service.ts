@@ -151,6 +151,11 @@ interface StudioReadyStartRequest {
   isCurrent?: () => boolean;
   signal?: AbortSignal;
 }
+interface StudioCompletedRestart {
+  snapshotId: number;
+  resetRevision: number;
+  isCurrent: () => boolean;
+}
 type StudioStartRequest =
   | (StudioPreviewRequest & { kind: 'preview'; position: StudioScorePosition })
   | (StudioReadyStartRequest & { kind: 'ready' })
@@ -1015,13 +1020,22 @@ export class SimulationService {
     return (live.automaticPlay ??= new AbortController()).signal;
   }
 
+  restartCompletedStudio(diagramId: string, id: string, restartCompleted: StudioCompletedRestart) {
+    return this.controlStudio(diagramId, id, { kind: 'studio-reset' }, undefined, undefined, {
+      restartCompleted,
+    });
+  }
+
   async controlStudio(
     diagramId: string,
     id: string,
     command: StudioControlCommand | { kind: 'studio-stop' } | { kind: 'studio-replay' },
     beforeWrite?: (scope: WorkspaceStorage) => Promise<void>,
     requestGrant?: AbortSignal,
-    { confirmProjection = false }: { confirmProjection?: boolean } = {},
+    {
+      confirmProjection = false,
+      restartCompleted,
+    }: { confirmProjection?: boolean; restartCompleted?: StudioCompletedRestart } = {},
   ) {
     const live = this.studioRuns.get(diagramId);
     if (!live || live.view.id !== id || !live.client)
@@ -1047,6 +1061,16 @@ export class SimulationService {
       await live.operation.check();
     }
     checkAuthority();
+    if (
+      restartCompleted &&
+      (!restartCompleted.isCurrent() ||
+        live.view.snapshotId !== restartCompleted.snapshotId ||
+        live.view.resetRevision !== restartCompleted.resetRevision ||
+        live.view.state?.status !== 'completed' ||
+        live.view.error ||
+        client.hasPendingReset())
+    )
+      throw new StudioAutomaticPlayInterrupted();
     if (command.kind === 'studio-replay') {
       if (live.view.error)
         throw new StorageError(409, 'Reset the Studio run before verifying replay.');
@@ -1191,13 +1215,19 @@ export class SimulationService {
       client.send(command);
       return;
     }
-    const reset = confirmProjection
-      ? awaitStudioInputConfirmation(
-          confirmationSignal(),
-          'Studio Reset could not be confirmed. It may have taken effect.',
-          client.sendReset,
-        )
-      : client.send(command);
+    // Reset supersedes any previous automatic Play. Reserve the restart's scope after that.
+    const restart = restartCompleted && {
+      ...restartCompleted,
+      signal: this.studioAutomaticPlaySignal(diagramId, id),
+    };
+    const reset =
+      confirmProjection || restart
+        ? awaitStudioInputConfirmation(
+            confirmationSignal(),
+            'Studio Reset could not be confirmed. It may have taken effect.',
+            client.sendReset,
+          )
+        : client.send(command);
     live.controlScope?.abort(new StudioControlReset());
     live.controlScope = undefined;
     if (live.view.lastReplay) live.view = { ...live.view, lastReplay: undefined };
@@ -1205,6 +1235,20 @@ export class SimulationService {
       await reset;
       await live.operation.check();
       checkAuthority();
+    }
+    if (restart) {
+      restart.signal.throwIfAborted();
+      if (
+        !restart.isCurrent() ||
+        live.view.resetRevision !== restart.resetRevision + 1 ||
+        live.view.state?.status !== 'paused' ||
+        live.view.state.score.started ||
+        live.view.state.preview
+      )
+        throw new StudioAutomaticPlayInterrupted();
+      return confirmControl('Studio Play could not be confirmed. It may have started.', (signal) =>
+        client.sendPlay(AbortSignal.any([signal, restart.signal])),
+      );
     }
   }
 

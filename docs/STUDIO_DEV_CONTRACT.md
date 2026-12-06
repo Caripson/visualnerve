@@ -384,6 +384,8 @@ The sprite message queue holds up to 256 pending messages and accepts up to 128 
 
 In **Ready**, choose a different **Score marker** or **Scene start** before Play to start a new capture. Studio retains the Ready run's seed, duration, simulation scenario and physics scenario. The old capture remains available until the new worker confirms its start. A control the old worker has yet to confirm, a changed Ready boundary or a queued input prevents replacement. A newer control can interrupt preparation. With the same opening selection, Play uses the existing capture. During a paused, already started run, Play resumes from the live boundary.
 
+After **Completed**, Score's **Play** resets and plays the same capture from its opening in one action. It keeps the run ID, captured start, seed, duration and scenarios. Choose **Reset** first to change the opening while Ready. Choose **Stop run** to start a capture from the latest saved data. A later Pause, Reset, preview or Stop can interrupt the automatic Play. REST and MCP use explicit `reset` followed by `play` to repeat the capture.
+
 REST and MCP use the same exchange with `replacePreview` or `replaceReady` on run creation. The preview request names the exact published snapshot and preview position. The Ready request names the exact run, snapshot and reset generation, and uses its captured run settings. The original bridge grant is checked again after the candidate confirms its paused start and before the browser exchanges the workers. [Replace a Score preview](STUDIO_DEV_MCP.md#replace-a-score-preview) · [Replace a Ready Score run](STUDIO_DEV_MCP.md#replace-a-ready-score-run)
 
 ### Physics units and lifecycle

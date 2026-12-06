@@ -421,6 +421,37 @@ it('never publishes an idle preview candidate that is cancelled before worker co
   }
 });
 
+it('does not restart an obsolete completed Score boundary or editor request', async () => {
+  const { graph, diagramId, service, workers, cleanup } = await studioPreviewFixture();
+  const { StudioAutomaticPlayInterrupted } = await import('../src/simulation/service');
+  try {
+    await service.startStudio(graph, { durationSeconds: 0.1 });
+    const [worker] = workers;
+    worker.run!.play();
+    worker.run!.advance(worker.run!.horizonTick);
+    worker.ack();
+    const completed = service.studioView(diagramId)!;
+    expect(completed.state?.status).toBe('completed');
+
+    const token = { snapshotId: completed.snapshotId, resetRevision: completed.resetRevision };
+    await expect(
+      service.restartCompletedStudio(diagramId, completed.id, { ...token, isCurrent: () => false }),
+    ).rejects.toBeInstanceOf(StudioAutomaticPlayInterrupted);
+    expect(service.studioView(diagramId)).toBe(completed);
+
+    await service.controlStudio(diagramId, completed.id, { kind: 'studio-reset' });
+    const reset = service.studioView(diagramId)!;
+    expect(reset).toMatchObject({ resetRevision: 1, state: { status: 'paused', tick: 0 } });
+    await expect(
+      service.restartCompletedStudio(diagramId, completed.id, { ...token, isCurrent: () => true }),
+    ).rejects.toBeInstanceOf(StudioAutomaticPlayInterrupted);
+    expect(service.studioView(diagramId)).toBe(reset);
+    expect(workers).toHaveLength(1);
+  } finally {
+    await cleanup();
+  }
+});
+
 it('keeps the Ready Score run and its lease when Reset supersedes a new start', async () => {
   const { db, graph, diagramId, position, service, workers, cleanup, requests, held, projectOf } =
     await studioPreviewFixture();

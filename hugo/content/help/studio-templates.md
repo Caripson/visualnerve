@@ -149,4 +149,6 @@ To compare a fresh playthrough with the current one, pause it and choose **Verif
 
 When Score shows **Ready**, choose a **Score marker** or **Scene start** before pressing **Play** to change where the run starts. After **Pause**, **Play** continues from the paused position.
 
+After **Completed**, press **Play** to replay the same run from its original opening. Choose **Reset** first to select a different opening, or **Stop run** to use the latest saved project.
+
 Continue with [Studio recipes](/help/studio-recipes/) or the [Language Reference](/help/visual-nerve-script/#studio-events).

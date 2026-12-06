@@ -7634,24 +7634,21 @@ test('REST and MCP replace the exact paused Score preview once with independent 
   }
 });
 
-type ReadyControlProbe = Window & { holdReadyReset?: boolean; releaseReadyReset?: () => void };
+type StudioResetProbe = Window & { holdStudioReset?: boolean; releaseStudioReset?: () => void };
 
-test('atomically replaces a Ready Score start through REST and MCP without losing its marker', async ({
-  page,
-  playwright,
-}) => {
+async function observeStudioReset(page: Page) {
   await page.addInitScript(() => {
-    const observed = window as ReadyControlProbe;
+    const observed = window as StudioResetProbe;
     const NativeWorker = window.Worker;
     window.Worker = class extends NativeWorker {
       override postMessage(
         data: { kind?: string },
         options?: Transferable[] | StructuredSerializeOptions,
       ) {
-        if (data.kind === 'studio-reset' && observed.holdReadyReset) {
-          observed.holdReadyReset = false;
-          observed.releaseReadyReset = () => {
-            observed.releaseReadyReset = undefined;
+        if (data.kind === 'studio-reset' && observed.holdStudioReset) {
+          observed.holdStudioReset = false;
+          observed.releaseStudioReset = () => {
+            observed.releaseStudioReset = undefined;
             super.postMessage(data);
           };
           return;
@@ -7661,6 +7658,13 @@ test('atomically replaces a Ready Score start through REST and MCP without losin
       }
     };
   });
+}
+
+test('atomically replaces a Ready Score start through REST and MCP without losing its marker', async ({
+  page,
+  playwright,
+}) => {
+  await observeStudioReset(page);
   const bridge = new URL(bridgeOrigin!);
   await openWorkspace(page);
   const envelope = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
@@ -7815,10 +7819,10 @@ test('atomically replaces a Ready Score start through REST and MCP without losin
       },
     });
     const sceneRun = `${runs}/${sceneStart.id}`;
-    await page.evaluate(() => ((window as ReadyControlProbe).holdReadyReset = true));
+    await page.evaluate(() => ((window as StudioResetProbe).holdStudioReset = true));
     await score.getByRole('button', { name: 'Reset', exact: true }).click();
     await expect
-      .poll(() => page.evaluate(() => !!(window as ReadyControlProbe).releaseReadyReset))
+      .poll(() => page.evaluate(() => !!(window as StudioResetProbe).releaseStudioReset))
       .toBe(true);
     await rest(
       runs,
@@ -7828,10 +7832,132 @@ test('atomically replaces a Ready Score start through REST and MCP without losin
     );
     await mcp(runs, 'POST', { baseVersion, start: position, replaceReady: token(sceneStart) }, 409);
     expect(await mcp<Run>(sceneRun)).toEqual(sceneStart);
-    await page.evaluate(() => (window as ReadyControlProbe).releaseReadyReset!());
+    await page.evaluate(() => (window as StudioResetProbe).releaseStudioReset!());
     await expect.poll(async () => (await rest<Run>(sceneRun)).resetRevision).toBe(1);
     expect(await rest<Graph>(graphPath)).toEqual(saved);
     await rest(`${sceneRun}/controls`, 'POST', { kind: 'stop' });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('restarts a completed Score run from its captured opening and respects a later Pause', async ({
+  page,
+  playwright,
+}) => {
+  await observeStudioReset(page);
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const envelope = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const { graph } = envelope;
+  const project = getStudioProject(graph)!;
+  const [opening, later] = project.markers!;
+  delete project.cues;
+  const scenarioId = 'restart-variant';
+  graph.simulation!.scenarios = [{ id: scenarioId, name: 'Checkout variant', overrides: {} }];
+  const physicsScenarioId = randomUUID();
+  project.physics = { id: randomUUID(), pixelsPerMetre: 100, gravityMps2: 9.81 };
+  project.bodies = [];
+  project.physicsScenarios = [{ id: physicsScenarioId, name: 'Empty Stage', initialBodyIds: [] }];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'bridge-completed-score-restart.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const runs = `${studio}/runs`;
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const play = score.getByRole('button', { name: 'Play', exact: true });
+    const marker = score.getByRole('combobox', { name: 'Score marker', exact: true });
+    const activeRunId = async () => (await rest<StudioDocument>(studio)).activeRunId;
+    const readRun = async () => {
+      const id = await activeRunId();
+      return id ? rest<Run>(`${runs}/${id}`) : undefined;
+    };
+    const startArrival = ({ id, sceneId, frame }: typeof opening) => ({
+      kind: 'arrival',
+      via: 'start',
+      markerId: id,
+      tick: 0,
+      position: { sceneId, frame },
+    });
+    await bridgeAccess(page, request, 'write', bridge);
+    const saved = await rest<Graph>(graphPath);
+    const options = {
+      baseVersion: saved.diagram.version,
+      seed: 431,
+      durationSeconds: 0.3,
+      scenarioId,
+      physicsScenarioId,
+    };
+    const first = await rest<Run>(runs, 'POST', { ...options, start: { markerId: later.id } }, 201);
+    const firstControls = `${runs}/${first.id}/controls`;
+    await mcp(firstControls, 'POST', { kind: 'play' });
+    await expect
+      .poll(readRun)
+      .toMatchObject({ ...options, id: first.id, status: 'completed', resetRevision: 0 });
+    const before = (await readRun())!;
+    expect(before.state?.trace[0]).toMatchObject(startArrival(later));
+    for (const transport of [rest, mcp])
+      await transport(firstControls, 'POST', { kind: 'play' }, 409);
+    expect(await readRun()).toEqual(before);
+    await expect(marker).toHaveValue(later.id);
+    await expect(marker).toBeDisabled();
+    await play.click();
+    await expect
+      .poll(readRun)
+      .toMatchObject({ ...options, id: first.id, status: 'completed', resetRevision: 1 });
+    expect((await readRun())?.state).toEqual(before.state);
+
+    await mcp(firstControls, 'POST', { kind: 'reset' });
+    await expect(marker).toBeEnabled();
+    await marker.selectOption(opening.id);
+    await play.click();
+    await expect
+      .poll(async () => {
+        const id = await activeRunId();
+        return !!id && id !== first.id;
+      })
+      .toBe(true);
+    await expect.poll(readRun).toMatchObject({ ...options, status: 'completed', resetRevision: 0 });
+    const changed = (await readRun())!;
+    expect(changed.state?.trace[0]).toMatchObject(startArrival(opening));
+    const changedControls = `${runs}/${changed.id}/controls`;
+    await page.evaluate(() => ((window as StudioResetProbe).holdStudioReset = true));
+    await play.click();
+    await expect
+      .poll(() => page.evaluate(() => !!(window as StudioResetProbe).releaseStudioReset))
+      .toBe(true);
+    await rest(changedControls, 'POST', { kind: 'pause' });
+    await page.evaluate(() => (window as StudioResetProbe).releaseStudioReset!());
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    expect(await readRun()).toMatchObject({
+      ...options,
+      id: changed.id,
+      status: 'paused',
+      resetRevision: 1,
+      state: {
+        tick: 0,
+        trace: [],
+        score: { started: false, position: { sceneId: opening.sceneId, frame: opening.frame } },
+      },
+    });
+    await play.click();
+    await expect
+      .poll(readRun)
+      .toMatchObject({ ...options, id: changed.id, status: 'completed', resetRevision: 1 });
+    expect((await readRun())?.state).toEqual(changed.state);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+    await mcp(changedControls, 'POST', { kind: 'stop' });
   } finally {
     await request.dispose();
   }
