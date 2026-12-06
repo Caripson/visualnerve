@@ -60,6 +60,8 @@ Revision `94085c0d1d2e2858a53ea9e49ab099723ab09cfc` passerade 32 alpha-flöden i
 
 Revision `39082ce2fb099b25b32608d14a56c97c03771077` passerade 35 alpha-flöden i Chromium, Go-sviten och 5 685 frontendtester. Färgproven verifierade egen fyllning och toning på sprites som delar Cast, med Ångra, Gör om och återöppning, samma sparade värden via REST och MCP över TLS, samt den renderade färgen i Stage Preview, granskad offline-Player och SVG/PNG. När en Behavior styrde den synliga färgen behöll körningen sitt infångade värde under redigering. Player-matrisen passerade fyra webbläsare i sex vyer vardera och offlineimport. Återgång passerade i Chromium och WebKit. [Återgång](acceptance/studio-release-rollback.md) · [Player-resultat](acceptance/studio-player-browser-matrix-39082ce.json)
 
+Revision `193524ed8f5a9ed8dd268c0f3a17fa64563dc3de` verifierade tangentbordsfokus efter gruppering och separering i **Window** i Chromium och WebKit. WebKit-provet för styrkällor hittade en separat blockering när en Stage-aktivering skickades till en körning med fysik. Den byggda fysikmodulen importerade Worker-ingången, som då utvärderades två gånger i samma WebKit-worker. Den första instansen fortsatte ticka medan den andra avvisade kommandot. Återgångsproven passerade i båda webbläsarna. [Återgång](acceptance/studio-release-rollback.md)
+
 ## Beta med nya användare
 
 Låt minst fem personer som inte byggt funktionerna göra uppgiften från startsidan utan en genomgång först. Be varje person skapa ett eget diagram från ett Studio-exempel, byta namn på en nod, använda en guidad förklaring, få trafiken att välja reservvägen, återställa körningen och låta en andra profil öppna det exporterade paketet. Deltagaren kan använda Help, mallguiden och appens instruktioner.
