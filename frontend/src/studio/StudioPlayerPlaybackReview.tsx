@@ -1,11 +1,25 @@
 import type { SimulationModel } from '../simulation/types';
 import type { StudioExplainStep, StudioProjectV1 } from './document';
 import { studioPlayerStartPosition, type StudioPlayerRunOptions } from './player/document';
-import type { StudioScoreCue } from './score-runtime';
+import { studioTransitionLabels } from './score-transitions';
 
-export function StudioPlayerScoreCueReview({ project }: { project: StudioProjectV1 }) {
-  const { cues, markers, scenes } = project;
-  if (!cues?.length) return null;
+function scorePointsByScene<T extends { sceneId: string; frame: number }>(
+  points: readonly T[] = [],
+) {
+  const grouped = new Map<string, T[]>();
+  for (const point of points) {
+    const scenePoints = grouped.get(point.sceneId);
+    if (scenePoints) scenePoints.push(point);
+    else grouped.set(point.sceneId, [point]);
+  }
+  for (const scenePoints of grouped.values()) scenePoints.sort((a, b) => a.frame - b.frame);
+  return grouped;
+}
+
+export function StudioPlayerScoreTimingReview({ project }: { project: StudioProjectV1 }) {
+  const { cues, markers, scenes, tempoPoints, transitionPoints } = project;
+  if (!cues?.length && !markers?.length && !tempoPoints?.length && !transitionPoints?.length)
+    return null;
 
   const sceneNames = new Map(scenes.map(({ id, name }) => [id, name]));
   const destinations = new Map(
@@ -14,31 +28,40 @@ export function StudioPlayerScoreCueReview({ project }: { project: StudioProject
       `${name} · ${sceneNames.get(sceneId) ?? sceneId} · Frame ${frame}`,
     ]),
   );
-  const cuesByScene = new Map<string, StudioScoreCue[]>();
-  for (const cue of cues) {
-    const entries = cuesByScene.get(cue.sceneId);
-    if (entries) entries.push(cue);
-    else cuesByScene.set(cue.sceneId, [cue]);
-  }
+  const cuesByScene = scorePointsByScene(cues);
+  const markersByScene = scorePointsByScene(markers);
+  const tempoByScene = scorePointsByScene(tempoPoints);
+  const transitionsByScene = scorePointsByScene(transitionPoints);
 
   return (
     <details>
-      <summary>Included Score cues ({cues.length})</summary>
-      {cues.some(({ action }) => action.kind === 'wait') && (
+      <summary>Included Score timing</summary>
+      {cues?.some(({ action }) => action.kind === 'wait') && (
         <p>
           In Player, a wait responds to a matching signal from the published model or Behaviors.
         </p>
       )}
       {scenes.map(({ id, name }) => {
         const sceneCues = cuesByScene.get(id);
-        if (!sceneCues) return null;
+        const sceneMarkers = markersByScene.get(id);
+        const sceneTempo = tempoByScene.get(id);
+        const sceneTransitions = transitionsByScene.get(id);
+        if (!sceneCues && !sceneMarkers && !sceneTempo && !sceneTransitions) return null;
         return (
           <div key={id}>
             <h4>{name}</h4>
-            <ul aria-label={`${name} cues`}>
-              {sceneCues
-                .sort((a, b) => a.frame - b.frame)
-                .map(({ id, frame, action }) => {
+            {sceneMarkers && (
+              <ul aria-label={`${name} markers`}>
+                {sceneMarkers.map(({ id, name: markerName, frame }) => (
+                  <li key={id}>
+                    Frame {frame} · Marker {markerName}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {sceneCues && (
+              <ul aria-label={`${name} cues`}>
+                {sceneCues.map(({ id, frame, action }) => {
                   const destination =
                     action.markerId === undefined
                       ? undefined
@@ -60,7 +83,27 @@ export function StudioPlayerScoreCueReview({ project }: { project: StudioProject
                     </li>
                   );
                 })}
-            </ul>
+              </ul>
+            )}
+            {sceneTempo && (
+              <ul aria-label={`${name} tempo`}>
+                {sceneTempo.map(({ id, frame, rate }) => (
+                  <li key={id}>
+                    Frame {frame} · {rate}× Score speed
+                  </li>
+                ))}
+              </ul>
+            )}
+            {sceneTransitions && (
+              <ul aria-label={`${name} transitions`}>
+                {sceneTransitions.map(({ id, frame, kind, durationFrames }) => (
+                  <li key={id}>
+                    Frame {frame} · {studioTransitionLabels[kind]} over {durationFrames}{' '}
+                    {durationFrames === 1 ? 'frame' : 'frames'}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         );
       })}

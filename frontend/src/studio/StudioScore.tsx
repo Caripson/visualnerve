@@ -43,7 +43,11 @@ import {
 } from './StudioScriptMenu';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
 import { studioTempoRates, type StudioTempoPoint, type StudioTempoRate } from './score-tempo';
-import { studioTransitionKinds, type StudioTransitionPoint } from './score-transitions';
+import {
+  studioTransitionKinds,
+  studioTransitionLabels,
+  type StudioTransitionPoint,
+} from './score-transitions';
 import './score.css';
 
 type SpanEdge = 'start' | 'end';
@@ -214,11 +218,6 @@ const pointLanes = {
   transition: { name: 'Transitions', icon: Blend },
 };
 
-const transitionLabels: Record<StudioTransitionPoint['kind'], string> = {
-  fadeIn: 'Fade in',
-  fadeOut: 'Fade out',
-};
-
 interface ScorePoint {
   id: string;
   frame: number;
@@ -282,7 +281,7 @@ function scorePoints(project: StudioProjectV1, sceneId: string): Record<PointKin
       .map(({ id, frame, durationFrames, kind }) => ({
         id,
         frame,
-        label: `${transitionLabels[kind]} at frame ${frame}, ${durationFrames} ${durationFrames === 1 ? 'frame' : 'frames'}`,
+        label: `${studioTransitionLabels[kind]} at frame ${frame}, ${durationFrames} ${durationFrames === 1 ? 'frame' : 'frames'}`,
       })),
   };
 }
@@ -1331,7 +1330,7 @@ function ScoreTransitionEditor({
         >
           {studioTransitionKinds.map((choice) => (
             <option key={choice} value={choice}>
-              {transitionLabels[choice]}
+              {studioTransitionLabels[choice]}
             </option>
           ))}
         </select>

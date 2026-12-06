@@ -1337,7 +1337,7 @@ test('discloses the Chart actions with the exact Score destinations in the revie
   await tab.close();
 });
 
-test('discloses Score waits and jumps from the exact published scenes', async ({
+test('discloses Score cues, markers, tempo and fades from the exact published scenes', async ({
   context,
   page,
 }) => {
@@ -1349,6 +1349,12 @@ test('discloses Score waits and jumps from the exact published scenes', async ({
   const draft = { id: crypto.randomUUID(), name: 'Unpublished Draft', frameCount: 48 };
   const landing = { id: crypto.randomUUID(), name: 'Audience outro', sceneId: outro.id, frame: 6 };
   const repeat = { id: crypto.randomUUID(), name: 'Repeat passage', sceneId: outro.id, frame: 16 };
+  const excludedMarker = {
+    id: crypto.randomUUID(),
+    name: 'Private draft marker',
+    sceneId: draft.id,
+    frame: 43,
+  };
   const openingCue = {
     id: crypto.randomUUID(),
     sceneId: opening.id,
@@ -1381,6 +1387,22 @@ test('discloses Score waits and jumps from the exact published scenes', async ({
     frame: 0,
     action: { kind: 'wait', signal: 'private-draft-signal' },
   } as const;
+  const tempoPoints = [
+    { id: crypto.randomUUID(), sceneId: opening.id, frame: 20, rate: 2 },
+    { id: crypto.randomUUID(), sceneId: opening.id, frame: 0, rate: 0.5 },
+  ] as const;
+  const excludedTempo = { id: crypto.randomUUID(), sceneId: draft.id, frame: 33, rate: 4 } as const;
+  const transitionPoints = [
+    { id: crypto.randomUUID(), sceneId: outro.id, frame: 35, kind: 'fadeOut', durationFrames: 8 },
+    { id: crypto.randomUUID(), sceneId: outro.id, frame: 0, kind: 'fadeIn', durationFrames: 12 },
+  ] as const;
+  const excludedTransition = {
+    id: crypto.randomUUID(),
+    sceneId: draft.id,
+    frame: 6,
+    kind: 'fadeIn',
+    durationFrames: 40,
+  } as const;
   const definition = {
     id: crypto.randomUUID(),
     name: 'Release the opening',
@@ -1391,8 +1413,10 @@ test('discloses Score waits and jumps from the exact published scenes', async ({
   const castId = crypto.randomUUID();
   const spriteId = crypto.randomUUID();
   project.scenes.push(opening, outro, draft);
-  project.markers = [landing, repeat];
+  project.markers = [landing, repeat, excludedMarker];
   project.cues = [openingCue, ...outroCues, excludedCue];
+  project.tempoPoints = [...tempoPoints, excludedTempo];
+  project.transitionPoints = [...transitionPoints, excludedTransition];
   project.stageFrame = { widthPx: 320, heightPx: 180, background: '#ffffff' };
   project.cast.push({
     id: castId,
@@ -1436,24 +1460,39 @@ test('discloses Score waits and jumps from the exact published scenes', async ({
   await expect(
     included.getByText('Referenced scenes included · Referenced Outro', { exact: true }),
   ).toBeVisible();
-  const summary = included.getByText('Included Score cues (4)', { exact: true });
-  const scoreCues = summary.locator('..');
-  const sceneCues = (name: string) =>
-    scoreCues.getByRole('list', { name: `${name} cues`, exact: true });
-  await expect(sceneCues(opening.name)).toBeHidden();
+  const summary = included.getByText('Included Score timing', { exact: true });
+  await expect(summary).toBeVisible();
+  const scoreTiming = summary.locator('..');
+  const sceneItems = (name: string, category: string) =>
+    scoreTiming.getByRole('list', { name: `${name} ${category}`, exact: true });
+  await expect(sceneItems(opening.name, 'cues')).toBeHidden();
   await summary.press('Enter');
-  await expect(sceneCues(opening.name).getByRole('listitem')).toHaveText([
+  await expect(sceneItems(opening.name, 'cues').getByRole('listitem')).toHaveText([
     'Frame 0 · Wait for signal release opening · Then go to marker Audience outro · Referenced Outro · Frame 6',
   ]);
-  await expect(sceneCues(outro.name).getByRole('listitem')).toHaveText([
+  await expect(sceneItems(outro.name, 'cues').getByRole('listitem')).toHaveText([
     'Frame 6 · Wait for signal outro arrived · Then continue',
     'Frame 12 · Go to marker Repeat passage · Referenced Outro · Frame 16',
     'Frame 24 · Loop to marker Repeat passage · Referenced Outro · Frame 16',
   ]);
-  await expect(scoreCues).not.toContainText(excludedCue.action.signal);
-  await expect(sceneCues(draft.name)).toHaveCount(0);
+  await expect(sceneItems(outro.name, 'markers').getByRole('listitem')).toHaveText([
+    'Frame 6 · Marker Audience outro',
+    'Frame 16 · Marker Repeat passage',
+  ]);
+  await expect(sceneItems(opening.name, 'tempo').getByRole('listitem')).toHaveText([
+    'Frame 0 · 0.5× Score speed',
+    'Frame 20 · 2× Score speed',
+  ]);
+  await expect(sceneItems(outro.name, 'transitions').getByRole('listitem')).toHaveText([
+    'Frame 0 · Fade in over 12 frames',
+    'Frame 35 · Fade out over 8 frames',
+  ]);
+  await expect(scoreTiming).not.toContainText(excludedCue.action.signal);
+  await expect(scoreTiming).not.toContainText(draft.name);
+  await expect(scoreTiming).not.toContainText(excludedMarker.name);
 
   const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  await tab.emulateMedia({ reducedMotion: 'no-preference' });
   const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
   await sources.getByText(`${definition.name} · v4`, { exact: true }).click();
   await button(sources, `Allow ${definition.name}`).click();
@@ -1465,6 +1504,7 @@ test('discloses Score waits and jumps from the exact published scenes', async ({
   await expect(player.getByLabel('Live scene', { exact: true })).toHaveText(outro.name);
   await expect(player.getByText('Live frame 6', { exact: true })).toBeVisible();
   await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+  await expect(player.locator('.studio-stage-artwork')).toHaveCSS('opacity', '0.5');
 
   const digest = await reviewedDigest(page);
   const downloading = page.waitForEvent('download');
@@ -1479,6 +1519,9 @@ test('discloses Score waits and jumps from the exact published scenes', async ({
   expect(getStudioProject(published)).toMatchObject({
     scenes: [opening, outro],
     cues: [openingCue, ...outroCues],
+    markers: [landing, repeat],
+    tempoPoints,
+    transitionPoints,
   });
   expect(data).not.toContain(excludedCue.action.signal);
   expect(writes).toEqual([]);

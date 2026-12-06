@@ -94,7 +94,7 @@ const compiledAlphaCases = new RegExp(
     'keeps queue, Score and physics deterministic with sparse or suspended display callbacks',
     'makes a shareable explanation from the Whiteboard template',
     'discloses published property bindings and their static fallback before sharing',
-    'discloses Score waits and jumps from the exact published scenes',
+    'discloses Score cues, markers, tempo and fades from the exact published scenes',
     'preserves a published Stage frame without artwork in preview and offline Player',
     'keeps visible keyboard focus at both Explain boundaries in a reviewed offline Player',
     'restarts markerless Explain from the package opening after a later reset in offline Player',

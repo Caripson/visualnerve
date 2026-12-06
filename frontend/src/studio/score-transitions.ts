@@ -1,5 +1,9 @@
 export const studioTransitionKinds = ['fadeIn', 'fadeOut'] as const;
 export type StudioTransitionKind = (typeof studioTransitionKinds)[number];
+export const studioTransitionLabels: Readonly<Record<StudioTransitionKind, string>> = {
+  fadeIn: 'Fade in',
+  fadeOut: 'Fade out',
+};
 
 export interface StudioTransitionPoint {
   id: string;
