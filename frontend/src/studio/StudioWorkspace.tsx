@@ -4107,6 +4107,113 @@ function StudioWorkspaceView({
       (current) => ({ graph: removeStudioCue(current, id) }),
       setScoreEditError,
     );
+  const scoreControlProject = scene ? project : run?.project;
+  const scoreControlScene =
+    scene ??
+    run?.project.scenes.find(({ id }) => id === live?.score.position.sceneId) ??
+    run?.project.scenes[0];
+  const scoreControls =
+    scoreControlProject && scoreControlScene ? (
+      <StudioScoreControls
+        key={`controls:${documentSession}`}
+        project={scoreControlProject}
+        sceneId={scoreControlScene.id}
+        playbackOnly={!scene}
+        snapshot={live?.score}
+        capture={
+          run && {
+            id: run.id,
+            resetRevision: run.resetRevision,
+            start: run.opening.start,
+            project: run.project,
+          }
+        }
+        modelTick={live?.tick}
+        pendingInputs={live?.pendingInputs}
+        status={live?.status}
+        scenario={
+          scoreScenarios.length
+            ? {
+                id: scoreScenarios.some(({ id }) => id === scoreScenarioId) ? scoreScenarioId : '',
+                choices: scoreScenarios,
+                locked: !!run,
+                select: setRequestedScenarioId,
+              }
+            : undefined
+        }
+        physicsScenario={
+          scorePhysicsScenarios.length || scoreControlProject.physicsScenarios?.length
+            ? {
+                id: scorePhysicsScenarios.some(({ id }) => id === scorePhysicsScenarioId)
+                  ? scorePhysicsScenarioId
+                  : '',
+                choices: scorePhysicsScenarios,
+                locked: !!run,
+                select: setRequestedPhysicsScenarioId,
+              }
+            : undefined
+        }
+        running={live?.status === 'running'}
+        pausedOnBehaviorFault={!!behaviorFault}
+        preview={previewPosition}
+        error={
+          (!chartPreview && !stagePreview && runError) ||
+          (behaviorFault ? undefined : run?.error || live?.message)
+        }
+        onPlay={(markerId) => {
+          if (scene) {
+            void playStudio(markerId);
+            return;
+          }
+          const current = simulationService.studioView(diagramId);
+          if (current?.state?.status === 'completed' && !current.error) void playStudio();
+          else runControl({ kind: 'studio-play' });
+        }}
+        onPause={() => runControl({ kind: 'studio-pause' })}
+        onReset={() => runControl({ kind: 'studio-reset' })}
+        onReplay={run ? toggleReplay : undefined}
+        replaying={replaying}
+        lastReplay={run?.lastReplay}
+        onStop={run ? stopRun : undefined}
+        onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
+        onPreview={previewScore}
+        onLeavePreview={() => {
+          if (run) {
+            scorePreviewRevision.current++;
+            runControl({ kind: 'studio-leave-preview' });
+          } else changeEditorPreview(undefined);
+        }}
+        onStartFromPreview={
+          scene && (!run || (live && live.status !== 'running' && !run.error && !replaying))
+            ? openPreviewStart
+            : undefined
+        }
+        onAddMarker={
+          scene
+            ? (name, frame) =>
+                saveScoreMarker({ id: crypto.randomUUID(), sceneId: scene.id, name, frame })
+            : undefined
+        }
+        onAddCue={
+          scene
+            ? (frame, action) =>
+                saveScoreCue({ id: crypto.randomUUID(), sceneId: scene.id, frame, action })
+            : undefined
+        }
+        onUpdateMarker={
+          scene
+            ? (id, name, frame) => saveScoreMarker({ id, sceneId: scene.id, name, frame })
+            : undefined
+        }
+        onRemoveMarker={scene ? removeScoreMarker : undefined}
+        onUpdateCue={
+          scene
+            ? (id, frame, action) => saveScoreCue({ id, sceneId: scene.id, frame, action })
+            : undefined
+        }
+        onRemoveCue={scene ? removeScoreCue : undefined}
+      />
+    ) : undefined;
   const score =
     project && scene ? (
       <div
@@ -4116,88 +4223,7 @@ function StudioWorkspaceView({
         aria-label="Score editing"
         tabIndex={-1}
       >
-        <StudioScoreControls
-          key={`controls:${documentSession}`}
-          project={project}
-          sceneId={scene.id}
-          snapshot={live?.score}
-          capture={
-            run && {
-              id: run.id,
-              resetRevision: run.resetRevision,
-              start: run.opening.start,
-              project: run.project,
-            }
-          }
-          modelTick={live?.tick}
-          pendingInputs={live?.pendingInputs}
-          status={live?.status}
-          scenario={
-            scoreScenarios.length
-              ? {
-                  id: scoreScenarios.some(({ id }) => id === scoreScenarioId)
-                    ? scoreScenarioId
-                    : '',
-                  choices: scoreScenarios,
-                  locked: !!run,
-                  select: setRequestedScenarioId,
-                }
-              : undefined
-          }
-          physicsScenario={
-            scorePhysicsScenarios.length || project.physicsScenarios?.length
-              ? {
-                  id: scorePhysicsScenarios.some(({ id }) => id === scorePhysicsScenarioId)
-                    ? scorePhysicsScenarioId
-                    : '',
-                  choices: scorePhysicsScenarios,
-                  locked: !!run,
-                  select: setRequestedPhysicsScenarioId,
-                }
-              : undefined
-          }
-          running={live?.status === 'running'}
-          pausedOnBehaviorFault={!!behaviorFault}
-          preview={previewPosition}
-          error={
-            (!chartPreview && !stagePreview && runError) ||
-            (behaviorFault ? undefined : run?.error || live?.message)
-          }
-          onPlay={(markerId) => void playStudio(markerId)}
-          onPause={() => runControl({ kind: 'studio-pause' })}
-          onReset={() => runControl({ kind: 'studio-reset' })}
-          onReplay={run ? toggleReplay : undefined}
-          replaying={replaying}
-          lastReplay={run?.lastReplay}
-          onStop={run ? stopRun : undefined}
-          onIntent={(intent) => runControl({ kind: 'studio-input', intent })}
-          onPreview={previewScore}
-          onLeavePreview={() => {
-            if (run) {
-              scorePreviewRevision.current++;
-              runControl({ kind: 'studio-leave-preview' });
-            } else changeEditorPreview(undefined);
-          }}
-          onStartFromPreview={
-            !run || (live && live.status !== 'running' && !run.error && !replaying)
-              ? openPreviewStart
-              : undefined
-          }
-          onAddMarker={(name, frame) =>
-            saveScoreMarker({ id: crypto.randomUUID(), sceneId: scene.id, name, frame })
-          }
-          onAddCue={(frame, action) =>
-            saveScoreCue({ id: crypto.randomUUID(), sceneId: scene.id, frame, action })
-          }
-          onUpdateMarker={(id, name, frame) =>
-            saveScoreMarker({ id, sceneId: scene.id, name, frame })
-          }
-          onRemoveMarker={removeScoreMarker}
-          onUpdateCue={(id, frame, action) =>
-            saveScoreCue({ id, sceneId: scene.id, frame, action })
-          }
-          onRemoveCue={removeScoreCue}
-        />
+        {scoreControls}
         <StudioScenePicker
           key={`scene:${documentSession}`}
           scenes={project.scenes}
@@ -4604,23 +4630,30 @@ function StudioWorkspaceView({
         )}
       </div>
     ) : (
-      <div className="studio-empty-panel">
+      <div className="studio-score-workspace" ref={scoreRegion} tabIndex={-1}>
         {run && (
-          <div className="studio-queue-controls" role="group" aria-label="Current Studio run">
-            <p>The current run uses the scenes that were saved when it started.</p>
-            <button type="button" onClick={stopRun}>
-              Stop run
-            </button>
+          <div role="group" aria-label="Current Studio run">
+            <div className="studio-queue-controls">
+              <p>The current run uses the scenes that were saved when it started.</p>
+              {!scoreControls && (
+                <button type="button" onClick={stopRun}>
+                  Stop run
+                </button>
+              )}
+            </div>
+            {scoreControls}
           </div>
         )}
-        <button
-          type="button"
-          onClick={() =>
-            editAndReport('Create Score', (current) => ({ graph: ensureStudioScene(current) }))
-          }
-        >
-          Create Score
-        </button>
+        <div className="studio-empty-panel">
+          <button
+            type="button"
+            onClick={() =>
+              editAndReport('Create Score', (current) => ({ graph: ensureStudioScene(current) }))
+            }
+          >
+            Create Score
+          </button>
+        </div>
       </div>
     );
 
@@ -5055,7 +5088,7 @@ function StudioWorkspaceView({
         initialCompactSurface={template?.key === 'studio-blank' ? 'stage' : undefined}
         toolbar={workspaceTools}
         windowHost={fullscreen.mode ? null : windowHost}
-        windowOptions={(dismissWindow) => (
+        windowOptions={(dismissWindow, applyLayout) => (
           <>
             {editable && !!project?.sprites.length && (
               <details className="studio-dock-arrange">
@@ -5175,9 +5208,8 @@ function StudioWorkspaceView({
                 const selectedSet = layoutSets.find((entry) => entry.id === id);
                 if (!selectedSet) return;
                 if (selectedSet.layout.stageToolsVisible === false) setShapeTool(undefined);
-                rearrangePanels(parseStudioPanelLayout(selectedSet.layout));
                 setLayoutSetError('');
-                dismissWindow();
+                applyLayout(parseStudioPanelLayout(selectedSet.layout));
               }}
               onSave={(name) => {
                 const snapshot = currentLayout.current;

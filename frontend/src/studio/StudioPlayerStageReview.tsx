@@ -1,10 +1,20 @@
 import { useMemo, useState } from 'react';
-import type { CastContent, CastMember, SpriteInstance, StudioProjectV1 } from './document';
+import { Field } from '../components/Field';
+import type {
+  CastContent,
+  CastMember,
+  SpriteInstance,
+  StudioKeyframe,
+  StudioProjectV1,
+  StudioTrack,
+} from './document';
 import { stageSpriteIntersectsFrame } from './stage-sprite-rendering';
+import { studioKeyframeEasingLabels, studioKeyframePropertyLabels } from './StudioKeyframesPanel';
 
 type TextMember = CastMember & { content: Extract<CastContent, { kind: 'text' | 'button' }> };
 type ArtworkMember = CastMember & { content: Exclude<CastContent, TextMember['content']> };
-type Placement = { id: string; label: string };
+type Placement = { id: string; label: string; firstFrame: number; tracks?: StudioTrack[] };
+const keysPerPage = 100;
 
 function isTextMember(member: CastMember): member is TextMember {
   return member.content.kind === 'text' || member.content.kind === 'button';
@@ -29,6 +39,12 @@ function stagePlacements(project: StudioProjectV1) {
     if (current) current.push(sprite);
     else sprites.set(sprite.castId, [sprite]);
   }
+  const tracksBySpan = new Map<string, StudioTrack[]>();
+  for (const track of project.tracks ?? []) {
+    const current = tracksBySpan.get(track.spanId);
+    if (current) current.push(track);
+    else tracksBySpan.set(track.spanId, [track]);
+  }
   const positions = new Map<string, Placement[]>();
   for (const { id, channelId, spriteId, firstFrame, endFrame } of project.spans) {
     const channel = channels.get(channelId);
@@ -36,12 +52,88 @@ function stagePlacements(project: StudioProjectV1) {
     const item = {
       id,
       label: `${scenes.get(channel.sceneId) ?? channel.sceneId} · ${channel.name} · Frames ${firstFrame}–${endFrame - 1}`,
+      firstFrame,
+      tracks: tracksBySpan.get(id),
     };
     const current = positions.get(spriteId);
     if (current) current.push(item);
     else positions.set(spriteId, [item]);
   }
   return { markers, sprites, positions };
+}
+
+function keyframeValue(property: StudioTrack['property'], value: StudioKeyframe['value']) {
+  if (typeof value === 'object') return `X ${value.xPx} px · Y ${value.yPx} px`;
+  if (property === 'rotation') return `${value} rad`;
+  if (property === 'scale') return `${value}×`;
+  return value;
+}
+
+function AnimationTrackReview({ track, firstFrame }: { track: StudioTrack; firstFrame: number }) {
+  const [page, setPage] = useState(0);
+  const keys = useMemo(
+    () => [...track.keyframes].sort((a, b) => a.frame - b.frame),
+    [track.keyframes],
+  );
+  const label = studioKeyframePropertyLabels[track.property];
+  const start = page * keysPerPage;
+  const pageCount = Math.ceil(keys.length / keysPerPage);
+  return (
+    <div>
+      <p>
+        <strong>{label}</strong> · {keys.length} {keys.length === 1 ? 'keyframe' : 'keyframes'}
+      </p>
+      {track.reversedSampling && (
+        <p>
+          Reversed sampling · Holds the first key before its frame and uses the saved value after
+          the last key.
+        </p>
+      )}
+      {pageCount > 1 && (
+        <Field title={`${label} keyframe page`}>
+          <select value={page} onChange={(event) => setPage(Number(event.currentTarget.value))}>
+            {Array.from({ length: pageCount }, (_, index) => (
+              <option key={index} value={index}>
+                {index * keysPerPage + 1}–{Math.min((index + 1) * keysPerPage, keys.length)} of{' '}
+                {keys.length}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {keys.length > 0 && (
+        <ul aria-label={`${label} keyframes`}>
+          {keys.slice(start, start + keysPerPage).map(({ id, frame, value, easing }, index) => (
+            <li key={id}>
+              Frame {firstFrame + frame} · {keyframeValue(track.property, value)}
+              {start + index < keys.length - 1
+                ? ` · ${studioKeyframeEasingLabels[easing ?? 'linear']} to next key`
+                : easing && ` · Saved easing ${studioKeyframeEasingLabels[easing]}`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ScorePlacementReview({ placement }: { placement: Placement }) {
+  const [open, setOpen] = useState(false);
+  const { label, firstFrame, tracks } = placement;
+  return (
+    <li>
+      <span>{label}</span>
+      {tracks?.length ? (
+        <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+          <summary>Animation tracks ({tracks.length})</summary>
+          {open &&
+            tracks.map((track) => (
+              <AnimationTrackReview key={track.id} track={track} firstFrame={firstFrame} />
+            ))}
+        </details>
+      ) : null}
+    </li>
+  );
 }
 
 function StagePlacement({
@@ -71,8 +163,8 @@ function StagePlacement({
       {outside && <p>Saved position outside Stage frame</p>}
       {spans ? (
         <ul>
-          {spans.map(({ id, label }) => (
-            <li key={id}>{label}</li>
+          {spans.map((placement) => (
+            <ScorePlacementReview key={placement.id} placement={placement} />
           ))}
         </ul>
       ) : (

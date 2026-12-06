@@ -308,6 +308,44 @@ test('opens other panels and Stage from Window while Score is maximized', async 
   await expect(source).toHaveValue(draft);
 });
 
+test('preserves the maximized Score when closing Player export from Window', async ({ page }) => {
+  await openStudio(page);
+  const score = panel(page, 'Score');
+  const stage = studio(page).locator('.studio-dock-stage');
+  const window = windowButton(page);
+  const maximize = score.getByRole('button', { name: 'Maximize Score panel', exact: true });
+  const restore = score.getByRole('button', { name: 'Restore Score panel', exact: true });
+  const exportPackage = page.getByRole('button', { name: 'Export Player package', exact: true });
+
+  await maximize.press('Enter');
+  await expect(score).toHaveAttribute('data-expanded', 'true');
+  await window.press('Enter');
+  await exportPackage.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Export Player package', exact: true });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(window).toBeFocused();
+  await expect(score).toHaveAttribute('data-expanded', 'true');
+  await expect(stage).toHaveAttribute('data-covered', 'true');
+
+  await restore.press('Enter');
+  await expect(maximize).toBeFocused();
+  await expect(score).toHaveAttribute('data-dock', 'bottom');
+  await expect(stage).toHaveAttribute('data-covered', 'false');
+
+  await maximize.press('Enter');
+  await window.press('Enter');
+  await page.getByText('Layout sets', { exact: true }).press('Enter');
+  await page
+    .getByRole('combobox', { name: 'Layout', exact: true })
+    .selectOption({ label: 'Animation' });
+  await page.getByRole('button', { name: 'Apply layout', exact: true }).press('Enter');
+  await expect(window).toBeFocused();
+  await expect(score).toHaveAttribute('data-expanded', 'false');
+  await expect(stage).toHaveAttribute('data-covered', 'false');
+});
+
 test('keeps the active maximized panel while switching through a compact Window menu', async ({
   page,
 }) => {

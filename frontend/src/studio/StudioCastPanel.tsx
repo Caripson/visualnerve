@@ -56,6 +56,9 @@ export type StudioCastUsageTarget =
 
 const rasterImages = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
 const mediaFiles = 'audio/wav,audio/x-wav,video/mp4,video/webm,.wav,.mp4,.webm';
+type CastFilePicker = 'image' | 'media' | 'replace';
+type CastFileRequest = { documentSession: number; castId?: string };
+
 const appearances = {
   asset: { icon: Image, type: 'Image' },
   media: { icon: Video, type: 'Media' },
@@ -247,7 +250,7 @@ export function StudioCastPanel({
   const importInput = useRef<HTMLInputElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
-  const replaceTarget = useRef<string>(undefined);
+  const fileRequests = useRef<Partial<Record<CastFilePicker, CastFileRequest>>>({});
   const renameButton = useRef<HTMLButtonElement>(null);
   const revealSelection = useRef<string>(undefined);
   const selectedMember = useRef<HTMLButtonElement>(null);
@@ -389,6 +392,26 @@ export function StudioCastPanel({
     renameButton.current?.focus();
   };
 
+  function openFilePicker(kind: CastFilePicker, input: HTMLInputElement | null, castId?: string) {
+    if (!input) return;
+    fileRequests.current[kind] = { documentSession, castId };
+    input.click();
+  }
+
+  function takeFileSelection(kind: CastFilePicker, input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    const request = fileRequests.current[kind];
+    delete fileRequests.current[kind];
+    if (!file || busy) return;
+    if (request && request.documentSession !== documentSession) {
+      setDropError('The workspace changed. Select the asset file again.');
+      return;
+    }
+    setDropError('');
+    return { file, castId: request?.castId };
+  }
+
   const acceptsDrop = (event: DragEvent) =>
     event.dataTransfer.types.includes('Files') && !isWorkspaceFileDrag(event.dataTransfer);
   const claimDrop = (event: DragEvent) => {
@@ -464,7 +487,11 @@ export function StudioCastPanel({
             Collections
           </button>
         )}
-        <button type="button" disabled={busy} onClick={() => importInput.current?.click()}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => openFilePicker('image', importInput.current)}
+        >
           <ImagePlus size={16} aria-hidden="true" />
           Add image
         </button>
@@ -476,14 +503,15 @@ export function StudioCastPanel({
           disabled={busy}
           hidden
           onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (!file || busy) return;
-            setDropError('');
-            onImport(file);
+            const selection = takeFileSelection('image', event.currentTarget);
+            if (selection) onImport(selection.file);
           }}
         />
-        <button type="button" disabled={busy} onClick={() => mediaInput.current?.click()}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => openFilePicker('media', mediaInput.current)}
+        >
           <Video size={16} aria-hidden="true" />
           Add media
         </button>
@@ -495,11 +523,8 @@ export function StudioCastPanel({
           disabled={busy}
           hidden
           onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (!file || busy) return;
-            setDropError('');
-            onImport(file, true);
+            const selection = takeFileSelection('media', event.currentTarget);
+            if (selection) onImport(selection.file, true);
           }}
         />
       </header>
@@ -855,10 +880,7 @@ export function StudioCastPanel({
           <button
             type="button"
             disabled={busy || (selected?.content.kind !== 'asset' && !selectedMedia)}
-            onClick={() => {
-              replaceTarget.current = selected?.id;
-              replaceInput.current?.click();
-            }}
+            onClick={() => openFilePicker('replace', replaceInput.current, selected?.id)}
           >
             <Replace size={15} aria-hidden="true" />
             Replace
@@ -877,15 +899,10 @@ export function StudioCastPanel({
             disabled={busy}
             hidden
             onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = '';
-              const target = replaceTarget.current;
-              replaceTarget.current = undefined;
-              if (!file || busy || !target || !members.some((item) => item.id === target)) return;
-              setDropError('');
-              if (members.find(({ id }) => id === target)?.content.kind === 'media')
-                onReplace(target, file, true);
-              else onReplace(target, file);
+              const selection = takeFileSelection('replace', event.currentTarget);
+              if (!selection) return;
+              const member = members.find(({ id }) => id === selection.castId);
+              if (member) onReplace(member.id, selection.file, member.content.kind === 'media');
             }}
           />
           {onDelete && (

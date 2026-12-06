@@ -835,6 +835,93 @@ async function injectStudioWriteFault(page: Page, fault: StudioWriteFault) {
   );
 }
 
+for (const picker of ['Replace', 'Add image', 'Add media'] as const) {
+  test(`rejects late Cast file selections after a workspace restore through ${picker}`, async ({
+    context,
+    page,
+  }) => {
+    const password = await openWorkspace(page);
+    const workspaceUrl = page.url();
+    const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+    await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+    await expect(
+      page.getByRole('heading', { name: 'Studio · Shared Cast and two sprites', level: 1 }),
+    ).toBeVisible();
+    const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+    const original = await whiteboard(page, 'Backup sketch.png', '#214c6d');
+    const selectedFile =
+      picker === 'Add media' ? toneWav() : await whiteboard(page, 'New sketch.png', '#95671c');
+    await cast.getByLabel('Import image to Cast', { exact: true }).setInputFiles(original);
+    const originalMember = cast.getByRole('button', { name: original.name, exact: true });
+    await originalMember.click();
+    await cast.getByRole('button', { name: 'Place untimed on Stage', exact: true }).click();
+    const originalFile = await exportStudio(page);
+    const baseline = authored(originalFile);
+    const backup = await downloadEncryptedWorkspaceBackup(page);
+    await cast.getByRole('button', { name: 'Rename', exact: true }).click();
+    await cast.getByLabel('Cast member name', { exact: true }).fill('Before restore');
+    await cast.getByRole('button', { name: 'Save name', exact: true }).click();
+    await expect(cast.getByRole('button', { name: 'Before restore', exact: true })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+    const openPicker = async () => {
+      const chooser = page.waitForEvent('filechooser');
+      await cast.getByRole('button', { name: picker, exact: true }).click();
+      return chooser;
+    };
+    const pending = await openPicker();
+    const sibling = await context.newPage();
+    try {
+      await sibling.goto(workspaceUrl);
+      await unlockStudioWorkspace(sibling, password);
+      await expect(
+        sibling.getByRole('button', { name: 'Before restore', exact: true }),
+      ).toBeVisible();
+      await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+      await expect(originalMember).toBeVisible();
+
+      // Supply the file to the native chooser that was opened before the restore.
+      await pending.setFiles(selectedFile);
+      const alert = cast.getByRole('alert');
+      await expect(alert).toHaveText('The workspace changed. Select the asset file again.');
+      await sibling.reload();
+      await unlockStudioWorkspace(sibling, password);
+      const restored = await exportStudio(sibling);
+      expect(restored.graph.diagram.id).toBe(originalFile.graph.diagram.id);
+      expect(authored(restored)).toEqual(baseline);
+
+      await originalMember.click();
+      const retry = await openPicker();
+      await retry.setFiles(selectedFile);
+      await expect(alert).toHaveCount(0);
+      const name = picker === 'Replace' ? original.name : selectedFile.name;
+      await expect(cast.getByRole('button', { name, exact: true })).toBeEnabled();
+      const data = selectedFile.buffer.toString('base64');
+      if (picker === 'Replace')
+        await expect
+          .poll(async () =>
+            (await cast.locator('.studio-cast-image').getAttribute('src'))?.endsWith(data),
+          )
+          .toBe(true);
+      const recovered = authored(await exportStudio(page));
+      const member = recovered.cast.find((member) => member.name === name)!;
+      const originals = picker === 'Add media' ? recovered.mediaAssets : recovered.assets;
+      const saved = originals?.find((asset) => asset.data === data);
+      expect(saved).toBeDefined();
+      expect(member.content).toEqual({
+        kind: picker === 'Add media' ? 'media' : 'asset',
+        assetId: saved?.id,
+      });
+      if (picker === 'Replace') expect(member.id).toBe(baseline.cast.at(-1)?.id);
+      expect(recovered.cast).toHaveLength(baseline.cast.length + (picker === 'Replace' ? 0 : 1));
+      expect(recovered.sprites).toEqual(baseline.sprites);
+      expect(recovered.spans).toEqual(baseline.spans);
+    } finally {
+      await sibling.close();
+    }
+  });
+}
+
 test('rejects an in-flight Cast image replacement after a sibling restores the same project', async ({
   context,
   page,

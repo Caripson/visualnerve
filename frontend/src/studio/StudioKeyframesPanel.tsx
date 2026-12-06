@@ -25,7 +25,7 @@ export const studioKeyframePropertyLabels = {
   opacity: 'Opacity',
 } satisfies Record<StudioTrack['property'], string>;
 
-const easingLabels: Record<StudioKeyframeEasing, string> = {
+export const studioKeyframeEasingLabels: Record<StudioKeyframeEasing, string> = {
   linear: 'Linear',
   'ease-in': 'Ease in',
   'ease-out': 'Ease out',
@@ -189,7 +189,7 @@ export function StudioKeyframeEditor({
         <select name="easing" defaultValue={easing ?? 'linear'}>
           {studioKeyframeEasings.map((value) => (
             <option key={value} value={value}>
-              {easingLabels[value]}
+              {studioKeyframeEasingLabels[value]}
             </option>
           ))}
         </select>

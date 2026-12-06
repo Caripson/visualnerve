@@ -186,6 +186,8 @@ In **Score start**, choose a saved marker or choose a scene and enter its **Star
 
 Expand **Chart actions** to review the marker, scene and zero-based frame reached by each published Chart click. In Player, use **Activate** in **Chart as text** when a node is covered or too small to tap on the diagram.
 
+Open **Animation tracks** under an included Stage placement to review its published keyframes, values and easing at their Score frames.
+
 Expand **Viewer controls** and **Internal controls** to read the Explore help text, starting values, numeric limits and increments, and choice labels and values carried in the ZIP.
 
 If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download. **Cancel** during validation ends the pending preview. An audience tab that has opened successfully keeps playing the reviewed version independently.

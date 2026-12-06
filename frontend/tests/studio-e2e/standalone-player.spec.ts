@@ -1096,6 +1096,223 @@ test('verifies Score WAV and video originals and plays them from an offline Play
   }
 });
 
+test('discloses the published animation played by the reviewed Player ZIP', async ({
+  context,
+  browser,
+  browserName,
+  page,
+}) => {
+  const title = 'Studio · Reviewed Stage animation';
+  const graph = blankGraph(title);
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const sceneId = crypto.randomUUID();
+  const privateSceneId = crypto.randomUUID();
+  const channelId = crypto.randomUUID();
+  const privateChannelId = crypto.randomUUID();
+  const castId = crypto.randomUUID();
+  const spriteId = crypto.randomUUID();
+  const spanId = crypto.randomUUID();
+  const privateSpanId = crypto.randomUUID();
+  const opening = { id: crypto.randomUUID(), sceneId, frame: 15, name: 'Animated opening' };
+  const accent = '#3abcde';
+  const finalColor = '#acfe12';
+  const privateColor = '#5533ef';
+  project.stageFrame = { widthPx: 320, heightPx: 180, background: '#ffffff' };
+  project.scenes.push(
+    { id: sceneId, name: 'Published move', frameCount: 130 },
+    { id: privateSceneId, name: 'Unpublished animation', frameCount: 60 },
+  );
+  project.channels.push(
+    { id: channelId, sceneId, name: 'Shape lane' },
+    { id: privateChannelId, sceneId: privateSceneId, name: 'Other lane' },
+  );
+  project.markers = [opening];
+  project.cast.push({
+    id: castId,
+    name: 'Changing shape',
+    content: { kind: 'shape', shape: 'rectangle', style: { fill: '#bb4411' } },
+  });
+  project.sprites.push({
+    id: spriteId,
+    castId,
+    name: 'Moving rectangle',
+    opacity: 1,
+    transform: { xPx: 42, yPx: 20, widthPx: 70, heightPx: 40, rotationRad: 0 },
+  });
+  project.spans.push(
+    { id: spanId, channelId, spriteId, firstFrame: 5, endFrame: 125 },
+    { id: privateSpanId, channelId: privateChannelId, spriteId, firstFrame: 5, endFrame: 45 },
+  );
+  project.tracks = [
+    {
+      id: crypto.randomUUID(),
+      spanId,
+      property: 'position',
+      keyframes: [
+        { id: crypto.randomUUID(), frame: 0, value: { xPx: 42, yPx: 20 }, easing: 'ease-in-out' },
+        { id: crypto.randomUUID(), frame: 10, value: { xPx: 157, yPx: 38 } },
+      ],
+    },
+    {
+      id: crypto.randomUUID(),
+      spanId,
+      property: 'color',
+      keyframes: Array.from({ length: 101 }, (_, index) => ({
+        id: crypto.randomUUID(),
+        frame: 10 + index,
+        value: index === 100 ? finalColor : accent,
+      })),
+    },
+    {
+      id: crypto.randomUUID(),
+      spanId,
+      property: 'scale',
+      keyframes: [
+        { id: crypto.randomUUID(), frame: 0, value: 0.8 },
+        { id: crypto.randomUUID(), frame: 10, value: 1.25 },
+      ],
+    },
+    {
+      id: crypto.randomUUID(),
+      spanId,
+      property: 'rotation',
+      keyframes: [{ id: crypto.randomUUID(), frame: 10, value: 0.25 }],
+    },
+    {
+      id: crypto.randomUUID(),
+      spanId,
+      property: 'opacity',
+      reversedSampling: true,
+      keyframes: [{ id: crypto.randomUUID(), frame: 10, value: 0.65 }],
+    },
+    {
+      id: crypto.randomUUID(),
+      spanId: privateSpanId,
+      property: 'color',
+      keyframes: [{ id: crypto.randomUUID(), frame: 10, value: privateColor }],
+    },
+  ];
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  const traffic = await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'published-animation.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog
+    .getByRole('combobox', { name: 'Score start', exact: true })
+    .selectOption(`marker:${opening.id}`);
+  await dialog.getByLabel('Duration (seconds)', { exact: true }).fill('0.075');
+  const included = await review(dialog);
+  await included.getByText('Included Score timing', { exact: true }).press('Enter');
+  await included.getByText('Included Stage artwork (1)', { exact: true }).press('Enter');
+  await included.getByText('Rectangle · Changing shape', { exact: true }).press('Enter');
+  await expect(
+    included.getByText('Published move · Shape lane · Frames 5–124', { exact: true }),
+  ).toBeVisible();
+  const colors = included.getByRole('list', { name: 'Color keyframes', exact: true });
+  await expect(colors).toHaveCount(0);
+  await included.getByText('Animation tracks (5)', { exact: true }).press('Enter');
+  const positions = included.getByRole('list', { name: 'Position keyframes', exact: true });
+  await expect(positions.getByRole('listitem')).toHaveText([
+    'Frame 5 · X 42 px · Y 20 px · Ease in and out to next key',
+    'Frame 15 · X 157 px · Y 38 px',
+  ]);
+  const scales = included.getByRole('list', { name: 'Scale keyframes', exact: true });
+  await expect(scales.getByRole('listitem')).toHaveText([
+    'Frame 5 · 0.8× · Linear to next key',
+    'Frame 15 · 1.25×',
+  ]);
+  await expect(included.getByText('Frame 15 · 0.25 rad', { exact: true })).toBeVisible();
+  await expect(included.getByText('Frame 15 · 0.65', { exact: true })).toBeVisible();
+  await expect(included.getByText(/^Reversed sampling/)).toBeVisible();
+  await expect(colors.getByRole('listitem')).toHaveCount(100);
+  await expect(colors.getByRole('listitem').first()).toHaveText(
+    `Frame 15 · ${accent} · Linear to next key`,
+  );
+  const colorPage = included.getByRole('combobox', { name: 'Color keyframe page', exact: true });
+  await colorPage.selectOption({ label: '101–101 of 101' });
+  await expect(colors.getByRole('listitem')).toHaveText([`Frame 115 · ${finalColor}`]);
+  await expect(included.getByText(privateColor, { exact: true })).toHaveCount(0);
+  const expected = { left: '157px', top: '38px', color: 'rgb(58, 188, 222)' };
+
+  const pose = async (viewer: Page, replay: boolean) => {
+    const player = viewer.getByRole('region', { name: 'Studio Player', exact: true });
+    const stage = player.getByRole('region', { name: 'Stage', exact: true });
+    const sprite = stage.locator(`[data-sprite-id="${spriteId}"]`);
+    await expect(sprite).toHaveCSS('left', expected.left);
+    await expect(sprite).toHaveCSS('top', expected.top);
+    await expect(sprite).toHaveCSS('opacity', '0.65');
+    expect(await sprite.evaluate((element) => (element as HTMLElement).style.transform)).toBe(
+      'rotate(0.25rad) scale(1.25)',
+    );
+    await expect(sprite.locator('.studio-stage-shape')).toHaveCSS(
+      'background-color',
+      expected.color,
+    );
+    if (!replay) return;
+    await playerButton(player, 'Play').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed');
+    await playerButton(player, 'Verify replay').click();
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
+    await expect(sprite).toHaveCSS('left', expected.left);
+    await expect(sprite.locator('.studio-stage-shape')).toHaveCSS(
+      'background-color',
+      expected.color,
+    );
+  };
+  const previewed = await preview(context, dialog, title);
+  await pose(previewed.tab, false);
+  await previewed.tab.close();
+  const downloading = page.waitForEvent('download');
+  await playerButton(dialog, 'Download Player package').click();
+  const download = await downloading;
+  const archive = await readFile((await download.path())!);
+  const archiveHash = createHash('sha256').update(archive).digest('hex');
+  expect(await reviewedDigest(page)).toEqual({ bytes: archive.length, hash: archiveHash });
+  expect(traffic.writes).toEqual([]);
+
+  const files = unzipSync(archive);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  expect(getStudioProject(content.graph)?.tracks).toEqual(project.tracks.slice(0, 5));
+  const hosting = await servePackage(files, true);
+  const hosted = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const audience = await hosted.newPage();
+    await audience.goto(hosting.url);
+    await pose(audience, true);
+  } finally {
+    await hosted.close();
+    await hosting.close();
+  }
+
+  const shell = await servePackage(files, false);
+  const offline = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const audience = await offline.newPage();
+    await audience.goto(shell.url);
+    const open = audience.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(offline, browserName === 'webkit');
+    await open.setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: archive,
+    });
+    await pose(audience, true);
+    await expectOfflineAudience(audience, requests);
+  } finally {
+    await offline.close();
+    await shell.close();
+  }
+});
+
 test('keeps keyboard focus after enabling audio in a reviewed offline Player', async ({
   context,
   browser,

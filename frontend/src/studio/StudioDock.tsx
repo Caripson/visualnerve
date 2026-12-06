@@ -297,7 +297,10 @@ interface StudioDockProps {
     Partial<Record<'code' | 'diagnostics', ReactNode>>;
   castHost?: HTMLElement | null;
   windowHost?: HTMLElement | null;
-  windowOptions?: (dismissWindow: () => void) => ReactNode;
+  windowOptions?: (
+    dismissWindow: () => void,
+    applyLayout: (layout: StudioPanelLayoutV1) => void,
+  ) => ReactNode;
   panelRequest?: {
     id: 'inspector' | 'code' | 'score' | 'diagnostics';
     focus?: 'cast-usage';
@@ -1908,29 +1911,21 @@ export function StudioDock({
       ? { gridColumn: stageColumn, gridRow: '1 / -1', alignSelf: 'start', height: previewHeight }
       : { gridColumn: stageColumn, gridRow: preview ? '1 / -1' : stageRow };
 
-  const reset = () => {
+  const applyLayout = (next: StudioPanelLayoutV1) => {
     setCompactPanel(undefined);
     setCompactSurface('charts');
     setMaximized(undefined);
     setMaximizedSurface(undefined);
     setRaised(undefined);
     cancelDrag();
-    onChange(defaultStudioPanelLayout());
+    onChange(next);
   };
+
+  const reset = () => applyLayout(defaultStudioPanelLayout());
 
   const dismissWindow = () => {
     setWindowOpen(false);
     windowButton.current?.focus({ preventScroll: true });
-  };
-
-  const dismissLayoutOptions = () => {
-    setCompactPanel(undefined);
-    setCompactSurface('charts');
-    setMaximized(undefined);
-    setMaximizedSurface(undefined);
-    setRaised(undefined);
-    cancelDrag();
-    dismissWindow();
   };
 
   const runWindowAction = (action: () => void) => {
@@ -2395,7 +2390,8 @@ export function StudioDock({
                   </div>
                 )}
               </details>
-              {windowOpen && windowOptions?.(dismissLayoutOptions)}
+              {windowOpen &&
+                windowOptions?.(dismissWindow, (next) => runWindowAction(() => applyLayout(next)))}
               <button type="button" onClick={() => runWindowAction(reset)}>
                 <RotateCcw size={14} aria-hidden="true" />
                 Reset panels

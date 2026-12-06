@@ -32,6 +32,8 @@ Expand **Included Stage text** to read the exact Cast text and button titles car
 
 Expand **Included Stage artwork** to inspect shapes, images, video sprites and Chart objects by Cast member. Each placement shows its saved size and fill or tint when set, whether its saved position is outside the Stage frame, and its included scene, channel and frame range or untimed status.
 
+Open **Animation tracks** under an included Stage placement to read its position, scale, rotation, color and opacity keyframes. The review shows each key at its zero-based Score frame, with its saved value and interpolation to the next key. Long tracks can be read one page at a time.
+
 A saved Stage frame appears with its authored dimensions and background in both audience preview and the standalone Player. It can stay visible while the opening scene is empty or while the package's selected scenes contain no sprites.
 
 Expand **Included Behavior sources**, then open a source and its assignments to inspect the published Stage sprites, Score spans and frames, or model nodes that use it. The review shows each assignment’s events, enabled state, saved parameter values and source defaults. For model Behaviors, review the enabled state of published scenario overrides and expand enabled overrides to see their effective values. The same disclosure is available for a package prepared through REST or MCP.

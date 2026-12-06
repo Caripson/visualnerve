@@ -35,9 +35,10 @@ interface ScoreScenarioChoice {
   select: (id: string) => void;
 }
 
-interface StudioScoreControlsProps extends ScoreAuthoringActions {
+interface StudioScoreControlsProps extends Partial<ScoreAuthoringActions> {
   project: StudioProjectV1;
   sceneId: string;
+  playbackOnly?: boolean;
   snapshot?: StudioScoreSnapshot;
   capture?: {
     id: string;
@@ -232,6 +233,7 @@ function ScoreAuthoring({
 export function StudioScoreControls({
   project,
   sceneId,
+  playbackOnly = false,
   snapshot,
   capture,
   modelTick = 0,
@@ -329,10 +331,18 @@ export function StudioScoreControls({
             className="studio-action-icon"
             aria-label="Play"
             title="Play"
-            disabled={running || !!preview || !!snapshot?.fault || pausedOnBehaviorFault}
+            disabled={
+              running ||
+              !!preview ||
+              !!snapshot?.fault ||
+              pausedOnBehaviorFault ||
+              (playbackOnly && status === 'failed')
+            }
             onClick={() =>
               onPlay(
-                choosingStart && startMarker !== openingSelection ? startMarker || null : undefined,
+                !playbackOnly && choosingStart && startMarker !== openingSelection
+                  ? startMarker || null
+                  : undefined,
               )
             }
           >
@@ -427,7 +437,7 @@ export function StudioScoreControls({
         <div className="studio-score-marker-control">
           <select
             aria-label="Score marker"
-            disabled={pausedOnBehaviorFault || completed}
+            disabled={pausedOnBehaviorFault || completed || (playbackOnly && showingOpening)}
             value={showingOpening ? startMarker : markerId}
             onChange={(event) => {
               const { value } = event.currentTarget;
@@ -472,7 +482,7 @@ export function StudioScoreControls({
           </span>
           <span>
             Live frame {livePosition?.frame ?? 0}
-            {liveScene && liveScene.id !== sceneId ? ` · ${liveScene.name}` : ''}
+            {liveScene && (playbackOnly || liveScene.id !== sceneId) ? ` · ${liveScene.name}` : ''}
           </span>
           <span title={`Simulation tick ${modelTick}`}>
             Simulation {(modelTick / studioScoreTicksPerSecond).toFixed(3)} s
@@ -526,7 +536,7 @@ export function StudioScoreControls({
             />
           </label>
           <button type="submit">Preview</button>
-          {preview && onStartFromPreview && (
+          {preview && !playbackOnly && onStartFromPreview && (
             <button type="button" onClick={onStartFromPreview}>
               Start from preview
             </button>
@@ -577,19 +587,21 @@ export function StudioScoreControls({
           {runError}
         </p>
       )}
-      <ScoreAuthoring
-        key={sceneId}
-        scene={scene}
-        scenes={scenes}
-        markers={markers}
-        cues={project.cues ?? []}
-        onAddMarker={onAddMarker}
-        onAddCue={onAddCue}
-        onUpdateMarker={onUpdateMarker}
-        onRemoveMarker={onRemoveMarker}
-        onUpdateCue={onUpdateCue}
-        onRemoveCue={onRemoveCue}
-      />
+      {!playbackOnly && onAddMarker && onAddCue && (
+        <ScoreAuthoring
+          key={sceneId}
+          scene={scene}
+          scenes={scenes}
+          markers={markers}
+          cues={project.cues ?? []}
+          onAddMarker={onAddMarker}
+          onAddCue={onAddCue}
+          onUpdateMarker={onUpdateMarker}
+          onRemoveMarker={onRemoveMarker}
+          onUpdateCue={onUpdateCue}
+          onRemoveCue={onRemoveCue}
+        />
+      )}
     </section>
   );
 }
