@@ -14,6 +14,8 @@ De publika manifesten nedan rapporterade rena källbyggen med bryggversion `0.11
 
 Revisionskontrollen i manifestet gäller det publicerade källpaketet. Kontrollera även att webbläsaren laddar den byggda editorn och att funktionerna stämmer med flaggorna, särskilt efter en service worker-uppdatering. [Historisk stagingkontroll](STUDIO_DEV_BASELINE.md#5-december-2026-staging-verification) · [Kontrollerad appuppdatering](DEPLOYMENT.md#controlled-app-update-protocol)
 
+En ny direktläsning den 6 december 2026 bekräftade revisionerna för staging, den publika webbplatsen och den krypterade produktionsappen i tabellen.
+
 `54f4822cf7ce2020f9320a556b5a86b23c16bad3` förberedde den manuella stagingbyggnaden med `VITE_VISUAL_NERVE_STUDIO_PREVIEW=1`. Den byggda appen provades lokalt under stagingens URL. Länken från startsidan öppnade ett separat krypterat valv. **Bouncing ball** gav golvkontakt, Reset nollställde räknaren och den lokala Go-bryggan gav samma sparade projekt via REST och MCP. Det ordinarie stagingdiagrammet låg kvar i sin arbetsyta. Studio använder runtimeversion `1` och `planck@1.4.2` med ett fast steg på `50` tick. [Stagingtest](../frontend/tests/e2e/app-routing.spec.ts) · [Runtime och fysik](STUDIO_DEV_CONTRACT.md)
 
 ## Alpha på den integrerade kandidaten
@@ -63,6 +65,8 @@ Revision `39082ce2fb099b25b32608d14a56c97c03771077` passerade 35 alpha-flöden i
 Revision `193524ed8f5a9ed8dd268c0f3a17fa64563dc3de` verifierade tangentbordsfokus efter gruppering och separering i **Window** i Chromium och WebKit. WebKit-provet för styrkällor hittade en separat blockering när en Stage-aktivering skickades till en körning med fysik. Den byggda fysikmodulen importerade Worker-ingången, som då utvärderades två gånger i samma WebKit-worker. Den första instansen fortsatte ticka medan den andra avvisade kommandot. Återgångsproven passerade i båda webbläsarna. [Återgång](acceptance/studio-release-rollback.md)
 
 Revision `7f578aa79d4a64224b17898b18296a7b4804515e` passerade 36 alpha-flöden i Chromium, sex riktade flöden i Playwright WebKit och återgång i båda motorerna. Samma WebKit-prov som tidigare fick 409 verifierade aktivering, paus, Score-förhandsvisning och styrkällornas prioritet. Fysiken laddas fortfarande separat. Ett kontrollerat bygge utan uppdelningen avvisades av det nya byggprovet. Den ordinarie editorn byggdes också med förhandsvisningsflaggorna avstängda och passerade paketkontrollen. Player-manifestets filhashar matchade `39082ce`. [Återgång](acceptance/studio-release-rollback.md) · [Player-resultat](acceptance/studio-player-browser-matrix-39082ce.json)
+
+Revision `5f18e0316730b7c12dd839ea52932e3dca51f0f2` passerade 40 alpha-flöden i Chromium från ett rent lokalt stagingbygge med Go-bryggan via TLS. Tio riktade Playwright WebKit-prov inkluderade ritade Stage-former i Score, bildbyte efter en krypterad återställning i en annan flik, publicerade egenskapsbindningar i Player-granskningen och tangentbordsfokus i Window-menyn mellan bred och smal layout. Båda motorerna klarade 100 Play/Pause/Reset-cykler med fysik, en riktig Stage-aktivering per cykel och samma Worker genom alla omstarter. Go-sviten och 5 685 frontendtester passerade. Återgång passerade i båda motorerna. Player-manifestets filhashar matchade `39082ce`. [Återgång](acceptance/studio-release-rollback.md) · [Player-resultat](acceptance/studio-player-browser-matrix-39082ce.json)
 
 ## Beta med nya användare
 
