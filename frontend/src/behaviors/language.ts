@@ -951,13 +951,21 @@ class Parser {
     action: keyof typeof physicsCommands,
   ): Statement {
     const args = this.actionArguments(action, event, start);
-    const x = this.parseExpression(line, event, args.x);
-    const y = this.parseExpression(line, event, args.y);
+    const definition = this.contract.actions[action];
+    const component = (name: string, type: BehaviorParameterType) =>
+      this.parseExpression(
+        line,
+        event,
+        type,
+        definition?.decimalArguments?.includes(name) ? 'decimal' : undefined,
+      );
+    const x = component('x', args.x);
+    const y = component('y', args.y);
     const velocity = action === 'setBodyVelocity';
-    const angularType = this.contract.actions.setBodyVelocity?.optionalArguments?.angular;
+    const angularType = definition?.optionalArguments?.angularSpeed;
     const angular =
       velocity && angularType && line.accept('angular')
-        ? this.parseExpression(line, event, angularType)
+        ? component('angularSpeed', angularType)
         : undefined;
     line.expect(velocity ? 'of' : 'to');
     const bodyId = this.parsePhysicsBodyId(line, event, args.bodyId);
@@ -1124,6 +1132,7 @@ class Parser {
     line: SourceLine,
     event: BehaviorEvent['kind'],
     expected?: BehaviorParameterType,
+    alternative?: BehaviorParameterType,
   ): Expression {
     const first = this.parseOperand(line, event);
     let expression: Expression = first;
@@ -1137,8 +1146,14 @@ class Parser {
       } while (line.accept('+'));
       expression = { ...location(first), kind: 'sum', type: 'number', terms };
     }
-    if (expected && expression.type !== expected)
-      fail('type', expression, `Expected a ${expected} value.`);
+    if (expected && expression.type !== expected && expression.type !== alternative)
+      fail(
+        'type',
+        expression,
+        alternative
+          ? `Expected a ${expected} or ${alternative} value.`
+          : `Expected a ${expected} value.`,
+      );
     return expression;
   }
 

@@ -34,7 +34,7 @@ Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to
 
 Open **Window → Export Player package** from a maximized panel to review a package. When you close the dialog, focus returns to **Window** in the same arrangement. Choose **Window → Layout sets → Apply layout** to switch to a different arrangement.
 
-Open a panel from **Window** to show its contents again when its tab group is folded. The selected panel keeps its draft.
+Open a panel from **Window** to show its contents again when its tab group is folded. You can also maximize a folded panel from its header. Restoring it returns to the saved fold with the panel's draft intact.
 
 Use the expand icon for **Workspace fullscreen** and the inward corners for **Exit fullscreen**. When Studio uses fullscreen inside the page, **Escape** closes the open dialog or menu first and returns focus to its control. Press **Escape** again to leave fullscreen and return to the control that opened it.
 

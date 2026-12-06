@@ -39138,8 +39138,13 @@
           },
           {
             "additionalProperties": false,
-            "description": "Add an existing untimed sprite to Score with the same automatic channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. Keep the sprite's identity, Cast and transform. An unknown sprite or a sprite with any existing span returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit placement or range edit.",
+            "description": "Place an existing sprite in Score with the same channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. To add a placement for a timed sprite, set allowAdditionalSpan to true. Existing spans, sprite identity, Cast and transform are preserved. An unknown sprite, a timed sprite without opt-in, or a request inside another span of that sprite in the same scene returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit range edit.",
             "properties": {
+              "allowAdditionalSpan": {
+                "default": false,
+                "description": "Allow a new nonoverlapping placement of an existing timed sprite. A further still-artwork placement defaults to 30 frames, capped by the next placement or scene end.",
+                "type": "boolean"
+              },
               "frame": {
                 "maximum": 9007199254740991,
                 "minimum": 0,
@@ -40693,6 +40698,10 @@
             "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals as Explore values.",
             "type": "boolean"
           },
+          "decimalPhysicsVectors": {
+            "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals in impulse, force and velocity vectors and optional angular velocity.",
+            "type": "boolean"
+          },
           "explainPlayback": {
             "description": "The connected browser supports opening and navigating Studio Explain through the presentation routes.",
             "type": "boolean"
@@ -40720,6 +40729,10 @@
           },
           "replaceReady": {
             "description": "The connected browser can atomically replace an exact Ready Score run and keep its captured run options.",
+            "type": "boolean"
+          },
+          "scheduleAdditionalSpan": {
+            "description": "The connected browser accepts allowAdditionalSpan on sprite.scheduleAtPlayhead for an existing timed sprite.",
             "type": "boolean"
           },
           "scoreSignalResetRevision": {

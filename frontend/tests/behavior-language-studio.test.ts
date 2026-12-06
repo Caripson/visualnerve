@@ -242,7 +242,7 @@ end`);
     }
   });
 
-  it('preserves integer types for addition, loop bounds, time and physics', () => {
+  it('preserves integer types for addition, loop bounds and time', () => {
     const other = 'c0bf4708-5cc1-44ed-abff-193068dc6cfe';
     for (const body of [
       `set control "${other}" to amount + 1`,
@@ -250,7 +250,7 @@ end`);
       'set opacity of sprite to amount',
       'highlight sprite with "#FF0000" for amount ticks',
       'send "update" to sprite recipient after amount ticks',
-      'apply force amount 1 to body "body"',
+      'apply force amount + 1 1 to body "body"',
     ]) {
       const source = `parameter amount as decimal = 1.5
 parameter recipient as text

@@ -36,7 +36,7 @@ The host validates the value against the control captured by the run, then queue
 
 Bind the saved UUID to a text parameter for a reusable attachment. The **Explore control** picker in the Behavior editor saves the selected control's ID in that attachment. Copies and imports that assign new Explore control IDs update the matching attachment values, including a target supplied by the parameter's default. Studio preserves the exact source text. An attached Behavior with a known control target prevents removal of that control until the reference is updated or detached.
 
-Studio v4 accepts signed decimal literals with digits on both sides of the point, such as `-0.25` and `2.0`. Use `parameter rate as decimal = 1800.5` for a per-attachment override or `local rate as decimal = 1800.5` inside a handler. Decimal parameters accept finite JSON numbers and can be compared with other decimals. Addition, timing, repeat counts, numeric instance properties and physics operands use the integer type `number`. The Studio bridge reports `capabilities.decimalExploreValues`. [Save an attachment](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+Studio v4 accepts signed decimal literals with digits on both sides of the point, such as `-0.25` and `2.0`. Use `parameter rate as decimal = 1800.5` for a per-attachment override or `local rate as decimal = 1800.5` inside a handler. Decimal parameters accept finite JSON numbers and can be compared with other decimals. Addition, timing, repeat counts and numeric instance properties use the integer type `number`. The Studio bridge reports `capabilities.decimalExploreValues`. [Save an attachment](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 ## Studio version 4 Stage activation
 
@@ -100,7 +100,7 @@ The name is a quoted, printable string of 1–80 characters. The delay is a whol
 
 ```text
 on spriteEntered
-  apply impulse 4 0 to body event.bodyId
+  apply impulse 4.25 0 to body event.bodyId
 end
 
 on spriteContactBegin
@@ -109,7 +109,7 @@ on spriteContactBegin
 end
 ```
 
-`apply impulse X Y to body ID` uses N·s. `apply force X Y to body ID` uses N for one step. Both target dynamic bodies. `set velocity X Y of body ID` uses m/s and targets a kinematic body. Add `angular Z` before `of body` to set rad/s. Script values use the language's integer expressions. The host checks captured body ownership and bounds and applies proposals at the next fixed step. Sprite paint accepts six-digit hex colors. A live Score color track takes precedence. [Studio physics and replay](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
+`apply impulse X Y to body ID` uses N·s. `apply force X Y to body ID` uses N for one step. Both target dynamic bodies. `set velocity X Y of body ID` uses m/s and targets a kinematic body. Add `angular Z` before `of body` to set rad/s. Each component accepts an integer expression, a signed decimal literal, a decimal parameter or a decimal local. Discover this support with `capabilities.decimalPhysicsVectors`. The host checks captured body ownership and bounds and applies proposals at the next fixed step. Sprite paint accepts six-digit hex colors. A live Score color track takes precedence. [Studio physics and replay](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
 
 `remove body ID` removes an active body at the next eligible solver step. `add body ID` restores an absent body from the same captured definition. Both accept a text expression with the body UUID. The host checks membership in the ordered command queue. To reuse a command in a copy, bind a text parameter to the body UUID. Studio remaps that binding when it assigns the body a new identity. A literal UUID in source identifies a body in the original project. [Studio physics lifecycle](STUDIO_DEV_CONTRACT.md#physics-units-and-lifecycle)
 

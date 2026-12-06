@@ -13,7 +13,7 @@ import { createNotationGraph } from '../notation/templates';
 import { remapNotationGraph } from '../notation/remap';
 import { createIbmFlowchartGraph } from '../flowchart/template';
 import { remapGraphCollaboration } from '../collaboration/model/remap';
-import { remapStudioGraph } from '../studio/graph-remap';
+import { danglingStudioChartReferences, remapStudioGraph } from '../studio/graph-remap';
 const files = import.meta.glob<Graph>('./*.json', { eager: true, import: 'default' });
 export function instantiate(key: string, name: string, source?: Graph): Graph {
   if (!source && key === 'datacenter-capacity') return new DatacenterCapacityExample().graph(name);
@@ -49,6 +49,11 @@ export function instantiate(key: string, name: string, source?: Graph): Graph {
           edges: new Map(graph.edges.map(({ id }) => [id, ids.get(id)!])),
         }
       : undefined;
+  if (studioIds) {
+    const dangling = danglingStudioChartReferences(graph);
+    for (const id of dangling?.nodes ?? []) studioIds.nodes.set(id, crypto.randomUUID());
+    for (const id of dangling?.edges ?? []) studioIds.edges.set(id, crypto.randomUUID());
+  }
   graph.owners = graph.owners.map((o) => ({ ...o, ...base(), id: ids.get(o.id)! }));
   graph.nodes = graph.nodes.map((n) => ({
     ...n,

@@ -130,11 +130,13 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		if name == "sprite.scheduleAtPlayhead" {
 			foundUntimedScheduling = true
 			duration := props["stillDurationFrames"].(map[string]any)
+			additional := props["allowAdditionalSpan"].(map[string]any)
 			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "sceneId", "frame", "spanId"}) ||
-				len(props) != 8 || props["spriteId"].(map[string]any)["format"] != "uuid" ||
+				len(props) != 9 || props["spriteId"].(map[string]any)["format"] != "uuid" ||
 				props["spanId"].(map[string]any)["format"] != "uuid" ||
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
-				duration["type"] != "integer" || duration["minimum"] != float64(1) {
+				duration["type"] != "integer" || duration["minimum"] != float64(1) ||
+				additional["type"] != "boolean" || additional["default"] != false {
 				t.Fatal("Scheduling an existing sprite must accept stable IDs and the same timing choices as new artwork", action)
 			}
 		}

@@ -179,6 +179,19 @@ end`,
   });
 });
 
+it('uses the captured body ranges for fractional vectors and decimal overrides', () => {
+  const program = checks(`parameter speed as decimal = 99.75
+on frameEntered
+  apply impulse 9999.75 -9999.75 to body "${ball}"
+  set velocity speed 0 angular -0.25 of body "${platform}"
+end`);
+  expect(program.validate({}, catalog)).toBeUndefined();
+  expect(program.validate({ speed: 100.25 }, catalog)).toMatchObject({
+    parameter: 'speed',
+    diagnostic: { line: 4, column: 16, message: expect.stringContaining('-100 to 100') },
+  });
+});
+
 it('uses the saved Explore ranges, choices and Boolean domain for known values', () => {
   const program = checks(`parameter people as number = 2
 on frameEntered

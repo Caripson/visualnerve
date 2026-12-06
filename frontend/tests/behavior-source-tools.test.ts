@@ -102,6 +102,18 @@ on frameEntered
     expect(lines[3]).toContainEqual({ kind: 'number', text: '0.5' });
   });
 
+  it('completes fractional physics components including optional angular velocity', () => {
+    const source = `parameter target as text
+parameter strength as decimal = 0.25
+on frameEntered
+`;
+    expect(suggestions(source + '  apply impulse ', 4)).toContain('strength');
+    expect(suggestions(source + '  apply force strength ', 4)).toContain('0.5');
+    expect(suggestions(source + '  set velocity 0.5 strength ', 4)).toEqual(['of', 'angular']);
+    expect(suggestions(source + '  set velocity 0.5 strength angular ', 4)).toContain('0.5');
+    expect(suggestions(source + '  set velocity 0.5 strength angular -0.25 ', 4)).toEqual(['of']);
+  });
+
   it('replaces a complete word at the caret and avoids suggestions inside comments and literals', () => {
     const source = 'on connectionAdded\r\n  rename event.targt to "title"\rend';
     const offset = source.indexOf('event.targt') + 8;

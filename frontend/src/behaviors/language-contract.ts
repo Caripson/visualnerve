@@ -81,6 +81,7 @@ interface ActionContract<Argument extends string, Event extends BehaviorLanguage
   readonly events: readonly Event[];
   readonly arguments: Readonly<Record<Argument, BehaviorParameterType>>;
   readonly optionalArguments?: Readonly<Record<string, BehaviorParameterType>>;
+  readonly decimalArguments?: readonly string[];
   readonly result?: { readonly name: string; readonly type: BehaviorParameterType };
   readonly unavailable: string;
 }
@@ -352,6 +353,7 @@ const studioSpriteEvents = [
 ] as const;
 const studioEvents = [...studioSpriteEvents, 'frameEntered'] as const;
 const physicsArguments = { x: 'number', y: 'number', bodyId: 'text' } as const;
+const decimalPhysicsVector = ['x', 'y'] as const;
 const physicsUnavailable = 'Physics commands are only available during a Studio event.';
 const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, BehaviorStudioEventKind> = {
   version: BEHAVIOR_STUDIO_VERSION,
@@ -438,19 +440,22 @@ const studioContract: BehaviorLanguageContract<BehaviorStudioEventKind, Behavior
       syntax: 'apply impulse x y to body bodyId',
       events: studioEvents,
       arguments: physicsArguments,
+      decimalArguments: decimalPhysicsVector,
       unavailable: physicsUnavailable,
     },
     applyForce: {
       syntax: 'apply force x y to body bodyId',
       events: studioEvents,
       arguments: physicsArguments,
+      decimalArguments: decimalPhysicsVector,
       unavailable: physicsUnavailable,
     },
     setBodyVelocity: {
-      syntax: 'set velocity x y of body bodyId',
+      syntax: 'set velocity x y [angular angularSpeed] of body bodyId',
       events: studioEvents,
       arguments: physicsArguments,
-      optionalArguments: { angular: 'number' },
+      optionalArguments: { angularSpeed: 'number' },
+      decimalArguments: [...decimalPhysicsVector, 'angularSpeed'],
       unavailable: physicsUnavailable,
     },
     addBody: {

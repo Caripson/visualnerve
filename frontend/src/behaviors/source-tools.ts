@@ -45,10 +45,14 @@ function handlerEvent(token: BehaviorSourceToken | undefined, contract: SourceCo
 }
 
 function actionParts(syntax: string) {
-  const [required, optional] = syntax.split(' [');
+  const [before, bracketed] = syntax.split(' [');
+  const prefix = words(before).map(({ text }) => text);
+  if (!bracketed) return { required: prefix };
+  const [optional, after = ''] = bracketed.split(']');
+  const suffix = words(after).map(({ text }) => text);
   return {
-    required: words(required).map(({ text }) => text),
-    optional: optional ? words(optional.slice(0, -1)).map(({ text }) => text) : [],
+    required: [...prefix, ...suffix],
+    withOptional: [...prefix, ...words(optional).map(({ text }) => text), ...suffix],
   };
 }
 
@@ -357,36 +361,39 @@ function candidateList(
   }
 
   const matchingActions = actions.flatMap((entry) => {
-    const { required, optional } = actionParts(entry.syntax);
+    const { required, withOptional } = actionParts(entry.syntax);
     if (required[0] !== first) return [];
     const arguments_ = { ...entry.arguments, ...entry.optionalArguments } as Record<
       string,
       BehaviorParameterType
     >;
-    const parts = [...required, ...optional];
-    const pattern = parts.map<string | SyntaxValue>((part, index) => {
-      if (part.startsWith('"')) return { type: 'text', message: true };
-      if (part === entry.result?.name && index === parts.length - 1) {
+    const forms = withOptional ? [required, withOptional] : [required];
+    return forms.flatMap((parts) => {
+      const pattern = parts.map<string | SyntaxValue>((part, index) => {
+        if (part.startsWith('"')) return { type: 'text', message: true };
+        if (part === entry.result?.name && index === parts.length - 1) {
+          return {
+            type: entry.result.type,
+            declaration: true,
+            preferred: [choice('card', 'Name for the new node')],
+          };
+        }
+        if (entry === contract.actions.setExploreControl && part === 'value')
+          return { type: 'number', alternatives: ['decimal', 'boolean'] };
+        if (!argumentAt(parts, index, arguments_)) return part;
         return {
-          type: entry.result.type,
-          declaration: true,
-          preferred: [choice('card', 'Name for the new node')],
+          type: arguments_[part],
+          alternatives: entry.decimalArguments?.includes(part) ? ['decimal'] : undefined,
+          preferred:
+            entry === contract.actions.setDiagram && part === 'setting'
+              ? Object.keys(contract.diagramSettings ?? {}).map((name) =>
+                  choice(JSON.stringify(name), 'Diagram setting'),
+                )
+              : undefined,
         };
-      }
-      if (entry === contract.actions.setExploreControl && part === 'value')
-        return { type: 'number', alternatives: ['decimal', 'boolean'] };
-      if (!argumentAt(parts, index, arguments_)) return part;
-      return {
-        type: arguments_[part],
-        preferred:
-          entry === contract.actions.setDiagram && part === 'setting'
-            ? Object.keys(contract.diagramSettings ?? {}).map((name) =>
-                choice(JSON.stringify(name), 'Diagram setting'),
-              )
-            : undefined,
-      };
+      });
+      return completePattern(tokens, pattern, operands, extended, operandType);
     });
-    return completePattern(tokens, pattern, operands, extended, operandType);
   });
   if (first === 'set') {
     if (!second)

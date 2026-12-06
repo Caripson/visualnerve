@@ -445,6 +445,83 @@ end`;
     expect(run.state().inputs).toEqual([]);
   });
 
+  it('applies fractional Script vectors at the same solver step as matching viewer inputs', () => {
+    const config = capture();
+    const { project } = config;
+    const floor = project.bodies![1];
+    project.bodies![1] = {
+      ...floor,
+      type: 'kinematic',
+      velocity: { xMps: 0, yMps: 0, angularRadps: 0 },
+    };
+    const scripted = new StudioWorkerRun(
+      {
+        ...config,
+        project: {
+          ...project,
+          frameBehaviors: [
+            {
+              id: 'launch-slot',
+              sceneId: project.scenes[0].id,
+              frame: 0,
+              definitionId: 'launch',
+              enabled: true,
+              parameters: { strength: 1.5 },
+            },
+          ],
+        },
+        behaviorSources: [
+          ...config.behaviorSources!,
+          {
+            id: 'launch',
+            version: 4,
+            name: 'Fractional vectors',
+            source: `parameter strength as decimal = 0.25
+on frameEntered
+  apply impulse strength -0.75 to body "${ballId}"
+  apply force 1.25 0 to body "${ballId}"
+  set velocity 0.375 -0.125 angular 0.25 of body "${floorId}"
+end`,
+          },
+        ],
+      },
+      StudioPhysicsRuntime,
+    );
+    const viewer = new StudioWorkerRun(config, StudioPhysicsRuntime);
+    const commands = [
+      { kind: 'impulse', bodyId: ballId, x: 1.5, y: -0.75 },
+      { kind: 'force', bodyId: ballId, x: 1.25, y: 0 },
+      { kind: 'velocity', bodyId: floorId, x: 0.375, y: -0.125, angularRadps: 0.25 },
+    ] as const;
+    for (const command of commands)
+      expect(viewer.input({ kind: 'physics-command', command })).toBe(50);
+
+    const history = new StudioReplayHistory();
+    history.apply(scripted, { kind: 'studio-play' });
+    viewer.play();
+    for (const run of [scripted, viewer]) expect(run.advance(50)).toBe(true);
+    const fromScript = scripted.state().physics!;
+    const fromViewer = viewer.state().physics!;
+    expect(fromScript.bodies).toEqual(fromViewer.bodies);
+    expect(fromViewer.commands).toEqual(
+      commands.map((command, index) => ({
+        tick: 50,
+        sequence: index + 1,
+        source: 'user',
+        command,
+      })),
+    );
+    expect(fromScript.commands).toEqual(
+      fromViewer.commands.map((entry) => ({ ...entry, source: 'behavior' })),
+    );
+    history.apply(scripted, { kind: 'studio-pause' });
+    const replay = history.prepare(scripted);
+    let verified = false;
+    for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(scripted.replayProjection());
+  });
+
   it('removes a contacting body once and restores a fresh captured lifetime', () => {
     const config = capture();
     const [ball, floor] = config.project.bodies!;

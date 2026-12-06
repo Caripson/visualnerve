@@ -512,7 +512,7 @@ The connected Studio workspace reports available authoring actions through `GET 
 
 Use `sprite.placeAtPlayhead` to create the sprite and its Score span together using Studio’s automatic placement. Send an explicit scene and frame, the Cast member’s ID and fresh sprite and span UUIDs. The response identifies the actual channel. [Timed Stage placement fields and errors](STUDIO_DEV_MCP.md#place-artwork-at-the-score-playhead)
 
-Use `sprite.scheduleAtPlayhead` for **Add to Score** on a sprite already on Stage with no spans. Supply the saved sprite and scene IDs, a zero-based frame and a fresh span ID. The action chooses the Score channel, duration and Stage layer placement through the same rules as Inspector. [Schedule existing artwork](STUDIO_DEV_MCP.md#place-artwork-at-the-score-playhead)
+Use `sprite.scheduleAtPlayhead` for **Add to Score** on an existing sprite. Supply the saved sprite and scene IDs, a zero-based frame and a fresh span ID. With `capabilities.scheduleAdditionalSpan`, add `allowAdditionalSpan: true` to reuse a timed sprite at another position. The action chooses the Score channel, duration and Stage layer placement through the same rules as Inspector. [Schedule existing artwork](STUDIO_DEV_MCP.md#place-artwork-at-the-score-playhead)
 
 Use `sprite.arrange` to align vertical centers or distribute horizontal centers in one saved batch action. Send `operation: "align-middle"` or `"distribute-centers"` and distinct `spriteIds`. Timed sprites require `position: {sceneId, frame}` at an active Score frame. The action returns the diagram UUID as `id`. [Saved Studio actions](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
@@ -581,6 +581,8 @@ When `capabilities.exploreAdmission` is true, `explore-set` returns the worker�
 During a paused Explore edit, the physics world also waits for Play. `acceptedPhysicsTick` names the fixed solver tick. Read the actual logical run tick in the applied input and physics command journals, where it can be later after an Explore edit. [Physics controls](STUDIO_DEV_MCP.md#send-live-physics-commands)
 
 When `capabilities.decimalExploreValues` is true, `behavior.binding.upsert` accepts a JSON number for a Studio v4 parameter declared as `decimal`. A script can use that parameter, a decimal literal or a decimal local in `set control`. The captured control determines the permitted range, increments or choices. [Studio script bindings](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
+When `capabilities.decimalPhysicsVectors` is true, Studio v4 scripts can use the same decimal operands in impulse, force and velocity vectors and optional angular velocity. Script effects and live physics commands share the physical value and body checks. [Physics controls](STUDIO_DEV_MCP.md#send-live-physics-commands)
 
 Use the same grant and operation receipt for `POST /diagrams/{diagramId}/studio/player-packages/prepare` to prepare a selected revision for review. The operation returns its package summary. A playable package with queue-driven reserve closing requires enabled native Behaviors in Base and every published model scenario. Preview, download, source approval and publication remain deliberate actions by the workspace owner or the audience. [Player preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)
 

@@ -410,6 +410,54 @@ test('opens folded panel content from Window and preserves its draft', async ({ 
   await expect(frame).toBeHidden();
 });
 
+test('maximizes folded panel content and restores the saved group and focus', async ({ page }) => {
+  const password = await openStudio(page);
+  await groupCodeWithScore(page);
+  const code = panel(page, 'Code');
+  const frame = code.getByLabel('Frame for code', { exact: true });
+  const maximize = code.getByRole('button', { name: 'Maximize Code panel', exact: true });
+  const restore = code.getByRole('button', { name: 'Restore Code panel', exact: true });
+  const fold = code.getByRole('button', { name: 'Fold tab group', exact: true });
+  const unfold = code.getByRole('button', { name: 'Unfold tab group', exact: true });
+  const window = windowButton(page);
+
+  await frame.fill('17');
+  await fold.press('Enter');
+  await expect(frame).toBeHidden();
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+
+  await maximize.press('Enter');
+  await expect(restore).toBeFocused();
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveValue('17');
+  await window.press('Enter');
+  await expect(page.getByRole('button', { name: 'Close Code', exact: true })).toBeVisible();
+  await window.press('Escape');
+
+  await restore.press('Escape');
+  await expect(maximize).toBeFocused();
+  await expect(frame).toBeHidden();
+  await expect(unfold).toBeVisible();
+  await expect(code).toHaveAttribute('data-dock', 'bottom');
+  await expect(page.getByRole('tab', { name: 'Code', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await unfold.press('Enter');
+  await expect(frame).toHaveValue('17');
+  await fold.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: /^Layout saved$/ })).toBeVisible();
+
+  await maximize.press('Enter');
+  await expect(frame).toBeVisible();
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(maximize).toBeVisible();
+  await expect(unfold).toBeVisible();
+  await expect(frame).toBeHidden();
+});
+
 test('opens the requested frame source through an inactive folded Code tab', async ({ page }) => {
   await openWorkspace(page);
   const queue = fileURLToPath(new URL('../fixtures/studio/queue-behaviors.json', import.meta.url));

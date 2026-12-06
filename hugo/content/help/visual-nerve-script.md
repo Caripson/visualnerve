@@ -201,18 +201,18 @@ These version 4 handlers require the Studio development preview or a compatible 
 | `highlight sprite with color for duration ticks` | `spriteEntered`, `spriteExited`, `spriteActivated`, `spriteMessage`, `spriteContact`, `spriteContactBegin`, `spriteContactImpact`, `spriteContactEnd` | Highlight the event sprite for 1 to 180,000 Studio ticks using a six-digit hex color. |
 | `apply impulse x y to body bodyId` | All Studio handlers | Apply one impulse in N·s to a dynamic body at a fixed solver step. |
 | `apply force x y to body bodyId` | All Studio handlers | Apply force in newtons to a dynamic body for one fixed step. |
-| `set velocity x y of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
+| `set velocity x y [angular angularSpeed] of body bodyId` | All Studio handlers | Drive a kinematic body in m/s. Add `angular SPEED` before `of body` for angular velocity in rad/s. |
 | `add body bodyId` | All Studio handlers | Restore an absent captured body to its saved pose and velocity at a solver step. |
 | `remove body bodyId` | All Studio handlers | Remove an active body at a solver step. |
 | `set control controlId to value` | All Studio handlers | Change an Explore control at a model boundary. Use its saved UUID and an allowed boolean, integer or decimal. |
 | `signal score name` | All Studio handlers | Send a named signal to Score. A matching wait can continue or go to its chosen marker. |
 | `go to marker target` | `spriteActivated` | Jump to a saved marker. Use a required text parameter without a default and choose the marker in the binding. |
 
-Body actions resolve IDs in the captured world. For example, `apply impulse 4 0 to body event.bodyId` gives the event sprite's linked dynamic body a horizontal impulse of 4 N·s. The **Mass and impulse** example under **Window → Physics examples** lets you compare the effect at two masses.
+Body actions resolve IDs in the captured world. Impulse, force and velocity components accept integers and decimals. For example, `apply impulse 4.25 0 to body event.bodyId` gives the linked dynamic body a horizontal impulse of 4.25 N·s. Use a `decimal` parameter to set a component per attachment. The **Mass and impulse** example under **Window → Physics examples** lets you compare the effect at two masses.
 
 For `set control`, use a text parameter and choose a saved target under **Explore control** in the Behavior editor. A copied attachment uses the corresponding control in the new diagram. When you write an ID directly in a script, Studio can also update known control and physics targets and comparisons with event IDs when the project is copied. If a target shares a value with incompatible uses, give it a dedicated value before copying. Review the saved source in the copied diagram before running it. To remove an in-use control, change its target in the relevant Behavior or Explain step first.
 
-Use a decimal literal such as `1800.5` for a fractional arrival rate or choice. To set the rate per attachment, declare `parameter rate as decimal = 1800.5` and use `set control target to rate`. Studio v4 also accepts `local NAME as decimal` and comparisons between two decimals. A decimal literal has digits on both sides of the point. Use `number` for integer addition, loop counts, timing and physics arguments. The saved control defines the allowed range, increments or choices.
+Use a decimal literal such as `1800.5` for a fractional arrival rate or choice. To set the rate per attachment, declare `parameter rate as decimal = 1800.5` and use `set control target to rate`. Studio v4 also accepts `local NAME as decimal` and comparisons between two decimals. A decimal literal has digits on both sides of the point. Use `number` for integer addition, loop counts and timing. The saved control defines the allowed range, increments or choices.
 
 For a command that should work in project copies, bind a text parameter to the target body UUID. Studio updates that parameter binding when it assigns the body a new UUID. [Try adding and removing a body](/help/studio-recipes/#add-and-remove-a-body-with-a-behavior)
 

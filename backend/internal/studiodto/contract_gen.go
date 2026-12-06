@@ -1137,6 +1137,7 @@ type StudioAuthoringCapabilities struct {
 	BehaviorFaultPause              *bool    `json:"behaviorFaultPause,omitempty"`
 	ChartActivation                 *bool    `json:"chartActivation,omitempty"`
 	DecimalExploreValues            *bool    `json:"decimalExploreValues,omitempty"`
+	DecimalPhysicsVectors           *bool    `json:"decimalPhysicsVectors,omitempty"`
 	ExplainPlayback                 *bool    `json:"explainPlayback,omitempty"`
 	ExploreAdmission                *bool    `json:"exploreAdmission,omitempty"`
 	MaxBatchActions                 int64    `json:"maxBatchActions"`
@@ -1144,6 +1145,7 @@ type StudioAuthoringCapabilities struct {
 	PreparePlayerPackage            bool     `json:"preparePlayerPackage"`
 	ReplacePreview                  *bool    `json:"replacePreview,omitempty"`
 	ReplaceReady                    *bool    `json:"replaceReady,omitempty"`
+	ScheduleAdditionalSpan          *bool    `json:"scheduleAdditionalSpan,omitempty"`
 	ScoreSignalResetRevision        *bool    `json:"scoreSignalResetRevision,omitempty"`
 	SpanBehaviorBindings            bool     `json:"spanBehaviorBindings"`
 	SpriteActivation                bool     `json:"spriteActivation"`
@@ -2609,8 +2611,9 @@ type StudioActionSpritePlaceAtPlayhead struct {
 	Type                string          `json:"type"`
 }
 
-// StudioActionSpriteScheduleAtPlayhead. Add an existing untimed sprite to Score with the same automatic channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. Keep the sprite's identity, Cast and transform. An unknown sprite or a sprite with any existing span returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit placement or range edit.
+// StudioActionSpriteScheduleAtPlayhead. Place an existing sprite in Score with the same channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. To add a placement for a timed sprite, set allowAdditionalSpan to true. Existing spans, sprite identity, Cast and transform are preserved. An unknown sprite, a timed sprite without opt-in, or a request inside another span of that sprite in the same scene returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit range edit.
 type StudioActionSpriteScheduleAtPlayhead struct {
+	AllowAdditionalSpan *bool   `json:"allowAdditionalSpan,omitempty"`
 	Frame               int64   `json:"frame"`
 	NewChannelID        *string `json:"newChannelId,omitempty"`
 	PreferredChannelID  *string `json:"preferredChannelId,omitempty"`

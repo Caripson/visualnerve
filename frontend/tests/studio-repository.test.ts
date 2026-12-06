@@ -175,8 +175,21 @@ it('round-trips an Explain step through authoring, cloning, history restore and 
   graph.edges.push(edge);
   const scene = { id: crypto.randomUUID(), name: 'Intro', frameCount: 60 };
   const marker = { id: crypto.randomUUID(), sceneId: scene.id, name: 'Begin', frame: 2 };
+  const control: StudioExploreControl = {
+    id: crypto.randomUUID(),
+    label: 'Use the connection',
+    help: '',
+    unit: '',
+    target: { kind: 'edge-enabled', edgeId: edge.id },
+    input: { kind: 'boolean', initial: true },
+  };
   const saved = await repo.importGraph(
-    withStudioProject(graph, { ...emptyStudioProject(), scenes: [scene], markers: [marker] }),
+    withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [scene],
+      markers: [marker],
+      exploreControls: [control],
+    }),
   );
   await db.settings.put({ key: 'mcp-access', value: 'write' });
   const route = `/diagrams/${saved.diagram.id}/studio`;
@@ -186,6 +199,7 @@ it('round-trips an Explain step through authoring, cloning, history restore and 
     instruction: 'Watch the relationship.',
     nodeIds: [left.id, right.id],
     edgeIds: [edge.id],
+    exploreControlIds: [control.id],
     score: { markerId: marker.id, mode: 'continue' as const },
     pauseForExperiment: false,
   };
@@ -225,6 +239,28 @@ it('round-trips an Explain step through authoring, cloning, history restore and 
     nodeIds: [left.id],
     edgeIds: [edge.id],
   });
+
+  const template = await repo.importGraph(instantiate('explain', 'Copy after deletion', deleted));
+  const templateProject = getStudioProject(template)!;
+  const [copiedStep] = templateProject.explainSteps!;
+  const [copiedControl] = templateProject.exploreControls!;
+  const copiedRight = template.nodes[0].id;
+  const missing = getStudioExplainStepMissingReferences(template, copiedStep);
+  expect(missing).toEqual({ nodeIds: [copiedStep.nodeIds[0]], edgeIds: copiedStep.edgeIds });
+  expect(copiedStep.nodeIds[1]).toBe(copiedRight);
+  expect(copiedStep.exploreControlIds).toEqual([copiedControl.id]);
+  expect(copiedControl.target).toEqual({ kind: 'edge-enabled', edgeId: missing.edgeIds[0] });
+
+  // Integration may reuse a UUID made available by deletion. An unrelated object in
+  // the new chart must not take over a missing reference from the template source.
+  const updated = await repo.request<Graph>(`/diagrams/${template.diagram.id}/bulk`, 'POST', {
+    baseVersion: template.diagram.version,
+    nodes: [{ id: left.id, title: 'Unrelated subject' }],
+    edges: [{ id: edge.id, sourceNodeId: left.id, targetNodeId: copiedRight }],
+  });
+  expect(updated.nodes.some(({ id }) => id === left.id)).toBe(true);
+  expect(updated.edges.some(({ id }) => id === edge.id)).toBe(true);
+  expect(getStudioExplainStepMissingReferences(updated, copiedStep)).toEqual(missing);
 });
 
 it('persists Stage frame changes and preserves the diagram revision when clearing an absent frame', async () => {

@@ -382,8 +382,9 @@ func addStudioSchemas(schemas object) {
 	scheduleAtPlayhead := behaviorAction("sprite.scheduleAtPlayhead", []string{"spriteId", "sceneId", "frame", "spanId"}, object{
 		"spriteId": id, "sceneId": id, "frame": frame, "spanId": id,
 		"preferredChannelId": preferredChannelID, "newChannelId": newChannelID, "stillDurationFrames": stillDuration,
+		"allowAdditionalSpan": object{"type": "boolean", "default": false, "description": "Allow a new nonoverlapping placement of an existing timed sprite. A further still-artwork placement defaults to 30 frames, capped by the next placement or scene end."},
 	})
-	scheduleAtPlayhead["description"] = "Add an existing untimed sprite to Score with the same automatic channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. Keep the sprite's identity, Cast and transform. An unknown sprite or a sprite with any existing span returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit placement or range edit."
+	scheduleAtPlayhead["description"] = "Place an existing sprite in Score with the same channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. To add a placement for a timed sprite, set allowAdditionalSpan to true. Existing spans, sprite identity, Cast and transform are preserved. An unknown sprite, a timed sprite without opt-in, or a request inside another span of that sprite in the same scene returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit range edit."
 	setLayerOrder := behaviorAction("stageLayerOrder.set", []string{"order"}, object{"order": layerOrder})
 	setLayerOrder["description"] = "Set the project-wide Stage layer order for authoring, export and future captures. Returns the diagram UUID. An unchanged effective order is a no-op. Existing runs and prepared Player packages keep the order of their capture."
 	moveChannel := behaviorAction("channel.move", []string{"channelId", "index"}, object{
@@ -511,6 +512,8 @@ func addStudioSchemas(schemas object) {
 		"physicsEnableBodyId":      object{"type": "boolean", "description": "The connected browser accepts an optional stable bodyId when enabling physics in an authoring batch."},
 		"exploreAdmission":         object{"type": "boolean", "description": "The connected browser waits for worker admission of explore-set and includes acceptedExploreTick on success."},
 		"decimalExploreValues":     object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals as Explore values."},
+		"decimalPhysicsVectors":    object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals in impulse, force and velocity vectors and optional angular velocity."},
+		"scheduleAdditionalSpan":   object{"type": "boolean", "description": "The connected browser accepts allowAdditionalSpan on sprite.scheduleAtPlayhead for an existing timed sprite."},
 		"stageFrameExport":         object{"type": "boolean", "description": "The connected browser can render Studio Stage frame export jobs."},
 		"spanBehaviorBindings":     object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
 		"behaviorFaultPause":       object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},

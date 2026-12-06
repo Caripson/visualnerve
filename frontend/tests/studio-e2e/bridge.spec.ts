@@ -1090,7 +1090,7 @@ test('matches Studio keyframe animation choices in REST and MCP Stage frame expo
   }
 });
 
-test('schedules an existing untimed sprite with the same Score and Stage placement through UI, REST and MCP', async ({
+test('schedules existing sprites with the same Score and Stage placement through UI, REST and MCP', async ({
   page,
   playwright,
 }) => {
@@ -1100,6 +1100,13 @@ test('schedules an existing untimed sprite with the same Score and Stage placeme
   const sceneId = randomUUID();
   const back = { id: randomUUID(), sceneId, name: 'Background layer' };
   const front = { id: randomUUID(), sceneId, name: 'Foreground layer' };
+  const secondScene = { id: randomUUID(), name: 'Closing credits', frameCount: 60 };
+  const secondBack = {
+    id: randomUUID(),
+    sceneId: secondScene.id,
+    name: 'Credits background',
+  };
+  const secondFront = { id: randomUUID(), sceneId: secondScene.id, name: 'Credits legend' };
   const sprite = (name: string, fill: string) => {
     const castId = randomUUID();
     project.cast.push({
@@ -1118,8 +1125,8 @@ test('schedules an existing untimed sprite with the same Score and Stage placeme
   const foreground = sprite('Timed foreground', '#103060');
   const untimed = sprite('Untimed legend', '#ff9123');
   project.sprites.push(foreground, untimed);
-  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 60 });
-  project.channels.push(back, front);
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 60 }, secondScene);
+  project.channels.push(back, front, secondBack, secondFront);
   project.spans.push(
     { id: randomUUID(), spriteId: foreground.id, channelId: front.id, firstFrame: 0, endFrame: 24 },
     { id: randomUUID(), spriteId: foreground.id, channelId: back.id, firstFrame: 24, endFrame: 40 },
@@ -1218,6 +1225,94 @@ test('schedules an existing untimed sprite with the same Score and Stage placeme
     const fromBridge = await read();
     expect(fromBridge.project).toEqual(fromUI.project);
     expect(await exportStage(fromBridge.baseVersion)).toEqual(uiSvg);
+
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    await score
+      .getByRole('combobox', { name: 'Scene to edit', exact: true })
+      .selectOption(secondScene.id);
+    const creditsTrack = score.locator(`[data-channel-id="${secondFront.id}"]`);
+    const bounds = (await creditsTrack.boundingBox())!;
+    const frame = 12;
+    await creditsTrack.click({
+      position: {
+        x: (bounds.width * (frame + 0.5)) / secondScene.frameCount,
+        y: bounds.height / 2,
+      },
+    });
+    await expect(
+      score.getByRole('slider', { name: 'Score playhead', exact: true }),
+    ).toHaveAttribute('aria-valuenow', String(frame));
+    await inspector.getByRole('button', { name: 'Add to Score', exact: true }).click();
+    await expect
+      .poll(async () => (await read()).baseVersion)
+      .toBeGreaterThan(fromBridge.baseVersion);
+    const repeatedInUI = await read();
+    const secondSpan = repeatedInUI.project?.spans.find(
+      ({ channelId }) => channelId === secondFront.id,
+    );
+    expect(secondSpan).toMatchObject({ spriteId: untimed.id, firstFrame: frame, endFrame: 42 });
+    expect(repeatedInUI.project?.sprites).toEqual(fromBridge.project?.sprites);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await read()).project).toEqual(fromBridge.project);
+
+    const beforeRepeat = await read();
+    const additional = {
+      ...action,
+      sceneId: secondScene.id,
+      preferredChannelId: secondFront.id,
+      spanId: secondSpan!.id,
+      frame,
+    };
+    const repeatAction = { ...additional, allowAdditionalSpan: true };
+    const repeatBatch = { baseVersion: beforeRepeat.baseVersion, actions: [repeatAction] };
+    const overlap = { ...repeatAction, spanId: randomUUID(), frame: frame + 1 };
+    for (const transport of [rest, mcp]) {
+      await transport(`${commands}/validate`, 'POST', repeatBatch);
+      expect(
+        await transport(
+          `${commands}/validate`,
+          'POST',
+          { ...repeatBatch, actions: [additional] },
+          422,
+        ),
+      ).toMatchObject({
+        error: 'This sprite already has a placement in Score.',
+      });
+      const mistyped = { ...repeatBatch, actions: [{ ...additional, allowAdditionalSpan: 1 }] };
+      expect(await transport(`${commands}/validate`, 'POST', mistyped, 422)).toMatchObject({
+        issues: [{ path: 'actions.0.allowAdditionalSpan', message: 'Provide a boolean.' }],
+      });
+      expect(
+        await transport(
+          commands,
+          'POST',
+          { ...repeatBatch, actions: [repeatAction, overlap] },
+          422,
+        ),
+      ).toMatchObject({
+        error: 'This sprite already has a placement at Score frame 13.',
+      });
+    }
+    expect(beforeRepeat.capabilities.scheduleAdditionalSpan).toBe(true);
+    expect(await read()).toEqual(beforeRepeat);
+    const repeatOperation = await mcp<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const repeated = await mcp<AuthoringResult>(
+      commands,
+      'POST',
+      repeatBatch,
+      200,
+      repeatOperation.operationId,
+    );
+    expect(await rest(commands, 'POST', repeatBatch, 200, repeatOperation.operationId)).toEqual(
+      repeated,
+    );
+    expect(repeated.results).toEqual([
+      { type: action.type, id: untimed.id, spanId: secondSpan!.id, channelId: secondFront.id },
+    ]);
+    expect((await read()).project).toEqual(repeatedInUI.project);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await read()).project).toEqual(fromBridge.project);
+
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect.poll(async () => (await read()).project).toEqual(initial.project);
   } finally {
@@ -2548,10 +2643,10 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
   playwright,
 }) => {
   const bridge = new URL(bridgeOrigin!);
-  expect(bridge.origin).toMatch(/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/);
   await openWorkspace(page);
   const request = await playwright.request.newContext({
     baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
     extraHTTPHeaders: { Origin: new URL(page.url()).origin },
   });
   try {
@@ -2577,6 +2672,7 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
     const graphPath = `/diagrams/${imported.id}`;
     const path = `${graphPath}/studio`;
     const original = await mcp<StudioDocument>(path);
+    expect(original.capabilities.decimalPhysicsVectors).toBe(true);
     const lightId = original.project!.sprites.find(({ name }) => name === 'Light ball')!.bodyId!;
     const heavyId = original.project!.sprites.find(({ name }) => name === 'Heavy ball')!.bodyId!;
     const authored = await mcp<AuthoringResult>(`${path}/commands`, 'POST', {
@@ -2607,8 +2703,8 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
           physics: { tick: 0, engine: 'planck@1.4.2', stepTicks: 50, impactThresholdNs: 0.25 },
         },
       });
-    const impulse = { kind: 'impulse', bodyId: lightId, x: 4, y: 0 };
-    const velocity = { kind: 'velocity', bodyId: heavyId, x: 1, y: 0 };
+    const impulse = { kind: 'impulse', bodyId: lightId, x: 4.25, y: -0.5 };
+    const velocity = { kind: 'velocity', bodyId: heavyId, x: 1.75, y: 0.25, angularRadps: -0.125 };
     await mcp(
       controls,
       'POST',
@@ -2635,11 +2731,18 @@ test('shares physics authoring and ordered live commands through REST and MCP', 
             bodies: expect.arrayContaining([
               expect.objectContaining({
                 id: lightId,
-                velocity: expect.objectContaining({ xMps: expect.closeTo(4, 8) }),
+                velocity: expect.objectContaining({
+                  xMps: expect.closeTo(impulse.x, 8),
+                  yMps: expect.closeTo(impulse.y, 8),
+                }),
               }),
               expect.objectContaining({
                 id: heavyId,
-                velocity: expect.objectContaining({ xMps: expect.closeTo(1, 8) }),
+                velocity: expect.objectContaining({
+                  xMps: expect.closeTo(velocity.x, 8),
+                  yMps: expect.closeTo(velocity.y, 8),
+                  angularRadps: expect.closeTo(velocity.angularRadps, 8),
+                }),
               }),
             ]),
             commands: [

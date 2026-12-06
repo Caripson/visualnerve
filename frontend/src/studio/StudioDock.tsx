@@ -716,6 +716,7 @@ export function StudioDock({
   const overlayId = compact ? compactPanel : maximized;
   const overlay =
     !audience && !surfaceOnly && overlayId && layout.panels[overlayId].open ? overlayId : undefined;
+  const maximizedOverlay = overlay === maximized ? overlay : undefined;
   const surfaceOverlay =
     !audience && desk && !surfaceOnly && (maximizedSurface?.id === 'stage' ? stageOpen : chartsOpen)
       ? maximizedSurface?.id
@@ -885,7 +886,8 @@ export function StudioDock({
     !surfaceOverlay &&
     view[id].open &&
     (compact || overlay ? overlay === id : activeAt(id) === id);
-  const isPanelOpen = (id: StudioPanelId) => isVisible(id) && !groupOf(id)?.folded;
+  const isPanelFolded = (id: StudioPanelId) => groupOf(id)?.folded && maximizedOverlay !== id;
+  const isPanelOpen = (id: StudioPanelId) => isVisible(id) && !isPanelFolded(id);
   const openSlots = panelOrder.filter(
     (id) => slotOf(id) === id && !!activeAt(id) && (groupOf(id) || panelAvailable(id)),
   );
@@ -2557,6 +2559,7 @@ export function StudioDock({
           const name = panelNames[id];
           const visible = isVisible(id);
           const group = groupOf(id);
+          const folded = isPanelFolded(id);
           const tabs = group && openMembers(group);
           const slot = slotOf(id);
           const floating = panel.placement === 'floating';
@@ -2675,7 +2678,7 @@ export function StudioDock({
                     )}
                   </button>
                 )}
-                {group && (
+                {group && maximizedOverlay !== id && (
                   <button
                     type="button"
                     aria-label={group.folded ? 'Unfold tab group' : 'Fold tab group'}
@@ -2727,16 +2730,16 @@ export function StudioDock({
                 id={`${idPrefix}-content-${id}`}
                 role={group ? 'tabpanel' : undefined}
                 aria-labelledby={visible && group ? `${idPrefix}-tab-${id}` : undefined}
-                hidden={group?.folded}
+                hidden={folded}
               >
-                <StudioDockPanelVisibility value={visible && !group?.folded}>
+                <StudioDockPanelVisibility value={visible && !folded}>
                   {panels[id]}
                 </StudioDockPanelVisibility>
               </div>
               {visible &&
                 regular &&
                 !inline &&
-                !group?.folded &&
+                !folded &&
                 (floating ? (
                   <button
                     type="button"

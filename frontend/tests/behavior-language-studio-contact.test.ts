@@ -243,6 +243,42 @@ end`;
     });
   });
 
+  it('accepts fractional physics vectors from literals, declared parameters and locals', () => {
+    const source = `parameter ball as text = "ball"
+parameter speed as decimal = 0.75
+on frameEntered
+  local sideways as decimal = -0.5
+  apply impulse 1.25 sideways to body ball
+  apply force speed -2 to body ball
+  set velocity 0 speed angular sideways of body ball
+end`;
+    const compiled = compileStudioBehavior(source, BEHAVIOR_STUDIO_VERSION, 'frame');
+    if (!compiled.ok) throw new Error(compiled.error.message);
+    expect(
+      runBehavior(
+        compiled.program,
+        { speed: 0.625 },
+        {
+          kind: 'frameEntered',
+          sceneId: 'launch',
+          frame: 2,
+          tick: 200,
+          arrivalOrdinal: 3,
+        },
+      ),
+    ).toMatchObject({
+      ok: true,
+      actions: [
+        { kind: 'physics', command: { kind: 'impulse', bodyId: 'ball', x: 1.25, y: -0.5 } },
+        { kind: 'physics', command: { kind: 'force', bodyId: 'ball', x: 0.625, y: -2 } },
+        {
+          kind: 'physics',
+          command: { kind: 'velocity', bodyId: 'ball', x: 0, y: 0.625, angularRadps: -0.5 },
+        },
+      ],
+    });
+  });
+
   it('proposes typed captured-body membership commands in Studio handlers', () => {
     const source = `parameter ball as text = "captured-ball"
 on frameEntered

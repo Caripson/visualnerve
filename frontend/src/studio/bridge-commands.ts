@@ -208,7 +208,7 @@ const timedPlacementFields = ['preferredChannelId', 'newChannelId', 'stillDurati
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
   'sprite.place': ['name', 'nodeId'],
   'sprite.placeAtPlayhead': ['name', 'nodeId', ...timedPlacementFields],
-  'sprite.scheduleAtPlayhead': timedPlacementFields,
+  'sprite.scheduleAtPlayhead': [...timedPlacementFields, 'allowAdditionalSpan'],
   'sprite.arrange': ['position', 'animationsEnabled'],
   'physics.enable': ['bodyId'],
 };
@@ -250,6 +250,8 @@ export interface StudioBridgeProjection {
     physicsEnableBodyId?: boolean;
     exploreAdmission?: boolean;
     decimalExploreValues?: boolean;
+    decimalPhysicsVectors?: boolean;
+    scheduleAdditionalSpan?: boolean;
   };
   project:
     | (Omit<StudioProjectV1, 'assets' | 'mediaAssets'> & {
@@ -399,6 +401,8 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       physicsEnableBodyId: true,
       exploreAdmission: true,
       decimalExploreValues: true,
+      decimalPhysicsVectors: true,
+      scheduleAdditionalSpan: true,
     },
     project: project
       ? {
@@ -589,11 +593,20 @@ function applyAction(
       const stillDurationFrames = readStudioStillSpanDuration(input.stillDurationFrames);
       if (Object.hasOwn(input, 'stillDurationFrames') && stillDurationFrames === undefined)
         invalid(`${path}.stillDurationFrames`, 'Provide a positive whole number of frames.');
+      const { allowAdditionalSpan } = input;
+      if (allowAdditionalSpan !== undefined && typeof allowAdditionalSpan !== 'boolean')
+        invalid(`${path}.allowAdditionalSpan`, 'Provide a boolean.');
 
       const placed = placeStudioSpriteAtPlayhead(
         graph,
         id,
-        { sceneId, frame, channelId: preferredChannelId, stillDurationFrames },
+        {
+          sceneId,
+          frame,
+          channelId: preferredChannelId,
+          stillDurationFrames,
+          allowAdditionalSpan,
+        },
         { spanId, newChannelId },
       );
       return {
