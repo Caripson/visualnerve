@@ -282,6 +282,7 @@ test('reveals a newly drawn Stage sprite in the visible Score timeline', async (
   await openBlankStudio(page, 'Rectangle with a visible Score placement');
   const stage = page.locator('.studio-dock-stage');
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const castDock = page.getByRole('region', { name: 'Cast panel', exact: true });
   const score = page.getByRole('region', { name: 'Score panel', exact: true });
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   const castMemberIsVisible = (member: Locator) =>
@@ -344,6 +345,25 @@ test('reveals a newly drawn Stage sprite in the visible Score timeline', async (
   const castRectangle = cast.getByRole('button', { name: 'Rectangle', exact: true });
   await expect(castRectangle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => castMemberIsVisible(castRectangle)).toBe(true);
+  const castHeader = [
+    castDock.getByRole('heading', { name: 'Cast', exact: true }),
+    castDock.getByRole('button', { name: 'Move Cast panel', exact: true }),
+    castDock.getByRole('combobox', { name: 'Dock Cast panel', exact: true }),
+    castDock.getByRole('button', { name: 'Maximize Cast panel', exact: true }),
+    castDock.getByRole('button', { name: 'Close Cast panel', exact: true }),
+  ];
+  await expect
+    .poll(() =>
+      Promise.all(
+        castHeader.map((control) =>
+          control.evaluate((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          }),
+        ),
+      ),
+    )
+    .toEqual([true, true, true, true, true]);
   await expect(drawing).toBeFocused();
   expect(await outsideCastScroll()).toEqual(originalScroll);
 
@@ -372,7 +392,6 @@ test('reveals a newly drawn Stage sprite in the visible Score timeline', async (
 
   await windowMenu.press('Enter');
   await page.getByRole('button', { name: 'Open Cast', exact: true }).press('Enter');
-  const castDock = page.getByRole('region', { name: 'Cast panel', exact: true });
   await castDock
     .getByRole('combobox', { name: 'Dock Cast panel', exact: true })
     .selectOption('floating');

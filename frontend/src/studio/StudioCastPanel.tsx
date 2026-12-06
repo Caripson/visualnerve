@@ -135,8 +135,13 @@ function revealCastMember(member: HTMLButtonElement) {
     if (!port || !port.clientHeight || port.scrollHeight <= port.clientHeight) continue;
     const top = port.getBoundingClientRect().top + port.clientTop;
     const bottom = top + port.clientHeight;
+    const header =
+      selector === '.workspace-studio-cast'
+        ? port.querySelector('.studio-dock-panel[data-inline="true"] > .studio-dock-panel-header')
+        : undefined;
+    const visibleTop = Math.max(top, header?.getBoundingClientRect().bottom ?? top);
     const { top: start, bottom: end } = member.getBoundingClientRect();
-    if (start < top) port.scrollTop += start - top;
+    if (start < visibleTop) port.scrollTop += start - visibleTop;
     else if (end > bottom) port.scrollTop += end - bottom;
   }
 }
