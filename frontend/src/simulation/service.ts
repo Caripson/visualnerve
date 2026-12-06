@@ -255,14 +255,21 @@ function sameStageChart(left: StudioStageChart, right: StudioStageChart) {
   );
 }
 
-function sameScorePreviewProject(
-  left: StudioRunCapture['project'],
-  right: StudioRunCapture['project'],
+export const studioPreviewContentChangedMessage =
+  'The saved Studio or Stage content changed. Stop the captured run and preview the saved frame again.';
+
+export function matchesStudioPreviewContent(
+  project: StudioRunCapture['project'],
+  stageChart: StudioStageChart,
+  captured: Pick<StudioSimulationView, 'project' | 'stageChart'>,
 ) {
   // The dialog reads scenario choices from the saved project for the new run.
-  const { physicsScenarios: _leftScenarios, ...leftContent } = left;
-  const { physicsScenarios: _rightScenarios, ...rightContent } = right;
-  return JSON.stringify(leftContent) === JSON.stringify(rightContent);
+  const { physicsScenarios: _savedScenarios, ...savedContent } = project;
+  const { physicsScenarios: _capturedScenarios, ...capturedContent } = captured.project;
+  return (
+    JSON.stringify(savedContent) === JSON.stringify(capturedContent) &&
+    sameStageChart(stageChart, captured.stageChart)
+  );
 }
 
 function requireHealthyStudioStart(view: StudioSimulationView) {
@@ -623,16 +630,8 @@ export class SimulationService {
         throw new StorageError(422, 'Choose a preview frame within a saved Studio scene.');
     }
     const stageChart = captureStudioStageChart(graph, project);
-    if (
-      preview &&
-      previous &&
-      (!sameScorePreviewProject(project, previous.view.project) ||
-        !sameStageChart(stageChart, previous.view.stageChart))
-    )
-      throw new StorageError(
-        409,
-        'The saved Studio or Stage content changed. Stop the captured run and preview the saved frame again.',
-      );
+    if (preview && previous && !matchesStudioPreviewContent(project, stageChart, previous.view))
+      throw new StorageError(409, studioPreviewContentChangedMessage);
     const model = graph.simulation ?? createEmptySimulationModel();
     assertSimulationModel(model);
     for (const control of project.exploreControls ?? []) {

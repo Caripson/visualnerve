@@ -244,6 +244,8 @@ Both modes preserve the destination browser's own storage acceptance and import 
 
 Malformed or unsupported backup data rolls back the operation instead of partially replacing tables. Locking the workspace, cancelling or starting a newer backup read cancels the pending reader; late results cannot open a stale restore preview. A single-diagram JSON file is imported as a diagram, not as a full workspace backup.
 
+If another tab replaces the workspace while you read a backup or review a replacement, select the backup again and confirm against the current workspace.
+
 This importer can remap conflicting identifiers and imports history and simulation archives through its normal import rules. For the complete move from the existing website to the isolated app with original identifiers, versions and archives preserved, use the separate [Transfer an existing workspace](#transfer-an-existing-workspace) flow. Importing either way cannot change or remove the original workspace or files on the other address.
 
 ## Inspect storage and request retention

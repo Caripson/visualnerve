@@ -74,6 +74,8 @@ Another browser, profile, device or private window has independent storage even 
 
 **Restore backup** previews Merge (keep current projects and add imported work) or Replace (remove current data first, with explicit confirmation). Identity collisions are remapped; invalid data rolls back all tables. Replace disables MCP. Both modes ignore imported browser-local import limits and retain the destination's own settings. Import cannot grant tools access or accept storage for you. Export diagram is separate: one diagram as readable PNG/PDF/SVG/Markdown/JSON.
 
+If another tab replaces the workspace while you open a backup or review a replacement, select the backup again and confirm against the current workspace.
+
 After ten diagrams, a subtle reminder appears if no complete export has been recorded. It can be dismissed permanently in that local workspace; it sends no notifications.
 
 ## Import size preference

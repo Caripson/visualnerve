@@ -17,6 +17,7 @@ import { VaultCryptoError } from '../src/security/vault-errors';
 import { MIN_BACKUP_CHUNK_BYTES, type EncryptedVaultBackup } from '../src/security/vault-schema';
 import type { WorkspaceBackup } from '../src/storage/database';
 import type { WorkspaceOperation, WorkspaceStorage } from '../src/storage/contracts';
+import { workspaceIncarnation } from '../src/storage/migration-settings';
 import { blankGraph, newNode } from '../src/model/types';
 
 // Multiple real password derivations run in this suite. Keep the production
@@ -24,7 +25,11 @@ import { blankGraph, newNode } from '../src/model/types';
 configure({ asyncUtilTimeout: 10_000 });
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
-const mocks = vi.hoisted(() => ({ capture: vi.fn(), limit: vi.fn(() => 50 * 1024 * 1024) }));
+const mocks = vi.hoisted(() => ({
+  capture: vi.fn(),
+  limit: vi.fn(() => 50 * 1024 * 1024),
+  workspaceId: 'original-workspace',
+}));
 vi.mock('../src/storage/runtime', () => ({
   workspaceStorage: { captureOperation: mocks.capture },
 }));
@@ -46,10 +51,21 @@ function operation() {
       throw new VaultStorageError(423, 'WORKSPACE_LOCKED', 'The workspace is locked.');
   });
   const dispose = vi.fn(() => controller.abort());
+  const storage = {
+    settings: {
+      get: async (key: string) =>
+        key === 'workspace-id' ? { key, value: mocks.workspaceId } : undefined,
+    },
+    atomic: async (
+      _mode: string,
+      _stores: string[],
+      run: (scope: WorkspaceStorage) => Promise<unknown>,
+    ) => run(storage),
+  } as unknown as WorkspaceStorage;
   return {
     controller,
     signal: controller.signal,
-    storage: {} as WorkspaceStorage,
+    storage,
     check,
     dispose,
   } satisfies WorkspaceOperation & { controller: AbortController };
@@ -82,10 +98,10 @@ function mount(strict = false) {
     ),
   );
 }
-async function begin(input = file(encrypted)) {
+async function begin(input = file(encrypted), destination?: string) {
   let promise!: Promise<WorkspaceBackup>;
   await act(async () => {
-    promise = reader.readBackup(input);
+    promise = reader.readBackup(input, destination);
     // The caller normally displays failures; observe immediately to avoid orphaned rejections.
     void promise.catch(() => undefined);
   });
@@ -137,6 +153,7 @@ beforeAll(async () => {
 afterAll(() => fixtureCipher.destroyKeys(vault.keys));
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
+  mocks.workspaceId = 'original-workspace';
   mocks.capture.mockReset().mockImplementation(async () => {
     const captured = operation();
     operations.push(captured);
@@ -152,6 +169,23 @@ afterEach(() => {
 });
 
 describe('browser-only workspace backup reader', () => {
+  it('requires a new backup selection when the destination changes before credentials are submitted', async () => {
+    const decrypt = vi.spyOn(VaultCrypto.prototype, 'decryptBackup');
+    mount();
+    const destination = workspaceIncarnation(mocks.workspaceId, undefined);
+    const { promise } = await begin(file(encrypted), destination);
+    await screen.findByRole('dialog', { name: 'Unlock encrypted backup' });
+    mocks.workspaceId = 'replacement-workspace';
+    await submit(originalPassword);
+    await expect(promise).rejects.toMatchObject({
+      status: 409,
+      message: 'The workspace changed. Select and review the backup again.',
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(decrypt).not.toHaveBeenCalled();
+    expect(operations[0].dispose).toHaveBeenCalledOnce();
+  });
+
   it('preserves legacy readable backups and leaves entity validation to the restore controller', async () => {
     mount(true);
     const { promise } = await begin(file(backup));

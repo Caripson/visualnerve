@@ -29,6 +29,7 @@ import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
 import { StudioPlayerImageReview } from './StudioPlayerImageReview';
 import { StudioPlayerMediaReview } from './StudioPlayerMediaReview';
 import { StudioPlayerModelContentReview } from './StudioPlayerModelContentReview';
+import { StudioPlayerParticleAttributesReview } from './StudioPlayerParticleAttributesReview';
 import {
   StudioPlayerExplainPlaybackReview,
   StudioPlayerPlaybackReview,
@@ -678,6 +679,7 @@ export function StudioPlayerExportDialog({
               </details>
             )}
             <StudioPlayerModelContentReview graph={reviewed.content.graph} />
+            {model && <StudioPlayerParticleAttributesReview model={model} />}
             <PackageExploreValues scope="Viewer" controls={viewerControls} />
             <PackageExploreValues scope="Internal" controls={internalControls} />
             <StudioPlayerStageReview project={prepared} />

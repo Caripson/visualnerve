@@ -1837,6 +1837,8 @@ const catalog = {
   'privacy.localBadge.tooltip': 'Ihre Visual-Nerve-Daten werden nur in diesem Browser gespeichert.',
   'privacy.restore.confirmReplace': 'Ich verstehe, dass dies alle meine lokalen Daten ersetzt.',
   'privacy.restore.confirmReplaceAccessible': 'Ersetzen aller lokalen Daten bestätigen',
+  'privacy.restore.destinationChanged':
+    'Der Arbeitsbereich wurde geändert. Wählen und prüfen Sie die Sicherung erneut.',
   'privacy.restore.fileSummary.one': 'Diese Datei enthält {count} Diagramm.',
   'privacy.restore.fileSummary.other': 'Diese Datei enthält {count} Diagramme.',
   'privacy.restore.fileSummaryDated.one':

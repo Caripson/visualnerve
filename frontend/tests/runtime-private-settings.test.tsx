@@ -24,7 +24,12 @@ vi.mock('../src/storage/database', () => {
   throw new Error('Privacy settings must not import the legacy private database.');
 });
 vi.mock('../src/storage/workspace', () => ({
-  workspace: { setPreference: vi.fn(), acceptStorage: vi.fn(), deleteAll: vi.fn() },
+  workspace: {
+    setPreference: vi.fn(),
+    acceptStorage: vi.fn(),
+    deleteAll: vi.fn(),
+    backupRestoreDestination: 'current-destination',
+  },
 }));
 vi.mock('../src/storage/backup', () => ({ exportAllData: vi.fn() }));
 vi.mock('../src/security/surface', () => ({ usesEncryptedWorkspace: vi.fn() }));
@@ -128,8 +133,8 @@ describe('privacy settings on the selected workspace surface', () => {
     fireEvent.change(screen.getByLabelText('Restore backup file'), {
       target: { files: [encrypted] },
     });
-    await waitFor(() => expect(restore).toHaveBeenCalledWith(restored));
-    expect(onReadBackup).toHaveBeenCalledWith(encrypted);
+    await waitFor(() => expect(restore).toHaveBeenCalledWith(restored, 'current-destination'));
+    expect(onReadBackup).toHaveBeenCalledWith(encrypted, 'current-destination');
     expect(text).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Restore backup' })).toBeEnabled();
   });
@@ -145,7 +150,7 @@ describe('privacy settings on the selected workspace surface', () => {
     fireEvent.change(screen.getByLabelText('Restore backup file'), {
       target: { files: [selected] },
     });
-    await waitFor(() => expect(restore).toHaveBeenCalledWith(restored));
+    await waitFor(() => expect(restore).toHaveBeenCalledWith(restored, 'current-destination'));
     expect(screen.queryByRole('status')).toBeNull();
   });
 

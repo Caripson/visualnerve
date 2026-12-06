@@ -170,7 +170,12 @@ export function App() {
     if (dialog === 'collaboration') setCollaborationLoaded(true);
   }, [dialog]);
   const [ready, setReady] = useState(false);
-  const [backup, setBackup] = useState<WorkspaceBackup | null>(null);
+  const [backup, setBackup] = useState<{
+    reviewId: number;
+    data: WorkspaceBackup;
+    destination: string;
+  } | null>(null);
+  const backupReviews = useRef(0);
   const { readBackup, backupDialog } = useWorkspaceBackupReader();
   const [sqlDraft, setSqlDraft] = useState<{ id: string; text: string; name: string }>();
   const [codeFiles, setCodeFiles] = useState<File[]>();
@@ -230,14 +235,14 @@ export function App() {
   );
   const acknowledged = useEditor((state) => state.privacyAcknowledged);
   useStarterDemo(ready, acknowledged);
-  const inspectBackup = (data: WorkspaceBackup) => {
+  const inspectBackup = (data: WorkspaceBackup, destination: string) => {
     setDialog(null);
     setSqlDraft(undefined);
     setCodeFiles(undefined);
     setDiagramFile(undefined);
     setCsvDraft(null);
     pendingSourceFiles.current = [];
-    setBackup(data);
+    setBackup({ reviewId: ++backupReviews.current, data, destination });
   };
   const [filters, setFilters] = useState(false);
   const [studioCastHost, setStudioCastHost] = useState<HTMLDivElement | null>(null);
@@ -1145,7 +1150,14 @@ export function App() {
         )}
         {dialog === 'delete' && <DeleteDialog close={close} />}
         {dialog === 'connect' && <ConnectDialog close={close} />}
-        {backup && <RestoreBackup backup={backup} close={() => setBackup(null)} />}
+        {backup && (
+          <RestoreBackup
+            key={backup.reviewId}
+            backup={backup.data}
+            destination={backup.destination}
+            close={() => setBackup(null)}
+          />
+        )}
         {backupDialog}
         {csvDraft && (
           <CsvImportDialog

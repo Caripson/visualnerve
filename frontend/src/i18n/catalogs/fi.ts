@@ -1813,6 +1813,8 @@ const catalog = {
   'privacy.localBadge.tooltip': 'Visual Nerve -tietosi tallennetaan vain tähän selaimeen.',
   'privacy.restore.confirmReplace': 'Ymmärrän, että tämä korvaa kaikki paikalliset tietoni.',
   'privacy.restore.confirmReplaceAccessible': 'Vahvista kaikkien paikallisten tietojen korvaaminen',
+  'privacy.restore.destinationChanged':
+    'Työtila on muuttunut. Valitse varmuuskopio ja tarkista se uudelleen.',
   'privacy.restore.fileSummary.one': 'Tämä tiedosto sisältää {count} kaavion.',
   'privacy.restore.fileSummary.other': 'Tämä tiedosto sisältää {count} kaaviota.',
   'privacy.restore.fileSummaryDated.one':

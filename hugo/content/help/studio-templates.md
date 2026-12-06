@@ -46,6 +46,8 @@ Use **Add text** or **Add button** on Stage, draw its area and type directly in 
 
 In Build, you can close Stage from **Window** while working in another panel. Reopen Stage to continue typing at the same caret or text selection. If a smaller Stage would crop the text or button while you type, the view adjusts to keep the draft visible. Keyboard focus follows a draft action as it moves between Stage and the tool strip. When you create the sprite, it keeps the position and Score placement you chose before drawing.
 
+**Preview Stage**, **Explore** and Score playback show saved content while Studio keeps your draft in the editing session. Close the preview, return from Explore to **Build** or choose **Stop run** to resume the draft at its original placement.
+
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
 
 **Preview Stage** shows the scrubbed or running Score frame. When you open it before scrubbing or playing, it shows frame 0 of the first scene. A timed sprite appears when the playhead is inside its span.

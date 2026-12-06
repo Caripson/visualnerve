@@ -13,7 +13,7 @@ Play, Pause and Reset use the triangle, pause bars and circular arrow in Stage, 
 1. Open a copy of **Countdown** and show **Stage** and **Score** from the **Window** menu.
 2. Choose **Play**. The scene uses 30 frames per second at normal tempo. Frames **30**, **60**, **90** and **120** show **3**, **2**, **1** and **Go!**, respectively. The **Countdown card** remains present throughout.
 3. Choose **Pause**, enter `60` in **Preview frame** and choose **Preview**. Stage shows **2** at the inspected frame. Choose **Return to live Score** to return to the paused playhead.
-4. Preview frame `60` again, then choose **Start from preview** and **Start new run**. Score starts at frame 60 and the simulation clock starts at zero. **Reset** returns to the start of this capture. To play from an edited Score, stop the old capture and preview the saved edit first.
+4. Preview frame `60` again, then choose **Start from preview** and **Start new run**. Score starts at frame 60 and the simulation clock starts at zero. **Reset** returns to the start of this capture. With a run open, preview uses its captured scenes and frame ranges. To start from preview after a scene edit, stop the run and preview a frame in the saved Score.
 
 The numbers and card motion are authored illustrations. They describe the sequence you saved. For comparison, the [queue binding](#bind-a-sprite-to-a-model-value) below updates from values produced by a simulation. [Animate a sprite in Studio](/help/presentations/#animate-a-sprite-in-studio)
 

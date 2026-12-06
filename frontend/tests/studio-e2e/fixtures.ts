@@ -48,11 +48,7 @@ export async function downloadEncryptedWorkspaceBackup(page: Page) {
   return bytes;
 }
 
-export async function replaceEncryptedWorkspaceBackup(
-  page: Page,
-  backup: Buffer,
-  password: string,
-) {
+export async function reviewEncryptedWorkspaceBackup(page: Page, backup: Buffer, password: string) {
   await page.getByRole('button', { name: 'Local only: storage and privacy', exact: true }).click();
   await page.getByLabel('Restore backup file').setInputFiles({
     name: 'studio-workspace-backup.json',
@@ -62,7 +58,15 @@ export async function replaceEncryptedWorkspaceBackup(
   const unlock = page.getByRole('dialog', { name: 'Unlock encrypted backup', exact: true });
   await unlock.getByLabel('Backup password', { exact: true }).fill(password);
   await unlock.getByRole('button', { name: 'Read backup', exact: true }).click();
-  const restore = page.getByRole('dialog', { name: 'Import Visual Nerve backup', exact: true });
+  return page.getByRole('dialog', { name: 'Import Visual Nerve backup', exact: true });
+}
+
+export async function replaceEncryptedWorkspaceBackup(
+  page: Page,
+  backup: Buffer,
+  password: string,
+) {
+  const restore = await reviewEncryptedWorkspaceBackup(page, backup, password);
   await restore.getByLabel('Replace all local data', { exact: true }).check();
   await restore.getByLabel('Confirm replacement of all local data', { exact: true }).check();
   await restore.getByRole('button', { name: 'Restore backup', exact: true }).click();

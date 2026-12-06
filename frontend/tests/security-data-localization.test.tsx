@@ -165,7 +165,7 @@ it('lazy restore retains replace mode and explicit consent across language chang
   const close = vi.fn();
   const view = render(
     <I18nProvider controller={controller}>
-      <RestoreBackup backup={backup} close={close} />
+      <RestoreBackup backup={backup} destination="local-workspace" close={close} />
     </I18nProvider>,
   );
   try {
@@ -185,7 +185,7 @@ it('lazy restore retains replace mode and explicit consent across language chang
     expect(restore).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: catalog['privacy.backup.restore'] }));
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
-    expect(restore).toHaveBeenCalledExactlyOnceWith(backup, 'replace');
+    expect(restore).toHaveBeenCalledExactlyOnceWith(backup, 'replace', 'local-workspace');
   } finally {
     view.unmount();
     controller.dispose();

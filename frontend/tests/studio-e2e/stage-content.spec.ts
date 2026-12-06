@@ -631,6 +631,61 @@ test('resumes Stage drafts after Window and layout changes at the original Score
   expect(authored(await exportStudio(page))).toEqual(timed);
 });
 
+test('resumes a Stage draft after audience preview and Score playback', async ({ page }) => {
+  await openBlankStudio(page, 'Button draft during playback');
+  const original = authored(await exportStudio(page));
+  const stage = page.locator('.studio-dock-stage');
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const previewStage = stage.getByRole('button', { name: 'Preview Stage', exact: true });
+  const label = stage.getByRole('textbox', { name: 'Button label', exact: true });
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  await stage.getByRole('button', { name: 'Add button', exact: true }).click();
+  await stage.getByRole('group', { name: 'Place button on Stage', exact: true }).press('Enter');
+  await expect(label).toBeFocused();
+  await label.fill('Publish quickly');
+  for (const _ of 'quickly') await label.press('Shift+ArrowLeft');
+
+  const expectDraft = async () => {
+    await expect(label).toBeFocused();
+    await expect(label).toHaveValue('Publish quickly');
+    expect(
+      await label.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd]),
+    ).toEqual([8, 15]);
+  };
+  await previewStage.press('Enter');
+  await expect(previewStage).toHaveAttribute('aria-pressed', 'true');
+  await expect(label).toBeHidden();
+  expect(authored(await exportStudio(page))).toEqual(original);
+  await previewStage.press('Enter');
+  await expectDraft();
+
+  await score.getByRole('button', { name: 'Return to live Score', exact: true }).press('Enter');
+  const mode = page.getByRole('group', { name: 'Studio mode', exact: true });
+  await mode.getByRole('button', { name: 'Explore', exact: true }).press('Enter');
+  await expect(label).toBeHidden();
+  await mode.getByRole('button', { name: 'Build', exact: true }).press('Enter');
+  await expectDraft();
+
+  await score.getByRole('button', { name: 'Play', exact: true }).press('Enter');
+  const stop = score.getByRole('button', { name: 'Stop run', exact: true });
+  await expect(stop).toBeVisible();
+  await expect(label).toBeHidden();
+  await stop.press('Enter');
+  await expectDraft();
+
+  await page.keyboard.insertText('later');
+  await expect(label).toHaveValue('Publish later');
+  await label.press('Enter');
+  await expect(label).toBeHidden();
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toMatchObject([{ content: { kind: 'button', text: 'Publish later' } }]);
+  expect(saved.sprites).toMatchObject([{ castId: saved.cast[0].id }]);
+  expect(saved.spans).toMatchObject([{ spriteId: saved.sprites[0].id, firstFrame: 10 }]);
+});
+
 test('resumes character selection in a Stage button after reopening the panel', async ({
   page,
 }) => {

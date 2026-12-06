@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { Field } from '../components/Field';
 import type {
   CastContent,
   CastMember,
@@ -10,11 +9,14 @@ import type {
 } from './document';
 import { stageSpriteIntersectsFrame } from './stage-sprite-rendering';
 import { studioKeyframeEasingLabels, studioKeyframePropertyLabels } from './StudioKeyframesPanel';
+import {
+  StudioPlayerReviewPagePicker,
+  studioPlayerReviewPageSize,
+} from './StudioPlayerReviewPagePicker';
 
 type TextMember = CastMember & { content: Extract<CastContent, { kind: 'text' | 'button' }> };
 type ArtworkMember = CastMember & { content: Exclude<CastContent, TextMember['content']> };
 type Placement = { id: string; label: string; firstFrame: number; tracks?: StudioTrack[] };
-const keysPerPage = 100;
 
 function isTextMember(member: CastMember): member is TextMember {
   return member.content.kind === 'text' || member.content.kind === 'button';
@@ -76,8 +78,7 @@ function AnimationTrackReview({ track, firstFrame }: { track: StudioTrack; first
     [track.keyframes],
   );
   const label = studioKeyframePropertyLabels[track.property];
-  const start = page * keysPerPage;
-  const pageCount = Math.ceil(keys.length / keysPerPage);
+  const start = page * studioPlayerReviewPageSize;
   return (
     <div>
       <p>
@@ -89,28 +90,24 @@ function AnimationTrackReview({ track, firstFrame }: { track: StudioTrack; first
           the last key.
         </p>
       )}
-      {pageCount > 1 && (
-        <Field title={`${label} keyframe page`}>
-          <select value={page} onChange={(event) => setPage(Number(event.currentTarget.value))}>
-            {Array.from({ length: pageCount }, (_, index) => (
-              <option key={index} value={index}>
-                {index * keysPerPage + 1}–{Math.min((index + 1) * keysPerPage, keys.length)} of{' '}
-                {keys.length}
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
+      <StudioPlayerReviewPagePicker
+        label={`${label} keyframe page`}
+        count={keys.length}
+        page={page}
+        onChange={setPage}
+      />
       {keys.length > 0 && (
         <ul aria-label={`${label} keyframes`}>
-          {keys.slice(start, start + keysPerPage).map(({ id, frame, value, easing }, index) => (
-            <li key={id}>
-              Frame {firstFrame + frame} · {keyframeValue(track.property, value)}
-              {start + index < keys.length - 1
-                ? ` · ${studioKeyframeEasingLabels[easing ?? 'linear']} to next key`
-                : easing && ` · Saved easing ${studioKeyframeEasingLabels[easing]}`}
-            </li>
-          ))}
+          {keys
+            .slice(start, start + studioPlayerReviewPageSize)
+            .map(({ id, frame, value, easing }, index) => (
+              <li key={id}>
+                Frame {firstFrame + frame} · {keyframeValue(track.property, value)}
+                {start + index < keys.length - 1
+                  ? ` · ${studioKeyframeEasingLabels[easing ?? 'linear']} to next key`
+                  : easing && ` · Saved easing ${studioKeyframeEasingLabels[easing]}`}
+              </li>
+            ))}
         </ul>
       )}
     </div>

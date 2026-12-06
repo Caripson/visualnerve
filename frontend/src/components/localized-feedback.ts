@@ -58,6 +58,8 @@ const messages: Readonly<Record<string, MessageId>> = {
   'The original workspace has closed. Start a new export.': 'security.legacyTransfer.sourceClosed',
   'The refreshed source could not be saved.': 'data.refresh.saveFailed',
   'The transferred diagram could not be verified.': 'security.transfer.diagramVerificationFailed',
+  'The workspace changed. Select and review the backup again.':
+    'privacy.restore.destinationChanged',
   'The workspace key is unavailable. Unlock the workspace again.': 'security.error.keyUnavailable',
   'This browser does not support the required secure cryptography.':
     'security.error.unsupportedCrypto',

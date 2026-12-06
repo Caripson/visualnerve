@@ -4045,6 +4045,185 @@ test('plays the exported Mass and impulse comparison offline with desktop keys a
   }
 });
 
+test('discloses packaged particle attributes that drive audience routing', async ({
+  context,
+  browser,
+  browserName,
+  page,
+}) => {
+  const graph = createStudioExploreExample('redundancy');
+  const title = graph.diagram.name;
+  const model = graph.simulation!;
+  const category = model.particleTypes[0];
+  const router = model.nodes.find((node) => node.type === 'router')!;
+  const baseTag = 'normal-queue';
+  const workshopTag = 'expedited-queue';
+  category.attributes = {
+    dispatchLane: baseTag,
+    fragile: false,
+    itemCount: 0,
+    inspectionCode: 'base inspection',
+    ...Object.fromEntries(
+      Array.from({ length: 97 }, (_, index) => [`audit-${index + 1}`, index + 1]),
+    ),
+  };
+  category.metadata = { editorComment: 'Different private workspace metadata' };
+  const criterion = {
+    field: 'attribute' as const,
+    key: 'dispatchLane',
+    operator: 'eq' as const,
+    value: workshopTag,
+  };
+  router.router.rules![0].condition = criterion;
+  const source = model.nodes.find((node) => node.type === 'source')!;
+  const secondary = {
+    ...category,
+    id: 'inspection-sample',
+    name: 'Inspection sample',
+    attributes: { retired: 'Sample record' },
+  };
+  model.particleTypes.push(secondary);
+  const scenario = {
+    id: 'scenario-workshop',
+    name: 'Workshop routing',
+    description: 'Shows expedited routing during the workshop.',
+    overrides: {
+      nodes: { [source.id]: { name: 'Workshop arrivals' } },
+      particleTypes: {
+        [category.id]: {
+          attributes: {
+            dispatchLane: workshopTag,
+            fragile: true,
+            itemCount: 2,
+            inspectionCode: null,
+          },
+        },
+        [secondary.id]: { attributes: null },
+      },
+    },
+  };
+  const omitted = {
+    id: 'scenario-unpublished',
+    name: 'Routine internal review',
+    overrides: {
+      particleTypes: { [category.id]: { attributes: { dispatchLane: 'unpublished-lane' } } },
+    },
+  };
+  model.scenarios = [scenario, omitted];
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  const traffic = await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'routing-attributes.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  for (const name of ['Offered load', 'Primary route', 'Reserve route'])
+    await dialog.getByRole('checkbox', { name, exact: true }).check();
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption(scenario.id);
+  await dialog.getByLabel('Duration (seconds)', { exact: true }).fill('2');
+  const included = await review(dialog);
+  await included.getByText('Included model descriptions', { exact: true }).press('Enter');
+  await included.getByText('Included Chart content', { exact: true }).press('Enter');
+  await included.getByText('Included playback settings', { exact: true }).press('Enter');
+  await expect(included.getByText(scenario.description, { exact: true })).toBeVisible();
+  const attributesSummary = included.getByText('Included particle attributes', { exact: true });
+  const attributes = attributesSummary.locator('..');
+  await attributesSummary.press('Enter');
+  const base = attributes.getByLabel('Base scenario · Item attributes', { exact: true });
+  await expect(base).toHaveCount(0);
+  await attributes.getByText('Base scenario', { exact: true }).press('Enter');
+  const baseGroup = attributes.getByText('Base scenario', { exact: true }).locator('..');
+  await expect(baseGroup.getByText(category.id, { exact: true })).toBeVisible();
+  await expect(
+    baseGroup.getByText(`Source nodes · ${source.name} (${source.id})`, { exact: true }),
+  ).toBeVisible();
+  const value = (list: Locator, name: string) =>
+    list.getByText(name, { exact: true }).locator('..').locator('dd');
+  await expect(value(base, 'dispatchLane')).toHaveText(JSON.stringify(baseTag));
+  await expect(value(base, 'fragile')).toHaveText('false');
+  await expect(value(base, 'itemCount')).toHaveText('0');
+  await expect(base.locator('dt')).toHaveCount(100);
+  await baseGroup
+    .getByRole('combobox', { name: 'Item attribute page', exact: true })
+    .selectOption({ label: '101–101 of 101' });
+  await expect(base.locator('dt')).toHaveCount(1);
+  await expect(value(base, 'audit-97')).toHaveText('97');
+
+  const scenarioLabel = `Scenario override · ${scenario.name}`;
+  const scenarioSummary = attributes.getByText(scenarioLabel, { exact: true });
+  const scenarioGroup = scenarioSummary.locator('..');
+  await scenarioSummary.press('Enter');
+  const override = attributes.getByLabel(`${scenarioLabel} · Item attributes`, { exact: true });
+  await expect(value(override, 'dispatchLane')).toHaveText(JSON.stringify(workshopTag));
+  await expect(value(override, 'fragile')).toHaveText('true');
+  await expect(value(override, 'itemCount')).toHaveText('2');
+  await expect(value(override, 'inspectionCode')).toHaveText('Clears the attribute');
+  await expect(
+    scenarioGroup.getByText(`Source nodes · Workshop arrivals (${source.id})`, { exact: true }),
+  ).toBeVisible();
+  await expect(scenarioGroup.getByText('Clears all attributes', { exact: true })).toBeVisible();
+  await expect(included.getByText('unpublished-lane', { exact: false })).toHaveCount(0);
+
+  const expectRoute = async (viewer: Page, destination: string) => {
+    const player = viewer.getByRole('region', { name: 'Studio Player', exact: true });
+    const readout = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
+    await playerButton(player, 'Play').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed');
+    await expect(readout).toContainText(`Last route: ${destination}`);
+    await playerButton(player, 'Verify replay').click();
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
+    await expect(readout).toContainText(`Last route: ${destination}`);
+  };
+
+  const previewed = await preview(context, dialog, title);
+  await expectRoute(previewed.tab, 'Primary route');
+  await previewed.tab.close();
+  const downloading = page.waitForEvent('download');
+  await playerButton(dialog, 'Download Player package').click();
+  const download = await downloading;
+  const archive = await readFile((await download.path())!);
+  const archiveHash = createHash('sha256').update(archive).digest('hex');
+  expect(await reviewedDigest(page)).toEqual({ bytes: archive.length, hash: archiveHash });
+  expect(traffic.writes).toEqual([]);
+
+  const files = unzipSync(archive);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  expect(content.graph.simulation?.particleTypes.map(({ attributes }) => attributes)).toEqual([
+    category.attributes,
+    secondary.attributes,
+  ]);
+  expect(content.graph.simulation?.particleTypes[0].metadata).toBeUndefined();
+  expect(content.graph.simulation?.scenarios).toEqual([scenario]);
+  const shell = await servePackage(files, false);
+  const offline = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const audience = await offline.newPage();
+    await audience.goto(shell.url);
+    const open = audience.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(offline, browserName === 'webkit');
+    await open.setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: archive,
+    });
+    await expectRoute(audience, 'Primary route');
+    await audience.getByRole('combobox', { name: 'Scenario', exact: true }).selectOption('');
+    await expectRoute(audience, 'Reserve route');
+    await expectOfflineAudience(audience, requests);
+  } finally {
+    await offline.close();
+    await shell.close();
+  }
+});
+
 test('keeps focus while changing route and numeric Explore controls in a reviewed Player', async ({
   browserName,
   context,

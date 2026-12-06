@@ -569,8 +569,8 @@ export function SettingsDialog({
   close: () => void;
   theme: string;
   setTheme: (value: string) => void;
-  restore: (backup: WorkspaceBackup) => void;
-  onReadBackup?: (file: File) => Promise<WorkspaceBackup>;
+  restore: (backup: WorkspaceBackup, destination: string) => void;
+  onReadBackup?: (file: File, destination?: string) => Promise<WorkspaceBackup>;
 }) {
   const {
     t,

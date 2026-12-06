@@ -1816,6 +1816,8 @@ const catalog = {
   'privacy.localBadge.tooltip': 'Dina Visual Nerve-data lagras bara i den här webbläsaren.',
   'privacy.restore.confirmReplace': 'Jag förstår att detta ersätter alla mina lokala data.',
   'privacy.restore.confirmReplaceAccessible': 'Bekräfta ersättning av alla lokala data',
+  'privacy.restore.destinationChanged':
+    'Arbetsytan har ändrats. Välj och granska säkerhetskopian igen.',
   'privacy.restore.fileSummary.one': 'Den här filen innehåller {count} diagram.',
   'privacy.restore.fileSummary.other': 'Den här filen innehåller {count} diagram.',
   'privacy.restore.fileSummaryDated.one':

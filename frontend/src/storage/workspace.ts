@@ -38,6 +38,7 @@ import { collaborationDocumentHooks } from '../collaboration/document-hooks';
 import { collaborationPermissions, type SharedProjectionAuthority } from '../collaboration/access';
 import { clearChangedBehaviorTrust, resetBehaviorTrust } from '../behaviors/trust';
 import {
+  assertBackupRestoreDestination,
   readWorkspaceIdentity,
   workspaceIncarnation,
   WORKSPACE_MIGRATION_SETTING,
@@ -1900,7 +1901,14 @@ export class Workspace {
       this.queuedSaves.clear();
     }
   }
-  async restoreBackup(backup: WorkspaceBackup, mode: 'merge' | 'replace') {
+  get backupRestoreDestination(): string | undefined {
+    return this.incarnation;
+  }
+  async restoreBackup(
+    backup: WorkspaceBackup,
+    mode: 'merge' | 'replace',
+    reviewedDestination?: string,
+  ) {
     const navigation = ++this.navigation;
     await this.withOperation(async (job) => {
       await this.requireStorageConsent(job.operation.storage);
@@ -1908,9 +1916,11 @@ export class Workspace {
       flushSpatialCamera();
       await this.settled();
       await job.check();
-      const graphs = await job.repo.restore(backup, mode, (scope) =>
-        this.requireStorageConsent(scope),
-      );
+      const graphs = await job.repo.restore(backup, mode, async (scope) => {
+        await this.requireStorageConsent(scope);
+        if (mode === 'replace' && reviewedDestination !== undefined)
+          await assertBackupRestoreDestination(scope, reviewedDestination);
+      });
       await job.check();
       resetBehaviorTrust();
       this.versions.clear();

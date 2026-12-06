@@ -1,5 +1,6 @@
 import { IMPORT_LIMIT_SETTING } from '../imports/limits';
 import { PROJECT_SOURCE_FILE_LIMIT_SETTING } from '../code/project/limits';
+import { StorageError } from '../model/errors';
 import type { WorkspaceStorage } from './contracts';
 
 export const WORKSPACE_MIGRATION_SETTING = 'vault-migration-state';
@@ -28,6 +29,17 @@ export async function readWorkspaceIdentity(scope: WorkspaceStorage) {
     incarnation: workspaceIncarnation(identity?.value, marker),
     transferPending: isWorkspaceTransferPending(marker),
   };
+}
+
+export class BackupRestoreDestinationChanged extends StorageError {
+  constructor() {
+    super(409, 'The workspace changed. Select and review the backup again.');
+  }
+}
+
+export async function assertBackupRestoreDestination(scope: WorkspaceStorage, expected: string) {
+  const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+  if (transferPending || incarnation !== expected) throw new BackupRestoreDestinationChanged();
 }
 
 /** Destination-local controls never inherit a transfer file's identity or grants. */

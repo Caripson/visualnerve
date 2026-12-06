@@ -7,6 +7,10 @@ import { currentImportLimitBytes } from '../imports/preference';
 import type { WorkspaceBackup } from '../storage/database';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { workspaceStorage } from '../storage/runtime';
+import {
+  assertBackupRestoreDestination,
+  BackupRestoreDestinationChanged,
+} from '../storage/migration-settings';
 import { BackupSecurityNotice } from './BackupSecurityNotice';
 import { VaultCrypto, type VaultKeys } from './vault-crypto';
 import { VaultCryptoError } from './vault-errors';
@@ -25,6 +29,7 @@ type CredentialKind = 'password' | 'recovery';
 interface PendingRead {
   id: number;
   operation?: WorkspaceOperation;
+  destination?: string;
   container?: EncryptedVaultBackup;
   done: boolean;
   abort?: () => void;
@@ -168,7 +173,7 @@ function BackupCredentials({
 
 /** Browser-only credentials; every result remains bound to the original workspace session. */
 export function useWorkspaceBackupReader(): {
-  readBackup: (file: File) => Promise<WorkspaceBackup>;
+  readBackup: (file: File, destination?: string) => Promise<WorkspaceBackup>;
   backupDialog: ReactNode;
 } {
   const [dialog, setDialog] = useState<PendingRead>();
@@ -200,14 +205,26 @@ export function useWorkspaceBackupReader(): {
   const check = useCallback(async (request: PendingRead) => {
     if (request.done || !mounted.current || current.current !== request) throw cancelled();
     if (request.operation?.signal.aborted) throw locked();
-    await request.operation!.check();
+    const operation = request.operation!;
+    await operation.check();
+    const destination = request.destination;
+    if (destination !== undefined)
+      await operation.storage.atomic('r', ['settings'], (scope) =>
+        assertBackupRestoreDestination(scope, destination),
+      );
     if (request.done || !mounted.current || current.current !== request) throw cancelled();
   }, []);
   const readBackup = useCallback(
-    (file: File): Promise<WorkspaceBackup> => {
+    (file: File, destination?: string): Promise<WorkspaceBackup> => {
       if (current.current) finish(current.current, undefined, cancelled());
       return new Promise<WorkspaceBackup>((resolve, reject) => {
-        const request: PendingRead = { id: ++sequence.current, done: false, resolve, reject };
+        const request: PendingRead = {
+          id: ++sequence.current,
+          destination,
+          done: false,
+          resolve,
+          reject,
+        };
         current.current = request;
         void (async () => {
           if (!mounted.current) throw cancelled();
@@ -277,7 +294,11 @@ export function useWorkspaceBackupReader(): {
           finish(request, undefined, locked());
           return;
         }
-        if (error instanceof StudioTransferError || error instanceof StudioDocumentError) {
+        if (
+          error instanceof BackupRestoreDestinationChanged ||
+          error instanceof StudioTransferError ||
+          error instanceof StudioDocumentError
+        ) {
           finish(request, undefined, error);
           return;
         }

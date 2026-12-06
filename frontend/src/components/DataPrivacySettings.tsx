@@ -6,6 +6,7 @@ import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
 import type { WorkspaceBackup } from '../storage/database';
 import { workspaceStorage } from '../storage/runtime';
+import { BackupRestoreDestinationChanged } from '../storage/migration-settings';
 import { exportAllData } from '../storage/backup';
 import { Modal } from './Modal';
 import { StorageNotice } from './DataPrivacy';
@@ -30,9 +31,9 @@ export function DataPrivacy({
   deleted,
   onReadBackup,
 }: {
-  restore: (data: WorkspaceBackup) => void;
+  restore: (data: WorkspaceBackup, destination: string) => void;
   deleted: () => void;
-  onReadBackup?: (file: File) => Promise<WorkspaceBackup>;
+  onReadBackup?: (file: File, destination?: string) => Promise<WorkspaceBackup>;
 }) {
   const { t, plural, number, date } = useI18n();
   const [message, setMessage] = useState('');
@@ -285,20 +286,23 @@ export function DataPrivacy({
           const selected = event.target.files?.[0];
           if (!selected) return;
           const requested = ++backupRead.current;
-          const moving = transferRead.current;
+          const moveWorkspace = transferRead.current ? transfer : undefined;
           transferRead.current = false;
           setBusy(true);
           setMessage('');
           try {
             assertImportBytes(selected.size, currentImportLimitBytes(), 'Backup file');
+            const destination = moveWorkspace ? undefined : workspace.backupRestoreDestination;
+            if (!moveWorkspace && destination === undefined)
+              throw new BackupRestoreDestinationChanged();
             const data = onReadBackup
-              ? await onReadBackup(selected)
+              ? await onReadBackup(selected, destination)
               : (JSON.parse(await selected.text()) as WorkspaceBackup);
             if (requested !== backupRead.current) return;
             if (!data || data.format !== 'visual-nerve-workspace' || !Array.isArray(data.diagrams))
               throw new Error('Choose a Visual Nerve backup file.');
-            if (moving && transfer) await transfer(data);
-            else restore(data);
+            if (destination !== undefined) restore(data, destination);
+            else await moveWorkspace?.(data);
           } catch (error) {
             if (requested === backupRead.current) setMessage((error as Error).message);
           } finally {
@@ -324,10 +328,19 @@ export function DataPrivacy({
     </section>
   );
 }
-export function RestoreBackup({ backup, close }: { backup: WorkspaceBackup; close: () => void }) {
+export function RestoreBackup({
+  backup,
+  destination,
+  close,
+}: {
+  backup: WorkspaceBackup;
+  destination: string;
+  close: () => void;
+}) {
   const { t, plural, date } = useI18n();
   const [mode, setMode] = useState<'merge' | 'replace'>('merge');
   const [confirmed, setConfirmed] = useState(false);
+  const [replacementExpired, setReplacementExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return (
@@ -351,7 +364,10 @@ export function RestoreBackup({ backup, close }: { backup: WorkspaceBackup; clos
           type="radio"
           name="restore-mode"
           checked={mode === 'merge'}
-          onChange={() => setMode('merge')}
+          onChange={() => {
+            setMode('merge');
+            setError('');
+          }}
         />
         {t('privacy.restore.mergeLabel')}
       </label>
@@ -361,7 +377,11 @@ export function RestoreBackup({ backup, close }: { backup: WorkspaceBackup; clos
           type="radio"
           name="restore-mode"
           checked={mode === 'replace'}
-          onChange={() => setMode('replace')}
+          disabled={replacementExpired}
+          onChange={() => {
+            setMode('replace');
+            setError('');
+          }}
         />
         {t('privacy.restore.replaceLabel')}
       </label>
@@ -373,26 +393,35 @@ export function RestoreBackup({ backup, close }: { backup: WorkspaceBackup; clos
               type="checkbox"
               aria-label={t('privacy.restore.confirmReplaceAccessible')}
               checked={confirmed}
+              disabled={replacementExpired}
               onChange={(event) => setConfirmed(event.target.checked)}
             />
             {t('privacy.restore.confirmReplace')}
           </label>
         </>
       )}
-      {error && <p className="form-error">{localizedFeedback(error, t)}</p>}
+      {error && (
+        <p className="form-error" role="alert">
+          {localizedFeedback(error, t)}
+        </p>
+      )}
       <div className="modal-actions">
         <button disabled={busy} onClick={close}>
           {t('security.action.cancel')}
         </button>
         <button
           className={mode === 'replace' ? 'danger' : 'primary'}
-          disabled={busy || (mode === 'replace' && !confirmed)}
+          disabled={busy || (mode === 'replace' && (!confirmed || replacementExpired))}
           onClick={async () => {
             setBusy(true);
             try {
-              await workspace.restoreBackup(backup, mode);
+              await workspace.restoreBackup(backup, mode, destination);
               close();
             } catch (error) {
+              if (error instanceof BackupRestoreDestinationChanged) {
+                setReplacementExpired(true);
+                setConfirmed(false);
+              }
               setError((error as Error).message);
               setBusy(false);
             }

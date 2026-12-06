@@ -8474,6 +8474,178 @@ test('keeps captured Score playback available after removing the last authored s
   }
 });
 
+test('previews captured scenes and frames after saved Score edits through Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Preview the captured Score');
+  const opening = { id: randomUUID(), name: 'Captured opening', frameCount: 60 };
+  const closing = { id: randomUUID(), name: 'Captured closing', frameCount: 60 };
+  const edited = { ...opening, name: 'Edited opening', frameCount: 12 };
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [opening, closing],
+      cues: [
+        {
+          id: randomUUID(),
+          sceneId: opening.id,
+          frame: 0,
+          action: { kind: 'wait', signal: 'begin' },
+        },
+        {
+          id: randomUUID(),
+          sceneId: opening.id,
+          frame: 8,
+          action: { kind: 'wait', signal: 'start-at-eight' },
+        },
+      ],
+    }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'captured-score-preview.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const panel = page.getByRole('region', { name: 'Score panel', exact: true });
+    const score = panel.getByRole('region', { name: 'Score controls', exact: true });
+    const button = (name: string) => score.getByRole('button', { name, exact: true });
+    const previewScene = score.getByRole('combobox', { name: 'Preview scene', exact: true });
+    const frame = score.getByLabel('Preview frame', { exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Start from preview', exact: true });
+    const preview = async (sceneId: string, value: number) => {
+      await previewScene.selectOption(sceneId);
+      await frame.fill(String(value));
+      await button('Preview').click();
+    };
+    const waiting = score.getByText('Waiting for begin', { exact: true });
+    await button('Play').click();
+    await expect(waiting).toBeVisible();
+    await button('Pause').click();
+    await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+    const { activeRunId } = await rest<StudioDocument>(studio);
+    const run = `${studio}/runs/${activeRunId}`;
+    const captured = await rest<Run>(run);
+
+    await preview(opening.id, 8);
+    await button('Start from preview').click();
+    await expect(
+      dialog.getByText('Start at Captured opening, frame 8.', { exact: true }),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await button('Return to live Score').click();
+    await expect(waiting).toBeVisible();
+    await panel
+      .getByRole('combobox', { name: 'Scene to edit', exact: true })
+      .selectOption(closing.id);
+    const settings = panel.getByText('Scene settings', { exact: true });
+    await settings.click();
+    await panel.getByRole('button', { name: 'Remove scene', exact: true }).click();
+    await panel.getByRole('button', { name: 'Confirm scene removal', exact: true }).click();
+    const name = panel.getByLabel('Scene name', { exact: true });
+    if (!(await name.isVisible())) await settings.click();
+    await name.fill(edited.name);
+    await panel
+      .getByLabel('Scene length in frames', { exact: true })
+      .fill(String(edited.frameCount));
+    await panel.getByRole('button', { name: 'Save scene', exact: true }).click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project?.scenes)
+      .toEqual([edited]);
+    const saved = await rest<StudioDocument>(studio);
+    expect(saved.baseVersion).toBeGreaterThan(captured.baseVersion);
+    await expect(previewScene.locator('option')).toHaveText([opening.name, closing.name]);
+
+    const unavailable = score.getByText('Choose a frame in the saved Score to start a new run.');
+    const positions = [
+      { scene: closing, frame: 24 },
+      { scene: opening, frame: 30 },
+    ];
+    for (const target of positions) {
+      const position = { sceneId: target.scene.id, frame: target.frame };
+      for (const transport of [undefined, rest, mcp]) {
+        if (transport) await transport(`${run}/controls`, 'POST', { kind: 'preview', position });
+        else await preview(position.sceneId, position.frame);
+        await expect(
+          score.getByText(`Previewing ${target.scene.name}, frame ${position.frame}`, {
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(previewScene).toHaveValue(position.sceneId);
+        await expect(frame).toHaveValue(String(position.frame));
+        await expect(frame).toHaveAttribute('max', '59');
+        await expect(unavailable).toBeVisible();
+        await expect(button('Start from preview')).toHaveCount(0);
+        const { preview: published, ...frozen } = (await mcp<Run>(run)).state!;
+        expect(published?.position).toEqual(position);
+        expect(frozen).toEqual(captured.state);
+        await button('Return to live Score').click();
+        await expect(waiting).toBeVisible();
+        expect((await rest<Run>(run)).state).toEqual(captured.state);
+      }
+    }
+
+    await button('Reset').click();
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    await preview(opening.id, 30);
+    await expect(
+      score.getByText('Previewing Captured opening, frame 30', { exact: true }),
+    ).toBeVisible();
+    await expect(unavailable).toBeVisible();
+    await preview(opening.id, 8);
+    await button('Start from preview').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(score.getByRole('alert')).toHaveText(
+      'The saved Studio or Stage content changed. Stop the captured run and preview the saved frame again.',
+    );
+    await button('Stop run').click();
+    await rest(run, 'GET', undefined, 404);
+    await expect(previewScene).toHaveCount(0);
+    await expect(frame).toHaveAttribute('max', '11');
+    await frame.fill('8');
+    await button('Preview').click();
+    await expect(
+      score.getByText('Previewing Edited opening, frame 8', { exact: true }),
+    ).toBeVisible();
+    await expect(unavailable).toHaveCount(0);
+    await button('Start from preview').click();
+    await expect(
+      dialog.getByText('Start at Edited opening, frame 8.', { exact: true }),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Start new run', exact: true }).click();
+    await expect(score.getByText('Waiting for start-at-eight', { exact: true })).toBeVisible();
+    const started = (await rest<StudioDocument>(studio)).activeRunId;
+    expect(started).not.toBe(activeRunId);
+    expect(await mcp<Run>(`${studio}/runs/${started}`)).toMatchObject({
+      baseVersion: saved.baseVersion,
+      state: {
+        score: { position: { sceneId: opening.id, frame: 8 } },
+        trace: [
+          { kind: 'arrival', via: 'start' },
+          { kind: 'cue', action: { signal: 'start-at-eight' } },
+        ],
+      },
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 type StudioResetPublicationProbe = Window & {
   holdStudioResetRevision?: number;
   releaseStudioResetStates?: () => void;

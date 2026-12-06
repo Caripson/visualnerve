@@ -1816,6 +1816,8 @@ const catalog = {
   'privacy.localBadge.tooltip': 'Dine Visual Nerve-data gemmes kun i denne browser.',
   'privacy.restore.confirmReplace': 'Jeg forstår, at dette erstatter alle mine lokale data.',
   'privacy.restore.confirmReplaceAccessible': 'Bekræft erstatning af alle lokale data',
+  'privacy.restore.destinationChanged':
+    'Arbejdsområdet er ændret. Vælg og gennemgå sikkerhedskopien igen.',
   'privacy.restore.fileSummary.one': 'Denne fil indeholder {count} diagram.',
   'privacy.restore.fileSummary.other': 'Denne fil indeholder {count} diagrammer.',
   'privacy.restore.fileSummaryDated.one':

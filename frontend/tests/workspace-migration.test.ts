@@ -440,6 +440,45 @@ describe('exact encrypted workspace transfer', () => {
     }
   });
 
+  it('rejects an old backup replacement before the editor observes a same-ID workspace transfer', async () => {
+    const workspaceId = crypto.randomUUID();
+    await db.settings.bulkPut([
+      { key: 'workspace-id', value: workspaceId },
+      { key: 'storage-consent', value: true },
+    ]);
+    const original = await repo.saveGraph(blankGraph('Previous workspace'), 0);
+    const oldBackup = await db.backup();
+    const transferred = structuredClone(original);
+    transferred.diagram.name = 'Transferred workspace';
+    await sourceRepo.saveGraph(transferred, 0);
+    const workspace = new Workspace(repo);
+    const initialEditor = useEditor.getState();
+    try {
+      await workspace.start();
+      await workspace.open(original.diagram.id);
+      const reviewedDestination = workspace.backupRestoreDestination;
+      expect(reviewedDestination).toBeDefined();
+      vi.spyOn(workspace, 'refresh').mockResolvedValue(undefined);
+      await migrateWorkspace(db, await source.backup(), { replaceExisting: true });
+
+      expect((await db.settings.get('workspace-id'))?.value).toBe(workspaceId);
+      expect(workspace.backupRestoreDestination).toBe(reviewedDestination);
+      expect(useEditor.getState().graph?.diagram.name).toBe('Previous workspace');
+      const saved = await rawRecords();
+      await expect(
+        workspace.restoreBackup(oldBackup, 'replace', reviewedDestination),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: 'The workspace changed. Select and review the backup again.',
+      });
+      expect(await rawRecords()).toEqual(saved);
+      expect((await repo.getGraph(original.diagram.id)).diagram.name).toBe('Transferred workspace');
+    } finally {
+      workspace.stop();
+      useEditor.setState(initialEditor);
+    }
+  });
+
   it('uses the original transfer marker even when a nested transaction tries to remove it', async () => {
     const graph = await sourceRepo.saveGraph(blankGraph('Pending graph'), 0);
     await leavePending(await source.backup());

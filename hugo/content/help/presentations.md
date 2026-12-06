@@ -190,6 +190,8 @@ Open **Animation tracks** under an included Stage placement to review its publis
 
 Expand **Viewer controls** and **Internal controls** to read the Explore help text, starting values, numeric limits and increments, and choice labels and values carried in the ZIP.
 
+Expand **Included particle attributes** to see the Base values and scenario overrides carried in the ZIP, along with the source nodes that emit each particle type.
+
 If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download. **Cancel** during validation ends the pending preview. An audience tab that has opened successfully keeps playing the reviewed version independently.
 
 Expand **Included audio and video originals** to play or seek through the complete recordings in the reviewed ZIP. Open an original to see the included Score clips or video spans that use it, with their scene, frames and playback volume. The packaged originals include their embedded audio and metadata.

@@ -9,6 +9,10 @@ import { useEditor } from '../state/editor';
 import type { WorkspaceBackup } from '../storage/database';
 import type { CsvDataset } from '../data/types';
 import type { WorkspaceOperation } from '../storage/contracts';
+import {
+  assertBackupRestoreDestination,
+  BackupRestoreDestinationChanged,
+} from '../storage/migration-settings';
 import { decodeWorkspaceTransfer, isWorkspaceTransfer } from '../studio/transfer';
 
 interface ImportFilesOptions {
@@ -19,8 +23,8 @@ interface ImportFilesOptions {
   diagramFile: (file: File) => void;
   csv: (dataset: CsvDataset, file: File) => void;
   csvFiles: (files: File[]) => void;
-  backup: (backup: WorkspaceBackup) => void;
-  readBackup?: (file: File) => Promise<WorkspaceBackup>;
+  backup: (backup: WorkspaceBackup, destination: string) => void;
+  readBackup?: (file: File, destination?: string) => Promise<WorkspaceBackup>;
   failed: () => void;
 }
 /** File routing and browser drop lifecycle stay separate from the workspace UI. */
@@ -45,6 +49,7 @@ export function useImportFiles(options: ImportFilesOptions) {
     handlers.busy.current = true;
     handlers.setImporting(true);
     const origin = lifecycle.current;
+    const backupDestination = workspace.backupRestoreDestination;
     let operation: WorkspaceOperation | undefined;
     try {
       operation = await workspace.repo.db.captureOperation();
@@ -84,14 +89,26 @@ export function useImportFiles(options: ImportFilesOptions) {
           const text = await picked.text();
           await check();
           const json = format === 'json' ? JSON.parse(text) : undefined;
-          if (json?.format === 'visualnerve-backup') {
+          const encryptedBackup = json?.format === 'visualnerve-backup';
+          if (!encryptedBackup && !isWorkspaceTransfer(json)) {
+            await workspace.create(parseImport(format, text, byteLimit), operation);
+            break;
+          }
+          if (backupDestination === undefined) throw new BackupRestoreDestinationChanged();
+          if (encryptedBackup) {
             if (!handlers.readBackup)
               throw new Error('Use Restore backup to unlock this encrypted backup.');
-            const backup = await handlers.readBackup(picked);
+            const backup = await handlers.readBackup(picked, backupDestination);
             await check();
-            handlers.backup(backup);
-          } else if (isWorkspaceTransfer(json)) handlers.backup(decodeWorkspaceTransfer(json));
-          else await workspace.create(parseImport(format, text, byteLimit), operation);
+            handlers.backup(backup, backupDestination);
+          } else {
+            const backup = decodeWorkspaceTransfer(json);
+            await operation.storage.atomic('r', ['settings'], (scope) =>
+              assertBackupRestoreDestination(scope, backupDestination),
+            );
+            await check();
+            handlers.backup(backup, backupDestination);
+          }
         }
       }
     } catch (error) {

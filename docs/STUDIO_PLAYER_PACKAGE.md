@@ -22,6 +22,8 @@ Expand **Model assumptions** in the review to read the model description include
 
 Expand **Included Chart content** to see every Chart node and connection carried in the reviewed ZIP, along with their descriptions and the diagram description. Expand **Included model descriptions** to read retained subprocess, model node and scenario descriptions as well as scenario overrides.
 
+Expand **Included particle attributes** to read the custom attribute values carried in the ZIP. Open the **Base scenario** or an included scenario override to see the particle type, its source nodes, and the saved values or removals. A routing rule can use these attributes to choose a different path in Player.
+
 Expand **Chart actions** to see the included nodes with click actions and the destination marker, Score scene and zero-based frame for each one.
 
 Expand **Included Score timing** to inspect markers, waits, jumps, loops, tempo changes and fades in each published scene, including scenes pulled in by a cue. The review shows each cue's frame, its exact signal name for waits, and the marker, scene and frame it leads to. It lists the Score speed at each tempo point and the start frame and duration of each fade. A published wait responds to a matching signal from the packaged model or Behaviors.

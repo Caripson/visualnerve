@@ -1847,6 +1847,8 @@ const catalog = {
     'Je comprends que cette action remplace toutes mes données locales.',
   'privacy.restore.confirmReplaceAccessible':
     'Confirmer le remplacement de toutes les données locales',
+  'privacy.restore.destinationChanged':
+    'L’espace de travail a changé. Sélectionnez et vérifiez de nouveau la sauvegarde.',
   'privacy.restore.fileSummary.one': 'Ce fichier contient {count} diagramme.',
   'privacy.restore.fileSummary.other': 'Ce fichier contient {count} diagrammes.',
   'privacy.restore.fileSummaryDated.one':

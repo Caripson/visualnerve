@@ -8,8 +8,83 @@ import {
   exportStudio,
   openWorkspace,
   replaceEncryptedWorkspaceBackup,
+  reviewEncryptedWorkspaceBackup,
   unlockStudioWorkspace,
 } from './fixtures';
+
+test('requires a fresh backup review before replacing a workspace restored in another tab', async ({
+  page,
+  context,
+}) => {
+  const oldName = 'Backup without a Stage drawing';
+  const incomingName = 'Backup with a Stage drawing';
+  const drawingProject = blankGraph(oldName);
+  drawingProject.diagram.settings.studio = emptyStudioProject();
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'stage-recovery.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph: drawingProject }),
+    ),
+  });
+  const title = page.locator('.document-title h1');
+  await expect(title).toHaveText(oldName);
+  const oldBackup = await downloadEncryptedWorkspaceBackup(page);
+  const rename = async (label: string) => {
+    await title.getByRole('button').click();
+    const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+    await name.fill(label);
+    await name.press('Enter');
+    await expect(title).toHaveText(label);
+    await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  };
+  await rename(incomingName);
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await drawing.press('Enter');
+  await drawing.press('Escape');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  const incomingProject = authored(await exportStudio(page));
+  expect(incomingProject.sprites).toHaveLength(1);
+  const incomingBackup = await downloadEncryptedWorkspaceBackup(page);
+  await rename('Current working copy before restore');
+
+  const review = await reviewEncryptedWorkspaceBackup(page, oldBackup, password);
+  await review.getByLabel('Replace all local data', { exact: true }).check();
+  const confirm = review.getByLabel('Confirm replacement of all local data', { exact: true });
+  await confirm.check();
+  const replace = review.getByRole('button', { name: 'Restore backup', exact: true });
+  await expect(replace).toBeEnabled();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, incomingBackup, password);
+    await expect(title).toHaveText(incomingName);
+    await replace.click();
+    await expect(review.getByRole('alert')).toHaveText(
+      'The workspace changed. Select and review the backup again.',
+    );
+    await expect(confirm).not.toBeChecked();
+    await expect(replace).toBeDisabled();
+    const restored = await exportStudio(sibling);
+    expect(restored.graph.diagram.id).toBe(drawingProject.diagram.id);
+    expect(restored.graph.diagram.name).toBe(incomingName);
+    expect(authored(restored)).toEqual(incomingProject);
+
+    await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await replaceEncryptedWorkspaceBackup(page, oldBackup, password);
+    await expect(sibling.locator('.document-title h1')).toHaveText(oldName);
+    const recovered = await exportStudio(sibling);
+    expect(recovered.graph.diagram.id).toBe(drawingProject.diagram.id);
+    expect(authored(recovered).sprites).toHaveLength(0);
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('requires a new sprite removal confirmation after restoring the same project', async ({
   page,

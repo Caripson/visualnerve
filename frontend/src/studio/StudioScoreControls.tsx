@@ -298,18 +298,27 @@ export function StudioScoreControls({
   const livePosition = snapshot?.position;
   const liveScene = livePosition && capturedScenes.get(livePosition.sceneId);
   const waits = [...new Map(snapshot?.waits.map((wait) => [wait.signal, wait])).values()];
-  const activeDraft = draft && scenes.has(draft.sceneId) ? draft : undefined;
+  const previewScenes = capture?.project.scenes ?? project.scenes;
+  const activeDraft = draft && capturedScenes.has(draft.sceneId) ? draft : undefined;
   const previewScene =
-    (activeDraft && scenes.get(activeDraft.sceneId)) ??
-    (preview && scenes.get(preview.sceneId)) ??
-    scene;
+    (activeDraft && capturedScenes.get(activeDraft.sceneId)) ??
+    (preview && capturedScenes.get(preview.sceneId)) ??
+    capturedScenes.get(scene.id) ??
+    liveScene ??
+    previewScenes[0];
   const currentFrame =
-    preview?.sceneId === previewScene.id
+    preview && preview.sceneId === previewScene?.id
       ? preview.frame
-      : livePosition?.sceneId === previewScene.id
+      : livePosition && livePosition.sceneId === previewScene?.id
         ? livePosition.frame
         : 0;
   const previewFrame = activeDraft?.frame ?? String(currentFrame);
+  const savedPreviewScene = preview && scenes.get(preview.sceneId);
+  const previewInSavedScore =
+    !playbackOnly &&
+    !!preview &&
+    !!savedPreviewScene &&
+    preview.frame < savedPreviewScene.frameCount;
   const runError = error || (pausedOnBehaviorFault ? undefined : snapshot?.fault?.message);
   const liveScore = !pausedOnBehaviorFault && !!snapshot?.started && !snapshot.fault && !preview;
   const pausedScore = liveScore && status === 'paused';
@@ -495,68 +504,78 @@ export function StudioScoreControls({
             </span>
           )}
         </div>
-        <form
-          className="studio-score-preview-control"
-          aria-label="Preview Score position"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const frame = parseScoreFrame(previewFrame, previewScene.frameCount);
-            if (frame === undefined) return;
-            setDraft(undefined);
-            onPreview({ sceneId: previewScene.id, frame });
-          }}
-        >
-          {scenes.size > 1 && (
-            <select
-              aria-label="Preview scene"
-              value={previewScene.id}
-              onChange={(event) => setDraft({ sceneId: event.target.value, frame: '0' })}
-            >
-              {project.scenes.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <label>
-            Preview frame
-            <input
-              type="number"
-              min={0}
-              max={previewScene.frameCount - 1}
-              required
-              value={previewFrame}
-              onFocus={() => {
-                if (!activeDraft) setDraft({ sceneId: previewScene.id, frame: previewFrame });
-              }}
-              onChange={(event) =>
-                setDraft({ sceneId: previewScene.id, frame: event.target.value })
-              }
-            />
-          </label>
-          <button type="submit">Preview</button>
-          {preview && !playbackOnly && onStartFromPreview && (
-            <button type="button" onClick={onStartFromPreview}>
-              Start from preview
-            </button>
-          )}
-          {preview && (
-            <button
-              type="button"
-              onClick={() => {
-                setDraft(undefined);
-                onLeavePreview();
-              }}
-            >
-              Return to live Score
-            </button>
-          )}
-        </form>
+        {previewScene && (
+          <form
+            className="studio-score-preview-control"
+            aria-label="Preview Score position"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const frame = parseScoreFrame(previewFrame, previewScene.frameCount);
+              if (frame === undefined) return;
+              setDraft(undefined);
+              onPreview({ sceneId: previewScene.id, frame });
+            }}
+          >
+            {previewScenes.length > 1 && (
+              <select
+                aria-label="Preview scene"
+                value={previewScene.id}
+                onChange={(event) => setDraft({ sceneId: event.target.value, frame: '0' })}
+              >
+                {previewScenes.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <label>
+              Preview frame
+              <input
+                type="number"
+                min={0}
+                max={previewScene.frameCount - 1}
+                required
+                value={previewFrame}
+                onFocus={() => {
+                  if (!activeDraft) setDraft({ sceneId: previewScene.id, frame: previewFrame });
+                }}
+                onChange={(event) =>
+                  setDraft({ sceneId: previewScene.id, frame: event.target.value })
+                }
+              />
+            </label>
+            <button type="submit">Preview</button>
+            {previewInSavedScore && onStartFromPreview && (
+              <button type="button" onClick={onStartFromPreview}>
+                Start from preview
+              </button>
+            )}
+            {preview && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(undefined);
+                  onLeavePreview();
+                }}
+              >
+                Return to live Score
+              </button>
+            )}
+          </form>
+        )}
       </div>
       {preview && (
         <p className="studio-score-preview-status" role="status">
-          Previewing {scenes.get(preview.sceneId)?.name ?? 'scene'}, frame {preview.frame}
+          <span>
+            Previewing {capturedScenes.get(preview.sceneId)?.name ?? 'scene'}, frame {preview.frame}
+          </span>
+          {!previewInSavedScore && (
+            <>
+              <br />
+              Choose a frame in the saved Score to start a new run.
+            </>
+          )}
         </p>
       )}
       {!preview && waits.length > 0 && (

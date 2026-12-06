@@ -39,9 +39,11 @@ import { useEditor } from '../state/editor';
 import type { WorkspaceOperation } from '../storage/contracts';
 import { studioLayoutSetsPreference, workspace } from '../storage/workspace';
 import {
+  matchesStudioPreviewContent,
   simulationService,
   StudioAutomaticPlayInterrupted,
   StudioControlReset,
+  studioPreviewContentChangedMessage,
   type StudioSimulationStart,
   type StudioSimulationView,
 } from '../simulation/service';
@@ -1071,10 +1073,11 @@ function StudioWorkspaceView({
       : undefined;
   const activeStageOutline = layout.stageOpen ? retainedStageOutline : undefined;
   const retainedStageMemberDraft =
-    canAuthorStage && stageMemberDraft?.documentSession === documentSession
+    editable && stageMemberDraft?.documentSession === documentSession
       ? stageMemberDraft
       : undefined;
-  const activeStageMemberDraft = layout.stageOpen ? retainedStageMemberDraft : undefined;
+  const activeStageMemberDraft =
+    canAuthorStage && layout.stageOpen ? retainedStageMemberDraft : undefined;
   useEffect(() => {
     if (stageKeyboardOutline && !retainedStageOutline) setStageKeyboardOutline(undefined);
     if (stageMemberDraft && !retainedStageMemberDraft) setStageMemberDraft(undefined);
@@ -2406,17 +2409,33 @@ function StudioWorkspaceView({
       setRunError(active?.error ?? 'The Score preview changed. Preview the frame again.');
       return;
     }
-    const scene = (active?.project ?? project)?.scenes.find(
-      ({ id }) => id === previewPosition.sceneId,
+    const savedProject = getStudioProject(editor.graph);
+    const scene = savedProject?.scenes.find(
+      ({ id, frameCount }) => id === previewPosition.sceneId && previewPosition.frame < frameCount,
     );
-    if (!scene) return;
+    if (!savedProject || !scene) {
+      setRunError('Choose a frame in the saved Score to start a new run.');
+      return;
+    }
+    if (
+      active &&
+      !matchesStudioPreviewContent(
+        savedProject,
+        captureStudioStageChart(editor.graph, savedProject),
+        active,
+      )
+    ) {
+      setRunError(studioPreviewContentChangedMessage);
+      return;
+    }
     const modelScenarios = (editor.graph.simulation?.scenarios ?? []).map(({ id, name }) => ({
       id,
       name,
     }));
-    const physicsScenarios = (getStudioProject(editor.graph)?.physicsScenarios ?? []).map(
-      ({ id, name }) => ({ id, name }),
-    );
+    const physicsScenarios = (savedProject?.physicsScenarios ?? []).map(({ id, name }) => ({
+      id,
+      name,
+    }));
     const scenarioId = active ? active.options.scenarioId : requestedScenarioId;
     const physicsScenarioId = active ? active.physicsScenarioId : requestedPhysicsScenarioId;
     const request = {
@@ -2852,7 +2871,7 @@ function StudioWorkspaceView({
     chooseChartPreview(false);
     setStagePreview(false);
     changeEditorPreview(undefined);
-    chooseStageTool();
+    setShapeTool(undefined);
     setExploreMode(true);
     setInspectorTarget('explore');
     revealPanel('inspector');
