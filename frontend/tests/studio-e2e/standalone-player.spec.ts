@@ -25,6 +25,13 @@ import {
 import { authored, exportStudio, openWorkspace } from './fixtures';
 import { authorScoreMedia, mediaScoreFixture, sampleSwatchVideo } from './media-clip-fixtures';
 import {
+  auditAudienceTraffic,
+  openExport,
+  preview,
+  review,
+  reviewedDigest,
+} from './player-preview-fixtures';
+import {
   openPresentationBindingFixture,
   presentationBindingFixture,
 } from './presentation-binding-fixture';
@@ -949,6 +956,132 @@ test('verifies Score WAV and video originals and plays them from an offline Play
   }
 });
 
+test('preserves a published Stage frame without artwork in preview and offline Player', async ({
+  browser,
+  browserName,
+  context,
+  page,
+}) => {
+  const graph = blankGraph('Quiet opening on Stage');
+  const project = emptyStudioProject();
+  const opening = { id: crypto.randomUUID(), name: 'Opening without artwork', frameCount: 18 };
+  const later = { id: crypto.randomUUID(), name: 'Unpublished artwork', frameCount: 18 };
+  const stageFrame = { widthPx: 400, heightPx: 160, background: '#295a81' };
+  const castId = crypto.randomUUID();
+  const spriteId = crypto.randomUUID();
+  const channelId = crypto.randomUUID();
+  project.scenes.push(opening, later);
+  project.stageFrame = stageFrame;
+  project.cast.push({
+    id: castId,
+    name: 'Private shape',
+    content: { kind: 'shape', shape: 'ellipse' },
+  });
+  project.sprites.push({
+    id: spriteId,
+    castId,
+    name: 'Private shape',
+    opacity: 1,
+    transform: { xPx: 40, yPx: 30, widthPx: 80, heightPx: 80, rotationRad: 0 },
+  });
+  project.channels.push({ id: channelId, sceneId: later.id, name: 'Later artwork' });
+  project.spans.push({ id: crypto.randomUUID(), channelId, spriteId, firstFrame: 0, endFrame: 18 });
+  project.cues = [
+    {
+      id: crypto.randomUUID(),
+      sceneId: opening.id,
+      frame: 0,
+      action: { kind: 'wait', signal: 'stay' },
+    },
+  ];
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  const { writes } = await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'quiet-opening.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
+
+  async function expectFrame(stage: Locator) {
+    const frame = stage.locator('[data-stage-frame]');
+    await expect(frame).toBeVisible();
+    await expect(frame).toHaveCSS('background-color', 'rgb(41, 90, 129)');
+    await expect(frame).toHaveCSS('width', '400px');
+    await expect(frame).toHaveCSS('height', '160px');
+    await expect(stage.locator('[data-sprite-id]')).toHaveCount(0);
+  }
+
+  const stage = page.locator('.studio-dock-stage');
+  await expect(stage.locator(`[data-sprite-id="${spriteId}"]`)).toBeVisible();
+  await playerButton(stage, 'Preview Stage').click();
+  await expectFrame(stage);
+
+  const dialog = await openExport(page);
+  await expect(dialog.getByRole('checkbox', { name: opening.name, exact: true })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: later.name, exact: true })).not.toBeChecked();
+  const included = await review(dialog);
+  await expect(
+    included.getByText(`Scenes included · ${opening.name}`, { exact: true }),
+  ).toBeVisible();
+  const { tab, player: previewPlayer } = await preview(context, dialog, graph.diagram.name);
+  await expect(
+    previewPlayer.getByRole('heading', { name: graph.diagram.name, level: 1 }),
+  ).toBeVisible();
+  const digest = await reviewedDigest(page);
+  const downloading = page.waitForEvent('download');
+  await playerButton(dialog, 'Download Player package').click();
+  const download = await downloading;
+  const bytes = await readFile((await download.path())!);
+  expect(digest).toEqual({
+    bytes: bytes.length,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  });
+  const files = unzipSync(bytes);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  expect(getStudioProject(content.graph)).toMatchObject({
+    stageFrame,
+    scenes: [opening],
+    cast: [],
+    sprites: [],
+    spans: [],
+  });
+  expect(writes).toEqual([]);
+  await expectFrame(previewPlayer.getByRole('region', { name: 'Stage', exact: true }));
+  await tab.close();
+  await page.close();
+
+  const hosting = await servePackage(files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const audienceStage = player.getByRole('region', { name: 'Stage', exact: true });
+    await expectFrame(audienceStage);
+    await playerButton(player, 'Play').click();
+    await expect(player.getByText('Score waiting', { exact: true })).toBeVisible();
+    await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
+    await expectFrame(audienceStage);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
 test('presents a rectangle drawn on Stage only from its Score frame in an offline Player ZIP', async ({
   browser,
   browserName,
@@ -993,7 +1126,10 @@ test('presents a rectangle drawn on Stage only from its Score frame in an offlin
   await page.mouse.down();
   await page.mouse.move(x + width * 0.625, y + height * 0.75, { steps: 6 });
   await page.mouse.up();
+  await expect(drawing).toBeVisible();
+  await expect(stage.locator('[data-sprite-id][data-selected="true"]')).toHaveCount(1);
   await drawing.press('Escape');
+  await expect(drawing).toHaveCount(0);
 
   const saved = authored(await exportStudio(page));
   const [sprite] = saved.sprites;
@@ -1006,7 +1142,11 @@ test('presents a rectangle drawn on Stage only from its Score frame in an offlin
   await expect(stageSprite).toHaveAttribute('data-span-id', span.id);
   await expect(stageSprite).toHaveAttribute('data-selected', 'true');
   await expect(stageSprite).toHaveCSS('outline-style', 'solid');
-  await expect(stageSprite.getByRole('button', { name: 'Select sprite Rectangle' })).toHaveCount(0);
+  const selectSprite = stageSprite.getByRole('button', {
+    name: 'Select sprite Rectangle',
+    exact: true,
+  });
+  await expect(selectSprite).toHaveAttribute('aria-pressed', 'true');
   await expect(
     page.getByRole('region', { name: 'Cast panel', exact: true }).getByRole('button', {
       name: 'Rectangle',
@@ -1032,8 +1172,10 @@ test('presents a rectangle drawn on Stage only from its Score frame in an offlin
   const stagePreview = page.getByRole('button', { name: 'Preview Stage', exact: true });
   await stagePreview.click();
   await expect(stageSprite).toHaveAttribute('data-selected', 'false');
+  await expect(selectSprite).toHaveCount(0);
   await stagePreview.click();
   await expect(stageSprite).toHaveAttribute('data-selected', 'true');
+  await expect(selectSprite).toHaveAttribute('aria-pressed', 'true');
 
   const archive = await downloadPackage(page);
   const published = getStudioProject(
@@ -3182,6 +3324,10 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
   const content = JSON.parse(
     new TextDecoder().decode(archive.files['content.json']),
   ) as StudioPlayerContent;
+  const project = getStudioProject(content.graph)!;
+  expect(project.scenes).toEqual([]);
+  expect(project.sprites).toEqual([]);
+  expect(project.stageFrame).toBeUndefined();
   const modelAssumptions = content.graph.simulation!.description!;
   expect(modelAssumptions).toContain('abstract items');
   const zipPath = testInfo.outputPath(archive.name);
@@ -3231,6 +3377,7 @@ test('opens a local redundancy ZIP offline and verifies replay with the publishe
     await expect(verify).toBeDisabled();
     const charts = player.getByRole('region', { name: 'Charts Explore readout', exact: true });
     const stage = player.getByRole('region', { name: 'Stage Explore readout', exact: true });
+    await expect(player.locator('[data-stage-frame]')).toHaveCount(0);
     await expect(charts.getByText('Last route: Primary route', { exact: true })).toBeVisible();
     await primary.press('Space');
     await expect(primary).not.toBeChecked();

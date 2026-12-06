@@ -85,6 +85,7 @@ function PlayerSession({
 }) {
   const { graph, options } = content;
   const { project } = runtime;
+  const hasStageCanvas = project.stageFrame !== undefined || project.sprites.length > 0;
   const canPlayFree = !!(project.scenes.length || project.exploreControls?.length);
   const [focus, setFocus] = useState<PresentationStep>();
   const [selection, setSelection] = useState<PlayerRunSelection>({});
@@ -582,7 +583,7 @@ function PlayerSession({
         </section>
       )}
       <div className="standalone-player-surfaces">
-        {(project.sprites.length > 0 || controls.length > 0) && (
+        {(hasStageCanvas || controls.length > 0) && (
           <section
             aria-label="Stage"
             className="standalone-player-pane"
@@ -590,7 +591,7 @@ function PlayerSession({
             tabIndex={-1}
           >
             <h2>Stage</h2>
-            {!!project.sprites.length && (
+            {hasStageCanvas && (
               <PlayerStage
                 graph={graph}
                 project={project}
