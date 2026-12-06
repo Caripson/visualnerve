@@ -1,0 +1,246 @@
+{
+  "formatVersion": 1,
+  "capturedAt": "2026-12-06T09:46:47.430Z",
+  "title": "Studio performance · Large",
+  "fixtures": {
+    "nodes": 500,
+    "edges": 750,
+    "studioEnabled": false,
+    "sha256": "8c53ae672a7d0761122fe4366295492c7ca30c22787f7a68d0b1af280c91222f"
+  },
+  "environment": {
+    "os": "darwin 27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Pro",
+    "memoryBytes": 25769803776,
+    "browser": "158.0.8127.108",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "headless": true,
+    "cpuEmulation": false,
+    "origin": "https://visualnerve.caripson.com",
+    "flags": []
+  },
+  "baseline": {
+    "revision": "b1b1c21b64e357222ff97caea360b6483d92f343",
+    "editorSha256": "185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714",
+    "appShellSha256": "196198be3d433e93e4ff03b6f03d469f867a553aadae44ff9a984e1d51839307"
+  },
+  "candidate": {
+    "revision": "16fa58ca062658d0d0f0bc3610659172eef5add7",
+    "editorSha256": "5f9243b26a4736f0e5705c94b2c773ca736ce6ee971f35c2b1f398173a94f1f7",
+    "appShellSha256": "72b68429fbbae435144b535697af017ee28808a8a04ccf70b29fe0b389884c14",
+    "sourceDirty": false
+  },
+  "samples": [
+    {
+      "lane": "baseline",
+      "attempt": 1,
+      "importMs": 141.10000002384186,
+      "fitMs": 146.10000002384186,
+      "keyboardSelectMs": [
+        58.30000001192093,
+        46,
+        45,
+        41.40000003576279,
+        51.59999996423721,
+        49.19999998807907,
+        44.59999996423721,
+        42.30000001192093
+      ],
+      "heapAfterGcBytes": 51129504
+    },
+    {
+      "lane": "candidate",
+      "attempt": 1,
+      "importMs": 147.29999995231628,
+      "fitMs": 88.5,
+      "keyboardSelectMs": [
+        60.19999998807907,
+        45.40000003576279,
+        43.19999998807907,
+        43.19999998807907,
+        57.60000002384186,
+        43,
+        43.30000001192093,
+        54.69999998807907
+      ],
+      "heapAfterGcBytes": 51386604
+    },
+    {
+      "lane": "candidate",
+      "attempt": 2,
+      "importMs": 145.60000002384186,
+      "fitMs": 111.80000001192093,
+      "keyboardSelectMs": [
+        60.89999997615814,
+        50.10000002384186,
+        46.39999997615814,
+        48.90000003576279,
+        45.5,
+        42,
+        43.39999997615814,
+        45.10000002384186
+      ],
+      "heapAfterGcBytes": 51390384
+    },
+    {
+      "lane": "baseline",
+      "attempt": 2,
+      "importMs": 142.30000001192093,
+      "fitMs": 154.19999998807907,
+      "keyboardSelectMs": [
+        77,
+        56.90000003576279,
+        58.80000001192093,
+        55.30000001192093,
+        43.89999997615814,
+        48,
+        46,
+        45.69999998807907
+      ],
+      "heapAfterGcBytes": 51139116
+    },
+    {
+      "lane": "baseline",
+      "attempt": 3,
+      "importMs": 148.89999997615814,
+      "fitMs": 87.89999997615814,
+      "keyboardSelectMs": [
+        69.59999996423721,
+        48.5,
+        43.5,
+        49.69999998807907,
+        47.700000047683716,
+        52,
+        55.40000003576279,
+        50.80000001192093
+      ],
+      "heapAfterGcBytes": 51146308
+    },
+    {
+      "lane": "candidate",
+      "attempt": 3,
+      "importMs": 175.0999999642372,
+      "fitMs": 132.69999998807907,
+      "keyboardSelectMs": [
+        74.09999996423721,
+        55.40000003576279,
+        51.69999998807907,
+        51.69999998807907,
+        53.5,
+        53.69999998807907,
+        50.39999997615814,
+        47.59999996423721
+      ],
+      "heapAfterGcBytes": 51402480
+    },
+    {
+      "lane": "candidate",
+      "attempt": 4,
+      "importMs": 148.69999998807907,
+      "fitMs": 126.79999995231628,
+      "keyboardSelectMs": [
+        63.40000003576279,
+        46.80000001192093,
+        45.5,
+        47.69999998807907,
+        45.39999997615814,
+        45.80000001192093,
+        46.60000002384186,
+        45.5
+      ],
+      "heapAfterGcBytes": 51371320
+    },
+    {
+      "lane": "baseline",
+      "attempt": 4,
+      "importMs": 140.4000000357628,
+      "fitMs": 92,
+      "keyboardSelectMs": [
+        68.79999995231628,
+        51.89999997615814,
+        53.80000001192093,
+        51.19999998807907,
+        50.19999998807907,
+        42.69999998807907,
+        46.5,
+        47
+      ],
+      "heapAfterGcBytes": 51127164
+    },
+    {
+      "lane": "baseline",
+      "attempt": 5,
+      "importMs": 136.69999998807907,
+      "fitMs": 94.90000003576279,
+      "keyboardSelectMs": [
+        60.69999998807907,
+        44.19999998807907,
+        43,
+        42.30000001192093,
+        45.5,
+        42.299999952316284,
+        43.19999998807907,
+        47.5
+      ],
+      "heapAfterGcBytes": 51146896
+    },
+    {
+      "lane": "candidate",
+      "attempt": 5,
+      "importMs": 149.10000002384186,
+      "fitMs": 92.60000002384186,
+      "keyboardSelectMs": [
+        68.10000002384186,
+        45.10000002384186,
+        45.30000001192093,
+        44.39999997615814,
+        45,
+        43.69999998807907,
+        43,
+        45.80000001192093
+      ],
+      "heapAfterGcBytes": 51455448
+    }
+  ],
+  "measurement": {
+    "importMs": "file input change to first animation frame with diagram heading and at least one visible node",
+    "fitMs": "click to 500 mounted nodes, 750 mounted edges and three consecutive unchanged animation-frame viewport transforms",
+    "keyboardSelectMs": "real Enter keydown on a focused Chart node to first animation frame that observes selection and retained focus; eight distinct nodes per run",
+    "keyboardSelectP95Ms": "nearest-rank p95 of eight keyboard actions per attempt",
+    "heapAfterGcBytes": "renderer isolate used bytes from Chrome DevTools Protocol after explicit garbage collection"
+  },
+  "comparison": {
+    "importMs": {
+      "baselineMedian": 141.10000002384186,
+      "candidateMedian": 148.69999998807907,
+      "pairsOver20Percent": [],
+      "flagged": false
+    },
+    "fitMs": {
+      "baselineMedian": 94.90000003576279,
+      "candidateMedian": 111.80000001192093,
+      "pairsOver20Percent": [
+        3,
+        4
+      ],
+      "flagged": false
+    },
+    "keyboardSelectP95Ms": {
+      "baselineMedian": 68.79999995231628,
+      "candidateMedian": 63.40000003576279,
+      "pairsOver20Percent": [],
+      "flagged": false
+    },
+    "heapAfterGcBytes": {
+      "baselineMedian": 51139116,
+      "candidateMedian": 51390384,
+      "pairsOver20Percent": [],
+      "flagged": false
+    }
+  },
+  "acceptedRunPairs": 5
+}

@@ -175,6 +175,32 @@ Fem ytterligare par jämförde `310a999` med `aa9d694` i installerad Chrome 158.
 
 I samma kandidat gav fyra körningar i installerad Chrome samma slutläge vid tick 9 000 och verifierad Replay. Webbläsarens synlighetshändelse bekräftade ett verkligt flikbyte för bakgrundskörningarna innan första simulerade sekunden. Provet körde aktiv flik och bakgrundsflik med nyckelbildsanimation på och av. [Bakgrundsprov](acceptance/studio-native-background-aa9d694.json)
 
+## Stora vanliga Charts-diagram
+
+Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.
+
+```bash
+cd frontend
+VN_ORDINARY_BASELINE_DIR=/absolute/path/to/archived/staging-root \
+VN_STUDIO_ALPHA_BUILD=/absolute/path/to/candidate/public \
+VN_STUDIO_ALPHA_REVISION='<full-commit-sha>' \
+VN_PERF_OUTPUT=/tmp/studio-ordinary-charts.json \
+  npx playwright test -c perf/ordinary-charts.config.ts
+```
+
+Ange kandidatens fullständiga Git-SHA i `VN_STUDIO_ALPHA_REVISION`. Välj installerad Chrome med `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`. Använd `VN_PERF_ATTEMPTS=1` för ett snabbt prov av båda byggena. Standardkörningen gör fem par och flaggar en försämring större än 20 procent i minst tre par. Kör utan andra aktiva webbläsarprov för jämförbara tider.
+
+I fem parade försök på Apple M5 Pro med Chrome 158.0.8127.108 vid 1 440 × 900 passerade `16fa58c` samtliga import-, vy- och tangentbordsprov. Tabellen visar medianen per bygge. P95 för tangentbordsval beräknas över åtta val per försök. **Fit view** mäts tills hela diagrammet är synligt och vyn har varit oförändrad under tre bildrutecallbackar.
+
+| Mått | `b1b1c21` | `16fa58c` |
+| --- | ---: | ---: |
+| Import till första synliga nod, ms | 141,1 | 148,7 |
+| Fit view, ms | 94,9 | 111,8 |
+| Tangentbordsval p95, ms | 68,8 | 63,4 |
+| Rendererheap efter skräpinsamling, MB | 51,14 | 51,39 |
+
+**Fit view** överskred gränsen på 20 procent i två av fem par. Inget mått flaggades. Prov på en svagare fysisk enhet återstår. [Mätserie från `16fa58c`](acceptance/studio-ordinary-charts-16fa58c.json)
+
 ## Körningscykler och fysik
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)
