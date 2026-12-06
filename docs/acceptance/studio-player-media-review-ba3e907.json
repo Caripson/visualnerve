@@ -1,0 +1,104 @@
+{
+  "formatVersion": 1,
+  "recordedAt": "2026-12-06T18:55:41.564131+00:00",
+  "artifact": {
+    "recordedAt": "2026-12-06T18:54:30.573946+00:00",
+    "revision": "ba3e907441538ec34bd2eaaa771fcfcd6b2606eb",
+    "sourceDirty": false,
+    "editorSHA256": "84128fc56e7a77ee0904b4c4b79b13e9719ebf2fe3fbc34b5a21ed7b9bacf01d",
+    "runtimeManifestSHA256": "ac670ee3a9f6a10e8f0611c60594c8769b588e62400e5e62fd7552ab2a7685d1",
+    "runtimeId": "288e3af1a6400224a7230f49c6363e460cdcc088f664c8036650a623c98734b8",
+    "previousProvenRevision": "64ebd734d7b3374a74cb849388e0c38335245ab3",
+    "previousArchiveSHA256": "925375644f414927928ab6dc469e156846f92702add3da28764291f3d820b8de",
+    "previousRuntimeId": "288e3af1a6400224a7230f49c6363e460cdcc088f664c8036650a623c98734b8",
+    "sameRuntimeBytes": true,
+    "files": [
+      {
+        "path": "assets/index-DIZOGLgR.js",
+        "bytes": 1259460,
+        "sha256": "428039bdfe3a49ef41132b60f6c21ba886c37d044036f8e0a7bebefad08e2bdb",
+        "matchesPreviouslyVerifiedBytes": true
+      },
+      {
+        "path": "assets/style-D4zwqO51.css",
+        "bytes": 34182,
+        "sha256": "3e87cbbce75d0024351e991d218b41dbb96aae98469b164fea9a6565aa10103f",
+        "matchesPreviouslyVerifiedBytes": true
+      },
+      {
+        "path": "index.html",
+        "bytes": 776,
+        "sha256": "7d44eb27ed8899e59b8eee456cb5a5ed989e083415357a05136871b30a037a46",
+        "matchesPreviouslyVerifiedBytes": true
+      },
+      {
+        "path": "runtime.json",
+        "bytes": 628,
+        "sha256": "ac670ee3a9f6a10e8f0611c60594c8769b588e62400e5e62fd7552ab2a7685d1",
+        "matchesPreviouslyVerifiedBytes": true
+      }
+    ]
+  },
+  "browsers": [
+    {
+      "browser": "chromium",
+      "review": [
+        {
+          "title": "discloses a body without a sprite and deduplicated image and audio originals in Player review",
+          "status": "passed",
+          "durationMs": 2789
+        },
+        {
+          "title": "previews the reviewed Player ZIP in a detached tab and downloads the same bytes",
+          "status": "passed",
+          "durationMs": 3618
+        },
+        {
+          "title": "previews the complete included recordings before downloading the same original bytes",
+          "status": "passed",
+          "durationMs": 2680
+        }
+      ],
+      "rollback": {
+        "title": "rolls back the staging editor to the archived b1b1c21 client and recovers Studio data",
+        "status": "passed",
+        "durationMs": 9339,
+        "previousRevision": "b1b1c21b64e357222ff97caea360b6483d92f343",
+        "previousEditorSha256": "185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714",
+        "candidateEditorSha256": "84128fc56e7a77ee0904b4c4b79b13e9719ebf2fe3fbc34b5a21ed7b9bacf01d",
+        "playerZipSha256": "e4112b18d2a25b0a5ea66a33938ff00a38d3a3e2e2dcfbbebd92c6323af3e230",
+        "playerRuntimeId": "288e3af1a6400224a7230f49c6363e460cdcc088f664c8036650a623c98734b8"
+      }
+    },
+    {
+      "browser": "webkit",
+      "review": [
+        {
+          "title": "discloses a body without a sprite and deduplicated image and audio originals in Player review",
+          "status": "passed",
+          "durationMs": 3153
+        },
+        {
+          "title": "previews the reviewed Player ZIP in a detached tab and downloads the same bytes",
+          "status": "passed",
+          "durationMs": 4424
+        },
+        {
+          "title": "previews the complete included recordings before downloading the same original bytes",
+          "status": "passed",
+          "durationMs": 3457
+        }
+      ],
+      "rollback": {
+        "title": "rolls back the staging editor to the archived b1b1c21 client and recovers Studio data",
+        "status": "passed",
+        "durationMs": 10878,
+        "previousRevision": "b1b1c21b64e357222ff97caea360b6483d92f343",
+        "previousEditorSha256": "185249db1efef302de5131949bea5e5632d8b941f27499b7769485a25cdfa714",
+        "candidateEditorSha256": "84128fc56e7a77ee0904b4c4b79b13e9719ebf2fe3fbc34b5a21ed7b9bacf01d",
+        "playerZipSha256": "684f93ec71863d3f669fad06549c2a05804227a4684a3ae7dca8fdd1a5217eee",
+        "playerRuntimeId": "288e3af1a6400224a7230f49c6363e460cdcc088f664c8036650a623c98734b8"
+      }
+    }
+  ]
+}
