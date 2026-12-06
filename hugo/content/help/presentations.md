@@ -166,6 +166,8 @@ A step set to **Reset to scenario** starts a fresh Score run. Studio keeps the c
 
 In Studio, create the controls you need under **Edit Explore controls** and select them in the Explain step settings. A step with controls can play the model without a Score marker. Select **Pause for experiment** to hold playback while you try a control. Clear it to start or resume playback when entering the step. Changes apply to the captured run and leave the saved starting values intact.
 
+When a saved Score is **Ready**, you can apply Explore values before you play. The opening frame and its cues wait for **Play**.
+
 Include those controls when exporting the Player package. An experiment step can run without a Score marker. If **Pause for experiment** is set, choose **Play** to advance the model. **Reset** returns to the first step with its saved starting values and playback setting and clears any Explore edits you have yet to apply. Open **Model assumptions** by the experiment to read the description included with the model.
 
 ## Link a Chart node to a Score marker

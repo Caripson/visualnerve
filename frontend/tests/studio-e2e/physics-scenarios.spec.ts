@@ -1,13 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { setBehaviorLibrary } from '../../src/behaviors/document';
 import { withStudioProject } from '../../src/studio/authoring';
 import { getStudioProject, type StudioEnvelope } from '../../src/studio/document';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+} from './fixtures';
 
-test('authors a physics scenario and keeps its starting bodies captured through reset and replay', async ({
-  page,
-}) => {
+async function openPhysicsScenarioProject(page: Page) {
   const example = createStudioPhysicsExample('impulse');
   const { behaviorInstances: _behaviorInstances, ...project } = getStudioProject(example)!;
   const graph = withStudioProject(
@@ -15,7 +20,7 @@ test('authors a physics scenario and keeps its starting bodies captured through 
     project,
   );
   const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
-  await openWorkspace(page);
+  const password = await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'model-free-mass-and-impulse.json',
     mimeType: 'application/json',
@@ -25,6 +30,75 @@ test('authors a physics scenario and keeps its starting bodies captured through 
   const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
   await inspector.getByRole('button', { name: 'Physics world', exact: true }).click();
   const author = inspector.getByRole('region', { name: 'Physics scenarios', exact: true });
+  return { graph, password, author };
+}
+
+test('requires reopening a Physics scenario after restoring the same project', async ({
+  page,
+  context,
+}) => {
+  const { graph, password, author } = await openPhysicsScenarioProject(page);
+  const scenarioName = author.getByRole('textbox', { name: 'Scenario name', exact: true });
+  const save = author.getByRole('button', { name: 'Save physics scenario', exact: true });
+  const edit = author.getByRole('button', { name: 'Edit physics scenario', exact: true });
+  await author.getByRole('button', { name: 'Add physics scenario', exact: true }).click();
+  await scenarioName.fill('Both balls present');
+  await save.click();
+  await expect(author.getByText('2 starting bodies', { exact: true })).toBeVisible();
+  const original = authored(await exportStudio(page));
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+
+  await edit.click();
+  await scenarioName.fill('Unsubmitted scenario');
+  const heavyBall = author.getByRole('checkbox', { name: /Heavy ball/ });
+  await heavyBall.uncheck();
+  const title = page.locator('.document-title h1');
+  await title.getByRole('button').click();
+  const rename = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await rename.fill('Physics before restore');
+  await rename.press('Enter');
+  await expect(title).toHaveText('Physics before restore');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(scenarioName).toHaveValue('Unsubmitted scenario');
+  await expect(heavyBall).not.toBeChecked();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(title).toHaveText(graph.diagram.name);
+    if (await save.isVisible()) await save.click();
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(graph.diagram.id);
+    expect(authored(restored)).toEqual(original);
+    await expect(save).toBeHidden();
+    await expect(author.getByText('2 starting bodies', { exact: true })).toBeVisible();
+
+    await edit.click();
+    await expect(scenarioName).toBeFocused();
+    await expect(scenarioName).toHaveValue('Both balls present');
+    await expect(heavyBall).toBeChecked();
+    await scenarioName.fill('Only the light ball');
+    await heavyBall.uncheck();
+    await save.click();
+    const lightId = original.sprites.find(({ name }) => name === 'Light ball')!.bodyId;
+    expect(authored(await exportStudio(page)).physicsScenarios).toEqual([
+      {
+        id: original.physicsScenarios![0].id,
+        name: 'Only the light ball',
+        initialBodyIds: [lightId],
+      },
+    ]);
+  } finally {
+    await sibling.close();
+  }
+});
+
+test('authors a physics scenario and keeps its starting bodies captured through reset and replay', async ({
+  page,
+}) => {
+  const { author } = await openPhysicsScenarioProject(page);
   await author.getByRole('button', { name: 'Add physics scenario', exact: true }).click();
   const name = author.getByRole('textbox', { name: 'Scenario name', exact: true });
   await expect(name).toBeFocused();

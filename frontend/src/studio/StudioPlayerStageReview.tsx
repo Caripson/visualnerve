@@ -230,9 +230,16 @@ export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 
     () => (reviewOpen ? stagePlacements(project) : undefined),
     [reviewOpen, project],
   );
+  const frame = project.stageFrame;
 
   return (
     <>
+      {frame && (
+        <p>
+          Stage frame · {frame.widthPx} × {frame.heightPx} px · Background{' '}
+          <code>{frame.background}</code>
+        </p>
+      )}
       {members.length > 0 && (
         <details onToggle={(event) => setTextOpen(event.currentTarget.open)}>
           <summary>Included Stage text ({members.length})</summary>
@@ -255,7 +262,7 @@ export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 
                     <StagePlacement
                       key={sprite.id}
                       sprite={sprite}
-                      frame={project.stageFrame}
+                      frame={frame}
                       spans={placements.positions.get(sprite.id)}
                     />
                   ))}
@@ -273,7 +280,7 @@ export function StudioPlayerStageReview({ project }: { project: StudioProjectV1 
               <ArtworkCastReview
                 key={member.id}
                 member={member}
-                frame={project.stageFrame}
+                frame={frame}
                 placements={placements}
               />
             ))}

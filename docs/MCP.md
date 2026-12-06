@@ -576,7 +576,7 @@ Each step temporarily shows its Charts or Stage view in the connected browser. T
 
 An `explainStep.upsert` action can include `step.exploreControlIds` to select and order the step’s saved experiment controls. Read the list through `GET /studio` and use `explore-set` on the active run to change the captured value. Before deleting a referenced control, retarget or remove the step’s reference. The package review applies the explicit export selection to the step’s list. [Explain step authoring](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
-When `capabilities.exploreAdmission` is true, `explore-set` returns the worker’s `acceptedExploreTick`. An identical retry with the same reserved `operationId` returns the original result. Poll the run for applied values and the input journal. [Explore run controls](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+When `capabilities.exploreAdmission` is true, `explore-set` returns the worker’s `acceptedExploreTick`. An identical retry with the same reserved `operationId` returns the original result. Poll the run for applied values and the input journal. A Ready run with an authored Score applies Explore values while its first cue waits for Play. [Explore run controls](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 When `capabilities.decimalExploreValues` is true, `behavior.binding.upsert` accepts a JSON number for a Studio v4 parameter declared as `decimal`. A script can use that parameter, a decimal literal or a decimal local in `set control`. The captured control determines the permitted range, increments or choices. [Studio script bindings](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 

@@ -1565,6 +1565,10 @@ test('preserves a published Stage frame without artwork in preview and offline P
   await expect(
     included.getByText(`Scenes included · ${opening.name}`, { exact: true }),
   ).toBeVisible();
+  await expect(
+    included.getByText('Stage frame · 400 × 160 px · Background #295a81', { exact: true }),
+  ).toBeVisible();
+  await expect(included.getByText(/^Included Stage artwork/)).toHaveCount(0);
   const { tab, player: previewPlayer } = await preview(context, dialog, graph.diagram.name);
   await expect(
     previewPlayer.getByRole('heading', { name: graph.diagram.name, level: 1 }),
@@ -1593,6 +1597,17 @@ test('preserves a published Stage frame without artwork in preview and offline P
   await expectFrame(previewPlayer.getByRole('region', { name: 'Stage', exact: true }));
   await tab.close();
   await page.close();
+
+  const hosted = await servePackage(files, true);
+  const fresh = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const audience = await fresh.newPage();
+    await audience.goto(hosted.url);
+    await expectFrame(audience.getByRole('region', { name: 'Stage', exact: true }));
+  } finally {
+    await fresh.close();
+    await hosted.close();
+  }
 
   const hosting = await servePackage(files, false);
   const viewer = await browser.newContext({ serviceWorkers: 'block' });

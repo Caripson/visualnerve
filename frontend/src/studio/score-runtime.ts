@@ -217,6 +217,7 @@ export class StudioScoreRuntime {
   private log = new BoundedRing<StudioScoreTraceRow>(studioScoreLimits.traceRows);
   private liveWaits: StudioScoreWait[] = [];
   private tick = 0;
+  private openingTick = 0;
   private sequence = 0;
   private arrivalOrdinal = 0;
   private held: boolean;
@@ -300,7 +301,15 @@ export class StudioScoreRuntime {
 
   nextBoundaryTick(): number | undefined {
     if (this.fault) return undefined;
-    return this.arrivalOrdinal === 0 ? 0 : this.automaticTick;
+    return this.started ? this.automaticTick : this.openingTick;
+  }
+
+  get started(): boolean {
+    return this.arrivalOrdinal > 0;
+  }
+
+  deferOpeningThrough(tick: number) {
+    if (!this.started) this.openingTick = Math.max(this.openingTick, tick + 1);
   }
 
   get pendingAutomaticBehaviorCause() {
@@ -317,7 +326,7 @@ export class StudioScoreRuntime {
       ...structuredClone(this.projection),
       tick: this.tick,
       arrivalOrdinal: this.arrivalOrdinal,
-      started: this.arrivalOrdinal > 0,
+      started: this.started,
       held: this.held,
       waits: structuredClone(this.liveWaits),
       ...(nextBoundaryTick === undefined ? {} : { nextBoundaryTick }),
@@ -338,6 +347,7 @@ export class StudioScoreRuntime {
     this.log = new BoundedRing(studioScoreLimits.traceRows);
     this.liveWaits = [];
     this.tick = 0;
+    this.openingTick = 0;
     this.sequence = 0;
     this.arrivalOrdinal = 0;
     this.held = this.initialHold;
@@ -358,6 +368,8 @@ export class StudioScoreRuntime {
       throw new RangeError('Score requires a new, nonnegative integer boundary tick.');
     }
     const due = this.nextBoundaryTick();
+    if (!this.started && tick < this.openingTick)
+      throw new RangeError(`Score opening at ${this.openingTick} is still deferred.`);
     if (due !== undefined && tick > due)
       throw new RangeError(`Score boundary ${due} is still due.`);
     this.tick = tick;
@@ -379,7 +391,7 @@ export class StudioScoreRuntime {
       cueHops: 0,
     };
 
-    if (this.arrivalOrdinal === 0) {
+    if (!this.started) {
       const markerId = this.initialMarker;
       this.arrive(boundary, this.initial.position, {
         via: 'start',

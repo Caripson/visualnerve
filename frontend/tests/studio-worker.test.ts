@@ -95,6 +95,93 @@ function exploreCapture(): StudioRunCapture {
 }
 
 describe('Studio worker boundary adapter', () => {
+  it('replays a deferred authored Score opening when Play arrives during a sliced Explore edit', () => {
+    const config = capture([cueAtNormal(0)], 0);
+    config.model = createBasicModel({ particles: 800, processingSeconds: 0.01 });
+    config.project.exploreControls = [rateControl];
+    config.queueSignals = queueSignals;
+    const original = new StudioWorkerRun(config);
+    const history = new StudioReplayHistory();
+    expect(() => history.prepare(original)).toThrow('after the Studio run has started');
+
+    expect(
+      history.apply(original, {
+        kind: 'studio-input',
+        intent: { kind: 'explore-set', controlId: rateControl.id, value: 0 },
+      }),
+    ).toBe(0);
+    expect(original.replayCheckpoint()).toEqual({
+      through: -1,
+      boundary: { tick: 0, nativeSlices: 1 },
+    });
+    history.apply(original, { kind: 'studio-play' });
+    while (!original.advance(0)) {}
+    expect(original.state()).toMatchObject({
+      tick: 0,
+      score: { started: false, position: normal(0), nextBoundaryTick: 1 },
+      trace: [],
+      explore: { values: { [rateControl.id]: 0 } },
+    });
+
+    expect(original.advance(1)).toBe(true);
+    history.apply(original, { kind: 'studio-pause' });
+    const played = original.state();
+    expect(played).toMatchObject({
+      status: 'paused',
+      tick: 1,
+      score: { started: true, position: rush(4) },
+      inputs: [{ tick: 0, intent: { kind: 'explore-set', controlId: rateControl.id, value: 0 } }],
+    });
+    expect(played.trace).toContainEqual(
+      expect.objectContaining({ kind: 'arrival', tick: 1, via: 'start' }),
+    );
+    expect(played.trace).toContainEqual(
+      expect.objectContaining({ kind: 'arrival', tick: 1, via: 'signal' }),
+    );
+    const replay = history.prepare(original);
+    let verified = false;
+    for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.verification).toEqual({ version: 1, tick: 1, commandCount: 3, inputCount: 1 });
+    expect(replay.candidate.replayProjection()).toEqual(original.replayProjection());
+
+    original.reset();
+    expect(original.state()).toMatchObject({
+      score: { started: false, nextBoundaryTick: 0 },
+      trace: [],
+      inputs: [],
+    });
+    original.play();
+    while (!original.advance(0)) {}
+    expect(original.state().trace[0]).toMatchObject({ kind: 'arrival', tick: 0, via: 'start' });
+  });
+
+  it('keeps Explain and newly accepted Score inputs behind all admitted Ready Explore edits', () => {
+    const config = capture([cueAtNormal(0)], 0);
+    config.model = createBasicModel({ particles: 800, processingSeconds: 0.01 });
+    config.project.exploreControls = [rateControl];
+    const run = new StudioWorkerRun(config);
+    const edit = (value: number) =>
+      run.input({ kind: 'explore-set', controlId: rateControl.id, value });
+    expect(edit(0)).toBe(0);
+    expect(edit(180_000)).toBe(3);
+    expect(run.replayCheckpoint()).toMatchObject({ boundary: { tick: 0 } });
+    expect(run.enterExplainMarker(undefined, true)).toBe(4);
+    expect(run.input({ kind: 'hold' })).toBe(4);
+    while (!run.advance(4)) {}
+    expect(run.state()).toMatchObject({
+      status: 'paused',
+      tick: 4,
+      score: { started: true, position: normal(0), held: true },
+      inputs: [
+        { tick: 0, intent: { kind: 'explore-set', value: 0 } },
+        { tick: 3, intent: { kind: 'explore-set', value: 180_000 } },
+        { tick: 4, intent: { kind: 'hold' } },
+      ],
+    });
+    expect(run.state().trace[0]).toMatchObject({ kind: 'arrival', tick: 4, via: 'start' });
+  });
+
   it('replays commands admitted during sliced native work and preserves the paused input queue', () => {
     const config = capture();
     config.project.scenes[0].frameCount = 2;

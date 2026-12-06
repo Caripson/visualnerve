@@ -2,7 +2,14 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+} from './fixtures';
 
 const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
 const title = 'Studio · Shared Cast and two sprites';
@@ -34,6 +41,60 @@ async function exportFrame(page: Page, format: 'png' | 'svg', transparent = fals
   await expect(dialog).toBeHidden();
   return contents;
 }
+
+test('discards unsaved Stage frame settings after restoring the same project', async ({
+  page,
+  context,
+}) => {
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  const projectTitle = page.locator('.document-title h1');
+  await expect(projectTitle).toHaveText(title);
+  const frame = await setStageFrame(page);
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  const original = await exportStudio(page);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const form = page.getByRole('form', { name: 'Stage frame', exact: true });
+  const width = form.getByLabel('Frame width (px)');
+  const background = form.getByRole('combobox', { name: 'Background', exact: true });
+  const save = form.getByRole('button', { name: 'Save frame', exact: true });
+  await width.fill('500');
+  await background.selectOption('transparent');
+  await projectTitle.getByRole('button').click();
+  const rename = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await rename.fill('Working Stage frame');
+  await rename.press('Enter');
+  await expect(projectTitle).toHaveText('Working Stage frame');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(width).toHaveValue('500');
+  await expect(background).toHaveValue('transparent');
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(projectTitle).toHaveText(title);
+    await save.click();
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(original.graph.diagram.id);
+    expect(authored(restored)).toEqual(authored(original));
+    await expect(width).toHaveValue(String(expectedFrame.widthPx));
+    await expect(background).toHaveValue('solid');
+    await expect(frame).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+
+    await width.fill('360');
+    await background.selectOption('transparent');
+    await save.click();
+    expect(authored(await exportStudio(page)).stageFrame).toEqual({
+      ...expectedFrame,
+      widthPx: 360,
+      background: 'transparent',
+    });
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('centers untimed Cast artwork on Stage without clipping its original', async ({ page }) => {
   await openWorkspace(page);

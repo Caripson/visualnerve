@@ -63,6 +63,7 @@ const limits = {
 const exploreScene = { id: '00000000-0000-4000-8000-000000000348', name: 'Explore', frameCount: 1 };
 const nextPhysicsBoundary = (tick: number) =>
   Math.ceil(tick / studioPhysicsStepTicks) * studioPhysicsStepTicks;
+type BehaviorSignal = StudioPhysicsContactSignal | StudioSpriteMessageSignal;
 type QueuedInput = {
   tick: number;
   intent: StudioRuntimeIntent;
@@ -133,6 +134,8 @@ export class StudioWorkerRun {
   private completedThrough = -1;
   private boundary: Boundary | undefined;
   private pressureHigh = false;
+  private openingQueueSignals: StudioScoreIntent[] = [];
+  private openingBehaviorSignals: BehaviorSignal[] = [];
   private pending: QueuedInput[] = [];
   private spriteMessages: PendingStudioSpriteMessage[] = [];
   private spriteMessageSequence = 0;
@@ -198,6 +201,10 @@ export class StudioWorkerRun {
     return this.pauseAfterExplore;
   }
 
+  private get scoreOpeningFloor() {
+    return this.score.started ? 0 : (this.score.nextBoundaryTick() ?? 0);
+  }
+
   replayCheckpoint(): StudioReplayCheckpoint {
     const boundary = this.boundary;
     return {
@@ -220,6 +227,8 @@ export class StudioWorkerRun {
       spriteMessages: this.spriteMessages,
       spriteMessageSequence: this.spriteMessageSequence,
       pressureHigh: this.pressureHigh,
+      openingQueueSignals: this.openingQueueSignals,
+      openingBehaviorSignals: this.openingBehaviorSignals,
       physicsScene: this.physicsScene,
       addedBodyContactDepths: [...this.addedBodyContactDepths],
       pendingAutomaticBehaviorCause: this.score.pendingAutomaticBehaviorCause,
@@ -310,6 +319,7 @@ export class StudioWorkerRun {
     if (intent.kind === 'explore-set' && (!this.running || this.pauseAfterExplore !== undefined)) {
       this.pauseAfterExplore = tick;
       this.deferPausedInputs(tick);
+      if (this.capture.project.scenes.length) this.score.deferOpeningThrough(tick);
       this.status = 'running';
       this.advance(tick);
     }
@@ -372,6 +382,7 @@ export class StudioWorkerRun {
       const afterExperiment =
         intent.kind === 'explore-set' ? 0 : (this.pauseAfterExplore ?? -1) + 1;
       tick = Math.max(tick, last, afterExperiment);
+      if (intent.kind !== 'explore-set') tick = Math.max(tick, this.scoreOpeningFloor);
     }
     if (intent.kind === 'explore-set') {
       validateStudioExploreValue(
@@ -481,7 +492,7 @@ export class StudioWorkerRun {
       throw new StorageError(422, 'Choose a Score marker from the captured run.');
     const tick =
       markerId === undefined
-        ? (this.boundary?.tick ?? this.completedThrough) + 1
+        ? Math.max((this.boundary?.tick ?? this.completedThrough) + 1, this.scoreOpeningFloor)
         : this.input({ kind: 'goto', markerId });
     this.leavePreview();
     this.play();
@@ -535,6 +546,8 @@ export class StudioWorkerRun {
     this.boundary = undefined;
     this.pending = [];
     this.spriteMessages = [];
+    this.openingQueueSignals = [];
+    this.openingBehaviorSignals = [];
     this.pauseRequested = false;
     this.pauseAfterTick = undefined;
     this.pauseAfterExplore = undefined;
@@ -876,7 +889,7 @@ export class StudioWorkerRun {
     );
     const journalStart = this.inputs.length;
     const inputs = this.takeScoreInputs(tick);
-    const behaviorSignals: (StudioPhysicsContactSignal | StudioSpriteMessageSignal)[] = [];
+    const behaviorSignals: BehaviorSignal[] = [];
     if (physics && this.physics) {
       const contacts = this.physics.step(
         tick,
@@ -950,22 +963,46 @@ export class StudioWorkerRun {
       }
     }
 
-    // Queue observations arrive in native event order. Accepted inputs keep their own order.
-    if (
-      signals.length ||
-      inputs.length ||
-      behaviorSignals.length ||
-      this.score.nextBoundaryTick() === tick
-    ) {
-      const { snapshot, processedIntents } = this.score.step(
-        tick,
-        [...signals, ...inputs],
-        behaviorSignals,
-      );
-      if (snapshot.fault) {
-        this.keepAppliedInputs(journalStart, Math.max(0, (processedIntents ?? 0) - signals.length));
-        this.halt(snapshot.fault.message, snapshot.fault.behavior);
+    const scoreTick = this.score.nextBoundaryTick();
+    const openingDeferred = !this.score.started && scoreTick !== undefined && tick < scoreTick;
+    // Explore can advance the model in Ready. Hold its Score signals until the first arrival.
+    if (this.openingQueueSignals.length + signals.length > limits.signalsPerBoundary) {
+      this.keepAppliedInputs(journalStart, 0);
+      this.halt(`Studio exceeded ${limits.signalsPerBoundary} queue signals at tick ${tick}.`);
+      return;
+    }
+    if (openingDeferred) {
+      if (this.openingBehaviorSignals.length + behaviorSignals.length > limits.signalsPerBoundary) {
+        this.keepAppliedInputs(journalStart, 0);
+        this.halt(
+          `Studio exceeded ${limits.signalsPerBoundary} deferred Behavior signals before Score opened.`,
+        );
         return;
+      }
+      this.openingQueueSignals.push(...signals);
+      this.openingBehaviorSignals.push(...behaviorSignals);
+    } else {
+      // Queue observations arrive in native event order. Accepted inputs keep their own order.
+      const queueSignals = this.openingQueueSignals.length
+        ? this.openingQueueSignals.splice(0).concat(signals)
+        : signals;
+      const effects = this.openingBehaviorSignals.length
+        ? this.openingBehaviorSignals.splice(0).concat(behaviorSignals)
+        : behaviorSignals;
+      if (queueSignals.length || inputs.length || effects.length || scoreTick === tick) {
+        const { snapshot, processedIntents } = this.score.step(
+          tick,
+          [...queueSignals, ...inputs],
+          effects,
+        );
+        if (snapshot.fault) {
+          this.keepAppliedInputs(
+            journalStart,
+            Math.max(0, (processedIntents ?? 0) - queueSignals.length),
+          );
+          this.halt(snapshot.fault.message, snapshot.fault.behavior);
+          return;
+        }
       }
     }
     if (tick === this.horizonTick) {
@@ -974,6 +1011,8 @@ export class StudioWorkerRun {
       this.physics?.releaseForces();
       this.pending = [];
       this.spriteMessages = [];
+      this.openingQueueSignals = [];
+      this.openingBehaviorSignals = [];
       this.score.clearPendingAutomaticBehaviorCause();
       this.status = 'completed';
     }
@@ -1002,6 +1041,8 @@ export class StudioWorkerRun {
     this.message = message;
     this.pending = [];
     this.spriteMessages = [];
+    this.openingQueueSignals = [];
+    this.openingBehaviorSignals = [];
     this.score.clearPendingAutomaticBehaviorCause();
     this.physics?.releaseForces();
     this.pauseAfterExplore = undefined;

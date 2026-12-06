@@ -56,7 +56,7 @@ If the active span has position keyframes, the selected sprite shows its motion 
 
 Drag the right or bottom handle of a selected, unlocked sprite to set its width or height. With a handle focused, use its arrow keys for one-pixel steps or hold **Shift** for ten pixels. Press **Escape** during a drag to cancel. Resize changes that sprite and keeps its Score timing. If a keyframe or binding controls its position, enter the dimensions in Inspector.
 
-When another tab restores the project from a backup, Inspector shows the restored values. Enter any changes you still want to make in the restored project.
+When another tab restores the project from a backup, Inspector shows the restored sprite and presentation frame values. Enter any changes you still want to make in the restored project.
 
 Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member. New video placements take their size from the video in Cast, scaled proportionally to fit within 480 × 480 pixels.
 

@@ -6788,6 +6788,144 @@ test('verifies a paused Studio replay through UI, REST and MCP and resumes its p
   }
 });
 
+test('keeps authored Score Ready while applying Explore values through Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const envelope: StudioEnvelope = JSON.parse(await readFile(queue, 'utf8'));
+  const { graph } = envelope;
+  const title = 'Explore before opening Score';
+  graph.diagram.name = title;
+  const project = getStudioProject(graph)!;
+  const [{ id: sceneId }] = project.scenes;
+  const work = graph.simulation!.nodes.find(({ type }) => type === 'work')!;
+  const control: StudioExploreControl = {
+    id: randomUUID(),
+    label: 'Staffing',
+    help: 'Change the service desk capacity.',
+    unit: 'workers',
+    input: { kind: 'number', initial: 1, min: 1, max: 5, step: 1 },
+    target: { kind: 'work-capacity', nodeId: work.id },
+  };
+  const marker = { id: randomUUID(), sceneId, frame: 20, name: 'Opening jump destination' };
+  const cueId = randomUUID();
+  envelope.graph = withStudioProject(graph, {
+    ...project,
+    exploreControls: [control],
+    markers: [marker],
+    cues: [
+      { id: cueId, sceneId, frame: 0, action: { kind: 'goto', markerId: marker.id } },
+      { id: randomUUID(), sceneId, frame: 20, action: { kind: 'wait', signal: 'after-opening' } },
+    ],
+  });
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explore-before-opening-score.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const runs = `${studio}/runs`;
+    const saved = await rest<StudioDocument>(studio);
+    const started = await rest<Run>(
+      runs,
+      'POST',
+      { baseVersion: saved.baseVersion, durationSeconds: 30, seed: 42 },
+      201,
+    );
+    const run = `${runs}/${started.id}`;
+    const controls = `${run}/controls`;
+    const read = () => rest<Run>(run);
+    const panel = page.getByRole('region', { name: 'Score controls', exact: true });
+    const mode = page.getByRole('group', { name: 'Studio mode', exact: true });
+    const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    const ready = {
+      status: 'paused',
+      score: { started: false, position: { sceneId, frame: 0 } },
+      trace: [],
+    };
+    await expect
+      .poll(async () => (await read()).state)
+      .toMatchObject({ ...ready, tick: 0, inputs: [] });
+    const setStaffing = (value: number) => ({ kind: 'explore-set', controlId: control.id, value });
+    for (const [value, tick, send] of [
+      [2, 0, undefined],
+      [3, 3, rest],
+      [4, 6, mcp],
+    ] as const) {
+      if (send) {
+        await send(controls, 'POST', setStaffing(value));
+      } else {
+        await mode.getByRole('button', { name: 'Explore', exact: true }).click();
+        const controls = inspector.getByRole('region', { name: 'Explore controls', exact: true });
+        await controls
+          .getByRole('spinbutton', { name: 'Staffing value', exact: true })
+          .fill(String(value));
+        await controls.getByRole('button', { name: 'Apply Staffing', exact: true }).click();
+        await expect
+          .poll(async () => (await read()).state?.explore?.values[control.id])
+          .toBe(value);
+        await mode.getByRole('button', { name: 'Build', exact: true }).click();
+      }
+      await expect(panel.getByText('Ready', { exact: true })).toBeVisible();
+      const applied = await read();
+      expect(applied.state).toMatchObject({
+        ...ready,
+        tick,
+        score: { ...ready.score, nextBoundaryTick: tick + 1 },
+        explore: { values: { [control.id]: value }, pendingValues: {} },
+      });
+      expect(applied.state?.inputs.at(-1)).toMatchObject({ tick, intent: setStaffing(value) });
+      expect(await mcp<Run>(run)).toEqual(applied);
+    }
+    await expect(panel.getByRole('button', { name: 'Verify replay', exact: true })).toBeDisabled();
+    for (const send of [rest, mcp]) await send(controls, 'POST', { kind: 'replay' }, 409);
+
+    const play = panel.getByRole('button', { name: 'Play', exact: true });
+    await play.click();
+    await expect(panel.getByText('Waiting for after-opening', { exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect.poll(async () => (await read()).status).toBe('paused');
+    const paused = (await read()).state!;
+    expect(paused.score).toMatchObject({ started: true, position: { sceneId, frame: 20 } });
+    expect(paused.trace).toContainEqual(
+      expect.objectContaining({ kind: 'arrival', tick: 7, via: 'start' }),
+    );
+    expect(paused.trace).toContainEqual(expect.objectContaining({ kind: 'cue', tick: 7, cueId }));
+    expect(paused.trace).toContainEqual(
+      expect.objectContaining({ kind: 'arrival', tick: 7, via: 'goto', markerId: marker.id }),
+    );
+    for (const send of [rest, mcp]) {
+      const replayed = await send<Run>(controls, 'POST', { kind: 'replay' });
+      expect(replayed.state).toEqual(paused);
+      expect(replayed.lastReplay).toMatchObject({ tick: paused.tick, inputCount: 3 });
+    }
+    const reset = await rest<Run>(controls, 'POST', { kind: 'reset' });
+    expect(reset.state).toMatchObject({ ...ready, tick: 0, inputs: [] });
+    expect((await rest<StudioDocument>(studio)).baseVersion).toBe(saved.baseVersion);
+    await play.click();
+    await expect(panel.getByText('Waiting for after-opening', { exact: true })).toBeVisible();
+    expect((await read()).state?.trace[0]).toMatchObject({
+      kind: 'arrival',
+      tick: 0,
+      via: 'start',
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('replays a markerless redundancy run exactly through REST and MCP', async ({
   page,
   playwright,

@@ -760,6 +760,7 @@ function StudioWorkspaceView({
     setScoreClipboard(undefined);
     setScoreActionStatus(undefined);
     setScoreEditError('');
+    setFrameError('');
   }, [documentSession]);
   const [removalRequest, setRemovalRequest] = useState<{
     target: StudioRemoval;
@@ -3947,6 +3948,7 @@ function StudioWorkspaceView({
             )}
           </div>
           <StudioPhysicsScenariosPanel
+            key={documentSession}
             project={project}
             editable={editable}
             picker={physicsScenarioPicker}
@@ -4005,7 +4007,7 @@ function StudioWorkspaceView({
           )}
         </section>
         <StudioStageFramePanel
-          key={project?.stageFrame ? JSON.stringify(project.stageFrame) : 'unframed'}
+          key={`${documentSession}:${project?.stageFrame ? JSON.stringify(project.stageFrame) : 'unframed'}`}
           frame={project?.stageFrame}
           disabled={!editable || !!run}
           error={frameError}
