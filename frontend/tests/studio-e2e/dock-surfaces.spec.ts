@@ -902,6 +902,20 @@ test('keeps Window keyboard focus between compact and desktop Studio layouts', a
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(desktopWindow).toBeVisible();
   await expect(brand).toBeFocused();
+
+  await desktopWindow.press('Enter');
+  await page.getByText('Arrange surfaces', { exact: true }).press('Enter');
+  const stagePlacement = page.getByRole('combobox', { name: 'Stage placement', exact: true });
+  await stagePlacement.focus();
+  await expect(stagePlacement).toBeFocused();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(stagePlacement).toBeHidden();
+  await expect(compactWindow).toHaveAttribute('aria-expanded', 'true');
+  await expect(compactWindow).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(compactWindow).toHaveAttribute('aria-expanded', 'false');
+  await expect(compactWindow).toBeFocused();
 });
 
 test.describe('Studio surface touch', () => {

@@ -306,7 +306,7 @@ interface StudioDockProps {
 }
 
 type Bounds = Pick<FloatingRect, 'width' | 'height'>;
-type DockFocus = { element: HTMLElement; id: StudioPanelId | SurfaceId };
+type DockFocus = { element: HTMLElement; id: StudioPanelId | SurfaceId | 'window' };
 type GestureKind = 'dock-size' | 'float-size' | 'panel-move';
 interface Gesture {
   id: StudioPanelId;
@@ -597,6 +597,7 @@ export function StudioDock({
     let previous = initialDockDimensions;
     const dockFocus = (target: EventTarget | null): DockFocus | undefined => {
       if (!(target instanceof HTMLElement)) return undefined;
+      if (windowPicker.current?.contains(target)) return { element: target, id: 'window' };
       if (stagePane.current?.contains(target) || surfaceSwitchers.current.stage === target)
         return { element: target, id: 'stage' };
       if (chartsPane.current?.contains(target) || surfaceSwitchers.current.charts === target)
@@ -634,7 +635,7 @@ export function StudioDock({
           if (focused.id === 'stage' || focused.id === 'charts') {
             setCompactPanel(undefined);
             setCompactSurface(focused.id);
-          } else setCompactPanel(focused.id);
+          } else if (focused.id !== 'window') setCompactPanel(focused.id);
         }
         resizeFocus.current = focused;
       }
@@ -752,6 +753,11 @@ export function StudioDock({
         }
         return;
       }
+    }
+    if (focus.id === 'window') {
+      const button = windowButton.current;
+      if (button?.getAttribute('aria-expanded') === 'true') button.focus({ preventScroll: true });
+      return;
     }
     const fallback =
       focus.id === 'charts' || focus.id === 'stage'

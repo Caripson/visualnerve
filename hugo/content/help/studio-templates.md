@@ -62,7 +62,7 @@ When the workspace becomes compact, the panel or canvas you are using stays visi
 
 In **Window → Arrange panels**, keyboard focus moves to **Panel placement** after **Separate tab** or when grouping uses the last available target. Press **Escape** to close the menu and return focus to **Window**.
 
-When the workspace changes between compact and desktop layouts, **Window** keeps its current keyboard focus. If its menu is open, you can continue from the same control and press **Escape** to return to the menu button.
+When the workspace changes between compact and desktop layouts, **Window** keeps focus on the current control while it is available. If the control disappears in the new layout, focus moves to the **Window** button. Press **Escape** to close the open menu.
 
 When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work.
 
