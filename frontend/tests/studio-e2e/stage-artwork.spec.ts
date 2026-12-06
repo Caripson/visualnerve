@@ -362,12 +362,12 @@ test.describe('Stage touch input', () => {
         await page.mouse.up();
       }
     }
-    const dialog = page.getByRole('dialog', { name: 'Add button to Stage', exact: true });
-    await dialog
+    const inline = stage.getByRole('form', { name: 'Add button to Stage', exact: true });
+    await inline
       .getByRole('textbox', { name: 'Button label', exact: true })
       .fill('Landscape action');
-    await dialog.getByRole('button', { name: 'Create content', exact: true }).tap();
-    await expect(dialog).toBeHidden();
+    await inline.getByRole('button', { name: 'Create content', exact: true }).tap();
+    await expect(inline).toBeHidden();
     await expect(
       stage.getByRole('button', { name: 'Select sprite Landscape action', exact: true }),
     ).toBeVisible();

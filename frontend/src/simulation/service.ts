@@ -108,6 +108,10 @@ export interface StudioSimulationView {
   model: SimulationModel;
   options: ExecutionOptions;
   physicsScenarioId?: string;
+  opening: Pick<
+    StudioSimulationStart,
+    'start' | 'queueSignals' | 'seed' | 'durationSeconds' | 'useModelBehaviors'
+  >;
   spriteActivationIds?: ReadonlySet<string>;
   spriteActivationIndex?: StudioSpriteActivationIndex;
   state?: StudioRunState;
@@ -731,6 +735,13 @@ export class SimulationService {
           ...(capture.physicsScenarioId === undefined
             ? {}
             : { physicsScenarioId: capture.physicsScenarioId }),
+          opening: {
+            start: capture.start,
+            queueSignals: capture.queueSignals,
+            seed: input.seed,
+            durationSeconds: input.durationSeconds,
+            useModelBehaviors: input.useModelBehaviors,
+          },
           spriteActivationIds: new Set(spriteActivationIndex.bySprite.keys()),
           spriteActivationIndex,
         },

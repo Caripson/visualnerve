@@ -175,6 +175,7 @@ it('exports unscheduled artwork from an Explore-only run without an authored Sco
       stageChart: captureStudioStageChart(graph, project),
       model,
       options,
+      opening: {},
       state,
     },
   });

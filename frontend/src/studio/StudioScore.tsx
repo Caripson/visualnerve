@@ -1516,11 +1516,19 @@ export function StudioScore({
     setSelectedAudioId(usageClipId);
     setRevealedCastAudioId(effectsLanesHidden ? usageClipId : undefined);
     setSelectedChannelId(undefined);
+    onSelectChannel?.();
     setSpanSelection(undefined);
     setSelectedPoint(undefined);
     setKeyframeSelection(undefined);
     setSelectionError('');
-  }, [effectsLanesHidden, usageClipId, usageInScene, setKeyframeSelection, setSpanSelection]);
+  }, [
+    effectsLanesHidden,
+    onSelectChannel,
+    usageClipId,
+    usageInScene,
+    setKeyframeSelection,
+    setSpanSelection,
+  ]);
   const visibleAudioClips = effectsLanesHidden
     ? audioClips.filter(({ id }) => id === revealAudioId)
     : audioClips;
@@ -1539,6 +1547,7 @@ export function StudioScore({
       setSelectedAudioId(undefined);
       setSelectedPoint(undefined);
       setSelectedChannelId(undefined);
+      onSelectChannel?.();
     }
     const controls = port.querySelectorAll<HTMLButtonElement>('[data-keyframe-id]');
     const control = [...controls].find(({ dataset }) => dataset.keyframeId === selectedKeyframeId);
@@ -1553,7 +1562,7 @@ export function StudioScore({
         ? target.top - viewport.top
         : Math.max(0, target.bottom - viewport.bottom);
     if (dx || dy) port.scrollBy(dx, dy);
-  }, [keyframeSelection, selectedAudioId, selectedKeyframeId]);
+  }, [keyframeSelection, onSelectChannel, selectedAudioId, selectedKeyframeId]);
   const keyframeTracks = useMemo(
     () => projectTracks?.filter(({ spanId }) => spanId === primarySpanId) ?? [],
     [projectTracks, primarySpanId],

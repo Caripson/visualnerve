@@ -780,6 +780,85 @@ test('runs a markerless controlled Explain step and resumes after an experiment 
   await expect.poll(elapsed).toBeGreaterThan(0.15);
 });
 
+test('restarts markerless Studio Explain at the opening scenario after a later Score reset', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const [load] = project.exploreControls!;
+  const openingSceneId = crypto.randomUUID();
+  const laterSceneId = crypto.randomUUID();
+  const laterMarkerId = crypto.randomUUID();
+  graph.simulation!.scenarios = [
+    { id: 'opening', name: 'Opening scenario', overrides: {} },
+    { id: 'later', name: 'Later scenario', overrides: {} },
+  ];
+  project.scenes = [
+    { id: openingSceneId, name: 'Opening timeline', frameCount: 60 },
+    { id: laterSceneId, name: 'Later timeline', frameCount: 60 },
+  ];
+  project.markers = [{ id: laterMarkerId, sceneId: laterSceneId, name: 'Later start', frame: 30 }];
+  const opening = {
+    id: crypto.randomUUID(),
+    title: 'Opening experiment',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    exploreControlIds: [load.id],
+    pauseForExperiment: true,
+  } satisfies StudioExplainStep;
+  project.explainSteps = [
+    opening,
+    {
+      ...opening,
+      id: crypto.randomUUID(),
+      title: 'Later experiment',
+      score: { markerId: laterMarkerId, mode: 'reset', scenarioId: 'later' },
+    },
+  ];
+  const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'markerless-explain-restart.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  await score
+    .getByRole('combobox', { name: 'Score scenario', exact: true })
+    .selectOption('opening');
+  const explain = await openExplain(page);
+  await explain.getByRole('button', { name: 'Preview saved step', exact: true }).click();
+  const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+  const current = player.locator('.presentation-current');
+  const scenario = player.locator('[aria-label="Live Studio values"]');
+  const value = player.getByRole('spinbutton', { name: 'Offered load value' });
+  await expect(current).toHaveText(opening.title);
+  await expect(scenario.getByText('Opening scenario', { exact: true })).toBeVisible();
+  await expect(score.getByText('Live frame 0', { exact: true })).toBeVisible();
+  await expect(value).toHaveValue('3600');
+
+  await player.getByRole('button', { name: 'Next Explain step', exact: true }).click();
+  await expect(current).toHaveText('Later experiment');
+  await expect(scenario.getByText('Later scenario', { exact: true })).toBeVisible();
+  await expect(score.getByText(/^Live frame 30/)).toBeVisible();
+  await value.fill('5400');
+  await player.getByRole('button', { name: 'Apply Offered load' }).click();
+  await expect(player.getByText('5400 items/hour', { exact: true })).toBeVisible();
+  await player.getByRole('button', { name: 'Previous Explain step', exact: true }).click();
+  await expect(current).toHaveText(opening.title);
+  await expect(scenario.getByText('Later scenario', { exact: true })).toBeVisible();
+  await expect(score.getByText(/^Live frame 30/)).toBeVisible();
+  await expect(value).toHaveValue('5400');
+
+  await player.getByRole('button', { name: 'Restart Explain', exact: true }).click();
+  await expect(current).toHaveText(opening.title);
+  await expect(player).toHaveAttribute('data-status', 'paused');
+  await expect(scenario.getByText('Opening scenario', { exact: true })).toBeVisible();
+  await expect(score.getByText('Live frame 0', { exact: true })).toBeVisible();
+  await expect(value).toHaveValue('3600');
+});
+
 test('opening Explain clears preview modes and restores the workspace from Stage fullscreen', async ({
   page,
 }) => {

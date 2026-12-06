@@ -28,6 +28,7 @@ export type ScoreRange = Pick<ScoreSpan, 'channelId' | 'firstFrame' | 'endFrame'
 export type StudioStageScoreTarget = {
   sceneId?: string;
   channelId?: string;
+  selectedSpriteChannelId?: string;
   frame: number;
   stillDurationFrames?: number;
   visibility?: StudioChannelVisibility;
@@ -421,7 +422,11 @@ export function placeStudioSpriteAtPlayhead(
   const available = sceneChannels.filter(({ id }) => !occupied.has(id));
   const solo = available.find(({ id }) => id === target.visibility?.soloChannelId);
   const visible = available.filter(({ id }) => !target.visibility?.hiddenChannelIds.has(id));
-  const channel = solo ?? visible.find(({ id }) => id === target.channelId) ?? visible[0];
+  const channel =
+    visible.find(({ id }) => id === target.channelId) ??
+    solo ??
+    visible.find(({ id }) => id === target.selectedSpriteChannelId) ??
+    visible[0];
   const channelId = channel?.id ?? ids?.newChannelId ?? crypto.randomUUID();
   const channels = channel
     ? studio.channels

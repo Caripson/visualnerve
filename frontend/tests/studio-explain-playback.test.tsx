@@ -65,6 +65,7 @@ async function setup() {
       model,
       options: { runId: id, seed: 1, durationSeconds: 30 },
       physicsScenarioId: alternateId,
+      opening: { useModelBehaviors: true },
     };
   }
   return { host, signal, saved, step, existingRun };
@@ -145,7 +146,7 @@ it('continues the existing run regardless of the current physics playback select
 
 it('waits for the Worker to confirm a markerless Explain restart at the initial boundary', async () => {
   const { host, signal, step, existingRun } = await setup();
-  const existing = existingRun();
+  const existing = { ...existingRun(), physicsScenarioId: preferredId };
   const state = new StudioWorkerRun(existing, StudioPhysicsRuntime).state();
   let live = { ...existing, state };
   vi.spyOn(simulationService, 'studioView').mockImplementation(() => live);
@@ -157,7 +158,11 @@ it('waits for the Worker to confirm a markerless Explain restart at the initial 
   });
   const confirmed = vi.fn();
   const restart = Promise.resolve(
-    host.enterStep({ ...step, score: undefined }, signal, 'restart'),
+    host.enterStep(
+      { ...step, score: undefined, exploreControlIds: [crypto.randomUUID()] },
+      signal,
+      'restart',
+    ),
   ).then(confirmed);
   await vi.waitFor(() => expect(subscription).toHaveBeenCalled());
 
@@ -170,4 +175,60 @@ it('waits for the Worker to confirm a markerless Explain restart at the initial 
   publish();
   await restart;
   expect(confirmed).toHaveBeenCalledOnce();
+});
+
+it('replaces a marker-started run on restart even when its scenario matches the opening', async () => {
+  const { host, signal, saved, step, existingRun } = await setup();
+  const existing = {
+    ...existingRun(),
+    physicsScenarioId: preferredId,
+    opening: { useModelBehaviors: true, start: { markerId: step.score!.markerId } },
+  };
+  vi.spyOn(simulationService, 'studioView').mockReturnValue(existing);
+  const candidateFailure = new Error('The opening worker did not start');
+  const start = vi
+    .spyOn(simulationService, 'startStudioForExplain')
+    .mockRejectedValue(candidateFailure);
+  const control = vi.spyOn(simulationService, 'controlStudio');
+  const stop = vi.spyOn(simulationService, 'stopStudio');
+
+  await expect(
+    host.enterStep(
+      { ...step, score: undefined, exploreControlIds: [crypto.randomUUID()] },
+      signal,
+      'restart',
+    ),
+  ).rejects.toBe(candidateFailure);
+  expect(start).toHaveBeenCalledExactlyOnceWith(
+    saved,
+    { physicsScenarioId: preferredId, useModelBehaviors: true },
+    { runId: existing.id, signal: expect.any(AbortSignal), pauseAtStart: undefined },
+  );
+  expect(control).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+});
+
+it('stops the later run under the Explain grant when restarting at a static opening', async () => {
+  const { host, signal, step, existingRun } = await setup();
+  const existing = existingRun();
+  vi.spyOn(simulationService, 'studioView').mockReturnValue(existing);
+  const start = vi.spyOn(simulationService, 'startStudioForExplain');
+  const control = vi.spyOn(simulationService, 'controlStudio').mockResolvedValue(undefined);
+  const check = vi.fn().mockResolvedValue(undefined);
+  const beforeWrite = vi.fn().mockResolvedValue(undefined);
+
+  await host.enterStep({ ...step, score: undefined }, signal, 'restart', {
+    signal,
+    check,
+    beforeWrite,
+  });
+  expect(control).toHaveBeenCalledExactlyOnceWith(
+    existing.diagramId,
+    existing.id,
+    { kind: 'studio-stop' },
+    expect.any(Function),
+    expect.any(AbortSignal),
+  );
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(start).not.toHaveBeenCalled();
 });

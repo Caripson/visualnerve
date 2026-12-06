@@ -58,8 +58,21 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   const drawing = page.getByRole('group', { name: 'Place text on Stage', exact: true });
   await expect(drawing).toHaveCSS('cursor', 'text');
   await drawing.press('Enter');
+  const inline = stage.getByRole('form', { name: 'Add text to Stage', exact: true });
+  const inlineText = inline.getByRole('textbox', { name: 'Text', exact: true });
+  await expect(inlineText).toBeFocused();
+  await inlineText.fill('Opening note');
+  const settings = inline.getByRole('button', { name: 'Content settings', exact: true });
+  await settings.click();
   const creation = page.getByRole('dialog', { name: 'Add text to Stage', exact: true });
-  await creation.getByRole('textbox', { name: 'Text', exact: true }).fill('Opening note');
+  await expect(creation).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(inlineText).toBeFocused();
+  await expect(inlineText).toHaveValue('Opening note');
+  await settings.click();
+  await expect(creation.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue(
+    'Opening note',
+  );
   await creation.getByLabel('Font size (px)').fill('24');
   await creation.getByRole('combobox', { name: 'Font weight', exact: true }).selectOption('bold');
   await color(creation, 'Text color', '#a01240');
@@ -165,11 +178,12 @@ test('draws a timed Stage button without automatically linking an existing marke
   await page.mouse.down();
   await page.mouse.move(area.x + area.width * 0.65, area.y + area.height * 0.55, { steps: 6 });
   await page.mouse.up();
-  const dialog = page.getByRole('dialog', { name: 'Add button to Stage', exact: true });
-  await dialog.getByLabel('Button label', { exact: true }).fill(label);
-  await expect(dialog.getByRole('combobox', { name: 'Score marker', exact: true })).toHaveValue('');
-  await dialog.getByRole('button', { name: 'Create content', exact: true }).click();
-  await expect(dialog).toBeHidden();
+  const inline = stage.getByRole('form', { name: 'Add button to Stage', exact: true });
+  const caption = inline.getByRole('textbox', { name: 'Button label', exact: true });
+  await expect(caption).toBeFocused();
+  await caption.fill(label);
+  await caption.press('Enter');
+  await expect(inline).toBeHidden();
   const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
   await expect(cast.getByRole('button', { name: label, exact: true })).toBeVisible();
   await expect(
@@ -276,16 +290,23 @@ test('reuses Stage-drawn text and button bounds on Stage and Score after reopeni
     await stage.getByRole('button', { name: `Add ${kind}`, exact: true }).click();
     const tool = stage.getByRole('group', { name: `Place ${kind} on Stage`, exact: true });
     const area = (await tool.boundingBox())!;
-    await page.mouse.move(area.x + area.width * 0.25, area.y + area.height * top);
+    const from = { x: area.x + area.width * 0.25, y: area.y + area.height * top };
+    const to = { x: area.x + area.width * 0.66, y: area.y + area.height * (top + 0.21) };
+    await page.mouse.move(from.x, from.y);
     await page.mouse.down();
-    await page.mouse.move(area.x + area.width * 0.66, area.y + area.height * (top + 0.21), {
-      steps: 6,
-    });
+    await page.mouse.move(to.x, to.y, { steps: 6 });
     await page.mouse.up();
-    const dialog = page.getByRole('dialog', { name: `Add ${kind} to Stage`, exact: true });
-    await dialog.getByLabel(field, { exact: true }).fill(label);
-    await dialog.getByRole('button', { name: 'Create content', exact: true }).click();
-    await expect(dialog).toBeHidden();
+    const inline = stage.getByRole('form', { name: `Add ${kind} to Stage`, exact: true });
+    const entry = inline.getByRole('textbox', { name: field, exact: true });
+    await expect(entry).toBeFocused();
+    const box = (await entry.boundingBox())!;
+    expect(Math.abs(box.x - from.x)).toBeLessThan(2);
+    expect(Math.abs(box.y - from.y)).toBeLessThan(2);
+    expect(Math.abs(box.x + box.width - to.x)).toBeLessThan(2);
+    expect(Math.abs(box.y + box.height - to.y)).toBeLessThan(2);
+    await entry.fill(label);
+    await page.mouse.click(area.x + area.width * 0.85, area.y + area.height * 0.15);
+    await expect(inline).toBeHidden();
   }
 
   const original = authored(await exportStudio(page));
@@ -345,6 +366,55 @@ test('reuses Stage-drawn text and button bounds on Stage and Score after reopeni
       { channelId, spriteId: placements[1].id },
     ]);
   }
+});
+
+test('cancels or saves inline Stage text with the keyboard in one Score edit', async ({ page }) => {
+  await openBlankStudio(page, 'Inline caption');
+  const original = authored(await exportStudio(page));
+  const stage = page.locator('.studio-dock-stage').locator('.studio-stage');
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  await ruler.press('PageUp');
+  const text = stage
+    .getByRole('form', { name: 'Add text to Stage', exact: true })
+    .getByLabel('Text');
+  const start = async () => {
+    await stage.press('t');
+    const placement = stage.getByRole('group', { name: 'Place text on Stage', exact: true });
+    await placement.press('ArrowRight');
+    await placement.press('Enter');
+    await expect(text).toBeFocused();
+  };
+
+  await start();
+  await text.fill('Discard me');
+  await text.press('Escape');
+  await expect(text).toBeHidden();
+  await expect(stage).toBeFocused();
+  expect(authored(await exportStudio(page))).toEqual(original);
+
+  await start();
+  await text.fill('First line');
+  await text.press('End');
+  await text.press('Enter');
+  await text.pressSequentially('Second line');
+  await expect(text).toHaveValue('First line\nSecond line');
+  await ruler.press('PageUp');
+  await expect(ruler).toHaveAttribute('aria-valuenow', '20');
+  await text.press('Control+Enter');
+  await expect(text).toBeHidden();
+  await expect(ruler).toHaveAttribute('aria-valuenow', '10');
+  const timed = authored(await exportStudio(page));
+  expect(timed.cast).toMatchObject([
+    { content: { kind: 'text', text: 'First line\nSecond line' } },
+  ]);
+  expect(timed.sprites).toMatchObject([{ castId: timed.cast[0].id, name: 'First line' }]);
+  expect(timed.spans).toMatchObject([{ spriteId: timed.sprites[0].id, firstFrame: 10 }]);
+  await expect(page.getByRole('button', { name: /^First line, Channel 1,/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(original);
 });
 
 test('preserves individual sprite fill and tint through Preview, Player and Stage export', async ({
@@ -546,9 +616,12 @@ test('a Stage button jumps to its saved marker by mouse, touch and keyboard in P
 
   await stage.getByRole('button', { name: 'Add button', exact: true }).click();
   await page.getByRole('group', { name: 'Place button on Stage', exact: true }).press('Enter');
+  const inline = stage.getByRole('form', { name: 'Add button to Stage', exact: true });
+  await inline.getByRole('textbox', { name: 'Button label', exact: true }).fill('Open review');
+  await inline.getByRole('button', { name: 'Content settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add button to Stage', exact: true });
-  await dialog.getByRole('textbox', { name: 'Button label', exact: true }).fill('Open review');
   const options = dialog.getByRole('combobox', { name: 'Score marker', exact: true });
+  await expect(options).toHaveValue('');
   const target = await options.getByRole('option', { name: /Review loaded/ }).getAttribute('value');
   await options.selectOption(target!);
   await dialog.getByRole('button', { name: 'Create content', exact: true }).click();

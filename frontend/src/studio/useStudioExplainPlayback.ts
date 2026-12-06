@@ -12,7 +12,35 @@ import {
 } from '../simulation/service';
 import { useEditor } from '../state/editor';
 import { workspace } from '../storage/workspace';
-import { getStudioProject } from './document';
+import { getStudioProject, type StudioExplainStep } from './document';
+import { sameStudioScoreStart } from './score-runtime';
+
+function sameQueueSignals(
+  left: StudioSimulationStart['queueSignals'],
+  right: StudioSimulationStart['queueSignals'],
+) {
+  if (!left || !right) return left === right;
+  return (
+    left.upper === right.upper &&
+    left.lower === right.lower &&
+    left.upSignal === right.upSignal &&
+    left.downSignal === right.downSignal &&
+    left.closeReserveNodeId === right.closeReserveNodeId
+  );
+}
+
+function usesOpeningCapture(run: StudioSimulationView, input: StudioSimulationStart) {
+  const { opening } = run;
+  return (
+    run.options.scenarioId === input.scenarioId &&
+    run.physicsScenarioId === input.physicsScenarioId &&
+    opening.seed === input.seed &&
+    opening.durationSeconds === input.durationSeconds &&
+    !!opening.useModelBehaviors === !!input.useModelBehaviors &&
+    sameStudioScoreStart(opening.start, input.start) &&
+    sameQueueSignals(opening.queueSignals, input.queueSignals)
+  );
+}
 
 function waitForStudioState(
   diagramId: string,
@@ -103,7 +131,7 @@ export function useStudioExplainPlayback(
         check,
         beforeWrite,
         signal: combined,
-        control: (runId: string, command: StudioControlCommand) =>
+        control: (runId: string, command: StudioControlCommand | { kind: 'studio-stop' }) =>
           simulationService.controlStudio(diagramId, runId, command, beforeWrite, combined),
         wait: (
           runId: string,
@@ -125,6 +153,22 @@ export function useStudioExplainPlayback(
         run.snapshotId,
         (state) => state.status === (paused ? 'paused' : 'running'),
       );
+    };
+    const applyMarkerlessPlayback = async (
+      runId: string,
+      step: StudioExplainStep,
+      operation: ReturnType<typeof explainOperation>,
+    ) => {
+      const active = simulationService.studioView(diagramId);
+      if (active?.id !== runId) throw new StorageError(409, 'The Explain Score run ended.');
+      if (step.pauseForExperiment && active.state?.status === 'running')
+        await changePlayback(active, true, operation);
+      else if (
+        !step.pauseForExperiment &&
+        step.exploreControlIds?.length &&
+        active.state?.status === 'paused'
+      )
+        await changePlayback(active, false, operation);
     };
     const enqueue = (
       signal: AbortSignal,
@@ -155,30 +199,14 @@ export function useStudioExplainPlayback(
             throw new StorageError(409, existing.state.behaviorFault.message);
           const score = step.score;
           const interactive = !!step.exploreControlIds?.length;
-          if (!score && existing) {
-            if (reason === 'restart') {
-              await control(existing.id, {
-                kind: 'studio-reset',
-              });
-              await wait(
-                existing.id,
-                existing.snapshotId,
-                (state, resetRevision) =>
-                  resetRevision > existing.resetRevision &&
-                  state.status === 'paused' &&
-                  !state.score.started,
-              );
+          if (!score) {
+            if (existing && reason !== 'restart')
+              return applyMarkerlessPlayback(existing.id, step, operation);
+            if (!interactive) {
+              if (existing) await control(existing.id, { kind: 'studio-stop' });
+              return;
             }
-            const active = simulationService.studioView(diagramId);
-            if (active?.id !== existing.id)
-              throw new StorageError(409, 'The Explain Score run ended.');
-            if (step.pauseForExperiment && active.state?.status === 'running')
-              await changePlayback(active, true, operation);
-            else if (!step.pauseForExperiment && interactive && active.state?.status === 'paused')
-              await changePlayback(active, false, operation);
-            return;
           }
-          if (!score && !interactive) return;
 
           if (existing && score?.mode === 'continue' && reason !== 'restart') {
             if (
@@ -250,6 +278,18 @@ export function useStudioExplainPlayback(
                 throw new StorageError(409, 'The saved physics scenario is missing.');
               input.physicsScenarioId = score.physicsScenarioId;
             }
+          }
+          if (!score && existing && usesOpeningCapture(existing, input)) {
+            await control(existing.id, { kind: 'studio-reset' });
+            await wait(
+              existing.id,
+              existing.snapshotId,
+              (state, resetRevision) =>
+                resetRevision > existing.resetRevision &&
+                state.status === 'paused' &&
+                !state.score.started,
+            );
+            return applyMarkerlessPlayback(existing.id, step, operation);
           }
           await simulationService.startStudioForExplain(
             graph,

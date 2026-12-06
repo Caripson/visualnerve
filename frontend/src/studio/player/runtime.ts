@@ -19,6 +19,7 @@ import { verifyStudioReplayWithDeadline } from '../../simulation/studio-replay-r
 import { indexStudioSpriteActivations, studioStageButtonMarker } from '../behavior-references';
 import { getStudioProject, validateStudioExploreValue } from '../document';
 import { resolveStudioPhysicsScenario } from '../physics-definition';
+import { sameStudioScoreStart } from '../score-runtime';
 import {
   createStudioPlayerCapture,
   studioPlayerExposedControls,
@@ -64,12 +65,6 @@ const responseTimeoutMs = 10_000;
 const ended = (state?: StudioRunState) =>
   state?.status === 'completed' || state?.status === 'failed';
 const aborted = () => new DOMException('The presentation changed.', 'AbortError');
-
-function sameScoreStart(left: StudioRunCapture['start'], right: StudioRunCapture['start']) {
-  if (!left || !right) return left === right;
-  if ('markerId' in left) return 'markerId' in right && left.markerId === right.markerId;
-  return !('markerId' in right) && left.sceneId === right.sceneId && left.frame === right.frame;
-}
 
 /** A detached run, with approval, controls and worker ownership scoped to one opened package. */
 export class StudioPlayerRuntime {
@@ -512,7 +507,7 @@ export class StudioPlayerRuntime {
     return (
       capture.options.scenarioId === options.scenarioId &&
       capture.physicsScenarioId === this.preferredPhysicsScenarioId &&
-      sameScoreStart(capture.start, options.start)
+      sameStudioScoreStart(capture.start, options.start)
     );
   }
 

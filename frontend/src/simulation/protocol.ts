@@ -10,6 +10,7 @@ import type {
   StudioChartActivation,
   StudioScoreIntent,
   StudioScorePosition,
+  StudioScoreStart,
   StudioScoreProjection,
   StudioScoreSnapshot,
   StudioScoreTraceRow,
@@ -66,7 +67,7 @@ export interface StudioRunCapture {
   physicsScenarioId?: string;
   /** Omit to activate every captured definition. An empty list activates none. */
   initialBodyIds?: readonly string[];
-  start?: StudioScorePosition | { markerId: string };
+  start?: StudioScoreStart;
   queueSignals?: StudioQueueSignals;
   behaviorSources?: StudioBehaviorSource[];
 }

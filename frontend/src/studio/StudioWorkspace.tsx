@@ -141,6 +141,7 @@ import {
 import { StudioPhysicsReadouts } from './StudioPhysicsReadouts';
 import { createStudioPhysicsExample, type StudioPhysicsExampleKind } from './physics-examples';
 import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeDrawing';
+import { StudioStageContentDraft } from './StudioStageContentDraft';
 import {
   drawStudioShape,
   enableStudioSpritePhysics,
@@ -262,10 +263,13 @@ import { reverseStudioSpanSequence } from './score-sequence';
 import './workspace.css';
 
 type StagePosition = { xPx: number; yPx: number };
+type StageMemberContent = Extract<StudioEditableCastContent, { kind: 'text' | 'button' }>;
 type StageMemberDraft = {
-  member: CastMember;
+  member: CastMember & { content: StageMemberContent };
   position: StagePosition & { widthPx: number; heightPx: number };
   target: StudioStageScoreTarget;
+  documentSession: number;
+  settingsOpen?: boolean;
 };
 type StudioPreviewActivation =
   | { kind: 'chart'; nodeId: string }
@@ -587,6 +591,9 @@ function StudioWorkspaceView({
   useEffect(() => () => replayRequest.current?.abort(), [diagramId]);
   const [editingSceneId, setEditingSceneId] = useState<string>();
   const scoreChannelChoice = useRef<string>(undefined);
+  const chooseScoreChannel = useCallback((id?: string) => {
+    scoreChannelChoice.current = id;
+  }, []);
   const [channelViews, setChannelViews] = useState<ReadonlyMap<string, StudioChannelVisibility>>(
     () => new Map(),
   );
@@ -987,6 +994,13 @@ function StudioWorkspaceView({
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && (!previewPosition || !!stageEditPosition);
   const canAuthorStage = canEditStage && !run;
+  const activeStageMemberDraft =
+    canAuthorStage && layout.stageOpen && stageMemberDraft?.documentSession === documentSession
+      ? stageMemberDraft
+      : undefined;
+  useEffect(() => {
+    if (stageMemberDraft && !activeStageMemberDraft) setStageMemberDraft(undefined);
+  }, [activeStageMemberDraft, stageMemberDraft]);
   const canDropScoreAudio = canAuthorStage && !busy && !scoreEffectsLanesHidden && !!scene;
   const drawingTool = canAuthorStage ? shapeTool : undefined;
   const legacyBehaviorIds = new Set(
@@ -1132,7 +1146,7 @@ function StudioWorkspaceView({
   const arrangementPosition = arrangementSceneId
     ? { sceneId: arrangementSceneId, frame: arrangementFrame }
     : undefined;
-  const canArrangeStage = canAuthorStage && !drawingTool && !recording;
+  const canArrangeStage = canAuthorStage && !drawingTool && !activeStageMemberDraft && !recording;
   const arrangementPose = useMemo(() => {
     if (!canAuthorStage || !project || !arrangementSceneId) return;
     return (
@@ -1528,11 +1542,13 @@ function StudioWorkspaceView({
   }
 
   function stageScoreTarget(): StudioStageScoreTarget {
-    const channelId = [
-      scoreChannelChoice.current,
-      selection.spanId ? selectedSpan?.channelId : undefined,
-    ].find((candidate) => sceneChannels.some(({ id }) => id === candidate));
-    return { sceneId: scene?.id, frame: scorePlacementFrame, channelId, stillDurationFrames };
+    return {
+      sceneId: scene?.id,
+      frame: scorePlacementFrame,
+      channelId: scoreChannelChoice.current,
+      selectedSpriteChannelId: selection.spanId ? selectedSpan?.channelId : undefined,
+      stillDurationFrames,
+    };
   }
 
   function editAtStagePlayhead(
@@ -1903,7 +1919,7 @@ function StudioWorkspaceView({
     const heightPx = shape === 'circle' ? widthPx : Math.max(1, Math.round(corner.y - origin.y));
     const position = { xPx: Math.round(origin.x), yPx: Math.round(origin.y), widthPx, heightPx };
     if (shape === 'text' || shape === 'button') {
-      const content: StudioEditableCastContent =
+      const content: StageMemberContent =
         shape === 'text' ? { kind: 'text', text: '' } : { kind: 'button', text: 'Continue' };
       chooseStageTool();
       setStageMemberDraft({
@@ -1914,6 +1930,7 @@ function StudioWorkspaceView({
         },
         position,
         target: stageScoreTarget(),
+        documentSession,
       });
       return;
     }
@@ -1922,6 +1939,7 @@ function StudioWorkspaceView({
 
   function chooseStageTool(shape?: StudioStageTool) {
     if (shape === 'rectangle' || shape === 'circle') lastShape.current = shape;
+    setStageMemberDraft(undefined);
     setShapeTool(shape);
   }
 
@@ -2164,14 +2182,24 @@ function StudioWorkspaceView({
     setError('');
     chooseScoreScene(sceneId);
     if (span) chooseSprite(span.spriteId, span.id);
-    scoreChannelChoice.current = span?.channelId;
+    chooseScoreChannel();
     if (!run) changeEditorPreview({ sceneId, frame: placement.firstFrame });
     revealPanel('score', { ...target, sceneId });
   }
 
+  function closeStageMemberDraft() {
+    setStageMemberDraft(undefined);
+    stageCanvas.current?.focus({ preventScroll: true });
+  }
+
   function createStageMember(content: StudioEditableCastContent) {
-    if (!stageMemberDraft) return false;
-    const { member, position, target } = stageMemberDraft;
+    if (
+      !activeStageMemberDraft ||
+      useEditor.getState().documentSession !== activeStageMemberDraft.documentSession ||
+      simulationService.studioView(diagramId)
+    )
+      return false;
+    const { member, position, target } = activeStageMemberDraft;
     const name =
       content.kind !== 'shape' && content.text.trim()
         ? content.text
@@ -2187,13 +2215,18 @@ function StudioWorkspaceView({
       }),
       target,
     );
-    if (saved) setStageMemberDraft(undefined);
+    if (saved) {
+      if (target.sceneId && (target.sceneId !== scene?.id || target.frame !== scorePlacementFrame))
+        changeEditorPreview({ sceneId: target.sceneId, frame: target.frame });
+      closeStageMemberDraft();
+    }
     return saved;
   }
 
   function chooseScoreScene(id?: string) {
     setScoreEditError('');
     if (id !== scene?.id) {
+      chooseScoreChannel();
       setScoreSpanSelection(undefined);
       setScoreKeyframeSelection(undefined);
       setUntimedStageSelection(undefined);
@@ -2901,7 +2934,7 @@ function StudioWorkspaceView({
     if (!kind) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!canAuthorStage || recording || busy) return;
+    if (!canAuthorStage || activeStageMemberDraft || recording || busy) return;
     const position = stagePosition(event.clientX, event.clientY);
     if (kind === 'cast') {
       const id = dataTransfer.getData(studioCastDragType);
@@ -2980,7 +3013,8 @@ function StudioWorkspaceView({
         if (stageDropKind(event.dataTransfer)) {
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = canAuthorStage && !recording && !busy ? 'copy' : 'none';
+          event.dataTransfer.dropEffect =
+            canAuthorStage && !activeStageMemberDraft && !recording && !busy ? 'copy' : 'none';
         }
       }}
       onDrop={stageDrop}
@@ -3001,7 +3035,7 @@ function StudioWorkspaceView({
             frame={stageFrame}
             collider={stageCollider}
             presentation={stageAudience || (!!previewPosition && !stageEditPosition && !recording)}
-            drawing={!!drawingTool}
+            drawing={!!drawingTool || !!activeStageMemberDraft}
             motionPath={
               motionPath && {
                 ...motionPath,
@@ -3077,6 +3111,28 @@ function StudioWorkspaceView({
                 }
                 buttonAvailable={() => !previewPosition && !behaviorFault}
                 audienceFrame={stageAudience ? stageFrame : undefined}
+              />
+            )}
+            {activeStageMemberDraft && !activeStageMemberDraft.settingsOpen && (
+              <StudioStageContentDraft
+                key={activeStageMemberDraft.member.id}
+                kind={activeStageMemberDraft.member.content.kind}
+                text={activeStageMemberDraft.member.content.text}
+                position={activeStageMemberDraft.position}
+                onChange={(text) =>
+                  setStageMemberDraft({
+                    ...activeStageMemberDraft,
+                    member: {
+                      ...activeStageMemberDraft.member,
+                      content: { ...activeStageMemberDraft.member.content, text },
+                    },
+                  })
+                }
+                onSave={() => createStageMember(activeStageMemberDraft.member.content)}
+                onCancel={closeStageMemberDraft}
+                onSettings={() =>
+                  setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: true })
+                }
               />
             )}
           </StudioStageViewport>
@@ -3980,9 +4036,7 @@ function StudioWorkspaceView({
           onCopySprites={editable ? copyScoreSprites : undefined}
           onPasteSprites={editable ? pasteScoreSprites : undefined}
           onReverseSequence={editable ? reverseScoreSequence : undefined}
-          onSelectChannel={(id) => {
-            scoreChannelChoice.current = id;
-          }}
+          onSelectChannel={chooseScoreChannel}
           onOpenSpanScript={
             editable ? (span) => openSpriteScripts(span.spriteId, span.id) : undefined
           }
@@ -4674,20 +4728,18 @@ function StudioWorkspaceView({
           }
         />
       )}
-      {stageMemberDraft && (
+      {activeStageMemberDraft?.settingsOpen && (
         <Modal
-          title={`Add ${stageMemberDraft.member.name.toLowerCase()} to Stage`}
-          close={() => setStageMemberDraft(undefined)}
+          title={`Add ${activeStageMemberDraft.member.name.toLowerCase()} to Stage`}
+          close={() => setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: false })}
         >
           <StudioCastContentEditor
-            key={stageMemberDraft.member.id}
-            member={stageMemberDraft.member}
+            member={activeStageMemberDraft.member}
             create
             markers={project?.markers}
             scenes={project?.scenes ?? []}
-            disabled={!canAuthorStage}
             onSave={createStageMember}
-            onCancel={() => setStageMemberDraft(undefined)}
+            onCancel={() => setStageMemberDraft({ ...activeStageMemberDraft, settingsOpen: false })}
           />
         </Modal>
       )}

@@ -27,6 +27,14 @@ export interface StudioScorePosition {
   frame: number;
 }
 
+export type StudioScoreStart = StudioScorePosition | { markerId: string };
+
+export function sameStudioScoreStart(left?: StudioScoreStart, right?: StudioScoreStart) {
+  if (!left || !right) return left === right;
+  if ('markerId' in left) return 'markerId' in right && left.markerId === right.markerId;
+  return !('markerId' in right) && left.sceneId === right.sceneId && left.frame === right.frame;
+}
+
 export interface StudioMarker extends StudioScorePosition {
   id: string;
   name: string;
@@ -208,7 +216,7 @@ export class StudioScoreRuntime {
   constructor(
     program: StudioScoreProgram,
     options: {
-      start?: StudioScorePosition | { markerId: string };
+      start?: StudioScoreStart;
       held?: boolean;
       onArrival?: ArrivalHandler;
       onSpriteActivation?: ActivationHandler;

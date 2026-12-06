@@ -890,11 +890,67 @@ test('hides and solos channels only in the editor even while a Score run is paus
   await expect(primary).toBeVisible();
 });
 
+test('drawing on Stage honors the selected Score cell while a different channel is soloed', async ({
+  page,
+}) => {
+  const { envelope, channelId } = scoreFixture();
+  const project = authored(envelope);
+  const [{ id: sceneId, frameCount }] = project.scenes;
+  const soloChannel = { id: randomUUID(), sceneId, name: 'Isolated empty lane' };
+  project.channels.push(soloChannel);
+  await openScore(page, envelope);
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const solo = score.getByRole('button', { name: `Solo channel ${soloChannel.name}`, exact: true });
+  const hidden = score.getByRole('button', { name: `Hide channel ${parallel}`, exact: true });
+  await hidden.click();
+  await solo.click();
+  await expect(solo).toHaveAttribute('aria-pressed', 'true');
+
+  const channel = score.locator(`[data-channel-id="${channelId}"]`);
+  const row = (await channel.boundingBox())!;
+  await channel.click({
+    position: { x: ((targetFrame + 0.5) * row.width) / frameCount, y: row.height / 2 },
+  });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await expect(ruler).toHaveAttribute('aria-valuenow', String(targetFrame));
+  await expect(
+    score.getByRole('button', { name: `Select channel ${editing}`, exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  const stage = page.locator('.studio-stage');
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const drawing = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await drawing.press('Enter');
+  await drawing.press('Escape');
+  const placed = authored(await exportStudio(page));
+  const sprite = placed.sprites.find(({ name }) => name === 'Rectangle')!;
+  expect(placed.channels).toEqual(project.channels);
+  expect(placed.cast.at(-1)).toMatchObject({ id: sprite.castId, content: { shape: 'rectangle' } });
+  expect(placed.spans).toMatchObject([
+    ...project.spans,
+    { spriteId: sprite.id, channelId, firstFrame: targetFrame, endFrame: nextOccupiedFrame },
+  ]);
+  const span = score.locator(`[data-span-id="${placed.spans.at(-1)!.id}"]`).getByRole('button');
+  await expect(span).toHaveAttribute('aria-pressed', 'true');
+  await expect(stageArtwork(page, sprite.id)).toBeVisible();
+  await expect(solo).toHaveAttribute('aria-pressed', 'false');
+  await expect(hidden).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(authored(await exportStudio(page))).toEqual(project);
+});
+
 test('dragging a Cast member onto Stage uses the selected Score cell', async ({ page }) => {
   const { envelope, channelId, newCastId } = scoreFixture();
+  const project = authored(envelope);
+  const soloChannel = { id: randomUUID(), sceneId: project.scenes[0].id, name: 'Isolated lane' };
+  project.channels.push(soloChannel);
   await openScore(page, envelope);
   const initial = authored(await exportStudio(page));
   const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const solo = score.getByRole('button', { name: `Solo channel ${soloChannel.name}`, exact: true });
+  await solo.click();
+  await expect(solo).toHaveAttribute('aria-pressed', 'true');
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   const channel = score.locator(`[data-channel-id="${channelId}"]`);
   const row = (await channel.boundingBox())!;
@@ -925,6 +981,7 @@ test('dragging a Cast member onto Stage uses the selected Score cell', async ({ 
     { spriteId: sprite.id, channelId, firstFrame: targetFrame, endFrame: nextOccupiedFrame },
   ]);
   await expect(stageArtwork(page, sprite.id)).toBeVisible();
+  await expect(solo).toHaveAttribute('aria-pressed', 'false');
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(spanButton).toHaveCount(0);
