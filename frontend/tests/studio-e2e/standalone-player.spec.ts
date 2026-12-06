@@ -1739,6 +1739,7 @@ test('recovers keyboard focus when a Stage button hides during an offline Player
     await expect(sprite(fade.spriteId)).toHaveAttribute('inert', '');
     await expect(sprite(fade.spriteId)).toHaveCSS('opacity', '0');
     await expect(next).toBeFocused();
+    await expect(stage).toHaveCSS('outline-style', 'none');
 
     await standalone.keyboard.press('Enter');
     await expect(player.getByText('Live frame 20', { exact: true })).toBeVisible();

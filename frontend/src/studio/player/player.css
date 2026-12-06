@@ -246,7 +246,8 @@
   padding: 0.5rem 0.75rem;
 }
 
-[data-studio-stage-focus-boundary]:is(:focus-visible, :has(.studio-stage-artwork:focus-visible)) {
+/* Make programmatically focused Stage anchors visible. */
+[data-studio-stage-focus-boundary]:is(:focus, :has(.studio-stage-artwork:focus)) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
