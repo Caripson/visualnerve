@@ -34,10 +34,14 @@ it('exposes native activation only for bound nodes inside the saved camera', () 
   fireEvent.click(clipped);
   expect(onActivate).toHaveBeenCalledExactlyOnceWith(partial.id);
 
+  primary.focus();
   rerender(<PlayerCharts {...props} enabled={false} />);
-  expect(primary).toBeDisabled();
-  expect(clipped).toBeDisabled();
-  fireEvent.click(primary);
+  for (const action of [primary, clipped]) {
+    expect(action).toHaveAttribute('aria-disabled', 'true');
+    expect(action).toHaveAttribute('tabindex', '-1');
+    fireEvent.click(action);
+  }
+  expect(primary).toHaveFocus();
   expect(onActivate).toHaveBeenCalledOnce();
 });
 

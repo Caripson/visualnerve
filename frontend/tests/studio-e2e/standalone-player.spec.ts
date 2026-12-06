@@ -2201,15 +2201,25 @@ test('activates a tiny overlapped Chart node from the text view in the reviewed 
     expect(await activations.jsonValue()).toEqual([]);
     await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
 
-    await charts.getByText('Chart as text', { exact: true }).tap();
+    const chartText = charts.getByText('Chart as text', { exact: true });
+    await chartText.press('Enter');
     const textView = charts.locator('.standalone-chart-text-content');
     const textAction = playerButton(textView, actionName);
     await expect(textView.getByRole('button')).toHaveCount(1);
     await expect(textAction).toBeEnabled();
     expect((await textAction.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
+    const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+    const activateWithKeyboard = async () => {
+      await chartText.focus();
+      await standalone.keyboard.press(tab);
+      await expect(textAction).toBeFocused();
+      await expect(textAction).toHaveCSS('outline-style', 'solid');
+      await standalone.keyboard.press('Enter');
+    };
+
     await startup.evaluate((gate) => gate.arm());
-    await textAction.press('Enter');
+    await activateWithKeyboard();
     await expect.poll(() => startup.evaluate((gate) => gate.waiting())).toBe(true);
     await expect(textAction).toBeDisabled();
     await expect(textAction).toHaveAttribute('tabindex', '-1');
@@ -2233,7 +2243,7 @@ test('activates a tiny overlapped Chart node from the text view in the reviewed 
 
     await playerButton(player, 'Reset').click();
     await expect(player.getByText('Live frame 0', { exact: true })).toBeVisible();
-    await textAction.press('Enter');
+    await activateWithKeyboard();
     await expect(detail).toBeVisible();
     await expect(textAction).toBeFocused();
     await expect(textAction).toHaveCSS('outline-style', 'solid');
