@@ -707,6 +707,7 @@ func (*StudioActionCastMediaImport) isStudioActionVariant()          {}
 func (*StudioActionCastMediaReplace) isStudioActionVariant()         {}
 func (*StudioActionSpritePlace) isStudioActionVariant()              {}
 func (*StudioActionSpritePlaceAtPlayhead) isStudioActionVariant()    {}
+func (*StudioActionSpriteScheduleAtPlayhead) isStudioActionVariant() {}
 func (*StudioActionSpriteUpdate) isStudioActionVariant()             {}
 func (*StudioActionSpriteReorder) isStudioActionVariant()            {}
 func (*StudioActionSpriteArrange) isStudioActionVariant()            {}
@@ -770,6 +771,7 @@ var rulesForStudioAction = []variantRule{
 	{token: objectToken, required: []string{"type", "castId", "mime", "data"}, path: []string{"type"}, values: []string{"cast.media.replace"}},
 	{token: objectToken, required: []string{"type", "spriteId", "castId", "position"}, path: []string{"type"}, values: []string{"sprite.place"}},
 	{token: objectToken, required: []string{"type", "spriteId", "castId", "position", "sceneId", "frame", "spanId"}, path: []string{"type"}, values: []string{"sprite.placeAtPlayhead"}},
+	{token: objectToken, required: []string{"type", "spriteId", "sceneId", "frame", "spanId"}, path: []string{"type"}, values: []string{"sprite.scheduleAtPlayhead"}},
 	{token: objectToken, required: []string{"type", "spriteId", "changes"}, path: []string{"type"}, values: []string{"sprite.update"}},
 	{token: objectToken, required: []string{"type", "spriteId", "order"}, path: []string{"type"}, values: []string{"sprite.reorder"}},
 	{token: objectToken, required: []string{"type", "operation", "spriteIds"}, path: []string{"type"}, values: []string{"sprite.arrange"}},
@@ -849,110 +851,112 @@ func (value *StudioAction) UnmarshalJSON(data []byte) error {
 	case 7:
 		decoded = new(StudioActionSpritePlaceAtPlayhead)
 	case 8:
-		decoded = new(StudioActionSpriteUpdate)
+		decoded = new(StudioActionSpriteScheduleAtPlayhead)
 	case 9:
-		decoded = new(StudioActionSpriteReorder)
+		decoded = new(StudioActionSpriteUpdate)
 	case 10:
-		decoded = new(StudioActionSpriteArrange)
+		decoded = new(StudioActionSpriteReorder)
 	case 11:
-		decoded = new(StudioActionSpriteRemove)
+		decoded = new(StudioActionSpriteArrange)
 	case 12:
-		decoded = new(StudioActionSceneUpsert)
+		decoded = new(StudioActionSpriteRemove)
 	case 13:
-		decoded = new(StudioActionSceneMove)
+		decoded = new(StudioActionSceneUpsert)
 	case 14:
-		decoded = new(StudioActionSceneRemove)
+		decoded = new(StudioActionSceneMove)
 	case 15:
-		decoded = new(StudioActionChannelUpsert)
+		decoded = new(StudioActionSceneRemove)
 	case 16:
-		decoded = new(StudioActionChannelRemove)
+		decoded = new(StudioActionChannelUpsert)
 	case 17:
-		decoded = new(StudioActionSpanUpsert)
+		decoded = new(StudioActionChannelRemove)
 	case 18:
-		decoded = new(StudioActionSpanRangesUpdate)
+		decoded = new(StudioActionSpanUpsert)
 	case 19:
-		decoded = new(StudioActionSpanRangesScale)
+		decoded = new(StudioActionSpanRangesUpdate)
 	case 20:
-		decoded = new(StudioActionSpanRemove)
+		decoded = new(StudioActionSpanRangesScale)
 	case 21:
-		decoded = new(StudioActionAudioClipUpsert)
+		decoded = new(StudioActionSpanRemove)
 	case 22:
-		decoded = new(StudioActionAudioClipRemove)
+		decoded = new(StudioActionAudioClipUpsert)
 	case 23:
-		decoded = new(StudioActionStageFrameSet)
+		decoded = new(StudioActionAudioClipRemove)
 	case 24:
-		decoded = new(StudioActionMarkerUpsert)
+		decoded = new(StudioActionStageFrameSet)
 	case 25:
-		decoded = new(StudioActionMarkerRemove)
+		decoded = new(StudioActionMarkerUpsert)
 	case 26:
-		decoded = new(StudioActionChartBindingSet)
+		decoded = new(StudioActionMarkerRemove)
 	case 27:
-		decoded = new(StudioActionChartBindingRemove)
+		decoded = new(StudioActionChartBindingSet)
 	case 28:
-		decoded = new(StudioActionPropertyBindingUpsert)
+		decoded = new(StudioActionChartBindingRemove)
 	case 29:
-		decoded = new(StudioActionPropertyBindingRemove)
+		decoded = new(StudioActionPropertyBindingUpsert)
 	case 30:
-		decoded = new(StudioActionExplainStepUpsert)
+		decoded = new(StudioActionPropertyBindingRemove)
 	case 31:
-		decoded = new(StudioActionExplainStepMove)
+		decoded = new(StudioActionExplainStepUpsert)
 	case 32:
-		decoded = new(StudioActionExplainStepRemove)
+		decoded = new(StudioActionExplainStepMove)
 	case 33:
-		decoded = new(StudioActionExploreControlUpsert)
+		decoded = new(StudioActionExplainStepRemove)
 	case 34:
-		decoded = new(StudioActionExploreControlRemove)
+		decoded = new(StudioActionExploreControlUpsert)
 	case 35:
-		decoded = new(StudioActionCueUpsert)
+		decoded = new(StudioActionExploreControlRemove)
 	case 36:
-		decoded = new(StudioActionTempoUpsert)
+		decoded = new(StudioActionCueUpsert)
 	case 37:
-		decoded = new(StudioActionTempoRemove)
+		decoded = new(StudioActionTempoUpsert)
 	case 38:
-		decoded = new(StudioActionTransitionUpsert)
+		decoded = new(StudioActionTempoRemove)
 	case 39:
-		decoded = new(StudioActionTransitionRemove)
+		decoded = new(StudioActionTransitionUpsert)
 	case 40:
-		decoded = new(StudioActionCueRemove)
+		decoded = new(StudioActionTransitionRemove)
 	case 41:
-		decoded = new(StudioActionKeyframeUpsert)
+		decoded = new(StudioActionCueRemove)
 	case 42:
-		decoded = new(StudioActionKeyframeRemove)
+		decoded = new(StudioActionKeyframeUpsert)
 	case 43:
-		decoded = new(StudioActionBehaviorDefinitionUpsert)
+		decoded = new(StudioActionKeyframeRemove)
 	case 44:
-		decoded = new(StudioActionBehaviorDefinitionRemove)
+		decoded = new(StudioActionBehaviorDefinitionUpsert)
 	case 45:
-		decoded = new(StudioActionBehaviorBindingUpsert)
+		decoded = new(StudioActionBehaviorDefinitionRemove)
 	case 46:
-		decoded = new(StudioActionBehaviorBindingRemove)
+		decoded = new(StudioActionBehaviorBindingUpsert)
 	case 47:
-		decoded = new(StudioActionPhysicsEnable)
+		decoded = new(StudioActionBehaviorBindingRemove)
 	case 48:
-		decoded = new(StudioActionPhysicsLink)
+		decoded = new(StudioActionPhysicsEnable)
 	case 49:
-		decoded = new(StudioActionPhysicsBodyUpdate)
+		decoded = new(StudioActionPhysicsLink)
 	case 50:
-		decoded = new(StudioActionPhysicsBodyRemove)
+		decoded = new(StudioActionPhysicsBodyUpdate)
 	case 51:
-		decoded = new(StudioActionPhysicsWorldUpdate)
+		decoded = new(StudioActionPhysicsBodyRemove)
 	case 52:
-		decoded = new(StudioActionPhysicsScenarioUpsert)
+		decoded = new(StudioActionPhysicsWorldUpdate)
 	case 53:
-		decoded = new(StudioActionPhysicsScenarioRemove)
+		decoded = new(StudioActionPhysicsScenarioUpsert)
 	case 54:
-		decoded = new(StudioActionPhysicsMaterialUpdate)
+		decoded = new(StudioActionPhysicsScenarioRemove)
 	case 55:
-		decoded = new(StudioActionPhysicsGravityUpdate)
+		decoded = new(StudioActionPhysicsMaterialUpdate)
 	case 56:
-		decoded = new(StudioActionSpanCopy)
+		decoded = new(StudioActionPhysicsGravityUpdate)
 	case 57:
-		decoded = new(StudioActionSpanReverse)
+		decoded = new(StudioActionSpanCopy)
 	case 58:
-		decoded = new(StudioActionStageLayerOrderSet)
+		decoded = new(StudioActionSpanReverse)
 	case 59:
-		decoded = new(StudioActionChannelMove)
+		decoded = new(StudioActionStageLayerOrderSet)
 	case 60:
+		decoded = new(StudioActionChannelMove)
+	case 61:
 		decoded = new(StudioActionSpriteGroupUpdate)
 	}
 	if err := json.Unmarshal(data, decoded); err != nil {
@@ -981,112 +985,114 @@ func (value StudioAction) MarshalJSON() ([]byte, error) {
 		expected = 6
 	case *StudioActionSpritePlaceAtPlayhead:
 		expected = 7
-	case *StudioActionSpriteUpdate:
+	case *StudioActionSpriteScheduleAtPlayhead:
 		expected = 8
-	case *StudioActionSpriteReorder:
+	case *StudioActionSpriteUpdate:
 		expected = 9
-	case *StudioActionSpriteArrange:
+	case *StudioActionSpriteReorder:
 		expected = 10
-	case *StudioActionSpriteRemove:
+	case *StudioActionSpriteArrange:
 		expected = 11
-	case *StudioActionSceneUpsert:
+	case *StudioActionSpriteRemove:
 		expected = 12
-	case *StudioActionSceneMove:
+	case *StudioActionSceneUpsert:
 		expected = 13
-	case *StudioActionSceneRemove:
+	case *StudioActionSceneMove:
 		expected = 14
-	case *StudioActionChannelUpsert:
+	case *StudioActionSceneRemove:
 		expected = 15
-	case *StudioActionChannelRemove:
+	case *StudioActionChannelUpsert:
 		expected = 16
-	case *StudioActionSpanUpsert:
+	case *StudioActionChannelRemove:
 		expected = 17
-	case *StudioActionSpanRangesUpdate:
+	case *StudioActionSpanUpsert:
 		expected = 18
-	case *StudioActionSpanRangesScale:
+	case *StudioActionSpanRangesUpdate:
 		expected = 19
-	case *StudioActionSpanRemove:
+	case *StudioActionSpanRangesScale:
 		expected = 20
-	case *StudioActionAudioClipUpsert:
+	case *StudioActionSpanRemove:
 		expected = 21
-	case *StudioActionAudioClipRemove:
+	case *StudioActionAudioClipUpsert:
 		expected = 22
-	case *StudioActionStageFrameSet:
+	case *StudioActionAudioClipRemove:
 		expected = 23
-	case *StudioActionMarkerUpsert:
+	case *StudioActionStageFrameSet:
 		expected = 24
-	case *StudioActionMarkerRemove:
+	case *StudioActionMarkerUpsert:
 		expected = 25
-	case *StudioActionChartBindingSet:
+	case *StudioActionMarkerRemove:
 		expected = 26
-	case *StudioActionChartBindingRemove:
+	case *StudioActionChartBindingSet:
 		expected = 27
-	case *StudioActionPropertyBindingUpsert:
+	case *StudioActionChartBindingRemove:
 		expected = 28
-	case *StudioActionPropertyBindingRemove:
+	case *StudioActionPropertyBindingUpsert:
 		expected = 29
-	case *StudioActionExplainStepUpsert:
+	case *StudioActionPropertyBindingRemove:
 		expected = 30
-	case *StudioActionExplainStepMove:
+	case *StudioActionExplainStepUpsert:
 		expected = 31
-	case *StudioActionExplainStepRemove:
+	case *StudioActionExplainStepMove:
 		expected = 32
-	case *StudioActionExploreControlUpsert:
+	case *StudioActionExplainStepRemove:
 		expected = 33
-	case *StudioActionExploreControlRemove:
+	case *StudioActionExploreControlUpsert:
 		expected = 34
-	case *StudioActionCueUpsert:
+	case *StudioActionExploreControlRemove:
 		expected = 35
-	case *StudioActionTempoUpsert:
+	case *StudioActionCueUpsert:
 		expected = 36
-	case *StudioActionTempoRemove:
+	case *StudioActionTempoUpsert:
 		expected = 37
-	case *StudioActionTransitionUpsert:
+	case *StudioActionTempoRemove:
 		expected = 38
-	case *StudioActionTransitionRemove:
+	case *StudioActionTransitionUpsert:
 		expected = 39
-	case *StudioActionCueRemove:
+	case *StudioActionTransitionRemove:
 		expected = 40
-	case *StudioActionKeyframeUpsert:
+	case *StudioActionCueRemove:
 		expected = 41
-	case *StudioActionKeyframeRemove:
+	case *StudioActionKeyframeUpsert:
 		expected = 42
-	case *StudioActionBehaviorDefinitionUpsert:
+	case *StudioActionKeyframeRemove:
 		expected = 43
-	case *StudioActionBehaviorDefinitionRemove:
+	case *StudioActionBehaviorDefinitionUpsert:
 		expected = 44
-	case *StudioActionBehaviorBindingUpsert:
+	case *StudioActionBehaviorDefinitionRemove:
 		expected = 45
-	case *StudioActionBehaviorBindingRemove:
+	case *StudioActionBehaviorBindingUpsert:
 		expected = 46
-	case *StudioActionPhysicsEnable:
+	case *StudioActionBehaviorBindingRemove:
 		expected = 47
-	case *StudioActionPhysicsLink:
+	case *StudioActionPhysicsEnable:
 		expected = 48
-	case *StudioActionPhysicsBodyUpdate:
+	case *StudioActionPhysicsLink:
 		expected = 49
-	case *StudioActionPhysicsBodyRemove:
+	case *StudioActionPhysicsBodyUpdate:
 		expected = 50
-	case *StudioActionPhysicsWorldUpdate:
+	case *StudioActionPhysicsBodyRemove:
 		expected = 51
-	case *StudioActionPhysicsScenarioUpsert:
+	case *StudioActionPhysicsWorldUpdate:
 		expected = 52
-	case *StudioActionPhysicsScenarioRemove:
+	case *StudioActionPhysicsScenarioUpsert:
 		expected = 53
-	case *StudioActionPhysicsMaterialUpdate:
+	case *StudioActionPhysicsScenarioRemove:
 		expected = 54
-	case *StudioActionPhysicsGravityUpdate:
+	case *StudioActionPhysicsMaterialUpdate:
 		expected = 55
-	case *StudioActionSpanCopy:
+	case *StudioActionPhysicsGravityUpdate:
 		expected = 56
-	case *StudioActionSpanReverse:
+	case *StudioActionSpanCopy:
 		expected = 57
-	case *StudioActionStageLayerOrderSet:
+	case *StudioActionSpanReverse:
 		expected = 58
-	case *StudioActionChannelMove:
+	case *StudioActionStageLayerOrderSet:
 		expected = 59
-	case *StudioActionSpriteGroupUpdate:
+	case *StudioActionChannelMove:
 		expected = 60
+	case *StudioActionSpriteGroupUpdate:
+		expected = 61
 	default:
 		return nil, fmt.Errorf("StudioAction needs a variant")
 	}
@@ -2598,6 +2604,18 @@ type StudioActionSpritePlaceAtPlayhead struct {
 	SpriteID            string          `json:"spriteId"`
 	StillDurationFrames *int64          `json:"stillDurationFrames,omitempty"`
 	Type                string          `json:"type"`
+}
+
+// StudioActionSpriteScheduleAtPlayhead. Add an existing untimed sprite to Score with the same automatic channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. Keep the sprite's identity, Cast and transform. An unknown sprite or a sprite with any existing span returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit placement or range edit.
+type StudioActionSpriteScheduleAtPlayhead struct {
+	Frame               int64   `json:"frame"`
+	NewChannelID        *string `json:"newChannelId,omitempty"`
+	PreferredChannelID  *string `json:"preferredChannelId,omitempty"`
+	SceneID             string  `json:"sceneId"`
+	SpanID              string  `json:"spanId"`
+	SpriteID            string  `json:"spriteId"`
+	StillDurationFrames *int64  `json:"stillDurationFrames,omitempty"`
+	Type                string  `json:"type"`
 }
 
 // StudioActionSpriteUpdate. Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture.

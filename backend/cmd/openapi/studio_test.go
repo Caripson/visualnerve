@@ -55,7 +55,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		t.Fatal("Studio batches must be strict and bounded", batch)
 	}
 	actions := schemas["StudioAction"].(map[string]any)["oneOf"].([]any)
-	if len(actions) != 61 {
+	if len(actions) != 62 {
 		t.Fatal("unexpected number of documented Studio authoring actions", len(actions))
 	}
 	chartActions := map[string]bool{"chartBinding.set": true, "chartBinding.remove": false}
@@ -108,7 +108,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 		"physics.scenario.remove":    {"type", "scenarioId"},
 	}
 	var actionNames []any
-	var foundSceneMove, foundStageFrame, foundTimedPlacement, foundSpriteArrangement bool
+	var foundSceneMove, foundStageFrame, foundTimedPlacement, foundUntimedScheduling, foundSpriteArrangement bool
 	for _, raw := range actions {
 		action := raw.(map[string]any)
 		props := action["properties"].(map[string]any)
@@ -125,6 +125,17 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
 				duration["type"] != "integer" || duration["minimum"] != float64(1) {
 				t.Fatal("Timed placement must require stable sprite/span IDs and a scene/frame, with optional channel and duration selection", action)
+			}
+		}
+		if name == "sprite.scheduleAtPlayhead" {
+			foundUntimedScheduling = true
+			duration := props["stillDurationFrames"].(map[string]any)
+			if !reflect.DeepEqual(action["required"], []any{"type", "spriteId", "sceneId", "frame", "spanId"}) ||
+				len(props) != 8 || props["spriteId"].(map[string]any)["format"] != "uuid" ||
+				props["spanId"].(map[string]any)["format"] != "uuid" ||
+				props["preferredChannelId"].(map[string]any)["format"] != "uuid" || props["newChannelId"].(map[string]any)["format"] != "uuid" ||
+				duration["type"] != "integer" || duration["minimum"] != float64(1) {
+				t.Fatal("Scheduling an existing sprite must accept stable IDs and the same timing choices as new artwork", action)
 			}
 		}
 		if name == "sprite.arrange" {
@@ -296,7 +307,7 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	if len(addedActions) != 0 {
 		t.Fatal("missing documented Studio editing commands", addedActions)
 	}
-	if !foundTimedPlacement {
+	if !foundTimedPlacement || !foundUntimedScheduling {
 		t.Fatal("missing documented timed Stage placement")
 	}
 	if !foundSpriteArrangement {

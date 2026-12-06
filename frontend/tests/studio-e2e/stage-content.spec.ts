@@ -689,6 +689,118 @@ test('keeps new Stage text and button fields visible when restoring a smaller fl
   }
 });
 
+test('keeps a keyboard Stage outline and its Score frame when restoring a floating panel', async ({
+  page,
+}) => {
+  await openBlankStudio(page, 'Keyboard drawing in a floating window');
+  const stage = page.locator('.studio-dock-stage');
+  const charts = page.locator('.studio-dock-charts');
+  const ruler = page.getByRole('slider', { name: 'Score playhead', exact: true });
+  const maximize = stage.getByRole('button', { name: 'Maximize Stage panel', exact: true });
+  const restore = stage.getByRole('button', { name: 'Restore Stage panel', exact: true });
+  await stage.getByRole('button', { name: 'Move Stage panel', exact: true }).press('Alt+F');
+  await expect(stage).toHaveAttribute('data-surface-placement', 'floating');
+
+  const placements = [];
+  for (const kind of ['rectangle', 'text', 'button'] as const) {
+    await ruler.press('PageUp');
+    const frame = Number(await ruler.getAttribute('aria-valuenow'));
+    await maximize.press('Enter');
+    await expect(charts).toBeHidden();
+    await stage
+      .getByRole('button', {
+        name: `${kind === 'rectangle' ? 'Draw' : 'Add'} ${kind}`,
+        exact: true,
+      })
+      .press('Enter');
+    const drawing = stage.getByRole('group', {
+      name: `${kind === 'rectangle' ? 'Draw' : 'Place'} ${kind} on Stage`,
+      exact: true,
+    });
+    await expect(drawing).toBeFocused();
+    for (let step = 0; step < 10; step++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+ArrowDown');
+    const outline = drawing.locator('.studio-shape-outline');
+    const readPlacement = () =>
+      outline.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        const stage = element.closest('.studio-stage-surface')!;
+        const viewport = stage.querySelector('.react-flow__viewport')!;
+        const camera = new DOMMatrixReadOnly(getComputedStyle(viewport).transform);
+        const area = stage.getBoundingClientRect();
+        return {
+          clipping: Math.max(
+            area.left - bounds.left,
+            bounds.right - area.right,
+            area.top - bounds.top,
+            bounds.bottom - area.bottom,
+            0,
+          ),
+          transform: {
+            xPx: Math.round((bounds.left - area.left - camera.e) / camera.a),
+            yPx: Math.round((bounds.top - area.top - camera.f) / camera.a),
+            widthPx: Math.round(bounds.width / camera.a),
+            heightPx: Math.round(bounds.height / camera.a),
+          },
+        };
+      });
+    const expanded = await readPlacement();
+    expect(expanded.clipping).toBe(0);
+    await restore.press('Enter');
+    await expect(charts).toBeVisible();
+    await expect(maximize).toBeFocused();
+    await expect.poll(async () => (await readPlacement()).clipping).toBeLessThan(1);
+    expect((await readPlacement()).transform).toEqual(expanded.transform);
+
+    // Continue positioning at the fitted zoom without the camera following each keypress.
+    const restoredX = (await outline.boundingBox())!.x;
+    await drawing.press('ArrowLeft');
+    await expect.poll(async () => (await outline.boundingBox())!.x).toBeLessThan(restoredX - 7);
+    await page.keyboard.press('ArrowRight');
+    expect((await readPlacement()).transform).toEqual(expanded.transform);
+
+    // Visiting Score can move its playhead before the prepared outline is placed.
+    await ruler.press('PageUp');
+    await expect(ruler).toHaveAttribute('aria-valuenow', String(frame + 10));
+    await drawing.press('Enter');
+    if (kind === 'rectangle') {
+      await expect(outline).toBeHidden();
+      const placed = stage.locator('.studio-stage-rectangle');
+      await expect(placed).toBeVisible();
+      const area = (await drawing.boundingBox())!;
+      const artwork = (await placed.boundingBox())!;
+      expect(artwork.x).toBeGreaterThanOrEqual(area.x);
+      expect(artwork.x + artwork.width).toBeLessThanOrEqual(area.x + area.width + 1);
+      await drawing.press('v');
+    } else {
+      const field = stage.getByRole('textbox', {
+        name: kind === 'text' ? 'Text' : 'Button label',
+        exact: true,
+      });
+      await expect(field).toBeFocused();
+      await field.fill(`Positioned ${kind}`);
+      await page.keyboard.press(kind === 'text' ? 'Control+Enter' : 'Enter');
+      await expect(field).toBeHidden();
+    }
+    await expect(ruler).toHaveAttribute('aria-valuenow', String(frame));
+    placements.push({ frame, transform: expanded.transform });
+  }
+
+  const saved = authored(await exportStudio(page));
+  expect(saved.cast).toMatchObject([
+    { content: { kind: 'shape', shape: 'rectangle' } },
+    { content: { kind: 'text', text: 'Positioned text' } },
+    { content: { kind: 'button', text: 'Positioned button' } },
+  ]);
+  for (const [index, { frame, transform }] of placements.entries()) {
+    const sprite = saved.sprites.find(({ castId }) => castId === saved.cast[index].id)!;
+    expect(sprite.transform).toMatchObject(transform);
+    expect(saved.spans.find(({ spriteId }) => spriteId === sprite.id)).toMatchObject({
+      firstFrame: frame,
+    });
+  }
+});
+
 test('preserves individual sprite fill and tint through Preview, Player and Stage export', async ({
   page,
 }) => {

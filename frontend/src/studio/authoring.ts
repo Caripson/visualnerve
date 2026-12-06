@@ -411,6 +411,8 @@ export function placeStudioSpriteAtPlayhead(
   if (!scene) throw new StorageError(422, 'Choose a Score scene for this sprite.');
   const sprite = studio.sprites.find(({ id }) => id === spriteId);
   if (!sprite) throw new StorageError(422, 'Choose a sprite in this project.');
+  if (studio.spans.some((span) => span.spriteId === spriteId))
+    throw new StorageError(422, 'This sprite already has a placement in Score.');
   const { frame } = target;
   if (!Number.isSafeInteger(frame) || frame < 0 || frame >= scene.frameCount)
     throw new StorageError(422, 'Choose a frame within the Score scene.');

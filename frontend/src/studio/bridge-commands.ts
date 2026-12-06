@@ -147,6 +147,7 @@ const actionFields = {
   'cast.media.replace': ['castId', 'mime', 'data'],
   'sprite.place': ['spriteId', 'castId', 'position'],
   'sprite.placeAtPlayhead': ['spriteId', 'castId', 'position', 'sceneId', 'frame', 'spanId'],
+  'sprite.scheduleAtPlayhead': ['spriteId', 'sceneId', 'frame', 'spanId'],
   'sprite.update': ['spriteId', 'changes'],
   'sprite.group.update': ['spriteIds', 'changes'],
   'sprite.arrange': ['operation', 'spriteIds'],
@@ -202,15 +203,12 @@ const actionFields = {
   'channel.move': ['channelId', 'index'],
 } as const;
 
+const timedPlacementFields = ['preferredChannelId', 'newChannelId', 'stillDurationFrames'];
+
 const optionalActionFields: Partial<Record<keyof typeof actionFields, readonly string[]>> = {
   'sprite.place': ['name', 'nodeId'],
-  'sprite.placeAtPlayhead': [
-    'name',
-    'nodeId',
-    'preferredChannelId',
-    'newChannelId',
-    'stillDurationFrames',
-  ],
+  'sprite.placeAtPlayhead': ['name', 'nodeId', ...timedPlacementFields],
+  'sprite.scheduleAtPlayhead': timedPlacementFields,
   'sprite.arrange': ['position', 'animationsEnabled'],
   'physics.enable': ['bodyId'],
 };
@@ -512,43 +510,50 @@ function applyAction(
       return { graph: next, result: { type, id, assetId } satisfies StudioBridgeActionResult };
     }
     case 'sprite.place':
-    case 'sprite.placeAtPlayhead': {
+    case 'sprite.placeAtPlayhead':
+    case 'sprite.scheduleAtPlayhead': {
       const id = stableId(input.spriteId, `${path}.spriteId`);
-      if (project.sprites.some((sprite) => sprite.id === id))
-        throw new StudioBridgeCommandError(
-          409,
-          'STUDIO_ID_CONFLICT',
-          `${path}.spriteId`,
-          'This sprite ID already exists.',
+      const exists = project.sprites.some((sprite) => sprite.id === id);
+      if (type === 'sprite.scheduleAtPlayhead') {
+        if (!exists) invalid(`${path}.spriteId`, 'Choose a saved Studio sprite.');
+      } else {
+        if (exists)
+          throw new StudioBridgeCommandError(
+            409,
+            'STUDIO_ID_CONFLICT',
+            `${path}.spriteId`,
+            'This sprite ID already exists.',
+          );
+        const position = fields(
+          input.position,
+          `${path}.position`,
+          ['xPx', 'yPx'],
+          ['widthPx', 'heightPx'],
         );
-      const position = fields(
-        input.position,
-        `${path}.position`,
-        ['xPx', 'yPx'],
-        ['widthPx', 'heightPx'],
-      );
-      const next = placeStudioMember(
-        graph,
-        stableId(input.castId, `${path}.castId`),
-        {
-          xPx: number(position.xPx, `${path}.position.xPx`),
-          yPx: number(position.yPx, `${path}.position.yPx`),
-          ...(Object.hasOwn(position, 'widthPx')
-            ? { widthPx: number(position.widthPx, `${path}.position.widthPx`) }
-            : {}),
-          ...(Object.hasOwn(position, 'heightPx')
-            ? { heightPx: number(position.heightPx, `${path}.position.heightPx`) }
-            : {}),
-        },
-        {
-          id,
-          ...(Object.hasOwn(input, 'name') ? { name: text(input.name, `${path}.name`) } : {}),
-          ...(Object.hasOwn(input, 'nodeId')
-            ? { nodeId: identifier(input.nodeId, `${path}.nodeId`) }
-            : {}),
-        },
-      );
-      if (type === 'sprite.place') return done(next.graph, next.spriteId);
+        const next = placeStudioMember(
+          graph,
+          stableId(input.castId, `${path}.castId`),
+          {
+            xPx: number(position.xPx, `${path}.position.xPx`),
+            yPx: number(position.yPx, `${path}.position.yPx`),
+            ...(Object.hasOwn(position, 'widthPx')
+              ? { widthPx: number(position.widthPx, `${path}.position.widthPx`) }
+              : {}),
+            ...(Object.hasOwn(position, 'heightPx')
+              ? { heightPx: number(position.heightPx, `${path}.position.heightPx`) }
+              : {}),
+          },
+          {
+            id,
+            ...(Object.hasOwn(input, 'name') ? { name: text(input.name, `${path}.name`) } : {}),
+            ...(Object.hasOwn(input, 'nodeId')
+              ? { nodeId: identifier(input.nodeId, `${path}.nodeId`) }
+              : {}),
+          },
+        );
+        if (type === 'sprite.place') return done(next.graph, next.spriteId);
+        graph = next.graph;
+      }
 
       const { sceneId, frame } = savedScorePosition(input, path, project);
       const preferredChannelId = Object.hasOwn(input, 'preferredChannelId')
@@ -584,7 +589,7 @@ function applyAction(
         invalid(`${path}.stillDurationFrames`, 'Provide a positive whole number of frames.');
 
       const placed = placeStudioSpriteAtPlayhead(
-        next.graph,
+        graph,
         id,
         { sceneId, frame, channelId: preferredChannelId, stillDurationFrames },
         { spanId, newChannelId },

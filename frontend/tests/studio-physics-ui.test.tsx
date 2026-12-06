@@ -1,3 +1,4 @@
+import { ReactFlowProvider } from '@xyflow/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
@@ -9,6 +10,7 @@ import type {
 } from '../src/studio/physics-definition';
 import { StudioPhysicsInspector } from '../src/studio/StudioPhysicsInspector';
 import { StudioShapeDrawing } from '../src/studio/StudioShapeDrawing';
+import type { StudioStageBounds } from '../src/studio/StudioStageViewport';
 
 function drawingBounds(element: HTMLElement) {
   vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(
@@ -16,10 +18,16 @@ function drawingBounds(element: HTMLElement) {
   );
 }
 
-it('draws a circle through a square pointer preview and commits client bounds once', () => {
+it('draws a circle through a square pointer preview and commits Stage bounds once', () => {
   const onDraw = vi.fn();
   const { container } = render(
-    <StudioShapeDrawing shape="circle" onDraw={onDraw} onCancel={vi.fn()} />,
+    <StudioShapeDrawing
+      shape="circle"
+      onKeyboardBounds={vi.fn()}
+      onDraw={onDraw}
+      onCancel={vi.fn()}
+    />,
+    { wrapper: ReactFlowProvider },
   );
   const surface = screen.getByRole('group', { name: 'Draw circle on Stage' });
   drawingBounds(surface);
@@ -39,14 +47,23 @@ it('draws a circle through a square pointer preview and commits client bounds on
   });
   expect(onDraw).not.toHaveBeenCalled();
   fireEvent.pointerUp(surface, { pointerId: 7, clientX: 233, clientY: 150 });
-  expect(onDraw).toHaveBeenCalledExactlyOnceWith({ left: 180, top: 120, right: 233, bottom: 173 });
+  expect(onDraw).toHaveBeenCalledExactlyOnceWith(
+    { xPx: 80, yPx: 70, widthPx: 53, heightPx: 53 },
+    'pointer',
+  );
   expect(container.querySelector('.studio-shape-outline')).toBeNull();
 });
 
 it('bounds a rectangle to Stage, discards short or canceled drags and places a click', () => {
   const onDraw = vi.fn();
   const { container } = render(
-    <StudioShapeDrawing shape="rectangle" onDraw={onDraw} onCancel={vi.fn()} />,
+    <StudioShapeDrawing
+      shape="rectangle"
+      onKeyboardBounds={vi.fn()}
+      onDraw={onDraw}
+      onCancel={vi.fn()}
+    />,
+    { wrapper: ReactFlowProvider },
   );
   const surface = screen.getByRole('group', { name: 'Draw rectangle on Stage' });
   drawingBounds(surface);
@@ -58,7 +75,10 @@ it('bounds a rectangle to Stage, discards short or canceled drags and places a c
     clientY: 320,
   });
   fireEvent.pointerUp(surface, { pointerId: 1, clientX: 560, clientY: 500 });
-  expect(onDraw).toHaveBeenCalledExactlyOnceWith({ left: 465, top: 320, right: 500, bottom: 370 });
+  expect(onDraw).toHaveBeenCalledExactlyOnceWith(
+    { xPx: 365, yPx: 270, widthPx: 35, heightPx: 50 },
+    'pointer',
+  );
   fireEvent.pointerDown(surface, {
     pointerId: 2,
     isPrimary: true,
@@ -99,23 +119,33 @@ it('bounds a rectangle to Stage, discards short or canceled drags and places a c
   });
   fireEvent.pointerUp(surface, { pointerId: 5, clientX: 220, clientY: 120 });
   expect(onDraw).toHaveBeenCalledTimes(2);
-  expect(onDraw).toHaveBeenLastCalledWith({ left: 220, top: 120, right: 380, bottom: 152 });
+  expect(onDraw).toHaveBeenLastCalledWith(
+    { xPx: 120, yPx: 70, widthPx: 160, heightPx: 32 },
+    'pointer',
+  );
 });
 
 it('places a shape by keyboard and restores the tool focus when canceled', () => {
   const onDraw = vi.fn();
   function Example() {
     const [active, setActive] = useState(false);
+    const [bounds, setBounds] = useState<StudioStageBounds>();
     return (
       <>
         <button onClick={() => setActive(true)}>Draw a shape</button>
         {active && (
-          <StudioShapeDrawing shape="circle" onDraw={onDraw} onCancel={() => setActive(false)} />
+          <StudioShapeDrawing
+            shape="circle"
+            keyboardBounds={bounds}
+            onKeyboardBounds={setBounds}
+            onDraw={onDraw}
+            onCancel={() => setActive(false)}
+          />
         )}
       </>
     );
   }
-  render(<Example />);
+  render(<Example />, { wrapper: ReactFlowProvider });
   const tool = screen.getByRole('button', { name: 'Draw a shape' });
   tool.focus();
   fireEvent.click(tool);
@@ -125,7 +155,10 @@ it('places a shape by keyboard and restores the tool focus when canceled', () =>
   fireEvent.keyDown(surface, { key: 'ArrowRight' });
   fireEvent.keyDown(surface, { key: 'ArrowDown', shiftKey: true });
   fireEvent.keyDown(surface, { key: 'Enter' });
-  expect(onDraw).toHaveBeenCalledExactlyOnceWith({ left: 280, top: 182, right: 344, bottom: 246 });
+  expect(onDraw).toHaveBeenCalledExactlyOnceWith(
+    { xPx: 180, yPx: 132, widthPx: 64, heightPx: 64 },
+    'keyboard',
+  );
   const cancel = screen.getByRole('button', { name: 'Cancel drawing' });
   cancel.focus();
   fireEvent.keyDown(cancel, { key: 'Escape' });

@@ -1090,6 +1090,141 @@ test('matches Studio keyframe animation choices in REST and MCP Stage frame expo
   }
 });
 
+test('schedules an existing untimed sprite with the same Score and Stage placement through UI, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = blankGraph('Untimed Stage scheduling parity');
+  const project = emptyStudioProject();
+  const sceneId = randomUUID();
+  const back = { id: randomUUID(), sceneId, name: 'Background layer' };
+  const front = { id: randomUUID(), sceneId, name: 'Foreground layer' };
+  const sprite = (name: string, fill: string) => {
+    const castId = randomUUID();
+    project.cast.push({
+      id: castId,
+      name,
+      content: { kind: 'shape', shape: 'rectangle', style: { fill } },
+    });
+    return {
+      id: randomUUID(),
+      name,
+      castId,
+      opacity: 1,
+      transform: { xPx: 40, yPx: 40, widthPx: 120, heightPx: 90, rotationRad: 0 },
+    };
+  };
+  const foreground = sprite('Timed foreground', '#103060');
+  const untimed = sprite('Untimed legend', '#ff9123');
+  project.sprites.push(foreground, untimed);
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 60 });
+  project.channels.push(back, front);
+  project.spans.push(
+    { id: randomUUID(), spriteId: foreground.id, channelId: front.id, firstFrame: 0, endFrame: 24 },
+    { id: randomUUID(), spriteId: foreground.id, channelId: back.id, firstFrame: 24, endFrame: 40 },
+  );
+  project.stageLayerOrder = 'sprite';
+  project.stageFrame = { widthPx: 300, heightPx: 240, background: '#ffffff' };
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'schedule-existing-stage-sprite.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const read = () => mcp<StudioDocument>(studio);
+    const exportStage = async (baseVersion: number) => {
+      const exports = `${studio}/frame-exports`;
+      const { jobId } = await rest<StageFrameExportJobStatus>(
+        exports,
+        'POST',
+        {
+          format: 'svg',
+          source: { kind: 'saved', baseVersion, position: { sceneId, frame: 0 } },
+        },
+        201,
+      );
+      await expect
+        .poll(async () => (await rest<StageFrameExportJobStatus>(`${exports}/${jobId}`)).state)
+        .toBe('succeeded');
+      const result = await mcp<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
+        `${exports}/${jobId}/result`,
+      );
+      expect(result.complete).toBe(true);
+      return Buffer.from(result.data, 'base64');
+    };
+    await bridgeAccess(page, request, 'write', bridge);
+    const initial = await read();
+    expect(initial.capabilities.authoringActions).toContain('sprite.scheduleAtPlayhead');
+    await page
+      .locator(`.studio-stage-viewport [data-sprite-id="${untimed.id}"]`)
+      .getByRole('button', { name: 'Select sprite Untimed legend', exact: true })
+      .click();
+    const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+    await inspector.getByRole('button', { name: 'Add to Score', exact: true }).click();
+    await expect.poll(async () => (await read()).baseVersion).toBeGreaterThan(initial.baseVersion);
+    const fromUI = await read();
+    expect(fromUI.project?.sprites).toEqual([untimed, foreground]);
+    const span = fromUI.project?.spans.find(({ spriteId }) => spriteId === untimed.id);
+    expect(span).toMatchObject({ channelId: back.id, firstFrame: 0, endFrame: 24 });
+    const uiSvg = await exportStage(fromUI.baseVersion);
+    expect(uiSvg.toString().lastIndexOf('#103060')).toBeGreaterThan(
+      uiSvg.toString().lastIndexOf('#ff9123'),
+    );
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await read()).project).toEqual(initial.project);
+
+    const restored = await read();
+    const action = {
+      type: 'sprite.scheduleAtPlayhead',
+      spriteId: untimed.id,
+      spanId: span!.id,
+      sceneId,
+      frame: 0,
+      preferredChannelId: front.id,
+    };
+    const batch = { baseVersion: restored.baseVersion, actions: [action] };
+    const invalid = { ...batch, actions: [action, { ...action, spanId: randomUUID() }] };
+    for (const transport of [rest, mcp]) {
+      await transport(`${commands}/validate`, 'POST', batch);
+      for (const route of [commands, `${commands}/validate`]) {
+        expect(await transport(route, 'POST', invalid, 422)).toMatchObject({
+          error: 'This sprite already has a placement in Score.',
+        });
+      }
+    }
+    expect(await read()).toEqual(restored);
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const [result, retry] = await Promise.all([
+      rest<AuthoringResult>(commands, 'POST', batch, 200, operationId),
+      mcp<AuthoringResult>(commands, 'POST', batch, 200, operationId),
+    ]);
+    expect(result).toEqual(retry);
+    expect(result.results).toEqual([
+      { type: action.type, id: untimed.id, spanId: span!.id, channelId: back.id },
+    ]);
+    const fromBridge = await read();
+    expect(fromBridge.project).toEqual(fromUI.project);
+    expect(await exportStage(fromBridge.baseVersion)).toEqual(uiSvg);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await read()).project).toEqual(initial.project);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('changes one sprite’s Cast source atomically through REST and MCP', async ({
   page,
   playwright,

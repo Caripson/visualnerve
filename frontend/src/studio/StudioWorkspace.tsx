@@ -121,7 +121,11 @@ import { StudioStageSprites, type StageActivationInput } from './StudioStageSpri
 import { StudioStageExportDialog } from './StudioStageExportDialog';
 import { StudioStageFramePanel } from './StudioStageFramePanel';
 import { StudioStageTools, type StudioStageTool } from './StudioStageTools';
-import { StudioStageViewport, type StudioStageCoordinates } from './StudioStageViewport';
+import {
+  StudioStageViewport,
+  type StudioStageBounds,
+  type StudioStageCoordinates,
+} from './StudioStageViewport';
 import { setStudioStageFrame, setStudioStageLayerOrder } from './stage-frame-authoring';
 import type { StudioStageFrameExportSource } from './stage-frame-export';
 import {
@@ -146,7 +150,7 @@ import {
 } from './player/preparations';
 import { StudioPhysicsReadouts } from './StudioPhysicsReadouts';
 import { createStudioPhysicsExample, type StudioPhysicsExampleKind } from './physics-examples';
-import { StudioShapeDrawing, type StudioShapeClientBounds } from './StudioShapeDrawing';
+import { StudioShapeDrawing } from './StudioShapeDrawing';
 import { StudioStageContentDraft, type StudioStageDraftSelection } from './StudioStageContentDraft';
 import {
   drawStudioShape,
@@ -271,9 +275,15 @@ import './workspace.css';
 
 type StagePosition = { xPx: number; yPx: number };
 type StageMemberContent = Extract<StudioEditableCastContent, { kind: 'text' | 'button' }>;
+type StageKeyboardOutline = {
+  tool: StudioStageTool;
+  bounds: StudioStageBounds;
+  target: StudioStageScoreTarget;
+  documentSession: number;
+};
 type StageMemberDraft = {
   member: CastMember & { content: StageMemberContent };
-  position: StagePosition & { widthPx: number; heightPx: number };
+  position: StudioStageBounds;
   target: StudioStageScoreTarget;
   documentSession: number;
   fieldSelection: RefObject<StudioStageDraftSelection | null>;
@@ -629,6 +639,7 @@ function StudioWorkspaceView({
   const [physicsBodyId, setPhysicsBodyId] = useState<string>();
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
+  const [stageKeyboardOutline, setStageKeyboardOutline] = useState<StageKeyboardOutline>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
   const [stageDraftActionRail, setStageDraftActionRail] = useState<HTMLDivElement | null>(null);
   const lastShape = useRef<StudioShape>('rectangle');
@@ -1014,16 +1025,24 @@ function StudioWorkspaceView({
   const stageRunError = behaviorFault ? '' : runError || run?.error || live?.message;
   const canEditStage = editable && !stageAudience && (!previewPosition || !!stageEditPosition);
   const canAuthorStage = canEditStage && !run;
+  const drawingTool = canAuthorStage ? shapeTool : undefined;
+  const retainedStageOutline =
+    drawingTool &&
+    stageKeyboardOutline?.tool === drawingTool &&
+    stageKeyboardOutline.documentSession === documentSession
+      ? stageKeyboardOutline
+      : undefined;
+  const activeStageOutline = layout.stageOpen ? retainedStageOutline : undefined;
   const retainedStageMemberDraft =
     canAuthorStage && stageMemberDraft?.documentSession === documentSession
       ? stageMemberDraft
       : undefined;
   const activeStageMemberDraft = layout.stageOpen ? retainedStageMemberDraft : undefined;
   useEffect(() => {
+    if (stageKeyboardOutline && !retainedStageOutline) setStageKeyboardOutline(undefined);
     if (stageMemberDraft && !retainedStageMemberDraft) setStageMemberDraft(undefined);
-  }, [retainedStageMemberDraft, stageMemberDraft]);
+  }, [retainedStageMemberDraft, retainedStageOutline, stageKeyboardOutline, stageMemberDraft]);
   const canDropScoreAudio = canAuthorStage && !busy && !scoreEffectsLanesHidden && !!scene;
-  const drawingTool = canAuthorStage ? shapeTool : undefined;
   const legacyBehaviorIds = new Set(
     behaviorDefinitions
       .filter(({ version }) => version !== BEHAVIOR_STUDIO_VERSION)
@@ -1637,11 +1656,10 @@ function StudioWorkspaceView({
   }
 
   function scheduleUntimedSprite(spriteId: string) {
-    const saved = editAtStagePlayhead('Add sprite to Score', (current) => {
-      if (getStudioProject(current)?.spans.some((span) => span.spriteId === spriteId))
-        throw new Error('This sprite already has a placement in Score.');
-      return { graph: current, spriteId };
-    });
+    const saved = editAtStagePlayhead('Add sprite to Score', (current) => ({
+      graph: current,
+      spriteId,
+    }));
     if (saved) revealPanel('score');
   }
 
@@ -1945,14 +1963,22 @@ function StudioWorkspaceView({
     );
   }
 
-  function drawStageMember(shape: StudioStageTool, bounds: StudioShapeClientBounds) {
-    const toStage = coordinates.current;
-    if (!toStage) return;
-    const origin = toStage({ x: bounds.left, y: bounds.top });
-    const corner = toStage({ x: bounds.right, y: bounds.bottom });
-    const widthPx = Math.max(1, Math.round(corner.x - origin.x));
-    const heightPx = shape === 'circle' ? widthPx : Math.max(1, Math.round(corner.y - origin.y));
-    const position = { xPx: Math.round(origin.x), yPx: Math.round(origin.y), widthPx, heightPx };
+  function drawStageMember(
+    shape: StudioStageTool,
+    bounds: StudioStageBounds,
+    input: 'keyboard' | 'pointer',
+  ) {
+    const target =
+      (input === 'keyboard' ? activeStageOutline?.target : undefined) ?? stageScoreTarget();
+    setStageKeyboardOutline(undefined);
+    const widthPx = Math.max(1, Math.round(bounds.widthPx));
+    const heightPx = shape === 'circle' ? widthPx : Math.max(1, Math.round(bounds.heightPx));
+    const position = {
+      xPx: Math.round(bounds.xPx),
+      yPx: Math.round(bounds.yPx),
+      widthPx,
+      heightPx,
+    };
     if (shape === 'text' || shape === 'button') {
       const content: StageMemberContent =
         shape === 'text' ? { kind: 'text', text: '' } : { kind: 'button', text: 'Continue' };
@@ -1964,17 +1990,23 @@ function StudioWorkspaceView({
           content,
         },
         position,
-        target: stageScoreTarget(),
+        target,
         documentSession,
         fieldSelection: { current: null },
       });
       return;
     }
-    editAtStagePlayhead(`Draw ${shape}`, (current) => drawStudioShape(current, shape, position));
+    const saved = editAtStagePlayhead(
+      `Draw ${shape}`,
+      (current) => drawStudioShape(current, shape, position),
+      target,
+    );
+    if (saved) returnToStageScoreTarget(target);
   }
 
   function chooseStageTool(shape?: StudioStageTool) {
     if (shape === 'rectangle' || shape === 'circle') lastShape.current = shape;
+    setStageKeyboardOutline(undefined);
     setStageMemberDraft(undefined);
     setShapeTool(shape);
   }
@@ -2228,6 +2260,11 @@ function StudioWorkspaceView({
     stageCanvas.current?.focus({ preventScroll: true });
   }
 
+  function returnToStageScoreTarget(target: StudioStageScoreTarget) {
+    if (target.sceneId && (target.sceneId !== scene?.id || target.frame !== scorePlacementFrame))
+      changeEditorPreview({ sceneId: target.sceneId, frame: target.frame });
+  }
+
   function createStageMember(content: StudioEditableCastContent) {
     if (
       !activeStageMemberDraft ||
@@ -2252,8 +2289,7 @@ function StudioWorkspaceView({
       target,
     );
     if (saved) {
-      if (target.sceneId && (target.sceneId !== scene?.id || target.frame !== scorePlacementFrame))
-        changeEditorPreview({ sceneId: target.sceneId, frame: target.frame });
+      returnToStageScoreTarget(target);
       closeStageMemberDraft();
     }
     return saved;
@@ -3099,7 +3135,10 @@ function StudioWorkspaceView({
             collider={stageCollider}
             presentation={stageAudience || (!!previewPosition && !stageEditPosition && !recording)}
             drawing={!!drawingTool}
-            draftBounds={activeStageMemberDraft?.position}
+            draftBounds={
+              activeStageMemberDraft?.position ??
+              (!recording ? activeStageOutline?.bounds : undefined)
+            }
             motionPath={
               motionPath && {
                 ...motionPath,
@@ -3202,6 +3241,22 @@ function StudioWorkspaceView({
               />
             )}
           </StudioStageViewport>
+          {drawingTool && !recording && (
+            <StudioShapeDrawing
+              shape={drawingTool}
+              keyboardBounds={activeStageOutline?.bounds}
+              onKeyboardBounds={(bounds) =>
+                setStageKeyboardOutline({
+                  tool: drawingTool,
+                  bounds,
+                  target: activeStageOutline?.target ?? stageScoreTarget(),
+                  documentSession,
+                })
+              }
+              onDraw={(bounds, input) => drawStageMember(drawingTool, bounds, input)}
+              onCancel={chooseStageTool}
+            />
+          )}
         </ReactFlowProvider>
         {recording && (
           <div className="studio-stage-keyframe-recording">
@@ -3210,13 +3265,6 @@ function StudioWorkspaceView({
               Done
             </button>
           </div>
-        )}
-        {drawingTool && !recording && (
-          <StudioShapeDrawing
-            shape={drawingTool}
-            onDraw={(bounds) => drawStageMember(drawingTool, bounds)}
-            onCancel={chooseStageTool}
-          />
         )}
       </div>
       <div

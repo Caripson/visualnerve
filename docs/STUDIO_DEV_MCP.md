@@ -307,6 +307,8 @@ Studio uses `preferredChannelId` if that channel belongs to the scene and is fre
 
 The new sprite fits behind higher active Score channels in the saved back-to-front order, keeping the relative order of existing sprites. The result `id` is the sprite UUID and includes `spanId` and the actual `channelId`. A fresh ID conflict returns `409 STUDIO_ID_CONFLICT`. The command, any new channel and other actions in the batch save as one undoable edit. Preflight uses the same placement rules. Discover support in `capabilities.authoringActions`.
 
+For **Add to Score** on a saved sprite, use `sprite.scheduleAtPlayhead` with `spriteId`, a fresh `spanId`, `sceneId` and `frame`. The same optional `preferredChannelId`, `newChannelId` and `stillDurationFrames` apply. Studio preserves the existing sprite, Cast member, transform and attachments while placing it in the saved layer order. An unknown sprite or a sprite with any existing Score span returns 422. Use `span.upsert` for explicit ranges. The result identifies the saved sprite, the new span and the actual channel. Discover the action through `capabilities.authoringActions`.
+
 ## Play and navigate Explain
 
 Read `GET /diagrams/{diagramId}/studio` for `capabilities.explainPlayback` and the saved IDs in `project.explainSteps`. Playback requires the opted-in, connected private Studio tab. For MCP, call `visual_nerve_request` with a reserved `operationId` and **Read + write**, for example with `path: "/presentation/open"`, `method: "POST"` and the following `data`.

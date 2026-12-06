@@ -39138,6 +39138,59 @@
           },
           {
             "additionalProperties": false,
+            "description": "Add an existing untimed sprite to Score with the same automatic channel, duration and saved Stage layer order as Add to Score in Inspector. Supply the saved sprite UUID, saved scene and frame, and a fresh span UUID. Keep the sprite's identity, Cast and transform. An unknown sprite or a sprite with any existing span returns 422. Fresh ID conflicts return 409 STUDIO_ID_CONFLICT. Return the sprite id, spanId and actual channelId. Use span.upsert for an explicit placement or range edit.",
+            "properties": {
+              "frame": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "newChannelId": {
+                "description": "An optional fresh UUID for the new channel if all existing channels are occupied.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "preferredChannelId": {
+                "description": "An existing channel in sceneId. If occupied at frame, use the first free channel in that scene.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "sceneId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "spanId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "spriteId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "stillDurationFrames": {
+                "description": "Requested initial duration in frames for still artwork. The next span or scene end may shorten it. Video uses its source duration.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": {
+                "enum": [
+                  "sprite.scheduleAtPlayhead"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "spriteId",
+              "sceneId",
+              "frame",
+              "spanId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
             "description": "Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture.",
             "properties": {
               "changes": {
@@ -40568,6 +40621,7 @@
                 "cast.media.replace",
                 "sprite.place",
                 "sprite.placeAtPlayhead",
+                "sprite.scheduleAtPlayhead",
                 "sprite.update",
                 "sprite.reorder",
                 "sprite.arrange",
@@ -41599,7 +41653,7 @@
                   "type": "string"
                 },
                 "channelId": {
-                  "description": "Actual Score channel UUID used by sprite.placeAtPlayhead.",
+                  "description": "Actual Score channel UUID used by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead.",
                   "format": "uuid",
                   "type": "string"
                 },
@@ -41615,7 +41669,7 @@
                   "type": "integer"
                 },
                 "spanId": {
-                  "description": "New Score span UUID returned by sprite.placeAtPlayhead.",
+                  "description": "New Score span UUID returned by sprite.placeAtPlayhead or sprite.scheduleAtPlayhead.",
                   "format": "uuid",
                   "type": "string"
                 },

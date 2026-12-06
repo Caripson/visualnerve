@@ -1,3 +1,4 @@
+import { useStore } from '@xyflow/react';
 import { X } from 'lucide-react';
 import {
   useId,
@@ -8,9 +9,10 @@ import {
   type PointerEvent,
 } from 'react';
 import type { StudioStageTool } from './StudioStageTools';
+import type { StudioStageBounds } from './StudioStageViewport';
 import './shape-drawing.css';
 
-export interface StudioShapeClientBounds {
+interface ShapeBounds {
   left: number;
   top: number;
   right: number;
@@ -19,7 +21,9 @@ export interface StudioShapeClientBounds {
 
 interface StudioShapeDrawingProps {
   shape: StudioStageTool;
-  onDraw: (bounds: StudioShapeClientBounds) => void;
+  keyboardBounds?: StudioStageBounds;
+  onKeyboardBounds: (bounds: StudioStageBounds) => void;
+  onDraw: (bounds: StudioStageBounds, input: 'keyboard' | 'pointer') => void;
   onCancel: () => void;
 }
 
@@ -49,7 +53,7 @@ function drawBounds(
   start: Point,
   end: Point,
   surface: DOMRect,
-): StudioShapeClientBounds {
+): ShapeBounds {
   start = { x: clamp(start.x, 0, surface.width), y: clamp(start.y, 0, surface.height) };
   if (shape === 'circle') {
     const signX = end.x < start.x ? -1 : 1;
@@ -73,7 +77,7 @@ function initialBounds(
   shape: StudioStageTool,
   { width, height }: DOMRect,
   origin?: Point,
-): StudioShapeClientBounds {
+): ShapeBounds {
   const boxWidth =
     shape === 'circle'
       ? Math.min(56, width, height)
@@ -89,12 +93,12 @@ function initialBounds(
 
 function changeWithArrows(
   shape: StudioStageTool,
-  current: StudioShapeClientBounds,
+  current: ShapeBounds,
   area: DOMRect,
   dx: number,
   dy: number,
   resize: boolean,
-): StudioShapeClientBounds {
+): ShapeBounds {
   let width = Math.min(current.right - current.left, area.width);
   let height = Math.min(current.bottom - current.top, area.height);
   if (shape === 'circle') width = height = Math.min(width, height);
@@ -115,12 +119,26 @@ function changeWithArrows(
   return { left, top, right: left + width, bottom: top + height };
 }
 
-export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawingProps) {
+export function StudioShapeDrawing({
+  shape,
+  keyboardBounds,
+  onKeyboardBounds,
+  onDraw,
+  onCancel,
+}: StudioShapeDrawingProps) {
   const help = useId();
+  const [offsetX, offsetY, zoom] = useStore((state) => state.transform);
   const surface = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const drag = useRef<ShapeDrag>(undefined);
-  const [outline, setOutline] = useState<StudioShapeClientBounds>();
+  const [pointerOutline, setPointerOutline] = useState<ShapeBounds>();
+  const keyboardOutline = keyboardBounds && {
+    left: offsetX + keyboardBounds.xPx * zoom,
+    top: offsetY + keyboardBounds.yPx * zoom,
+    right: offsetX + (keyboardBounds.xPx + keyboardBounds.widthPx) * zoom,
+    bottom: offsetY + (keyboardBounds.yPx + keyboardBounds.heightPx) * zoom,
+  };
+  const outline = pointerOutline ?? keyboardOutline;
   const isContentPlacement = shape === 'text' || shape === 'button';
   const clickTolerance = isContentPlacement ? minExtent : 4;
 
@@ -140,7 +158,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
 
   useLayoutEffect(() => {
     drag.current = undefined;
-    setOutline(undefined);
+    setPointerOutline(undefined);
     surface.current?.focus({ preventScroll: true });
   }, [shape]);
 
@@ -148,21 +166,22 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
     const abandonStroke = () => {
       if (!drag.current) return;
       drag.current = undefined;
-      setOutline(undefined);
+      setPointerOutline(undefined);
     };
     window.addEventListener('blur', abandonStroke);
     return () => window.removeEventListener('blur', abandonStroke);
   }, []);
 
-  const commit = (bounds: StudioShapeClientBounds, area: DOMRect) => {
-    setOutline(undefined);
+  const worldBounds = ({ left, top, right, bottom }: ShapeBounds): StudioStageBounds => ({
+    xPx: (left - offsetX) / zoom,
+    yPx: (top - offsetY) / zoom,
+    widthPx: (right - left) / zoom,
+    heightPx: (bottom - top) / zoom,
+  });
+
+  const commit = (bounds: ShapeBounds, input: 'keyboard' | 'pointer') => {
     if (bounds.right - bounds.left < minExtent || bounds.bottom - bounds.top < minExtent) return;
-    onDraw({
-      left: area.left + bounds.left,
-      top: area.top + bounds.top,
-      right: area.left + bounds.right,
-      bottom: area.top + bounds.bottom,
-    });
+    onDraw(worldBounds(bounds), input);
   };
 
   const move = (event: PointerEvent<HTMLDivElement>) => {
@@ -171,34 +190,33 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
     const box = event.currentTarget.getBoundingClientRect();
     const end = localPoint(event, box);
     active.moved ||= Math.hypot(end.x - active.start.x, end.y - active.start.y) >= clickTolerance;
-    setOutline(drawBounds(shape, active.start, end, box));
+    setPointerOutline(drawBounds(shape, active.start, end, box));
   };
 
   const finish = (event: PointerEvent<HTMLDivElement>, apply: boolean) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     drag.current = undefined;
-    if (!apply) {
-      setOutline(undefined);
-      return;
-    }
+    setPointerOutline(undefined);
+    if (!apply) return;
     const box = event.currentTarget.getBoundingClientRect();
     const end = localPoint(event, box);
     const result =
       !active.moved && Math.hypot(end.x - active.start.x, end.y - active.start.y) < clickTolerance
         ? initialBounds(shape, box, active.start)
         : drawBounds(shape, active.start, end, box);
-    commit(result, box);
+    commit(result, 'pointer');
   };
 
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
     if (drag.current || event.altKey || event.ctrlKey || event.metaKey) return;
     const area = event.currentTarget.getBoundingClientRect();
-    const current = outline ?? initialBounds(shape, area);
+    const current = keyboardOutline ?? initialBounds(shape, area);
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      commit(changeWithArrows(shape, current, area, 0, 0, false), area);
+      if (keyboardBounds) onDraw(keyboardBounds, 'keyboard');
+      else commit(current, 'keyboard');
       return;
     }
     const dx = event.key === 'ArrowLeft' ? -8 : event.key === 'ArrowRight' ? 8 : 0;
@@ -206,7 +224,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
     if (!dx && !dy) return;
     event.preventDefault();
     event.stopPropagation();
-    setOutline(changeWithArrows(shape, current, area, dx, dy, event.shiftKey));
+    onKeyboardBounds(worldBounds(changeWithArrows(shape, current, area, dx, dy, event.shiftKey)));
   };
 
   return (
@@ -243,7 +261,7 @@ export function StudioShapeDrawing({ shape, onDraw, onCancel }: StudioShapeDrawi
             drag.current = undefined;
             return;
           }
-          setOutline(drawBounds(shape, start, start, box));
+          setPointerOutline(drawBounds(shape, start, start, box));
         }}
         onPointerMove={move}
         onPointerUp={(event) => finish(event, true)}

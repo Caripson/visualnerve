@@ -319,6 +319,26 @@ func TestStagePlacementAtPlayheadRoundTrip(t *testing.T) {
 	}
 }
 
+func TestScheduleExistingSpriteAtPlayheadRoundTrip(t *testing.T) {
+	const spriteID = "0cb33c81-b159-49ee-9cfc-2252b6765be0"
+	const spanID = "5046e1bf-19d1-457f-8224-23a5e2896cb0"
+	const channelID = "145b8bca-65ba-4414-bcc3-6886947d2487"
+	const sceneID = "d38be409-a47c-451b-9cf0-6fe0124ea276"
+	const input = `{"type":"sprite.scheduleAtPlayhead","spriteId":"` + spriteID + `","sceneId":"` + sceneID + `","frame":5,"spanId":"` + spanID + `","preferredChannelId":"` + channelID + `","stillDurationFrames":3}`
+	var envelope StudioAction
+	roundTrip(t, []byte(input), &envelope)
+	action, ok := envelope.Value.(*StudioActionSpriteScheduleAtPlayhead)
+	if !ok || action.SpriteID != spriteID || action.SpanID != spanID || action.Frame != 5 || action.PreferredChannelID == nil || *action.PreferredChannelID != channelID {
+		t.Fatalf("unexpected existing sprite scheduling action %#v", envelope.Value)
+	}
+	var result StudioCommandResult
+	roundTrip(t, []byte(`{"diagramId":"`+sceneID+`","baseVersion":8,"results":[{"type":"sprite.scheduleAtPlayhead","id":"`+spriteID+`","spanId":"`+spanID+`","channelId":"`+channelID+`"}]}`), &result)
+	placed := result.Results[0]
+	if placed.ID != spriteID || placed.SpanID == nil || *placed.SpanID != spanID || placed.ChannelID == nil || *placed.ChannelID != channelID {
+		t.Fatalf("unexpected existing sprite scheduling result %#v", placed)
+	}
+}
+
 func TestStageSpriteArrangementRoundTrip(t *testing.T) {
 	const firstID = "0cb33c81-b159-49ee-9cfc-2252b6765be0"
 	const secondID = "5046e1bf-19d1-457f-8224-23a5e2896cb0"

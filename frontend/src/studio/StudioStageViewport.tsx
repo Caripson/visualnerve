@@ -29,13 +29,14 @@ export type StudioStageCoordinates = (point: { x: number; y: number }) => {
 };
 
 type StageSize = { width: number; height: number };
-type StageDraftBounds = Omit<SpriteInstance['transform'], 'rotationRad'>;
+export type StudioStageBounds = Omit<SpriteInstance['transform'], 'rotationRad'>;
 type StageCamera = {
   automatic: boolean;
   size?: StageSize;
   frame?: StageSize;
   preview?: Viewport;
   beforeDraftFit?: Viewport;
+  draftSize?: StageSize;
 };
 
 const emptySprites: readonly SpriteInstance[] = [];
@@ -110,7 +111,7 @@ function containedStageViewport(frame: StageSize, size: StageSize): Viewport {
 function containStageDraft(
   current: Viewport,
   { width, height }: StageSize,
-  { xPx, yPx, widthPx, heightPx }: StageDraftBounds,
+  { xPx, yPx, widthPx, heightPx }: StudioStageBounds,
 ): Viewport {
   const left = current.x + xPx * current.zoom;
   const top = current.y + yPx * current.zoom;
@@ -168,7 +169,7 @@ export function StudioStageViewport({
   sprites?: readonly SpriteInstance[];
   stageOnly: boolean;
   drawing: boolean;
-  draftBounds?: StageDraftBounds;
+  draftBounds?: StudioStageBounds;
   frame?: StudioStageFrame;
   collider?: StudioStageCollider;
   presentation?: boolean;
@@ -217,20 +218,25 @@ export function StudioStageViewport({
     state.preview = undefined;
     if (draftBounds) {
       const current = flow.getViewport();
-      const preferred = state.beforeDraftFit ?? preview ?? current;
+      const resized = state.draftSize?.width !== width || state.draftSize.height !== height;
+      const preferred = resized ? (state.beforeDraftFit ?? preview ?? current) : current;
       const viewport = containStageDraft(preferred, nextSize, draftBounds);
-      state.beforeDraftFit = viewport === preferred ? undefined : preferred;
+      state.draftSize = nextSize;
+      if (resized) state.beforeDraftFit = viewport === preferred ? undefined : preferred;
+      else if (viewport !== current) state.beforeDraftFit ??= current;
       if (viewport.x !== current.x || viewport.y !== current.y || viewport.zoom !== current.zoom)
         void flow.setViewport(viewport);
       return;
     }
 
-    const restored = state.beforeDraftFit ?? preview;
-    state.beforeDraftFit = undefined;
+    // A placed shape keeps its tool active. Keep the fitted view available for the next shape.
     if (drawing) {
-      if (restored) void flow.setViewport(restored);
+      if (preview) void flow.setViewport(preview);
       return;
     }
+    state.draftSize = undefined;
+    const restored = state.beforeDraftFit ?? preview;
+    state.beforeDraftFit = undefined;
     const previousSize = state.size;
     const resized = previousSize?.width !== width || previousSize.height !== height;
     const frameChanged = state.frame?.width !== frameWidth || state.frame?.height !== frameHeight;
