@@ -1,5 +1,10 @@
 import type { StudioSpriteColor, StudioSpriteOpacity } from './behavior-runtime';
-import type { CastContent, SpriteInstance, StudioTrackProperty } from './document';
+import {
+  isStudioSpriteColorEditable,
+  type CastContent,
+  type SpriteInstance,
+  type StudioTrackProperty,
+} from './document';
 import type { StudioSpriteKeyframeProjection } from './keyframes';
 import { projectStudioBodySprite } from './physics-authoring';
 import type { StudioPhysicsBody, StudioPhysicsPose } from './physics-definition';
@@ -77,6 +82,7 @@ export function projectStudioSpriteProperties(
       binding?.color?.value ??
       colorEffect?.color ??
       animation?.color ??
+      (isStudioSpriteColorEditable(content) ? sprite.color : undefined) ??
       (content.kind === 'shape' ? content.style?.fill : undefined),
     colorFallback: content.kind === 'asset' || content.kind === 'media' ? 'original' : 'theme',
     opacity:

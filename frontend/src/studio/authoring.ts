@@ -6,6 +6,7 @@ import { studioMessageRecipientSource } from './behavior-references';
 import {
   emptyStudioProject,
   getStudioProject,
+  isStudioSpriteColorEditable,
   StudioDocumentError,
   validateStudioMediaVolume,
   type ScoreSpan,
@@ -83,17 +84,33 @@ export function addStudioChannel(graph: Graph, sceneId: string): Graph {
   return withStudioProject(graph, { ...studio, channels: [...studio.channels, channel] });
 }
 
-export function updateStudioSprite(
-  graph: Graph,
-  id: string,
-  changes: Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>,
-): Graph {
-  const studio = editableProject(graph);
-  const current = studio.sprites.find((sprite) => sprite.id === id);
-  if (!current) throw new StorageError(422, 'Choose a sprite in this project.');
+export type StudioSpriteChanges = Partial<
+  Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>
+> & { color?: string | null };
+
+export function applyStudioSpriteChanges(
+  project: StudioProjectV1,
+  current: SpriteInstance,
+  { color, ...changes }: StudioSpriteChanges,
+): SpriteInstance {
   if (current.locked && changes.transform && changes.locked !== false)
     throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
   const updated = { ...current, ...changes };
+  if (color === null) delete updated.color;
+  else if (color !== undefined) {
+    const member = project.cast.find(({ id }) => id === current.castId);
+    if (!member || !isStudioSpriteColorEditable(member.content))
+      throw new StorageError(422, 'Only shapes, images and videos can have a sprite color.');
+    updated.color = color;
+  }
+  return updated;
+}
+
+export function updateStudioSprite(graph: Graph, id: string, changes: StudioSpriteChanges): Graph {
+  const studio = editableProject(graph);
+  const current = studio.sprites.find((sprite) => sprite.id === id);
+  if (!current) throw new StorageError(422, 'Choose a sprite in this project.');
+  const updated = applyStudioSpriteChanges(studio, current, changes);
   if (JSON.stringify(updated) === JSON.stringify(current)) return graph;
   const sprites = studio.sprites.map((sprite) => (sprite === current ? updated : sprite));
   return withStudioProject(graph, { ...studio, sprites });

@@ -147,6 +147,9 @@ test('reports the active rendered property sources across animation, Behaviors, 
   const score = page.getByRole('region', { name: 'Score controls', exact: true });
   const play = score.getByRole('button', { name: 'Play', exact: true });
   const inactive = rendered.getByText('Inactive on Stage', { exact: true });
+  const fill = inspector.getByRole('textbox', { name: 'Sprite fill', exact: true });
+  const capturedFill = '#0d6070';
+  const nextFill = '#223388';
 
   const property = (name: string) =>
     table.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
@@ -180,6 +183,9 @@ test('reports the active rendered property sources across animation, Behaviors, 
   await expectProperty('Opacity', '100%', 'Static');
   await expect(color(fixture.futureId)).toHaveCSS('background-color', 'rgb(136, 85, 51)');
   await select.selectOption(fixture.spriteId);
+  await fill.fill(capturedFill);
+  await fill.press('Enter');
+  await expectProperty('Fill or tint', capturedFill, 'Static');
 
   await play.click();
   await expect(score.getByText('Waiting for at-0', { exact: true })).toBeVisible();
@@ -207,6 +213,9 @@ test('reports the active rendered property sources across animation, Behaviors, 
   await expectProperty('Fill or tint', '#ee3344', 'Behavior');
   await expect(actor).toHaveCSS('opacity', '0.8');
   await expect(color(fixture.spriteId)).toHaveCSS('background-color', 'rgb(238, 51, 68)');
+  await fill.fill(nextFill);
+  await fill.press('Enter');
+  await expectProperty('Fill or tint', '#ee3344', 'Behavior');
   await page.getByRole('button', { name: 'Window', exact: true }).click();
   await page.getByRole('button', { name: 'Open Behavior diagnostics', exact: true }).click();
   const diagnostics = page.getByRole('region', { name: 'Behavior diagnostics panel', exact: true });
@@ -235,8 +244,8 @@ test('reports the active rendered property sources across animation, Behaviors, 
   const frozen = await clock.textContent();
   await seek(5);
   await expectProperty('Opacity', '80%', 'Static');
-  await expectProperty('Fill or tint', '#224499', 'Static');
-  await expect(color(fixture.spriteId)).toHaveCSS('background-color', 'rgb(34, 68, 153)');
+  await expectProperty('Fill or tint', capturedFill, 'Static');
+  await expect(color(fixture.spriteId)).toHaveCSS('background-color', 'rgb(13, 96, 112)');
   await select.selectOption(fixture.decorativeId);
   await expectProperty('Opacity', '100%', 'Static');
   await expectProperty('Fill or tint', '#23644d', 'Static');
@@ -244,7 +253,7 @@ test('reports the active rendered property sources across animation, Behaviors, 
   await select.selectOption(fixture.spriteId);
   await seek(10);
   await expectProperty('Opacity', '74%', 'Animation');
-  await expectProperty('Fill or tint', '#224499', 'Static');
+  await expectProperty('Fill or tint', capturedFill, 'Static');
   await expect(clock).toHaveText(frozen!);
   await score.getByRole('button', { name: 'Return to live Score', exact: true }).click();
   await expect(score.getByText('Paused', { exact: true })).toBeVisible();
@@ -281,5 +290,10 @@ test('reports the active rendered property sources across animation, Behaviors, 
   expect(inspectorX).toBeCloseTo(stageX, 2);
   await score.getByRole('button', { name: 'Stop run', exact: true }).click();
   await expect(score.getByText('Ready', { exact: true })).toBeVisible();
-  expect(authored(await exportStudio(page))).toEqual(saved);
+  expect(authored(await exportStudio(page))).toEqual({
+    ...saved,
+    sprites: saved.sprites.map((item) =>
+      item.id === fixture.spriteId ? { ...item, color: nextFill } : item,
+    ),
+  });
 });

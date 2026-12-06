@@ -41,6 +41,23 @@ import { createStudioPhysicsExample } from '../src/studio/physics-examples';
 
 const bounds = { xPx: 20, yPx: 30, widthPx: 120, heightPx: 60 };
 
+it('preserves sprite physics for a color edit and removes color during a combined geometry edit', () => {
+  const drawn = drawStudioShape(blankGraph('Colored rectangle'), 'rectangle', bounds);
+  const withBody = enableStudioSpritePhysics(drawn.graph, drawn.spriteId);
+  const original = getStudioProject(withBody)!;
+  const colored = updateStudioSpriteWithBody(withBody, drawn.spriteId, { color: '#005a9e' });
+  expect(getStudioProject(colored)).toEqual({
+    ...original,
+    sprites: [{ ...original.sprites[0], color: '#005a9e' }],
+  });
+
+  const transform = { ...original.sprites[0].transform, widthPx: bounds.widthPx + 10 };
+  const resized = updateStudioSpriteWithBody(colored, drawn.spriteId, { color: null, transform });
+  expect(getStudioProject(resized)).toEqual(
+    getStudioProject(updateStudioSpriteWithBody(withBody, drawn.spriteId, { transform })),
+  );
+});
+
 it('draws into a selected Score gap and places lower channels behind active higher channels', () => {
   function draw(graph: Graph, shape: StudioShape, target: StudioStageScoreTarget) {
     const placed = drawStudioShape(graph, shape, bounds);

@@ -180,14 +180,21 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioPlacement"] = strictObject([]string{"xPx", "yPx"}, dimensions)
 	transform := clone(dimensions)
 	transform["rotationRad"] = number
+	savedSpriteColor := clone(hexColor)
+	savedSpriteColor["description"] = "The saved fill or tint for this sprite. The current frame can use a color from a binding, animation or Behavior."
 	schemas["StudioSprite"] = strictObject([]string{"id", "castId", "name", "transform", "opacity"}, object{
 		"id": id, "castId": id, "name": name, "nodeId": behaviorID(), "bodyId": id, "locked": boolean,
+		"color":     savedSpriteColor,
 		"transform": strictObject([]string{"xPx", "yPx", "widthPx", "heightPx", "rotationRad"}, transform), "opacity": studioNumber(0, 1),
 	})
 	transformChanges := strictObject(nil, clone(transform))
 	transformChanges["minProperties"] = 1
+	spriteColorChange := clone(hexColor)
+	spriteColorChange["nullable"] = true
+	spriteColorChange["description"] = "Set a saved per-sprite fill on a shape or tint on an image or video. Null clears the saved color and omission preserves it. This change leaves the shared Cast content intact."
 	spriteChanges := strictObject(nil, object{
 		"name": name, "locked": boolean, "opacity": studioNumber(0, 1), "transform": transformChanges,
+		"color": spriteColorChange,
 	})
 	spriteChanges["minProperties"] = 1
 	schemas["StudioSpriteChanges"] = spriteChanges
@@ -410,6 +417,8 @@ func addStudioSchemas(schemas object) {
 	mediaMime := behaviorChoice("audio/wav", "video/mp4", "video/webm")
 	upsertCast := behaviorAction("cast.upsert", []string{"member"}, object{"member": ref("StudioCastMember")})
 	upsertCast["description"] = "Create or edit shared Cast content by member UUID. A superseded image or media original is released if the final Cast has no reference to it. A later action in the same batch can reuse the original. Project size limits are checked per action before this cleanup."
+	updateSprite := behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")})
+	updateSprite["description"] = "Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture."
 	actions := []any{
 		upsertCast,
 		behaviorAction("cast.remove", []string{"castId"}, object{"castId": id}),
@@ -419,7 +428,7 @@ func addStudioSchemas(schemas object) {
 		behaviorAction("cast.media.replace", []string{"castId", "mime", "data"}, object{"castId": id, "mime": mediaMime, "data": ref("StudioMediaData")}),
 		behaviorAction("sprite.place", []string{"spriteId", "castId", "position"}, object{"spriteId": id, "castId": id, "position": ref("StudioPlacement"), "name": name, "nodeId": behaviorID()}),
 		placeAtPlayhead,
-		behaviorAction("sprite.update", []string{"spriteId", "changes"}, object{"spriteId": id, "changes": ref("StudioSpriteChanges")}),
+		updateSprite,
 		reorderSprite,
 		arrangeSprites,
 		remove("sprite.remove", "spriteId", "Remove the sprite, its Score spans and keyframes, its presentation property bindings and its sprite Behavior bindings. Its Cast member, assets, Chart node and independent physics body are retained. A surviving Behavior with this sprite as a message recipient or with an event comparison using a removed sprite, span or sender attachment ID returns 422 STUDIO_SPRITE_IN_USE."),

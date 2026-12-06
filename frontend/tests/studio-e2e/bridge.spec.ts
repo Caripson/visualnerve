@@ -978,6 +978,174 @@ test('exports exact saved and published Stage frames through REST and MCP', asyn
   }
 });
 
+test('saves per-sprite fill and tint through REST and MCP without changing shared Cast', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = blankGraph('Independent Stage colors');
+  const project = emptyStudioProject();
+  const sharedFill = '#226644';
+  const spriteFill = '#AF2544';
+  const imageTint = '#185ABB';
+  const shapeCast = randomUUID();
+  const textCast = randomUUID();
+  const imageCast = randomUUID();
+  project.stageFrame = { widthPx: 320, heightPx: 220, background: '#ffffff' };
+  project.cast.push(
+    {
+      id: shapeCast,
+      name: 'Shared tile',
+      content: { kind: 'shape', shape: 'rectangle', style: { fill: sharedFill } },
+    },
+    { id: textCast, name: 'Shared caption', content: { kind: 'text', text: 'Unaffected caption' } },
+  );
+  const [tile, otherTile, caption] = [shapeCast, shapeCast, textCast].map((castId, index) => ({
+    id: randomUUID(),
+    castId,
+    name: ['First tile', 'Second tile', 'Caption'][index],
+    transform: { xPx: 16 + index * 100, yPx: 18, widthPx: 88, heightPx: 60, rotationRad: 0 },
+    opacity: 1,
+  }));
+  project.sprites.push(tile, otherTile, caption);
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'sprite-colors.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const exports = `${studio}/frame-exports`;
+    const [image, otherImage] = [randomUUID(), randomUUID()];
+    const original = await whiteboard(page, 'Shared image.png', '#214c6d');
+    const initial = await rest<StudioDocument>(studio);
+    await rest(commands, 'POST', {
+      baseVersion: initial.baseVersion,
+      actions: [
+        {
+          type: 'cast.image.import',
+          castId: imageCast,
+          name: 'Shared image',
+          data: original.buffer.toString('base64'),
+        },
+        ...[image, otherImage].map((spriteId, index) => ({
+          type: 'sprite.place',
+          spriteId,
+          castId: imageCast,
+          position: { xPx: 26 + index * 135, yPx: 110, widthPx: 115, heightPx: 80 },
+        })),
+      ],
+    });
+    const saved = await rest<StudioDocument>(studio);
+    const setColor = (spriteId: string, color: string | null) => ({
+      type: 'sprite.update',
+      spriteId,
+      changes: { color },
+    });
+    const batch = (...actions: ReturnType<typeof setColor>[]) => ({
+      baseVersion: saved.baseVersion,
+      actions,
+    });
+    const malformed = batch(setColor(tile.id, 'red'));
+    const rejected = await rest(validate, 'POST', malformed, 422);
+    expect(rejected).toMatchObject({
+      code: 'STUDIO_INVALID_INPUT',
+      issues: [{ path: 'actions.0.changes.color' }],
+    });
+    expect(await mcp(commands, 'POST', malformed, 422)).toEqual(rejected);
+    const unsupported = batch(setColor(tile.id, spriteFill), setColor(caption.id, spriteFill));
+    const unsupportedTarget = await mcp(validate, 'POST', unsupported, 422);
+    expect(unsupportedTarget).toMatchObject({
+      code: 'STUDIO_INVALID_ACTION',
+      issues: [{ path: 'actions.1' }],
+    });
+    expect(await rest(commands, 'POST', unsupported, 422)).toEqual(unsupportedTarget);
+    expect(await mcp(studio)).toEqual(saved);
+
+    const requested = batch(setColor(tile.id, spriteFill), setColor(image, imageTint));
+    expect(await rest(validate, 'POST', requested)).toEqual(await mcp(validate, 'POST', requested));
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const edited = await rest<AuthoringResult>(commands, 'POST', requested, 200, operationId);
+    expect(await mcp(commands, 'POST', requested, 200, operationId)).toEqual(edited);
+    expect(edited).toMatchObject({
+      baseVersion: saved.baseVersion + 1,
+      results: [tile.id, image].map((id) => ({ type: 'sprite.update', id })),
+    });
+    const colored = (await mcp<StudioDocument>(studio)).project!;
+    expect(colored.cast).toEqual(saved.project!.cast);
+    expect(colored.assets).toEqual(saved.project!.assets);
+    expect(colored.sprites).toEqual(
+      saved.project!.sprites.map((sprite) => {
+        if (sprite.id === tile.id) return { ...sprite, color: spriteFill };
+        if (sprite.id === image) return { ...sprite, color: imageTint };
+        return sprite;
+      }),
+    );
+
+    const svgAt = async (version: number, transport: typeof rest) => {
+      const { jobId } = await transport<StageFrameExportJobStatus>(
+        exports,
+        'POST',
+        { format: 'svg', source: { kind: 'saved', baseVersion: version } },
+        201,
+      );
+      const job = `${exports}/${jobId}`;
+      await expect
+        .poll(async () => (await rest<StageFrameExportJobStatus>(job)).state)
+        .toBe('succeeded');
+      const result = await mcp<Awaited<ReturnType<typeof stageFrameExportJobs.result>>>(
+        `${job}/result`,
+      );
+      expect(result.complete).toBe(true);
+      return Buffer.from(result.data, 'base64').toString('utf8');
+    };
+    const coloredSvg = await svgAt(edited.baseVersion, rest);
+    expect(coloredSvg).toContain(`fill="${sharedFill}"`);
+    expect(coloredSvg).toContain(`fill="${spriteFill}"`);
+    expect(coloredSvg).toContain(`flood-color="${imageTint}"`);
+    expect(coloredSvg.match(/filter="url\(#tint-/g)).toHaveLength(1);
+
+    const renamed = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: edited.baseVersion,
+      actions: [{ type: 'sprite.update', spriteId: tile.id, changes: { name: 'Renamed tile' } }],
+    });
+    expect(
+      (await rest<StudioDocument>(studio)).project!.sprites.find(({ id }) => id === tile.id),
+    ).toMatchObject({ name: 'Renamed tile', color: spriteFill });
+    const cleared = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: renamed.baseVersion,
+      actions: [setColor(tile.id, null), setColor(image, null)],
+    });
+    const final = (await rest<StudioDocument>(studio)).project!;
+    expect(final.sprites).toEqual(
+      saved.project!.sprites.map((sprite) =>
+        sprite.id === tile.id ? { ...sprite, name: 'Renamed tile' } : sprite,
+      ),
+    );
+    expect(final.cast).toEqual(saved.project!.cast);
+    const clearedSvg = await svgAt(cleared.baseVersion, mcp);
+    expect(clearedSvg.split(`fill="${sharedFill}"`)).toHaveLength(3);
+    expect(clearedSvg).not.toContain(`fill="${spriteFill}"`);
+    expect(clearedSvg).not.toContain(`flood-color="${imageTint}"`);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('preserves Stage property owners through a temporary outline, replay, and frame export', async ({
   page,
   playwright,

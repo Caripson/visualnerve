@@ -6,6 +6,7 @@ import {
   type StudioSpriteInspectorProps,
 } from '../src/studio/StudioSpriteInspector';
 import type { CastMember, SpriteInstance } from '../src/studio/document';
+import { projectStudioSpriteProperties } from '../src/studio/sprite-properties';
 
 const geometry = ['X (px)', 'Y (px)', 'Width (px)', 'Height (px)', 'Rotation (rad)'];
 const numberField = (name: string) => screen.getByRole('spinbutton', { name });
@@ -97,6 +98,103 @@ it('shows rendered values and sources independently of the authored Sprite field
   expect(numberField('Opacity')).toHaveValue(0.75);
 });
 
+it('edits one sprite fill by keyboard and clears it back to Cast independently of its live driver', () => {
+  const props = fixture();
+  const member: CastMember = {
+    ...props.member,
+    content: { kind: 'shape', shape: 'rectangle', style: { fill: '#e8e4d7' } },
+  };
+  const renderedProperties = projectStudioSpriteProperties(props.sprite, member.content, {
+    colorOverride: {
+      spriteId: props.sprite.id,
+      spanId: '',
+      instanceId: 'live-color',
+      color: '#287f69',
+    },
+  });
+  const { rerender } = render(
+    <StudioSpriteInspector {...props} member={member} renderedProperties={renderedProperties} />,
+  );
+  const fill = () => screen.getByRole('textbox', { name: 'Sprite fill' });
+  const swatch = screen.getByLabelText('Choose sprite fill');
+  const reset = screen.getByRole('button', { name: 'Use Cast color' });
+  expect(fill()).toHaveValue('');
+  expect(fill()).toHaveAttribute('placeholder', '#e8e4d7');
+  expect(swatch).toHaveValue('#e8e4d7');
+  expect(reset).toHaveAttribute('aria-disabled', 'true');
+
+  fireEvent.change(fill(), { target: { value: '#abc' } });
+  fireEvent.keyDown(fill(), { key: 'Enter' });
+  expect(fill()).toHaveAccessibleDescription(/six-digit hexadecimal color/);
+  expect(props.onUpdate).not.toHaveBeenCalled();
+  fireEvent.change(fill(), { target: { value: ' #A21437 ' } });
+  fireEvent.keyDown(fill(), { key: 'Enter' });
+  fireEvent.blur(fill());
+  expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith({ color: '#a21437' });
+
+  rerender(
+    <StudioSpriteInspector
+      {...props}
+      member={member}
+      renderedProperties={renderedProperties}
+      sprite={{ ...props.sprite, color: '#a21437', locked: true }}
+    />,
+  );
+  expect(fill()).toHaveValue('#a21437');
+  expect(fill()).toBeEnabled();
+  expect(swatch).toHaveValue('#a21437');
+  const rendered = screen.getByRole('row', { name: 'Fill or tint #287f69 Behavior' });
+  expect(within(rendered).getByRole('cell', { name: 'Behavior' })).toHaveAttribute(
+    'title',
+    'live-color',
+  );
+
+  reset.focus();
+  fireEvent.click(reset);
+  expect(props.onUpdate).toHaveBeenLastCalledWith({ color: null });
+  rerender(
+    <StudioSpriteInspector {...props} member={member} renderedProperties={renderedProperties} />,
+  );
+  expect(fill()).toHaveValue('');
+  expect(swatch).toHaveValue('#e8e4d7');
+  expect(reset).toHaveFocus();
+  fireEvent.click(reset);
+  expect(props.onUpdate).toHaveBeenCalledTimes(2);
+  expect(member.content).toMatchObject({ style: { fill: '#e8e4d7' } });
+});
+
+it.each(['asset', 'media'] as const)(
+  'commits only the final native tint change for a %s sprite',
+  (kind) => {
+    const props = fixture();
+    const member: CastMember = { ...props.member, content: { kind, assetId: 'original-asset' } };
+    const { rerender } = render(<StudioSpriteInspector {...props} member={member} />);
+    const tint = () => screen.getByRole('textbox', { name: 'Sprite tint' });
+    const swatch = screen.getByLabelText('Choose sprite tint');
+    expect(tint()).toHaveAttribute('placeholder', 'Original colors');
+    fireEvent.input(swatch, { target: { value: '#103090' } });
+    fireEvent.input(swatch, { target: { value: '#304090' } });
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    fireEvent.change(swatch, { target: { value: '#304090' } });
+    expect(props.onUpdate).toHaveBeenCalledExactlyOnceWith({ color: '#304090' });
+
+    rerender(
+      <StudioSpriteInspector
+        {...props}
+        member={member}
+        colorDisabled
+        sprite={{ ...props.sprite, color: '#304090' }}
+      />,
+    );
+    expect(tint()).toBeDisabled();
+    expect(swatch).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Use Cast color' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  },
+);
+
 it('shows shared Chart details and the selected sprite’s read-only saved Behaviors', () => {
   const props = fixture();
   render(
@@ -122,6 +220,7 @@ it('shows shared Chart details and the selected sprite’s read-only saved Behav
     />,
   );
   const panel = within(screen.getByRole('complementary', { name: 'Sprite Inspector' }));
+  expect(panel.queryByRole('textbox', { name: /Sprite fill|Sprite tint/ })).toBeNull();
   expect(panel.getByRole('heading', { name: 'Shared Chart model' })).toBeVisible();
   expect(panel.getByText('Shared intake node')).toBeVisible();
   expect(panel.getByText('Done')).toBeVisible();

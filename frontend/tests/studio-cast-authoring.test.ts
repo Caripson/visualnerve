@@ -244,6 +244,69 @@ it.each(stageContents)(
   },
 );
 
+it('saves and clears an individual sprite color with Undo, Redo and project transfer', () => {
+  const { graph, channel } = fixture();
+  const first = addStudioStageMember(graph, {
+    name: 'Shared panel',
+    content: { kind: 'shape', shape: 'rectangle', style: { fill: '#123456' } },
+    position,
+  });
+  const second = placeStudioMember(first.graph, first.castId, { ...position, xPx: 130 });
+  const timed = addStudioSpan(second.graph, first.spriteId, channel.id);
+  const locked = updateStudioSprite(timed.graph, first.spriteId, { locked: true });
+  const original = getStudioProject(locked)!;
+  useEditor.getState().setGraph(locked);
+  useEditor
+    .getState()
+    .command('Set sprite color', (current) =>
+      updateStudioSprite(current, first.spriteId, { color: '#A04F30' }),
+    );
+  const captured = useEditor.getState().graph!;
+  const colored = getStudioProject(captured)!;
+  expect(colored).toEqual({
+    ...original,
+    sprites: [{ ...original.sprites[0], color: '#A04F30' }, original.sprites[1]],
+  });
+  expect(updateStudioSprite(captured, first.spriteId, { color: '#A04F30' })).toBe(captured);
+  useEditor.getState().undo();
+  expect(getStudioProject(useEditor.getState().graph!)).toEqual(original);
+  useEditor.getState().redo();
+  const reopened = decodeProjectTransfer(
+    JSON.parse(JSON.stringify(encodeProjectTransfer(useEditor.getState().graph!))),
+  );
+  expect(getStudioProject(reopened)).toEqual(colored);
+
+  const edited = updateStudioSprite(reopened, first.spriteId, { opacity: 0.5 });
+  expect(getStudioProject(edited)!.sprites[0].color).toBe('#A04F30');
+  const cleared = updateStudioSprite(edited, first.spriteId, { color: null });
+  expect(getStudioProject(cleared)!.sprites[0]).toEqual({ ...original.sprites[0], opacity: 0.5 });
+  expect(updateStudioSprite(cleared, first.spriteId, { color: null })).toBe(cleared);
+  expect(getStudioProject(captured)!.sprites[0].color).toBe('#A04F30');
+});
+
+it('validates saved colors and keeps the existing Cast replacement behavior', () => {
+  const { graph, castId, spriteId } = drawStudioShape(
+    blankGraph('Color validation'),
+    'rectangle',
+    position,
+  );
+  expect(() => updateStudioSprite(graph, spriteId, { color: '#f80' })).toThrow(
+    expect.objectContaining({
+      code: 'STUDIO_INVALID',
+      issues: [expect.objectContaining({ path: 'diagram.settings.studio.sprites.0.color' })],
+    }),
+  );
+  const colored = updateStudioSprite(graph, spriteId, { color: '#ff8800' });
+  const retyped = updateStudioCastContent(colored, castId, { kind: 'text', text: 'Replacement' });
+  expect(() => updateStudioSprite(retyped, spriteId, { color: '#345678' })).toThrow(
+    'Only shapes, images and videos can have a sprite color.',
+  );
+  expect(getStudioProject(retyped)!.sprites[0].color).toBe('#ff8800');
+  expect(
+    getStudioProject(updateStudioSprite(retyped, spriteId, { color: null }))!.sprites[0],
+  ).not.toHaveProperty('color');
+});
+
 it('keeps Cast buttons on their canonical marker through copy and protects their references during removal', () => {
   const { graph, scene, marker, otherMarker } = fixture();
   const { graph: linked, castId } = addStudioStageMember(graph, {

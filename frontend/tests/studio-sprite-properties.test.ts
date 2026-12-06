@@ -15,6 +15,59 @@ const content: CastContent = { kind: 'shape', shape: 'rectangle', style: { fill:
 const opacityOverride = { spriteId: sprite.id, spanId: '', instanceId: 'dim', percent: 0 };
 const colorOverride = { spriteId: sprite.id, spanId: '', instanceId: 'paint', color: '#34adc8' };
 
+it('uses the saved color on shapes, images and videos', () => {
+  const colored = { ...sprite, color: '#6A3525' };
+  const stillImage: CastContent = { kind: 'asset', assetId: 'original-image' };
+  const video: CastContent = { kind: 'media', assetId: 'original-video' };
+  for (const artwork of [content, stillImage, video]) {
+    expect(projectStudioSpriteProperties(colored, artwork)).toMatchObject({
+      color: '#6A3525',
+      sources: { color: { kind: 'static' } },
+    });
+  }
+  const text: CastContent = { kind: 'text', text: 'Replacement' };
+  expect(projectStudioSpriteProperties(colored, text)).toMatchObject({ color: undefined });
+});
+
+it('uses the captured authored color as fallback under bindings, Score and the current Behavior', () => {
+  const captured = { ...sprite, color: '#6A3525' };
+  const animation = {
+    spriteId: sprite.id,
+    spanId: 'span',
+    position: sprite.transform,
+    rotationRad: sprite.transform.rotationRad,
+    opacity: sprite.opacity,
+    scale: 1,
+    color: '#809ac4',
+    drivers: { color: 'track' },
+  };
+  const effect = { ...colorOverride, spanId: animation.spanId };
+  const binding = { id: 'blend', value: '#abc123' };
+  expect(
+    projectStudioSpriteProperties(captured, content, {
+      animation,
+      colorOverride: effect,
+      binding: { color: binding },
+    }),
+  ).toMatchObject({
+    color: binding.value,
+    sources: { color: { kind: 'binding', id: binding.id } },
+  });
+  expect(
+    projectStudioSpriteProperties(captured, content, { animation, colorOverride: effect }),
+  ).toMatchObject({
+    color: animation.color,
+    sources: { color: { kind: 'animation', id: 'track' } },
+  });
+  expect(projectStudioSpriteProperties(captured, content, { colorOverride })).toMatchObject({
+    color: colorOverride.color,
+    sources: { color: { kind: 'behavior', id: 'paint' } },
+  });
+  expect(projectStudioSpriteProperties(captured, content, { colorOverride: effect })).toMatchObject(
+    { color: captured.color, sources: { color: { kind: 'static' } } },
+  );
+});
+
 it('projects unscheduled Behavior effects and uses the captured static values in read-only preview', () => {
   const live = projectStudioSpriteProperties(sprite, content, { opacityOverride, colorOverride });
   expect(live).toMatchObject({

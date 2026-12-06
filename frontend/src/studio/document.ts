@@ -113,6 +113,11 @@ export type CastContent =
     }
   | { kind: 'chartNode' };
 
+export function isStudioSpriteColorEditable(content: CastContent): boolean {
+  // Only video media can be placed as a Stage sprite.
+  return content.kind === 'shape' || content.kind === 'asset' || content.kind === 'media';
+}
+
 export interface CastMember {
   id: UUID;
   name: string;
@@ -126,6 +131,7 @@ export interface SpriteInstance {
   nodeId?: string;
   bodyId?: UUID;
   locked?: boolean;
+  color?: string;
   transform: { xPx: number; yPx: number; widthPx: number; heightPx: number; rotationRad: number };
   opacity: number;
 }
@@ -404,7 +410,7 @@ const strictStudioFields = studioFields((key, path) =>
   requireValue(false, `${path}.${key}`, 'Unknown Studio field.'),
 );
 
-function isHexColor(value: unknown): value is string {
+export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
 }
 
@@ -728,7 +734,7 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
     value,
     path,
     ['id', 'castId', 'name', 'transform', 'opacity'],
-    ['nodeId', 'bodyId', 'locked'],
+    ['nodeId', 'bodyId', 'locked', 'color'],
   );
   identity(item.id, `${path}.id`);
   identity(item.castId, `${path}.castId`);
@@ -746,6 +752,8 @@ function sprite(value: unknown, path: string, fields: FieldCheck): asserts value
       `${path}.locked`,
       'Sprite lock must be a boolean.',
     );
+  if (Object.hasOwn(item, 'color'))
+    requireValue(isHexColor(item.color), `${path}.color`, 'Use a six-digit hexadecimal color.');
   finite(item.opacity, `${path}.opacity`);
   requireValue(
     item.opacity >= 0 && item.opacity <= 1,

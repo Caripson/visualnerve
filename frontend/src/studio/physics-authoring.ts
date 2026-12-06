@@ -4,7 +4,13 @@ import { BEHAVIOR_STUDIO_VERSION } from '../behaviors/language-contract';
 import { stableJson } from '../history/codec';
 import { StorageError } from '../model/errors';
 import type { Graph } from '../model/types';
-import { ensureStudioScene, updateStudioSprite, withStudioProject } from './authoring';
+import {
+  applyStudioSpriteChanges,
+  ensureStudioScene,
+  updateStudioSprite,
+  withStudioProject,
+  type StudioSpriteChanges,
+} from './authoring';
 import { studioPhysicsIdentityFilter } from './behavior-reference-remap';
 import { studioBehaviorTargetsBody } from './behavior-references';
 import {
@@ -34,7 +40,6 @@ import {
 
 type Transform = SpriteInstance['transform'];
 type Bounds = Pick<Transform, 'xPx' | 'yPx' | 'widthPx' | 'heightPx'>;
-type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
 
 export type StudioShape = 'circle' | 'rectangle';
 type StudioPhysicsColliderChange =
@@ -501,7 +506,11 @@ export function studioSpriteResizeKeepsSquare(project: StudioProjectV1, sprite: 
   );
 }
 
-export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, changes: SpriteChanges) {
+export function updateStudioSpriteWithBody(
+  graph: Graph,
+  spriteId: string,
+  changes: StudioSpriteChanges,
+) {
   const project = projectOf(graph);
   const sprite = project.sprites.find(({ id }) => id === spriteId);
   const body = project.bodies?.find(({ id }) => id === sprite?.bodyId);
@@ -513,10 +522,8 @@ export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, chang
     project.sprites.some((other) => other.id !== spriteId && other.bodyId === body.id)
   )
     return updateStudioSprite(graph, spriteId, changes);
-  if (sprite.locked && changes.locked !== false)
-    throw new StorageError(422, 'Unlock the sprite before changing its geometry.');
-
-  const transform = { ...changes.transform };
+  const nextSprite = applyStudioSpriteChanges(project, sprite, changes);
+  const transform = { ...nextSprite.transform };
   const { pixelsPerMetre } = project.physics;
   const { collider } = body;
   const previous = sprite.transform;
@@ -531,10 +538,9 @@ export function updateStudioSpriteWithBody(graph: Graph, spriteId: string, chang
     pose: moveBodyWithSprite(body.pose, previous, transform, pixelsPerMetre),
     collider: matchedSize ? resizeCollider(collider, transform, pixelsPerMetre) : collider,
   };
-  const nextSprite = { ...sprite, ...changes, transform };
   return withStudioProject(graph, {
     ...project,
-    sprites: project.sprites.map((item) => (item === sprite ? nextSprite : item)),
+    sprites: project.sprites.map((item) => (item === sprite ? { ...nextSprite, transform } : item)),
     bodies: project.bodies?.map((item) => (item === body ? nextBody : item)),
   });
 }

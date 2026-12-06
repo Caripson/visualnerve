@@ -305,10 +305,18 @@ func TestStudioContractMarksDevelopmentGateAndReusesWriteReceipts(t *testing.T) 
 	spriteChanges := schemas["StudioSpriteChanges"].(map[string]any)
 	spriteFields := spriteChanges["properties"].(map[string]any)
 	transformChanges := spriteFields["transform"].(map[string]any)
-	if len(spriteFields) != 4 || len(transformChanges["properties"].(map[string]any)) != 5 ||
+	if len(spriteFields) != 5 || len(transformChanges["properties"].(map[string]any)) != 5 ||
 		spriteChanges["additionalProperties"] != false || spriteChanges["minProperties"] != float64(1) ||
 		transformChanges["additionalProperties"] != false || transformChanges["minProperties"] != float64(1) {
 		t.Fatal("Sprite update must use nonempty strict nested patches", spriteChanges)
+	}
+	sprite := schemas["StudioSprite"].(map[string]any)
+	savedColor := sprite["properties"].(map[string]any)["color"].(map[string]any)
+	colorChange := spriteFields["color"].(map[string]any)
+	if slices.Contains(sprite["required"].([]any), any("color")) ||
+		savedColor["type"] != "string" || savedColor["pattern"] != `^#[0-9a-fA-F]{6}$` || savedColor["nullable"] == true ||
+		colorChange["type"] != savedColor["type"] || colorChange["pattern"] != savedColor["pattern"] || colorChange["nullable"] != true {
+		t.Fatal("A saved sprite color is optional hex and a color change also allows explicit null", savedColor, colorChange)
 	}
 	validate := paths[studioPath+"/commands/validate"].(map[string]any)["post"].(map[string]any)
 	validateInput := validate["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)

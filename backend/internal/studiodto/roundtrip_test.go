@@ -149,6 +149,37 @@ func TestSpriteGroupChangesRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"sprite.group.update","spriteIds":["0cb33c81-b159-49ee-9cfc-2252b6765be0","5046e1bf-19d1-457f-8224-23a5e2896cb0"],"changes":{"opacity":0,"locked":false}}]}`), &batch)
 }
 
+func TestSpriteColorRoundTrip(t *testing.T) {
+	const color = "#AF2544"
+	cases := []struct {
+		name    string
+		changes string
+		want    Nullable[string]
+	}{
+		{"preserve", `{"name":"Renamed tile"}`, Nullable[string]{}},
+		{"set", `{"color":"` + color + `"}`, NullableValue(color)},
+		{"clear", `{"color":null}`, NullableNull[string]()},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var batch StudioCommandBatch
+			input := `{"baseVersion":7,"actions":[{"type":"sprite.update","spriteId":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","changes":` + test.changes + `}]}`
+			roundTrip(t, []byte(input), &batch)
+			action := batch.Actions[0].Value.(*StudioActionSpriteUpdate)
+			if !reflect.DeepEqual(action.Changes.Color, test.want) {
+				t.Fatalf("decoded color change got %+v, want %+v", action.Changes.Color, test.want)
+			}
+		})
+	}
+	const saved = `{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","castId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","name":"Tile","transform":{"xPx":0,"yPx":0,"widthPx":100,"heightPx":50,"rotationRad":0},"opacity":1`
+	var withoutColor, withColor StudioSprite
+	roundTrip(t, []byte(saved+`}`), &withoutColor)
+	roundTrip(t, []byte(saved+`,"color":"`+color+`"}`), &withColor)
+	if withoutColor.Color != nil || withColor.Color == nil || *withColor.Color != color {
+		t.Fatalf("saved color was not preserved: %v, %v", withoutColor.Color, withColor.Color)
+	}
+}
+
 func TestCastIntrinsicSizeRoundTrip(t *testing.T) {
 	const size = `"intrinsicSize":{"widthPx":42.5,"heightPx":20}`
 	tests := []struct {

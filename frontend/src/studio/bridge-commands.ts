@@ -23,6 +23,7 @@ import {
   updateStudioSpanVolume,
   updateStudioSpanRanges,
   withStudioProject,
+  type StudioSpriteChanges,
   type StudioSpriteGroupChanges,
 } from './authoring';
 import {
@@ -42,6 +43,7 @@ import { removeStudioChartBinding, setStudioChartBinding } from './chart-authori
 import {
   emptyStudioProject,
   getStudioProject,
+  isHexColor,
   isStudioKeyframeEasing,
   isStudioStageLayerOrder,
   isStudioTrackProperty,
@@ -57,7 +59,6 @@ import {
   type Scene,
   type ScoreChannel,
   type ScoreSpan,
-  type SpriteInstance,
   type StudioBehaviorInstance,
   type StudioAudioClip,
   type StudioKeyframe,
@@ -603,14 +604,18 @@ function applyAction(
         input.changes,
         changesPath,
         [],
-        ['name', 'locked', 'opacity', 'transform'],
+        ['name', 'locked', 'opacity', 'color', 'transform'],
       );
       if (!Object.keys(raw).length) invalid(changesPath, 'Provide at least one sprite change.');
-      const changes: Partial<Pick<SpriteInstance, 'name' | 'locked' | 'opacity' | 'transform'>> =
-        {};
+      const changes: StudioSpriteChanges = {};
       if (Object.hasOwn(raw, 'name')) changes.name = text(raw.name, `${changesPath}.name`);
       if (Object.hasOwn(raw, 'opacity'))
         changes.opacity = number(raw.opacity, `${changesPath}.opacity`);
+      if (Object.hasOwn(raw, 'color')) {
+        if (raw.color !== null && !isHexColor(raw.color))
+          invalid(`${changesPath}.color`, 'Use a six-digit hexadecimal color or null to clear it.');
+        changes.color = raw.color;
+      }
       if (Object.hasOwn(raw, 'locked')) {
         if (typeof raw.locked !== 'boolean') invalid(`${changesPath}.locked`, 'Choose on or off.');
         changes.locked = raw.locked;

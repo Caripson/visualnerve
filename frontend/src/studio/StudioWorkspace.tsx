@@ -248,6 +248,7 @@ import {
   updateStudioSpanRanges,
   updateStudioSpriteGroup,
   withStudioProject,
+  type StudioSpriteChanges,
   type StudioSpriteOrder,
   type StudioStageScoreTarget,
 } from './authoring';
@@ -291,7 +292,6 @@ type StudioEdit = {
   openStage?: boolean;
 };
 type StudioSelection = { spriteId: string; spanId?: string };
-type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
 type StudioRemoval = {
   kind: 'sprite' | 'span' | 'channel' | 'body' | 'physics-scenario';
   id: string;
@@ -1676,7 +1676,7 @@ function StudioWorkspaceView({
     });
   }
 
-  function changeSprite(id: string, changes: SpriteChanges) {
+  function changeSprite(id: string, changes: StudioSpriteChanges) {
     editAndReport('Edit sprite', (current) => ({
       graph: updateStudioSpriteWithBody(current, id, changes),
     }));
@@ -3231,6 +3231,7 @@ function StudioWorkspaceView({
         <StudioSpriteInspector
           sprite={selected}
           member={selectedMember}
+          colorDisabled={!editable}
           renderedProperties={renderedProperties ?? null}
           propertyBindings={
             (selectedBindings.length > 0 || bindingSources.length > 0 || pendingBindingEdits) && (

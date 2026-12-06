@@ -581,6 +581,7 @@ function localVideoDecoder() {
 
 it('embeds a decoded Stage video PNG at the sprite pose under tint and grouped fade', () => {
   const input = frameWithVideo();
+  input.project.sprites[0].color = '#993355';
   input.transitionOpacity = 0.5;
   input.animation = new Map([
     [
@@ -604,8 +605,12 @@ it('embeds a decoded Stage video PNG at the sprite pose under tint and grouped f
     'translate(25 22) rotate(90) scale(1) translate(-15 -10)',
   );
   expect(artwork?.querySelector('use')?.getAttribute('filter')).toBe('url(#tint-0)');
+  expect(svg.querySelector('feFlood')?.getAttribute('flood-color')).toBe('#335577');
   expect(svg.querySelector('image')?.getAttribute('href')).toBe(decodedFrame);
   expect(svg.querySelectorAll('use')).toHaveLength(1);
+  expect(
+    studioStageFrameSVG({ ...input, animation: undefined }, new Map([['front', decodedFrame]])),
+  ).toContain('flood-color="#993355"');
   expect(parse({ ...input, transitionOpacity: 0 }).querySelector('image')).toBeNull();
 });
 

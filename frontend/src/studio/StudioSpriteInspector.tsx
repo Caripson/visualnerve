@@ -1,27 +1,35 @@
 import { LocateFixed, Plus, Trash2 } from 'lucide-react';
-import { useId, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import type { BehaviorDefinition } from '../behaviors/document';
 import { Field } from '../components/Field';
 import { useI18n } from '../i18n';
 import type { GraphNode } from '../model/types';
 import { statusLabel } from '../ui/editor-labels';
-import type { StudioSpriteGroupChanges } from './authoring';
+import type { StudioSpriteChanges, StudioSpriteGroupChanges } from './authoring';
 import type {
   CastMember,
   SpriteInstance,
   StudioBehaviorInstance,
   StudioTrackProperty,
 } from './document';
+import { isHexColor, isStudioSpriteColorEditable } from './document';
 import type { StudioRenderedSpriteProperties } from './sprite-properties';
 import './sprite-inspector.css';
-
-type SpriteChanges = Partial<Pick<SpriteInstance, 'name' | 'transform' | 'locked' | 'opacity'>>;
 
 export interface StudioSpriteInspectorProps {
   sprite: SpriteInstance;
   member: CastMember;
   node?: GraphNode;
-  onUpdate: (changes: SpriteChanges) => void;
+  onUpdate: (changes: StudioSpriteChanges) => void;
   onRevealNode: (id: string) => void;
   onAddToScore?: () => void;
   onRemove?: () => void;
@@ -31,6 +39,7 @@ export interface StudioSpriteInspectorProps {
   behaviorEditor?: ReactNode;
   propertyBindings?: ReactNode;
   renderedProperties?: StudioRenderedSpriteProperties | null;
+  colorDisabled?: boolean;
 }
 
 const renderedPropertyLabels: readonly [StudioTrackProperty, string][] = [
@@ -224,6 +233,84 @@ function EditField<T extends string | number>({
   );
 }
 
+function SpriteColorField({
+  content,
+  color,
+  disabled,
+  onUpdate,
+}: {
+  content: CastMember['content'];
+  color?: string;
+  disabled: boolean;
+  onUpdate: StudioSpriteInspectorProps['onUpdate'];
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const [fieldRevision, setFieldRevision] = useState(0);
+  const shape = content.kind === 'shape';
+  const label = shape ? 'Sprite fill' : 'Sprite tint';
+  const inherited = shape ? (content.style?.fill ?? 'Theme default') : 'Original colors';
+  const swatch = (color ?? (isHexColor(inherited) ? inherited : '#ffffff')).toLowerCase();
+  const canReset = color !== undefined && !disabled;
+
+  useLayoutEffect(() => {
+    if (picker.current) picker.current.value = swatch;
+  }, [swatch]);
+
+  useEffect(() => {
+    const input = picker.current;
+    if (!input) return;
+    // Native color panels emit input events while sampling. Save only their final change.
+    const commit = () => {
+      const next = input.value;
+      if (disabled || next === color?.toLowerCase() || !isHexColor(next)) return;
+      setFieldRevision((revision) => revision + 1);
+      onUpdate({ color: next });
+    };
+    input.addEventListener('change', commit);
+    return () => input.removeEventListener('change', commit);
+  }, [color, disabled, onUpdate]);
+
+  return (
+    <div className="studio-inspector-sprite-color">
+      <div className="studio-inspector-sprite-color-controls">
+        <EditField
+          key={fieldRevision}
+          label={label}
+          type="text"
+          value={color}
+          placeholder={inherited}
+          disabled={disabled}
+          invalid="Enter a six-digit hexadecimal color, for example #286a50."
+          parse={(input) => {
+            const value = input.value.trim().toLowerCase();
+            return isHexColor(value) ? value : undefined;
+          }}
+          onCommit={(value) => onUpdate({ color: value })}
+        />
+        <input
+          ref={picker}
+          type="color"
+          defaultValue={swatch}
+          aria-label={shape ? 'Choose sprite fill' : 'Choose sprite tint'}
+          disabled={disabled}
+        />
+      </div>
+      <p>{color === undefined ? 'From Cast' : 'Sprite override'}</p>
+      <button
+        type="button"
+        aria-disabled={!canReset}
+        onClick={() => {
+          if (!canReset) return;
+          setFieldRevision((revision) => revision + 1);
+          onUpdate({ color: null });
+        }}
+      >
+        Use Cast color
+      </button>
+    </div>
+  );
+}
+
 export function StudioSpriteGroupInspector({
   sprites,
   editable,
@@ -306,6 +393,7 @@ export function StudioSpriteInspector({
   behaviorEditor,
   propertyBindings,
   renderedProperties,
+  colorDisabled = false,
 }: StudioSpriteInspectorProps) {
   const { t } = useI18n();
   const heading = useId();
@@ -352,6 +440,14 @@ export function StudioSpriteInspector({
           <dt>Cast member</dt>
           <dd>{member.name}</dd>
         </dl>
+        {isStudioSpriteColorEditable(member.content) && (
+          <SpriteColorField
+            content={member.content}
+            color={sprite.color}
+            disabled={colorDisabled}
+            onUpdate={onUpdate}
+          />
+        )}
         <EditField
           label="Sprite name"
           value={sprite.name}

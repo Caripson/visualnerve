@@ -341,6 +341,181 @@ test('reuses Stage-drawn text and button bounds on Stage and Score after reopeni
   }
 });
 
+test('preserves individual sprite fill and tint through Preview, Player and Stage export', async ({
+  page,
+}) => {
+  const password = await openBlankStudio(page, 'Individual sprite colors');
+  const stage = page.locator('.studio-dock-stage');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const inspector = page.getByRole('region', { name: 'Inspector panel', exact: true });
+  const castFill = '#2b875d';
+  const spriteFill = '#a01240';
+  const spriteTint = '#185ac0';
+  const sprite = (parent: Locator, id: string) => parent.locator(`[data-sprite-id="${id}"]`);
+
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  const draw = stage.getByRole('group', { name: 'Draw rectangle on Stage', exact: true });
+  await draw.press('Enter');
+  await draw.press('Escape');
+  await cast.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  await cast.getByRole('button', { name: 'Edit content', exact: true }).click();
+  const form = inspector.getByRole('form', { name: 'Cast content', exact: true });
+  await color(form, 'Fill', castFill);
+  await form.getByRole('button', { name: 'Save content', exact: true }).click();
+  const place = cast.getByRole('button', { name: 'Place untimed on Stage', exact: true });
+  await place.click();
+
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    const drawing = canvas.getContext('2d')!;
+    drawing.fillStyle = '#ffffff';
+    drawing.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.getByLabel('Import image to Cast', { exact: true }).setInputFiles({
+    name: 'White square.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  });
+  await cast.getByRole('button', { name: 'White square.png', exact: true }).click();
+  await place.click();
+  await place.click();
+
+  const initial = authored(await exportStudio(page));
+  const positions = [
+    { x: 80, y: 80 },
+    { x: 520, y: 80 },
+    { x: 140, y: 440 },
+    { x: 620, y: 440 },
+  ];
+  for (const [index, { id }] of initial.sprites.entries()) {
+    await sprite(stage, id)
+      .getByRole('button', { name: /^Select sprite/ })
+      .press('Enter');
+    for (const [axis, value] of Object.entries(positions[index])) {
+      const field = inspector.getByRole('spinbutton', { name: `${axis.toUpperCase()} (px)` });
+      await field.fill(String(value));
+      await field.press('Enter');
+    }
+  }
+
+  const [shape, otherShape, image, otherImage] = initial.sprites;
+  async function setColor(id: string, label: string, value: string) {
+    await sprite(stage, id)
+      .getByRole('button', { name: /^Select sprite/ })
+      .press('Enter');
+    const field = inspector.getByRole('textbox', { name: label, exact: true });
+    await expect(field).toBeVisible();
+    await field.fill(value);
+    await field.press('Enter');
+    await expect(field).toHaveValue(value);
+  }
+  const rectangle = (parent: Locator, id: string) =>
+    sprite(parent, id).locator('.studio-stage-rectangle');
+  const tint = (parent: Locator, id: string) =>
+    sprite(parent, id).locator('.studio-stage-asset-tint');
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  await setColor(shape.id, 'Sprite fill', spriteFill);
+  await expect(rectangle(stage, shape.id)).toHaveCSS('background-color', 'rgb(160, 18, 64)');
+  await expect(rectangle(stage, otherShape.id)).toHaveCSS('background-color', 'rgb(43, 135, 93)');
+  await undo.click();
+  await expect(rectangle(stage, shape.id)).toHaveCSS('background-color', 'rgb(43, 135, 93)');
+  await redo.click();
+  await expect(rectangle(stage, shape.id)).toHaveCSS('background-color', 'rgb(160, 18, 64)');
+  await inspector.getByRole('button', { name: 'Use Cast color', exact: true }).click();
+  await expect(rectangle(stage, shape.id)).toHaveCSS('background-color', 'rgb(43, 135, 93)');
+  await undo.click();
+  await setColor(image.id, 'Sprite tint', spriteTint);
+  await expect(tint(stage, image.id)).toHaveCSS('background-color', 'rgb(24, 90, 192)');
+  await expect(tint(stage, otherImage.id)).toHaveCount(0);
+  await inspector.getByRole('button', { name: 'Use Cast color', exact: true }).click();
+  await expect(tint(stage, image.id)).toHaveCount(0);
+  await undo.click();
+  await expect(tint(stage, image.id)).toHaveCSS('background-color', 'rgb(24, 90, 192)');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+
+  const saved = await exportStudio(page);
+  expect(authored(saved).cast).toEqual(initial.cast);
+  expect(authored(saved).sprites).toMatchObject([
+    { id: shape.id, castId: otherShape.castId, color: spriteFill },
+    { id: otherShape.id, castId: shape.castId },
+    { id: image.id, castId: otherImage.castId, color: spriteTint },
+    { id: otherImage.id, castId: image.castId },
+  ]);
+  const importedTitle = 'Reopened individual sprite colors';
+  saved.graph.diagram.name = importedTitle;
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'sprite-colors.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(saved)),
+  });
+  await expect(
+    page.getByRole('heading', { name: importedTitle, exact: true, level: 1 }),
+  ).toBeVisible();
+  const reopened = authored(await exportStudio(page));
+  const [painted, shared, tinted, original] = reopened.sprites;
+  const expectColors = async (parent: Locator) => {
+    await expect(rectangle(parent, painted.id)).toHaveCSS('background-color', 'rgb(160, 18, 64)');
+    await expect(rectangle(parent, shared.id)).toHaveCSS('background-color', 'rgb(43, 135, 93)');
+    await expect(tint(parent, tinted.id)).toHaveCSS('background-color', 'rgb(24, 90, 192)');
+    await expect(tint(parent, original.id)).toHaveCount(0);
+  };
+  await expectColors(stage);
+  const stagePreview = page.getByRole('button', { name: 'Preview Stage', exact: true });
+  await stagePreview.click();
+  await expectColors(stage);
+  await stagePreview.click();
+
+  for (const format of ['svg', 'png'] as const) {
+    await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
+    await dialog.getByRole('combobox', { name: 'Stage export format' }).selectOption(format);
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+    const bytes = await readFile((await (await download).path())!);
+    await expect(dialog).toBeHidden();
+    if (format === 'svg') {
+      expect(bytes.toString()).toContain(`fill="${spriteFill}"`);
+      expect(bytes.toString()).toContain(`fill="${castFill}"`);
+      expect(bytes.toString()).toContain(`flood-color="${spriteTint}"`);
+    } else {
+      const pixels = await page.evaluate(
+        async ({ data, positions }) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext('2d')!;
+          context.drawImage(image, 0, 0);
+          return positions.map(({ x, y }) => [...context.getImageData(x + 10, y + 10, 1, 1).data]);
+        },
+        { data: bytes.toString('base64'), positions },
+      );
+      expect(pixels).toEqual([
+        [160, 18, 64, 255],
+        [43, 135, 93, 255],
+        [24, 90, 192, 255],
+        [255, 255, 255, 255],
+      ]);
+    }
+  }
+
+  const exportDialog = await openExport(page);
+  await review(exportDialog);
+  const { tab, player } = await preview(page.context(), exportDialog, importedTitle);
+  try {
+    await expectColors(player);
+  } finally {
+    await tab.close();
+  }
+});
+
 test('a Stage button jumps to its saved marker by mouse, touch and keyboard in Preview and Player', async ({
   page,
 }) => {

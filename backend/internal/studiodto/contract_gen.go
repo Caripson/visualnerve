@@ -2343,6 +2343,7 @@ type StudioSpanRangeEdit struct {
 type StudioSprite struct {
 	BodyID    *string               `json:"bodyId,omitempty"`
 	CastID    string                `json:"castId"`
+	Color     *string               `json:"color,omitempty"`
 	ID        string                `json:"id"`
 	Locked    *bool                 `json:"locked,omitempty"`
 	Name      string                `json:"name"`
@@ -2363,6 +2364,7 @@ type StudioSpriteBinding struct {
 }
 
 type StudioSpriteChanges struct {
+	Color     Nullable[string]              `json:"color,omitzero"`
 	Locked    *bool                         `json:"locked,omitempty"`
 	Name      *string                       `json:"name,omitempty"`
 	Opacity   *float64                      `json:"opacity,omitempty"`
@@ -2585,6 +2587,7 @@ type StudioActionSpritePlaceAtPlayhead struct {
 	Type                string          `json:"type"`
 }
 
+// StudioActionSpriteUpdate. Edit one saved sprite. Set changes.color to a six-digit hex value for a shape fill or image or video tint. Use null to clear the saved sprite color. Omission preserves it. A malformed color returns 422 STUDIO_INVALID_INPUT. Setting a color on unsupported Cast content returns 422 STUDIO_INVALID_ACTION. Existing runs use their capture.
 type StudioActionSpriteUpdate struct {
 	Changes  StudioSpriteChanges `json:"changes"`
 	SpriteID string              `json:"spriteId"`

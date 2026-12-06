@@ -580,6 +580,8 @@ Assign an existing original with `cast.upsert`. If the edit supersedes an origin
 
 Include `content.intrinsicSize` with positive `widthPx` and `heightPx` to set original placement dimensions for a Cast shape, text or button. Both placement commands use each supplied `position` dimension first, then the saved Cast size for the omitted dimension. Resizing a sprite preserves its Cast size. [Cast content fields](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+Use `sprite.update` with `changes.color` to set a saved `#RRGGBB` shape fill or image or video tint for one sprite. Pass `null` to return to the Cast or original appearance. Read the saved value under `project.sprites` in Studio discovery. [Sprite color fields and errors](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+
 ## Parallel cases and background exports
 
 Bridge 0.11.0 bundles discoverable fork/join and asynchronous SVG contracts. The live browser must also be current. Inspect `GET /simulation/capabilities` and `GET /exports/capabilities`; transport health lists software, not grants. All supported MCP clients use the same `visual_nerve_request` tool and semantic endpoints.

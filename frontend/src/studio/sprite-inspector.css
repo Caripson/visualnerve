@@ -179,6 +179,34 @@
   border-color: var(--danger);
 }
 
+.studio-inspector-sprite-color {
+  display: grid;
+  gap: 0.375rem;
+  width: 100%;
+}
+
+.studio-inspector-sprite-color-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+}
+
+.studio-inspector-sprite-color-controls input[type='color'] {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: 0.25rem;
+}
+
+.studio-inspector-sprite-color button {
+  justify-self: start;
+}
+
+.studio-inspector-sprite-color button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .studio-inspector-error {
   display: block;
   margin-top: 4px;
