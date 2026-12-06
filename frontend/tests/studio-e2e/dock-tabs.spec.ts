@@ -367,6 +367,49 @@ test('groups and separates panels from Window on a compact workspace', async ({ 
   await expect(castTab).toHaveAttribute('aria-selected', 'true');
 });
 
+test('opens folded panel content from Window and preserves its draft', async ({ page }) => {
+  await openStudio(page);
+  await groupCodeWithScore(page);
+  const code = panel(page, 'Code');
+  const score = panel(page, 'Score');
+  const window = windowButton(page);
+  const frame = code.getByLabel('Frame for code', { exact: true });
+  const codeTab = page.getByRole('tab', { name: 'Code', exact: true });
+  const scoreTab = page.getByRole('tab', { name: 'Score', exact: true });
+  const fold = (panel: Locator) =>
+    panel.getByRole('button', { name: 'Fold tab group', exact: true }).press('Enter');
+  const openCode = async () => {
+    await window.press('Enter');
+    const show = page.getByRole('button', { name: 'Open Code', exact: true });
+    await expect(show).toHaveAttribute('aria-pressed', 'false');
+    await show.press('Enter');
+    await expect(window).toBeFocused();
+    await expect(codeTab).toHaveAttribute('aria-selected', 'true');
+    await expect(frame).toBeVisible();
+    await expect(frame).toHaveValue('17');
+  };
+
+  await frame.fill('17');
+  await codeTab.press('ArrowLeft');
+  await fold(score);
+  await expect(scoreTab).toHaveAttribute('aria-selected', 'true');
+  await openCode();
+
+  await fold(code);
+  await expect(frame).toBeHidden();
+  await openCode();
+
+  await fold(code);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'true');
+  await openCode();
+
+  await window.press('Enter');
+  await page.getByRole('button', { name: 'Close Code', exact: true }).press('Enter');
+  await expect(window).toBeFocused();
+  await expect(frame).toBeHidden();
+});
+
 test('opens the requested frame source through an inactive folded Code tab', async ({ page }) => {
   await openWorkspace(page);
   const queue = fileURLToPath(new URL('../fixtures/studio/queue-behaviors.json', import.meta.url));

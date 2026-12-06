@@ -885,6 +885,7 @@ export function StudioDock({
     !surfaceOverlay &&
     view[id].open &&
     (compact || overlay ? overlay === id : activeAt(id) === id);
+  const isPanelOpen = (id: StudioPanelId) => isVisible(id) && !groupOf(id)?.folded;
   const openSlots = panelOrder.filter(
     (id) => slotOf(id) === id && !!activeAt(id) && (groupOf(id) || panelAvailable(id)),
   );
@@ -1121,20 +1122,24 @@ export function StudioDock({
     });
   };
 
-  const revealTab = (id: StudioPanelId, focus = false) => {
+  const revealTab = (
+    id: StudioPanelId,
+    { focus = false, unfold = false }: { focus?: boolean; unfold?: boolean } = {},
+  ) => {
     const group = groupOf(id);
     if (!group) return;
     if (compact) setCompactPanel(id);
     if (maximized && overlay) setMaximized(id);
     if (focus) tabToFocus.current = id;
-    if (layout.panels[id].open && group.active === id) {
+    const folded = unfold ? undefined : group.folded;
+    if (layout.panels[id].open && group.active === id && group.folded === folded) {
       if (focus) document.getElementById(`${idPrefix}-tab-${id}`)?.focus();
       return;
     }
     setRaised(slotOf(id));
     onChange({
       ...layout,
-      tabGroups: groups.map((item) => (item === group ? { ...item, active: id } : item)),
+      tabGroups: groups.map((item) => (item === group ? { ...item, active: id, folded } : item)),
       panels: { ...layout.panels, [id]: { ...layout.panels[id], open: true } },
     });
   };
@@ -1264,8 +1269,8 @@ export function StudioDock({
   const toggle = (id: StudioPanelId) => {
     const panel = layout.panels[id];
     if (surfaceOverlay) setMaximizedSurface(undefined);
-    if (groupOf(id) && !isVisible(id)) {
-      revealTab(id);
+    if (groupOf(id) && !isPanelOpen(id)) {
+      revealTab(id, { unfold: true });
       return;
     }
     if (compact || overlay) {
@@ -1819,7 +1824,7 @@ export function StudioDock({
     if (!next) return;
     event.preventDefault();
     event.stopPropagation();
-    revealTab(next, true);
+    revealTab(next, { focus: true });
   };
 
   const panelStyle = (id: StudioPanelId): CSSProperties => {
@@ -2097,8 +2102,8 @@ export function StudioDock({
                   else switchers.current.delete(id);
                 }}
                 aria-controls={`${idPrefix}-${id}`}
-                aria-label={`${isVisible(id) ? 'Close' : 'Open'} ${panelNames[id]}`}
-                aria-expanded={isVisible(id)}
+                aria-label={`${isPanelOpen(id) ? 'Close' : 'Open'} ${panelNames[id]}`}
+                aria-expanded={isPanelOpen(id)}
                 onClick={() => toggle(id)}
               >
                 {panelNames[id]}
@@ -2163,7 +2168,7 @@ export function StudioDock({
                 </button>
               ))}
               {availablePanels.map((id) => {
-                const open = regular && !groupOf(id) ? view[id].open : isVisible(id);
+                const open = regular && !groupOf(id) ? view[id].open : isPanelOpen(id);
                 return (
                   <button
                     type="button"
@@ -2703,7 +2708,7 @@ export function StudioDock({
                         aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight"
                         aria-description="Press Shift plus Left or Right to reorder this tab."
                         tabIndex={member === id ? 0 : -1}
-                        onClick={() => revealTab(member, true)}
+                        onClick={() => revealTab(member, { focus: true })}
                         onKeyDown={(event) => changeTabWithKey(event, tabs, member)}
                       >
                         {panelNames[member]}

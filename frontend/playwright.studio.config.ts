@@ -129,6 +129,7 @@ const compiledAlphaCases = new RegExp(
     'preserves the maximized Score when closing Player export from Window',
     'keeps the active maximized panel while switching through a compact Window menu',
     'groups and separates panels from Window on a compact workspace',
+    'opens folded panel content from Window and preserves its draft',
     'keeps paused Score and keyboard focus through chart views and compact surface switches',
     'keeps Window keyboard focus between compact and desktop Studio layouts',
     'keeps a dismissed Score panel docked after returning from compact Studio',

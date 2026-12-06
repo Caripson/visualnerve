@@ -34,6 +34,8 @@ Focus a panel grip and press **Alt + an arrow key** to dock it or **Alt + F** to
 
 Open **Window → Export Player package** from a maximized panel to review a package. When you close the dialog, focus returns to **Window** in the same arrangement. Choose **Window → Layout sets → Apply layout** to switch to a different arrangement.
 
+Open a panel from **Window** to show its contents again when its tab group is folded. The selected panel keeps its draft.
+
 When Studio uses fullscreen inside the page, **Escape** closes the open dialog or menu first and returns focus to its control. Press **Escape** again to leave fullscreen and return to the control that opened it.
 
 With no active run, choose **Scene to edit** in Score to start at frame 0 of a different scene. Click an empty spot in a Score channel to choose the channel and first frame together, or move the playhead with the ruler. Draw a rectangle or circle on Stage to save a reusable Cast member, a sprite on Stage and a span in Score in one edit. Stage outlines the new sprite at the editing playhead. Adding text or a button and dragging an image file or a visual Cast member onto Stage also place a timed sprite. A free channel you select in Score gets the new sprite unless the channel is hidden. Otherwise Studio prefers a free solo channel and can use another visible channel or create one. A placement outside the solo channel ends solo so you can see the new sprite. Still artwork continues to the next span on that channel or the end of the scene. Video also ends when its clip ends.
