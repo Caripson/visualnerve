@@ -4214,6 +4214,164 @@ test('plays the exported Mass and impulse comparison offline with desktop keys a
   }
 });
 
+test('shows the packaged budget and cost rates that limit the same audience run', async ({
+  browser,
+  browserName,
+  context,
+  page,
+}) => {
+  const graph = createStudioExploreExample('queue');
+  const title = 'Published operating assumptions';
+  graph.diagram.name = title;
+  const model = graph.simulation!;
+  model.description = 'Queue at a service desk.';
+  model.economics = { maximumBudget: 28.75 };
+  const work = model.nodes.find((node) => node.type === 'work')!;
+  work.work.costPerHour = 3600;
+  const support = {
+    id: 'support-pool',
+    name: 'Support pool',
+    unit: 'seat',
+    capacity: 1,
+    costPerHour: 0,
+  };
+  model.resources = [support];
+  const capped = {
+    id: 'public-budget',
+    name: 'Budget cap trial',
+    overrides: { economics: { maximumBudget: 1.25 } },
+  };
+  const uncapped = {
+    id: 'guided-uncapped',
+    name: 'Guided uncapped trial',
+    overrides: { economics: null, resources: { [support.id]: { costPerHour: null } } },
+  };
+  const privateBudget = {
+    id: 'excluded-budget',
+    name: 'Private budget',
+    overrides: { economics: { maximumBudget: 914.63 } },
+  };
+  model.scenarios = [capped, uncapped, privateBudget];
+  const project = getStudioProject(graph)!;
+  const sceneId = crypto.randomUUID();
+  const markerId = crypto.randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Workshop', frameCount: 150 });
+  project.markers = [{ id: markerId, sceneId, name: 'Uncapped workshop', frame: 12 }];
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Compare without the cap',
+    instruction: 'Continue the same queue with no budget cap.',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+    score: { markerId, mode: 'reset' as const, scenarioId: uncapped.id },
+  };
+  project.explainSteps = [step];
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  const traffic = await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'published-economics.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption(capped.id);
+  await dialog.getByRole('checkbox', { name: step.title, exact: true }).check();
+  await dialog.getByLabel('Duration (seconds)', { exact: true }).fill('3');
+  const included = await review(dialog);
+  const economy = included.getByText('Included model budget and costs', { exact: true });
+  await economy.press('Enter');
+  await included.getByText('Base scenario costs', { exact: true }).press('Enter');
+  const base = included.locator('dl[aria-label="Base scenario costs"]');
+  const values = (scope: Locator, label: string) =>
+    scope
+      .locator('div')
+      .filter({ has: page.getByText(label, { exact: true }) })
+      .locator('dd');
+  await expect(values(base, 'Maximum budget')).toHaveText('28.75 SEK');
+  await expect(values(base, 'Work · Service desk · Cost per hour')).toHaveText('3600 SEK per hour');
+  await expect(values(base, 'Resource · Support pool · Cost per hour')).toHaveText(
+    '0 SEK per hour',
+  );
+
+  const cappedLabel = `Scenario cost overrides · ${capped.name}`;
+  await included.getByText(cappedLabel, { exact: true }).press('Enter');
+  const cappedCosts = included.locator(`dl[aria-label="${cappedLabel}"]`);
+  await expect(values(cappedCosts, 'Maximum budget')).toHaveText('1.25 SEK');
+  const uncappedLabel = `Scenario cost overrides · ${uncapped.name}`;
+  await included.getByText(uncappedLabel, { exact: true }).press('Enter');
+  const uncappedCosts = included.locator(`dl[aria-label="${uncappedLabel}"]`);
+  await expect(values(uncappedCosts, 'Maximum budget')).toHaveText('Clears the saved value');
+  await expect(values(uncappedCosts, 'Resource · Support pool · Cost per hour')).toHaveText(
+    'Clears the saved value',
+  );
+  await expect(
+    included.getByText(`Scenario cost overrides · ${privateBudget.name}`, { exact: true }),
+  ).toHaveCount(0);
+
+  async function checkBudget(player: Locator) {
+    await expect(player.getByLabel('Active scenario', { exact: true })).toHaveText(capped.name);
+    await playerButton(player, 'Play').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Failed');
+    await expect(player.getByRole('alert')).toHaveText('Maximum simulation budget reached.');
+    await expect(player.getByText('Simulation 1.250 s', { exact: true })).toBeVisible();
+  }
+
+  const detached = await preview(context, dialog, title);
+  await checkBudget(detached.player);
+  await detached.tab.close();
+  const downloading = page.waitForEvent('download');
+  await playerButton(dialog, 'Download Player package').click();
+  const download = await downloading;
+  const archive = await readFile((await download.path())!);
+  expect(await reviewedDigest(page)).toEqual({
+    bytes: archive.length,
+    hash: createHash('sha256').update(archive).digest('hex'),
+  });
+  expect(traffic.writes).toEqual([]);
+  const files = unzipSync(archive);
+  const packed = JSON.parse(new TextDecoder().decode(files['content.json'])) as StudioPlayerContent;
+  expect(packed.graph.simulation?.economics).toEqual(model.economics);
+  expect(packed.graph.simulation?.scenarios).toEqual([capped, uncapped]);
+  expect(packed.graph.simulation?.nodes.find(({ id }) => id === work.id)).toEqual(work);
+  expect(packed.graph.simulation?.resources).toEqual([support]);
+  expect(packed.exposedScenarioIds).toEqual([capped.id]);
+
+  const shell = await servePackage(files, false);
+  const offline = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const viewer = await offline.newPage();
+    await viewer.goto(shell.url);
+    const open = viewer.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(offline, browserName === 'webkit');
+    await open.setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: archive,
+    });
+    const player = viewer.getByRole('region', { name: 'Studio Player', exact: true });
+    await checkBudget(player);
+    await playerButton(player, 'Explain').click();
+    await expect(player.getByRole('region', { name: 'Current Explain step' })).toContainText(
+      step.title,
+    );
+    await expect(player.getByLabel('Active scenario', { exact: true })).toHaveText(uncapped.name);
+    await expect(player.getByText('Live frame 12', { exact: true })).toBeVisible();
+    await playerButton(player, 'Play').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed');
+    await expect(player.getByText('Simulation 3.000 s', { exact: true })).toBeVisible();
+    await expectOfflineAudience(viewer, requests);
+  } finally {
+    await offline.close();
+    await shell.close();
+  }
+});
+
 test('discloses packaged particle attributes that drive audience routing', async ({
   context,
   browser,

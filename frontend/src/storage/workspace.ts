@@ -46,6 +46,11 @@ import {
 import { studioCastCollectionsPreference } from './studio-cast-collections-preference';
 import type { StudioCastCollection } from '../studio/cast-collections';
 import { assertStudioBridgeAccess, studioBridgeGrant } from '../studio/bridge-authority';
+import {
+  studioCastOriginalChangedMessage,
+  studioCastOriginalKey,
+  type StudioProjectExtension,
+} from '../studio/document';
 import { studioDevEnabled } from '../studio/feature';
 
 /** Commit a pending local camera before a user-requested snapshot or navigation. */
@@ -124,6 +129,17 @@ interface QueuedSave {
   sourcesChanged: boolean;
   cancelled?: boolean;
   operation?: Promise<WorkspaceOperation>;
+  castReplacement?: StudioCastReplacement;
+}
+
+type StudioCastReplacement = { castId: string; originalKey: string };
+
+function assertCastOriginal(
+  studio: StudioProjectExtension | undefined,
+  { castId, originalKey }: StudioCastReplacement,
+) {
+  if (studioCastOriginalKey(studio, castId) !== originalKey)
+    throw new StorageError(409, studioCastOriginalChangedMessage);
 }
 
 export interface StudioCastCollectionCatalog {
@@ -505,16 +521,22 @@ export class Workspace {
       const stored = await repo.saveGraph(
         sourcesChanged ? { ...graph, datasets: graph.datasets ?? [] } : drawing,
         this.versions.get(id) ?? graph.diagram.version,
-        save.incarnation === undefined
-          ? undefined
-          : async (scope) => {
-              const { incarnation } = await readWorkspaceIdentity(scope);
-              if (incarnation !== save.incarnation)
-                throw new StorageError(
-                  409,
-                  'This workspace was replaced. Your unsaved edits are still available here.',
-                );
-            },
+        save.incarnation !== undefined || save.castReplacement
+          ? async (scope) => {
+              if (save.incarnation !== undefined) {
+                const { incarnation } = await readWorkspaceIdentity(scope);
+                if (incarnation !== save.incarnation)
+                  throw new StorageError(
+                    409,
+                    'This workspace was replaced. Your unsaved edits are still available here.',
+                  );
+              }
+              if (save.castReplacement) {
+                const diagram = await scope.diagrams.get(id);
+                assertCastOriginal(diagram?.settings.studio, save.castReplacement);
+              }
+            }
+          : undefined,
         undefined,
         save.changeBase,
       );
@@ -1241,32 +1263,50 @@ export class Workspace {
       }),
     );
   }
-  async captureStudioAssetAuthoringOperation(diagramId: string) {
+  async captureStudioAssetAuthoringOperation(
+    diagramId: string,
+    replacement?: StudioCastReplacement,
+  ) {
     const lifecycle = this.lifecycle;
     const original = this.incarnation;
     const operation = await this.repo.db.captureOperation();
     const apply = (change: () => void) =>
-      operation.storage.atomic('r', ['settings'], async (scope) => {
-        await this.requireStorageConsent(scope);
-        const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
-        await operation.check();
-        this.assertLifecycle(lifecycle);
-        if (transferPending)
-          throw new StorageError(
-            409,
-            'Wait for the encrypted transfer to be verified, then select the asset file again.',
-          );
-        if (original === undefined || original !== incarnation || original !== this.incarnation)
-          throw new StorageError(409, 'The workspace changed. Select the asset file again.');
-        if (useEditor.getState().graph?.diagram.id !== diagramId)
-          throw new StorageError(
-            409,
-            'Open the original Studio diagram and select the asset file again.',
-          );
-        // The synchronous command queues a save for this same workspace incarnation.
-        change();
-      });
+      operation.storage.atomic(
+        'r',
+        replacement ? ['settings', 'diagrams'] : ['settings'],
+        async (scope) => {
+          await this.requireStorageConsent(scope);
+          const { incarnation, transferPending } = await readWorkspaceIdentity(scope);
+          const savedDiagram = replacement ? await scope.diagrams.get(diagramId) : undefined;
+          await operation.check();
+          this.assertLifecycle(lifecycle);
+          if (transferPending)
+            throw new StorageError(
+              409,
+              'Wait for the encrypted transfer to be verified, then select the asset file again.',
+            );
+          if (original === undefined || original !== incarnation || original !== this.incarnation)
+            throw new StorageError(409, 'The workspace changed. Select the asset file again.');
+          const editor = useEditor.getState();
+          if (editor.graph?.diagram.id !== diagramId)
+            throw new StorageError(
+              409,
+              'Open the original Studio diagram and select the asset file again.',
+            );
+          if (replacement) {
+            assertCastOriginal(savedDiagram?.settings.studio, replacement);
+            assertCastOriginal(editor.graph.diagram.settings.studio, replacement);
+          }
+          change();
+          // The editor subscription synchronously queues this revision. Check the original
+          // again inside its write transaction in case another tab saves before it runs.
+          const queued = this.pending.get(diagramId);
+          if (replacement && queued && queued.revision > editor.editRevision)
+            queued.castReplacement = replacement;
+        },
+      );
     try {
+      if (replacement) await this.settled();
       await apply(() => {});
       return { operation, apply };
     } catch (error) {

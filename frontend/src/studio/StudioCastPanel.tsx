@@ -38,7 +38,13 @@ import {
   type StudioBehaviorTarget,
 } from './behavior-authoring';
 import { studioCastBehaviors, type StudioCastBehaviorTarget } from './cast-behaviors';
-import type { ScoreSpan, SpriteInstance, StudioProjectV1 } from './document';
+import {
+  studioCastOriginalChangedMessage,
+  studioCastOriginalKey,
+  type ScoreSpan,
+  type SpriteInstance,
+  type StudioProjectV1,
+} from './document';
 import type { StudioMediaAssetV1 } from './media-definition';
 import { StudioBehaviorRemovalImpact } from './StudioBehaviorRemovalImpact';
 import { isEditableStudioCastContent } from './StudioCastContentEditor';
@@ -57,7 +63,7 @@ export type StudioCastUsageTarget =
 const rasterImages = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
 const mediaFiles = 'audio/wav,audio/x-wav,video/mp4,video/webm,.wav,.mp4,.webm';
 type CastFilePicker = 'image' | 'media' | 'replace';
-type CastFileRequest = { documentSession: number; castId?: string };
+type CastFileRequest = { documentSession: number; castId?: string; originalKey?: string };
 
 const appearances = {
   asset: { icon: Image, type: 'Image' },
@@ -394,7 +400,11 @@ export function StudioCastPanel({
 
   function openFilePicker(kind: CastFilePicker, input: HTMLInputElement | null, castId?: string) {
     if (!input) return;
-    fileRequests.current[kind] = { documentSession, castId };
+    fileRequests.current[kind] = {
+      documentSession,
+      castId,
+      originalKey: castId ? studioCastOriginalKey(project, castId) : undefined,
+    };
     input.click();
   }
 
@@ -406,6 +416,10 @@ export function StudioCastPanel({
     if (!file || busy) return;
     if (request && request.documentSession !== documentSession) {
       setDropError('The workspace changed. Select the asset file again.');
+      return;
+    }
+    if (request?.castId && request.originalKey !== studioCastOriginalKey(project, request.castId)) {
+      setDropError(studioCastOriginalChangedMessage);
       return;
     }
     setDropError('');

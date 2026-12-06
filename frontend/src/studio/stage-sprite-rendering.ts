@@ -11,8 +11,9 @@ export function stageSpritePaint(
   animatedFill?: string,
 ) {
   const shape = content.kind === 'shape' ? content.style : undefined;
-  const fill = animatedFill ?? shape?.fill;
   const authoredText = content.kind === 'text' ? content.style : undefined;
+  const fill =
+    animatedFill ?? shape?.fill ?? (authoredText?.color ? topicInk(authoredText.color) : undefined);
   const hasText =
     content.kind === 'text' || content.kind === 'button' || content.kind === 'chartNode';
   const textStyle =

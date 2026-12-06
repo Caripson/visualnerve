@@ -2182,6 +2182,24 @@ export function getStudioProject(graph: Graph): StudioProjectV1 | undefined {
   }
 }
 
+export const studioCastOriginalChangedMessage =
+  'This Cast original changed. Select the replacement file again.';
+
+export function studioCastOriginalKey(
+  studio: StudioProjectExtension | undefined,
+  castId: string,
+): string | undefined {
+  if (studio?.schemaVersion !== 1 || !Array.isArray(studio.cast)) return;
+  const member = studio.cast.find((entry) => record(entry) && entry.id === castId);
+  const content: unknown = member?.content;
+  if (
+    record(content) &&
+    (content.kind === 'asset' || content.kind === 'media') &&
+    typeof content.assetId === 'string'
+  )
+    return `${content.kind}:${content.assetId}`;
+}
+
 export function validateStudioGraph(graph: Graph): void {
   const value = readExtension(graph);
   if (value?.schemaVersion === 1) validateStudioProject(value, graph);

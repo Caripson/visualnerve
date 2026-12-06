@@ -922,6 +922,127 @@ for (const picker of ['Replace', 'Add image', 'Add media'] as const) {
   });
 }
 
+for (const kind of ['image', 'media'] as const) {
+  test(`keeps a newer Cast original when a slower replacement finishes (${kind})`, async ({
+    page,
+    context,
+  }) => {
+    const name = `Replace shared Cast ${kind}`;
+    const graph = blankGraph(name);
+    graph.diagram.settings.studio = emptyStudioProject();
+    const password = await openWorkspace(page);
+    await page.getByLabel('Import file', { exact: true }).setInputFiles({
+      name: 'concurrent-cast-original.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph }),
+      ),
+    });
+    const title = page.locator('.document-title h1');
+    await expect(title).toHaveText(name);
+    const [original, older, newer] =
+      kind === 'media'
+        ? [0, 100, 220].map((offset) => ({
+            ...toneWav(offset),
+            name: `Shared tone ${offset}.wav`,
+          }))
+        : await Promise.all([
+            whiteboard(page, 'Shared artwork.png', '#214c6d'),
+            whiteboard(page, 'Earlier replacement.png', '#95671c'),
+            whiteboard(page, 'Latest saved replacement.png', '#418a38'),
+          ]);
+    const cast = (tab: Page) => tab.getByRole('complementary', { name: 'Cast', exact: true });
+    const member = (tab: Page) =>
+      cast(tab).getByRole('button', { name: original.name, exact: true });
+    const saved = (tab: Page) => tab.getByRole('status').filter({ hasText: /^Saved$/ });
+    const replaceButton = (tab: Page) =>
+      cast(tab).getByRole('button', { name: 'Replace', exact: true });
+    const pauseReplacement = async (tab: Page, file: typeof original) => {
+      await tab.evaluate((fileName) => {
+        delete document.documentElement.dataset.castReplacement;
+        const read = File.prototype.arrayBuffer;
+        const gate = new Promise<void>((release) =>
+          document.addEventListener('release-cast-replacement', () => release(), { once: true }),
+        );
+        File.prototype.arrayBuffer = async function (this: File) {
+          if (this.name === fileName) {
+            File.prototype.arrayBuffer = read;
+            document.documentElement.dataset.castReplacement = 'reading';
+            await gate;
+          }
+          return read.call(this);
+        };
+      }, file.name);
+      await member(tab).click();
+      await replaceButton(tab).click();
+      await cast(tab).getByLabel(`Replacement Cast ${kind}`, { exact: true }).setInputFiles(file);
+      await expect(tab.locator('html')).toHaveAttribute('data-cast-replacement', 'reading');
+    };
+    const finishReplacement = (tab: Page) =>
+      tab.evaluate(() => document.dispatchEvent(new Event('release-cast-replacement')));
+    const renameProject = async (tab: Page, name: string) => {
+      await tab.locator('.document-title h1').getByRole('button').click();
+      const rename = tab.getByRole('textbox', { name: 'Project name', exact: true });
+      await rename.fill(name);
+      await rename.press('Enter');
+      await expect(title).toHaveText(name);
+    };
+    const originals = (project: ReturnType<typeof authored>) =>
+      kind === 'media' ? project.mediaAssets : project.assets;
+    const hash = ({ buffer }: typeof original) => createHash('sha256').update(buffer).digest('hex');
+    await cast(page)
+      .getByLabel(kind === 'media' ? 'Import audio or video to Cast' : 'Import image to Cast', {
+        exact: true,
+      })
+      .setInputFiles(original);
+    await expect(member(page)).toBeVisible();
+    await expect(saved(page)).toBeVisible();
+    const initial = authored(await exportStudio(page));
+    const sibling = await context.newPage();
+    try {
+      await sibling.goto(page.url());
+      await unlockStudioWorkspace(sibling, password);
+      await expect(member(sibling)).toBeVisible();
+      await pauseReplacement(page, older);
+      await pauseReplacement(sibling, newer);
+      await finishReplacement(sibling);
+      await expect(replaceButton(sibling)).toBeEnabled();
+      await expect(saved(sibling)).toBeVisible();
+      const current = authored(await exportStudio(sibling));
+      expect(originals(current)?.map(({ sha256 }) => sha256)).toEqual([hash(newer)]);
+      await renameProject(sibling, 'New Cast original is saved');
+
+      await finishReplacement(page);
+      await expect(page.getByRole('alert')).toHaveText(
+        'This Cast original changed. Select the replacement file again.',
+      );
+      await expect(replaceButton(page)).toBeEnabled();
+      await sibling.reload();
+      await unlockStudioWorkspace(sibling, password);
+      await expect(sibling.locator('.document-title h1')).toHaveText('New Cast original is saved');
+      const reopened = await exportStudio(sibling);
+      expect(reopened.graph.diagram.id).toBe(graph.diagram.id);
+      expect(authored(reopened)).toEqual(current);
+      expect(authored(reopened).cast[0].id).toBe(initial.cast[0].id);
+
+      await pauseReplacement(page, older);
+      await renameProject(sibling, 'Renamed without changing the Cast original');
+      await finishReplacement(page);
+      await expect(replaceButton(page)).toBeEnabled();
+      await expect(saved(page)).toBeVisible();
+      const updated = authored(await exportStudio(page));
+      expect(originals(updated)?.map(({ sha256 }) => sha256)).toEqual([hash(older)]);
+      expect(updated.cast[0].id).toBe(initial.cast[0].id);
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      expect(authored(await exportStudio(page))).toEqual(current);
+    } finally {
+      await finishReplacement(page);
+      await finishReplacement(sibling);
+      await sibling.close();
+    }
+  });
+}
+
 test('rejects an in-flight Cast image replacement after a sibling restores the same project', async ({
   context,
   page,

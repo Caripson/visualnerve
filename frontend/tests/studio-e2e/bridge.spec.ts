@@ -7069,6 +7069,150 @@ test('keeps a started Score paused during Explore edits through Studio, REST and
   }
 });
 
+test('keeps Stage physics paused while applying Explore values through Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = createStudioExploreExample('queue');
+  graph.diagram.name = 'Physics during paused experiment';
+  const [load] = getStudioProject(graph)!.exploreControls!;
+  const project = getStudioProject(createStudioPhysicsExample('bounce'))!;
+  delete project.behaviorInstances;
+  const [scene] = project.scenes;
+  const ball = project.sprites.find(({ name }) => name === 'Ball')!;
+  const body = project.bodies!.find(({ id }) => id === ball.bodyId)!;
+  if (body.type !== 'dynamic') throw new Error('The Stage example requires a dynamic ball.');
+  body.velocity.xMps = 12;
+  const marker = { id: randomUUID(), sceneId: scene.id, name: 'Opening', frame: 0 };
+  const step = {
+    id: randomUUID(),
+    title: 'Pause at moving ball',
+    instruction: 'Adjust offered load.',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: marker.id, mode: 'continue' as const },
+    pauseForExperiment: true,
+    exploreControlIds: [load.id],
+  };
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...project,
+      markers: [marker],
+      cues: [],
+      exploreControls: [load],
+      explainSteps: [step],
+    }),
+  };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explore-during-paused-physics.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const diagramId = graph.diagram.id;
+    const studio = `/diagrams/${diagramId}/studio`;
+    const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+    const experimentPaused = player.getByText('Experiment paused', { exact: true });
+    const stageBall = page.locator(
+      `.studio-dock-stage .studio-stage-sprite[data-sprite-id="${ball.id}"]`,
+    );
+    const stageLeft = () =>
+      stageBall.evaluate((element: HTMLElement) => Number.parseFloat(element.style.left));
+    expect(
+      await mcp('/presentation/open', 'POST', { diagramId, source: 'explain', stepId: step.id }),
+    ).toMatchObject({
+      status: 'paused',
+      explainStepId: step.id,
+    });
+    await expect(experimentPaused).toBeVisible();
+    await expect(stageBall).toBeVisible();
+    const authoredLeft = await stageLeft();
+    const { activeRunId } = await rest<StudioDocument>(studio);
+    expect(activeRunId).toBeDefined();
+    const run = `${studio}/runs/${activeRunId}`;
+    const controls = `${run}/controls`;
+    const read = () => rest<Run>(run);
+    const initial = (await read()).state!;
+    expect(initial).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      physics: { tick: 0, commands: [] },
+    });
+    const impulse = (x: number) => ({
+      kind: 'physics-command',
+      command: { kind: 'impulse', bodyId: body.id, x, y: 0 },
+    });
+    const first = await rest<Run>(controls, 'POST', impulse(1));
+    expect(first.acceptedPhysicsTick).toBe(50);
+    for (let index = 1; index <= 17; index++) {
+      const value = index % 2 === 0 ? 3600 : 5400;
+      const intent = { kind: 'explore-set', controlId: load.id, value };
+      if (index % 3 === 0 || index === 17) {
+        await player
+          .getByRole('spinbutton', { name: 'Offered load value', exact: true })
+          .fill(String(value));
+        await player.getByRole('button', { name: 'Apply Offered load', exact: true }).click();
+      } else {
+        const send = index % 3 === 1 ? rest : mcp;
+        await send(controls, 'POST', intent);
+      }
+      await expect.poll(async () => (await read()).state?.explore?.changes.length).toBe(index);
+    }
+    await expect(experimentPaused).toBeVisible();
+    expect(await stageLeft()).toBe(authoredLeft);
+    const second = await mcp<Run>(controls, 'POST', impulse(2));
+    expect(second.acceptedPhysicsTick).toBe(50);
+    const paused = (await read()).state!;
+    expect(paused).toMatchObject({
+      status: 'paused',
+      tick: 51,
+      pendingInputs: 2,
+      trace: initial.trace,
+    });
+    expect(paused.physics).toEqual(initial.physics);
+    expect((await mcp<Run>(run)).state).toEqual(paused);
+    expect((await rest<Run>(controls, 'POST', { kind: 'replay' })).state).toEqual(paused);
+
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect.poll(async () => (await read()).state?.physics?.commands.length).toBe(2);
+    const played = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    expect(played.state?.physics?.commands).toMatchObject(
+      [1, 2].map((x) => ({ tick: 101, command: impulse(x).command })),
+    );
+    expect(played.state?.inputs.slice(-2)).toMatchObject(
+      [1, 2].map((x) => ({ tick: 101, intent: impulse(x) })),
+    );
+    await expect.poll(stageLeft).toBeGreaterThan(authoredLeft);
+    expect((await mcp<Run>(controls, 'POST', { kind: 'replay' })).state).toEqual(played.state);
+    const reset = await rest<Run>(controls, 'POST', { kind: 'reset' });
+    expect(reset.state).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      pendingInputs: 0,
+      inputs: [],
+      score: { started: false },
+    });
+    expect(reset.state?.physics).toEqual(initial.physics);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('replays a markerless redundancy run exactly through REST and MCP', async ({
   page,
   playwright,

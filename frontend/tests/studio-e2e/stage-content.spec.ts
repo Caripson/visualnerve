@@ -996,6 +996,85 @@ test('keeps a keyboard Stage outline and its Score frame when restoring a floati
   }
 });
 
+test('preserves authored caption contrast across themes, Player and Stage export', async ({
+  page,
+}) => {
+  const fixture = JSON.parse(await readFile(project, 'utf8')) as StudioEnvelope;
+  const data = authored(fixture);
+  const captions = [
+    {
+      name: 'Dark title',
+      ink: '#21334d',
+      surface: '#ffffff',
+      rgb: ['33, 51, 77', '255, 255, 255'],
+    },
+    { name: 'Light title', ink: '#f5f8ee', surface: '#000000', rgb: ['245, 248, 238', '0, 0, 0'] },
+  ].map((caption) => ({ ...caption, castId: crypto.randomUUID(), spriteId: crypto.randomUUID() }));
+  data.cast = captions.map(({ name, ink, castId }) => ({
+    id: castId,
+    name,
+    content: { kind: 'text', text: name, style: { color: ink } },
+  }));
+  data.sprites = captions.map(({ name, castId, spriteId }, index) => ({
+    id: spriteId,
+    castId,
+    name,
+    opacity: 1,
+    transform: { xPx: 20, yPx: 20 + index * 55, widthPx: 140, heightPx: 42, rotationRad: 0 },
+  }));
+  data.spans = [];
+  delete data.behaviorInstances;
+  data.stageFrame = { widthPx: 240, heightPx: 200, background: '#eaf2f3' };
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openStudio(page, {
+    name: 'caption-contrast.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  const checkPalette = async (stage: Locator) => {
+    for (const {
+      spriteId,
+      rgb: [ink, surface],
+    } of captions) {
+      const art = stage.locator(`[data-sprite-id="${spriteId}"] .studio-stage-shape`);
+      await expect(art).toHaveCSS('color', `rgb(${ink})`);
+      await expect(art).toHaveCSS('background-color', `rgb(${surface})`);
+    }
+  };
+  const stage = page.locator('.studio-dock-stage');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await checkPalette(stage);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await checkPalette(stage);
+
+  await page.getByRole('button', { name: 'Export Stage', exact: true }).click();
+  const svgDialog = page.getByRole('dialog', { name: 'Export Stage', exact: true });
+  await svgDialog.getByRole('combobox', { name: 'Stage export format' }).selectOption('svg');
+  const downloading = page.waitForEvent('download');
+  await svgDialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const svg = await readFile((await (await downloading).path())!, 'utf8');
+  const paints = await page.evaluate((source) => {
+    const artwork = new DOMParser().parseFromString(source, 'image/svg+xml');
+    return [...artwork.querySelectorAll('text')].map((text) => [
+      text.getAttribute('fill'),
+      text.previousElementSibling?.getAttribute('fill'),
+    ]);
+  }, svg);
+  expect(paints).toEqual(captions.map(({ ink, surface }) => [ink, surface]));
+
+  const dialog = await openExport(page);
+  await review(dialog);
+  const { tab, player } = await preview(page.context(), dialog, title);
+  try {
+    await tab.emulateMedia({ colorScheme: 'dark' });
+    await checkPalette(player);
+  } finally {
+    await tab.close();
+  }
+});
+
 test('preserves individual sprite fill and tint through Preview, Player and Stage export', async ({
   page,
 }) => {

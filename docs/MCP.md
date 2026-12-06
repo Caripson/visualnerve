@@ -578,6 +578,8 @@ An `explainStep.upsert` action can include `step.exploreControlIds` to select an
 
 When `capabilities.exploreAdmission` is true, `explore-set` returns the worker’s `acceptedExploreTick`. An identical retry with the same reserved `operationId` returns the original result. Poll the run for applied values and the input journal. A paused or Ready run with an authored Score applies Explore values while its Score cursor and cues wait for Play. [Explore run controls](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+During a paused Explore edit, the physics world also waits for Play. `acceptedPhysicsTick` names the fixed solver tick. Read the actual logical run tick in the applied input and physics command journals, where it can be later after an Explore edit. [Physics controls](STUDIO_DEV_MCP.md#send-live-physics-commands)
+
 When `capabilities.decimalExploreValues` is true, `behavior.binding.upsert` accepts a JSON number for a Studio v4 parameter declared as `decimal`. A script can use that parameter, a decimal literal or a decimal local in `set control`. The captured control determines the permitted range, increments or choices. [Studio script bindings](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 Use the same grant and operation receipt for `POST /diagrams/{diagramId}/studio/player-packages/prepare` to prepare a selected revision for review. The operation returns its package summary. A playable package with queue-driven reserve closing requires enabled native Behaviors in Base and every published model scenario. Preview, download, source approval and publication remain deliberate actions by the workspace owner or the audience. [Player preparation](STUDIO_DEV_MCP.md#prepare-a-player-package)

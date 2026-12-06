@@ -68,6 +68,8 @@ Select a sprite and choose **Inspector → Sprite appearance → Cast member** t
 
 Select a sprite on Stage and open **Inspector → Sprite appearance**. Use **Sprite fill** for a shape or **Sprite tint** for an image or video. The color applies to the selected sprite. Choose **Use Cast color** to restore the Cast fill or the original media color. **Rendered properties** shows the current color and whether animation, a binding or a Behavior is driving it. A run uses the saved color from its starting revision whenever no driver supplies a color.
 
+A custom text color gets a contrasting background when the sprite uses its default fill. This keeps the caption readable in light and dark themes, in Player and in Stage exports.
+
 On a stopped frame, **Shift-click** sprites in Stage or their spans in Score. With focus on a sprite, use **Shift + Enter** or **Shift + Space** to add it or remove it from the selection. For touch, choose **Window → Align → Select multiple sprites**, then tap the sprites. Under **Align**, use **Align vertical centers** for two or more sprites or **Distribute horizontal centers** for three or more sprites. Distribution keeps the two outer centers in place. Each operation saves one Undo step. Unlock a selected sprite or choose a sprite with a static position if its lock, position keys or a position binding blocks the edit.
 
 With several sprites selected, Inspector shows their shared opacity and geometry lock. **Mixed** means the saved values differ. Enter one opacity or change **Lock geometry** to apply that value to the group in one Undo step. If a selected sprite has opacity keyframes or an opacity binding, Inspector identifies it and keeps the group's current opacity values. You can still change the geometry lock.

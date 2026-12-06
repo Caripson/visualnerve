@@ -61,6 +61,8 @@ import {
   getStudioProject,
   getStudioStageLayerOrder,
   studioBodyOwnsTrack,
+  studioCastOriginalChangedMessage,
+  studioCastOriginalKey,
   studioTrackProperties,
   type CastMember,
   type SpriteInstance,
@@ -1581,7 +1583,13 @@ function StudioWorkspaceView({
     setError('');
     setStageDropError(undefined);
     try {
-      const assetOperation = await workspace.captureStudioAssetAuthoringOperation(diagramId);
+      const replaceCastId = action.replaceCastId;
+      const originalKey = replaceCastId && studioCastOriginalKey(project, replaceCastId);
+      if (replaceCastId && !originalKey) throw new Error(studioCastOriginalChangedMessage);
+      const assetOperation = await workspace.captureStudioAssetAuthoringOperation(
+        diagramId,
+        replaceCastId && originalKey ? { castId: replaceCastId, originalKey } : undefined,
+      );
       operation = assetOperation.operation;
       const signal = AbortSignal.any([operation.signal, cancel.signal]);
       const apply = (change: () => void) =>
@@ -1589,7 +1597,6 @@ function StudioWorkspaceView({
           signal.throwIfAborted();
           change();
         });
-      const replaceCastId = action.replaceCastId;
       if (action.media) {
         const { importStudioMedia, prepareStudioMedia, replaceStudioCastMedia } =
           await import('./media-assets');

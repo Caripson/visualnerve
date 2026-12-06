@@ -80,7 +80,7 @@ end`,
 
 describe('Studio physics on the existing worker clock', () => {
   it.each([false, true])(
-    'dispatches buffered queue and Behavior signals after paused Explore (queued Hold: %s)',
+    'resumes fixed physics steps and orders Score signals after paused Explore (queued inputs: %s)',
     (hold) => {
       const config = capture();
       const sceneId = config.project.scenes[0].id;
@@ -114,28 +114,42 @@ end`;
       config.queueSignals = { upper: 1, lower: 0, upSignal: 'busy', downSignal: 'quiet' };
 
       const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+      const initialRun = run.state();
       const history = new StudioReplayHistory();
       history.apply(run, { kind: 'studio-play' });
-      expect(run.advance(48)).toBe(true);
+      expect(run.advance(49)).toBe(true);
       history.apply(run, { kind: 'studio-pause' });
       const initial = run.state();
-      if (hold)
-        expect(history.apply(run, { kind: 'studio-input', intent: { kind: 'hold' } })).toBe(49);
+      const impulse = (x: number) =>
+        ({
+          kind: 'studio-input',
+          intent: {
+            kind: 'physics-command',
+            command: { kind: 'impulse', bodyId: ballId, x, y: 0 },
+          },
+        }) as const;
+      if (hold) {
+        expect(history.apply(run, { kind: 'studio-input', intent: { kind: 'hold' } })).toBe(50);
+        expect(history.apply(run, impulse(1))).toBe(50);
+      }
       expect(
         history.apply(run, {
           kind: 'studio-input',
           intent: { kind: 'explore-set', controlId: 'staff', value: 2 },
         }),
       ).toBe(51);
+      if (hold) expect(history.apply(run, impulse(2))).toBe(50);
       const paused = run.state();
       expect(paused).toMatchObject({
         status: 'paused',
         tick: 51,
         score: initial.score,
         trace: initial.trace,
-        pendingInputs: hold ? 1 : 0,
+        pendingInputs: hold ? 3 : 0,
         explore: { values: { staff: 2 } },
       });
+      expect(paused.physics).toEqual(initial.physics);
+      expect(paused.behaviors).toEqual(initial.behaviors);
       expect(paused.score.waits.map(({ signal }) => signal)).toEqual(['busy', 'contact']);
       const replay = history.prepare(run);
       let verified = false;
@@ -152,13 +166,29 @@ end`;
           { kind: 'signal', signal: 'contact', outcome: 'ignored', tick: 52 },
         ]);
         expect(resumed.state().score).toMatchObject({ held: hold, waits: [] });
+        expect(resumed.state().physics).toMatchObject({
+          tick: 50,
+          contacts: [expect.objectContaining({ kind: 'begin', tick: 52 })],
+          commands: hold
+            ? [1, 2].map((x) => ({ tick: 52, source: 'user', command: impulse(x).intent.command }))
+            : [],
+        });
+        expect(resumed.state().behaviors?.trace).toContainEqual(
+          expect.objectContaining({
+            event: expect.objectContaining({ kind: 'spriteContact', tick: 52 }),
+          }),
+        );
         if (hold)
-          expect(resumed.state().inputs.at(-1)).toMatchObject({
-            tick: 52,
-            intent: { kind: 'hold' },
-          });
+          expect(resumed.state().inputs.slice(1)).toMatchObject(
+            [{ kind: 'hold' }, impulse(1).intent, impulse(2).intent].map((intent) => ({
+              tick: 52,
+              intent,
+            })),
+          );
       }
       expect(replay.candidate.state()).toEqual(run.state());
+      run.reset();
+      expect(run.state()).toEqual(initialRun);
     },
   );
 

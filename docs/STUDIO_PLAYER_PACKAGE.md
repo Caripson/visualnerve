@@ -20,6 +20,8 @@ Expand **Viewer controls** and **Internal controls** in the review to see each E
 
 Expand **Model assumptions** in the review to read the model description included in the prepared revision before you open the audience preview or download the ZIP. The same description is available to the audience even when the package or current Explain step has no Explore controls.
 
+Expand **Included model budget and costs** to read the saved budget cap and cost rates in the model's currency. The review shows Base values and the changes saved on each retained scenario, including when a scenario clears a value. A budget cap can end the audience run before the chosen duration.
+
 Expand **Included Chart content** to see every Chart node and connection carried in the reviewed ZIP, along with their descriptions and the diagram description. Expand **Included model descriptions** to read retained subprocess, model node and scenario descriptions as well as scenario overrides.
 
 Expand **Included particle attributes** to read the custom attribute values carried in the ZIP. Open the **Base scenario** or an included scenario override to see the particle type, its source nodes, and the saved values or removals. A routing rule can use these attributes to choose a different path in Player.

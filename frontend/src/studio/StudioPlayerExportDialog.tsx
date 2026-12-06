@@ -27,6 +27,7 @@ import { openStudioPlayerPreview } from './player/preview';
 import { reviewStudioPlayerPackage, type ReviewedStudioPlayerPackage } from './player/review';
 import { suggestedStudioScoreDurationSeconds } from './score-tempo';
 import { StudioPlayerBehaviorReview } from './StudioPlayerBehaviorReview';
+import { StudioPlayerEconomicsReview } from './StudioPlayerEconomicsReview';
 import { StudioPlayerImageReview } from './StudioPlayerImageReview';
 import { StudioPlayerMediaReview } from './StudioPlayerMediaReview';
 import { StudioPlayerModelContentReview } from './StudioPlayerModelContentReview';
@@ -706,6 +707,7 @@ export function StudioPlayerExportDialog({
             )}
             <PackageModelScenarios content={reviewed.content} />
             <StudioPlayerModelContentReview graph={reviewed.content.graph} />
+            {model && <StudioPlayerEconomicsReview model={model} />}
             {model && <StudioPlayerParticleAttributesReview model={model} />}
             <PackageExploreValues scope="Viewer" controls={viewerControls} />
             <PackageExploreValues scope="Internal" controls={internalControls} />

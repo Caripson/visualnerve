@@ -61,8 +61,6 @@ const limits = {
   exploreChanges: 512,
 };
 const exploreScene = { id: '00000000-0000-4000-8000-000000000348', name: 'Explore', frameCount: 1 };
-const nextPhysicsBoundary = (tick: number) =>
-  Math.ceil(tick / studioPhysicsStepTicks) * studioPhysicsStepTicks;
 type BehaviorSignal = StudioPhysicsContactSignal | StudioSpriteMessageSignal;
 type QueuedInput = {
   tick: number;
@@ -124,6 +122,8 @@ export class StudioWorkerRun {
   private behaviors: StudioBehaviorRuntime | undefined;
   private physics: StudioPhysicsRuntime | undefined;
   private physicsTick = 0;
+  // Model time accumulated while the fixed-step solver was paused.
+  private physicsDelayTicks = 0;
   private physicsScene: string | undefined;
   private readonly addedBodyContactDepths = new Map<string, number>();
   private contacts = new BoundedRing<StudioPhysicsContact>(limits.physicsContacts);
@@ -134,9 +134,8 @@ export class StudioWorkerRun {
   private completedThrough = -1;
   private boundary: Boundary | undefined;
   private pressureHigh = false;
-  private scoreResumeTick = 0;
+  private pausedExploreThrough = -1;
   private deferredQueueSignals: StudioScoreIntent[] = [];
-  private deferredBehaviorSignals: BehaviorSignal[] = [];
   private pending: QueuedInput[] = [];
   private spriteMessages: PendingStudioSpriteMessage[] = [];
   private spriteMessageSequence = 0;
@@ -202,6 +201,17 @@ export class StudioWorkerRun {
     return this.pauseAfterExplore;
   }
 
+  private get scoreResumeTick() {
+    return this.capture.project.scenes.length ? this.pausedExploreThrough + 1 : 0;
+  }
+
+  private nextPhysicsBoundary(atOrAfter: number) {
+    const solverTick =
+      Math.ceil((atOrAfter - this.physicsDelayTicks) / studioPhysicsStepTicks) *
+      studioPhysicsStepTicks;
+    return Math.max(this.physicsTick + studioPhysicsStepTicks, solverTick) + this.physicsDelayTicks;
+  }
+
   replayCheckpoint(): StudioReplayCheckpoint {
     const boundary = this.boundary;
     return {
@@ -224,10 +234,10 @@ export class StudioWorkerRun {
       spriteMessages: this.spriteMessages,
       spriteMessageSequence: this.spriteMessageSequence,
       pressureHigh: this.pressureHigh,
-      scoreResumeTick: this.scoreResumeTick,
+      pausedExploreThrough: this.pausedExploreThrough,
       deferredQueueSignals: this.deferredQueueSignals,
-      deferredBehaviorSignals: this.deferredBehaviorSignals,
       physicsScene: this.physicsScene,
+      physicsDelayTicks: this.physicsDelayTicks,
       addedBodyContactDepths: [...this.addedBodyContactDepths],
       pendingAutomaticBehaviorCause: this.score.pendingAutomaticBehaviorCause,
       physicsSequence: this.physicsSequence,
@@ -315,25 +325,27 @@ export class StudioWorkerRun {
     }
     const tick = this.queueInput(intent, 'user');
     if (intent.kind === 'explore-set' && (!this.running || this.pauseAfterExplore !== undefined)) {
+      const fromTick = Math.max(this.tick, this.pausedExploreThrough);
+      const elapsed = tick - fromTick;
+      // Play can arrive during a sliced edit. Keep Score and physics frozen through the edit.
+      if (this.capture.project.scenes.length) this.score.deferForPausedExplore(fromTick, tick);
+      if (this.physics) this.physicsDelayTicks += elapsed;
+      this.pausedExploreThrough = tick;
       this.pauseAfterExplore = tick;
-      this.deferPausedInputs(tick);
-      if (this.capture.project.scenes.length) {
-        // Play can arrive during a sliced edit. Keep Score frozen through the admitted model time.
-        this.score.deferForPausedExplore(Math.max(this.tick, this.scoreResumeTick - 1), tick);
-        this.scoreResumeTick = tick + 1;
-      }
+      this.deferPausedInputs(tick, elapsed);
       this.status = 'running';
       this.advance(tick);
     }
-    return tick;
+    return intent.kind === 'physics-command' ? tick - this.physicsDelayTicks : tick;
   }
 
-  private deferPausedInputs(through: number) {
+  private deferPausedInputs(through: number, elapsed: number) {
     // Applying a paused Explore edit can advance the model. Other inputs still wait for Play.
-    for (const queued of this.pending)
-      if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
-        queued.tick =
-          queued.intent.kind === 'physics-command' ? nextPhysicsBoundary(through + 1) : through + 1;
+    for (const queued of this.pending) {
+      if (queued.intent.kind === 'physics-command') queued.tick += elapsed;
+      else if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
+        queued.tick = through + 1;
+    }
     this.pending.sort((left, right) => left.tick - right.tick);
   }
 
@@ -350,7 +362,7 @@ export class StudioWorkerRun {
       validateStudioPhysicsCommand(command, this.capture.project.bodies ?? []);
       if (command.kind === 'force-start' && (!this.running || this.pauseAfterExplore !== undefined))
         throw new StorageError(409, 'Play the Studio run before holding a force.');
-      tick = nextPhysicsBoundary(Math.max(1, tick, (this.pauseAfterExplore ?? -1) + 1));
+      tick = this.nextPhysicsBoundary(Math.max(1, tick, (this.pauseAfterExplore ?? -1) + 1));
       if (command.kind === 'remove') {
         const nextAdd =
           pending.find(
@@ -375,7 +387,11 @@ export class StudioWorkerRun {
         queued.kind === 'physics-command' ? [{ tick: due, command: queued.command }] : [],
       );
       planned.push({ tick, command });
-      this.physics.validateCommands(planned.sort((left, right) => left.tick - right.tick));
+      this.physics.validateCommands(
+        planned
+          .sort((left, right) => left.tick - right.tick)
+          .map(({ tick, command }) => ({ tick: tick - this.physicsDelayTicks, command })),
+      );
     } else {
       const last = this.pending.reduce(
         (latest, queued) => (queued.intent.kind === 'physics-command' ? latest : queued.tick),
@@ -452,7 +468,7 @@ export class StudioWorkerRun {
         intent.kind !== 'physics-command' ||
         (intent.command.kind !== 'force-start' && intent.command.kind !== 'force'),
     );
-    const next = nextPhysicsBoundary(this.tick + 1);
+    const next = this.nextPhysicsBoundary(this.tick + 1);
     for (const { bodyId, forceId } of held) {
       const command: StudioPhysicsCommand = { kind: 'force-stop', bodyId, forceId };
       if (reason === 'pause' && next <= this.horizonTick) {
@@ -548,9 +564,9 @@ export class StudioWorkerRun {
     this.boundary = undefined;
     this.pending = [];
     this.spriteMessages = [];
-    this.scoreResumeTick = 0;
+    this.pausedExploreThrough = -1;
+    this.physicsDelayTicks = 0;
     this.deferredQueueSignals = [];
-    this.deferredBehaviorSignals = [];
     this.pauseRequested = false;
     this.pauseAfterTick = undefined;
     this.pauseAfterExplore = undefined;
@@ -568,16 +584,16 @@ export class StudioWorkerRun {
     const target = Math.min(targetTick, this.horizonTick);
     for (let count = 0; this.running && count < limits.boundariesPerSlice; count++) {
       const delegate = this.nextNativeTick();
-      const physics = this.physics ? this.physicsTick + studioPhysicsStepTicks : Infinity;
+      const physics = this.physics
+        ? this.physicsTick + studioPhysicsStepTicks + this.physicsDelayTicks
+        : Infinity;
       const tick =
         this.boundary?.tick ??
         Math.min(
           delegate ?? Infinity,
           physics,
           this.score.nextBoundaryTick() ?? Infinity,
-          this.deferredQueueSignals.length || this.deferredBehaviorSignals.length
-            ? this.scoreResumeTick
-            : Infinity,
+          this.deferredQueueSignals.length ? this.scoreResumeTick : Infinity,
           this.pending[0]?.tick ?? Infinity,
           this.nextSpriteMessageTick() ?? Infinity,
           this.pauseAfterTick ?? Infinity,
@@ -897,11 +913,14 @@ export class StudioWorkerRun {
     const inputs = this.takeScoreInputs(tick);
     const behaviorSignals: BehaviorSignal[] = [];
     if (physics && this.physics) {
-      const contacts = this.physics.step(
-        tick,
+      const solverTick = tick - this.physicsDelayTicks;
+      const stepContacts = this.physics.step(
+        solverTick,
         commands.map(({ command }) => command),
       );
-      this.physicsTick = tick;
+      const contacts =
+        solverTick === tick ? stepContacts : stepContacts.map((contact) => ({ ...contact, tick }));
+      this.physicsTick = solverTick;
       let membershipDepths: Map<string, number> | undefined;
       for (const { command, source, contactDepth, pauseRelease } of commands) {
         this.physicsCommands.push({
@@ -977,31 +996,17 @@ export class StudioWorkerRun {
       return;
     }
     if (tick < this.scoreResumeTick) {
-      if (
-        this.deferredBehaviorSignals.length + behaviorSignals.length >
-        limits.signalsPerBoundary
-      ) {
-        this.keepAppliedInputs(journalStart, 0);
-        this.halt(
-          `Studio exceeded ${limits.signalsPerBoundary} deferred Behavior signals while Score was paused.`,
-        );
-        return;
-      }
       this.deferredQueueSignals.push(...signals);
-      this.deferredBehaviorSignals.push(...behaviorSignals);
     } else {
       // Queue observations arrive in native event order. Accepted inputs keep their own order.
       const queueSignals = this.deferredQueueSignals.length
         ? this.deferredQueueSignals.splice(0).concat(signals)
         : signals;
-      const effects = this.deferredBehaviorSignals.length
-        ? this.deferredBehaviorSignals.splice(0).concat(behaviorSignals)
-        : behaviorSignals;
-      if (queueSignals.length || inputs.length || effects.length || scoreTick === tick) {
+      if (queueSignals.length || inputs.length || behaviorSignals.length || scoreTick === tick) {
         const { snapshot, processedIntents } = this.score.step(
           tick,
           [...queueSignals, ...inputs],
-          effects,
+          behaviorSignals,
         );
         if (snapshot.fault) {
           this.keepAppliedInputs(
@@ -1020,7 +1025,6 @@ export class StudioWorkerRun {
       this.pending = [];
       this.spriteMessages = [];
       this.deferredQueueSignals = [];
-      this.deferredBehaviorSignals = [];
       this.score.clearPendingAutomaticBehaviorCause();
       this.status = 'completed';
     }
@@ -1050,7 +1054,6 @@ export class StudioWorkerRun {
     this.pending = [];
     this.spriteMessages = [];
     this.deferredQueueSignals = [];
-    this.deferredBehaviorSignals = [];
     this.score.clearPendingAutomaticBehaviorCause();
     this.physics?.releaseForces();
     this.pauseAfterExplore = undefined;

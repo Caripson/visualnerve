@@ -166,7 +166,7 @@ A step set to **Reset to scenario** starts a fresh Score run. Studio keeps the c
 
 In Studio, create the controls you need under **Edit Explore controls** and select them in the Explain step settings. A step with controls can play the model without a Score marker. Select **Pause for experiment** to hold playback while you try a control. Clear it to start or resume playback when entering the step. Changes apply to the captured run and leave the saved starting values intact.
 
-You can apply Explore values while an authored Score is **Ready** or paused. The frame and cues stay in place until you choose **Play**. A paused Score continues with the remaining time on its current frame.
+You can apply Explore values while an authored Score is **Ready** or paused. The frame, cues and physical sprites stay in place until you choose **Play**. A paused Score continues with the remaining time on its current frame.
 
 Include those controls when exporting the Player package. An experiment step can run without a Score marker. If **Pause for experiment** is set, choose **Play** to advance the model. **Reset** returns to the first step with its saved starting values and playback setting and clears any Explore edits you have yet to apply. Open **Model assumptions** by the experiment to read the description included with the model.
 
@@ -195,6 +195,8 @@ Open **Animation tracks** under an included Stage placement to review its publis
 Expand **Viewer controls** and **Internal controls** to read the Explore help text, starting values, numeric limits and increments, and choice labels and values carried in the ZIP.
 
 Expand **Included particle attributes** to see the Base values and scenario overrides carried in the ZIP, along with the source nodes that emit each particle type.
+
+Expand **Included model budget and costs** to read the Base budget cap and cost rates in the saved currency, as well as included scenario overrides. A budget cap can end the run before the selected duration.
 
 Use **Start scenario** and **Additional model scenarios** to choose which model variants the audience can select in Free play. The audience can also run the Base scenario. Expand **Published model scenarios** to check those choices and see which variants the ZIP keeps for Explain steps.
 
