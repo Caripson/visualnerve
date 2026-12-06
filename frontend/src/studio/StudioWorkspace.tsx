@@ -2488,8 +2488,14 @@ function StudioWorkspaceView({
     if (command.kind === 'studio-pause' || command.kind === 'studio-reset') interruptPlayback();
     setRunError('');
     void simulationService
-      .controlStudio(diagramId, run.id, command)
+      .controlStudio(diagramId, run.id, command, undefined, undefined, { signalResetRevision })
       .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
+    const signalResetRevision =
+      command.kind === 'studio-input' &&
+      command.intent.kind === 'signal' &&
+      command.intent.arrivalOrdinal !== undefined
+        ? run.resetRevision
+        : undefined;
   }
 
   async function verifyReplay() {

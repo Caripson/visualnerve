@@ -951,7 +951,7 @@ func TestStudioScoreSignalCanTargetOnePublishedArrival(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
 	inputs := state["inputs"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
-	for _, variants := range [][]any{
+	for index, variants := range [][]any{
 		schemas["StudioRunControl"].(map[string]any)["oneOf"].([]any),
 		inputs["intent"].(map[string]any)["oneOf"].([]any),
 	} {
@@ -969,6 +969,19 @@ func TestStudioScoreSignalCanTargetOnePublishedArrival(t *testing.T) {
 				ordinal["type"] != "integer" || ordinal["minimum"] != float64(1) ||
 				ordinal["maximum"] != float64(9007199254740991) {
 				t.Fatal("Score signals must support an optional safe positive arrival ordinal", candidate)
+			}
+			if index == 0 {
+				revision, ok := fields["resetRevision"].(map[string]any)
+				if !ok || revision["type"] != "integer" || revision["minimum"] != float64(0) ||
+					revision["maximum"] != float64(9007199254740991) ||
+					!reflect.DeepEqual(candidate["anyOf"], []any{
+						map[string]any{"not": map[string]any{"required": []any{"resetRevision"}}},
+						map[string]any{"required": []any{"arrivalOrdinal"}},
+					}) {
+					t.Fatal("Guarded Score signals must accept a safe nonnegative revision with an ordinal", candidate)
+				}
+			} else if _, ok := fields["resetRevision"]; ok {
+				t.Fatal("The dispatch guard must stay out of executed Score input journals", candidate)
 			}
 		}
 		if !found {

@@ -452,6 +452,48 @@ it('does not restart an obsolete completed Score boundary or editor request', as
   }
 });
 
+it('does not dispatch a guarded Score signal while the next Reset is pending', async () => {
+  const { graph, diagramId, service, workers, cleanup } = await studioPreviewFixture();
+  try {
+    await service.startStudio(graph);
+    const [worker] = workers;
+    const original = service.studioView(diagramId)!;
+    let heldReset: StudioWorkerCommand | undefined;
+    const post = vi.spyOn(worker, 'postMessage').mockImplementationOnce((command) => {
+      heldReset = command;
+    });
+    await service.controlStudio(diagramId, original.id, { kind: 'studio-reset' });
+    expect(heldReset).toMatchObject({ kind: 'studio-reset', resetRevision: 1 });
+    expect(service.studioView(diagramId)).toBe(original);
+    const input = {
+      kind: 'studio-input',
+      intent: { kind: 'signal', signal: 'continue', arrivalOrdinal: 1 },
+    } as const;
+    const signal = () =>
+      service.controlStudio(diagramId, original.id, input, undefined, undefined, {
+        signalResetRevision: original.resetRevision,
+      });
+    await expect(signal()).rejects.toMatchObject({ status: 409 });
+    expect(post).toHaveBeenCalledTimes(1);
+
+    worker.postMessage(heldReset!);
+    expect(service.studioView(diagramId)?.resetRevision).toBe(1);
+    await expect(signal()).rejects.toMatchObject({ status: 409 });
+    expect(post).toHaveBeenCalledTimes(2);
+    await service.controlStudio(diagramId, original.id, input, undefined, undefined, {
+      signalResetRevision: 1,
+    });
+    expect(post).toHaveBeenLastCalledWith({
+      kind: 'studio-score-command',
+      requestId: expect.any(String),
+      intent: input.intent,
+    });
+    expect(service.studioView(diagramId)?.state?.pendingInputs).toBe(1);
+  } finally {
+    await cleanup();
+  }
+});
+
 it('keeps the Ready Score run and its lease when Reset supersedes a new start', async () => {
   const { db, graph, diagramId, position, service, workers, cleanup, requests, held, projectOf } =
     await studioPreviewFixture();

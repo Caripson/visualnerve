@@ -7660,6 +7660,98 @@ async function observeStudioReset(page: Page) {
   });
 }
 
+test('rejects stale Score wait signals across Reset through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Guarded Score wait');
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 60 };
+  const marker = { id: randomUUID(), sceneId: scene.id, frame: 20, name: 'Approved section' };
+  const cue = {
+    id: randomUUID(),
+    sceneId: scene.id,
+    frame: 0,
+    action: { kind: 'wait', signal: 'continue', markerId: marker.id },
+  } as const;
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [scene],
+      markers: [marker],
+      cues: [cue],
+    }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'guarded-score-wait.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const play = score.getByRole('button', { name: 'Play', exact: true });
+    const reset = score.getByRole('button', { name: 'Reset', exact: true });
+    const wait = score.getByText('Waiting for continue', { exact: true });
+    await play.click();
+    await expect(wait).toBeVisible();
+    const saved = await rest<StudioDocument>(studio);
+    expect(saved.capabilities.scoreSignalResetRevision).toBe(true);
+    expect(saved.activeRunId).toBeDefined();
+    const run = `${studio}/runs/${saved.activeRunId}`;
+    const controls = `${run}/controls`;
+    const replayOpening = async () => {
+      await reset.click();
+      await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+      await play.click();
+      await expect(wait).toBeVisible();
+    };
+    const read = () => rest<Run>(run);
+    for (const transport of [rest, mcp]) {
+      const observed = await read();
+      const [oldWait] = observed.state!.score.waits;
+      expect(oldWait).toMatchObject({ cueId: cue.id, signal: 'continue', arrivalOrdinal: 1 });
+      await replayOpening();
+      const current = await read();
+      expect(current.resetRevision).toBe(observed.resetRevision! + 1);
+      expect(current.state!.score.waits).toEqual([oldWait]);
+      const { signal, arrivalOrdinal } = oldWait;
+      const intent = { kind: 'signal', signal, arrivalOrdinal };
+      await transport(controls, 'POST', { kind: 'signal', signal, resetRevision: 0 }, 422);
+      await transport(controls, 'POST', { ...intent, resetRevision: -1 }, 422);
+      await transport(controls, 'POST', { ...intent, resetRevision: observed.resetRevision }, 409);
+      const stillWaiting = (await read()).state!;
+      expect(stillWaiting.score.waits).toEqual([oldWait]);
+      expect(stillWaiting.inputs).toEqual([]);
+      expect(stillWaiting.pendingInputs).toBe(0);
+      await transport(controls, 'POST', { ...intent, resetRevision: current.resetRevision });
+      await expect.poll(async () => (await read()).state?.score.waits).toEqual([]);
+      const reached = (await read()).state!;
+      expect(reached.inputs).toEqual([{ tick: expect.any(Number), sequence: 1, intent }]);
+      expect(reached.trace).toContainEqual(
+        expect.objectContaining({ kind: 'arrival', via: 'signal', markerId: marker.id }),
+      );
+      await replayOpening();
+    }
+    await score.getByRole('button', { name: 'Send continue signal', exact: true }).click();
+    await expect.poll(async () => (await read()).state?.score.waits).toEqual([]);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('atomically replaces a Ready Score start through REST and MCP without losing its marker', async ({
   page,
   playwright,

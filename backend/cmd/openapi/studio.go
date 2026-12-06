@@ -497,23 +497,24 @@ func addStudioSchemas(schemas object) {
 		actionNames = append(actionNames, properties["type"].(object)["enum"].([]string)[0])
 	}
 	schemas["StudioAuthoringCapabilities"] = strictObject([]string{"authoringActions", "maxBatchActions", "validateBatch", "preparePlayerPackage", "spriteActivation", "spanBehaviorBindings"}, object{
-		"authoringActions":     object{"type": "array", "uniqueItems": true, "items": behaviorChoice(actionNames...)},
-		"maxBatchActions":      object{"type": "integer", "enum": []int{studioActionLimit}},
-		"validateBatch":        object{"type": "boolean"},
-		"preparePlayerPackage": object{"type": "boolean"},
-		"spriteActivation":     object{"type": "boolean", "description": "The connected browser supports the sprite-activate run control."},
-		"chartActivation":      object{"type": "boolean", "description": "The connected browser supports the chart-activate run control."},
-		"explainPlayback":      object{"type": "boolean", "description": "The connected browser supports opening and navigating Studio Explain through the presentation routes."},
-		"replacePreview":       object{"type": "boolean", "description": "The connected browser can atomically replace a non-running Studio run from its exact published Score preview."},
-		"replaceReady":         object{"type": "boolean", "description": "The connected browser can atomically replace an exact Ready Score run and keep its captured run options."},
-		"physicsEnableBodyId":  object{"type": "boolean", "description": "The connected browser accepts an optional stable bodyId when enabling physics in an authoring batch."},
-		"exploreAdmission":     object{"type": "boolean", "description": "The connected browser waits for worker admission of explore-set and includes acceptedExploreTick on success."},
-		"decimalExploreValues": object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals as Explore values."},
-		"stageFrameExport":     object{"type": "boolean", "description": "The connected browser can render Studio Stage frame export jobs."},
-		"spanBehaviorBindings": object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
-		"behaviorFaultPause":   object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
-		"studioMessages":       object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
-		"spriteHighlights":     object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can show temporary Stage outlines on the simulation clock."},
+		"authoringActions":         object{"type": "array", "uniqueItems": true, "items": behaviorChoice(actionNames...)},
+		"maxBatchActions":          object{"type": "integer", "enum": []int{studioActionLimit}},
+		"validateBatch":            object{"type": "boolean"},
+		"preparePlayerPackage":     object{"type": "boolean"},
+		"spriteActivation":         object{"type": "boolean", "description": "The connected browser supports the sprite-activate run control."},
+		"chartActivation":          object{"type": "boolean", "description": "The connected browser supports the chart-activate run control."},
+		"explainPlayback":          object{"type": "boolean", "description": "The connected browser supports opening and navigating Studio Explain through the presentation routes."},
+		"replacePreview":           object{"type": "boolean", "description": "The connected browser can atomically replace a non-running Studio run from its exact published Score preview."},
+		"replaceReady":             object{"type": "boolean", "description": "The connected browser can atomically replace an exact Ready Score run and keep its captured run options."},
+		"scoreSignalResetRevision": object{"type": "boolean", "description": "The connected browser accepts a resetRevision guard with an observed Score signal arrivalOrdinal."},
+		"physicsEnableBodyId":      object{"type": "boolean", "description": "The connected browser accepts an optional stable bodyId when enabling physics in an authoring batch."},
+		"exploreAdmission":         object{"type": "boolean", "description": "The connected browser waits for worker admission of explore-set and includes acceptedExploreTick on success."},
+		"decimalExploreValues":     object{"type": "boolean", "description": "Studio v4 scripts accept decimal literals and declared decimal parameters or locals as Explore values."},
+		"stageFrameExport":         object{"type": "boolean", "description": "The connected browser can render Studio Stage frame export jobs."},
+		"spanBehaviorBindings":     object{"type": "boolean", "description": "The connected browser supports the spanId target in Behavior binding commands."},
+		"behaviorFaultPause":       object{"type": "boolean", "description": "A Studio v4 Behavior fault pauses the run with a structured diagnostic and requires Reset or Stop."},
+		"studioMessages":           object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can send messages to saved sprites on the simulation clock."},
+		"spriteHighlights":         object{"type": "boolean", "description": "Reviewed Studio v4 Behaviors can show temporary Stage outlines on the simulation clock."},
 
 		"stageFrameExportAnimationToggle": object{"type": "boolean", "description": "The connected browser accepts animationsEnabled on Studio Stage frame export jobs."},
 	})
@@ -761,7 +762,7 @@ func addStudioRunSchemas(schemas object, signal object) {
 		"seed": count, "durationSeconds": duration, "scenarioId": studioScenarioID(), "state": ref("StudioRunState"), "error": text,
 		"physicsScenarioId":   id,
 		"snapshotId":          object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Identifies the published state in this response for a Stage frame export, Score preview replacement or Ready Score replacement."},
-		"resetRevision":       object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The published reset generation of this live run. Read it with snapshotId for an exact Ready replacement."},
+		"resetRevision":       object{"type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "The published reset generation of this live run. Read it with snapshotId for an exact Ready replacement or with state.score.waits for an observed Score signal."},
 		"lastReplay":          ref("StudioReplayVerification"),
 		"acceptedPhysicsTick": object{"type": "integer", "minimum": 50, "multipleOf": 50, "description": "On an accepted physics control response, the fixed solver boundary selected by the worker."},
 		"acceptedActivationTick": object{"type": "integer", "minimum": 0, "maximum": 9007199254740991,
@@ -808,11 +809,18 @@ func addStudioRunSchemas(schemas object, signal object) {
 	schemas["StudioRunInput"] = runInput
 	replay := strictObject([]string{"kind"}, object{"kind": behaviorChoice("replay")})
 	replay["description"] = "Rebuild and verify the current paused or completed run in isolation using its original capture and recorded commands. The equivalent runtime takes over only after verification. Close any live Score preview first."
+	signalReset := behaviorInteger(0)
+	signalReset["description"] = "Read this generation from the same Studio run response as the arrival ordinal. Requires arrivalOrdinal. A pending Reset or a different generation returns 409 before the input is queued."
+	signalControl := studioShape("signal", []string{"signal"}, object{"signal": signal, "arrivalOrdinal": signalArrival, "resetRevision": signalReset})
+	signalControl["anyOf"] = []any{
+		object{"not": object{"required": []string{"resetRevision"}}},
+		object{"required": []string{"arrivalOrdinal"}},
+	}
 	schemas["StudioRunControl"] = object{"oneOf": []any{
 		strictObject([]string{"kind"}, object{"kind": behaviorChoice("play", "pause", "reset", "stop", "hold", "resume", "next", "leave-preview")}),
 		replay,
 		studioShape("goto", []string{"markerId"}, object{"markerId": id}),
-		scoreSignal,
+		signalControl,
 		studioShape("sprite-activate", []string{"spriteId"}, object{"spriteId": id}),
 		studioShape("chart-activate", []string{"nodeId"}, object{"nodeId": id}),
 		studioShape("preview", []string{"position"}, object{"position": ref("StudioPosition")}),
@@ -863,7 +871,7 @@ func addStudioPaths(add func(string, string, string, string, string, string), pa
 	activationPolicy := "Send sprite-activate with a captured sprite UUID to queue Stage activation. The response includes acceptedActivationTick. The worker records input as api. Unknown sprites and sprites without a captured Stage action return 422. Score preview and terminal runs return 409. A sprite that becomes inactive by the selected boundary records an inactive outcome and applies no effect."
 	chartActivationPolicy := "When capabilities.chartActivation is true, send chart-activate with a saved nodeId UUID to queue its captured Chart binding at a Score boundary. The response includes acceptedActivationTick. The executed input records nodeId, bindingId and markerId under state.inputs[].chartActivation. The Score arrival trace also identifies the captured binding. An invalid UUID or a node with no captured binding returns 422. A Score preview, terminal run or Behavior fault returns 409. A paused run queues the activation until Play."
 	explorePolicy := "When capabilities.exploreAdmission is true, explore-set waits for the worker and returns acceptedExploreTick, the selected model boundary. The applied input appears in state.inputs and state.explore.changes. A paused run processes the boundary and pauses again. Invalid control values return 422. A Score preview, terminal run, Behavior fault or unavailable model boundary returns 409."
-	scorePolicy := "Hold, resume, next, goto and signal return success after the worker queues the Score input. Poll GET to see the applied input in state.inputs. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue."
+	scorePolicy := "Hold, resume, next, goto and signal return success after the worker queues the Score input. Poll GET to see the applied input in state.inputs. When capabilities.scoreSignalResetRevision is true, use the run's resetRevision from the same response as the wait's arrivalOrdinal to guard an observed signal across Reset. A pending Reset or a mismatched guard returns 409 without queuing that signal. A pending or active Score preview, terminal run, full input queue or unavailable input boundary returns 409 and preserves the run and its existing input queue."
 	playPolicy := "Play waits for worker confirmation. A completed or failed run returns 409 and keeps its published snapshot and replay. Reset that run or start a new one to play again. An active Score preview returns 409 and retains the preview and snapshotId. Send leave-preview to return to the same run before Play."
 	previewPolicy := "Preview and leave-preview return the published projection and snapshotId after the active simulation boundary settles. Preview samples authored Score without running its cues. A newer preview change can supersede an earlier pending request with 409."
 	pausePolicy := "Pause returns the published paused or terminal run and snapshotId after the active simulation boundary settles. A newer Play, Pause, Explain or Reset can interrupt a pending Pause with 409."

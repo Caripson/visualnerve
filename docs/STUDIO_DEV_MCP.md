@@ -530,11 +530,11 @@ To try the same run in Player, choose **Window → Export Player package**, sele
 
 ## Send a Score signal
 
-Read `state.score.waits` from `GET /studio/runs/{runId}` to find a wait in the current playback since Reset. With **Read + write**, send `{"kind":"signal","signal":"rush","arrivalOrdinal":3}` to that run's `/controls` endpoint to address that occurrence. `arrivalOrdinal` is optional and accepts a positive safe integer. Omit it to address any live wait with the exact signal name.
+Read `state.score.waits` and the top-level `resetRevision` from the same live run response. When `GET /studio` reports `capabilities.scoreSignalResetRevision: true`, send `{"kind":"signal","signal":"rush","arrivalOrdinal":3,"resetRevision":0}` to that run's `/controls` endpoint with **Read + write**. The revision is a nonnegative safe integer and requires a positive safe-integer ordinal. A pending Reset or a mismatched revision returns 409 before queuing the signal. An ordinal without the revision addresses an occurrence in the current playback. Omit both values to address any live wait with the exact signal name.
 
 The bridge waits for the Worker to queue a `signal`, `hold`, `resume`, `next` or `goto` input before it returns success. A paused live run applies those inputs on an eligible boundary after Play. A pending or active Score preview rejects new live Score inputs with 409 and preserves the existing queue. Use `leave-preview` before sending a new input. A completed or failed run, a full input queue or an exhausted input boundary also returns 409. When confirmation is missing after 10 seconds, the request returns 504 and the input may have been accepted. Inspect the original operation receipt and the current run before issuing a fresh command.
 
-The worker checks the occurrence at the scheduled boundary. If the run has since left that occurrence, `state.trace` records a signal with `outcome: "ignored"`. A later wait for the same name stays active. Read the waits again after each Reset. An identical retry with the same retained operation ID uses the original receipt.
+The worker checks the occurrence at the scheduled boundary. If the run has since left that occurrence, `state.trace` records a signal with `outcome: "ignored"`. A later wait for the same name stays active. The executed input journal keeps the signal and ordinal. Read the waits again after each Reset. An identical retry with the same retained operation ID uses the original receipt.
 
 ## Activate a Stage sprite
 

@@ -1035,7 +1035,12 @@ export class SimulationService {
     {
       confirmProjection = false,
       restartCompleted,
-    }: { confirmProjection?: boolean; restartCompleted?: StudioCompletedRestart } = {},
+      signalResetRevision,
+    }: {
+      confirmProjection?: boolean;
+      restartCompleted?: StudioCompletedRestart;
+      signalResetRevision?: number;
+    } = {},
   ) {
     const live = this.studioRuns.get(diagramId);
     if (!live || live.view.id !== id || !live.client)
@@ -1198,6 +1203,15 @@ export class SimulationService {
           );
         default:
           if (live.view.state?.preview) throw new StorageError(409, studioPreviewScoreInputMessage);
+          if (
+            intent.kind === 'signal' &&
+            signalResetRevision !== undefined &&
+            (client.hasPendingReset() || live.view.resetRevision !== signalResetRevision)
+          )
+            throw new StorageError(
+              409,
+              'Score was reset. Read the current wait before sending its signal.',
+            );
           await confirmControl(
             'The Score input could not be confirmed. It may have been accepted.',
             (confirmation) => client.sendScore(intent, confirmation),

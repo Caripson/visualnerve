@@ -1144,6 +1144,7 @@ type StudioAuthoringCapabilities struct {
 	PreparePlayerPackage            bool     `json:"preparePlayerPackage"`
 	ReplacePreview                  *bool    `json:"replacePreview,omitempty"`
 	ReplaceReady                    *bool    `json:"replaceReady,omitempty"`
+	ScoreSignalResetRevision        *bool    `json:"scoreSignalResetRevision,omitempty"`
 	SpanBehaviorBindings            bool     `json:"spanBehaviorBindings"`
 	SpriteActivation                bool     `json:"spriteActivation"`
 	SpriteHighlights                *bool    `json:"spriteHighlights,omitempty"`
@@ -3658,6 +3659,7 @@ type StudioRunControlGoto struct {
 type StudioRunControlSignal struct {
 	ArrivalOrdinal *int64 `json:"arrivalOrdinal,omitempty"`
 	Kind           string `json:"kind"`
+	ResetRevision  *int64 `json:"resetRevision,omitempty"`
 	Signal         string `json:"signal"`
 }
 

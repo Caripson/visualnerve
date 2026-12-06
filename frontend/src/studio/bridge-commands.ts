@@ -246,6 +246,7 @@ export interface StudioBridgeProjection {
     spriteHighlights: boolean;
     replacePreview: boolean;
     replaceReady?: boolean;
+    scoreSignalResetRevision?: boolean;
     physicsEnableBodyId?: boolean;
     exploreAdmission?: boolean;
     decimalExploreValues?: boolean;
@@ -394,6 +395,7 @@ export function readStudioBridgeProjection(graph: Graph): StudioBridgeProjection
       spriteHighlights: true,
       replacePreview: true,
       replaceReady: true,
+      scoreSignalResetRevision: true,
       physicsEnableBodyId: true,
       exploreAdmission: true,
       decimalExploreValues: true,
