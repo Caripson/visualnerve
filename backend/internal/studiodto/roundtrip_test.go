@@ -149,9 +149,41 @@ func TestSpriteGroupChangesRoundTrip(t *testing.T) {
 	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"sprite.group.update","spriteIds":["0cb33c81-b159-49ee-9cfc-2252b6765be0","5046e1bf-19d1-457f-8224-23a5e2896cb0"],"changes":{"opacity":0,"locked":false}}]}`), &batch)
 }
 
-func TestCastShapeSizeRoundTrip(t *testing.T) {
-	var batch StudioCommandBatch
-	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"cast.upsert","member":{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","name":"Small rectangle","content":{"kind":"shape","shape":"rectangle","intrinsicSize":{"widthPx":42.5,"heightPx":20}}}}]}`), &batch)
+func TestCastIntrinsicSizeRoundTrip(t *testing.T) {
+	const size = `"intrinsicSize":{"widthPx":42.5,"heightPx":20}`
+	tests := []struct {
+		name    string
+		content string
+		want    *StudioShapeIntrinsicSize
+	}{
+		{"shape", `{"kind":"shape","shape":"rectangle",` + size + `}`, &StudioShapeIntrinsicSize{WidthPx: 42.5, HeightPx: 20}},
+		{"text", `{"kind":"text","text":"Heading",` + size + `}`, &StudioShapeIntrinsicSize{WidthPx: 42.5, HeightPx: 20}},
+		{"button", `{"kind":"button","text":"Open details","action":{"kind":"goto","markerId":"0cb33c81-b159-49ee-9cfc-2252b6765be0"},` + size + `}`, &StudioShapeIntrinsicSize{WidthPx: 42.5, HeightPx: 20}},
+		{"legacy text", `{"kind":"text","text":"Heading"}`, nil},
+		{"legacy button", `{"kind":"button","text":"Open details"}`, nil},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var batch StudioCommandBatch
+			input := `{"baseVersion":7,"actions":[{"type":"cast.upsert","member":{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","name":"Reusable artwork","content":` + test.content + `}}]}`
+			roundTrip(t, []byte(input), &batch)
+			action := batch.Actions[0].Value.(*StudioActionCastUpsert)
+			var got *StudioShapeIntrinsicSize
+			switch content := action.Member.Content.Value.(type) {
+			case *StudioCastMemberContentShape:
+				got = content.IntrinsicSize
+			case *StudioCastMemberContentText:
+				got = content.IntrinsicSize
+			case *StudioCastMemberContentButton:
+				got = content.IntrinsicSize
+			default:
+				t.Fatalf("unexpected Cast content %T", content)
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("Cast dimensions got %+v, want %+v", got, test.want)
+			}
+		})
+	}
 }
 
 func TestNullableStageFrameAndExplainReset(t *testing.T) {

@@ -2312,7 +2312,7 @@ type StudioScoreTraceRow struct {
 	Via             *string                             `json:"via,omitempty"`
 }
 
-// StudioShapeIntrinsicSize. Authored dimensions of a reusable Cast shape. New placements use these dimensions when no explicit size is supplied. Resizing an individual sprite preserves the Cast dimensions.
+// StudioShapeIntrinsicSize. Original dimensions of a reusable Cast shape, text or button. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults.
 type StudioShapeIntrinsicSize struct {
 	HeightPx float64 `json:"heightPx"`
 	WidthPx  float64 `json:"widthPx"`
@@ -3926,15 +3926,17 @@ type StudioCastMemberContentShape struct {
 }
 
 type StudioCastMemberContentText struct {
-	Kind  string           `json:"kind"`
-	Style *StudioTextStyle `json:"style,omitempty"`
-	Text  string           `json:"text"`
+	IntrinsicSize *StudioShapeIntrinsicSize `json:"intrinsicSize,omitempty"`
+	Kind          string                    `json:"kind"`
+	Style         *StudioTextStyle          `json:"style,omitempty"`
+	Text          string                    `json:"text"`
 }
 
 type StudioCastMemberContentButton struct {
-	Action *StudioCastMemberContentButtonAction `json:"action,omitempty"`
-	Kind   string                               `json:"kind"`
-	Text   string                               `json:"text"`
+	Action        *StudioCastMemberContentButtonAction `json:"action,omitempty"`
+	IntrinsicSize *StudioShapeIntrinsicSize            `json:"intrinsicSize,omitempty"`
+	Kind          string                               `json:"kind"`
+	Text          string                               `json:"text"`
 }
 
 type StudioCastMemberContentChartNode struct {

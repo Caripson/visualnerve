@@ -113,7 +113,16 @@ export function addStudioStageMember(
     : emptyStudioProject();
   if (!project) throw new StorageError(422, 'Open a supported Studio project first.');
   const castId = crypto.randomUUID();
-  const withMember = saveCastMember(graph, project, { id: castId, name: name.trim(), content });
+  const { widthPx, heightPx } = position;
+  const original =
+    content.kind === 'shape' || Object.hasOwn(content, 'intrinsicSize')
+      ? content
+      : { ...content, intrinsicSize: { widthPx, heightPx } };
+  const withMember = saveCastMember(graph, project, {
+    id: castId,
+    name: name.trim(),
+    content: original,
+  });
   return { ...placeStudioMember(withMember, castId, position), castId };
 }
 

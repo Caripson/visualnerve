@@ -84,6 +84,11 @@ export interface StudioShapeStyle {
   strokeWidthPx?: number;
 }
 
+interface StudioCastIntrinsicSize {
+  widthPx: number;
+  heightPx: number;
+}
+
 export const studioCastStyleLimits = {
   minFontSizePx: 6,
   maxFontSizePx: 192,
@@ -96,11 +101,16 @@ export type CastContent =
   | {
       kind: 'shape';
       shape: 'rectangle' | 'ellipse';
-      intrinsicSize?: { widthPx: number; heightPx: number };
+      intrinsicSize?: StudioCastIntrinsicSize;
       style?: StudioShapeStyle;
     }
-  | { kind: 'text'; text: string; style?: StudioTextStyle }
-  | { kind: 'button'; text: string; action?: { kind: 'goto'; markerId: UUID } }
+  | { kind: 'text'; text: string; intrinsicSize?: StudioCastIntrinsicSize; style?: StudioTextStyle }
+  | {
+      kind: 'button';
+      text: string;
+      intrinsicSize?: StudioCastIntrinsicSize;
+      action?: { kind: 'goto'; markerId: UUID };
+    }
   | { kind: 'chartNode' };
 
 export interface CastMember {
@@ -647,6 +657,19 @@ function markerAction(value: unknown, path: string, fields: FieldCheck) {
   identity(action.markerId, `${path}.markerId`);
 }
 
+function castIntrinsicSize(content: Record<string, unknown>, path: string, fields: FieldCheck) {
+  if (!Object.hasOwn(content, 'intrinsicSize')) return;
+  const sizePath = `${path}.intrinsicSize`;
+  const dimensions = ['widthPx', 'heightPx'] as const;
+  const size = fields(content.intrinsicSize, sizePath, dimensions);
+  for (const dimension of dimensions) {
+    const dimensionPath = `${sizePath}.${dimension}`;
+    const value = size[dimension];
+    finite(value, dimensionPath);
+    requireValue(value > 0, dimensionPath, 'Cast dimensions must be positive.');
+  }
+}
+
 export function validateStudioCastContent(
   content: unknown,
   path: string,
@@ -666,31 +689,23 @@ export function validateStudioCastContent(
         `${path}.shape`,
         'Choose a rectangle or ellipse.',
       );
-      if (Object.hasOwn(content, 'intrinsicSize')) {
-        const sizePath = `${path}.intrinsicSize`;
-        const dimensions = ['widthPx', 'heightPx'] as const;
-        const size = fields(content.intrinsicSize, sizePath, dimensions);
-        for (const dimension of dimensions) {
-          const dimensionPath = `${sizePath}.${dimension}`;
-          const value = size[dimension];
-          finite(value, dimensionPath);
-          requireValue(value > 0, dimensionPath, 'Shape dimensions must be positive.');
-        }
-      }
+      castIntrinsicSize(content, path, fields);
       if (Object.hasOwn(content, 'style')) shapeStyle(content.style, `${path}.style`, fields);
       return;
     case 'text':
-      fields(content, path, ['kind', 'text'], ['style']);
+      fields(content, path, ['kind', 'text'], ['intrinsicSize', 'style']);
       requireValue(typeof content.text === 'string', `${path}.text`, 'Expected text.');
+      castIntrinsicSize(content, path, fields);
       if (Object.hasOwn(content, 'style')) textStyle(content.style, `${path}.style`, fields);
       return;
     case 'button':
-      fields(content, path, ['kind', 'text'], ['action']);
+      fields(content, path, ['kind', 'text'], ['intrinsicSize', 'action']);
       requireValue(
         typeof content.text === 'string' && content.text.trim().length > 0,
         `${path}.text`,
         'Enter a button label.',
       );
+      castIntrinsicSize(content, path, fields);
       if (Object.hasOwn(content, 'action')) markerAction(content.action, `${path}.action`, fields);
       return;
     case 'chartNode':

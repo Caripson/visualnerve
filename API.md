@@ -506,7 +506,7 @@ Studio batches accept `cast.image.import` with `castId`, `name` and `data`, and 
 
 When `cast.upsert` changes the content of an existing Cast member, the batch releases its previous image or media original from the current revision if the final Cast has no reference to it. Later actions in the same batch can still reference that original. Per-action size limits apply before the final release. [Cast authoring actions](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
-Cast shape content can provide `intrinsicSize` with positive `widthPx` and `heightPx`. These values supply the initial dimensions in `sprite.place` and `sprite.placeAtPlayhead` unless the placement specifies its own size. [Cast shape fields](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
+Cast shape, text and button content can provide `intrinsicSize` with positive `widthPx` and `heightPx`. In `sprite.place` and `sprite.placeAtPlayhead`, each size supplied in `position` takes precedence for that dimension. Sprites otherwise use the saved Cast size. Members without `intrinsicSize` retain their existing placement defaults. [Cast content fields](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
 Cast button content accepts `kind: "button"` and a nonblank `text`. An optional `action: {kind: "goto", markerId}` links it to a saved Score marker. Use `cast.upsert` with the same member UUID to set or clear the action. [Cast button fields](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 

@@ -41372,6 +41372,9 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "intrinsicSize": {
+                    "$ref": "#/components/schemas/StudioShapeIntrinsicSize"
+                  },
                   "kind": {
                     "enum": [
                       "text"
@@ -41413,6 +41416,9 @@
                       "markerId"
                     ],
                     "type": "object"
+                  },
+                  "intrinsicSize": {
+                    "$ref": "#/components/schemas/StudioShapeIntrinsicSize"
                   },
                   "kind": {
                     "enum": [
@@ -45434,7 +45440,7 @@
       },
       "StudioShapeIntrinsicSize": {
         "additionalProperties": false,
-        "description": "Authored dimensions of a reusable Cast shape. New placements use these dimensions when no explicit size is supplied. Resizing an individual sprite preserves the Cast dimensions.",
+        "description": "Original dimensions of a reusable Cast shape, text or button. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults.",
         "properties": {
           "heightPx": {
             "exclusiveMinimum": true,

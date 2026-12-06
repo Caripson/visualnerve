@@ -44,7 +44,7 @@ If the active span has position keyframes, the selected sprite shows its motion 
 
 Drag the right or bottom handle of a selected, unlocked sprite to set its width or height. With a handle focused, use its arrow keys for one-pixel steps or hold **Shift** for ten pixels. Press **Escape** during a drag to cancel. Resize changes that sprite and keeps its Score timing. If a keyframe or binding controls its position, enter the dimensions in Inspector.
 
-Drawn shapes keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member.
+Shapes, text and buttons drawn on Stage keep their original size in Cast. Resizing or deleting a sprite leaves that size available for new placements of the same Cast member.
 
 On a stopped frame, **Shift-click** sprites in Stage or their spans in Score. With focus on a sprite, use **Shift + Enter** or **Shift + Space** to add it or remove it from the selection. For touch, choose **Window → Align → Select multiple sprites**, then tap the sprites. Under **Align**, use **Align vertical centers** for two or more sprites or **Distribute horizontal centers** for three or more sprites. Distribution keeps the two outer centers in place. Each operation saves one Undo step. Unlock a selected sprite or choose a sprite with a static position if its lock, position keys or a position binding blocks the edit.
 

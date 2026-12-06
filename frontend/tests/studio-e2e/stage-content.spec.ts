@@ -3,7 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { StudioRunState, StudioWorkerUpdate } from '../../src/simulation/protocol';
 import type { StudioEnvelope } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  dragCastMemberToStage,
+  dragStudioItem,
+  exportStudio,
+  openWorkspace,
+  unlockStudioWorkspace,
+} from './fixtures';
 import { openExport, preview, review } from './player-preview-fixtures';
 
 const project = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
@@ -15,6 +22,21 @@ async function openStudio(page: Page, file: Parameters<Locator['setInputFiles']>
   await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles(file);
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+}
+
+async function openBlankStudio(page: Page, name: string) {
+  const password = await openWorkspace(page);
+  await page
+    .getByRole('button', { name: /^New diagram\b/ })
+    .first()
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'New diagram', exact: true });
+  await dialog.getByLabel('Template collection').selectOption('studio');
+  await dialog.getByRole('button', { name: /^Blank Studio\b/ }).click();
+  await dialog.getByLabel('New diagram name').fill(name);
+  await dialog.getByRole('button', { name: 'Create diagram', exact: true }).click();
+  await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
+  return password;
 }
 
 async function color(form: Locator, label: string, value: string) {
@@ -54,6 +76,8 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   const member = initial.cast.find(({ name }) => name === 'Opening note')!;
   const copies = initial.sprites.filter(({ castId }) => castId === member.id);
   expect(copies).toHaveLength(2);
+  const { widthPx, heightPx } = copies[0].transform;
+  expect(member.content).toMatchObject({ intrinsicSize: { widthPx, heightPx } });
   expect(copies[0].transform).not.toEqual(copies[1].transform);
   expect(
     initial.spans.filter(({ spriteId }) => copies.some(({ id }) => id === spriteId)),
@@ -91,6 +115,7 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
   expect(authored(saved).sprites.filter(({ castId }) => castId === member.id)).toEqual(copies);
   expect(authored(saved).cast.find(({ id }) => id === member.id)?.content).toMatchObject({
     text: 'Shared revision',
+    intrinsicSize: { widthPx, heightPx },
     style: { color: '#005588', fontSizePx: 24, fontWeight: 'bold' },
   });
   saved.graph.diagram.name = 'Restored styled project';
@@ -114,21 +139,9 @@ test('places styled text and shapes, edits shared Cast content and reimports bot
 });
 
 test('draws a timed Stage button before it has a marker or a Behavior', async ({ page }) => {
-  await openWorkspace(page);
   const projectName = 'Button before script';
   const label = 'Open details later';
-  await page
-    .getByRole('button', { name: /^New diagram\b/ })
-    .first()
-    .click();
-  const newDiagram = page.getByRole('dialog', { name: 'New diagram', exact: true });
-  await newDiagram.getByLabel('Template collection').selectOption('studio');
-  await newDiagram.getByRole('button', { name: /^Blank Studio\b/ }).click();
-  await newDiagram.getByLabel('New diagram name').fill(projectName);
-  await newDiagram.getByRole('button', { name: 'Create diagram', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: projectName, exact: true, level: 1 }),
-  ).toBeVisible();
+  await openBlankStudio(page, projectName);
 
   const stage = page.locator('.studio-dock-stage');
   const addButton = stage.getByRole('button', { name: 'Add button', exact: true });
@@ -155,7 +168,12 @@ test('draws a timed Stage button before it has a marker or a Behavior', async ({
   const original = authored(await exportStudio(page));
   const [member] = original.cast;
   const [sprite] = original.sprites;
-  expect(member.content).toEqual({ kind: 'button', text: label });
+  const { widthPx, heightPx } = sprite.transform;
+  expect(member.content).toEqual({
+    kind: 'button',
+    text: label,
+    intrinsicSize: { widthPx, heightPx },
+  });
   expect(original.markers ?? []).toEqual([]);
   expect(original.spans).toMatchObject([{ spriteId: sprite.id, firstFrame: 0, endFrame: 120 }]);
 
@@ -183,7 +201,13 @@ test('draws a timed Stage button before it has a marker or a Behavior', async ({
   await castContent.getByRole('button', { name: 'Save content', exact: true }).click();
   const linked = authored(await exportStudio(page));
   expect(linked.cast).toMatchObject([
-    { id: member.id, content: { action: { kind: 'goto', markerId: linked.markers![0].id } } },
+    {
+      id: member.id,
+      content: {
+        intrinsicSize: { widthPx, heightPx },
+        action: { kind: 'goto', markerId: linked.markers![0].id },
+      },
+    },
   ]);
   await action.selectOption('');
   await castContent.getByRole('button', { name: 'Save content', exact: true }).click();
@@ -226,6 +250,97 @@ test('draws a timed Stage button before it has a marker or a Behavior', async ({
   await expect(stage.locator(`[data-sprite-id="${sprite.id}"]`)).toHaveCSS('opacity', '0.6');
 });
 
+test('reuses Stage-drawn text and button bounds on Stage and Score after reopening', async ({
+  page,
+}) => {
+  const password = await openBlankStudio(page, 'Reusable Stage artwork');
+  const stage = page.locator('.studio-dock-stage');
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const sceneSettings = score.getByText('Scene settings', { exact: true });
+  await sceneSettings.click();
+  await score.getByLabel('Scene length in frames', { exact: true }).fill('32');
+  await score.getByRole('button', { name: 'Save scene', exact: true }).click();
+  await sceneSettings.click();
+  const artwork = [
+    { kind: 'text', label: 'Opening note', field: 'Text', top: 0.2 },
+    { kind: 'button', label: 'Continue to details', field: 'Button label', top: 0.55 },
+  ] as const;
+  for (const { kind, label, field, top } of artwork) {
+    await stage.getByRole('button', { name: `Add ${kind}`, exact: true }).click();
+    const tool = stage.getByRole('group', { name: `Place ${kind} on Stage`, exact: true });
+    const area = (await tool.boundingBox())!;
+    await page.mouse.move(area.x + area.width * 0.25, area.y + area.height * top);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width * 0.66, area.y + area.height * (top + 0.21), {
+      steps: 6,
+    });
+    await page.mouse.up();
+    const dialog = page.getByRole('dialog', { name: `Add ${kind} to Stage`, exact: true });
+    await dialog.getByLabel(field, { exact: true }).fill(label);
+    await dialog.getByRole('button', { name: 'Create content', exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  const original = authored(await exportStudio(page));
+  for (const { label } of artwork) {
+    const sprite = original.sprites.find(({ name }) => name === label)!;
+    const { widthPx, heightPx } = sprite.transform;
+    expect({ widthPx, heightPx }).not.toEqual({ widthPx: 180, heightPx: 80 });
+    expect(original.cast.find(({ id }) => id === sprite.castId)?.content).toMatchObject({
+      intrinsicSize: { widthPx, heightPx },
+    });
+    const select = stage.getByRole('button', { name: `Select sprite ${label}`, exact: true });
+    await select.click();
+    await stage
+      .getByRole('button', { name: `Resize width of ${label}`, exact: true })
+      .press('Shift+ArrowRight');
+    const resized = authored(await exportStudio(page)).sprites.find(({ id }) => id === sprite.id)!;
+    expect(resized.transform).toMatchObject({ widthPx: widthPx + 10, heightPx });
+    await select.press('Delete');
+    await page
+      .getByRole('dialog', { name: 'Remove sprite', exact: true })
+      .getByRole('button', { name: 'Confirm sprite removal', exact: true })
+      .click();
+    await expect(select).toHaveCount(0);
+  }
+  const removed = authored(await exportStudio(page));
+  expect(removed.sprites).toEqual([]);
+  expect(removed.cast).toEqual(original.cast);
+  await page.reload();
+  await unlockStudioWorkspace(page, password);
+
+  for (const { label } of artwork) {
+    const sprite = original.sprites.find(({ name }) => name === label)!;
+    const { widthPx, heightPx } = sprite.transform;
+    const member = cast.getByRole('button', { name: label, exact: true });
+    await score.getByRole('slider', { name: 'Score playhead', exact: true }).press('Home');
+    await dragCastMemberToStage(page, member);
+    await expect(
+      stage.getByRole('button', { name: `Select sprite ${label}`, exact: true }),
+    ).toBeVisible();
+    await score.getByRole('button', { name: 'Add channel', exact: true }).click();
+    const channelId = authored(await exportStudio(page)).channels.at(-1)!.id;
+    const lane = score.locator(`[data-channel-id="${channelId}"]`);
+    await dragStudioItem(page, member, lane, { x: 0.35, y: 0.5 });
+    await expect(lane.getByRole('button', { name: new RegExp(`^${label},`) })).toBeVisible();
+
+    const reused = authored(await exportStudio(page));
+    const placements = reused.sprites.filter(({ castId }) => castId === sprite.castId);
+    expect(placements).toHaveLength(2);
+    for (const placement of placements) {
+      expect(placement.id).not.toBe(sprite.id);
+      expect(placement.transform).toMatchObject({ widthPx, heightPx });
+    }
+    expect(
+      reused.spans.filter(({ spriteId }) => placements.some(({ id }) => id === spriteId)),
+    ).toMatchObject([
+      { spriteId: placements[0].id, firstFrame: 0 },
+      { channelId, spriteId: placements[1].id },
+    ]);
+  }
+});
+
 test('a Stage button jumps to its saved marker by mouse, touch and keyboard in Preview and Player', async ({
   page,
 }) => {
@@ -263,9 +378,13 @@ test('a Stage button jumps to its saved marker by mouse, touch and keyboard in P
     stage.getByRole('button', { name: 'Select sprite Open review', exact: true }),
   ).toBeVisible();
   const saved = authored(await exportStudio(page));
-  expect(saved.cast.find(({ name }) => name === 'Open review')?.content).toEqual({
+  const member = saved.cast.find(({ name }) => name === 'Open review')!;
+  const sprite = saved.sprites.find(({ castId }) => castId === member.id)!;
+  const { widthPx, heightPx } = sprite.transform;
+  expect(member.content).toEqual({
     kind: 'button',
     text: 'Open review',
+    intrinsicSize: { widthPx, heightPx },
     action: { kind: 'goto', markerId: target },
   });
   await score.getByRole('button', { name: 'Remove marker Review loaded', exact: true }).click();
@@ -291,8 +410,6 @@ test('a Stage button jumps to its saved marker by mouse, touch and keyboard in P
   await score.getByRole('button', { name: 'Stop run', exact: true }).click();
   expect(authored(await exportStudio(page))).toEqual(saved);
 
-  const member = saved.cast.find(({ name }) => name === 'Open review')!;
-  const sprite = saved.sprites.find(({ castId }) => castId === member.id)!;
   await page.context().addInitScript(() => {
     const observed = window as Window & { markerButtonState?: StudioRunState };
     window.Worker = class extends window.Worker {

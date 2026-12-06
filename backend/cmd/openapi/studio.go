@@ -156,7 +156,7 @@ func addStudioSchemas(schemas object) {
 	schemas["StudioShapeIntrinsicSize"] = strictObject([]string{"widthPx", "heightPx"}, object{
 		"widthPx": positive, "heightPx": positive,
 	})
-	schemas["StudioShapeIntrinsicSize"].(object)["description"] = "Authored dimensions of a reusable Cast shape. New placements use these dimensions when no explicit size is supplied. Resizing an individual sprite preserves the Cast dimensions."
+	schemas["StudioShapeIntrinsicSize"].(object)["description"] = "Original dimensions of a reusable Cast shape, text or button. Each new placement uses the Cast width or height when that dimension is omitted. Individual sprite resizing leaves the Cast dimensions intact. Older members without intrinsicSize keep their existing placement defaults."
 	schemas["StudioCastMember"] = strictObject([]string{"id", "name", "content"}, object{
 		"id": id, "name": name, "content": object{"oneOf": []any{
 			studioShape("asset", []string{"assetId"}, object{"assetId": id}),
@@ -165,10 +165,13 @@ func addStudioSchemas(schemas object) {
 				"shape": behaviorChoice("rectangle", "ellipse"), "style": ref("StudioShapeStyle"),
 				"intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
-			studioShape("text", []string{"text"}, object{"text": text, "style": ref("StudioTextStyle")}),
+			studioShape("text", []string{"text"}, object{
+				"text": text, "style": ref("StudioTextStyle"), "intrinsicSize": ref("StudioShapeIntrinsicSize"),
+			}),
 			studioShape("button", []string{"text"}, object{
-				"text":   object{"type": "string", "pattern": `\S`, "description": "Nonblank visible button label."},
-				"action": studioShape("goto", []string{"markerId"}, object{"markerId": id}),
+				"text":          object{"type": "string", "pattern": `\S`, "description": "Nonblank visible button label."},
+				"action":        studioShape("goto", []string{"markerId"}, object{"markerId": id}),
+				"intrinsicSize": ref("StudioShapeIntrinsicSize"),
 			}),
 			studioShape("chartNode", nil, object{}),
 		}},

@@ -254,7 +254,7 @@ export function placeStudioMember(
   if (media?.kind === 'audio') throw new StorageError(422, 'Place audio on its Score track.');
   const mediaScale = media ? Math.min(1, 480 / Math.max(media.widthPx, media.heightPx)) : 1;
   const reference = studio.sprites.find((sprite) => sprite.castId === castId);
-  const intrinsicSize = cast.content.kind === 'shape' ? cast.content.intrinsicSize : undefined;
+  const intrinsicSize = 'intrinsicSize' in cast.content ? cast.content.intrinsicSize : undefined;
   const size = intrinsicSize ?? reference?.transform;
   const nodeId =
     placement.nodeId ?? (cast.content.kind === 'chartNode' ? reference?.nodeId : undefined);

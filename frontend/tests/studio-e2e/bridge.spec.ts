@@ -2940,6 +2940,179 @@ test('places visual Cast at the Score playhead through REST and MCP with exact s
   }
 });
 
+test('preserves intrinsic Cast text and button dimensions through REST and MCP placements', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = blankGraph('Reusable Cast dimensions');
+  const project = emptyStudioProject();
+  const sceneId = randomUUID();
+  const channelId = randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 48 });
+  project.channels.push({ id: channelId, sceneId, name: 'Artwork' });
+  graph.diagram.settings.studio = project;
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'cast-dimensions.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const commands = `${studio}/commands`;
+    const validate = `${commands}/validate`;
+    const initial = await rest<StudioDocument>(studio);
+    const members = [
+      {
+        id: randomUUID(),
+        name: 'Heading',
+        content: { kind: 'text', text: 'Heading', intrinsicSize: { widthPx: 240.5, heightPx: 70 } },
+      },
+      {
+        id: randomUUID(),
+        name: 'Continue',
+        content: {
+          kind: 'button',
+          text: 'Continue',
+          intrinsicSize: { widthPx: 195, heightPx: 50 },
+        },
+      },
+    ];
+    const castActions = members.map((member) => ({ type: 'cast.upsert', member }));
+    const initialPlacements = members.map(({ id: castId }, index) => ({
+      type: 'sprite.place',
+      spriteId: randomUUID(),
+      castId,
+      position: { xPx: 20, yPx: 30 + index * 100 },
+    }));
+    const create = {
+      baseVersion: initial.baseVersion,
+      actions: [...castActions, ...initialPlacements],
+    };
+    const valid = await rest(validate, 'POST', create);
+    expect(await mcp(validate, 'POST', create)).toEqual(valid);
+    for (const [index, member] of members.entries()) {
+      const badSize = {
+        baseVersion: initial.baseVersion,
+        actions: [
+          ...castActions.slice(0, index),
+          {
+            type: 'cast.upsert',
+            member: {
+              ...member,
+              content: {
+                ...member.content,
+                intrinsicSize: { ...member.content.intrinsicSize, widthPx: 0 },
+              },
+            },
+          },
+        ],
+      };
+      const rejected = await rest(validate, 'POST', badSize, 422);
+      expect(rejected).toMatchObject({
+        code: 'STUDIO_INVALID',
+        issues: [{ path: `actions.${index}.member.content.intrinsicSize.widthPx` }],
+      });
+      expect(await mcp(commands, 'POST', badSize, 422)).toEqual(rejected);
+    }
+    expect(await rest(studio)).toEqual(initial);
+
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const created = await rest<AuthoringResult>(commands, 'POST', create, 200, operationId);
+    expect(await mcp(commands, 'POST', create, 200, operationId)).toEqual(created);
+    const authored = (await mcp<StudioDocument>(studio)).project!;
+    expect(authored.cast).toEqual(members);
+    expect(authored.sprites.map(({ transform }) => transform)).toEqual(
+      initialPlacements.map(({ position }, index) => ({
+        ...position,
+        ...members[index].content.intrinsicSize,
+        rotationRad: 0,
+      })),
+    );
+
+    const resized = { widthPx: 340, heightPx: 110 };
+    const timedPlacements = initialPlacements.map((placement, index) => ({
+      ...placement,
+      type: 'sprite.placeAtPlayhead',
+      spriteId: randomUUID(),
+      spanId: randomUUID(),
+      sceneId,
+      frame: index * 12,
+      stillDurationFrames: 10,
+      preferredChannelId: channelId,
+    }));
+    const reused = await mcp<AuthoringResult>(commands, 'POST', {
+      baseVersion: created.baseVersion,
+      actions: [
+        ...initialPlacements.map(({ spriteId }) => ({
+          type: 'sprite.update',
+          spriteId,
+          changes: { transform: resized },
+        })),
+        ...timedPlacements,
+      ],
+    });
+    const copied = (await rest<StudioDocument>(studio)).project!;
+    expect(copied.cast).toEqual(members);
+    for (const [index, { spriteId, spanId, frame }] of timedPlacements.entries()) {
+      expect(
+        copied.sprites.find(({ id }) => id === initialPlacements[index].spriteId)?.transform,
+      ).toMatchObject(resized);
+      expect(copied.sprites.find(({ id }) => id === spriteId)?.transform).toMatchObject(
+        members[index].content.intrinsicSize,
+      );
+      expect(copied.spans.find(({ id }) => id === spanId)).toMatchObject({
+        spriteId,
+        channelId,
+        firstFrame: frame,
+        endFrame: frame + 10,
+      });
+    }
+
+    const replacements = [
+      {
+        ...initialPlacements[0],
+        spriteId: randomUUID(),
+        position: { xPx: 20, yPx: 30, widthPx: 90 },
+      },
+      {
+        ...initialPlacements[1],
+        spriteId: randomUUID(),
+        position: { xPx: 20, yPx: 130, heightPx: 35 },
+      },
+    ];
+    await rest(commands, 'POST', {
+      baseVersion: reused.baseVersion,
+      actions: [
+        ...copied.sprites.map(({ id: spriteId }) => ({ type: 'sprite.remove', spriteId })),
+        ...replacements,
+      ],
+    });
+    const final = (await mcp<StudioDocument>(studio)).project!;
+    expect(final.cast).toEqual(members);
+    expect(final.spans).toEqual([]);
+    expect(final.sprites.map(({ id, transform }) => ({ id, transform }))).toEqual(
+      replacements.map(({ spriteId: id, position }, index) => ({
+        id,
+        transform: { ...members[index].content.intrinsicSize, ...position, rotationRad: 0 },
+      })),
+    );
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('switches Stage depth and moves Score channels through REST and MCP while runs keep their captures', async ({
   page,
   playwright,
