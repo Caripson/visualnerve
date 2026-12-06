@@ -3,7 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { StudioEnvelope } from '../../src/studio/document';
-import { authored, exportStudio, openWorkspace, unlockStudioWorkspace } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+} from './fixtures';
 import { toneWav } from './media-clip-fixtures';
 
 async function loadProject(page: Page, file: string, name: string) {
@@ -13,6 +20,121 @@ async function loadProject(page: Page, file: string, name: string) {
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
   return password;
 }
+
+const recoveryTitle = 'Studio · Normalday and Rush';
+
+async function openScoreRecovery(page: Page) {
+  const password = await loadProject(page, 'queue-score', recoveryTitle);
+  const original = await exportStudio(page);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const heading = page.locator('.document-title h1');
+  await heading.getByRole('button').click();
+  const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await name.fill('Working Score timeline');
+  await name.press('Enter');
+  await expect(heading).toHaveText('Working Score timeline');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  return {
+    original,
+    score: page.getByRole('region', { name: 'Score panel', exact: true }),
+    async restore() {
+      const sibling = await page.context().newPage();
+      try {
+        await sibling.goto(page.url());
+        await unlockStudioWorkspace(sibling, password);
+        await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+        await expect(heading).toHaveText(recoveryTitle);
+      } finally {
+        await sibling.close();
+      }
+    },
+  };
+}
+
+test('discards an unsaved Score transition after restoring the same project', async ({ page }) => {
+  const { original, score, restore } = await openScoreRecovery(page);
+  const add = score.getByRole('button', { name: 'Add transition on timeline', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Add transition', exact: true });
+  const frame = dialog.getByRole('spinbutton', { name: 'Transition frame', exact: true });
+  const save = dialog.getByRole('button', { name: 'Save transition point', exact: true });
+  await score.getByRole('combobox', { name: 'Score zoom', exact: true }).selectOption('150');
+  await add.press('Enter');
+  await frame.fill('14');
+  await expect(save).toBeEnabled();
+
+  await restore();
+  if (await dialog.isVisible()) await save.click();
+  const saved = await exportStudio(page);
+  expect(saved.graph.diagram.id).toBe(original.graph.diagram.id);
+  expect(authored(saved)).toEqual(authored(original));
+  await expect(dialog).toBeHidden();
+  await expect(score.getByRole('combobox', { name: 'Score zoom', exact: true })).toHaveValue('150');
+
+  await add.press('Enter');
+  await frame.fill('18');
+  await save.click();
+  expect(authored(await exportStudio(page)).transitionPoints).toMatchObject([{ frame: 18 }]);
+});
+
+test('discards an unsaved Score channel name after restoring the same project', async ({
+  page,
+}) => {
+  const { original, score, restore } = await openScoreRecovery(page);
+  const [channel] = authored(original).channels;
+  const select = score.getByRole('button', { name: `Select channel ${channel.name}`, exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const rename = page.getByRole('menuitem', { name: 'Rename Channel', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Rename Score channel', exact: true });
+  const name = dialog.getByRole('textbox', { name: 'Channel name', exact: true });
+  const save = dialog.getByRole('button', { name: 'Save name', exact: true });
+  const openRename = async () => {
+    await select.click();
+    await edit.press('Enter');
+    await rename.press('Enter');
+    await expect(name).toHaveValue(channel.name);
+  };
+  await openRename();
+  await name.fill('Unsubmitted layer name');
+
+  await restore();
+  if (await dialog.isVisible()) await save.click();
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+  await expect(dialog).toBeHidden();
+
+  await openRename();
+  await name.fill('Layer chosen after recovery');
+  await save.click();
+  expect(authored(await exportStudio(page)).channels[0]).toEqual({
+    ...channel,
+    name: 'Layer chosen after recovery',
+  });
+});
+
+test('discards an unsaved Score span range after restoring the same project', async ({ page }) => {
+  const { original, score, restore } = await openScoreRecovery(page);
+  const [span] = authored(original).spans;
+  const select = score.locator(`[data-span-id="${span.id}"] > button`);
+  const form = score.getByRole('form', { name: 'Selected Score span', exact: true });
+  const end = form.getByRole('spinbutton', { name: 'End frame (exclusive)', exact: true });
+  const apply = form.getByRole('button', { name: 'Apply range', exact: true });
+  await select.press('Enter');
+  await expect(end).toHaveValue(String(span.endFrame));
+  await end.fill(String(span.endFrame - 1));
+  await expect(apply).toBeEnabled();
+
+  await restore();
+  if (await apply.isEnabled()) await apply.click();
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+  await expect(end).toHaveValue(String(span.endFrame));
+  await expect(apply).toBeDisabled();
+
+  await end.fill(String(span.endFrame - 2));
+  await apply.click();
+  expect(authored(await exportStudio(page)).spans[0]).toEqual({
+    ...span,
+    endFrame: span.endFrame - 2,
+  });
+});
 
 test('collapses Score effects as a workspace view while preserving playback and Cast audio links', async ({
   page,

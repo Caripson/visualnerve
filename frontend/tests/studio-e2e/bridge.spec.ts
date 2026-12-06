@@ -7660,6 +7660,102 @@ async function observeStudioReset(page: Page) {
   });
 }
 
+test('preserves exact Score wait signal names through Studio, Script, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Exact Score wait name');
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 60 };
+  const signal = ' ready for review ';
+  const definition = {
+    id: randomUUID(),
+    version: 4,
+    name: 'Signal ready for review',
+    source: `on frameEntered\n  signal score ${JSON.stringify(signal)}\nend`,
+  };
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [scene],
+      channels: [{ id: randomUUID(), sceneId: scene.id, name: 'Sprites' }],
+      frameBehaviors: [
+        {
+          id: randomUUID(),
+          definitionId: definition.id,
+          sceneId: scene.id,
+          frame: 0,
+          enabled: true,
+          parameters: {},
+        },
+      ],
+    }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'exact-score-wait-name.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const score = page.getByRole('region', { name: 'Score panel', exact: true });
+    await score.getByRole('button', { name: 'Add cue at playhead', exact: true }).click();
+    const cueForm = score.getByRole('form', { name: 'Add Score cue', exact: true });
+    const name = cueForm.getByRole('textbox', { name: 'Signal name', exact: true });
+    const add = cueForm.getByRole('button', { name: 'Add cue', exact: true });
+    await name.fill('   ');
+    await add.click();
+    expect((await rest<StudioDocument>(studio)).project?.cues ?? []).toEqual([]);
+    await expect(cueForm).toBeVisible();
+    await name.fill(signal);
+    await add.click();
+    await expect
+      .poll(async () => (await rest<StudioDocument>(studio)).project?.cues)
+      .toMatchObject([{ sceneId: scene.id, frame: 0, action: { kind: 'wait', signal } }]);
+    const cues = (await rest<StudioDocument>(studio)).project?.cues;
+    expect((await mcp<StudioDocument>(studio)).project?.cues).toEqual(cues);
+
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Code', exact: true }).click();
+    const code = page.getByRole('region', { name: 'Code panel', exact: true });
+    const frame = code.getByRole('region', { name: /Frame Behaviors.*Frame 0/ });
+    await frame
+      .getByRole('combobox', { name: 'Saved Behavior', exact: true })
+      .selectOption(definition.id);
+    await frame.getByRole('button', { name: 'Review saved source', exact: true }).click();
+    const source = frame.getByRole('group', { name: `Review ${definition.name}`, exact: true });
+    expect(await source.locator('code').textContent()).toBe(definition.source);
+    await source.getByRole('button', { name: 'Allow saved source', exact: true }).click();
+    await expect(source).toBeHidden();
+    await code.getByRole('button', { name: 'Close Code panel', exact: true }).click();
+    await score.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(async () => (await rest<StudioDocument>(studio)).activeRunId).toBeDefined();
+    const active = (await rest<StudioDocument>(studio)).activeRunId;
+    const run = `${studio}/runs/${active}`;
+    await expect
+      .poll(async () => (await mcp<Run>(run)).state?.trace)
+      .toContainEqual(
+        expect.objectContaining({ kind: 'signal', signal, outcome: 'matched', cueId: cues![0].id }),
+      );
+    expect((await rest<Run>(run)).state?.score.waits).toEqual([]);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('rejects stale Score wait signals across Reset through REST and MCP', async ({
   page,
   playwright,

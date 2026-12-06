@@ -38,6 +38,8 @@ With no active run, choose **Scene to edit** in Score to start at frame 0 of a d
 
 In Score, **Alt-click** a channel's visibility control (**Option-click** on macOS) to solo it. Repeat to restore the previous channel visibility.
 
+The Score transport uses icons for **Play**, **Pause**, **Reset** and **Next frame**. Hover over an icon to see its name.
+
 Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 
 In Build, you can close Stage from **Window** while working in another panel. Reopen Stage to continue typing at the same caret or text selection. If a smaller Stage would crop the text or button while you type, the view adjusts to keep the draft visible. Keyboard focus follows a draft action as it moves between Stage and the tool strip. When you create the sprite, it keeps the position and Score placement you chose before drawing.
@@ -78,7 +80,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 ## Edit on Score, Stage and Cast
 
-After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span.
+After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span. Score closes open timeline edit dialogs and shows the restored span ranges at your current zoom.
 
 - **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
 - **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Score → Edit → Show Effects Lanes**.
@@ -91,6 +93,7 @@ After a workspace restore, Cast starts with the restored content. Studio discard
 - **Copy animated sprites.** Select one or more spans in Score. Choose **Edit → Copy Sprites**, then choose the destination channel and frame and select **Edit → Paste Sprites**. With focus in Score, use **Cmd/Ctrl + C** and **Cmd/Ctrl + V**. You can also use the span and cell context menus. The copies share the original Cast members and keep their animation, duration and spacing. Choose a destination with room for the entire selection. One Undo removes the group. If Studio creates a separate Behavior source to retarget IDs written in the script, review that source before enabling the copied attachment. Copy the spans again if you reopen the project or restore a workspace backup.
 - **Reverse a sequence.** Select the span or group and choose **Edit → Reverse Sequence** or use a span's context menu. A single span stays in place and its animation runs in reverse. For a group, the spans also change order inside their shared time window. They keep their channels and durations. For an out-and-back motion, copy a span, paste it after the first one, then reverse the copy. The operation has one Undo step. Video continues playing forward within its span.
 - **Transitions.** Click a frame or drag a range on the **Transitions** track. Set the fade direction and duration in the dialog. Click a saved point to edit it.
+- **Wait for a signal.** Choose **Wait for signal** when adding a Score cue. Use the same name in the cue and the script, including any leading or trailing spaces.
 - **Frame scripts.** Double-click a frame on **Frame code** to edit its existing script or start a draft. If the frame has several scripts, choose the one to edit. With a single click or the keyboard, select the frame and choose **New Behavior** or **Edit source**. Use **Save and attach** to attach a new script to that frame.
 - **Object scripts.** Right-click a Stage sprite or a Score span and choose **Script**. Inspector opens the selected sprite's Behaviors or the exact span's Behaviors. With either item focused, **Shift + F10** opens the same menu.
 - **Reusable scripts.** Open **Behaviors** in Cast and choose **New Cast script**. Click a saved script's name to edit its source. Drag it to a sprite, span or frame, or choose **Attach Behavior**.

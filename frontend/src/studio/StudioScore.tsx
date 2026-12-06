@@ -64,6 +64,7 @@ export type StudioScoreUsageRequest = { sceneId: string } & (
 interface StudioScoreProps {
   project: StudioProjectV1;
   diagramId?: string;
+  documentSession?: number;
   sceneId: string;
   playheadFrame?: number;
   previewFrame?: number;
@@ -1351,6 +1352,7 @@ function ScoreTransitionEditor({
 export function StudioScore({
   project,
   diagramId,
+  documentSession = 0,
   sceneId,
   playheadFrame,
   previewFrame,
@@ -1418,6 +1420,7 @@ export function StudioScore({
   const scrollport = useRef<HTMLDivElement>(null);
   const pendingPasteFocus = useRef<string>(undefined);
   const revealedStagePlacement = useRef<string>(undefined);
+  const activeDocumentSession = useRef(documentSession);
   const visible = useContext(StudioDockPanelVisibility);
   const tracks = useRef(new Map<string, HTMLDivElement>());
   const gesture = useRef<SpanDrag>(undefined);
@@ -1707,6 +1710,25 @@ export function StudioScore({
   }, []);
   useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks]);
   useLayoutEffect(cancelFrameCode, [cancelFrameCode, sceneId, effectsLanesHidden]);
+  useLayoutEffect(() => {
+    if (activeDocumentSession.current === documentSession) return;
+    activeDocumentSession.current = documentSession;
+    cancelDrag();
+    cancelFrameCode();
+    eventEditorFocus.current = undefined;
+    pendingPasteFocus.current = undefined;
+    pendingTouchTap.current = undefined;
+    scrub.current = undefined;
+    keyboardFrame.current = undefined;
+    setPointEditor(undefined);
+    setSelectedPoint(undefined);
+    setRenamingChannelId(undefined);
+    setEditingPlacementPreferences(false);
+    setSelectedAudioId(undefined);
+    setRevealedCastAudioId(undefined);
+    setActionMenu(undefined);
+    setSelectionError('');
+  }, [cancelDrag, cancelFrameCode, documentSession]);
   useEffect(() => {
     const clearAudioDrop = () => setAudioDropPreview(undefined);
     window.addEventListener('blur', cancelDrag);
@@ -2798,6 +2820,7 @@ export function StudioScore({
         )}
         {onEditKeyframe && selectedSpan && selectedSprite && !selectedAudio && (
           <StudioScoreKeyframeAdd
+            key={documentSession}
             project={project}
             span={selectedSpan}
             sprite={selectedSprite}
@@ -3153,6 +3176,7 @@ export function StudioScore({
         selectedSpan &&
         (selectedSpans.length > 1 ? (
           <ScoreGroupEditor
+            key={documentSession}
             count={selectedSpans.length}
             onClear={() => selectSpan(selectedSpan)}
             onRemovePrimary={onRemoveSpan ? () => onRemoveSpan(selectedSpan.id) : undefined}
@@ -3169,6 +3193,7 @@ export function StudioScore({
           />
         ) : (
           <ScoreRangeEditor
+            key={documentSession}
             span={selectedSpan}
             channels={channels}
             frameCount={frameCount}

@@ -193,8 +193,11 @@ function playerButton(player: Locator, name: string) {
   return player.getByRole('button', { name, exact: true });
 }
 
-function delayPlayerActivationAcknowledgement(page: Page) {
-  return page.evaluateHandle(() => {
+function delayPlayerAcknowledgement(
+  page: Page,
+  resultKind: 'studio-activation-result' | 'studio-explore-result' = 'studio-activation-result',
+) {
+  return page.evaluateHandle((kind) => {
     const NativeWorker = window.Worker;
     let delayNext = false;
     let deliver: (() => void) | undefined;
@@ -213,7 +216,7 @@ function delayPlayerActivationAcknowledgement(page: Page) {
           else post(message, transfer);
         };
         this.addEventListener('message', (message) => {
-          if (!delayNext || message.data.kind !== 'studio-activation-result') return;
+          if (!delayNext || message.data.kind !== kind) return;
           delayNext = false;
           accepted = Number.isSafeInteger(message.data.tick);
           message.stopImmediatePropagation();
@@ -239,7 +242,7 @@ function delayPlayerActivationAcknowledgement(page: Page) {
         );
       },
     };
-  });
+  }, resultKind);
 }
 
 async function expectOfflineAudience(page: Page, requests: string[]) {
@@ -2428,7 +2431,7 @@ test('ignores a delayed Stage activation after changing Explain steps in an offl
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
     const requests = await keepOffline(viewer, browserName === 'webkit');
-    const acknowledgement = await delayPlayerActivationAcknowledgement(standalone);
+    const acknowledgement = await delayPlayerAcknowledgement(standalone);
     await open.setInputFiles({
       name: 'stage-acknowledgement.zip',
       mimeType: 'application/zip',
@@ -2500,7 +2503,7 @@ test('pauses and resets offline Player without waiting for an old Stage acknowle
     const open = standalone.getByLabel('Open Player package', { exact: true });
     await expect(open).toBeEnabled();
     const requests = await keepOffline(viewer, browserName === 'webkit');
-    const acknowledgement = await delayPlayerActivationAcknowledgement(standalone);
+    const acknowledgement = await delayPlayerAcknowledgement(standalone);
     await open.setInputFiles({
       name: 'stage-pause-reset.zip',
       mimeType: 'application/zip',
@@ -3608,6 +3611,61 @@ test('plays the exported Mass and impulse comparison offline with desktop keys a
   } finally {
     await hosting.close();
   }
+});
+
+test('keeps focus while changing route and numeric Explore controls in a reviewed Player', async ({
+  browserName,
+  context,
+  page,
+}) => {
+  await openRedundancyExample(page);
+  const dialog = await openExport(page);
+  for (const name of ['Offered load', 'Primary route', 'Reserve route'])
+    await dialog.getByRole('checkbox', { name, exact: true }).check();
+  await review(dialog);
+  const { tab, player } = await preview(context, dialog, 'Redundancy example');
+  await tab.setViewportSize({ width: 390, height: 844 });
+  const controls = player.getByRole('region', { name: 'Explore controls', exact: true });
+  const primary = controls.getByRole('checkbox', { name: 'Primary route', exact: true });
+  const reserve = controls.getByRole('checkbox', { name: 'Reserve route', exact: true });
+  const acknowledgement = await delayPlayerAcknowledgement(tab, 'studio-explore-result');
+  const tabKey = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  await expect(primary).toBeChecked();
+  await primary.focus();
+  await acknowledgement.evaluate((worker) => worker.arm());
+  await tab.keyboard.press('Space');
+  await expect.poll(() => acknowledgement.evaluate((worker) => worker.waiting())).toBe(true);
+  await expect(primary).toBeDisabled();
+  await expect(primary).toBeFocused();
+  await expect(primary).toHaveCSS('outline-style', 'solid');
+  const applied = await primary.isChecked();
+  await tab.keyboard.press('Space');
+  await expect(primary).toHaveJSProperty('checked', applied);
+  await acknowledgement.evaluate((worker) => worker.release());
+  await expect(primary).not.toBeChecked();
+  await expect(primary).toBeEnabled();
+  await expect(primary).toBeFocused();
+  await tab.keyboard.press(tabKey);
+  await expect(reserve).toBeFocused();
+
+  const offeredLoad = controls.getByRole('article', { name: 'Offered load', exact: true });
+  const slider = offeredLoad.getByRole('slider', { name: 'Offered load slider', exact: true });
+  const input = offeredLoad.getByRole('spinbutton', { name: 'Offered load value', exact: true });
+  const apply = playerButton(offeredLoad, 'Apply Offered load');
+  await slider.press('End');
+  await tab.keyboard.press(tabKey);
+  await expect(input).toBeFocused();
+  await tab.keyboard.press(tabKey);
+  await expect(apply).toBeFocused();
+  await tab.keyboard.press('Enter');
+  await expect(offeredLoad.getByText('7200 items/hour', { exact: true })).toBeVisible();
+  await expect(input).toBeEnabled();
+  await expect(apply).toBeDisabled();
+  await expect(apply).toBeFocused();
+  await expect(apply).toHaveCSS('outline-style', 'solid');
+  await tab.keyboard.press(tabKey);
+  await expect(primary).toBeFocused();
+  await tab.close();
 });
 
 test('opens a local redundancy ZIP offline and verifies replay with the published controls', async ({

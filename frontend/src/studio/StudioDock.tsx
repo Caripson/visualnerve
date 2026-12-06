@@ -1214,10 +1214,11 @@ export function StudioDock({
   const showWorkspace = (surface?: 'charts' | 'stage') => {
     const previous = overlay;
     setMaximizedSurface(undefined);
+    setMaximized(undefined);
     if (compact) {
       if (surface) setCompactSurface(surface);
       setCompactPanel(undefined);
-    } else setMaximized(undefined);
+    }
     // The narrow surface switcher stays visible after closing the overlay.
     const keepSwitcherFocus =
       narrow && surface && surfaceSwitchers.current[surface] === document.activeElement;

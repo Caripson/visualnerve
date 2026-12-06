@@ -62,6 +62,8 @@ Drop a visual Cast member onto a Score channel to place it at the indicated fram
 
 When a tab adopts a replaced workspace, it stops an old Stage run and closes pending Studio removal confirmations even if the restored project and objects have the same IDs. The next Play starts with the restored project.
 
+After a workspace replacement, Score closes pending timeline edit dialogs and reloads unsaved span fields from the restored project. The timeline keeps its current zoom and accepts new edits immediately.
+
 A selected sprite with position keys in its active span shows its saved motion path on stopped Stage. The small dots sample the existing Score easing at frame intervals. Choose a key point to select its absolute frame and corresponding key in Score. Drag a point to change its saved position. Hold **Shift** during the drag to lock the motion to one axis. A focused point moves one world pixel with the arrow keys or ten pixels with **Shift**. Each committed edit keeps the key's frame and easing and saves one Undo step. Escape cancels an active drag. A geometry-locked sprite's path is available for inspection. Studio uses a body's position or a saved position binding when it controls the sprite. See the Director tutorial on printed pages 54 and 56.
 
 Select an unlocked sprite with a static position on stopped Stage. Drag the right edge to resize its width or the bottom edge to resize its height. The opposite edge stays in place at the current zoom, rotation and sampled scale. Release to save in one Undo step, or press Escape to cancel. A focused handle uses its corresponding arrow keys in one-pixel steps and Shift for ten pixels. Resize saves the selected sprite's geometry and retains its Cast member, Score spans and keyframes. A matched collider on a single sprite follows its saved geometry. Inspector provides numeric dimensions when the position is controlled by a keyframe or binding. The Director tutorial demonstrates sizing a Stage sprite from its right edge (printed pages 50 and 58).
@@ -281,6 +283,8 @@ The physics host dispatches typed contacts to active sprite attachments at a fix
 `set opacity of sprite to` proposes a whole percent from 0 through 100 for the attached sprite. The current span owns an accepted override until exit. A Score opacity track takes precedence, and subsequent Behavior instances requesting an already leased property receive a conflict trace. `signal score` queues a printable text name for a matching Score wait in the same logical boundary. A handler can produce 32 actions. Script signals and sprite sends share budgets of 128 per tick, 4,096 per run and a causal depth of 16. Trace entries carry the source location, object, attachment ID and outcome. [Sprite message example](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-sprite-messages)
 
 In the Checkout Behavior fixture, the upper queue crossing first moves Score to frame 60. The reviewed frame handler emits `present-rush`, which advances Score to Rush at frame 30. Two Checkout staff sprites share a Cast member and one source. Their distinct opacity values take effect on entry. The lower crossing returns Score to Normalday at frame 0, and the staff sprite spans release their opacity overrides. [Fixture](../frontend/tests/fixtures/studio/queue-behaviors.json)
+
+The Score cue form stores a wait's printable signal name exactly as entered. Score matches the full name, including spaces, from a script or through the bridge.
 
 ### Copy, import and history
 

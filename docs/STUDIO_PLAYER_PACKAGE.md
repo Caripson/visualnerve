@@ -114,6 +114,8 @@ Player also uses the saved property bindings to sample current Work and body val
 
 Use **Play**, **Pause**, and **Reset** to control the run. Depending on the package, choose a **Scene** or **Scenario** in **Free play**, follow the published **Explain** steps, or change the included **Explore** controls. Charts shows the published projection in 2D. Reset restores the authored starting state and control values for the active selection and clears any unsubmitted Explore edits. Open **Model assumptions** beside the experiment when the packaged model includes a description.
 
+When you change an Explore control or apply a numeric proposal with the keyboard, focus stays on that control. Tab skips controls while their input is unavailable.
+
 Open **Chart as text** in **Charts** to read the published descriptions, nodes, connections and their direction. The text identifies objects highlighted by the current Explain step, shows whether an Explore-controlled route is open or closed, and includes the live queue and in-service count for each published Work node.
 
 Use **Activate** next to a node in **Chart as text** to run its published action with touch or keyboard. The button remains available when the drawn node is small, obscured, or outside the current Chart view. It follows the same playback and source approval requirements as activation directly on the Chart.

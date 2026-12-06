@@ -306,6 +306,9 @@ export function StudioScoreControls({
         >
           <button
             type="button"
+            className="studio-score-transport-icon"
+            aria-label="Play"
+            title="Play"
             disabled={running || !!preview || !!snapshot?.fault || pausedOnBehaviorFault}
             onClick={() =>
               onPlay(
@@ -313,16 +316,27 @@ export function StudioScoreControls({
               )
             }
           >
-            <Play size={14} aria-hidden="true" />
-            Play
+            <Play size={16} aria-hidden="true" />
           </button>
-          <button type="button" disabled={!running} onClick={onPause}>
-            <Pause size={14} aria-hidden="true" />
-            Pause
+          <button
+            type="button"
+            className="studio-score-transport-icon"
+            aria-label="Pause"
+            title="Pause"
+            disabled={!running}
+            onClick={onPause}
+          >
+            <Pause size={16} aria-hidden="true" />
           </button>
-          <button type="button" disabled={!snapshot} onClick={onReset}>
-            <RotateCcw size={14} aria-hidden="true" />
-            Reset
+          <button
+            type="button"
+            className="studio-score-transport-icon"
+            aria-label="Reset"
+            title="Reset"
+            disabled={!snapshot}
+            onClick={onReset}
+          >
+            <RotateCcw size={16} aria-hidden="true" />
           </button>
           {onReplay && (
             <button
@@ -374,9 +388,15 @@ export function StudioScoreControls({
           >
             {snapshot?.held ? 'Resume Score' : 'Hold Score'}
           </button>
-          <button type="button" disabled={!canControl} onClick={() => onIntent({ kind: 'next' })}>
-            <SkipForward size={14} aria-hidden="true" />
-            Next frame
+          <button
+            type="button"
+            className="studio-score-transport-icon"
+            aria-label="Next frame"
+            title="Next frame"
+            disabled={!canControl}
+            onClick={() => onIntent({ kind: 'next' })}
+          >
+            <SkipForward size={16} aria-hidden="true" />
           </button>
         </div>
         <div className="studio-score-marker-control">

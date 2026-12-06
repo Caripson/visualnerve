@@ -1,4 +1,11 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useId,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react';
 import { Field } from '../components/Field';
 import { validateStudioExploreValue, type StudioExploreControl } from './document';
 import { formatStudioExploreValue } from './explore-controls';
@@ -15,6 +22,25 @@ interface StudioExploreControlsProps {
   error?: string;
   disabled?: boolean;
   resetRevision?: number;
+}
+
+function preventInput(event: SyntheticEvent) {
+  event.preventDefault();
+}
+
+function unavailableControl(disabled: boolean) {
+  if (!disabled) return undefined;
+  // An Explore command can temporarily disable the entire panel. Keep its active control focused.
+  return {
+    'aria-disabled': true,
+    tabIndex: -1,
+    onPointerDown: preventInput,
+    onClick: preventInput,
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' && event.key !== 'Escape' && !event.ctrlKey && !event.metaKey)
+        preventInput(event);
+    },
+  };
 }
 
 function NumericControl({
@@ -47,7 +73,7 @@ function NumericControl({
 
   async function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || proposal === undefined) return;
+    if (disabled || proposal === undefined || numeric === value) return;
     try {
       validateStudioExploreValue(control, numeric);
     } catch (issue) {
@@ -59,6 +85,7 @@ function NumericControl({
   }
 
   function update(text: string) {
+    if (disabled) return;
     onError('');
     setDraft({ resetRevision, text });
   }
@@ -79,7 +106,7 @@ function NumericControl({
         step={input.step}
         value={Math.min(max, Math.max(min, slider))}
         onChange={(event) => update(event.currentTarget.value)}
-        disabled={disabled || min === max}
+        {...unavailableControl(disabled || min === max)}
       />
       <div className="studio-explore-actions">
         <Field title={`${label} value`}>
@@ -91,10 +118,14 @@ function NumericControl({
             step={input.step}
             value={text}
             onChange={(event) => update(event.currentTarget.value)}
-            disabled={disabled}
+            readOnly={disabled}
+            {...unavailableControl(disabled)}
           />
         </Field>
-        <button type="submit" disabled={disabled || proposal === undefined || numeric === value}>
+        <button
+          type="submit"
+          {...unavailableControl(disabled || proposal === undefined || numeric === value)}
+        >
           Apply {label}
         </button>
       </div>
@@ -131,8 +162,10 @@ function PublishedControl({
           aria-describedby={helpId}
           type="checkbox"
           checked={baseline === true}
-          disabled={disabled}
-          onChange={(event) => void onCommit(id, event.currentTarget.checked)}
+          onChange={(event) => {
+            if (!disabled) void onCommit(id, event.currentTarget.checked);
+          }}
+          {...unavailableControl(disabled)}
         />
         <span>{baseline === true ? 'On' : 'Off'}</span>
       </label>
@@ -144,8 +177,10 @@ function PublishedControl({
         aria-label={label}
         aria-describedby={helpId}
         value={listed ? String(baseline) : ''}
-        disabled={disabled}
-        onChange={(event) => void onCommit(id, Number(event.currentTarget.value))}
+        onChange={(event) => {
+          if (!disabled) void onCommit(id, Number(event.currentTarget.value));
+        }}
+        {...unavailableControl(disabled)}
       >
         {!listed && (
           <option value="" disabled>
@@ -208,9 +243,10 @@ export function StudioExploreControls({
     error?: string;
   }>();
   const currentInput = input?.resetRevision === resetRevision ? input : undefined;
+  const pending = input?.pending === true;
 
   async function commit(id: string, value: ExploreValue) {
-    if (disabled || currentInput?.pending) return false;
+    if (disabled || pending) return false;
     const request = { resetRevision, pending: true };
     setInput(request);
     let message: string | undefined;
@@ -243,7 +279,7 @@ export function StudioExploreControls({
           key={control.id}
           control={control}
           value={values?.[control.id]}
-          disabled={!!disabled || !!currentInput?.pending}
+          disabled={!!disabled || pending}
           resetRevision={resetRevision}
           onCommit={commit}
           onError={(error) => setInput({ resetRevision, error })}

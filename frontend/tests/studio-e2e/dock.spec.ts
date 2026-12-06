@@ -308,6 +308,60 @@ test('switches between Charts, Stage and individual panels in a compact workspac
   await expect(apiReference).toBeVisible();
 });
 
+test('keeps a dismissed Score panel docked after returning from compact Studio', async ({
+  page,
+}) => {
+  await openStudio(page);
+  const dock = page.locator('.studio-dock');
+  const score = panel(page, 'Score');
+  const maximize = score.getByRole('button', { name: 'Maximize Score panel', exact: true });
+  const stage = dock.locator('.studio-dock-stage');
+  const showStage = dock
+    .getByRole('navigation', { name: 'Studio panels', exact: true })
+    .getByRole('button', { name: 'Stage', exact: true });
+  const resize = async (compact: boolean) => {
+    await page.setViewportSize(
+      compact ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    );
+    await expect(dock).toHaveAttribute('data-studio-compact', String(compact));
+  };
+
+  await maximize.press('Enter');
+  await expect(
+    score.getByRole('button', { name: 'Restore Score panel', exact: true }),
+  ).toBeFocused();
+  await resize(true);
+  await expect(score).toBeVisible();
+  await resize(false);
+  await expect(score).toHaveAttribute('data-expanded', 'true');
+
+  await resize(true);
+  await expect(score).toBeVisible();
+  await showStage.press('Enter');
+  await expect(showStage).toHaveAttribute('aria-pressed', 'true');
+  await expect(showStage).toBeFocused();
+  await expect(score).toBeHidden();
+  await resize(false);
+  await expect(score).toHaveAttribute('data-expanded', 'false');
+  await expectDefaultDocks(page);
+  await expect(
+    stage.getByRole('button', { name: 'Maximize Stage panel', exact: true }),
+  ).toBeFocused();
+
+  await maximize.press('Enter');
+  await resize(true);
+  await expect(score).toBeVisible();
+  const window = windowButton(page);
+  await window.press('Enter');
+  await page.getByRole('button', { name: 'Close Score', exact: true }).press('Enter');
+  await expect(score).toBeHidden();
+  await expect(window).toBeFocused();
+  await resize(false);
+  await expect(score).toHaveAttribute('data-expanded', 'false');
+  await expectDefaultDocks(page);
+  await expect(window).toBeFocused();
+});
+
 test('keeps focus and the Code draft when the workspace becomes compact', async ({ page }) => {
   await openStudio(page);
   await windowAction(page, 'Open Code');

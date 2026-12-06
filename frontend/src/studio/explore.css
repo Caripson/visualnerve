@@ -88,6 +88,15 @@
   accent-color: var(--accent);
 }
 
+.studio-explore-audience :is(button, input, select)[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.studio-explore-audience :is(button, input, select)[aria-disabled='true']:focus-visible {
+  opacity: 1;
+}
+
 .studio-explore :is(.studio-explore-help, .studio-explore-value) {
   color: var(--muted);
   font-size: 0.78rem;

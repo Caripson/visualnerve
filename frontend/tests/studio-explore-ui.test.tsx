@@ -198,7 +198,7 @@ it('submits audience controls while the published projection remains authoritati
   expect(routeView.getByText('Initial value')).toBeVisible();
   fireEvent.click(toggle);
   expect(onChange).toHaveBeenLastCalledWith(routeControl.id, true);
-  await waitFor(() => expect(toggle).toBeEnabled());
+  await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled'));
   expect(toggle).not.toBeChecked();
 
   rerender(
@@ -222,7 +222,7 @@ it('submits audience controls while the published projection remains authoritati
   fireEvent.submit(workView.getByRole('form', { name: 'Checkout capacity proposal' }));
   expect(onChange).toHaveBeenLastCalledWith(capacityControl.id, 4);
   expect(workView.getByText('2 checkouts')).toBeVisible();
-  await waitFor(() => expect(toggle).toBeEnabled());
+  await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled'));
   rerender(
     <StudioExploreControls
       controls={controls}
@@ -246,5 +246,8 @@ it('keeps a published choice unchanged on failed dispatch and respects audience 
   expect(screen.getByText('Normal (2 checkouts)')).toBeVisible();
   rerender(<StudioExploreControls {...props} error="Run changed" disabled />);
   expect(screen.getByRole('alert')).toHaveTextContent('Run changed');
-  expect(select).toBeDisabled();
+  expect(select).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.change(select, { target: { value: '4' } });
+  expect(select).toHaveValue('2');
+  expect(onChange).toHaveBeenCalledTimes(1);
 });

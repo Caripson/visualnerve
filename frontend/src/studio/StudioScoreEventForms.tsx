@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isBehaviorMessageName } from '../behaviors/language';
 import { BEHAVIOR_LIMITS } from '../behaviors/language-contract';
 import type { Scene } from './document';
 import type { StudioMarker, StudioScoreCue } from './score-runtime';
@@ -92,8 +93,7 @@ export function ScoreCueForm({
   onClose?: () => void;
 }) {
   const [kind, setKind] = useState<StudioScoreCue['action']['kind']>(cue?.action.kind ?? 'wait');
-  const savedSignal = cue?.action.kind === 'wait' ? cue.action.signal : '';
-  const [signal, setSignal] = useState(savedSignal);
+  const [signal, setSignal] = useState(cue?.action.kind === 'wait' ? cue.action.signal : '');
   return (
     <form
       className="studio-score-event-form"
@@ -106,9 +106,8 @@ export function ScoreCueForm({
         const markerId = String(values.get('marker') ?? '');
         const validMarker = markers.some(({ id }) => id === markerId);
         if (kind === 'wait') {
-          const signalName = signal === savedSignal ? signal : signal.trim();
-          if (signalName && (!markerId || validMarker))
-            onSave(frame, { kind, signal: signalName, ...(markerId ? { markerId } : {}) });
+          if (isBehaviorMessageName(signal) && (!markerId || validMarker))
+            onSave(frame, { kind, signal, ...(markerId ? { markerId } : {}) });
         } else if (validMarker) onSave(frame, { kind, markerId });
       }}
     >

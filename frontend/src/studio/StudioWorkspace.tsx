@@ -4204,6 +4204,7 @@ function StudioWorkspaceView({
         <StudioScore
           project={project}
           diagramId={diagramId}
+          documentSession={documentSession}
           sceneId={scene.id}
           castUsage={panelRequest?.scoreUsage}
           stagePlacementToReveal={

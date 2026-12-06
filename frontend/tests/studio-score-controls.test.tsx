@@ -100,6 +100,12 @@ it.each([
 it('routes Pause and Reset independently of Hold, Resume, Next and Goto', () => {
   const props = controlsProps();
   const { rerender } = render(<StudioScoreControls {...props} running snapshot={snapshot()} />);
+  for (const name of ['Play', 'Pause', 'Reset', 'Next frame']) {
+    const control = screen.getByRole('button', { name });
+    expect(control).toHaveAttribute('title', name);
+    expect(control).toHaveTextContent(/^$/);
+    expect(control.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Hold Score' }));
   fireEvent.click(screen.getByRole('button', { name: 'Next frame' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Score marker' }), {
@@ -244,7 +250,7 @@ it('edits saved marker and cue IDs and routes removal through accessible control
   expect(props.onAddCue).not.toHaveBeenCalled();
 });
 
-it('preserves an existing exact signal name when its cue frame changes', () => {
+it('preserves exact wait names when editing the cue frame or signal', () => {
   const props = { ...controlsProps(), onUpdateCue: vi.fn() };
   props.project.cues![0].action = { kind: 'wait', signal: ' queue.rush ', markerId: 'rush' };
   render(<StudioScoreControls {...props} />);
@@ -258,6 +264,15 @@ it('preserves an existing exact signal name when its cue frame changes', () => {
   expect(props.onUpdateCue).toHaveBeenCalledExactlyOnceWith('wait', 12, {
     kind: 'wait',
     signal: ' queue.rush ',
+    markerId: 'rush',
+  });
+  fireEvent.change(form.getByRole('textbox', { name: 'Signal name' }), {
+    target: { value: '  next wait ' },
+  });
+  fireEvent.click(form.getByRole('button', { name: 'Save cue' }));
+  expect(props.onUpdateCue).toHaveBeenLastCalledWith('wait', 12, {
+    kind: 'wait',
+    signal: '  next wait ',
     markerId: 'rush',
   });
 });
