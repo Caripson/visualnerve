@@ -4,6 +4,10 @@ import type { WorkspaceStorage } from './contracts';
 
 export const WORKSPACE_MIGRATION_SETTING = 'vault-migration-state';
 
+export function isWorkspaceTransferPending(marker: unknown): boolean {
+  return (marker as { state?: unknown } | undefined)?.state === 'pending-verification';
+}
+
 /** Restore replaces the workspace ID. Encrypted transfer keeps it and writes a new marker. */
 export function workspaceIncarnation(id: unknown, marker: unknown): string {
   const migration = marker as { startedAt?: unknown; expectedDigest?: unknown } | undefined;
@@ -19,10 +23,10 @@ export async function readWorkspaceIdentity(scope: WorkspaceStorage) {
     scope.settings.get('workspace-id'),
     scope.settings.get(WORKSPACE_MIGRATION_SETTING),
   ]);
-  const marker = migration?.value as { state?: unknown } | undefined;
+  const marker = migration?.value;
   return {
     incarnation: workspaceIncarnation(identity?.value, marker),
-    transferPending: marker?.state === 'pending-verification',
+    transferPending: isWorkspaceTransferPending(marker),
   };
 }
 

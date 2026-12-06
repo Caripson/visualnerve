@@ -22,6 +22,10 @@ import { VaultLogicalRecordCodec, type VaultLogicalProjection } from './vault-lo
 import { VaultStorageError, type VaultPhysicalRecord } from './vault-storage';
 import { VaultWorkspaceTable, type VaultTableAccess, type VaultTableEntry } from './vault-table';
 import type { VaultSession, VaultSessionOperation } from './vault-session';
+import {
+  isWorkspaceTransferPending,
+  WORKSPACE_MIGRATION_SETTING,
+} from '../storage/migration-settings';
 
 interface Entry {
   id: string;
@@ -41,6 +45,7 @@ interface RecordJournal {
   status: 'open' | 'preparing' | 'closed';
   inFlight: number;
   failed: boolean;
+  transferPending: boolean;
 }
 const invalid = (message: string): never => {
   throw new VaultStorageError(422, 'INVALID_WORKSPACE_TRANSACTION', message);
@@ -78,6 +83,12 @@ export class VaultWorkspaceRecordScope {
     if (store && !this.stores.has(store))
       invalid('The table is outside this workspace transaction.');
     if (write && this.mode !== 'rw') invalid('This workspace transaction is read-only.');
+    if (write && this.journal.transferPending)
+      throw new VaultStorageError(
+        409,
+        'WORKSPACE_TRANSFER_PENDING',
+        'Wait for the encrypted transfer to be verified before saving workspace changes.',
+      );
   }
   private async operation<T>(
     store: WorkspaceStoreName,
@@ -353,12 +364,13 @@ export class VaultWorkspaceRecords {
     stores: readonly WorkspaceStoreName[],
     work: (scope: VaultWorkspaceRecordScope) => Promise<T>,
     operation?: VaultSessionOperation,
+    forTransfer = false,
   ): Promise<T> {
     if (stores.some((store) => !workspaceStoreNames.includes(store)))
       invalid('Unknown workspace table.');
     return this.journal.atomic(
       mode,
-      mode === 'rw' ? [...stores, 'collaboration'] : stores,
+      mode === 'rw' ? [...stores, 'collaboration', 'settings'] : stores,
       async (physical) => {
         const journal: RecordJournal = {
           physical,
@@ -367,6 +379,7 @@ export class VaultWorkspaceRecords {
           status: 'open',
           inFlight: 0,
           failed: false,
+          transferPending: false,
         };
         const scope = new VaultWorkspaceRecordScope(mode, new Set(stores), journal);
         const clear = () => {
@@ -374,6 +387,13 @@ export class VaultWorkspaceRecords {
         };
         physical.context.signal.addEventListener('abort', clear, { once: true });
         try {
+          if (mode === 'rw' && !forTransfer) {
+            // Read the original marker inside this journal, before any staged writes.
+            // Keep the caller's logical store permissions unchanged.
+            const settings = new VaultWorkspaceRecordScope('r', new Set(['settings']), journal);
+            const marker = await settings.table('settings').get(WORKSPACE_MIGRATION_SETTING);
+            journal.transferPending = isWorkspaceTransferPending(marker?.value);
+          }
           const result = await work(scope);
           if (journal.failed || journal.inFlight)
             invalid('A nested operation failed or was not awaited. Nothing can be committed.');

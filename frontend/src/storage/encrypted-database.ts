@@ -140,6 +140,19 @@ export class EncryptedWorkspaceDatabase implements WorkspaceScope {
     if (!stores.length || stores.some((name) => !workspaceStoreNames.includes(name)))
       invalid('Invalid workspace transaction scope.');
     if (this.scope) return this.scope.atomic(mode, stores, (scope) => work(this.child(scope)));
+    return this.atomicRoot(mode, stores, work);
+  }
+  /** Full transfer and verification can update records while ordinary writes are paused. */
+  transferTransaction<T>(work: (scope: WorkspaceScope) => Promise<T>): Promise<T> {
+    if (this.scope || !this.operation) invalid('Capture an encrypted transfer operation first.');
+    return this.atomicRoot('rw', workspaceStoreNames, work, true);
+  }
+  private atomicRoot<T>(
+    mode: 'r' | 'rw',
+    stores: readonly WorkspaceStoreName[],
+    work: (scope: WorkspaceScope) => Promise<T>,
+    forTransfer = false,
+  ) {
     return this.records.atomic(
       mode,
       stores,
@@ -148,6 +161,7 @@ export class EncryptedWorkspaceDatabase implements WorkspaceScope {
         return work(this.child(scope));
       },
       this.operation,
+      forTransfer,
     );
   }
   afterCommit(action: () => void) {

@@ -79,12 +79,14 @@ intact, keeps destination security/consent choices and integration Off. Ordinary
 Merge/Replace below retains its existing remapping behavior. [Transfer and
 incident key-rotation procedures](../hugo/content/help/settings.md).
 
-Studio layouts, workspace preferences and Cast Collections wait for an
-interrupted encrypted transfer to be verified. Switching MCP access Off still
-disconnects immediately. The pending copy already has MCP set to Off, so that
-choice can leave its verified records untouched. Open tabs revoke their grants
-when they observe replacement, even when a complete transfer preserves the
-workspace ID. Each tab needs a fresh grant after it adopts the workspace.
+The encrypted storage layer holds ordinary writes until an interrupted transfer
+has been verified. This includes diagram creation and edits from another open
+tab. Verification and an explicitly chosen replacement transfer can update the
+pending copy. Switching MCP access Off still disconnects immediately. The
+pending copy already has MCP set to Off, so that choice needs no stored change.
+Open tabs revoke their grants when they observe replacement, even when a
+complete transfer preserves the workspace ID. Each tab needs a fresh grant
+after it adopts the workspace.
 
 A Cast Collections dialog opened before a workspace replacement must reopen
 before saving a selection or importing one into a project, even when the

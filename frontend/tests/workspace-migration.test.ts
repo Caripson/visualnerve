@@ -409,6 +409,70 @@ describe('exact encrypted workspace transfer', () => {
     });
   });
 
+  it('rejects a sibling diagram creation without changing a transfer pending verification', async () => {
+    const graph = await sourceRepo.saveGraph(blankGraph('Restored workspace'), 0);
+    await db.settings.put({ key: 'storage-consent', value: true });
+    const siblingSession = new VaultSession(new VaultRecordStorage(physical.name), cipher);
+    const siblingDb = new EncryptedWorkspaceDatabase(siblingSession, codec);
+    const sibling = new Workspace(new Repository(siblingDb));
+    const initialEditor = useEditor.getState();
+    try {
+      await siblingSession.initialize();
+      await siblingSession.unlock(password);
+      await leavePending(await source.backup());
+      const saved = await rawRecords();
+
+      await expect(sibling.create(blankGraph('Old tab new diagram'))).rejects.toMatchObject({
+        status: 409,
+      });
+
+      expect(await rawRecords()).toEqual(saved);
+      await expect(verifyPendingMigration(db)).resolves.toMatchObject({ status: 'verified' });
+      await sibling.create(blankGraph('After verification'));
+      expect((await siblingDb.diagrams.toArray()).map(({ name }) => name).sort()).toEqual(
+        ['After verification', graph.diagram.name].sort(),
+      );
+    } finally {
+      sibling.stop();
+      siblingDb.dispose();
+      await siblingSession.dispose();
+      useEditor.setState(initialEditor);
+    }
+  });
+
+  it('uses the original transfer marker even when a nested transaction tries to remove it', async () => {
+    const graph = await sourceRepo.saveGraph(blankGraph('Pending graph'), 0);
+    await leavePending(await source.backup());
+    const saved = await rawRecords();
+
+    await expect(
+      db.atomic('rw', ['diagrams', 'settings'], async (scope) => {
+        await scope.settings.delete(WORKSPACE_MIGRATION_SETTING);
+        await scope.atomic('rw', ['diagrams'], async (diagrams) => {
+          await diagrams.diagrams.update(graph.diagram.id, { name: 'Concurrent old edit' });
+        });
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    expect(await rawRecords()).toEqual(saved);
+    await expect(verifyPendingMigration(db)).resolves.toMatchObject({ status: 'verified' });
+  });
+
+  it('can explicitly replace a pending copy with a different validated transfer', async () => {
+    const original = await sourceRepo.saveGraph(blankGraph('Previous transfer'), 0);
+    await leavePending(await source.backup());
+    const replacement = await sourceRepo.saveGraph(
+      { ...original, diagram: { ...original.diagram, name: 'New transfer' } },
+      original.diagram.version,
+    );
+
+    await expect(
+      migrateWorkspace(db, await source.backup(), { replaceExisting: true }),
+    ).resolves.toMatchObject({ status: 'verified', firstDiagramId: replacement.diagram.id });
+
+    expect(await repo.getGraph(replacement.diagram.id)).toEqual(replacement);
+  });
+
   it('fences sibling settings writes until transfer verification and lets Off stay a durable no-op', async () => {
     const graph = await sourceRepo.saveGraph(blankGraph('Settings transfer'), 0);
     await db.settings.put({ key: 'storage-consent', value: true });
@@ -475,7 +539,17 @@ describe('exact encrypted workspace transfer', () => {
   it('detects authenticated but changed durable content and leaves the transfer pending', async () => {
     const { backup } = await backupFixture();
     await leavePending(backup);
-    await db.nodes.update(backup.nodes[0].id, { title: 'Tampered after interrupted transfer' });
+    // Simulate authenticated writes left by a client that predates the transfer fence.
+    const operation = await db.captureOperation();
+    try {
+      if (!(operation.storage instanceof EncryptedWorkspaceDatabase))
+        throw new Error('Expected the encrypted test workspace.');
+      await operation.storage.transferTransaction((scope) =>
+        scope.nodes.update(backup.nodes[0].id, { title: 'Changed by an older client' }),
+      );
+    } finally {
+      operation.dispose();
+    }
     await expect(verifyPendingMigration(db)).rejects.toMatchObject({
       code: 'MIGRATION_VERIFICATION_FAILED',
     });

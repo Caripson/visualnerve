@@ -4,6 +4,7 @@ import {
   workspaceStoreNames,
   WORKSPACE_SCHEMA_VERSION,
   type WorkspaceOperation,
+  type WorkspaceScope,
   type WorkspaceStorage,
   type WorkspaceTable,
 } from './contracts';
@@ -127,8 +128,17 @@ async function readRecords(scope: WorkspaceStorage, check: () => Promise<void>) 
   );
   return records;
 }
+function transferTransaction<T>(
+  operation: WorkspaceOperation,
+  work: (scope: WorkspaceScope) => Promise<T>,
+) {
+  const storage = operation.storage;
+  if (!(storage instanceof EncryptedWorkspaceDatabase))
+    return invalid('Workspace migration requires the encrypted destination backend.');
+  return storage.transferTransaction(work);
+}
 async function verifyCaptured(operation: WorkspaceOperation) {
-  return operation.storage.atomic('rw', workspaceStoreNames, async (scope) => {
+  return transferTransaction(operation, async (scope) => {
     await operation.check();
     const stored = await scope.settings.get(WORKSPACE_MIGRATION_SETTING);
     if (!stored) return;
@@ -186,7 +196,7 @@ export async function migrateWorkspace(
     );
     const sourceCounts = migrationCounts(prepared.records);
     const sourceDigest = await migrationDigest(prepared.records, () => operation.check());
-    await operation.storage.atomic('rw', workspaceStoreNames, async (scope) => {
+    await transferTransaction(operation, async (scope) => {
       await operation.check();
       const destinationSettings = await scope.settings.toArray();
       const access = destinationSettings.find((setting) => setting.key === 'mcp-access')?.value;
