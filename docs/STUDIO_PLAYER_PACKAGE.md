@@ -38,6 +38,8 @@ Expand **Explain steps and Explore controls** to read each published instruction
 
 A published sprite carries its saved presentation property bindings. A Work metric reads the packaged simulation model, and a body binding keeps the physics world and its bodies even when no published sprite is linked to a body. A retained binding with a missing Work node or body stops package preparation. Retarget or remove that binding in Studio before reviewing the package. [Binding sources and fallback](STUDIO_DEV_CONTRACT.md#presentation-property-bindings)
 
+Expand **Included property bindings** to see the sprite and property each binding drives, its Work metric or physics body, the source and output ranges, and the authored value shown before its source is available.
+
 Expand **Included physics bodies** to see the solver, step size, scale and gravity, plus each included body's identifier, type and collider. The review names the published sprites attached to each body and identifies any body without a published sprite.
 
 Expand **Included audio and video originals** to see each included original once with its Cast names, format and duration. Open a recording to play or seek through the full original carried in the reviewed ZIP. Score trims and volume settings apply in Player. The ZIP carries the original bytes, including any embedded audio and metadata.

@@ -13,6 +13,7 @@ import {
 import { createStudioExploreExample } from '../../src/studio/explore-examples';
 import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
+import type { StudioPropertyBinding } from '../../src/studio/property-binding-definition';
 import { openWorkspace, whiteboard } from './fixtures';
 import { swatchVideo, toneWav } from './media-clip-fixtures';
 import {
@@ -197,6 +198,162 @@ test('discloses a body without a sprite and deduplicated image and audio origina
   expect(published.mediaAssets?.map(({ id }) => id)).toEqual([project.mediaAssets[0].id]);
   expect(published.assets).toEqual([project.assets[0]]);
   expect(reviewedImage).toBe(`data:image/png;base64,${published.assets[0].data}`);
+});
+
+test('discloses published property bindings and their static fallback before sharing', async ({
+  context,
+  page,
+}) => {
+  const { writes } = await auditAudienceTraffic(context, page);
+  const envelope = JSON.parse(
+    await readFile(new URL('../fixtures/studio/queue-score.json', import.meta.url), 'utf8'),
+  ) as StudioEnvelope;
+  const { graph } = envelope;
+  const project = getStudioProject(graph)!;
+  const [scene] = project.scenes;
+  const work = graph.simulation!.nodes.find(({ type }) => type === 'work')!;
+  const physics = getStudioProject(createStudioPhysicsExample('bounce'))!;
+  const floor = physics.bodies!.find(({ type }) => type === 'static')!;
+  const body = { ...floor, id: crypto.randomUUID(), pose: { ...floor.pose, xM: 5 } };
+  project.physics = physics.physics;
+  project.bodies = [body];
+  project.stageFrame = { widthPx: 320, heightPx: 180, background: '#ffffff' };
+
+  const castId = crypto.randomUUID();
+  const gauge = {
+    id: crypto.randomUUID(),
+    castId,
+    name: 'Published queue gauge',
+    opacity: 1,
+    color: '#224466',
+    transform: { xPx: 16, yPx: 105, widthPx: 48, heightPx: 32, rotationRad: 0 },
+  };
+  const privateGauge = { ...gauge, id: crypto.randomUUID(), name: 'Private queue gauge' };
+  const privateScene = { ...scene, id: crypto.randomUUID(), name: 'Private binding scene' };
+  const privateChannel = {
+    id: crypto.randomUUID(),
+    sceneId: privateScene.id,
+    name: 'Private gauge',
+  };
+  project.cast.push({
+    id: castId,
+    name: 'Gauge artwork',
+    content: { kind: 'shape', shape: 'rectangle' },
+  });
+  project.sprites.push(gauge, privateGauge);
+  project.scenes.push(privateScene);
+  project.channels.push(privateChannel);
+  project.spans.push({
+    id: crypto.randomUUID(),
+    channelId: privateChannel.id,
+    spriteId: privateGauge.id,
+    firstFrame: 0,
+    endFrame: 60,
+  });
+  const position: StudioPropertyBinding = {
+    id: crypto.randomUUID(),
+    spriteId: gauge.id,
+    source: { kind: 'body', bodyId: body.id, metric: 'xM' },
+    min: -10,
+    max: 10,
+    target: { kind: 'position', from: { xPx: 20, yPx: 105 }, to: { xPx: 100, yPx: 105 } },
+  };
+  const color: StudioPropertyBinding = {
+    id: crypto.randomUUID(),
+    spriteId: gauge.id,
+    source: { kind: 'work', nodeId: work.id, metric: 'queueLength' },
+    min: 0,
+    max: 7.25,
+    target: { kind: 'color', from: '#118844', to: '#FF9944' },
+  };
+  project.propertyBindings = [
+    position,
+    color,
+    { ...color, id: crypto.randomUUID(), spriteId: privateGauge.id },
+  ];
+  const behavior = {
+    id: crypto.randomUUID(),
+    name: 'Gauge ready',
+    version: 4,
+    source: 'on spriteActivated\n  signal score "gauge ready"\nend',
+  };
+  graph.diagram.settings.behaviors = { definitions: [behavior], bindings: [] };
+  project.behaviorInstances = [
+    {
+      id: crypto.randomUUID(),
+      spriteId: gauge.id,
+      definitionId: behavior.id,
+      enabled: true,
+      parameters: {},
+    },
+  ];
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'review-property-bindings.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  const bindings = included.getByText('Included property bindings (2)', { exact: true });
+  await bindings.press('Enter');
+  const rows = bindings.locator('..').getByRole('listitem');
+  const positionRow = rows.filter({ hasText: `${gauge.name} · Position` });
+  await expect(positionRow).toContainText(gauge.id);
+  await expect(positionRow).toContainText(
+    `Body without a published sprite · static rectangle · X (m) · ${body.id}`,
+  );
+  await expect(positionRow).toContainText('-10 → 10');
+  await expect(positionRow).toContainText('X 20 px, Y 105 px → X 100 px, Y 105 px');
+  await expect(positionRow).toContainText('Authored fallbackX 16 px, Y 105 px');
+  const colorRow = rows.filter({ hasText: `${gauge.name} · Fill or tint` });
+  await expect(colorRow).toContainText(`Work · ${work.name} · Queue length · ${work.id}`);
+  await expect(colorRow).toContainText('0 → 7.25');
+  await expect(colorRow).toContainText('#118844 → #FF9944');
+  await expect(colorRow).toContainText('Authored fallback#224466');
+  await expect(included.getByText(privateGauge.name, { exact: false })).toHaveCount(0);
+
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  const artwork = player.locator(`[data-sprite-id="${gauge.id}"]`);
+  await expect(artwork).toHaveCSS('left', '16px');
+  await expect(artwork.locator('.studio-stage-shape')).toHaveCSS(
+    'background-color',
+    'rgb(34, 68, 102)',
+  );
+  await expect(button(player, 'Play')).toBeDisabled();
+  const sources = player.getByRole('region', { name: 'Behavior sources', exact: true });
+  await sources.getByText('Gauge ready · v4', { exact: true }).click();
+  await button(sources, 'Allow Gauge ready').click();
+  await button(player, 'Play').click();
+  await expect(artwork).toHaveCSS('left', '80px');
+  expect(writes).toEqual([]);
+
+  const transferred = await reviewedDigest(page);
+  const downloading = page.waitForEvent('download');
+  await button(dialog, 'Download Player package').click();
+  const bytes = await readFile((await (await downloading).path())!);
+  expect({
+    bytes: bytes.byteLength,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+  }).toEqual(transferred);
+  const archive = unzipSync(bytes);
+  const content = JSON.parse(
+    new TextDecoder().decode(archive['content.json']),
+  ) as StudioPlayerContent;
+  const published = getStudioProject(content.graph)!;
+  expect(published.propertyBindings).toEqual([position, color]);
+  expect(published.bodies).toEqual([body]);
+  expect(
+    published.sprites.some(
+      ({ id, bodyId, nodeId }) =>
+        id === privateGauge.id || bodyId === body.id || nodeId === work.id,
+    ),
+  ).toBe(false);
+  expect(published.sprites.find(({ id }) => id === gauge.id)).toEqual(gauge);
+  expect(writes).toEqual([]);
+  await tab.close();
 });
 
 test('reviews packaged sprite, span, frame and model Behavior assignments and values', async ({

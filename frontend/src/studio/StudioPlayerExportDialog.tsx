@@ -33,6 +33,7 @@ import {
   StudioPlayerExplainPlaybackReview,
   StudioPlayerPlaybackReview,
 } from './StudioPlayerPlaybackReview';
+import { StudioPlayerPropertyBindingReview } from './StudioPlayerPropertyBindingReview';
 import { StudioPlayerStageTextReview } from './StudioPlayerStageTextReview';
 import './player-export-dialog.css';
 
@@ -647,6 +648,7 @@ export function StudioPlayerExportDialog({
             <StudioPlayerStageTextReview project={prepared} />
             <StudioPlayerImageReview project={prepared} />
             <StudioPlayerMediaReview project={prepared} />
+            <StudioPlayerPropertyBindingReview project={prepared} model={model} />
             <PackagePhysics
               project={prepared}
               contract={reviewed.manifest.physics}

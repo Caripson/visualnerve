@@ -112,6 +112,10 @@ const bodyLabels: Record<(typeof studioBodyBindingMetrics)[number], string> = {
   speedMps: 'Speed (m/s)',
 };
 
+export function studioPropertyBindingMetricLabel(source: StudioPropertyBindingSource): string {
+  return source.kind === 'work' ? workLabels[source.metric] : bodyLabels[source.metric];
+}
+
 export function studioPropertyBindingSourceOptions(
   model: SimulationModel | undefined,
   bodies: readonly StudioPhysicsBody[] | undefined,
@@ -120,17 +124,17 @@ export function studioPropertyBindingSourceOptions(
   return [
     ...(model?.nodes.flatMap((node) =>
       node.type === 'work'
-        ? studioWorkBindingMetrics.map((metric) => ({
-            source: { kind: 'work' as const, nodeId: node.id, metric },
-            label: `${node.name} · ${workLabels[metric]}`,
-          }))
+        ? studioWorkBindingMetrics.map((metric) => {
+            const source = { kind: 'work', nodeId: node.id, metric } as const;
+            return { source, label: `${node.name} · ${studioPropertyBindingMetricLabel(source)}` };
+          })
         : [],
     ) ?? []),
     ...(bodies?.flatMap((body) =>
-      studioBodyBindingMetrics.map((metric) => ({
-        source: { kind: 'body' as const, bodyId: body.id, metric },
-        label: `${bodyName(body)} · ${bodyLabels[metric]}`,
-      })),
+      studioBodyBindingMetrics.map((metric) => {
+        const source = { kind: 'body', bodyId: body.id, metric } as const;
+        return { source, label: `${bodyName(body)} · ${studioPropertyBindingMetricLabel(source)}` };
+      }),
     ) ?? []),
   ];
 }
