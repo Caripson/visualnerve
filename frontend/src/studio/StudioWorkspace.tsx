@@ -1,5 +1,15 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { BookOpen, Diamond, Download, ScanLine, Settings2 } from 'lucide-react';
+import {
+  BookOpen,
+  Diamond,
+  Download,
+  Pause,
+  Play,
+  RotateCcw,
+  ScanLine,
+  Settings2,
+  Square,
+} from 'lucide-react';
 import {
   memo,
   useCallback,
@@ -3109,38 +3119,46 @@ function StudioWorkspaceView({
     <div className="studio-explore-actions" role="group" aria-label="Explore playback">
       <button
         type="button"
+        className="studio-action-icon"
         aria-label="Play Explore"
+        title="Play Explore"
         disabled={!exploreControls.length || exploreRunning || exploreRunBlocked}
         onClick={() => runExploreAction('studio-play')}
       >
-        Play
+        <Play size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
+        className="studio-action-icon"
         aria-label="Pause Explore"
+        title="Pause Explore"
         disabled={!exploreRunning}
         onClick={() => runExploreAction('studio-pause')}
       >
-        Pause
+        <Pause size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
+        className="studio-action-icon"
         aria-label="Reset Explore"
+        title="Reset Explore"
         disabled={!run}
         onClick={() => runExploreAction('studio-reset')}
       >
-        Reset
-      </button>
-      <button type="button" disabled={!replaying && !canVerifyExploreReplay} onClick={toggleReplay}>
-        {replaying ? 'Cancel replay' : 'Verify replay'}
+        <RotateCcw size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
+        className="studio-action-icon"
         aria-label="Stop Explore"
+        title="Stop Explore"
         disabled={!run}
         onClick={() => runExploreAction('studio-stop')}
       >
-        Stop
+        <Square size={16} aria-hidden="true" />
+      </button>
+      <button type="button" disabled={!replaying && !canVerifyExploreReplay} onClick={toggleReplay}>
+        {replaying ? 'Cancel replay' : 'Verify replay'}
       </button>
       {run?.lastReplay && (
         <span role="status">
@@ -3342,30 +3360,36 @@ function StudioWorkspaceView({
             <>
               <button
                 type="button"
+                className="studio-action-icon"
                 aria-label="Play Stage"
+                title="Play Stage"
                 disabled={live?.status === 'running' || !!behaviorFault}
                 onClick={() => {
                   changeEditorPreview(undefined);
                   playStudio(undefined, undefined, true);
                 }}
               >
-                Play
+                <Play size={16} aria-hidden="true" />
               </button>
               <button
                 type="button"
+                className="studio-action-icon"
                 aria-label="Pause Stage"
+                title="Pause Stage"
                 disabled={live?.status !== 'running'}
                 onClick={() => runControl({ kind: 'studio-pause' })}
               >
-                Pause
+                <Pause size={16} aria-hidden="true" />
               </button>
               <button
                 type="button"
+                className="studio-action-icon"
                 aria-label="Reset Stage"
+                title="Reset Stage"
                 disabled={!run}
                 onClick={() => runControl({ kind: 'studio-reset' })}
               >
-                Reset
+                <RotateCcw size={16} aria-hidden="true" />
               </button>
             </>
           )}
@@ -4075,6 +4099,7 @@ function StudioWorkspaceView({
         tabIndex={-1}
       >
         <StudioScoreControls
+          key={`controls:${documentSession}`}
           project={project}
           sceneId={scene.id}
           snapshot={live?.score}
@@ -4150,6 +4175,7 @@ function StudioWorkspaceView({
           onRemoveCue={removeScoreCue}
         />
         <StudioScenePicker
+          key={`scene:${documentSession}`}
           scenes={project.scenes}
           scene={scene}
           editingSceneId={editingScene?.id}

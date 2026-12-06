@@ -656,6 +656,78 @@ test('recovers both floating surfaces from a saved layout after unlock and a com
   expect(await floatingRect(stage)).toEqual(movedStage);
 });
 
+test('keeps keyboard focus visible behind a floating Studio panel', async ({
+  page,
+  browserName,
+}) => {
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(project);
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+
+  const stage = page.locator('.studio-dock-stage');
+  const select = stage.getByRole('button', { name: 'Select and move', exact: true });
+  const rectangle = stage.getByRole('button', { name: 'Draw rectangle', exact: true });
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const scoreDock = score.getByRole('combobox', { name: 'Dock Score panel', exact: true });
+  await scoreDock.selectOption('floating');
+  const scoreGrip = score.getByRole('button', { name: 'Move floating Score panel', exact: true });
+
+  const previous = (await select.boundingBox())!;
+  const tool = (await rectangle.boundingBox())!;
+  const panel = (await score.boundingBox())!;
+  const grip = (await scoreGrip.boundingBox())!;
+  const x = grip.x + grip.width / 2;
+  const y = grip.y + grip.height / 2;
+  const left = tool.x + tool.width / 2 - panel.width * 0.65;
+  const top = (previous.y + previous.height + tool.y) / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + left - panel.x, y + top - panel.y, { steps: 10 });
+  await page.mouse.up();
+  await expect(score).toHaveAttribute('data-dock', 'floating');
+
+  const centerHit = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+      if (element.contains(hit)) return 'control';
+      return hit?.closest('[aria-label="Score panel"]')?.getAttribute('aria-label');
+    });
+  const expectKeyboardReveal = async (before: Locator, covered: Locator) => {
+    await expect.poll(() => centerHit(covered)).toBe('Score panel');
+    await before.focus();
+    // macOS WebKit uses Option+Tab to include buttons in sequential focus navigation.
+    await page.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+    );
+    await expect(covered).toBeFocused();
+    await expect(covered.and(page.locator(':focus-visible'))).toHaveCount(1);
+    await expect.poll(() => centerHit(covered)).toBe('control');
+  };
+
+  await select.click();
+  await expectKeyboardReveal(select, rectangle);
+  await page.keyboard.press('Enter');
+  await expect(rectangle).toHaveAttribute('aria-pressed', 'true');
+  const position = await floatingRect(score);
+
+  await scoreGrip.press('Tab');
+  await expect(scoreDock).toBeFocused();
+  await expect.poll(() => centerHit(scoreDock)).toBe('control');
+  await expect.poll(() => centerHit(rectangle)).toBe('Score panel');
+  expect(await floatingRect(score)).toEqual(position);
+
+  await scoreGrip.press('Shift+ArrowUp');
+  await scoreGrip.press('Shift+ArrowUp');
+  const charts = page.locator('.studio-dock-charts');
+  const chartsGrip = charts.getByRole('button', { name: 'Move Charts panel', exact: true });
+  const expandCharts = charts.getByRole('button', { name: 'Maximize Charts panel', exact: true });
+  await expectKeyboardReveal(chartsGrip, expandCharts);
+  await scoreGrip.press('Tab');
+  await expect(scoreDock).toBeFocused();
+  await expect.poll(() => centerHit(expandCharts)).toBe('Score panel');
+});
+
 test('restores explicit floating foreground without saving a temporary pointer raise', async ({
   page,
 }) => {

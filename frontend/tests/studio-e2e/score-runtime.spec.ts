@@ -104,6 +104,13 @@ test('plays, pauses and resets an unframed Score from native Stage fullscreen', 
   const play = player.getByRole('button', { name: 'Play Stage', exact: true });
   const pause = player.getByRole('button', { name: 'Pause Stage', exact: true });
   const reset = player.getByRole('button', { name: 'Reset Stage', exact: true });
+  for (const action of ['Play', 'Pause', 'Reset']) {
+    const name = `${action} Stage`;
+    const button = player.getByRole('button', { name, exact: true });
+    await expect(button).toHaveAttribute('title', name);
+    await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await expect(button).toHaveText('');
+  }
   await expect(play).toBeEnabled();
   await expect(pause).toBeDisabled();
   await expect(reset).toBeDisabled();

@@ -1,4 +1,4 @@
-import { Pause, Play, RotateCcw, SkipForward, Square } from 'lucide-react';
+import { Pause, Pencil, Play, RotateCcw, SkipForward, Square, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { StudioReplayVerification } from '../simulation/protocol';
 import type { Scene, StudioProjectV1 } from './document';
@@ -190,22 +190,26 @@ function ScoreAuthoring({
                     {canEdit && (
                       <button
                         type="button"
+                        className="studio-action-icon"
                         aria-label={`Edit ${label}`}
+                        title={`Edit ${label}`}
                         onClick={(event) => {
                           editButton.current = event.currentTarget;
                           setEditing({ kind, id: item.id });
                         }}
                       >
-                        Edit
+                        <Pencil size={16} aria-hidden="true" />
                       </button>
                     )}
                     {remove && (
                       <button
                         type="button"
+                        className="studio-action-icon"
                         aria-label={`Remove ${label}`}
+                        title={`Remove ${label}`}
                         onClick={() => remove(item.id)}
                       >
-                        Remove
+                        <Trash2 size={16} aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -306,7 +310,7 @@ export function StudioScoreControls({
         >
           <button
             type="button"
-            className="studio-score-transport-icon"
+            className="studio-action-icon"
             aria-label="Play"
             title="Play"
             disabled={running || !!preview || !!snapshot?.fault || pausedOnBehaviorFault}
@@ -320,7 +324,7 @@ export function StudioScoreControls({
           </button>
           <button
             type="button"
-            className="studio-score-transport-icon"
+            className="studio-action-icon"
             aria-label="Pause"
             title="Pause"
             disabled={!running}
@@ -330,7 +334,7 @@ export function StudioScoreControls({
           </button>
           <button
             type="button"
-            className="studio-score-transport-icon"
+            className="studio-action-icon"
             aria-label="Reset"
             title="Reset"
             disabled={!snapshot}
@@ -390,7 +394,7 @@ export function StudioScoreControls({
           </button>
           <button
             type="button"
-            className="studio-score-transport-icon"
+            className="studio-action-icon"
             aria-label="Next frame"
             title="Next frame"
             disabled={!canControl}

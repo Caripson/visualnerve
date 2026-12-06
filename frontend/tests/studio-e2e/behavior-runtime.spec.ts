@@ -85,7 +85,15 @@ test('a reviewed Behavior updates one Explore value in Inspector, Charts and Sta
   await page.getByRole('button', { name: 'Explore', exact: true }).click();
   const controls = page.getByRole('region', { name: 'Explore controls', exact: true });
   await expect(controls.getByText('1 slots', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Play Explore', exact: true }).click();
+  const playback = page.getByRole('group', { name: 'Explore playback', exact: true });
+  for (const action of ['Play', 'Pause', 'Reset', 'Stop']) {
+    const name = `${action} Explore`;
+    const button = playback.getByRole('button', { name, exact: true });
+    await expect(button).toHaveAttribute('title', name);
+    await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await expect(button).toHaveText('');
+  }
+  await playback.getByRole('button', { name: 'Play Explore', exact: true }).press('Enter');
   await expect(controls.getByText('3 slots', { exact: true })).toBeVisible();
   for (const surface of ['Charts', 'Stage']) {
     await expect(

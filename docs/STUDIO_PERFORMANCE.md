@@ -175,6 +175,22 @@ Fem ytterligare par jämförde `310a999` med `aa9d694` i installerad Chrome 158.
 
 I samma kandidat gav fyra körningar i installerad Chrome samma slutläge vid tick 9 000 och verifierad Replay. Webbläsarens synlighetshändelse bekräftade ett verkligt flikbyte för bakgrundskörningarna innan första simulerade sekunden. Provet körde aktiv flik och bakgrundsflik med nyckelbildsanimation på och av. [Bakgrundsprov](acceptance/studio-native-background-aa9d694.json)
 
+### Belastning i det kompilerade bygget `ea20771`
+
+Fem parade försök jämförde de rena byggena `aa9d694` och `ea20771` med 500 noder, 750 kopplingar och 250 animerade sprites. Båda byggena kördes i installerad Chrome 158.0.8127.108 på Apple M5 Pro med 24 GiB minne och 1 440 × 900. Det tidigare referensprovet använde Chrome 158.0.8127.91. Varje försök använde seed 42, samma projektfil, tre sekunders uppspelning och tre Play/Pause/Reset-cykler utan CPU-emulering.
+
+I den parade jämförelsen låg synliga Score-uppdateringar på cirka 29,92 per sekund i båda byggena. Medianen för bildrutornas p95 var 16,7 ms i båda. Paus gick från 31,8 till 32,4 ms p95, Reset från 32,4 till 32,5 ms och rendererheapen efter tre cykler från 58,96 till 59,07 MB. Ett av fem Play-par överskred gränsen på 20 procent. Inget mått överskred den i minst tre par.
+
+Två försök vardera med referens- och stressprofilen verifierade belastning från 25 till 500 animerade sprites i `ea20771`. Tabellen visar medianen per profil.
+
+| Noder / kopplingar / sprites | Redo, ms | Första Play, ms | Synliga Score-uppdateringar/s | Bildrutetid p95, ms | Paus / Reset p95, ms | Heap efter GC, MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 / 75 / 25 | 299,2 | 129,9 | 29,74 | 16,7 | 28,7 / 33,1 | 19,65 |
+| 500 / 750 / 250 | 968,7 | 965,5 | 29,92 | 16,7 | 32,4 / 32,5 | 59,07 |
+| 1 000 / 1 500 / 500 | 1 800,3 | 2 032,7 | 30,18 | 16,7 | 40,1 / 33,0 | 102,64 |
+
+Alla försök verifierade samtliga noder, kopplingar och sprites i webbläsaren samt att **Stop run** avslutade körningens Worker. **Stop run** tog 24,6 och 26,0 ms i stressprovet. Tresekundersprovet beskriver redigeraren på M5 Pro. Mätning på den utsedda svagare fysiska enheten återstår. [Råserier, byggidentiteter och jämförelse](acceptance/studio-browser-compiled-ea20771.json)
+
 ## Stora vanliga Charts-diagram
 
 Provet jämför det vanliga `/app/` i en byggd kandidat med den arkiverade `b1b1c21`-redigeraren från [återgångsprovet](acceptance/studio-release-rollback.md#reproduce). Det verifierar den arkiverade staging-sidan och editorns SHA-256, samt kandidatens fullständiga revision i ett rent byggmanifest. Båda byggena läses lokalt från sina egna frysta kataloger. Provdiagrammet har 500 noder och 750 kopplingar och saknar Studio-data. Varje försök kontrollerar att samtliga noder och kopplingar finns efter **Fit view** och att **Enter** väljer en fokuserad nod med bibehållet fokus.

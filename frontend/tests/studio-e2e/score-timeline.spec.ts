@@ -136,6 +136,70 @@ test('discards an unsaved Score span range after restoring the same project', as
   });
 });
 
+test('discards an unsaved Score toolbar cue after restoring the same project', async ({ page }) => {
+  const { original, restore } = await openScoreRecovery(page);
+  const controls = page.getByRole('region', { name: 'Score controls', exact: true });
+  const authoring = controls.getByText('Markers and cues', { exact: true });
+  const cueLabel = 'cue at frame 0, Wait for rush, then go to Rush';
+  const edit = controls.getByRole('button', { name: `Edit ${cueLabel}`, exact: true });
+  const form = controls.getByRole('form', { name: 'Edit Score cue', exact: true });
+  const signal = form.getByRole('textbox', { name: 'Signal name', exact: true });
+  const save = form.getByRole('button', { name: 'Save cue', exact: true });
+
+  await authoring.click();
+  for (const action of ['Edit', 'Remove']) {
+    const name = `${action} ${cueLabel}`;
+    const button = controls.getByRole('button', { name, exact: true });
+    await expect(button).toHaveAttribute('title', name);
+    await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await expect(button).toHaveText('');
+  }
+  await edit.press('Enter');
+  await expect(signal).toHaveValue('rush');
+  await signal.fill('Unsaved signal');
+  await expect(save).toBeEnabled();
+
+  await restore();
+  if (await form.isVisible()) await save.click();
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+  await expect(form).toBeHidden();
+
+  await authoring.click();
+  await edit.press('Enter');
+  await expect(signal).toHaveValue('rush');
+  await signal.fill('New signal');
+  await save.click();
+  expect(authored(await exportStudio(page)).cues?.[0].action).toMatchObject({
+    signal: 'New signal',
+  });
+});
+
+test('discards unsaved Scene settings after restoring the same project', async ({ page }) => {
+  const { original, score, restore } = await openScoreRecovery(page);
+  const [scene] = authored(original).scenes;
+  const settings = score.getByText('Scene settings', { exact: true });
+  const name = score.getByRole('textbox', { name: 'Scene name', exact: true });
+  const save = score.getByRole('button', { name: 'Save scene', exact: true });
+
+  await settings.click();
+  await expect(name).toHaveValue(scene.name);
+  await name.fill('Unsubmitted scene name');
+
+  await restore();
+  if (await name.isVisible()) await save.click();
+  expect(authored(await exportStudio(page))).toEqual(authored(original));
+  await expect(name).toBeHidden();
+
+  await settings.click();
+  await expect(name).toHaveValue(scene.name);
+  await name.fill('Scene named after recovery');
+  await save.click();
+  expect(authored(await exportStudio(page)).scenes[0]).toEqual({
+    ...scene,
+    name: 'Scene named after recovery',
+  });
+});
+
 test('collapses Score effects as a workspace view while preserving playback and Cast audio links', async ({
   page,
 }) => {

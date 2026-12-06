@@ -336,7 +336,15 @@
 }
 
 .studio-dock-body[data-surface-floats='true']
-  .studio-dock-panel:not([data-dock='floating']):focus-within {
+  .studio-dock-panel:not([data-dock='floating']):focus-within,
+.studio-dock-body:is(
+    [data-surface-floats='true'],
+    :has(.studio-dock-panel[data-dock='floating']:not([hidden]))
+  )
+  :is(
+    :is(.studio-dock-charts, .studio-dock-stage):not([data-surface-placement='floating']),
+    .studio-dock-panel:not([data-dock='floating'])
+  ):is(:focus-visible, :has(:focus-visible)) {
   z-index: 10;
 }
 

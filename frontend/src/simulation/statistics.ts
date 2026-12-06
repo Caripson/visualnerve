@@ -1,4 +1,11 @@
-import type { DistributionMetrics } from './types';
+import type { Bottleneck, DistributionMetrics } from './types';
+
+export function compareBottlenecks(a: Bottleneck, b: Bottleneck) {
+  const byScore = b.score - a.score;
+  if (byScore) return byScore;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 /** Exact small samples, bounded deterministic histogram after 20,000 observations. */
 export class Distribution {
   count = 0;

@@ -356,6 +356,8 @@ Animated playback anchors logical advancement to the worker's monotonic clock wh
 
 The Studio editor samples the latest periodic state on a browser animation frame. When several updates queue up between slow paints, the editor temporarily leaves more time between projections for input and painting. It retries the normal cadence during playback. A timer delivers updates when animation frames are suspended. Control responses, execution errors and terminal states supersede queued periodic views. The standalone Player receives worker publications directly.
 
+The model and process projections rank bottlenecks by descending score. Equal scores use the stable ID's ordinal order across browser locales.
+
 At one logical timestamp, use this order. A boundary is published after all of its due phases complete.
 
 | Order | Work |

@@ -366,11 +366,16 @@ func addSimulationPaths(add func(string, string, string, string, string, string)
 	for path, name := range map[string]string{"state": "State", "result": "Result", "metrics": "Metrics", "queues": "Queues"} {
 		add("GET", run+"/"+path, "Inspect actual simulation "+path, "", "Simulation"+name, "200")
 	}
+	bottleneckOrder := "Bottlenecks are ranked by descending score, with ties in ascending ordinal order of their stable IDs across browser locales."
 	add("GET", run+"/bottlenecks", "Read emergent ranked node/resource constraints", "", "SimulationBottleneck[]", "200")
+	paths[run+"/bottlenecks"].(object)["get"].(object)["description"] = bottleneckOrder
 	for path, name := range map[string]string{"nodes": "NodeMetrics", "resources": "ResourceMetrics", "particle-types": "ParticleTypeMetrics", "processes": "ProcessMetrics"} {
 		mapName := "Simulation" + name + "Map"
 		add("GET", run+"/"+path, "Read complete semantic "+path+" metrics map", "", mapName, "200")
 		add("GET", run+"/"+path+"/{entityId}", "Read live semantic entity metrics", "", "Simulation"+name, "200")
+	}
+	for _, path := range []string{"state", "result", "processes", "processes/{entityId}"} {
+		paths[run+"/"+path].(object)["get"].(object)["description"] = bottleneckOrder
 	}
 	add("GET", run+"/events", "Read bounded semantic events or the ordered Behavior trace with stream=behavior and explicit dropped count", "", "SimulationEventPage", "200")
 	addQuery(paths, run+"/events", "offset", simInteger(0), false)

@@ -71638,6 +71638,7 @@
     },
     "/diagrams/{diagramId}/simulation/runs/{runId}/bottlenecks": {
       "get": {
+        "description": "Bottlenecks are ranked by descending score, with ties in ascending ordinal order of their stable IDs across browser locales.",
         "operationId": "get_diagrams_diagramId_simulation_runs_runId_bottlenecks",
         "parameters": [
           {
@@ -72411,6 +72412,7 @@
     },
     "/diagrams/{diagramId}/simulation/runs/{runId}/processes": {
       "get": {
+        "description": "Bottlenecks are ranked by descending score, with ties in ascending ordinal order of their stable IDs across browser locales.",
         "operationId": "get_diagrams_diagramId_simulation_runs_runId_processes",
         "parameters": [
           {
@@ -72495,6 +72497,7 @@
     },
     "/diagrams/{diagramId}/simulation/runs/{runId}/processes/{entityId}": {
       "get": {
+        "description": "Bottlenecks are ranked by descending score, with ties in ascending ordinal order of their stable IDs across browser locales.",
         "operationId": "get_diagrams_diagramId_simulation_runs_runId_processes_entityId",
         "parameters": [
           {
@@ -72980,6 +72983,7 @@
     },
     "/diagrams/{diagramId}/simulation/runs/{runId}/result": {
       "get": {
+        "description": "Bottlenecks are ranked by descending score, with ties in ascending ordinal order of their stable IDs across browser locales.",
         "operationId": "get_diagrams_diagramId_simulation_runs_runId_result",
         "parameters": [
           {
@@ -73445,6 +73449,7 @@
     },
     "/diagrams/{diagramId}/simulation/runs/{runId}/state": {
       "get": {
+        "description": "Bottlenecks are ranked by descending score, with ties in ascending ordinal order of their stable IDs across browser locales.",
         "operationId": "get_diagrams_diagramId_simulation_runs_runId_state",
         "parameters": [
           {

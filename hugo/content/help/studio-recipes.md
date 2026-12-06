@@ -6,6 +6,8 @@ weight: 3
 
 These recipes use the local Studio development preview and Studio project format 1. Start with a separate copy of the named example under **New diagram → Template collection → Studio examples**. Find the preview setup in the [Studio template guide](/help/studio-templates/). The Score and Inspector recipes use saved project settings. The code blocks require a Studio host that supports Visual Nerve Script version 4. A compatible [standalone Player](/help/presentations/) can play a reviewed package containing the relevant scene and attachments. Use Studio for the authoring steps. [Language versions and host support](/help/visual-nerve-script/#language-versions-and-host-support)
 
+Play, Pause and Reset use the triangle, pause bars and circular arrow in Stage, Score and Explore. Hover over an icon for its label. Use Tab to move to a control and Enter to activate it.
+
 ## Count down on Stage
 
 1. Open a copy of **Countdown** and show **Stage** and **Score** from the **Window** menu.
@@ -88,6 +90,8 @@ end
 4. Choose **Stop run**. Under **Scene settings** set **Scene length in frames** to `300`, then choose **Save scene** so a run has time for several jumps. Add a cue in **Markers and cues** at frame `120`, choose **Loop to marker** as **Cue action**, choose **Start countdown** as **Cue destination**, and select **Add cue**. Start a new run. Score revisits frame 30 whenever it reaches frame 120, so **3**, **2** and **1** repeat during the run. To restore the original countdown, stop the run, remove the loop cue, save a scene length of `150` and play again.
 
 Choose an earlier, different frame to make a repeat take time. A cue chain that keeps jumping within one boundary hits the Score hop limit. [Read and recover from diagnostics](/help/visual-nerve-script/#studio-diagnostics-and-recovery)
+
+In **Markers and cues**, use the pencil to edit a saved marker or cue and the trash can to remove it.
 
 ## Bind a sprite to a model value
 

@@ -1,6 +1,6 @@
 import { finishEconomics, zeroEconomics } from './economics';
 import { ProcessHierarchy } from './process-hierarchy';
-import { Distribution } from './statistics';
+import { compareBottlenecks, Distribution } from './statistics';
 import { infrastructureResourceIds } from './infrastructure/runtime';
 import type { ResourceState, WorkState } from './engine-state';
 import type {
@@ -332,7 +332,7 @@ export class ProcessMetricsAccumulator {
           averageWaitSeconds: waitCount ? waitSum / waitCount : 0,
         });
       }
-      bottlenecks.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+      bottlenecks.sort(compareBottlenecks);
       let busyArea = 0,
         capacityArea = 0,
         capacity = 0,

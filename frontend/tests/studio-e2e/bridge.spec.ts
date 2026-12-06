@@ -7660,6 +7660,124 @@ async function observeStudioReset(page: Page) {
   });
 }
 
+test('keeps equal Studio bottlenecks in the same order across browser locales', async ({
+  browser,
+  baseURL,
+  playwright,
+}) => {
+  const envelope = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const { graph } = envelope;
+  graph.diagram.name = 'Two equally loaded queues';
+  const model = graph.simulation!;
+  const ids = new Map([...graph.nodes, ...graph.edges].map(({ id }) => [id, randomUUID()]));
+  const copyId = (id: string) => ids.get(id)!;
+  graph.nodes.push(
+    ...graph.nodes.map((node) => ({
+      ...node,
+      id: copyId(node.id),
+      y: node.y + 180,
+      externalId: node.externalId ? `${node.externalId}-second` : undefined,
+    })),
+  );
+  graph.edges.push(
+    ...graph.edges.map((edge) => ({
+      ...edge,
+      id: copyId(edge.id),
+      sourceNodeId: copyId(edge.sourceNodeId),
+      targetNodeId: copyId(edge.targetNodeId),
+      externalId: edge.externalId ? `${edge.externalId}-second` : undefined,
+    })),
+  );
+  model.nodes.push(...model.nodes.map((node) => ({ ...node, id: copyId(node.id) })));
+  model.edges.push(
+    ...model.edges.map((edge) => ({
+      ...edge,
+      id: copyId(edge.id),
+      sourceNodeId: copyId(edge.sourceNodeId),
+      targetNodeId: copyId(edge.targetNodeId),
+    })),
+  );
+  model.resources = [
+    { id: 'personal-å', name: 'Personal Å', capacity: 1, unit: 'person' },
+    { id: 'personal-z', name: 'Personal Z', capacity: 1, unit: 'person' },
+  ];
+  const process = { id: 'shared-flow', name: 'Shared flow' };
+  model.processes = [process];
+  for (const node of model.nodes) node.processId = process.id;
+  model.nodes
+    .filter((node) => node.type === 'work')
+    .forEach((node, index) => {
+      node.work = {
+        ...node.work,
+        capacity: 24,
+        resourceRequirements: [{ resourceId: model.resources[index].id, units: 1 }],
+      };
+    });
+
+  const observed: StudioRunState[] = [];
+  const bridge = new URL(bridgeOrigin!);
+  for (const locale of ['en-US', 'sv-SE']) {
+    const context = await browser.newContext({
+      baseURL,
+      locale,
+      ignoreHTTPSErrors: true,
+      serviceWorkers: 'block',
+    });
+    try {
+      const page = await context.newPage();
+      await openWorkspace(page);
+      expect(await page.evaluate(() => Intl.Collator().resolvedOptions().locale)).toBe(locale);
+      await page.getByLabel('Import file', { exact: true }).setInputFiles({
+        name: 'two-equal-queues.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(envelope)),
+      });
+      await expect(
+        page.getByRole('heading', { name: graph.diagram.name, exact: true }),
+      ).toBeVisible();
+      const request = await playwright.request.newContext({
+        baseURL: bridge.origin,
+        ignoreHTTPSErrors: true,
+        extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+      });
+      try {
+        const rest = client(request, 'rest');
+        const mcp = client(request, 'mcp');
+        await bridgeAccess(page, request, 'write', bridge);
+        const studio = `/diagrams/${graph.diagram.id}/studio`;
+        const { baseVersion } = await rest<StudioDocument>(studio);
+        const start = await rest<Run>(
+          `${studio}/runs`,
+          'POST',
+          { baseVersion, seed: 42, durationSeconds: 1 },
+          201,
+        );
+        const run = `${studio}/runs/${start.id}`;
+        const controls = `${run}/controls`;
+        await rest(controls, 'POST', { kind: 'play' });
+        await expect.poll(async () => (await mcp<Run>(run)).status).toBe('completed');
+        const { state } = await mcp<Run>(run);
+        for (const ranked of [
+          state?.model.bottlenecks,
+          state?.model.processes?.[process.id]?.bottlenecks,
+        ]) {
+          expect(ranked?.filter(({ kind }) => kind === 'resource')).toMatchObject([
+            { id: 'personal-z', score: 21 },
+            { id: 'personal-å', score: 21 },
+          ]);
+        }
+        observed.push(state!);
+        await rest(controls, 'POST', { kind: 'stop' });
+      } finally {
+        await request.dispose();
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  expect(observed[0]).toEqual(observed[1]);
+});
+
 test('preserves exact Score wait signal names through Studio, Script, REST and MCP', async ({
   page,
   playwright,

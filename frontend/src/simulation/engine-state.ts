@@ -16,7 +16,7 @@ import type {
   InfrastructureMetrics,
   SimulationReserveSlot,
 } from './types';
-import { Distribution } from './statistics';
+import { compareBottlenecks, Distribution } from './statistics';
 import type { EventQueue } from './event-queue';
 import type { BoundedRing } from './ring';
 import { zeroEconomics, finishEconomics } from './economics';
@@ -307,7 +307,7 @@ export function projectSimulationState(input: ProjectionInput): SimulationState 
         reason: 'Shared resource contention.',
       });
   }
-  bottlenecks.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  bottlenecks.sort(compareBottlenecks);
   const economic = finishEconomics({
     ...zeroEconomics(),
     expectedRevenue: input.totals.expected,
