@@ -989,8 +989,13 @@ function StudioWorkspaceView({
     Number(codeFrame) < codeScene.frameCount
       ? { sceneId: codeScene.id, frame: Number(codeFrame) }
       : undefined;
-  const frame = livePosition?.frame;
-  const frameScene = livePosition?.sceneId;
+  const openingSceneId = stageAudience ? capture?.scenes[0]?.id : undefined;
+  const renderedStagePosition = useMemo(
+    () => livePosition ?? (openingSceneId ? { sceneId: openingSceneId, frame: 0 } : undefined),
+    [livePosition, openingSceneId],
+  );
+  const frame = renderedStagePosition?.frame;
+  const frameScene = renderedStagePosition?.sceneId;
   const pose = useMemo(
     () =>
       capture && frameScene !== undefined && frame !== undefined
@@ -1058,15 +1063,11 @@ function StudioWorkspaceView({
   const stagePose = recordingPose ?? pose;
   const stageSource = recording ? project : capture;
   const capturedChart = live && !recording ? run?.stageChart : undefined;
-  const visibleActivationIds = useMemo(() => {
-    if (!stageActivationIndex.bySprite.size || pose)
-      return studioSpriteActivationIdsAt(stageActivationIndex, pose);
-    const first = capture?.scenes[0];
-    const openingPose =
-      first && projectStudioKeyframes(capture, { sceneId: first.id, frame: 0 }, animationsEnabled);
-    return studioSpriteActivationIdsAt(stageActivationIndex, openingPose);
-  }, [animationsEnabled, capture, pose, stageActivationIndex]);
-  const stageSceneId = recordingScene ?? livePosition?.sceneId ?? scene?.id;
+  const visibleActivationIds = useMemo(
+    () => studioSpriteActivationIdsAt(stageActivationIndex, pose),
+    [pose, stageActivationIndex],
+  );
+  const stageSceneId = recordingScene ?? frameScene ?? scene?.id;
   const stageChannelView =
     !stageAudience && stageSceneId ? channelViews.get(stageSceneId) : undefined;
   const stageProject = useMemo(
@@ -1085,7 +1086,7 @@ function StudioWorkspaceView({
   const stageEffects = useMemo(
     () =>
       projectStudioStageEffects(capture, {
-        position: livePosition,
+        position: renderedStagePosition,
         live,
         preview: !!previewPosition,
         recording:
@@ -1093,7 +1094,15 @@ function StudioWorkspaceView({
             ? { project, position: { sceneId: recordingScene, frame: recordingFrame } }
             : undefined,
       }),
-    [capture, live, livePosition, previewPosition, project, recordingScene, recordingFrame],
+    [
+      capture,
+      live,
+      renderedStagePosition,
+      previewPosition,
+      project,
+      recordingScene,
+      recordingFrame,
+    ],
   );
   const {
     behavior: stageBehavior,

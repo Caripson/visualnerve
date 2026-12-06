@@ -40,6 +40,8 @@ Use **Add button** on Stage to draw and label a button. Leave **No Score action*
 
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
 
+**Preview Stage** shows the scrubbed or running Score frame. When you open it before scrubbing or playing, it shows frame 0 of the first scene. A timed sprite appears when the playhead is inside its span.
+
 If the active span has position keyframes, the selected sprite shows its motion path on stopped Stage. Click or tap a key point to see its frame in Score. Drag it to change the sprite's position at that frame. Hold **Shift** to drag along one axis, or press **Escape** to cancel. With a point focused, the arrow keys move one pixel and **Shift** moves ten. The key stays on the same frame and keeps its easing. Locked geometry still lets you select points for inspection.
 
 Drag the right or bottom handle of a selected, unlocked sprite to set its width or height. With a handle focused, use its arrow keys for one-pixel steps or hold **Shift** for ten pixels. Press **Escape** during a drag to cancel. Resize changes that sprite and keeps its Score timing. If a keyframe or binding controls its position, enter the dimensions in Inspector.

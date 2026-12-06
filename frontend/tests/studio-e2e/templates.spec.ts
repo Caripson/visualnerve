@@ -169,6 +169,63 @@ test('starts a blank Studio with the Stage, Cast and Score ready for the first d
   await expect(cast).toBeHidden();
 });
 
+test('uses the opening Score frame in idle Stage Preview', async ({ page }) => {
+  const password = await openWorkspace(page);
+  const title = 'Preview layer timing';
+  await createTemplate(page, 'Blank Studio', title);
+  const stage = page.locator('.studio-dock-stage');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const cursor = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  await cursor.press('PageUp');
+  await expect(cursor).toHaveAttribute('aria-valuenow', '10');
+
+  const frame = (await stage.locator('[data-stage-frame]').boundingBox())!;
+  await stage.getByRole('button', { name: 'Draw rectangle', exact: true }).click();
+  await page.mouse.move(frame.x + frame.width * 0.28, frame.y + frame.height * 0.28);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + frame.width * 0.58, frame.y + frame.height * 0.58, { steps: 10 });
+  await page.mouse.up();
+  const saved = authored(await exportStudio(page));
+  const [sprite] = saved.sprites;
+  expect(saved.cast).toMatchObject([
+    { id: sprite.castId, content: { kind: 'shape', shape: 'rectangle' } },
+  ]);
+  expect(saved.spans).toMatchObject([
+    { spriteId: sprite.id, channelId: saved.channels[0].id, firstFrame: 10 },
+  ]);
+
+  await score.getByText('Markers and cues', { exact: true }).click();
+  const cue = score.getByRole('form', { name: 'Add Score cue' });
+  await cue.getByLabel('Cue frame').fill('0');
+  await cue.getByLabel('Signal name').fill('opening-review');
+  await cue.getByRole('button', { name: 'Add cue', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await page.getByLabel('Workspace password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  await expect(cursor).toHaveAttribute('aria-valuenow', '0');
+
+  const artwork = stage.locator(`[data-sprite-id="${sprite.id}"]`);
+  await expect(artwork).toBeVisible();
+  await stage.getByRole('button', { name: 'Preview Stage', exact: true }).click();
+  await expect(stage.locator('[data-stage-frame-mode="presentation"]')).toBeVisible();
+  await expect(artwork).toHaveCount(0);
+
+  await cursor.press('PageUp');
+  await expect(cursor).toHaveAttribute('aria-valuenow', '10');
+  await expect(artwork).toBeVisible();
+  await cursor.press('Home');
+  await expect(cursor).toHaveAttribute('aria-valuenow', '0');
+  await expect(artwork).toHaveCount(0);
+
+  await score.getByRole('button', { name: 'Return to live Score', exact: true }).click();
+  await expect(artwork).toHaveCount(0);
+  await score.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(score.getByText('Waiting for opening-review', { exact: true })).toBeVisible();
+  await expect(artwork).toHaveCount(0);
+});
+
 test('draws Stage shapes on visible Score channels and releases an occupied solo', async ({
   page,
 }) => {
