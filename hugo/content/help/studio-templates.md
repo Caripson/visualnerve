@@ -58,6 +58,8 @@ Use **Score → Edit → Placement Preferences** to set a duration in frames for
 
 When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. Your current editor field and its draft stay available as the layout changes. Use **Charts** or **Stage** to switch canvases while a compact panel is open. Keyboard focus stays on the switcher you chose. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
 
+In **Window → Arrange panels**, keyboard focus moves to **Panel placement** after **Separate tab** or when grouping uses the last available target. Press **Escape** to close the menu and return focus to **Window**.
+
 When floating windows overlap, choose **Window → Arrange surfaces → Bring Charts to front** or **Bring Stage to front** to save which one goes on top. Use **Arrange panels → Bring panel to front** to put a floating panel such as Inspector above those surfaces. To reuse the arrangement, choose **Window → Layout sets → Save current layout**. Applying it restores the window positions and your chosen foreground surface. Clicking or focusing a floating window raises it temporarily as you work.
 
 ## Edit on Score, Stage and Cast

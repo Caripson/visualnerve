@@ -523,6 +523,8 @@ export function StudioDock({
   const windowButton = useRef<HTMLButtonElement>(null);
   const windowPicker = useRef<HTMLDivElement>(null);
   const windowSlot = useRef<HTMLDivElement>(null);
+  const panelPlacementField = useRef<HTMLSelectElement>(null);
+  const arrangementFocus = useRef<HTMLElement>(undefined);
   const [windowMount] = useState(() => {
     if (typeof document === 'undefined') return null;
     const mount = document.createElement('div');
@@ -768,6 +770,14 @@ export function StudioDock({
     tabToFocus.current = undefined;
     document.getElementById(`${idPrefix}-tab-${id}`)?.focus();
   });
+
+  useLayoutEffect(() => {
+    const previous = arrangementFocus.current;
+    arrangementFocus.current = undefined;
+    if (!previous || previous.isConnected) return;
+    const doc = previous.ownerDocument;
+    if (doc.activeElement === doc.body) panelPlacementField.current?.focus({ preventScroll: true });
+  }, [layout]);
 
   useLayoutEffect(() => {
     const target = surfaceFocus.current;
@@ -1144,6 +1154,10 @@ export function StudioDock({
         ? fitFloating({ ...floating, x: floating.x + 32, y: floating.y + 32 }, dimensions)
         : undefined,
     );
+  };
+
+  const rememberArrangementFocus = (control: HTMLElement) => {
+    if (control.ownerDocument.activeElement === control) arrangementFocus.current = control;
   };
 
   const arrangedPanel = layout.panels[arrangeId];
@@ -2171,7 +2185,9 @@ export function StudioDock({
                         value=""
                         onChange={(event) => {
                           const target = event.target.value as StudioPanelId;
-                          if (target) groupWith(arrangeId, target);
+                          if (!target) return;
+                          rememberArrangementFocus(event.currentTarget);
+                          groupWith(arrangeId, target);
                         }}
                       >
                         <option value="">Choose a panel</option>
@@ -2203,7 +2219,13 @@ export function StudioDock({
                       <button type="button" onClick={() => toggleFold(arrangedGroup)}>
                         {arrangedGroup.folded ? 'Unfold tab group' : 'Fold tab group'}
                       </button>
-                      <button type="button" onClick={() => separate(arrangeId)}>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          rememberArrangementFocus(event.currentTarget);
+                          separate(arrangeId);
+                        }}
+                      >
                         Separate tab
                       </button>
                     </>
@@ -2211,6 +2233,7 @@ export function StudioDock({
                   <label>
                     Panel placement
                     <select
+                      ref={panelPlacementField}
                       value={arrangedPanel.placement}
                       onChange={(event) =>
                         placePanel(arrangeId, event.target.value as StudioPanelPlacement)

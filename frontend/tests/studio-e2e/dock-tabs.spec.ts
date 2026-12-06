@@ -319,8 +319,13 @@ test('groups and separates panels from Window on a compact workspace', async ({ 
   await page.setViewportSize({ width: 650, height: 850 });
   await expect(page.locator('.studio-dock')).toHaveAttribute('data-studio-compact', 'true');
   await arrange(page, 'Cast');
-  await page.getByRole('combobox', { name: 'Tab with panel' }).selectOption({ label: 'Inspector' });
-  await windowButton(page).press('Escape');
+  const tabTarget = page.getByRole('combobox', { name: 'Tab with panel', exact: true });
+  await tabTarget.focus();
+  await tabTarget.selectOption({ label: 'Inspector' });
+  await expect(tabTarget).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(windowButton(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(windowButton(page)).toBeFocused();
   const cast = panel(page, 'Cast');
   const inspector = panel(page, 'Inspector');
   const castTab = page.getByRole('tab', { name: 'Cast', exact: true });
@@ -335,13 +340,31 @@ test('groups and separates panels from Window on a compact workspace', async ({ 
   await expect(cast).toBeVisible();
 
   await arrange(page, 'Cast');
-  await page.getByRole('button', { name: 'Separate tab', exact: true }).press('Enter');
-  await windowButton(page).press('Escape');
+  await page.getByRole('button', { name: 'Separate tab', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Panel placement', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(windowButton(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(windowButton(page)).toBeFocused();
   await expect(cast).toBeVisible();
   await expect(castTab).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(inspector).toBeVisible();
   await expect(cast).toBeVisible();
+
+  await windowButton(page).press('Enter');
+  await page.getByRole('button', { name: 'Close Score', exact: true }).press('Enter');
+  await page.setViewportSize({ width: 650, height: 850 });
+  await arrange(page, 'Cast');
+  await expect(tabTarget.getByRole('option')).toHaveText(['Choose a panel', 'Inspector']);
+  await tabTarget.focus();
+  await tabTarget.selectOption({ label: 'Inspector' });
+  await expect(tabTarget).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Panel placement', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(windowButton(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(windowButton(page)).toBeFocused();
+  await expect(castTab).toHaveAttribute('aria-selected', 'true');
 });
 
 test('opens the requested frame source through an inactive folded Code tab', async ({ page }) => {

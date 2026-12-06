@@ -70,6 +70,7 @@ const compiledAlphaCases = new RegExp(
     'deduplicates Score spans, includes inactive sprites',
     'locks several sprites with the Stage touch selection tool',
     'dismisses the Score modal before exiting Workspace fullscreen fallback',
+    'groups and separates panels from Window on a compact workspace',
     'keeps paused Score and keyboard focus through chart views and compact surface switches',
     'a later confirmed bridge Pause keeps a queued Stage activation paused',
     'one distinct Studio start wins and an in-flight stale capture never starts a Worker',
