@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BEHAVIOR_LIMITS } from '../src/behaviors/language-contract';
+import { createBasicModel } from '../src/simulation/examples';
 import type { StudioRunCapture } from '../src/simulation/protocol';
 import { createEmptySimulationModel } from '../src/simulation/starter';
 import { StudioWorkerRun } from '../src/simulation/studio-worker';
@@ -78,6 +79,89 @@ end`,
 }
 
 describe('Studio physics on the existing worker clock', () => {
+  it.each([false, true])(
+    'dispatches buffered queue and Behavior signals after paused Explore (queued Hold: %s)',
+    (hold) => {
+      const config = capture();
+      const sceneId = config.project.scenes[0].id;
+      const ball = config.project.bodies![0];
+      ball.pose.yM = 0.24;
+      config.behaviorSources![0].source = `on spriteContact
+  if event.otherBodyId == "${floorId}" then
+    signal score "contact"
+  end if
+end`;
+      config.project.cues = ['busy', 'contact'].map((signal) => ({
+        id: signal,
+        sceneId,
+        frame: 0,
+        action: { kind: 'wait', signal },
+      }));
+      config.model = createBasicModel({ particles: 4, processingSeconds: 0.01 });
+      const source = config.model.nodes[0];
+      if (source.type !== 'source') throw new Error('Missing fixture source');
+      source.source.startSeconds = 0.017;
+      config.project.exploreControls = [
+        {
+          id: 'staff',
+          label: 'Staffing',
+          help: '',
+          unit: '',
+          target: { kind: 'work-capacity', nodeId: 'work' },
+          input: { kind: 'number', initial: 1, min: 1, max: 2, step: 1 },
+        },
+      ];
+      config.queueSignals = { upper: 1, lower: 0, upSignal: 'busy', downSignal: 'quiet' };
+
+      const run = new StudioWorkerRun(config, StudioPhysicsRuntime);
+      const history = new StudioReplayHistory();
+      history.apply(run, { kind: 'studio-play' });
+      expect(run.advance(48)).toBe(true);
+      history.apply(run, { kind: 'studio-pause' });
+      const initial = run.state();
+      if (hold)
+        expect(history.apply(run, { kind: 'studio-input', intent: { kind: 'hold' } })).toBe(49);
+      expect(
+        history.apply(run, {
+          kind: 'studio-input',
+          intent: { kind: 'explore-set', controlId: 'staff', value: 2 },
+        }),
+      ).toBe(51);
+      const paused = run.state();
+      expect(paused).toMatchObject({
+        status: 'paused',
+        tick: 51,
+        score: initial.score,
+        trace: initial.trace,
+        pendingInputs: hold ? 1 : 0,
+        explore: { values: { staff: 2 } },
+      });
+      expect(paused.score.waits.map(({ signal }) => signal)).toEqual(['busy', 'contact']);
+      const replay = history.prepare(run);
+      let verified = false;
+      for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+      expect(verified).toBe(true);
+      expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+
+      for (const resumed of [run, replay.candidate]) {
+        resumed.play();
+        expect(resumed.advance(52)).toBe(true);
+        expect(resumed.state().trace.slice(initial.trace.length)).toMatchObject([
+          { kind: 'signal', signal: 'busy', outcome: 'matched', tick: 52 },
+          ...(hold ? [{ kind: 'control', control: 'hold', tick: 52 }] : []),
+          { kind: 'signal', signal: 'contact', outcome: 'ignored', tick: 52 },
+        ]);
+        expect(resumed.state().score).toMatchObject({ held: hold, waits: [] });
+        if (hold)
+          expect(resumed.state().inputs.at(-1)).toMatchObject({
+            tick: 52,
+            intent: { kind: 'hold' },
+          });
+      }
+      expect(replay.candidate.state()).toEqual(run.state());
+    },
+  );
+
   it('gates initially absent sprite handlers, adds a captured body from Script, and restores the scenario', () => {
     const config = capture();
     const initialBodyIds: string[] = [];

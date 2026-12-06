@@ -308,8 +308,9 @@ export class StudioScoreRuntime {
     return this.arrivalOrdinal > 0;
   }
 
-  deferOpeningThrough(tick: number) {
-    if (!this.started) this.openingTick = Math.max(this.openingTick, tick + 1);
+  deferForPausedExplore(fromTick: number, throughTick: number) {
+    if (!this.started) this.openingTick = throughTick + 1;
+    else if (this.automaticTick !== undefined) this.automaticTick += throughTick - fromTick;
   }
 
   get pendingAutomaticBehaviorCause() {

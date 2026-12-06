@@ -46,6 +46,8 @@ Expand **Included playback settings** to inspect the model Behavior option and a
 
 Expand **Explain steps and Explore controls** to read each published instruction, see whether the step pauses for an experiment, and check its Score marker, Continue or Reset action, and scenario choices. Player shows the controls selected on that step that you also selected for export. The review identifies controls retained only for internal use. An explicit empty step selection shows no controls. Older steps with no saved selection use all of the package’s reviewed viewer controls.
 
+Choose **Start scenario** and check any other variants under **Additional model scenarios**. Free play offers Base, the named starting scenario and the checked alternatives. **Published model scenarios** in the review shows each included variant and how the audience can use it. A scenario labeled **Explain only** stays in the archive for the guided step that uses it. Older packages keep the Free play choices they were originally published with.
+
 A published sprite carries its saved presentation property bindings. A Work metric reads the packaged simulation model, and a body binding keeps the physics world and its bodies even when no published sprite is linked to a body. A retained binding with a missing Work node or body stops package preparation. Retarget or remove that binding in Studio before reviewing the package. [Binding sources and fallback](STUDIO_DEV_CONTRACT.md#presentation-property-bindings)
 
 Expand **Included property bindings** to see the sprite and property each binding drives, its Work metric or physics body, the source and output ranges, and the authored value shown before its source is available.

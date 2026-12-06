@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { getBehaviorLibrary, type BehaviorDefinition } from '../../src/behaviors/document';
 import { blankGraph } from '../../src/model/types';
+import { createSimulationGraph } from '../../src/simulation/document';
+import { createBasicModel } from '../../src/simulation/examples';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -10,6 +12,7 @@ import {
   type StudioEnvelope,
 } from '../../src/studio/document';
 import { enableStudioSpritePhysics } from '../../src/studio/physics-authoring';
+import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import { authored, exportStudio, openWorkspace, whiteboard } from './fixtures';
 
 const sourceTitle = 'Cast collection source';
@@ -177,6 +180,99 @@ async function openCollections(page: Page) {
   await expect(dialog).toBeVisible();
   return dialog;
 }
+
+test('shows missing body and Explore command targets when reusing Cast scripts', async ({
+  page,
+}) => {
+  const graph = createSimulationGraph('Cast reference source', createBasicModel({ capacity: 1 }));
+  const project = getStudioProject(createStudioPhysicsExample('bounce'))!;
+  const bodyId = project.bodies!.find(({ type }) => type === 'static')!.id;
+  const controlId = randomUUID();
+  project.behaviorInstances = [];
+  project.exploreControls = [
+    {
+      id: controlId,
+      label: 'Work capacity',
+      help: 'Choose active slots on the work node.',
+      unit: 'slots',
+      target: {
+        kind: 'work-capacity',
+        nodeId: graph.simulation!.nodes.find(({ type }) => type === 'work')!.id,
+      },
+      input: { kind: 'number', initial: 1, min: 1, max: 3, step: 1 },
+    },
+  ];
+  const definition: BehaviorDefinition = {
+    id: randomUUID(),
+    name: 'Change floor and capacity',
+    version: 4,
+    source: `parameter capacity as text = "${controlId}"
+on spriteEntered
+  remove body "${bodyId}"
+  set control capacity to 3
+end
+on spriteContactBegin
+  remove body event.otherBodyId
+end`,
+    draftSource: `on spriteEntered
+  local floor as text = "${bodyId}"
+  remove body floor
+end`,
+  };
+  graph.diagram.settings.studio = project;
+  graph.diagram.settings.behaviors = { definitions: [definition], bindings: [] };
+  await openWorkspace(page);
+  await importProject(page, { format: 'visual-nerve-studio', formatVersion: 1, graph });
+  const save = await openCollections(page);
+  await save.getByRole('button', { name: 'Save selection', exact: true }).click();
+  await save
+    .getByRole('textbox', { name: 'Collection name', exact: true })
+    .fill('Reusable scripts');
+  await save.getByRole('checkbox', { name: `Include ${definition.name}`, exact: true }).check();
+  await save.getByRole('button', { name: 'Save collection', exact: true }).click();
+  await expect(save.getByRole('status')).toHaveText('Saved Reusable scripts.');
+  await save.getByRole('button', { name: 'Import from collection', exact: true }).click();
+  const review = save.getByRole('region', { name: 'References to review', exact: true });
+  await expect(review.getByText('Missing in destination', { exact: false })).toHaveCount(0);
+  await expect(review.locator('code').filter({ hasText: bodyId })).toHaveCount(2);
+  await expect(review.locator('code').filter({ hasText: controlId })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(save).toBeHidden();
+
+  const destination = createStudioPhysicsExample('bounce');
+  destination.diagram.name = 'Cast reference destination';
+  await importProject(page, {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: destination,
+  });
+  const before = await exportStudio(page);
+  expect(authored(before).bodies!.some(({ id }) => id === bodyId)).toBe(false);
+  const picker = await openCollections(page);
+  await picker.getByRole('button', { name: 'Import from collection', exact: true }).click();
+  const rows = picker.getByRole('region', { name: 'References to review' }).getByRole('listitem');
+  const missing = rows.filter({ hasText: 'Missing in destination' });
+  await expect(missing.filter({ hasText: 'Physics body' }).filter({ hasText: bodyId })).toHaveCount(
+    2,
+  );
+  await expect(missing.filter({ hasText: 'Explore control' })).toContainText(controlId);
+  const dynamic = rows.filter({ hasText: 'event.otherBodyId' });
+  await expect(dynamic).toBeVisible();
+  await expect(dynamic).not.toContainText('Missing in destination');
+
+  await picker.getByRole('button', { name: 'Import selected', exact: true }).click();
+  await expect(picker).toBeHidden();
+  const copy = await exportStudio(page);
+  const imported = getBehaviorLibrary(copy.graph).definitions.find(
+    ({ name }) => name === definition.name,
+  );
+  expect(imported?.id).not.toBe(definition.id);
+  expect(imported).toMatchObject({
+    source: definition.source,
+    draftSource: definition.draftSource,
+  });
+  expect(authored(copy)).toEqual(authored(before));
+});
 
 test('rejects a stale Cast import after another tab replaces the same project from backup', async ({
   page,

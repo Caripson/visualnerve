@@ -4,7 +4,12 @@ import { unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getStudioProject, type StudioEnvelope } from '../src/studio/document';
 import { createStudioExploreExample } from '../src/studio/explore-examples';
-import { createStudioPlayerCapture, projectStudioPlayer } from '../src/studio/player/document';
+import {
+  createStudioPlayerCapture,
+  projectStudioPlayer,
+  studioPlayerExposedScenarios,
+  validateStudioPlayerContent,
+} from '../src/studio/player/document';
 import {
   buildStudioPlayerPackage,
   openHostedStudioPlayer,
@@ -107,6 +112,64 @@ it('pins the runtime and saved revision in a runnable static bundle and locally 
   const hostedLoads = fetch.mock.calls.length;
   expect(await openStudioPlayerPackage(file(entries), runtime)).toEqual(opened);
   expect(fetch).toHaveBeenCalledTimes(hostedLoads);
+});
+
+it('preserves original model scenario choices when opening a legacy v1 archive', async () => {
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const sceneId = crypto.randomUUID();
+  const markerId = crypto.randomUUID();
+  const stepId = crypto.randomUUID();
+  project.scenes = [{ id: sceneId, name: 'Opening', frameCount: 30 }];
+  project.markers = [{ id: markerId, sceneId, name: 'Guided', frame: 12 }];
+  project.explainSteps = [
+    {
+      id: stepId,
+      title: 'Guided',
+      instruction: '',
+      nodeIds: [],
+      edgeIds: [],
+      score: { markerId, mode: 'reset', scenarioId: 'guided' },
+      pauseForExperiment: true,
+    },
+  ];
+  const guided = { id: 'guided', name: 'Guided', overrides: {} };
+  const additional = { id: 'extra', name: 'Alternative', overrides: {} };
+  graph.simulation!.scenarios = [guided, additional];
+  const selection = { sceneIds: [sceneId], explainStepIds: [stepId], controlIds: [] };
+  const options = { seed: 42, durationSeconds: 2 };
+  const { content, dependencies } = projectStudioPlayer(graph, selection, options);
+  expect(content.exposedScenarioIds).toEqual([]);
+  expect(dependencies).toMatchObject({ scenarioIds: ['guided'], exposedScenarioIds: [] });
+  expect(studioPlayerExposedScenarios(content)).toEqual([]);
+
+  const { files, descriptor } = displayRuntime();
+  serve(files);
+  const { archive } = await buildStudioPlayerPackage(content, base);
+  const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  const oldContent = structuredClone(content);
+  delete oldContent.exposedScenarioIds;
+  const oldBytes = json(oldContent);
+  const manifest = load(entries['manifest.json']);
+  const legacy = {
+    ...entries,
+    'content.json': oldBytes,
+    'manifest.json': json({
+      ...manifest,
+      content: { ...manifest.content, bytes: oldBytes.byteLength, sha256: sha(oldBytes) },
+    }),
+  };
+  const runtime = await validateStudioPlayerRuntime(descriptor);
+  const opened = await openStudioPlayerPackage(file(legacy), runtime);
+  expect(opened.content).toEqual(oldContent);
+  expect(studioPlayerExposedScenarios(opened.content)).toEqual([guided]);
+  serve(legacy);
+  await expect(openHostedStudioPlayer(base, runtime)).resolves.toEqual(opened);
+
+  const projected = projectStudioPlayer(graph, { ...selection, scenarioIds: ['extra'] }, options);
+  expect(studioPlayerExposedScenarios(projected.content)).toEqual([additional]);
+  delete projected.content.exposedScenarioIds;
+  expect(() => validateStudioPlayerContent(projected.content)).toThrow('unpublished scenarios');
 });
 
 it('omits editor-only Chart state from new archives and still opens older v1 archives', async () => {

@@ -3808,6 +3808,156 @@ test('keeps Explain reset physics scenarios separate from the audience preferenc
   }
 });
 
+test('publishes explicit model scenarios and keeps Explain-only scenarios out of Player Free play', async ({
+  context,
+  browser,
+  browserName,
+  page,
+}) => {
+  const graph = createStudioExploreExample('queue');
+  const title = graph.diagram.name;
+  const opening = {
+    id: 'public-queue',
+    name: 'Public baseline',
+    demandMultiplier: 1.5,
+    overrides: {},
+  };
+  const guided = {
+    id: 'guided-queue',
+    name: 'Guided comparison',
+    demandMultiplier: 2,
+    overrides: {},
+  };
+  const higher = { id: 'higher-queue', name: 'Higher demand', demandMultiplier: 3, overrides: {} };
+  const lower = { id: 'lower-queue', name: 'Lower demand', demandMultiplier: 0.5, overrides: {} };
+  const omitted = { id: 'private-queue', name: 'Private draft', overrides: {} };
+  graph.simulation!.scenarios = [opening, guided, higher, lower, omitted];
+  const project = getStudioProject(graph)!;
+  const sceneId = crypto.randomUUID();
+  project.scenes.push({ id: sceneId, name: 'Comparison at opening', frameCount: 90 });
+  const markerId = crypto.randomUUID();
+  project.markers = [{ id: markerId, sceneId, name: 'Comparison', frame: 12 }];
+  const step = {
+    id: crypto.randomUUID(),
+    title: 'Compare the guided model',
+    instruction: 'Review the model in context.',
+    nodeIds: [],
+    edgeIds: [],
+    pauseForExperiment: true,
+    score: { markerId, mode: 'reset' as const, scenarioId: guided.id },
+  };
+  project.explainSteps = [step];
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  const traffic = await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'scenario-publication-scope.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  await dialog
+    .getByRole('combobox', { name: 'Start scenario', exact: true })
+    .selectOption(opening.id);
+  await dialog.getByRole('checkbox', { name: step.title, exact: true }).check();
+  const additional = dialog.getByRole('group', { name: 'Additional model scenarios', exact: true });
+  await additional.getByRole('checkbox', { name: lower.name, exact: true }).check();
+  await additional.getByRole('checkbox', { name: higher.name, exact: true }).check();
+  await dialog.getByLabel('Duration (seconds)', { exact: true }).fill('2');
+  const included = await review(dialog);
+  await included.getByText('Published model scenarios (4)', { exact: true }).press('Enter');
+  await expect(
+    included.getByText(`Start model scenario · ${opening.name}`, { exact: true }),
+  ).toBeVisible();
+  for (const { name } of [opening, higher, lower, guided]) {
+    await expect(included.getByRole('listitem').filter({ hasText: name })).toHaveText(
+      `${name} · ${name === guided.name ? 'Explain only' : 'Free play'}`,
+    );
+  }
+  await included.getByText('Explain steps and Explore controls', { exact: true }).press('Enter');
+  await expect(
+    included.getByText(`Reset model scenario · ${guided.name}`, { exact: true }),
+  ).toBeVisible();
+
+  async function checkAudience(player: Locator, scenario: typeof higher) {
+    const active = player.getByLabel('Active scenario', { exact: true });
+    const scenarios = player.getByRole('combobox', { name: 'Scenario', exact: true });
+    await expect(active).toHaveText(opening.name);
+    await expect(scenarios.getByRole('option')).toHaveText([
+      'Base scenario',
+      opening.name,
+      higher.name,
+      lower.name,
+    ]);
+    await scenarios.selectOption(scenario.id);
+    await playerButton(player, 'Play').click();
+    await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed');
+    await expect(active).toHaveText(scenario.name);
+    await playerButton(player, 'Verify replay').click();
+    await expect(player.getByText(/^Replay verified at /)).toBeVisible();
+
+    await playerButton(player, 'Explain').click();
+    await expect(player.getByRole('region', { name: 'Current Explain step' })).toContainText(
+      step.title,
+    );
+    await expect(active).toHaveText(guided.name);
+    await expect(player.getByText('Live frame 12', { exact: true })).toBeVisible();
+    await playerButton(player, 'Free play').click();
+    await expect(scenarios).toHaveValue(scenario.id);
+    await expect(active).toHaveText(scenario.name);
+  }
+
+  const prepared = await preview(context, dialog, title);
+  await checkAudience(prepared.player, higher);
+  await prepared.tab.close();
+  const downloading = page.waitForEvent('download');
+  await playerButton(dialog, 'Download Player package').click();
+  const download = await downloading;
+  const archive = await readFile((await download.path())!);
+  expect(await reviewedDigest(page)).toEqual({
+    bytes: archive.length,
+    hash: createHash('sha256').update(archive).digest('hex'),
+  });
+  expect(traffic.writes).toEqual([]);
+  const files = unzipSync(archive);
+  const content = JSON.parse(
+    new TextDecoder().decode(files['content.json']),
+  ) as StudioPlayerContent;
+  expect(content.graph.simulation?.scenarios).toEqual([opening, guided, higher, lower]);
+  expect(content.exposedScenarioIds).toEqual([opening.id, higher.id, lower.id]);
+
+  const hosting = await servePackage(files, true);
+  const shell = await servePackage(files, false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const hosted = await viewer.newPage();
+    await hosted.goto(hosting.url);
+    await checkAudience(hosted.getByRole('region', { name: 'Studio Player', exact: true }), lower);
+    await hosted.close();
+
+    const offline = await viewer.newPage();
+    await offline.goto(shell.url);
+    const open = offline.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    await open.setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: archive,
+    });
+    await checkAudience(
+      offline.getByRole('region', { name: 'Studio Player', exact: true }),
+      higher,
+    );
+    await expectOfflineAudience(offline, requests);
+  } finally {
+    await viewer.close();
+    await shell.close();
+    await hosting.close();
+  }
+});
+
 test('restarts markerless Explain from the package opening after a later reset in offline Player', async ({
   browser,
   browserName,

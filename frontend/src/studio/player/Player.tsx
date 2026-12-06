@@ -533,7 +533,7 @@ function PlayerSession({
                   </select>
                 </label>
               )}
-              {!!graph.simulation?.scenarios.length && (
+              {runtime.viewerScenarios.length > 0 && (
                 <label>
                   Scenario
                   <select
@@ -544,7 +544,7 @@ function PlayerSession({
                     }
                   >
                     <option value="">Base scenario</option>
-                    {graph.simulation.scenarios.map(({ id, name }) => (
+                    {runtime.viewerScenarios.map(({ id, name }) => (
                       <option key={id} value={id}>
                         {name}
                       </option>

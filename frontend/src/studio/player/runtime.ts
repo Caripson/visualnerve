@@ -23,6 +23,7 @@ import { sameStudioScoreStart } from '../score-runtime';
 import {
   createStudioPlayerCapture,
   studioPlayerExposedControls,
+  studioPlayerExposedScenarios,
   studioPlayerStepControls,
   type StudioPlayerContent,
 } from './document';
@@ -73,6 +74,7 @@ export class StudioPlayerRuntime {
   readonly chartActivationIds: ReadonlySet<string>;
   readonly spriteActivationIds;
   readonly spriteActivationIndex;
+  readonly viewerScenarios;
   readonly viewerPhysicsScenarios;
   private readonly controls;
   private readonly explainSteps;
@@ -92,6 +94,7 @@ export class StudioPlayerRuntime {
     const project = getStudioProject(content.graph);
     if (!project) throw new Error('This package has no supported Studio project.');
     this.project = project;
+    this.viewerScenarios = studioPlayerExposedScenarios(content);
     this.preferredPhysicsScenarioId = content.options.physicsScenarioId;
     const exposedPhysics = content.exposedPhysicsScenarioIds;
     this.viewerPhysicsScenarios = (project.physicsScenarios ?? []).filter(
@@ -204,6 +207,13 @@ export class StudioPlayerRuntime {
       () => undefined,
     );
     return result;
+  }
+
+  private startFreePlay(selection?: PlayerRunSelection, signal?: AbortSignal) {
+    const scenarioId = selection?.scenarioId;
+    if (scenarioId !== undefined && !this.viewerScenarios.some(({ id }) => id === scenarioId))
+      throw new Error('Choose a model scenario available in Free play.');
+    return this.start(selection, undefined, signal);
   }
 
   private start(
@@ -338,7 +348,7 @@ export class StudioPlayerRuntime {
       const run =
         this.run && !ended(this.view.live) && !this.run.workerError
           ? this.run
-          : this.start(selection);
+          : this.startFreePlay(selection);
       await this.waitForInitialState(run);
       await this.setPaused(run, false);
     });
@@ -431,7 +441,7 @@ export class StudioPlayerRuntime {
       const control = this.controlsForStep(scope?.explainStepId).find((item) => item.id === id);
       if (!control) throw new Error('This control is not exposed by the presentation.');
       validateStudioExploreValue(control, value);
-      const run = this.run ?? this.start(selection, undefined, requestSignal);
+      const run = this.run ?? this.startFreePlay(selection, requestSignal);
       const signal = AbortSignal.any([requestSignal, run.lifetime.signal]);
       await this.waitForInitialState(run, signal);
       signal.throwIfAborted();
@@ -480,7 +490,7 @@ export class StudioPlayerRuntime {
     selection: PlayerRunSelection | undefined,
     requestSignal: AbortSignal,
   ) {
-    const run = this.run ?? this.start(selection, undefined, requestSignal);
+    const run = this.run ?? this.startFreePlay(selection, requestSignal);
     const signal = AbortSignal.any([requestSignal, run.lifetime.signal]);
     await this.waitForInitialState(run, signal);
     signal.throwIfAborted();

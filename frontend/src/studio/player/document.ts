@@ -43,6 +43,7 @@ export interface StudioPlayerSelection {
   sceneIds: string[];
   explainStepIds: string[];
   controlIds: string[];
+  scenarioIds?: string[];
   physicsScenarioIds?: string[];
 }
 
@@ -61,6 +62,7 @@ export interface StudioPlayerContent {
   formatVersion: 1;
   graph: Graph;
   exposedControlIds: string[];
+  exposedScenarioIds?: string[];
   exposedPhysicsScenarioIds?: string[];
   options: StudioPlayerRunOptions;
 }
@@ -87,6 +89,14 @@ export function studioPlayerExposedControls(
   );
 }
 
+export function studioPlayerExposedScenarios(content: StudioPlayerContent) {
+  const { graph, exposedScenarioIds } = content;
+  const scenarios = graph.simulation?.scenarios ?? [];
+  if (exposedScenarioIds === undefined) return scenarios;
+  const exposed = new Set(exposedScenarioIds);
+  return scenarios.filter(({ id }) => exposed.has(id));
+}
+
 export function studioPlayerStepControls(
   exposed: ReadonlyMap<string, StudioExploreControl>,
   step?: StudioExplainStep,
@@ -108,6 +118,7 @@ export interface StudioPlayerDependencies {
   behaviorDefinitionIds: string[];
   controlIds: string[];
   scenarioIds: string[];
+  exposedScenarioIds?: string[];
   physicsScenarioIds?: string[];
 }
 
@@ -363,8 +374,12 @@ function checkStudioSources(
   return { used, needsPhysics, declaredParameters };
 }
 
-function scenarioIds(project: StudioProjectV1, options: StudioPlayerRunOptions) {
-  const result = new Set<string>();
+function retainedScenarioIds(
+  project: StudioProjectV1,
+  options: StudioPlayerRunOptions,
+  exposed?: ReadonlySet<string>,
+) {
+  const result = new Set(exposed);
   if (options.scenarioId !== undefined) result.add(options.scenarioId);
   for (const step of project.explainSteps ?? []) {
     if (step.score?.scenarioId !== undefined) result.add(step.score.scenarioId);
@@ -543,6 +558,12 @@ export function projectStudioPlayer(
     index(original.exploreControls),
     'Explore control',
   );
+  const exposedModel = selectedIds(
+    selection.scenarioIds === undefined ? [] : selection.scenarioIds,
+    index(graph.simulation?.scenarios),
+    'model scenario',
+  );
+  if (run.scenarioId !== undefined) exposedModel.add(run.scenarioId);
   const exposedPhysics = selectedIds(
     selection.physicsScenarioIds === undefined ? [] : selection.physicsScenarioIds,
     index(original.physicsScenarios),
@@ -747,7 +768,7 @@ export function projectStudioPlayer(
     delete project.physics;
     delete project.bodies;
   }
-  const selectedScenarios = scenarioIds(project, run);
+  const selectedScenarios = retainedScenarioIds(project, run, exposedModel);
   const nativeSources = modelSources(graph, project, run, selectedScenarios);
   const definitions = library.definitions
     .filter(({ id }) => studioSources.used.has(id) || nativeSources.definitions.has(id))
@@ -802,6 +823,8 @@ export function projectStudioPlayer(
         }
       : {}),
   };
+  const retainedModelScenarioIds = ids(canonicalGraph.simulation?.scenarios);
+  const exposedScenarioIds = retainedModelScenarioIds.filter((id) => exposedModel.has(id));
   const content = validateStudioPlayerContent(
     JSON.parse(
       JSON.stringify({
@@ -810,6 +833,7 @@ export function projectStudioPlayer(
         graph: canonicalGraph,
         options: run,
         exposedControlIds: [...exposed],
+        ...(retainedModelScenarioIds.length ? { exposedScenarioIds } : {}),
         ...(exposedPhysicsScenarioIds.length < physicsScenarios.length
           ? { exposedPhysicsScenarioIds }
           : {}),
@@ -830,7 +854,8 @@ export function projectStudioPlayer(
       edgeIds: ids(canonicalGraph.edges),
       behaviorDefinitionIds: ids(definitions),
       controlIds: ids(project.exploreControls),
-      scenarioIds: ids(canonicalGraph.simulation?.scenarios),
+      scenarioIds: retainedModelScenarioIds,
+      ...(retainedModelScenarioIds.length ? { exposedScenarioIds } : {}),
       ...(physicsScenarios.length ? { physicsScenarioIds: ids(physicsScenarios) } : {}),
     },
   };
@@ -929,6 +954,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
       'formatVersion',
       'graph',
       'exposedControlIds',
+      'exposedScenarioIds',
       'exposedPhysicsScenarioIds',
       'options',
     ],
@@ -943,6 +969,21 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
   const options = readOptions(input.options, project, graph.simulation);
   const controls = project.exploreControls ?? [];
   const exposed = selectedIds(input.exposedControlIds, index(controls), 'Explore control');
+  // Original archives publish every retained model scenario and have no explicit exposure list.
+  const exposedModel =
+    input.exposedScenarioIds === undefined
+      ? undefined
+      : selectedIds(
+          input.exposedScenarioIds,
+          index(graph.simulation?.scenarios),
+          'viewer model scenario',
+        );
+  requireValue(
+    exposedModel === undefined ||
+      options.scenarioId === undefined ||
+      exposedModel.has(options.scenarioId),
+    'Expose the starting model scenario to the Player audience.',
+  );
   const retainedPhysics = index(project.physicsScenarios);
   const exposedPhysics =
     input.exposedPhysicsScenarioIds === undefined
@@ -984,7 +1025,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
     [...(project.behaviorInstances ?? []), ...(project.frameBehaviors ?? [])],
     studio.declaredParameters,
   );
-  const publishedScenarios = scenarioIds(project, options);
+  const publishedScenarios = retainedScenarioIds(project, options, exposedModel);
   const native = modelSources(graph, project, options, publishedScenarios);
   const nativeParameters = nativeParameterNames(library.definitions, native.definitions);
   assertDeclaredParameters(library.bindings, nativeParameters);
@@ -1030,6 +1071,7 @@ export function validateStudioPlayerContent(value: unknown): StudioPlayerContent
     formatVersion: 1,
     graph,
     exposedControlIds: [...exposed],
+    ...(exposedModel ? { exposedScenarioIds: [...exposedModel] } : {}),
     ...(exposedPhysics.size < retainedPhysics.size
       ? { exposedPhysicsScenarioIds: [...exposedPhysics] }
       : {}),

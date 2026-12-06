@@ -136,7 +136,7 @@ In the local Studio preview, choose **Collections → Save selection** in Cast. 
 
 Open the destination project and choose **Collections → Import from collection**. Select the collection, then select an item to preview its contents and references. Check the entries to import. If a selected button has a Score target, pick its destination marker. Choose **Import selected** to copy the entries in one undoable edit. Each copy has its own identity in the destination, and conflicting names get a suffix.
 
-**References to review** lists IDs used in Behavior event comparisons, including body and collider IDs. **Missing in destination** marks an ID the destination project does not have. Set reference parameters when attaching the copy and update IDs written directly in the source in **Code** before approving and enabling the Behavior. The project export includes copied image originals and exact Behavior sources.
+**References to review** lists known IDs used in physics and Explore commands and in Behavior event comparisons. **Missing in destination** marks an ID the destination project does not have. Set reference parameters when attaching the copy and update IDs written in the source in **Code** before approving and enabling the Behavior. The project export includes copied image originals and exact Behavior sources.
 
 If another tab replaces the workspace from a backup while **Collections** is open, close and reopen it to use the restored collection catalog.
 
@@ -166,7 +166,7 @@ A step set to **Reset to scenario** starts a fresh Score run. Studio keeps the c
 
 In Studio, create the controls you need under **Edit Explore controls** and select them in the Explain step settings. A step with controls can play the model without a Score marker. Select **Pause for experiment** to hold playback while you try a control. Clear it to start or resume playback when entering the step. Changes apply to the captured run and leave the saved starting values intact.
 
-When a saved Score is **Ready**, you can apply Explore values before you play. The opening frame and its cues wait for **Play**.
+You can apply Explore values while an authored Score is **Ready** or paused. The frame and cues stay in place until you choose **Play**. A paused Score continues with the remaining time on its current frame.
 
 Include those controls when exporting the Player package. An experiment step can run without a Score marker. If **Pause for experiment** is set, choose **Play** to advance the model. **Reset** returns to the first step with its saved starting values and playback setting and clears any Explore edits you have yet to apply. Open **Model assumptions** by the experiment to read the description included with the model.
 
@@ -195,6 +195,8 @@ Open **Animation tracks** under an included Stage placement to review its publis
 Expand **Viewer controls** and **Internal controls** to read the Explore help text, starting values, numeric limits and increments, and choice labels and values carried in the ZIP.
 
 Expand **Included particle attributes** to see the Base values and scenario overrides carried in the ZIP, along with the source nodes that emit each particle type.
+
+Use **Start scenario** and **Additional model scenarios** to choose which model variants the audience can select in Free play. The audience can also run the Base scenario. Expand **Published model scenarios** to check those choices and see which variants the ZIP keeps for Explain steps.
 
 If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download. **Cancel** during validation ends the pending preview. An audience tab that has opened successfully keeps playing the reviewed version independently.
 

@@ -195,7 +195,7 @@ function* studioReferenceOperands(
   }
 }
 
-function studioBodyOperands(program: BehaviorProgram) {
+export function studioBodyOperands(program: BehaviorProgram) {
   return studioReferenceOperands(program, (statement) =>
     statement.kind === 'physics' || statement.kind === 'physicsMembership'
       ? statement.bodyId
@@ -203,7 +203,7 @@ function studioBodyOperands(program: BehaviorProgram) {
   );
 }
 
-function studioExploreOperands(program: BehaviorProgram) {
+export function studioExploreOperands(program: BehaviorProgram) {
   return studioReferenceOperands(program, (statement) =>
     statement.kind === 'setExploreControl' ? statement.control : undefined,
   );

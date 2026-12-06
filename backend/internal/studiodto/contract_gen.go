@@ -1920,6 +1920,7 @@ type StudioPlayerSelection struct {
 	ControlIDs         []string  `json:"controlIds"`
 	ExplainStepIDs     []string  `json:"explainStepIds"`
 	PhysicsScenarioIDs *[]string `json:"physicsScenarioIds,omitempty"`
+	ScenarioIDs        *[]string `json:"scenarioIds,omitempty"`
 	SceneIDs           []string  `json:"sceneIds"`
 }
 

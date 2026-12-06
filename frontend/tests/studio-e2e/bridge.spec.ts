@@ -6926,6 +6926,149 @@ test('keeps authored Score Ready while applying Explore values through Studio, R
   }
 });
 
+test('keeps a started Score paused during Explore edits through Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = createStudioExploreExample('queue');
+  graph.diagram.name = 'Explore during paused playback';
+  const project = getStudioProject(graph)!;
+  const [load] = project.exploreControls!;
+  const scene = { id: randomUUID(), name: 'Checkout', frameCount: 30 };
+  const marker = { id: randomUUID(), sceneId: scene.id, name: 'Opening', frame: 0 };
+  const cueId = randomUUID();
+  const step = {
+    id: randomUUID(),
+    title: 'Pause at opening',
+    instruction: 'Adjust offered load.',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: marker.id, mode: 'continue' as const },
+    pauseForExperiment: true,
+    exploreControlIds: [load.id],
+  };
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...project,
+      scenes: [scene],
+      markers: [marker],
+      cues: [
+        { id: cueId, sceneId: scene.id, frame: 1, action: { kind: 'wait', signal: 'continue' } },
+      ],
+      tempoPoints: [{ id: randomUUID(), sceneId: scene.id, frame: 0, rate: 4 }],
+      explainSteps: [step],
+    }),
+  };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'explore-during-paused-playback.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const diagramId = graph.diagram.id;
+    const studio = `/diagrams/${diagramId}/studio`;
+    const player = page.getByRole('region', { name: 'Diagram player', exact: true });
+    const experimentPaused = player.getByText('Experiment paused', { exact: true });
+    const saved = await rest<StudioDocument>(studio);
+    expect(
+      await rest('/presentation/open', 'POST', { diagramId, source: 'explain', stepId: step.id }),
+    ).toMatchObject({
+      status: 'paused',
+      explainStepId: step.id,
+    });
+    await expect(experimentPaused).toBeVisible();
+    const { activeRunId } = await rest<StudioDocument>(studio);
+    expect(activeRunId).toBeDefined();
+    const run = `${studio}/runs/${activeRunId}`;
+    const controls = `${run}/controls`;
+    const read = () => rest<Run>(run);
+    const initial = (await read()).state!;
+    expect(initial).toMatchObject({
+      status: 'paused',
+      tick: 0,
+      score: {
+        started: true,
+        position: { sceneId: scene.id, frame: 0 },
+        nextBoundaryTick: 25,
+        waits: [],
+      },
+    });
+    for (const [index, send] of [
+      rest,
+      mcp,
+      undefined,
+      rest,
+      mcp,
+      undefined,
+      rest,
+      mcp,
+      undefined,
+    ].entries()) {
+      const value = index % 2 === 0 ? 5400 : 3600;
+      const tick = (index + 1) * 3;
+      const intent = { kind: 'explore-set', controlId: load.id, value };
+      if (send) {
+        await send(controls, 'POST', intent);
+      } else {
+        await player
+          .getByRole('spinbutton', { name: 'Offered load value', exact: true })
+          .fill(String(value));
+        await player.getByRole('button', { name: 'Apply Offered load', exact: true }).click();
+      }
+      await expect
+        .poll(async () => (await read()).state?.inputs.at(-1))
+        .toMatchObject({
+          tick,
+          sequence: index + 1,
+          intent,
+        });
+      const paused = (await read()).state!;
+      expect(paused).toMatchObject({
+        status: 'paused',
+        tick,
+        explore: { values: { [load.id]: value } },
+      });
+      expect(paused.score).toEqual({ ...initial.score, nextBoundaryTick: tick + 25 });
+      expect(paused.trace).toEqual(initial.trace);
+      await expect(experimentPaused).toBeVisible();
+    }
+    const paused = (await read()).state!;
+    expect(paused.tick).toBe(27);
+    for (const send of [rest, mcp]) {
+      expect((await send<Run>(controls, 'POST', { kind: 'replay' })).state).toEqual(paused);
+    }
+
+    await rest(controls, 'POST', { kind: 'play' });
+    await expect
+      .poll(async () => (await read()).state?.score.waits)
+      .toMatchObject([{ cueId, signal: 'continue' }]);
+    const played = await mcp<Run>(controls, 'POST', { kind: 'pause' });
+    expect(played.state?.trace.slice(initial.trace.length)).toMatchObject([
+      { kind: 'arrival', tick: 52, via: 'automatic', position: { sceneId: scene.id, frame: 1 } },
+      { kind: 'cue', tick: 52, cueId },
+    ]);
+    expect((await mcp<Run>(controls, 'POST', { kind: 'replay' })).state).toEqual(played.state);
+    expect((await rest<StudioDocument>(studio)).baseVersion).toBe(saved.baseVersion);
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('replays a markerless redundancy run exactly through REST and MCP', async ({
   page,
   playwright,
@@ -10807,6 +10950,121 @@ test('REST and MCP prepare one Player package for local review of the exact save
       expect(await pendingPackage()).toBeUndefined();
       expect(downloads).toEqual([file.suggestedFilename()]);
     });
+  } finally {
+    await request.dispose();
+  }
+});
+
+test('prepares the same audience model scenario scope through REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const fixture: StudioEnvelope = JSON.parse(await readFile(queue, 'utf8'));
+  const { graph } = fixture;
+  const project = authored(fixture);
+  const [opening, ...additional] = ['opening', 'average', 'surge'].map((id) => ({
+    id,
+    name: `Free play ${id}`,
+    overrides: {},
+  }));
+  const guided = { id: 'guided', name: 'Guided comparison', overrides: {} };
+  const omitted = { id: 'private', name: 'Private comparison', overrides: {} };
+  graph.simulation!.scenarios = [opening, ...additional, guided, omitted];
+  const step = {
+    id: randomUUID(),
+    title: 'Run the guided comparison',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: project.markers![0].id, mode: 'reset' as const, scenarioId: guided.id },
+    pauseForExperiment: true,
+  };
+  project.explainSteps = [step];
+
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'player-model-scenario-scope.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const prepare = `${studio}/player-packages/prepare`;
+    const saved = await rest<StudioDocument>(studio);
+    const scenarioIds = additional.map(({ id }) => id);
+    const proposal = {
+      baseVersion: saved.baseVersion,
+      selection: {
+        sceneIds: [project.scenes[0].id],
+        explainStepIds: [step.id],
+        controlIds: [],
+        scenarioIds,
+      },
+      options: { seed: 42, durationSeconds: 8, scenarioId: opening.id },
+    };
+    const archives = [];
+    for (const [send, verify] of [
+      [rest, mcp],
+      [mcp, rest],
+    ] as const) {
+      for (const invalid of [[scenarioIds[0], scenarioIds[0]], ['missing-variant']]) {
+        await send(
+          prepare,
+          'POST',
+          {
+            ...proposal,
+            selection: { ...proposal.selection, scenarioIds: invalid },
+          },
+          422,
+        );
+        expect(await verify<StudioDocument>(studio)).toEqual(saved);
+      }
+      const prepared = await send<StudioPlayerPackageSummary>(prepare, 'POST', proposal);
+      expect(await verify<StudioDocument>(studio)).toEqual({
+        ...saved,
+        preparedPlayerPackage: prepared,
+      });
+      const title = 'Review prepared Player package';
+      await page.getByRole('button', { name: 'Window', exact: true }).click();
+      await page.getByRole('button', { name: title, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: title, exact: true });
+      const downloading = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Download Player package', exact: true }).click();
+      const bytes = await readFile((await (await downloading).path())!);
+      expect(bytes.byteLength).toBe(prepared.archiveBytes);
+      const files = unzipSync(bytes);
+      const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'));
+      const content = JSON.parse(Buffer.from(files['content.json']).toString('utf8'));
+      expect(manifest.revision.version).toBe(saved.baseVersion);
+      expect(manifest.runtime.id).toBe(prepared.runtimeId);
+      expect(createHash('sha256').update(files['content.json']).digest('hex')).toBe(
+        manifest.content.sha256,
+      );
+      expect(content.exposedScenarioIds).toEqual([opening.id, ...scenarioIds]);
+      expect(content.graph.simulation.scenarios.map(({ id }: { id: string }) => id)).toEqual([
+        opening.id,
+        ...scenarioIds,
+        guided.id,
+      ]);
+      expect(content.graph.diagram.settings.studio.explainSteps[0].score.scenarioId).toBe(
+        guided.id,
+      );
+      expect(await verify<StudioDocument>(studio)).toEqual(saved);
+      archives.push({ manifest, content });
+    }
+    expect(archives[1]).toEqual(archives[0]);
   } finally {
     await request.dispose();
   }

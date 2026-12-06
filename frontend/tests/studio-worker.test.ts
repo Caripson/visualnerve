@@ -182,6 +182,52 @@ describe('Studio worker boundary adapter', () => {
     expect(run.state().trace[0]).toMatchObject({ kind: 'arrival', tick: 4, via: 'start' });
   });
 
+  it('resumes the remaining Score frame interval after paused Explore advances the model', () => {
+    const config = capture([cueAtNormal(1)]);
+    config.project.exploreControls = [rateControl];
+    const run = new StudioWorkerRun(config);
+    const history = new StudioReplayHistory();
+    history.apply(run, { kind: 'studio-play' });
+    expect(run.advance(90)).toBe(true);
+    history.apply(run, { kind: 'studio-pause' });
+    const initial = run.state();
+    expect(initial.score).toMatchObject({ position: normal(0), nextBoundaryTick: 100 });
+    for (const [index, value] of [180_000, 90_000, 180_000, 90_000].entries()) {
+      expect(
+        history.apply(run, {
+          kind: 'studio-input',
+          intent: { kind: 'explore-set', controlId: rateControl.id, value },
+        }),
+      ).toBe(93 + index * 3);
+    }
+    const paused = run.state();
+    expect(paused).toMatchObject({
+      status: 'paused',
+      tick: 102,
+      score: { ...initial.score, nextBoundaryTick: 112 },
+      trace: initial.trace,
+    });
+    expect(paused.score).toEqual({ ...initial.score, nextBoundaryTick: 112 });
+
+    const replay = history.prepare(run);
+    let verified = false;
+    for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+    expect(verified).toBe(true);
+    expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+
+    for (const resumed of [run, replay.candidate]) {
+      resumed.play();
+      expect(resumed.advance(111)).toBe(true);
+      expect(resumed.state().score).toEqual(paused.score);
+      expect(resumed.advance(112)).toBe(true);
+      expect(resumed.state().trace.slice(initial.trace.length)).toMatchObject([
+        { kind: 'arrival', via: 'automatic', tick: 112, position: normal(1) },
+        { kind: 'cue', cueId: 'arm', tick: 112 },
+      ]);
+    }
+    expect(replay.candidate.state()).toEqual(run.state());
+  });
+
   it('replays commands admitted during sliced native work and preserves the paused input queue', () => {
     const config = capture();
     config.project.scenes[0].frameCount = 2;
@@ -1302,7 +1348,7 @@ describe('Studio mode on the actual simulation worker protocol', () => {
     expect(edited).toMatchObject({
       status: 'paused',
       tick: 3,
-      score: paused.score,
+      score: { ...paused.score, nextBoundaryTick: paused.score.nextBoundaryTick! + 3 },
       trace: paused.trace,
       pendingInputs: 2,
       inputs: [{ tick: 3, sequence: 1, intent: edit }],

@@ -13,6 +13,7 @@ import { getStudioProject, type StudioExploreControl, type StudioProjectV1 } fro
 import { formatStudioExploreValue } from './explore-controls';
 import {
   studioPlayerExposedControls,
+  studioPlayerExposedScenarios,
   studioPlayerStepControls,
   type StudioPlayerRunOptions,
   type StudioPlayerSelection,
@@ -115,6 +116,31 @@ function PackageData({ reviewed }: { reviewed: ReviewedStudioPlayerPackage }) {
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Inspect package data and manifest</summary>
       {data && <pre>{data}</pre>}
+    </details>
+  );
+}
+
+function PackageModelScenarios({ content }: Pick<ReviewedStudioPlayerPackage, 'content'>) {
+  const [open, setOpen] = useState(false);
+  const scenarios = content.graph.simulation?.scenarios;
+  if (!scenarios?.length) return null;
+  const start = scenarios.find(({ id }) => id === content.options.scenarioId);
+  const exposed = open ? new Set(studioPlayerExposedScenarios(content).map(({ id }) => id)) : null;
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Published model scenarios ({scenarios.length})</summary>
+      {exposed && (
+        <>
+          <p>Start model scenario · {start?.name ?? 'Base scenario'}</p>
+          <ul>
+            {scenarios.map(({ id, name }) => (
+              <li key={id}>
+                <strong>{name}</strong> · {exposed.has(id) ? 'Free play' : 'Explain only'}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </details>
   );
 }
@@ -678,6 +704,7 @@ export function StudioPlayerExportDialog({
                 <p>{modelAssumptions}</p>
               </details>
             )}
+            <PackageModelScenarios content={reviewed.content} />
             <StudioPlayerModelContentReview graph={reviewed.content.graph} />
             {model && <StudioPlayerParticleAttributesReview model={model} />}
             <PackageExploreValues scope="Viewer" controls={viewerControls} />
@@ -802,6 +829,14 @@ export function StudioPlayerExportDialog({
                 </select>
               </Field>
             )}
+            <PickList
+              title="Additional model scenarios"
+              items={(graph.simulation?.scenarios ?? [])
+                .filter(({ id }) => id !== scenarioId)
+                .map(({ id, name }) => ({ id, label: name }))}
+              selected={selection.scenarioIds ?? []}
+              onChange={(scenarioIds) => setSelection({ ...selection, scenarioIds })}
+            />
             {!!project.physicsScenarios?.length && (
               <Field title="Start physics scenario">
                 <select

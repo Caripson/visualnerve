@@ -24,6 +24,7 @@ import { removeStudioMarker } from '../src/studio/score-authoring';
 import {
   createStudioPlayerCapture,
   projectStudioPlayer,
+  studioPlayerExposedScenarios,
   validateStudioPlayerContent,
 } from '../src/studio/player/document';
 import queueFixture from './fixtures/studio/queue-behaviors.json?raw';
@@ -723,6 +724,14 @@ it('keeps canonical native topology, script-only controls and the selected scena
   );
   expect(content.graph.simulation?.nodes[0].metadata).toBeUndefined();
   expect(content.graph.simulation?.scenarios.map(({ id }) => id)).toEqual(['rush', 'quiet']);
+  expect(content.exposedScenarioIds).toEqual(['rush']);
+  expect(studioPlayerExposedScenarios(content).map(({ id }) => id)).toEqual(['rush']);
+  expect(() => validateStudioPlayerContent({ ...content, exposedScenarioIds: ['quiet'] })).toThrow(
+    'starting model scenario',
+  );
+  expect(() =>
+    validateStudioPlayerContent({ ...content, exposedScenarioIds: ['rush', 'rush'] }),
+  ).toThrow('only once');
   expect(content.graph.simulation?.scenarios[1].overrides.behaviors).toEqual({
     [watcher.id]: { enabled: false },
   });
@@ -783,6 +792,12 @@ it('validates reserve closing against scenarios retained by published Explain st
   expect(() =>
     projectStudioPlayer(graph, { ...selection, explainStepIds: [step.id] }, options),
   ).toThrow('Player reserve closing needs enabled native Behaviors for “Without watchers”.');
+  expect(() =>
+    projectStudioPlayer(graph, { ...selection, scenarioIds: [scenario.id] }, options),
+  ).toThrow('Player reserve closing needs enabled native Behaviors for “Without watchers”.');
+  expect(() =>
+    projectStudioPlayer(graph, { ...selection, scenarioIds: ['unknown'] }, options),
+  ).toThrow('Missing model scenario ID');
 });
 
 it('pins the whole solver capture including a collider without Stage art and reuses the actual physics worker', () => {

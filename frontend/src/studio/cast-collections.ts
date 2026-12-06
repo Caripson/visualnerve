@@ -18,7 +18,11 @@ import {
   studioBehaviorEventReferences,
   type StudioBehaviorEventTarget,
 } from './behavior-reference-remap';
-import { studioBehaviorStatements } from './behavior-references';
+import {
+  studioBehaviorStatements,
+  studioBodyOperands,
+  studioExploreOperands,
+} from './behavior-references';
 import {
   emptyStudioProject,
   getStudioProject,
@@ -298,7 +302,9 @@ type Operand = Extract<
 
 function behaviorReferences(
   { name, source, draftSource, version }: BehaviorDefinition,
-  destinationIds: Record<StudioBehaviorEventTarget, ReadonlySet<string>>,
+  destinationIds: Record<StudioBehaviorEventTarget, ReadonlySet<string>> & {
+    exploreControls: ReadonlySet<string>;
+  },
 ) {
   const references = new Map<string, StudioCastCollectionBehaviorReference>();
   for (const [text, draft] of [
@@ -334,12 +340,27 @@ function behaviorReferences(
       const value = parameters.get(name)?.defaultValue;
       return typeof value === 'string' ? value : undefined;
     };
-    const operand = (kind: ReferenceKind, target: Operand) => {
-      if (target.kind === 'parameter') add(kind, target.name, stringDefault(target.name));
+    const operand = (kind: ReferenceKind, target: Operand, destinations?: ReadonlySet<string>) => {
+      const report = (name: string, value?: string) =>
+        add(
+          kind,
+          name,
+          value,
+          destinations !== undefined &&
+            value !== undefined &&
+            uuid.test(value) &&
+            !destinations.has(value),
+        );
+      if (target.kind === 'parameter') report(target.name, stringDefault(target.name));
       else if (target.kind === 'literal' && typeof target.value === 'string')
-        add(kind, target.value, target.value);
-      else if (target.kind === 'property' || target.kind === 'local')
-        add(kind, target.kind === 'property' ? target.name : 'Computed value');
+        report(target.value, target.value);
+      else if (target.kind === 'property') {
+        const initial = destinations
+          ? program.properties?.find(({ name }) => name === target.name)?.initialValue
+          : undefined;
+        report(target.name, typeof initial === 'string' ? initial : undefined);
+      } else if (target.kind === 'local') report('Computed value');
+      else if (target.kind === 'field' && destinations) report(target.name);
     };
     for (const { name, type } of program.parameters)
       if (type === 'node' || type === 'resource') add(type, name, stringDefault(name));
@@ -351,13 +372,6 @@ function behaviorReferences(
             break;
           case 'spriteSend':
             add('sprite', statement.target.name);
-            break;
-          case 'physics':
-          case 'physicsMembership':
-            operand('body', statement.bodyId);
-            break;
-          case 'setExploreControl':
-            operand('control', statement.control);
             break;
           case 'openReserve':
             operand('resource', statement.resource);
@@ -374,6 +388,10 @@ function behaviorReferences(
         }
       }
     }
+    for (const target of studioBodyOperands(program))
+      operand('body', target, destinationIds.bodies);
+    for (const target of studioExploreOperands(program))
+      operand('control', target, destinationIds.exploreControls);
     if (version === BEHAVIOR_STUDIO_VERSION)
       for (const { target, literals, parameters } of studioBehaviorEventReferences(program)) {
         const kind = eventReferenceKinds[target];
@@ -407,6 +425,7 @@ export function previewStudioCastCollectionImport(
   const markers = new Map(collection.markers.map((marker) => [marker.id, marker]));
   const destinationIds = {
     bodies: new Set(project.bodies?.map(({ id }) => id)),
+    exploreControls: new Set(project.exploreControls?.map(({ id }) => id)),
     colliders: new Set(project.bodies?.map(({ collider }) => collider.id)),
     sprites: new Set(project.sprites.map(({ id }) => id)),
     scenes: new Set(project.scenes.map(({ id }) => id)),

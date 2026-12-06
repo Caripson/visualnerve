@@ -707,6 +707,9 @@ func TestStudioPlayerPackagePreparationContract(t *testing.T) {
 		}
 	}
 	selection := schemas["StudioPlayerSelection"].(map[string]any)["properties"].(map[string]any)
+	if selection["scenarioIds"] == nil {
+		t.Fatal("Player preparation must expose selection of model scenarios for Free play")
+	}
 	for field, value := range selection {
 		array := value.(map[string]any)
 		id := array["items"].(map[string]any)
@@ -716,7 +719,11 @@ func TestStudioPlayerPackagePreparationContract(t *testing.T) {
 			}
 			continue
 		}
-		if array["uniqueItems"] != true || id["type"] != "string" || id["minLength"] != float64(1) || id["maxLength"] != float64(200) || id["format"] != nil {
+		maxLength := float64(200)
+		if field == "scenarioIds" {
+			maxLength = 300
+		}
+		if array["uniqueItems"] != true || id["type"] != "string" || id["minLength"] != float64(1) || id["maxLength"] != maxLength || id["format"] != nil {
 			t.Fatal("Player selection must use unique saved IDs, including imported aliases", array)
 		}
 	}
