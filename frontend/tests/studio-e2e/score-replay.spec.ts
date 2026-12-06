@@ -1,7 +1,18 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-import type { StudioReplayVerification, StudioWorkerUpdate } from '../../src/simulation/protocol';
+import type {
+  StudioReplayVerification,
+  StudioWorkerCommand,
+  StudioWorkerUpdate,
+} from '../../src/simulation/protocol';
 import { authored, exportStudio, openWorkspace } from './fixtures';
+import {
+  actor,
+  approveScriptedStageSource,
+  highlightedStageFixture,
+  openScriptedStage,
+  scriptedStageFixture,
+} from './scripted-stage';
 
 const fixture = fileURLToPath(new URL('../fixtures/studio/queue-score.json', import.meta.url));
 
@@ -104,4 +115,106 @@ test('cancels a delayed Score replay and ignores another stale result after Rese
   const current = await exportStudio(page);
   expect(authored(current)).toEqual(authored(original));
   expect(current.graph.simulation).toEqual(original.graph.simulation);
+});
+
+interface LifecycleProbe {
+  starts: number;
+  stops: number;
+  resets: number;
+  activations: number;
+  errors: string[];
+  state?: Extract<StudioWorkerUpdate, { kind: 'studio-state' }>['state'];
+}
+
+type LifecycleWindow = Window & { studioLifecycle?: LifecycleProbe };
+
+test('preserves physics and Behavior activation over 100 Play, Pause and Reset cycles', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const project = scriptedStageFixture();
+  const { physics, bodies } = authored(highlightedStageFixture().envelope);
+  Object.assign(authored(project.envelope), { physics, bodies });
+
+  await page.addInitScript(() => {
+    const observed: LifecycleProbe = { starts: 0, stops: 0, resets: 0, activations: 0, errors: [] };
+    (window as LifecycleWindow).studioLifecycle = observed;
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      private startedStudio = false;
+
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', ({ data }: MessageEvent<StudioWorkerUpdate>) => {
+          if (data.kind === 'studio-state') observed.state = data.state;
+          else if (data.kind === 'error') observed.errors.push(data.message);
+          else if (data.kind === 'studio-activation-result') {
+            if ('error' in data) observed.errors.push(data.error.message);
+            else observed.activations++;
+          }
+        });
+      }
+
+      postMessage(
+        data: StudioWorkerCommand,
+        options?: Transferable[] | StructuredSerializeOptions,
+      ) {
+        if (data.kind === 'studio-start') {
+          this.startedStudio = true;
+          observed.starts++;
+        }
+        if (data.kind === 'studio-reset') observed.resets++;
+        if (Array.isArray(options)) super.postMessage(data, options);
+        else super.postMessage(data, options);
+      }
+
+      terminate() {
+        if (this.startedStudio) observed.stops++;
+        super.terminate();
+      }
+    };
+  });
+
+  await openScriptedStage(page, project);
+  await approveScriptedStageSource(page, project);
+  const original = await exportStudio(page);
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const button = (name: string) => score.getByRole('button', { name, exact: true });
+  const status = (name: string) => score.getByText(name, { exact: true });
+  const stage = page.locator('.studio-dock-stage');
+  await stage.getByRole('button', { name: 'Preview Stage', exact: true }).click();
+  const activate = stage.getByRole('button', { name: `Activate ${actor}`, exact: true });
+  const sprite = stage.locator(`[data-sprite-id="${project.spriteId}"]`);
+  const state = () => page.evaluate(() => (window as LifecycleWindow).studioLifecycle?.state);
+
+  for (let cycle = 1; cycle <= 100; cycle++) {
+    await button('Play').click();
+    await expect(status('Waiting for opening')).toBeVisible();
+    await activate.press('Enter');
+    await expect(status('Waiting for detail')).toBeVisible();
+    await expect(sprite).toHaveCSS('opacity', '0.81');
+    await button('Pause').click();
+    await expect(status('Paused')).toBeVisible();
+    expect((await state())?.inputs, `Cycle ${cycle} activation journal`).toMatchObject([
+      { intent: { kind: 'sprite-activate', spriteId: project.spriteId, input: 'keyboard' } },
+    ]);
+    await button('Reset').click();
+    await expect(status('Ready')).toBeVisible();
+    await expect(sprite).toHaveCSS('opacity', '1');
+    expect((await state())?.inputs, `Cycle ${cycle} reset journal`).toEqual([]);
+  }
+
+  expect((await state())?.score.position.frame).toBe(0);
+  await button('Stop run').click();
+  await expect(button('Stop run')).toHaveCount(0);
+  const counts = await page.evaluate(() => {
+    const observed = (window as LifecycleWindow).studioLifecycle;
+    if (!observed) throw new Error('The Studio worker observer is not installed.');
+    const { starts, stops, resets, activations, errors } = observed;
+    return { starts, stops, resets, activations, errors };
+  });
+  expect(counts).toEqual({ starts: 1, stops: 1, resets: 100, activations: 100, errors: [] });
+  const persisted = await exportStudio(page);
+  expect(authored(persisted)).toEqual(authored(original));
+  expect(persisted.graph.simulation).toEqual(original.graph.simulation);
 });

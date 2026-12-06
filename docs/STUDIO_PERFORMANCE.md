@@ -164,6 +164,8 @@ Kandidaten visade omkring 30 Score-uppdateringar per sekund i alla fem försök.
 
 Browserprovet slutförde 100 Play/Pause/Reset i samma session för var och en av editor och Player. Editorns rendererheap efter GC gick från 28,5 MB före uppspelning till 34,5 MB efter cykel 100. Player gick från 4,8 till 6,8 MB. Efter första cykeln var värdena 29,1 respektive 6,2 MB. [Browsercykler](acceptance/studio-browser-lifecycle.json)
 
+Den kompilerade Studio-sviten kör också 100 cykler med fysik och en riktig Stage-aktivering i varje cykel. Provet kontrollerar att Behavior-hanteraren körs en gång, att återställning tömmer indatajournalen och återställer bilden samt att **Stop run** stänger den enda simuleringsworkern. Det sparade projektet jämförs före och efter körningen. [Cykelprovet](../frontend/tests/studio-e2e/score-replay.spec.ts)
+
 Node 22.23.5 körde 100 separata start-, paus-, återställnings- och stängningscykler genom den riktiga Studio-schemaläggaren. Fysikprovet använde tre fasta hinder och fem försök per belastning. Solvertid anges som medianen av p95 per fysiksteg. Schematiden avser arbetet som krävdes för att avancera 20 logiska sekunder, inklusive solvern.
 
 | Dynamiska cirklar | Totalt antal kroppar | Schematid, ms | Solversteg p95, ms |
