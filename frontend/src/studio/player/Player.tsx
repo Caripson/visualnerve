@@ -93,6 +93,7 @@ function PlayerSession({
   const [panel, setPanel] = useState<'free' | 'explain'>(canPlayFree ? 'free' : 'explain');
   const sourceListSummary = useRef<HTMLElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
+  const playbackControls = useRef<HTMLDivElement>(null);
   const explainStepPicker = useRef<HTMLSelectElement>(null);
   const focusPlayAfterStop = useRef(false);
   const presentation = useMemo(
@@ -343,7 +344,7 @@ function PlayerSession({
   return (
     <section className="standalone-player" aria-label="Studio Player">
       <StudioScoreAudio clips={media.audio} />
-      <StudioMediaStatus />
+      <StudioMediaStatus focusFallback={playbackControls} />
       <header className="standalone-player-title">
         <h1>{graph.diagram.name}</h1>
         {canPlayFree && steps.length > 0 && (
@@ -420,7 +421,13 @@ function PlayerSession({
           {errorText}
         </p>
       )}
-      <div className="standalone-player-transport" role="group" aria-label="Playback">
+      <div
+        ref={playbackControls}
+        tabIndex={-1}
+        className="standalone-player-transport"
+        role="group"
+        aria-label="Playback"
+      >
         <div className="standalone-player-tools">
           {/* Keep focus on the last action as it becomes unavailable, while skipping it on Tab. */}
           <button

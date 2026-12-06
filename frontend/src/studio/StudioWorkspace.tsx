@@ -4122,7 +4122,12 @@ function StudioWorkspaceView({
           sceneId={scene.id}
           snapshot={live?.score}
           capture={
-            run && { id: run.id, resetRevision: run.resetRevision, start: run.opening.start }
+            run && {
+              id: run.id,
+              resetRevision: run.resetRevision,
+              start: run.opening.start,
+              project: run.project,
+            }
           }
           modelTick={live?.tick}
           pendingInputs={live?.pendingInputs}

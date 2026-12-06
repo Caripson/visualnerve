@@ -632,11 +632,22 @@ test('ends selected sprite spans on the playhead with one undoable edit', async 
   const score = page.getByRole('region', { name: 'Score panel', exact: true });
   const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
   const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const multiple = score.getByRole('button', { name: 'Select multiple spans', exact: true });
   const endAtPlayhead = page.getByRole('menuitem', { name: 'Set End to Playhead', exact: true });
   const spanButton = (id: string) => score.locator(`[data-span-id="${id}"]`).getByRole('button');
 
+  for (const [control, label] of [
+    [edit, 'Edit Score'],
+    [multiple, 'Select multiple spans'],
+  ] as const) {
+    await expect(control.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await expect(control).toHaveAttribute('title', label);
+    await expect(control).toHaveText('');
+  }
   await spanButton(short.id).press('Enter');
-  await score.getByRole('button', { name: 'Select multiple spans', exact: true }).press('Enter');
+  await expect(multiple).toHaveAttribute('aria-pressed', 'false');
+  await multiple.press('Enter');
+  await expect(multiple).toHaveAttribute('aria-pressed', 'true');
   await spanButton(long.id).press('Enter');
   await ruler.press('PageUp');
   await expect(ruler).toHaveAttribute('aria-valuenow', '10');

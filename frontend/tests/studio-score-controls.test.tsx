@@ -76,7 +76,7 @@ it.each([
   { opening: 'a removed marker', start: { markerId: 'no-longer-saved' } },
 ])('keeps $opening separate from the scene start option', ({ start }) => {
   const props = controlsProps();
-  const capture = { id: 'existing', resetRevision: 0, start };
+  const capture = { id: 'existing', resetRevision: 0, start, project: props.project };
   const ready = snapshot({ started: false });
   const { rerender } = render(
     <StudioScoreControls {...props} capture={capture} snapshot={ready} />,
@@ -95,6 +95,41 @@ it.each([
   );
   fireEvent.click(play);
   expect(props.onPlay).toHaveBeenLastCalledWith(undefined);
+});
+
+it('uses captured scene names after a saved scene is removed and hides markers absent from the capture', () => {
+  const props = controlsProps();
+  const captured = { id: 'existing', resetRevision: 0, project: props.project };
+  const project = {
+    ...props.project,
+    scenes: props.project.scenes.filter(({ id }) => id === sceneId),
+    markers: props.project.markers?.filter((marker) => marker.sceneId === sceneId),
+    cues: [],
+  };
+  const atDeletedScene = snapshot({ position: { sceneId: 'later', frame: 18 } });
+  const { rerender } = render(
+    <StudioScoreControls
+      {...props}
+      project={project}
+      capture={captured}
+      snapshot={atDeletedScene}
+    />,
+  );
+  const chooser = screen.getByRole('combobox', { name: 'Score marker' });
+  expect(
+    within(chooser).getByRole('option', { name: 'Later · Rush hour · frame 18' }),
+  ).toBeVisible();
+  expect(screen.getByText('Live frame 18 · Later')).toBeVisible();
+
+  rerender(
+    <StudioScoreControls
+      {...props}
+      capture={{ ...captured, project: { scenes: props.project.scenes } }}
+      snapshot={snapshot()}
+    />,
+  );
+  expect(within(chooser).getAllByRole('option')).toHaveLength(1);
+  expect(within(chooser).getByRole('option', { name: 'Choose marker' })).toBeVisible();
 });
 
 it('routes Pause and Reset independently of Hold, Resume, Next and Goto', () => {

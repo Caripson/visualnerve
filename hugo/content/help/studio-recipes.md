@@ -93,7 +93,7 @@ end
 
 Choose an earlier, different frame to make a repeat take time. A cue chain that keeps jumping within one boundary hits the Score hop limit. [Read and recover from diagnostics](/help/visual-nerve-script/#studio-diagnostics-and-recovery)
 
-In **Markers and cues**, use the pencil to edit a saved marker or cue and the trash can to remove it.
+In **Markers and cues**, use the pencil to edit a saved marker or cue and the trash can to remove it. During playback or pause, **Score marker** shows the names and frames captured when that run started. Stop the run and choose **Play** to use edits and new markers.
 
 ## Bind a sprite to a model value
 

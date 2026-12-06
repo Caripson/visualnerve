@@ -164,6 +164,74 @@ async function dropFile(
   }
 }
 
+test('imports widescreen MP4 Cast originals across browser dimension rounding', async ({
+  page,
+}) => {
+  const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  // Synthetic 720×480 H.264 with 40:33 pixel aspect ratio, generated from FFmpeg's color source.
+  const videoFile = fileURLToPath(
+    new URL('../fixtures/studio/widescreen-original.mp4', import.meta.url),
+  );
+  const name = 'widescreen-original.mp4';
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Shared Cast and two sprites', level: 1 }),
+  ).toBeVisible();
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await cast.getByLabel('Import audio or video to Cast', { exact: true }).setInputFiles(videoFile);
+  await cast.getByRole('button', { name, exact: true }).click();
+  await cast.getByRole('button', { name: 'Place at Score frame', exact: true }).click();
+
+  const transfer = await exportStudio(page);
+  const source = authored(transfer);
+  const asset = source.mediaAssets?.[0];
+  if (asset?.kind !== 'video') throw new Error('Expected the saved MP4 original.');
+  expect([872, 873]).toContain(asset.widthPx);
+  expect(asset.heightPx).toBe(480);
+  const sprite = source.sprites.find((sprite) => sprite.name === name)!;
+  const span = source.spans.find(({ spriteId }) => spriteId === sprite.id)!;
+  expect(span.endFrame - span.firstFrame).toBe(30);
+
+  // Chromium records 873 display pixels while WebKit and Firefox record 872.
+  asset.widthPx = asset.widthPx === 872 ? 873 : 872;
+  const title = 'Portable widescreen Cast';
+  transfer.graph.diagram.name = title;
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'portable-widescreen.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(transfer)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+
+  const copied = authored(await exportStudio(page));
+  const copiedAsset = copied.mediaAssets![0];
+  expect(copied.mediaAssets).toEqual([{ ...asset, id: copiedAsset.id }]);
+  expect(copiedAsset.id).not.toBe(asset.id);
+  const copiedMember = copied.cast.find((member) => member.name === name)!;
+  expect(copiedMember.content).toEqual({ kind: 'media', assetId: copiedAsset.id });
+  const copiedSprite = copied.sprites.find((sprite) => sprite.name === name)!;
+  expect(copiedSprite).toEqual({ ...sprite, id: copiedSprite.id, castId: copiedMember.id });
+  const copiedSpan = copied.spans.find(({ spriteId }) => spriteId === copiedSprite.id)!;
+  const channelIndex = source.channels.findIndex(({ id }) => id === span.channelId);
+  expect(copiedSpan).toEqual({
+    ...span,
+    id: copiedSpan.id,
+    channelId: copied.channels[channelIndex].id,
+    spriteId: copiedSprite.id,
+  });
+
+  await cast.getByLabel('Import audio or video to Cast', { exact: true }).setInputFiles(videoFile);
+  await expect(cast.getByRole('button', { name, exact: true })).toHaveCount(2);
+  const reused = authored(await exportStudio(page));
+  expect(reused.mediaAssets).toEqual([copiedAsset]);
+  expect(
+    reused.cast.filter((member) => member.name === name).map(({ content }) => content),
+  ).toEqual([copiedMember.content, copiedMember.content]);
+  expect(reused.sprites).toEqual(copied.sprites);
+  expect(reused.spans).toEqual(copied.spans);
+});
+
 test('routes project and encrypted backup drops through the workspace on Stage and Cast', async ({
   page,
 }) => {

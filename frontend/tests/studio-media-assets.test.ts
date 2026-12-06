@@ -56,6 +56,7 @@ const createObjectUrl = vi.fn(() => 'blob:local-media');
 const revokeObjectUrl = vi.fn();
 let completeDecode: boolean;
 let decodedSeconds: number;
+let decodedVideoWidth: number;
 
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
@@ -72,6 +73,7 @@ beforeEach(() => {
   revokeObjectUrl.mockClear();
   completeDecode = true;
   decodedSeconds = 0.1;
+  decodedVideoWidth = 128;
   const nativeSrc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!.set!;
   vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -83,7 +85,10 @@ beforeEach(() => {
     if (!completeDecode) return;
     Object.defineProperty(this, 'duration', { value: decodedSeconds });
     if (this instanceof HTMLVideoElement)
-      Object.defineProperties(this, { videoWidth: { value: 128 }, videoHeight: { value: 72 } });
+      Object.defineProperties(this, {
+        videoWidth: { value: decodedVideoWidth },
+        videoHeight: { value: 72 },
+      });
     queueMicrotask(() => {
       this.dispatchEvent(new Event('loadedmetadata'));
       this.dispatchEvent(new Event('loadeddata'));
@@ -173,7 +178,7 @@ it('deduplicates Cast originals and removes the old bytes only after the final r
   });
 });
 
-it('allows bounded video duration differences while keeping each authored duration, size and digest', async () => {
+it('allows bounded MP4 metadata rounding while keeping each authored duration, size and digest', async () => {
   const video = file(mp4Header(), 'portable.mp4');
   decodedSeconds = 0.948;
   const authored = await prepareStudioMedia(video);
@@ -182,25 +187,49 @@ it('allows bounded video duration differences while keeping each authored durati
   expect(asset).toMatchObject({ durationMs: 948, widthPx: 128, heightPx: 72 });
 
   decodedSeconds = 0.904;
+  decodedVideoWidth = 129;
   const elsewhere = await prepareStudioMedia(video);
   const reused = importStudioMedia(imported.graph, elsewhere);
   expect(reused.assetId).toBe(asset.id);
   expect(getStudioProject(reused.graph)?.mediaAssets).toEqual([asset]);
 
-  const upper = { ...asset, id: crypto.randomUUID(), durationMs: 954 };
-  const lower = { ...asset, id: crypto.randomUUID(), durationMs: 854 };
+  const upper = { ...asset, id: crypto.randomUUID(), durationMs: 954, widthPx: 130 };
+  const lower = { ...asset, id: crypto.randomUUID(), durationMs: 854, widthPx: 129, heightPx: 71 };
   createObjectUrl.mockClear();
   await expect(verifyStudioMediaAssets([upper, asset, lower])).resolves.toBeUndefined();
   expect(createObjectUrl).toHaveBeenCalledOnce();
   expect(asset.durationMs).toBe(948);
   for (const inconsistent of [
     { ...asset, durationMs: 955 },
-    { ...asset, widthPx: 129 },
+    { ...asset, widthPx: 131 },
+    { ...asset, widthPx: 128, heightPx: 73 },
     { ...asset, sha256: '0'.repeat(64) },
   ])
     await expect(verifyStudioMediaAssets([upper, inconsistent])).rejects.toMatchObject({
       status: 422,
     });
+});
+
+it('requires exact WebM display dimensions', async () => {
+  const bytes = Uint8Array.of(
+    0x1a,
+    0x45,
+    0xdf,
+    0xa3,
+    0x87,
+    0x42,
+    0x82,
+    0x84,
+    0x77,
+    0x65,
+    0x62,
+    0x6d,
+  );
+  const prepared = await prepareStudioMedia(file(bytes.buffer, 'video.webm'));
+  if (prepared.mime !== 'video/webm') throw new Error('Expected the WebM original.');
+  await expect(
+    verifyStudioMediaAssets([{ ...prepared, id: crypto.randomUUID(), widthPx: 129 }]),
+  ).rejects.toMatchObject({ status: 422 });
 });
 
 it('authenticates media before importing a project or replacing the workspace from a backup', async () => {

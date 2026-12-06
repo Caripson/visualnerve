@@ -1202,6 +1202,11 @@ export class SimulationService {
             (confirmation) => client.sendActivation(intent, confirmation),
           );
         default:
+          if (
+            intent.kind === 'goto' &&
+            !live.view.project.markers?.some(({ id }) => id === intent.markerId)
+          )
+            throw new StorageError(422, 'Choose a marker captured by this Studio run.');
           if (live.view.state?.preview) throw new StorageError(409, studioPreviewScoreInputMessage);
           if (
             client.hasPendingReset() ||

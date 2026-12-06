@@ -269,8 +269,6 @@ function control(payload: unknown, live: StudioSimulationView): RuntimeCommand {
     case 'goto': {
       fields(payload, ['kind', 'markerId'], 'a marker control');
       const markerId = entityId(input.markerId, 'markerId');
-      if (!live.project.markers?.some(({ id }) => id === markerId))
-        throw new StorageError(422, 'Choose a marker captured by this Studio run.');
       return { kind: 'studio-input', intent: { kind: 'goto', markerId } };
     }
     case 'signal': {

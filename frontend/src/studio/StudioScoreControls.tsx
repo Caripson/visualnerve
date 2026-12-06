@@ -39,7 +39,12 @@ interface StudioScoreControlsProps extends ScoreAuthoringActions {
   project: StudioProjectV1;
   sceneId: string;
   snapshot?: StudioScoreSnapshot;
-  capture?: { id: string; resetRevision: number; start?: StudioScoreStart };
+  capture?: {
+    id: string;
+    resetRevision: number;
+    start?: StudioScoreStart;
+    project: Pick<StudioProjectV1, 'scenes' | 'markers'>;
+  };
   modelTick?: number;
   pendingInputs?: number;
   status?: 'paused' | 'running' | 'completed' | 'failed';
@@ -267,6 +272,11 @@ export function StudioScoreControls({
   const choosingStart = !snapshot?.started;
   const completed = status === 'completed';
   const showingOpening = choosingStart || completed;
+  const markerChoices = showingOpening || !capture ? markers : (capture.project.markers ?? []);
+  const capturedScenes = capture
+    ? new Map(capture.project.scenes.map((item) => [item.id, item]))
+    : scenes;
+  const markerScenes = showingOpening ? scenes : capturedScenes;
   const boundary = capture ? `${capture.id}:${capture.resetRevision}` : '';
   const captureStart = capture?.start;
   const capturedMarker = captureStart && 'markerId' in captureStart ? captureStart.markerId : '';
@@ -282,9 +292,9 @@ export function StudioScoreControls({
       markers.some(({ id }) => id === startChoice.value))
       ? startChoice.value
       : openingSelection;
-  const markerId = markers.some(({ id }) => id === selectedMarker) ? selectedMarker : '';
+  const markerId = markerChoices.some(({ id }) => id === selectedMarker) ? selectedMarker : '';
   const livePosition = snapshot?.position;
-  const liveScene = livePosition && scenes.get(livePosition.sceneId);
+  const liveScene = livePosition && capturedScenes.get(livePosition.sceneId);
   const waits = [...new Map(snapshot?.waits.map((wait) => [wait.signal, wait])).values()];
   const activeDraft = draft && scenes.has(draft.sceneId) ? draft : undefined;
   const previewScene =
@@ -429,9 +439,9 @@ export function StudioScoreControls({
             {showingOpening && openingSelection === capturedStartValue && (
               <option value={capturedStartValue}>Captured start</option>
             )}
-            {markers.map((marker) => (
+            {markerChoices.map((marker) => (
               <option key={marker.id} value={marker.id}>
-                {scoreMarkerLabel(marker, scenes, sceneId)}
+                {scoreMarkerLabel(marker, markerScenes, sceneId)}
               </option>
             ))}
           </select>

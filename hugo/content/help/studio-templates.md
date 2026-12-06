@@ -38,7 +38,7 @@ With no active run, choose **Scene to edit** in Score to start at frame 0 of a d
 
 In Score, **Alt-click** a channel's visibility control (**Option-click** on macOS) to solo it. Repeat to restore the previous channel visibility.
 
-The Score transport uses icons for **Play**, **Pause**, **Reset** and **Next frame**. Hover over an icon to see its name.
+The Score transport uses icons for **Play**, **Pause**, **Reset** and **Next frame**. In the Score timeline toolbar, the pencil opens **Edit Score** and the dashed selection icon switches on **Select multiple spans**. Hover over an icon to see its name.
 
 Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 
@@ -68,7 +68,7 @@ In Cast, use **Place at Score frame** for keyboard or touch placement. **Automat
 
 For a Chart Cast member, choose **Chart node** before placing or dragging it. If the member already has sprites, the chooser starts with the node used by its first sprite. Your choice applies to new placements, so you can also place a member after its last sprite was deleted or after importing it from a collection.
 
-Use **Score → Edit → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.
+Use **Edit Score → Placement Preferences** to set a duration in frames for new still artwork across this workspace. Studio stops the new span at the next occupied span or the end of the scene if either comes sooner. Clear the field and save to restore the usual placement lengths. Audio and video keep their source-duration rules.
 
 When the workspace becomes compact, the panel or canvas you are using stays visible if it contains keyboard focus. Your current editor field and its draft stay available as the layout changes. Use **Charts** or **Stage** to switch canvases while a compact panel is open. Keyboard focus stays on the switcher you chose. Widen the workspace to return to the saved arrangement. If you have focused the **Charts** or **Stage** switcher, focus moves to the corresponding panel's maximize button when the switcher disappears.
 
@@ -85,7 +85,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span. Score closes open timeline edit dialogs and shows the restored span ranges at your current zoom. Reopen **Markers and cues** or **Scene settings** to edit the restored values.
 
 - **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
-- **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Score → Edit → Show Effects Lanes**.
+- **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Edit Score → Show Effects Lanes**.
 - **Layer sprites by Score channel.** New Studio projects use **Inspector → Stage → Stage layer order mode → Score channels**. At the current frame, sprites in lower Score rows appear in front of sprites in higher rows. Move a span to another channel to change its depth. Untimed sprites keep their saved layer slots. Projects with no saved mode use **Saved sprite order**. You can choose either mode for a project. Stage export and Player use the same order as the captured project.
 - **Move a channel.** Select the channel in Score, then choose **Edit → Move Channel Up** or **Move Channel Down**. Its spans move with it and keep their timing. In a new run, simultaneous sprite entry and exit events follow the new channel order.
 - **Rename a channel.** Select the channel in Score, then choose **Edit → Rename Channel** and save its new name.

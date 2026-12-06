@@ -25,7 +25,12 @@ import {
   validateStudioPlayerRuntime,
 } from '../../src/studio/player/package';
 import { authored, exportStudio, openWorkspace } from './fixtures';
-import { authorScoreMedia, mediaScoreFixture, sampleSwatchVideo } from './media-clip-fixtures';
+import {
+  authorScoreMedia,
+  mediaScoreFixture,
+  sampleSwatchVideo,
+  toneWav,
+} from './media-clip-fixtures';
 import {
   auditAudienceTraffic,
   openExport,
@@ -1084,6 +1089,184 @@ test('verifies Score WAV and video originals and plays them from an offline Play
     await expect
       .poll(() => sound.evaluate((element: HTMLAudioElement) => element.currentTime))
       .toBeCloseTo(0.85, 2);
+    await expectOfflineAudience(standalone, requests);
+  } finally {
+    await viewer.close();
+    await hosting.close();
+  }
+});
+
+test('keeps keyboard focus after enabling audio in a reviewed offline Player', async ({
+  context,
+  browser,
+  browserName,
+  page,
+}) => {
+  const title = 'Studio · Offline audio permission';
+  const graph = blankGraph(title);
+  const project = emptyStudioProject();
+  graph.diagram.settings.studio = project;
+  const wave = toneWav().buffer;
+  const pcm = Buffer.concat(Array.from({ length: 10 }, () => wave.subarray(44)));
+  const bytes = Buffer.concat([wave.subarray(0, 44), pcm]);
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.writeUInt32LE(pcm.length, 40);
+  const asset = {
+    id: crypto.randomUUID(),
+    kind: 'audio' as const,
+    mime: 'audio/wav' as const,
+    formatVersion: 1 as const,
+    encoding: 'base64' as const,
+    byteLength: bytes.length,
+    durationMs: 10000,
+    data: bytes.toString('base64'),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+  const castId = crypto.randomUUID();
+  const sceneId = crypto.randomUUID();
+  project.mediaAssets = [asset];
+  project.cast.push({
+    id: castId,
+    name: 'Offline recording',
+    content: { kind: 'media', assetId: asset.id },
+  });
+  project.scenes.push({ id: sceneId, name: 'Timed audio', frameCount: 300 });
+  project.audioClips = [
+    {
+      id: crypto.randomUUID(),
+      sceneId,
+      castId,
+      name: 'Opening tone',
+      firstFrame: 3,
+      endFrame: 300,
+      volume: 0.4,
+    },
+  ];
+  const envelope: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  const traffic = await auditAudienceTraffic(context, page);
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'offline-audio-permission.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  const dialog = await openExport(page);
+  const included = await review(dialog);
+  await included
+    .getByText('Included audio and video originals (1)', { exact: true })
+    .press('Enter');
+  await included.getByText('Offline recording · WAV audio · 10 s', { exact: true }).press('Enter');
+  await expect(
+    included.getByText('Timed audio · Frames 3–299 · Volume 40%', { exact: true }),
+  ).toBeVisible();
+  const previewed = await preview(context, dialog, title);
+  await previewed.tab.close();
+  const downloading = page.waitForEvent('download');
+  await playerButton(dialog, 'Download Player package').click();
+  const download = await downloading;
+  const archive = await readFile((await download.path())!);
+  const archiveHash = createHash('sha256').update(archive).digest('hex');
+  expect(await reviewedDigest(page)).toEqual({ bytes: archive.length, hash: archiveHash });
+  expect(traffic.writes).toEqual([]);
+  await page.close();
+
+  const hosting = await servePackage(unzipSync(archive), false);
+  const viewer = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const standalone = await viewer.newPage();
+    await standalone.goto(hosting.url);
+    const open = standalone.getByLabel('Open Player package', { exact: true });
+    await expect(open).toBeEnabled();
+    const requests = await keepOffline(viewer, browserName === 'webkit');
+    const permission = await standalone.evaluateHandle(() => {
+      let mode: 'blocked' | 'deny-retry' | 'allow-retry' = 'blocked';
+      let finish: (() => void) | undefined;
+      const native = HTMLMediaElement.prototype.play;
+      const denied = () => new DOMException('Gesture required', 'NotAllowedError');
+      HTMLMediaElement.prototype.play = function () {
+        if (!(this instanceof HTMLAudioElement)) return native.call(this);
+        if (mode === 'blocked') return Promise.reject(denied());
+        if (mode === 'deny-retry') {
+          return new Promise<void>((_, reject) => {
+            finish = () => reject(denied());
+          });
+        }
+        const played = native.call(this);
+        return new Promise<void>((resolve, reject) => {
+          finish = () => void played.then(resolve, reject);
+        });
+      };
+      return {
+        setMode: (next: typeof mode) => {
+          mode = next;
+        },
+        waiting: () => finish !== undefined,
+        release: () => {
+          const complete = finish;
+          finish = undefined;
+          complete?.();
+        },
+      };
+    });
+    await open.setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: archive,
+    });
+    const player = standalone.getByRole('region', { name: 'Studio Player', exact: true });
+    const play = playerButton(player, 'Play');
+    const pause = playerButton(player, 'Pause');
+    const allow = playerButton(player, 'Enable media playback');
+    const transport = player.getByRole('group', { name: 'Playback', exact: true });
+    const status = player.getByLabel('Playback status', { exact: true });
+    const audio = player.locator(':scope > audio');
+    const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+    const focusPermission = async () => {
+      await open.focus();
+      await standalone.keyboard.press(tab);
+      await expect(allow).toBeFocused();
+    };
+    const activatePermission = async (result: 'deny-retry' | 'allow-retry') => {
+      await permission.evaluate((gate, result) => gate.setMode(result), result);
+      await standalone.keyboard.press('Enter');
+      await expect.poll(() => permission.evaluate((gate) => gate.waiting())).toBe(true);
+      await expect(allow).toBeFocused();
+    };
+
+    await play.press('Enter');
+    await expect(status).toHaveText('Playing');
+    await expect(allow).toBeVisible();
+    await expect(audio).toHaveJSProperty('paused', true);
+    await focusPermission();
+
+    await activatePermission('deny-retry');
+    await permission.evaluate((gate) => gate.release());
+    await expect(allow).toBeFocused();
+    await expect(audio).toHaveJSProperty('paused', true);
+    await activatePermission('allow-retry');
+    await permission.evaluate((gate) => gate.release());
+    await expect(allow).toHaveCount(0);
+    await expect(audio).toHaveJSProperty('paused', false);
+    await expect(transport).toBeFocused();
+    await expect(transport).toHaveCSS('outline-style', 'solid');
+    await standalone.keyboard.press(tab);
+    await expect(pause).toBeFocused();
+    await standalone.keyboard.press('Enter');
+    await expect(status).toHaveText('Paused');
+
+    await playerButton(player, 'Reset').click();
+    await expect(status).toHaveText('Ready');
+    await permission.evaluate((gate) => gate.setMode('blocked'));
+    await play.press('Enter');
+    await expect(allow).toBeVisible();
+    await focusPermission();
+    await activatePermission('allow-retry');
+    await standalone.keyboard.press(tab);
+    await expect(pause).toBeFocused();
+    await permission.evaluate((gate) => gate.release());
+    await expect(allow).toHaveCount(0);
+    await expect(pause).toBeFocused();
     await expectOfflineAudience(standalone, requests);
   } finally {
     await viewer.close();

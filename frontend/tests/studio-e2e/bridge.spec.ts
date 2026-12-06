@@ -8221,6 +8221,140 @@ test('rejects stale Score wait signals across Reset through REST and MCP', async
   }
 });
 
+test('uses the captured marker list for live Score navigation through Studio, REST and MCP', async ({
+  page,
+  playwright,
+}) => {
+  await openWorkspace(page);
+  const graph = blankGraph('Navigate a captured Score');
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 60 };
+  const marker = { id: randomUUID(), sceneId: scene.id, frame: 20, name: 'Captured checkpoint' };
+  const revised = { ...marker, frame: 30, name: 'Revised checkpoint' };
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [scene],
+      markers: [marker],
+      cues: [
+        {
+          id: randomUUID(),
+          sceneId: scene.id,
+          frame: 0,
+          action: { kind: 'wait', signal: 'begin' },
+        },
+        {
+          id: randomUUID(),
+          sceneId: scene.id,
+          frame: marker.frame,
+          action: { kind: 'wait', signal: 'captured' },
+        },
+        {
+          id: randomUUID(),
+          sceneId: scene.id,
+          frame: 40,
+          action: { kind: 'wait', signal: 'new-start' },
+        },
+      ],
+    }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'captured-score-markers.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const button = (name: string) => score.getByRole('button', { name, exact: true });
+    const chooser = score.getByRole('combobox', { name: 'Score marker', exact: true });
+    await button('Play').click();
+    await expect(score.getByText('Waiting for begin', { exact: true })).toBeVisible();
+    const { activeRunId } = await rest<StudioDocument>(studio);
+    const run = `${studio}/runs/${activeRunId}`;
+    await button('Pause').click();
+    await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+    const captured = await rest<Run>(run);
+
+    const timeline = page.getByRole('region', { name: 'Score panel', exact: true });
+    const markers = timeline.getByRole('group', { name: 'Score markers', exact: true });
+    await markers.getByRole('button', { name: 'Add marker at playhead', exact: true }).click();
+    const add = timeline.getByRole('form', { name: 'Add Score marker', exact: true });
+    await add.getByLabel('Marker name', { exact: true }).fill('New authored destination');
+    await add.getByLabel('Marker frame', { exact: true }).fill('40');
+    await add.getByRole('button', { name: 'Add marker', exact: true }).click();
+    await markers
+      .getByRole('button', { name: 'Marker Captured checkpoint at frame 20', exact: true })
+      .click();
+    const edit = timeline.getByRole('form', { name: 'Edit Score marker', exact: true });
+    await edit.getByLabel('Marker name', { exact: true }).fill(revised.name);
+    await edit.getByLabel('Marker frame', { exact: true }).fill(String(revised.frame));
+    await edit.getByRole('button', { name: 'Save marker', exact: true }).click();
+    await expect(
+      markers.getByRole('button', { name: 'Marker Revised checkpoint at frame 30', exact: true }),
+    ).toBeVisible();
+    await button('Return to live Score').click();
+    await expect(score.getByText('Waiting for begin', { exact: true })).toBeVisible();
+    const saved = await rest<StudioDocument>(studio);
+    const newMarker = saved.project!.markers!.find(({ frame }) => frame === 40)!;
+    expect(saved.project?.markers).toEqual([revised, newMarker]);
+    expect(saved.baseVersion).toBeGreaterThan(captured.baseVersion);
+
+    await expect(chooser.locator('option')).toHaveText([
+      'Choose marker',
+      'Captured checkpoint · frame 20',
+    ]);
+    for (const transport of [rest, mcp]) {
+      expect(
+        await transport(`${run}/controls`, 'POST', { kind: 'goto', markerId: newMarker.id }, 422),
+      ).toMatchObject({ error: 'Choose a marker captured by this Studio run.' });
+    }
+    expect((await rest<Run>(run)).state).toEqual(captured.state);
+
+    await chooser.selectOption(marker.id);
+    await button('Go to marker on Play').click();
+    await expect(score.getByText('1 input queued for Play', { exact: true })).toBeVisible();
+    await button('Play').click();
+    await expect(score.getByText('Waiting for captured', { exact: true })).toBeVisible();
+    const jumped = await mcp<Run>(run);
+    expect(jumped.state?.score.position).toEqual({ sceneId: scene.id, frame: marker.frame });
+    expect(jumped.state?.trace).toContainEqual(
+      expect.objectContaining({ kind: 'arrival', via: 'goto', markerId: marker.id }),
+    );
+
+    await button('Stop run').click();
+    await expect(chooser.locator('option')).toHaveText([
+      'Scene start',
+      'Revised checkpoint · frame 30',
+      'New authored destination · frame 40',
+    ]);
+    await chooser.selectOption(newMarker.id);
+    await button('Play').click();
+    await expect(score.getByText('Waiting for new-start', { exact: true })).toBeVisible();
+    const started = (await rest<StudioDocument>(studio)).activeRunId;
+    expect(started).not.toBe(activeRunId);
+    expect((await mcp<Run>(`${studio}/runs/${started}`)).state?.trace[0]).toMatchObject({
+      kind: 'arrival',
+      via: 'start',
+      markerId: newMarker.id,
+      position: { sceneId: scene.id, frame: 40 },
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 type StudioResetPublicationProbe = Window & {
   holdStudioResetRevision?: number;
   releaseStudioResetStates?: () => void;

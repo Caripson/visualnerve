@@ -5,10 +5,11 @@ import { withStudioProject } from './authoring';
 import { emptyStudioProject, getStudioProject, type CastMember } from './document';
 import {
   studioMediaBlob,
-  studioMediaDurationMatches,
+  studioMediaMetadataMatches,
   studioMediaLimits,
   type StudioMediaAssetFields,
   type StudioMediaAssetV1,
+  type StudioMediaMetadata,
 } from './media-definition';
 
 export { studioMediaLimits, studioMediaMimes, type StudioMediaAssetV1 } from './media-definition';
@@ -24,11 +25,6 @@ export type PreparedStudioMedia = Readonly<StudioMediaAssetFields> & {
 type MediaFormat =
   | { kind: 'audio'; mime: 'audio/wav' }
   | { kind: 'video'; mime: 'video/mp4' | 'video/webm' };
-
-type MediaMetadata = { durationMs: number } & (
-  | Extract<MediaFormat, { kind: 'audio' }>
-  | (Extract<MediaFormat, { kind: 'video' }> & { widthPx: number; heightPx: number })
-);
 
 function ascii(bytes: Uint8Array, from: number, length: number) {
   return String.fromCharCode(...bytes.subarray(from, from + length));
@@ -106,7 +102,7 @@ function mediaFormat(buffer: ArrayBuffer): MediaFormat {
   throw new StorageError(422, 'Choose a local WAV audio, MP4 video or WebM video file.');
 }
 
-function readMetadata(element: HTMLMediaElement, format: MediaFormat): MediaMetadata {
+function readMetadata(element: HTMLMediaElement, format: MediaFormat): StudioMediaMetadata {
   const durationMs = Math.round(element.duration * 1000);
   if (!Number.isSafeInteger(durationMs) || durationMs <= 0)
     throw new StorageError(422, 'The media file needs a finite, positive duration.');
@@ -129,7 +125,7 @@ async function decodeMedia(
   buffer: ArrayBuffer,
   format: MediaFormat,
   signal?: AbortSignal,
-): Promise<MediaMetadata> {
+): Promise<StudioMediaMetadata> {
   signal?.throwIfAborted();
   const element = document.createElement(format.kind);
   if (!element.canPlayType(format.mime))
@@ -140,7 +136,7 @@ async function decodeMedia(
   const events = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await new Promise<MediaMetadata>((resolve, reject) => {
+    return await new Promise<StudioMediaMetadata>((resolve, reject) => {
       const options = { signal: events.signal };
       const read = () => {
         try {
@@ -218,22 +214,11 @@ export async function prepareStudioMedia(
   });
 }
 
-function matchesMetadata(left: MediaMetadata, right: MediaMetadata) {
-  return (
-    left.mime === right.mime &&
-    studioMediaDurationMatches(left, right) &&
-    (left.kind === 'audio' ||
-      (right.kind === 'video' &&
-        left.widthPx === right.widthPx &&
-        left.heightPx === right.heightPx))
-  );
-}
-
 export async function verifyStudioMediaAssets(
   assets: Iterable<StudioMediaAssetV1>,
   signal?: AbortSignal,
 ): Promise<void> {
-  const verified = new Map<string, { asset: StudioMediaAssetV1; decoded: MediaMetadata }>();
+  const verified = new Map<string, { asset: StudioMediaAssetV1; decoded: StudioMediaMetadata }>();
   const mismatch = () => new StorageError(422, 'Studio media does not match its saved original.');
   for (const asset of assets) {
     signal?.throwIfAborted();
@@ -243,7 +228,7 @@ export async function verifyStudioMediaAssets(
       if (
         prior.asset.data !== asset.data ||
         prior.asset.byteLength !== asset.byteLength ||
-        !matchesMetadata(prior.decoded, asset)
+        !studioMediaMetadataMatches(prior.decoded, asset)
       )
         throw mismatch();
       continue;
@@ -254,7 +239,7 @@ export async function verifyStudioMediaAssets(
     const format = mediaFormat(buffer);
     if (format.mime !== asset.mime) throw mismatch();
     const decoded = await decodeMedia(buffer, format, signal);
-    if (!matchesMetadata(decoded, asset)) throw mismatch();
+    if (!studioMediaMetadataMatches(decoded, asset)) throw mismatch();
     verified.set(digest, { asset, decoded });
   }
 }
@@ -271,7 +256,7 @@ function attachMedia(assets: StudioMediaAssetV1[], media: PreparedStudioMedia) {
       existing.data !== fields.data ||
       existing.sha256.toLowerCase() !== fields.sha256 ||
       existing.byteLength !== fields.byteLength ||
-      !matchesMetadata(existing, fields)
+      !studioMediaMetadataMatches(existing, fields)
     )
       throw new StorageError(422, 'An existing Studio media asset has inconsistent original data.');
     return { asset: existing, assets };

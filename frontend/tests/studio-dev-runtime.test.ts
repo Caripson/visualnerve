@@ -500,6 +500,41 @@ it('guards Score inputs until Reset is published and rejects an old observed gen
   }
 });
 
+it('validates a Score marker against the live capture before dispatching Go to marker', async () => {
+  const { db, graph, diagramId, position, service, workers, cleanup, projectOf } =
+    await studioPreviewFixture();
+  try {
+    const marker = { id: crypto.randomUUID(), name: 'Captured', ...position };
+    projectOf(graph)!.markers = [marker];
+    await db.diagrams.put(graph.diagram);
+    await service.startStudio(graph);
+    const [worker] = workers;
+    const original = service.studioView(diagramId)!;
+    const post = vi.spyOn(worker, 'postMessage');
+    await expect(
+      service.controlStudio(diagramId, original.id, {
+        kind: 'studio-input',
+        intent: { kind: 'goto', markerId: crypto.randomUUID() },
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: 'Choose a marker captured by this Studio run.',
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(service.studioView(diagramId)).toBe(original);
+    const intent = { kind: 'goto', markerId: marker.id } as const;
+    await service.controlStudio(diagramId, original.id, { kind: 'studio-input', intent });
+    expect(post).toHaveBeenCalledWith({
+      kind: 'studio-score-command',
+      requestId: expect.any(String),
+      intent,
+    });
+    expect(service.studioView(diagramId)?.state?.pendingInputs).toBe(1);
+  } finally {
+    await cleanup();
+  }
+});
+
 it('keeps the Ready Score run and its lease when Reset supersedes a new start', async () => {
   const { db, graph, diagramId, position, service, workers, cleanup, requests, held, projectOf } =
     await studioPreviewFixture();

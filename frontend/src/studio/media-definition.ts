@@ -10,27 +10,35 @@ export const studioMediaLimits = {
   decodedPixels: 16_000_000,
 } as const;
 
-export type StudioMediaAssetFields = {
+export type StudioMediaMetadata = { durationMs: number } & (
+  | { kind: 'audio'; mime: 'audio/wav' }
+  | { kind: 'video'; mime: 'video/mp4' | 'video/webm'; widthPx: number; heightPx: number }
+);
+
+export type StudioMediaAssetFields = StudioMediaMetadata & {
   formatVersion: 1;
   encoding: 'base64';
   data: string;
   byteLength: number;
   sha256: string;
-  durationMs: number;
-} & (
-  | { kind: 'audio'; mime: 'audio/wav' }
-  | { kind: 'video'; mime: 'video/mp4' | 'video/webm'; widthPx: number; heightPx: number }
-);
+};
 
 export type StudioMediaAssetV1 = StudioMediaAssetFields & { id: string };
 
-type MediaDuration = Pick<StudioMediaAssetFields, 'kind' | 'durationMs'>;
-
-/** Video engines can report slightly different endpoints for the same encoded timeline. */
-export function studioMediaDurationMatches(left: MediaDuration, right: MediaDuration): boolean {
-  if (left.kind !== right.kind) return false;
-  const toleranceMs = left.kind === 'video' ? 50 : 0;
-  return Math.abs(left.durationMs - right.durationMs) <= toleranceMs;
+/** Video decoders can round the duration and MP4 display size of identical originals differently. */
+export function studioMediaMetadataMatches(
+  left: StudioMediaMetadata,
+  right: StudioMediaMetadata,
+): boolean {
+  if (left.mime !== right.mime) return false;
+  if (left.kind === 'audio') return left.durationMs === right.durationMs;
+  const dimensionTolerance = left.mime === 'video/mp4' ? 1 : 0;
+  return (
+    right.kind === 'video' &&
+    Math.abs(left.durationMs - right.durationMs) <= 50 &&
+    Math.abs(left.widthPx - right.widthPx) + Math.abs(left.heightPx - right.heightPx) <=
+      dimensionTolerance
+  );
 }
 
 export function studioMediaFrameCount({

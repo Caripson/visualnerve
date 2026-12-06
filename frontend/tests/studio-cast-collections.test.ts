@@ -343,7 +343,7 @@ it('rejects unknown selection, missing or inconsistent originals, duplicate name
   expect(getStudioProject(fromNew.graph)).toEqual(emptyStudioProject());
 });
 
-it('reuses collected video bytes reported with a slightly different duration by another browser', () => {
+it('reuses collected MP4 bytes when another browser rounded their duration or size differently', () => {
   const bytes = Buffer.from('000000106674797069736f6d00000000', 'hex');
   const asset: StudioMediaAssetV1 = {
     id: id(),
@@ -370,7 +370,7 @@ it('reuses collected video bytes reported with a slightly different duration by 
   });
   const selection = { memberIds: [member.id], behaviorIds: [] };
   const collection = createStudioCastCollection(source, 'Traveling Cast', selection);
-  const local = { ...asset, id: id(), durationMs: 904 };
+  const local = { ...asset, id: id(), durationMs: 904, widthPx: 129 };
   const destination = withStudioProject(blankGraph('Another browser'), {
     ...emptyStudioProject(),
     mediaAssets: [local],
@@ -381,14 +381,16 @@ it('reuses collected video bytes reported with a slightly different duration by 
   expect(imported.cast[0].content).toEqual({ kind: 'media', assetId: local.id });
   expect(imported.mediaAssets).toEqual([local]);
   expect(collection.mediaAssets).toEqual([asset]);
-  expect(() =>
-    importStudioCastCollection(
-      destination,
-      {
-        ...collection,
-        mediaAssets: [{ ...asset, durationMs: 955 }],
-      },
-      selection,
-    ),
-  ).toThrow('inconsistent data or metadata');
+  for (const inconsistent of [
+    { ...asset, durationMs: 955 },
+    { ...asset, widthPx: 131 },
+    { ...asset, heightPx: 73 },
+  ])
+    expect(() =>
+      importStudioCastCollection(
+        destination,
+        { ...collection, mediaAssets: [inconsistent] },
+        selection,
+      ),
+    ).toThrow('inconsistent data or metadata');
 });

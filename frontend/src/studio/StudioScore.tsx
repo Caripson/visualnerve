@@ -1,4 +1,16 @@
-import { ArrowRight, Blend, Code2, Eye, EyeOff, Flag, Focus, Gauge, Plus } from 'lucide-react';
+import {
+  ArrowRight,
+  Blend,
+  Code2,
+  Eye,
+  EyeOff,
+  Flag,
+  Focus,
+  Gauge,
+  Pencil,
+  Plus,
+  SquareDashedMousePointer,
+} from 'lucide-react';
 import {
   useCallback,
   useContext,
@@ -2775,7 +2787,9 @@ export function StudioScore({
           <button
             ref={scoreEditButton}
             type="button"
+            className="studio-action-icon"
             aria-label="Edit Score"
+            title="Edit Score"
             aria-haspopup="menu"
             aria-expanded={activeMenu?.kind === 'edit'}
             onClick={(event) => {
@@ -2784,7 +2798,7 @@ export function StudioScore({
                 setActionMenu({ ...scriptMenuAnchor(event.currentTarget), sceneId, kind: 'edit' });
             }}
           >
-            Edit
+            <Pencil size={16} aria-hidden="true" />
           </button>
         )}
         {hasTimeline && (
@@ -2808,8 +2822,15 @@ export function StudioScore({
           </label>
         )}
         {onUpdateSpans && spans.size > 0 && (
-          <button type="button" aria-pressed={multiple} onClick={() => setMultiple(!multiple)}>
-            Select multiple spans
+          <button
+            type="button"
+            className="studio-action-icon"
+            aria-label="Select multiple spans"
+            title="Select multiple spans"
+            aria-pressed={multiple}
+            onClick={() => setMultiple(!multiple)}
+          >
+            <SquareDashedMousePointer size={16} aria-hidden="true" />
           </button>
         )}
         {onUpsertTempoPoint && (

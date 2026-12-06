@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { studioMediaBlob, type StudioMediaAssetV1 } from './media-definition';
 import type { StudioMediaPlayback } from './media-projection';
@@ -105,14 +106,16 @@ function attachMedia(
     }
 
     if (!shouldPlay || pending || !element.paused || (blocked && !force)) return;
+    const retrying = blocked;
     blocked = false;
-    onIssue();
+    if (!retrying) onIssue();
     pending = true;
     const attempt = ++generation;
     void Promise.resolve(element.play()).then(
       () => {
         if (closed || attempt !== generation) return;
         pending = false;
+        if (retrying && !failed) onIssue();
       },
       (error: unknown) => {
         if (closed || attempt !== generation) return;
@@ -120,7 +123,9 @@ function attachMedia(
         if (error instanceof DOMException && error.name === 'NotAllowedError' && clip) {
           blocked = true;
           onIssue({ name: clip.name, retry });
-        } else if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        } else if (error instanceof DOMException && error.name === 'AbortError') {
+          if (retrying) onIssue();
+        } else {
           reportFailure();
         }
       },
@@ -186,8 +191,26 @@ export function StudioMediaScope({ children }: { children: ReactNode }) {
   return <MediaContext.Provider value={value}>{children}</MediaContext.Provider>;
 }
 
-export function StudioMediaStatus() {
+export function StudioMediaStatus({
+  focusFallback,
+}: {
+  focusFallback?: RefObject<HTMLElement | null>;
+}) {
   const status = useContext(MediaContext);
+  const retryFocus = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button || !focusFallback) return;
+      return () => {
+        const doc = button.ownerDocument;
+        if (doc.activeElement !== button) return;
+        // Move focus after React removes the retry action.
+        requestAnimationFrame(() => {
+          if (doc.activeElement === doc.body) focusFallback.current?.focus();
+        });
+      };
+    },
+    [focusFallback],
+  );
   if (!status?.issues.size) return null;
   const issues = [...status.issues.values()];
   const blocked = issues.flatMap(({ retry }) => (retry ? [retry] : []));
@@ -198,7 +221,11 @@ export function StudioMediaStatus() {
       {blocked.length > 0 && (
         <>
           <span role="status">Allow the browser to play this Score media.</span>
-          <button type="button" onClick={() => blocked.forEach((retry) => retry())}>
+          <button
+            ref={retryFocus}
+            type="button"
+            onClick={() => blocked.forEach((retry) => retry())}
+          >
             Enable media playback
           </button>
         </>

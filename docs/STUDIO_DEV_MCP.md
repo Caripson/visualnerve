@@ -536,6 +536,8 @@ The bridge waits for the Worker to queue a `signal`, `hold`, `resume`, `next` or
 
 In Studio, **Hold Score on Play**, **Resume Score on Play**, **Next frame on Play**, **Go to marker on Play** and **Send signal** queue their inputs during a global pause of a started Score. Hold and Resume remain independent choices until playback runs the queued commands. Score shows the number of inputs queued for Play regardless of which surface submitted them.
 
+Live **Go to marker** uses the marker names and frames captured by the run. REST and MCP `goto` take a `markerId` from that capture and return 422 for an uncaptured marker before queuing. Start a new capture to use marker edits.
+
 The worker checks the occurrence at the scheduled boundary. If the run has since left that occurrence, `state.trace` records a signal with `outcome: "ignored"`. A later wait for the same name stays active. The executed input journal keeps the signal and ordinal. Read the waits again after each Reset. An identical retry with the same retained operation ID uses the original receipt.
 
 ## Activate a Stage sprite

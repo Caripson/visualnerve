@@ -492,6 +492,8 @@ With `capabilities.behaviorFaultPause`, a Studio v4 runtime fault returns `pause
 
 Send `signal` to a run's `/controls` endpoint with the name and optional `arrivalOrdinal` from `state.score.waits`. When `capabilities.scoreSignalResetRevision` is true, include the run's `resetRevision` from the same response to identify the observed occurrence across Reset. An old generation returns 409 before queuing the guarded signal. If the occurrence has ended in the same generation, the worker records `ignored` and leaves any later wait active. [Send a Score signal](docs/STUDIO_DEV_MCP.md#send-a-score-signal)
 
+Send `goto` with a `markerId` from the run's captured revision. A marker absent from the capture returns 422 before queuing. A marker edited in the saved document keeps its captured position in the existing run.
+
 For running Studio captures, the `/studio/runs/{runId}/controls` endpoint accepts `sprite-activate` with a captured `spriteId`. The response reports `acceptedActivationTick`. The existing operation receipt preserves that acknowledgement on retry. `GET /studio` advertises `capabilities.spriteActivation`. [Stage activation and source review](docs/STUDIO_DEV_MCP.md#activate-a-stage-sprite)
 
 With `capabilities.studioMessages`, bind an authored v4 send's required text parameter to a saved sprite UUID through `behavior.binding.upsert`. The recipient handles `spriteMessage` on the simulation clock, including during Score Hold. Run GET includes message sequence, timing and outcome under `state.behaviors.trace[].message`. [Inspect a sprite message](docs/STUDIO_DEV_MCP.md#inspect-a-sprite-message)
