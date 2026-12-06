@@ -710,6 +710,11 @@ function StudioWorkspaceView({
     text: string;
     needsReview?: boolean;
   }>();
+  useLayoutEffect(() => {
+    setScoreClipboard(undefined);
+    setScoreActionStatus(undefined);
+    setScoreEditError('');
+  }, [documentSession]);
   const [removalTarget, setRemovalTarget] = useState<StudioRemoval>();
   const [removalError, setRemovalError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1670,10 +1675,12 @@ function StudioWorkspaceView({
   }
 
   function copyScoreSprites(spanIds: readonly string[]) {
+    const editor = useEditor.getState();
+    if (editor.documentSession !== documentSession) return false;
     setScoreEditError('');
     setScoreActionStatus(undefined);
     try {
-      const current = useEditor.getState().graph;
+      const current = editor.graph;
       if (current?.diagram.id !== diagramId) throw new Error('Open the source Studio diagram.');
       const copied = copyStudioScoreSprites(current, spanIds);
       setScoreClipboard(copied);
@@ -1687,7 +1694,8 @@ function StudioWorkspaceView({
   }
 
   function pasteScoreSprites(channelId: string, frame: number) {
-    if (!scoreClipboard || !scene) return;
+    if (!scoreClipboard || !scene || useEditor.getState().documentSession !== documentSession)
+      return;
     setScoreEditError('');
     setScoreActionStatus(undefined);
     try {

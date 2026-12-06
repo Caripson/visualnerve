@@ -290,6 +290,8 @@ Native import, templates and duplication, clipboard, workspace restore and named
 
 Score copies share unchanged Behavior definitions. When a source refers directly to a copied ID, the new bindings use a separate definition containing the remapped source and start disabled for review. The original definition and attachments keep their IDs and source. Frame-wide scripts and timing tracks outside the copied spans stay at their original timeline positions.
 
+Reopening the project or restoring a workspace backup clears copied Score spans from the previous editing session. Copy the spans again from the restored project before pasting.
+
 Use a dedicated text parameter for a saved target and a separate parameter for an ordinary value such as a Score signal. When both parameters carry the same initial string, the copy remaps the target and preserves the signal. If a single bound parameter serves both purposes and its target ID changes, the copy reports the binding and script location before saving anything.
 
 An event comparison can read an ID through a local or persistent value that also holds ordinary text. The copy updates its target when the known event IDs agree on the replacement and the text values keep the same comparison result. A project clone can also use its complete identity maps to distinguish body IDs from collider IDs. If the copy cannot preserve the comparison, its diagnostic names the saved source or draft and identifies where to separate the event ID from the other values.

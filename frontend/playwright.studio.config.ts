@@ -68,6 +68,7 @@ const compiledAlphaCases = new RegExp(
     'rejects a stale Cast import after another tab replaces the same project from backup',
     'rejects an in-flight Cast image replacement after a sibling restores the same project',
     'stops the old Stage run when a sibling restores the same project UUID',
+    'clears copied Score sprites when a sibling restores the same project UUID',
     'requires a new Player review after another tab replaces the same project from backup',
     'imports, places, replaces, locks and reopens a shared Cast original',
     'places a drawn circle at its original Cast size',

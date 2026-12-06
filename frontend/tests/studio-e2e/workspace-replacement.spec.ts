@@ -3,12 +3,111 @@ import { expect, test, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject } from '../../src/studio/document';
 import {
+  authored,
   downloadEncryptedWorkspaceBackup,
   exportStudio,
   openWorkspace,
   replaceEncryptedWorkspaceBackup,
   unlockStudioWorkspace,
 } from './fixtures';
+
+test('clears copied Score sprites when a sibling restores the same project UUID', async ({
+  page,
+  context,
+}) => {
+  const graph = blankGraph('Restore the Score clipboard');
+  const project = emptyStudioProject();
+  const castId = randomUUID();
+  const spriteId = randomUUID();
+  const sceneId = randomUUID();
+  const channelId = randomUUID();
+  const spanId = randomUUID();
+  project.cast.push({
+    id: castId,
+    name: 'Rectangle',
+    content: { kind: 'shape', shape: 'rectangle' },
+  });
+  project.sprites.push({
+    id: spriteId,
+    name: 'Rectangle',
+    castId,
+    opacity: 1,
+    transform: { xPx: 20, yPx: 30, widthPx: 240, heightPx: 80, rotationRad: 0 },
+  });
+  project.scenes.push({ id: sceneId, name: 'Opening', frameCount: 80 });
+  project.channels.push({ id: channelId, sceneId, name: 'Artwork' });
+  project.spans.push({ id: spanId, channelId, spriteId, firstFrame: 0, endFrame: 10 });
+  graph.diagram.settings.studio = project;
+
+  const password = await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'restored-score-clipboard.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'visual-nerve-studio', formatVersion: 1, graph })),
+  });
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const span = score.locator(`[data-span-id="${spanId}"] > button`);
+  const rightEdge = score.getByRole('spinbutton', { name: 'End frame (exclusive)', exact: true });
+  const playhead = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const edit = score.getByRole('button', { name: 'Edit Score', exact: true });
+  const menu = page.getByRole('menu', { name: 'Score edit actions', exact: true });
+  const pastedStatus = score.getByRole('status').filter({ hasText: /^Pasted one sprite span\.$/ });
+  const copiedStatus = score.getByRole('status').filter({ hasText: /^Copied one sprite span\.$/ });
+  const action = (name: string) => menu.getByRole('menuitem', { name, exact: true });
+  const command = process.platform === 'darwin' ? 'Meta' : 'Control';
+  const destination = async () => {
+    await playhead.press('Home');
+    await playhead.press('PageUp');
+    await playhead.press('PageUp');
+    await playhead.press('PageUp');
+    await expect(playhead).toHaveAttribute('aria-valuenow', '30');
+  };
+
+  await span.press('Enter');
+  await expect(rightEdge).toHaveValue('10');
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  await rightEdge.fill('18');
+  await score.getByRole('button', { name: 'Apply range', exact: true }).click();
+  await expect(span).toHaveAccessibleName('Rectangle, Artwork, frames 0 through 17');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await span.press(`${command}+c`);
+  await expect(copiedStatus).toBeVisible();
+
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(span).toHaveAccessibleName('Rectangle, Artwork, frames 0 through 9');
+
+    await destination();
+    await playhead.press(`${command}+v`);
+    const restored = await exportStudio(page);
+    expect(restored.graph.diagram.id).toBe(graph.diagram.id);
+    expect(authored(restored)).toEqual(project);
+    await expect(copiedStatus).toBeHidden();
+    await edit.press('Enter');
+    await expect(action('Paste Sprites')).toBeDisabled();
+    await page.keyboard.press('Escape');
+
+    await span.press(`${command}+c`);
+    await expect(copiedStatus).toBeVisible();
+    await destination();
+    await playhead.press(`${command}+v`);
+    await expect(pastedStatus).toBeVisible();
+    const placed = authored(await exportStudio(page));
+    expect(placed.cast).toEqual(project.cast);
+    expect(placed.sprites).toHaveLength(2);
+    expect(placed.spans).toHaveLength(2);
+    expect(placed.spans.find(({ id }) => id !== spanId)).toMatchObject({
+      channelId,
+      firstFrame: 30,
+      endFrame: 40,
+    });
+  } finally {
+    await sibling.close();
+  }
+});
 
 test('stops the old Stage run when a sibling restores the same project UUID', async ({
   page,
