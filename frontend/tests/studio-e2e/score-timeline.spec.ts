@@ -253,6 +253,83 @@ test('opens the saved frame code from its timeline position with the keyboard', 
   await expect(point).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('double-click opens a frame script for direct editing in Score', async ({ page }) => {
+  await loadProject(page, 'queue-behaviors', 'Studio · Checkout Behaviors');
+  const score = page.getByRole('region', { name: 'Score panel', exact: true });
+  const ruler = score.getByRole('slider', { name: 'Score playhead', exact: true });
+  const lane = score.getByRole('button', { name: 'Open frame code on timeline', exact: true });
+  const scrollport = score.getByRole('region', { name: 'Score channels and frames' });
+  const frame = 50;
+  const point = score.getByRole('button', { name: `Frame code at frame ${frame}`, exact: true });
+  const code = page.getByRole('region', { name: 'Code panel', exact: true });
+  const target = code.getByRole('region', {
+    name: `Frame Behaviors for Checkout · Frame ${frame}`,
+    exact: true,
+  });
+  const form = target.getByRole('form', { name: 'Edit Studio Behavior source', exact: true });
+  const name = form.getByRole('textbox', { name: 'Name', exact: true });
+  const source = form.getByRole('textbox', { name: /Visual Nerve Script/ });
+  const doubleClickEmptyFrame = async () => {
+    const frameCount = Number(await ruler.getAttribute('aria-valuemax')) + 1;
+    const ratio = (frame + 0.5) / frameCount;
+    await lane.scrollIntoViewIfNeeded();
+    const initialBounds = (await lane.boundingBox())!;
+    const visibleBounds = (await scrollport.boundingBox())!;
+    const shift =
+      initialBounds.x + ratio * initialBounds.width - visibleBounds.x - visibleBounds.width * 0.6;
+    await scrollport.evaluate((port, shift) => {
+      port.scrollLeft += shift;
+    }, shift);
+    const bounds = (await lane.boundingBox())!;
+    await page.mouse.dblclick(bounds.x + bounds.width * ratio, bounds.y + bounds.height / 2, {
+      delay: 100,
+    });
+  };
+
+  await expect(code).toBeHidden();
+  await expect(point).toHaveCount(0);
+  await doubleClickEmptyFrame();
+  await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue(String(frame));
+  await expect(source).toHaveValue('on frameEntered\nend');
+  await expect(source).toBeFocused();
+  await expect(point).toHaveCount(0);
+
+  const title = 'Frame script from the timeline';
+  const script = 'on frameEntered\n  signal score "opening"\nend';
+  await name.fill(title);
+  await source.fill(script);
+  await doubleClickEmptyFrame();
+  await expect(name).toHaveValue(title);
+  await expect(source).toHaveValue(script);
+  await form.getByRole('button', { name: 'Save and attach', exact: true }).click();
+  await expect(point).toBeVisible();
+  const enabled = target
+    .getByRole('group', { name: title, exact: true })
+    .getByRole('checkbox', { name: 'Enabled' });
+  await expect(enabled).toBeDisabled();
+  await expect(enabled).not.toBeChecked();
+
+  await target.getByRole('button', { name: 'New Behavior', exact: true }).click();
+  await expect(name).toHaveValue('');
+  await expect(source).toHaveValue('on frameEntered\nend');
+  await point.dblclick();
+  await expect(source).toHaveValue(script);
+  await expect(source).toBeFocused();
+  await expect(name).toHaveValue(title);
+
+  await page.setViewportSize({ width: 650, height: 850 });
+  if (!(await score.isVisible())) {
+    await page.getByRole('button', { name: 'Window', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Score', exact: true }).click();
+  }
+  await expect(code).toBeHidden();
+  await point.dblclick({ delay: 100 });
+  await expect(code.getByLabel('Frame for code', { exact: true })).toHaveValue(String(frame));
+  await expect(source).toHaveValue(script);
+  await expect(source).toBeFocused();
+  await expect(score).toBeHidden();
+});
+
 test('writes frame code at an empty Score cell and reuses it at another frame', async ({
   page,
 }) => {

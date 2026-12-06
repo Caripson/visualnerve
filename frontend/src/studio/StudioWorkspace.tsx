@@ -669,7 +669,8 @@ function StudioWorkspaceView({
     | undefined
   >(() => (openedFromExplore ? { id: 'inspector' } : undefined));
   const [behaviorRequest, setBehaviorRequest] = useState<
-    { definitionId: string } & StudioCastBehaviorTarget
+    | ({ definitionId: string } & StudioCastBehaviorTarget)
+    | ({ kind: 'frame'; definitionId?: string; editSource: true } & StudioScorePosition)
   >();
   const [behaviorScope, setBehaviorScope] = useState<'sprite' | 'span'>('sprite');
   const [spriteScriptRequest, setSpriteScriptRequest] = useState<{
@@ -4058,22 +4059,28 @@ function StudioWorkspaceView({
                   )
               : undefined
           }
-          onSelectFrameBehavior={(frame) => {
-            const bindings = project.frameBehaviors?.filter(
-              (binding) => binding.sceneId === scene.id && binding.frame === frame,
-            );
+          onSelectFrameBehavior={(frame, action) => {
+            const bindings =
+              project.frameBehaviors?.filter(
+                (binding) => binding.sceneId === scene.id && binding.frame === frame,
+              ) ?? [];
+            const definitionId = bindings.length === 1 ? bindings[0].definitionId : undefined;
             setCodeSceneId(scene.id);
             setCodeFrame(String(frame));
-            setBehaviorRequest(
-              bindings?.length === 1
-                ? {
-                    kind: 'frame',
-                    sceneId: scene.id,
-                    frame,
-                    definitionId: bindings[0].definitionId,
-                  }
-                : undefined,
-            );
+            setBehaviorRequest((previous) => {
+              if (action === 'edit-source' && editable && bindings.length <= 1)
+                return { kind: 'frame', sceneId: scene.id, frame, definitionId, editSource: true };
+              if (
+                previous?.kind === 'frame' &&
+                previous.sceneId === scene.id &&
+                previous.frame === frame &&
+                previous.definitionId === definitionId
+              )
+                return previous;
+              return definitionId
+                ? { kind: 'frame', sceneId: scene.id, frame, definitionId }
+                : undefined;
+            });
             revealPanel('code');
           }}
           selectedSpriteId={selection.spriteId}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 
 interface ScoreFrameSelectionProps {
   label: string;
@@ -6,7 +6,8 @@ interface ScoreFrameSelectionProps {
   pixelsPerFrame: number;
   currentFrame: number;
   range?: boolean;
-  onSelect: (frame: number, duration: number) => void;
+  onSelect: (frame: number, duration: number, input?: 'mouse-click') => void;
+  onDoubleSelect?: (frame: number) => void;
 }
 
 export function StudioScoreFrameSelection({
@@ -16,14 +17,16 @@ export function StudioScoreFrameSelection({
   currentFrame,
   range = false,
   onSelect,
+  onDoubleSelect,
 }: ScoreFrameSelectionProps) {
   const gesture = useRef<{ pointerId: number; frame: number }>(undefined);
+  const mouseFrame = useRef<{ frame: number; repeated: boolean }>(undefined);
   const [pointerRange, setPointerRange] = useState<{ start: number; end: number }>();
   const [keyboardFrame, setKeyboardFrame] = useState<number>();
   const lastFrame = frameCount - 1;
   const lastStart = Math.max(0, lastFrame - Number(range));
   const limitFrame = (frame: number, max: number) => Math.max(0, Math.min(max, frame));
-  const frameAt = (event: PointerEvent<HTMLButtonElement>) =>
+  const frameAt = (event: MouseEvent<HTMLButtonElement>) =>
     limitFrame(
       Math.floor(
         (event.clientX - event.currentTarget.getBoundingClientRect().left) / pixelsPerFrame,
@@ -72,7 +75,12 @@ export function StudioScoreFrameSelection({
         const end = frameAt(event);
         const frames = range ? selectedFrames(start.frame, end) : selectedFrames(end, end);
         cancel();
-        onSelect(frames.start, frames.end - frames.start);
+        const mouseClick = onDoubleSelect && event.pointerType === 'mouse' && start.frame === end;
+        mouseFrame.current = mouseClick
+          ? { frame: end, repeated: mouseFrame.current?.frame === end }
+          : undefined;
+        if (mouseClick) setKeyboardFrame(frames.start);
+        onSelect(frames.start, frames.end - frames.start, mouseClick ? 'mouse-click' : undefined);
       }}
       onPointerCancel={cancel}
       onLostPointerCapture={cancel}
@@ -103,6 +111,16 @@ export function StudioScoreFrameSelection({
       onClick={(event) => {
         if (event.detail === 0) onSelect(keyboardStart, Number(range));
       }}
+      onDoubleClick={
+        onDoubleSelect
+          ? (event) => {
+              const selected = mouseFrame.current;
+              mouseFrame.current = undefined;
+              if (selected?.repeated && selected.frame === frameAt(event))
+                onDoubleSelect(selected.frame);
+            }
+          : undefined
+      }
     >
       {selection && (
         <span

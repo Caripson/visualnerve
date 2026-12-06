@@ -103,7 +103,7 @@ interface StudioScoreProps {
     target: { spanId: string } | { sceneId: string; frame: number },
   ) => void;
   onPreviewFrame?: (frame: number) => void;
-  onSelectFrameBehavior?: (frame: number) => void;
+  onSelectFrameBehavior?: (frame: number, action?: 'edit-source') => void;
   onEditKeyframe?: (
     spanId: string,
     property: StudioTrack['property'],
@@ -294,6 +294,7 @@ function ScorePointLane({
   pixelsPerFrame,
   selected,
   onSelect,
+  onDoubleSelect,
   frameDrop,
   actions,
   showEmpty,
@@ -308,7 +309,9 @@ function ScorePointLane({
     point: ScorePoint,
     button: HTMLButtonElement,
     addButton: HTMLButtonElement | null,
+    input?: 'mouse-click',
   ) => void;
+  onDoubleSelect?: (point: ScorePoint) => void;
   frameDrop?: FrameBehaviorDrop;
   actions?: ScorePointActions;
   showEmpty?: boolean;
@@ -318,6 +321,7 @@ function ScorePointLane({
   const addButton = useRef<HTMLButtonElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const gesture = useRef<PointGesture>(undefined);
+  const mouseClick = useRef(false);
   const [offset, setOffset] = useState<{ id: string; frame: number }>();
   const frameCount = actions?.frameCount;
   const movable = !!actions?.onMove;
@@ -469,7 +473,11 @@ function ScorePointLane({
             aria-keyshortcuts={
               movable ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight' : undefined
             }
-            onPointerDown={(event) => begin(event, point)}
+            onPointerDown={(event) => {
+              if (onDoubleSelect && event.button === 0)
+                mouseClick.current = event.pointerType === 'mouse';
+              begin(event, point);
+            }}
             onPointerMove={(event) => update(event)}
             onPointerUp={(event) => update(event, true)}
             onPointerCancel={cancelPointer}
@@ -477,8 +485,14 @@ function ScorePointLane({
             onKeyDown={(event) => onPointKey(event, point)}
             onClick={(event) => {
               if (!movable || event.detail === 0)
-                onSelect(point, event.currentTarget, addButton.current);
+                onSelect(
+                  point,
+                  event.currentTarget,
+                  addButton.current,
+                  event.detail !== 0 && mouseClick.current ? 'mouse-click' : undefined,
+                );
             }}
+            onDoubleClick={onDoubleSelect ? () => onDoubleSelect(point) : undefined}
           >
             <Icon aria-hidden="true" size={14} />
           </button>
@@ -1655,17 +1669,30 @@ export function StudioScore({
     if (drag.control.hasPointerCapture?.(drag.pointerId))
       drag.control.releasePointerCapture(drag.pointerId);
   }, []);
+  const pendingFrameCode = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cancelFrameCode = useCallback(() => {
+    clearTimeout(pendingFrameCode.current);
+    pendingFrameCode.current = undefined;
+  }, []);
   useLayoutEffect(cancelDrag, [cancelDrag, timeline, pixelsPerFrame, projectTracks]);
+  useLayoutEffect(cancelFrameCode, [cancelFrameCode, sceneId, effectsLanesHidden]);
   useEffect(() => {
     const clearAudioDrop = () => setAudioDropPreview(undefined);
     window.addEventListener('blur', cancelDrag);
     window.addEventListener('dragend', clearAudioDrop);
+    window.addEventListener('pointerdown', cancelFrameCode, true);
+    window.addEventListener('keydown', cancelFrameCode, true);
+    window.addEventListener('blur', cancelFrameCode);
     return () => {
       window.removeEventListener('blur', cancelDrag);
       window.removeEventListener('dragend', clearAudioDrop);
+      window.removeEventListener('pointerdown', cancelFrameCode, true);
+      window.removeEventListener('keydown', cancelFrameCode, true);
+      window.removeEventListener('blur', cancelFrameCode);
       cancelDrag();
+      cancelFrameCode();
     };
-  }, [cancelDrag]);
+  }, [cancelDrag, cancelFrameCode]);
 
   const frameAt = (clientX: number, track: Element) =>
     clamp(
@@ -2103,11 +2130,18 @@ export function StudioScore({
     setSelectedPoint(undefined);
     setPointEditor({ kind: 'transition', sceneId, initialFrame: frame, durationFrames });
   };
-  const openFrameCode = (frame: number) => {
-    setSelectedAudioId(undefined);
+  const openFrameCode = (frame: number, action?: 'mouse-click' | 'edit-source') => {
+    cancelFrameCode();
     setSelectedPoint({ kind: 'frameCode', id: `${sceneId}/${frame}` });
-    setPointEditor(undefined);
-    onSelectFrameBehavior?.(frame);
+    const select = () => {
+      pendingFrameCode.current = undefined;
+      setSelectedAudioId(undefined);
+      setPointEditor(undefined);
+      onSelectFrameBehavior?.(frame, action === 'edit-source' ? action : undefined);
+    };
+    // Revealing Code can move or hide Score before the browser delivers a double-click.
+    if (action === 'mouse-click') pendingFrameCode.current = setTimeout(select, 500);
+    else select();
   };
   const closeEventEditor = (removed = false) => {
     const focus = eventEditorFocus.current;
@@ -2857,13 +2891,19 @@ export function StudioScore({
                       frameCount={frameCount}
                       pixelsPerFrame={pixelsPerFrame}
                       currentFrame={displayedFrame}
-                      onSelect={openFrameCode}
+                      onSelect={(frame, _, input) => openFrameCode(frame, input)}
+                      onDoubleSelect={(frame) => openFrameCode(frame, 'edit-source')}
                     />
                   ) : undefined
                 }
-                onSelect={(point, button, addButton) => {
+                onDoubleSelect={
+                  kind === 'frameCode' && onSelectFrameBehavior
+                    ? (point) => openFrameCode(point.frame, 'edit-source')
+                    : undefined
+                }
+                onSelect={(point, button, addButton, input) => {
                   if (kind === 'frameCode' && onSelectFrameBehavior) {
-                    openFrameCode(point.frame);
+                    openFrameCode(point.frame, input);
                     return;
                   }
                   setSelectedAudioId(undefined);

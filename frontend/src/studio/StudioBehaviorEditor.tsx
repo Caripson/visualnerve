@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useStore } from 'zustand';
 import { BehaviorParameter } from '../behaviors/BehaviorBindings';
 import { BehaviorDiagnosticMessage } from '../behaviors/BehaviorDiagnosticMessage';
@@ -43,7 +43,7 @@ export interface StudioBehaviorEditorProps {
   targetLabel: string;
   bindings: readonly StudioBehaviorBindingInput[];
   disabled?: boolean;
-  selectionRequest?: { definitionId: string; bindingId?: string };
+  selectionRequest?: { definitionId?: string; bindingId?: string; editSource?: boolean };
   focusRequest?: object;
   sourceOnly?: { definition?: BehaviorDefinition; close: () => void };
   onSaveDefinition: (
@@ -332,10 +332,12 @@ export function StudioBehaviorEditor({
   const [activationMarkerId, setActivationMarkerId] = useState('');
   const savedBehavior = useRef<HTMLSelectElement>(null);
   const requestedBindingField = useRef<HTMLFieldSetElement>(null);
+  const draftSourceField = useRef<HTMLTextAreaElement>(null);
   const handledSelection = useRef<StudioBehaviorEditorProps['selectionRequest']>(undefined);
-  const requestedId = choices.find(
+  const requestedDefinition = choices.find(
     ({ definition }) => definition.id === selectionRequest?.definitionId,
-  )?.definition.id;
+  )?.definition;
+  const requestedId = requestedDefinition?.id;
   const requestedBindingId = bindings.find(
     ({ id, definitionId }) => id === selectionRequest?.bindingId && definitionId === requestedId,
   )?.id;
@@ -363,17 +365,46 @@ export function StudioBehaviorEditor({
   const showOpacityPreset = !!presets && !presetAttached(savedOpacityPreset);
   const presetMarker = presets?.markers.find(({ id }) => id === activationMarkerId);
 
+  const openDraft = useCallback(
+    (definition?: BehaviorDefinition, keepMatching = false) => {
+      setSelectedId(definition?.id ?? '');
+      setDraft((current) =>
+        keepMatching && current && current.original?.id === definition?.id
+          ? current
+          : sourceDraft(scope, definition),
+      );
+      setReview(undefined);
+      setError('');
+    },
+    [scope],
+  );
+
   useLayoutEffect(() => {
-    if (!requestedId || pending || selectionRequest === handledSelection.current) return;
+    if (!selectionRequest || pending || selectionRequest === handledSelection.current) return;
+    if (selectionRequest.definitionId !== undefined && !requestedDefinition) return;
     handledSelection.current = selectionRequest;
-    setSelectedId(requestedId);
-    setDraft(undefined);
-    setReview(undefined);
-    setError('');
-    if (requestedBindingId) {
+    const editSource =
+      selectionRequest.editSource &&
+      !disabled &&
+      (requestedDefinition !== undefined || !atDefinitionLimit);
+    if (editSource) {
+      openDraft(requestedDefinition, true);
+    } else {
+      if (!requestedId) return;
+      setSelectedId(requestedId);
+      setDraft(undefined);
+      setReview(undefined);
+      setError('');
+    }
+    const afterRender = editSource
+      ? draftSourceField
+      : requestedBindingId
+        ? requestedBindingField
+        : undefined;
+    if (afterRender) {
       const request = selectionRequest;
       const frame = requestAnimationFrame(() => {
-        const target = requestedBindingField.current;
+        const target = afterRender.current;
         if (
           handledSelection.current === request &&
           target &&
@@ -386,7 +417,16 @@ export function StudioBehaviorEditor({
     }
     const target = savedBehavior.current;
     if (target && !target.disabled && !target.closest('[hidden], [inert]')) target.focus();
-  }, [pending, requestedBindingId, requestedId, selectionRequest]);
+  }, [
+    atDefinitionLimit,
+    disabled,
+    openDraft,
+    pending,
+    requestedBindingId,
+    requestedDefinition,
+    requestedId,
+    selectionRequest,
+  ]);
 
   function perform(action: () => void | Promise<void>) {
     if (busy) return;
@@ -497,6 +537,7 @@ export function StudioBehaviorEditor({
       <label>
         Visual Nerve Script · v{BEHAVIOR_STUDIO_VERSION}
         <textarea
+          ref={draftSourceField}
           value={draft.source}
           rows={7}
           maxLength={behaviorDocumentLimits.source}
@@ -594,25 +635,12 @@ export function StudioBehaviorEditor({
         <button
           type="button"
           disabled={busy || definitions.length >= behaviorDocumentLimits.definitions}
-          onClick={() => {
-            setSelectedId('');
-            setDraft(sourceDraft(scope));
-            setReview(undefined);
-            setError('');
-          }}
+          onClick={() => openDraft()}
         >
           New Behavior
         </button>
         {selectedDefinition && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setDraft(sourceDraft(scope, selectedDefinition));
-              setReview(undefined);
-              setError('');
-            }}
-          >
+          <button type="button" disabled={busy} onClick={() => openDraft(selectedDefinition)}>
             Edit source
           </button>
         )}
