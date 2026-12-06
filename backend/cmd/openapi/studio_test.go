@@ -999,6 +999,18 @@ func TestStudioScoreSignalCanTargetOnePublishedArrival(t *testing.T) {
 	}
 }
 
+func TestStudioExplainMarkerOrdinalIsOptionalInTheRunJournal(t *testing.T) {
+	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
+	state := schemas["StudioRunState"].(map[string]any)["properties"].(map[string]any)
+	entry := state["inputs"].(map[string]any)["items"].(map[string]any)
+	ordinal, ok := entry["properties"].(map[string]any)["explainMarkerOrdinal"].(map[string]any)
+	if !ok || ordinal["type"] != "integer" || ordinal["minimum"] != float64(1) ||
+		ordinal["maximum"] != float64(9007199254740991) ||
+		!reflect.DeepEqual(entry["required"], []any{"tick", "sequence", "intent"}) {
+		t.Fatal("Explain jump journal rows must carry an optional positive safe ordinal", entry)
+	}
+}
+
 func TestStudioActivationContractSeparatesRequestAndJournal(t *testing.T) {
 	schemas := generatedCollaborationDocument(t)["components"].(map[string]any)["schemas"].(map[string]any)
 	properties := func(schema map[string]any) map[string]any {

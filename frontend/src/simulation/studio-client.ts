@@ -288,7 +288,13 @@ export function createStudioSimulationClient(
   async function sendInput(
     command: Exclude<
       AcknowledgedCommand,
-      { kind: 'studio-replay' | 'studio-play-command' | 'studio-projection-command' }
+      {
+        kind:
+          | 'studio-replay'
+          | 'studio-play-command'
+          | 'studio-projection-command'
+          | 'studio-explain-command';
+      }
     >,
     signal?: AbortSignal,
   ) {
@@ -322,8 +328,19 @@ export function createStudioSimulationClient(
       sendInput({ kind: 'studio-physics-command', command }, signal),
     sendActivation: (intent: StudioActivationIntent, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-activation-command', intent }, signal),
-    sendExplainMarker: (markerId: string, pause: boolean, signal?: AbortSignal) =>
-      sendInput({ kind: 'studio-explain-command', markerId, pause }, signal),
+    sendExplainMarker: async (markerId: string, pause: boolean, signal?: AbortSignal) => {
+      const result = await sendAcknowledged(
+        { kind: 'studio-explain-command', markerId, pause },
+        signal,
+      );
+      if (
+        result.kind !== 'studio-explain-result' ||
+        !Number.isSafeInteger(result.explainMarkerOrdinal) ||
+        result.explainMarkerOrdinal < 1
+      )
+        throw new StorageError(500, 'Studio sent an invalid Explain marker response.');
+      return { tick: result.tick, explainMarkerOrdinal: result.explainMarkerOrdinal };
+    },
     sendExplore: (intent: StudioExploreIntent, signal?: AbortSignal) =>
       sendInput({ kind: 'studio-explore-command', intent }, signal),
     sendScore: (intent: StudioScoreIntent, signal?: AbortSignal) =>

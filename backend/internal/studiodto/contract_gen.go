@@ -3759,10 +3759,11 @@ func (value StudioRunInputStart) MarshalJSON() ([]byte, error) {
 }
 
 type StudioRunStateInputsItem struct {
-	ChartActivation *StudioRunStateInputsItemChartActivation `json:"chartActivation,omitempty"`
-	Intent          StudioRunStateInputsItemIntent           `json:"intent"`
-	Sequence        int64                                    `json:"sequence"`
-	Tick            int64                                    `json:"tick"`
+	ChartActivation      *StudioRunStateInputsItemChartActivation `json:"chartActivation,omitempty"`
+	ExplainMarkerOrdinal *int64                                   `json:"explainMarkerOrdinal,omitempty"`
+	Intent               StudioRunStateInputsItemIntent           `json:"intent"`
+	Sequence             int64                                    `json:"sequence"`
+	Tick                 int64                                    `json:"tick"`
 }
 
 type StudioScoreStateWaitsItem struct {

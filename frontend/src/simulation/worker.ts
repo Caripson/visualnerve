@@ -263,9 +263,9 @@ function enterStudioExplainMarker(
 ) {
   const exploreTarget = run.pausedExploreTarget;
   const wasPlaying = run.running && exploreTarget === undefined;
-  const tick = studioHistory.apply(run, { kind: 'studio-explain-marker', markerId, pause });
+  const admission = studioHistory.apply(run, { kind: 'studio-explain-marker', markerId, pause });
   if (!wasPlaying && run.running) startStudioPacing(run, exploreTarget);
-  return tick;
+  return admission;
 }
 
 function handleStudioCommand(
@@ -357,10 +357,16 @@ function handleStudioCommand(
         const kind = studioInputResults[command.kind];
         try {
           if (command.kind === 'studio-explain-command') {
-            const tick = enterStudioExplainMarker(studio, command.markerId, command.pause);
+            const { tick, explainMarkerOrdinal } = enterStudioExplainMarker(
+              studio,
+              command.markerId,
+              command.pause,
+            );
+            if (explainMarkerOrdinal === undefined)
+              throw new StorageError(500, 'Studio did not admit the named Explain marker.');
             settleStudioProjection('pause', 'An Explain command interrupted this pause.');
             settleStudioProjection('preview', 'Explain returned the Studio run to live Score.');
-            inputResult = { kind, requestId, tick };
+            inputResult = { kind: 'studio-explain-result', requestId, tick, explainMarkerOrdinal };
             break;
           }
           if (command.kind === 'studio-score-command' && studio.previewing)
@@ -377,7 +383,7 @@ function handleStudioCommand(
               'Leave the Score preview before changing Explore controls.',
             );
           const tick = studioHistory.apply(studio, { kind: 'studio-input', intent });
-          inputResult = { kind, requestId, tick };
+          inputResult = { kind: studioInputResults[command.kind], requestId, tick };
         } catch (error) {
           if (!(error instanceof StorageError)) throw error;
           post({

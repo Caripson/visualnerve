@@ -784,6 +784,105 @@ it('continues an Explain run at the next marker and uses a new run for a reset e
   expect(dispose).toHaveBeenCalledOnce();
 });
 
+it('waits for the admitted Explain ordinal at its retimed boundary', async () => {
+  const graph = (JSON.parse(queueFile) as StudioEnvelope).graph;
+  const project = getStudioProject(graph)!;
+  const [normal, rush] = project.markers!;
+  const opening: StudioExplainStep = {
+    id: crypto.randomUUID(),
+    title: 'Opening',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: normal.id, mode: 'reset' },
+    pauseForExperiment: true,
+  };
+  const continuation: StudioExplainStep = {
+    ...opening,
+    id: crypto.randomUUID(),
+    title: 'Rush',
+    score: { markerId: rush.id, mode: 'continue' },
+  };
+  const { content } = projectStudioPlayer(
+    withStudioProject(graph, { ...project, explainSteps: [opening, continuation] }),
+    { sceneIds: [], explainStepIds: [opening.id, continuation.id], controlIds: [] },
+    { seed: 1, durationSeconds: 8 },
+  );
+  const { open } = workers();
+  const sendExplainMarker = vi.fn(async () => ({ tick: 1, explainMarkerOrdinal: 1 }));
+  let publish!: (value: StudioWorkerViewUpdate) => void;
+  const runtime = new StudioPlayerRuntime(content, (capture, update) => {
+    publish = update;
+    return { ...open(capture, update), sendExplainMarker };
+  });
+  const signal = new AbortController().signal;
+  const { enterStep } = runtime.explainHost;
+  vi.useFakeTimers();
+  try {
+    await enterStep(opening, signal, 'initial');
+    const worker = open.mock.results[0]!.value;
+    const hold = { kind: 'studio-input', intent: { kind: 'hold' } } as const;
+    worker.send(hold);
+    worker.send({ kind: 'studio-explain-marker', markerId: rush.id, pause: true });
+    const previousRevision = runtime.getState().live!;
+    expect(previousRevision.inputs.at(-1)).toMatchObject({ sequence: 2, explainMarkerOrdinal: 1 });
+
+    await runtime.reset();
+    worker.send(hold);
+    worker.send({ kind: 'studio-explain-marker', pause: true });
+    const before = runtime.getState().live!;
+    expect(before).toMatchObject({ status: 'paused', tick: 0, inputs: [{ sequence: 1 }] });
+
+    let completed = false;
+    const waiting = enterStep(continuation, signal, 'next').then(
+      () => {
+        completed = true;
+      },
+      (issue: unknown) => issue,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendExplainMarker).toHaveBeenCalledExactlyOnceWith(
+      rush.id,
+      true,
+      expect.any(AbortSignal),
+    );
+    publish({ kind: 'studio-state', resetRevision: 0, state: previousRevision });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runtime.getState().live).toBe(before);
+    expect(completed).toBe(false);
+
+    const jump = { kind: 'goto', markerId: rush.id } as const;
+    const ordinary = { tick: 1, sequence: 2, intent: jump };
+    const explain = { tick: 4, sequence: 3, intent: jump, explainMarkerOrdinal: 1 };
+    const publishInputs = async (
+      inputs: typeof before.inputs,
+      tick: number,
+      status: 'paused' | 'running',
+    ) => {
+      publish({
+        kind: 'studio-state',
+        resetRevision: 1,
+        state: { ...before, inputs, tick, status },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await publishInputs([{ ...explain, sequence: 1 }], 4, 'paused');
+    expect(completed).toBe(false);
+    await publishInputs([...before.inputs, ordinary], 1, 'paused');
+    expect(completed).toBe(false);
+    const applied = [...before.inputs, ordinary, explain];
+    await publishInputs(applied, 4, 'running');
+    expect(completed).toBe(false);
+    await publishInputs(applied, 4, 'paused');
+    expect(await waiting).toBeUndefined();
+    expect(completed).toBe(true);
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    runtime.clear();
+    vi.useRealTimers();
+  }
+});
+
 it('preserves a paused Behavior fault instead of entering the Explain experiment until Reset', async () => {
   const graph = (JSON.parse(queueFile) as StudioEnvelope).graph;
   const project = getStudioProject(graph)!;

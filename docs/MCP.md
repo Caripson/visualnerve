@@ -578,6 +578,8 @@ An `explainStep.upsert` action can include `step.exploreControlIds` to select an
 
 When `capabilities.exploreAdmission` is true, `explore-set` returns the worker’s `acceptedExploreTick`. An identical retry with the same reserved `operationId` returns the original result. Poll the run for applied values and the input journal. A paused or Ready run with an authored Score applies Explore values while its Score cursor and cues wait for Play. [Explore run controls](STUDIO_DEV_MCP.md#edit-saved-studio-objects)
 
+After a paused Explore edit, a pending Explain jump and its requested pause take effect when playback resumes. The journal row for a named Explain jump carries `explainMarkerOrdinal` and its actual execution tick. [Explain playback](STUDIO_DEV_MCP.md#play-and-navigate-explain)
+
 During a paused Explore edit, the physics world also waits for Play. `acceptedPhysicsTick` names the fixed solver tick. Read the actual logical run tick in the applied input and physics command journals, where it can be later after an Explore edit. [Physics controls](STUDIO_DEV_MCP.md#send-live-physics-commands)
 
 When `capabilities.decimalExploreValues` is true, `behavior.binding.upsert` accepts a JSON number for a Studio v4 parameter declared as `decimal`. A script can use that parameter, a decimal literal or a decimal local in `set control`. The captured control determines the permitted range, increments or choices. [Studio script bindings](STUDIO_DEV_MCP.md#edit-saved-studio-objects)

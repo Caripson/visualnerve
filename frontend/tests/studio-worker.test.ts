@@ -166,7 +166,7 @@ describe('Studio worker boundary adapter', () => {
     expect(edit(0)).toBe(0);
     expect(edit(180_000)).toBe(3);
     expect(run.replayCheckpoint()).toMatchObject({ boundary: { tick: 0 } });
-    expect(run.enterExplainMarker(undefined, true)).toBe(4);
+    expect(run.enterExplainMarker(undefined, true)).toEqual({ tick: 4 });
     expect(run.input({ kind: 'hold' })).toBe(4);
     while (!run.advance(4)) {}
     expect(run.state()).toMatchObject({
@@ -622,7 +622,14 @@ end`,
       tick: 77,
       model: before.model,
       score: { position: rush(4), started: true },
-      inputs: [{ tick: 77, sequence: 1, intent: { kind: 'goto', markerId: 'rush' } }],
+      inputs: [
+        {
+          tick: 77,
+          sequence: 1,
+          intent: { kind: 'goto', markerId: 'rush' },
+          explainMarkerOrdinal: 1,
+        },
+      ],
       pendingInputs: 0,
     });
     expect(entered.trace.filter((row) => row.tick === 77)).toMatchObject([
@@ -634,6 +641,93 @@ end`,
       entered.trace.filter((row) => row.tick === 77),
     );
   });
+
+  it.each([
+    { step: 'named', markerId: 'rush', position: rush(4), pendingInputs: 1 },
+    { step: 'markerless', markerId: undefined, position: normal(0), pendingInputs: 0 },
+  ])(
+    'defers a $step Explain pause past repeated paused Explore edits and replays both boundaries',
+    ({ markerId, position, pendingInputs }) => {
+      const config = capture();
+      const staff: StudioExploreControl = {
+        id: 'staff',
+        label: 'Staffing',
+        help: '',
+        unit: 'slots',
+        target: { kind: 'work-capacity', nodeId: 'work' },
+        input: { kind: 'number', initial: 1, min: 1, max: 4, step: 1 },
+      };
+      config.project.exploreControls = [staff];
+      const run = new StudioWorkerRun(config);
+      const history = new StudioReplayHistory();
+      history.apply(run, { kind: 'studio-play' });
+      expect(run.advance(0)).toBe(true);
+      history.apply(run, { kind: 'studio-pause' });
+      const opening = run.state();
+
+      expect(history.apply(run, { kind: 'studio-explain-marker', markerId, pause: true })).toEqual(
+        markerId ? { tick: 1, explainMarkerOrdinal: 1 } : { tick: 1 },
+      );
+      history.apply(run, { kind: 'studio-pause' });
+      for (const [index, value] of [2, 3].entries()) {
+        const tick = (index + 1) * 3;
+        expect(
+          history.apply(run, {
+            kind: 'studio-input',
+            intent: { kind: 'explore-set', controlId: staff.id, value },
+          }),
+        ).toBe(tick);
+        expect(run.state()).toMatchObject({
+          status: 'paused',
+          tick,
+          score: { ...opening.score, nextBoundaryTick: opening.score.nextBoundaryTick! + tick },
+          trace: opening.trace,
+          model: { nodes: { work: { capacity: value } } },
+          explore: { values: { [staff.id]: value }, pendingValues: {} },
+          pendingInputs,
+        });
+      }
+
+      const verifyReplay = (tick: number, commandCount: number, inputCount: number) => {
+        const replay = history.prepare(run);
+        let verified = false;
+        for (let index = 0; index < 40 && !verified; index++) verified = replay.advance();
+        expect(verified).toBe(true);
+        expect(replay.verification).toEqual({ version: 1, tick, commandCount, inputCount });
+        expect(replay.candidate.replayProjection()).toEqual(run.replayProjection());
+      };
+      verifyReplay(6, 6, 2);
+
+      history.apply(run, { kind: 'studio-play' });
+      expect(run.advance(100)).toBe(true);
+      const entered = run.state();
+      expect(entered).toMatchObject({
+        status: 'paused',
+        tick: 7,
+        score: { position },
+        pendingInputs: 0,
+      });
+      expect(entered.inputs).toMatchObject([
+        { tick: 3, sequence: 1, intent: { kind: 'explore-set', controlId: staff.id, value: 2 } },
+        { tick: 6, sequence: 2, intent: { kind: 'explore-set', controlId: staff.id, value: 3 } },
+        ...(markerId
+          ? [{ tick: 7, sequence: 3, intent: { kind: 'goto', markerId }, explainMarkerOrdinal: 1 }]
+          : []),
+      ]);
+      expect(entered.trace.slice(opening.trace.length)).toMatchObject(
+        markerId ? [{ kind: 'arrival', tick: 7, via: 'goto', markerId, position }] : [],
+      );
+      verifyReplay(7, 7, 2 + pendingInputs);
+
+      run.play();
+      expect(run.advance(8)).toBe(true);
+      expect(run.state()).toMatchObject({
+        status: 'running',
+        inputs: entered.inputs,
+        trace: entered.trace,
+      });
+    },
+  );
 
   it('initializes an Explain reset at its authored marker exactly once before pausing', () => {
     const run = new StudioWorkerRun({ ...capture(), start: { markerId: 'rush' } });
@@ -962,13 +1056,67 @@ describe('Studio mode on the actual simulation worker protocol', () => {
       kind: 'studio-explain-result',
       requestId: 'explain',
       tick: 0,
+      explainMarkerOrdinal: 1,
     });
     await vi.runAllTimersAsync();
     expect(state().preview).toBeUndefined();
     expect(state()).toMatchObject({
       status: 'paused',
       score: { position: rush(4) },
-      inputs: [{ tick: 0, sequence: 1, intent: { kind: 'goto', markerId: 'rush' } }],
+      inputs: [
+        {
+          tick: 0,
+          sequence: 1,
+          intent: { kind: 'goto', markerId: 'rush' },
+          explainMarkerOrdinal: 1,
+        },
+      ],
+    });
+  });
+
+  it('attributes the deferred Explain goto even when an ordinary goto to the same marker runs first', async () => {
+    send({ kind: 'studio-start', capture: exploreCapture() });
+    const opening = state();
+    send({ kind: 'studio-play' });
+    await vi.advanceTimersByTimeAsync(1);
+    send({ kind: 'studio-pause' });
+    const jump = { kind: 'goto', markerId: 'rush' } as const;
+    const edit = { kind: 'explore-set', controlId: edgeControl.id, value: false } as const;
+    send({ kind: 'studio-score-command', requestId: 'jump', intent: jump });
+    send({ kind: 'studio-explain-command', requestId: 'explain', markerId: 'rush', pause: true });
+    expect(messages.at(-1)).toEqual({
+      kind: 'studio-explain-result',
+      requestId: 'explain',
+      tick: 1,
+      explainMarkerOrdinal: 1,
+    });
+    send({ kind: 'studio-pause' });
+    send({ kind: 'studio-explore-command', requestId: 'edit', intent: edit });
+    expect(messages.at(-1)).toEqual({ kind: 'studio-explore-result', requestId: 'edit', tick: 3 });
+    expect(state()).toMatchObject({
+      status: 'paused',
+      tick: 3,
+      pendingInputs: 2,
+      score: { position: normal(0) },
+      inputs: [{ tick: 3, sequence: 1, intent: edit }],
+    });
+
+    send({ kind: 'studio-play' });
+    await vi.runAllTimersAsync();
+    expect(state()).toMatchObject({ status: 'paused', tick: 4, score: { position: rush(4) } });
+    expect(state().inputs).toEqual([
+      { tick: 3, sequence: 1, intent: edit },
+      { tick: 4, sequence: 2, intent: jump },
+      { tick: 4, sequence: 3, intent: jump, explainMarkerOrdinal: 1 },
+    ]);
+    send({ kind: 'studio-reset' });
+    expect(state()).toEqual(opening);
+    send({ kind: 'studio-explain-command', requestId: 'fresh', markerId: 'rush', pause: true });
+    expect(messages.at(-1)).toEqual({
+      kind: 'studio-explain-result',
+      requestId: 'fresh',
+      tick: 0,
+      explainMarkerOrdinal: 1,
     });
   });
 

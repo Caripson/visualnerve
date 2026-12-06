@@ -130,6 +130,7 @@ export interface StudioRunState {
     sequence: number;
     intent: StudioRuntimeIntent;
     chartActivation?: StudioChartActivation & { markerId: string };
+    explainMarkerOrdinal?: number;
   }[];
   preview?: StudioScoreProjection;
   behaviorFault?: StudioBehaviorFault;
@@ -187,17 +188,22 @@ export interface StudioReplayVerification {
   inputCount: number;
 }
 
+export interface StudioExplainMarkerAdmission {
+  tick: number;
+  explainMarkerOrdinal: number;
+}
+
 export type StudioAcknowledgedResult =
   | {
       kind:
         | 'studio-physics-result'
         | 'studio-activation-result'
-        | 'studio-explain-result'
         | 'studio-explore-result'
         | 'studio-score-result';
       requestId: string;
       tick: number;
     }
+  | ({ kind: 'studio-explain-result'; requestId: string } & StudioExplainMarkerAdmission)
   | { kind: 'studio-replay-result'; requestId: string; verification: StudioReplayVerification }
   | { kind: 'studio-play-result' | 'studio-projection-result'; requestId: string };
 

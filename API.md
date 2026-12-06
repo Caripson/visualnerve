@@ -506,6 +506,8 @@ When `GET /studio` advertises `capabilities.exploreAdmission`, send `{"kind":"ex
 
 With an authored Score in **Ready**, Explore values apply ahead of the first Score arrival. Play dispatches the opening frame and its cues at the next logical boundary after the last admitted Ready Explore edit. With a started Score paused, Explore advances the model boundary and preserves the Score cursor, cues, Hold and waits. The absolute `state.score.nextBoundaryTick`, when present, moves by the time advanced in Explore. Play counts down the remaining interval.
 
+A queued Explain jump and its requested pause wait for Play while Explore applies the value. Read the jump's actual execution boundary in its `state.inputs` row. For a named Explain jump, `explainMarkerOrdinal` identifies that admission within the current playback since Reset. [Explain playback and input journal](docs/STUDIO_DEV_MCP.md#play-and-navigate-explain)
+
 A paused Explore edit also leaves the physics world frozen. `state.physics.tick` reports elapsed solver time and `acceptedPhysicsTick` reports the fixed solver tick selected for a physics command. Both use 50-tick steps. After Play, physics commands and contacts record their actual logical run ticks in the journals. Those ticks can be later than their solver ticks after a paused Explore edit.
 
 With `capabilities.decimalExploreValues`, Studio v4 source can use literals such as `1800.5` and declared `decimal` parameters for Explore. In `behavior.binding.upsert`, send a decimal override as a JSON number. Studio and Player validate it against the captured control. Native `number` parameters require a safe integer. [Studio script bindings](docs/STUDIO_DEV_MCP.md#edit-saved-studio-objects)

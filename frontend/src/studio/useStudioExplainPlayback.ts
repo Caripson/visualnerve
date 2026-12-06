@@ -224,12 +224,16 @@ export function useStudioExplainPlayback(
                 'The marker was added after this run started. Choose a step that resets Score.',
               );
             const sequence = existing.state?.inputs.at(-1)?.sequence ?? 0;
-            const tick = await control(existing.id, {
+            const admission = await control(existing.id, {
               kind: 'studio-explain-marker',
               markerId: score.markerId,
               pause: step.pauseForExperiment,
             });
-            if (typeof tick !== 'number')
+            if (
+              !admission ||
+              typeof admission !== 'object' ||
+              !('explainMarkerOrdinal' in admission)
+            )
               throw new StorageError(500, 'Studio sent an invalid Explain marker response.');
             await wait(
               existing.id,
@@ -240,7 +244,7 @@ export function useStudioExplainPlayback(
                 state.inputs.some(
                   (entry) =>
                     entry.sequence > sequence &&
-                    entry.tick === tick &&
+                    entry.explainMarkerOrdinal === admission.explainMarkerOrdinal &&
                     entry.intent.kind === 'goto' &&
                     entry.intent.markerId === score.markerId,
                 ),

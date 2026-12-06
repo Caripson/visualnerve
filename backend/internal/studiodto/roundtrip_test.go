@@ -155,6 +155,16 @@ func TestExploreReceiptDistinguishesZeroTickFromOmission(t *testing.T) {
 	}
 }
 
+func TestExplainMarkerJournalRoundTrip(t *testing.T) {
+	const row = `{"tick":7,"sequence":3,"intent":{"kind":"goto","markerId":"575f9636-c50e-439e-ac56-02090ee6562f"}`
+	var ordinary, explain StudioRunStateInputsItem
+	roundTrip(t, []byte(row+`}`), &ordinary)
+	roundTrip(t, []byte(row+`,"explainMarkerOrdinal":1}`), &explain)
+	if ordinary.ExplainMarkerOrdinal != nil || explain.ExplainMarkerOrdinal == nil || *explain.ExplainMarkerOrdinal != 1 {
+		t.Fatal("the Explain ordinal must round-trip on the jump that carries it")
+	}
+}
+
 func TestStudioDecimalAttachmentRoundTrip(t *testing.T) {
 	const input = `{"baseVersion":7,"actions":[{"type":"behavior.binding.upsert","target":{"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","frame":0},"binding":{"id":"6dd258e6-e5d7-4486-aac1-1b7a2787e9fd","definitionId":"decimal-load","enabled":false,"parameters":{"rate":1800.5}}}]}`
 	var batch StudioCommandBatch

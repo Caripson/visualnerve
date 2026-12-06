@@ -245,6 +245,183 @@ test('a later confirmed bridge Pause keeps a queued Stage activation paused afte
   }
 });
 
+test('keeps paused Explore live while an admitted Explain marker waits for Play', async ({
+  page,
+  playwright,
+}) => {
+  const bridge = new URL(bridgeOrigin!);
+  const graph = createStudioExploreExample('queue');
+  const project = getStudioProject(graph)!;
+  const staffing = project.exploreControls!.find(({ label }) => label === 'Staffing')!;
+  const scene = { id: randomUUID(), name: 'Checkout', frameCount: 60 };
+  const opening = { id: randomUUID(), name: 'Opening', sceneId: scene.id, frame: 0 };
+  const marker = { ...opening, id: randomUUID(), name: 'Waiting desk', frame: 17 };
+  const first = {
+    id: randomUUID(),
+    title: 'Opening experiment',
+    instruction: '',
+    nodeIds: [],
+    edgeIds: [],
+    score: { markerId: opening.id, mode: 'reset' as const },
+    pauseForExperiment: true,
+    exploreControlIds: [staffing.id],
+  };
+  const second = {
+    ...first,
+    id: randomUUID(),
+    title: 'Waiting desk experiment',
+    score: { markerId: marker.id, mode: 'continue' as const },
+  };
+  project.scenes = [scene];
+  project.markers = [opening, marker];
+  project.explainSteps = [first, second];
+  const fixture: StudioEnvelope = { format: 'visual-nerve-studio', formatVersion: 1, graph };
+  await openWorkspace(page);
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'paused-explore-with-pending-explain.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await expect(
+    page.getByRole('heading', { name: graph.diagram.name, exact: true, level: 1 }),
+  ).toBeVisible();
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: bridge.protocol === 'https:',
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = bridgeClient(request, 'rest');
+    const mcp = bridgeClient(request, 'mcp');
+    await openBridgeSettings(page, bridge);
+    await page.getByLabel('MCP access', { exact: true }).selectOption('write');
+    await expect(page.getByText('MCP connection: Connected', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    type Run = {
+      status: StudioRunState['status'];
+      state: StudioRunState;
+      acceptedExploreTick?: number;
+    };
+    const diagramId = graph.diagram.id;
+    const studio = `/diagrams/${diagramId}/studio`;
+    const beforeOpening = new Set(page.workers());
+    expect(
+      await rest({
+        path: '/presentation/open',
+        method: 'POST',
+        data: { diagramId, source: 'explain', stepId: first.id },
+      }),
+    ).toMatchObject({ status: 200, body: { explainStepId: first.id, status: 'paused' } });
+    const { activeRunId } = (await rest<StudioDocument>({ path: studio })).body;
+    expect(activeRunId).toBeDefined();
+    const path = `${studio}/runs/${activeRunId}`;
+    const control = { path: `${path}/controls`, method: 'POST' as const };
+    const read = () => rest<Run>({ path });
+    const initial = (await read()).body.state;
+    const position = { sceneId: scene.id, frame: 0 };
+    expect(initial).toMatchObject({ status: 'paused', pendingInputs: 0, score: { position } });
+
+    const goto = { kind: 'goto', markerId: marker.id };
+    const ordinary = await rest<Run>({ ...control, data: goto });
+    expect(ordinary).toMatchObject({ status: 200, body: { state: { pendingInputs: 1 } } });
+    const workers = page.workers().filter((worker) => !beforeOpening.has(worker));
+    const worker = workers.find((worker) => /\/worker[-.]/.test(new URL(worker.url()).pathname));
+    if (!worker) throw new Error('Opening Explain did not create its simulation Worker.');
+    // Keep real-time pacing at the current boundary until the bridge has sent global Pause.
+    const releaseClock = await worker.evaluateHandle(() => {
+      const current = performance.now();
+      const descriptor = Object.getOwnPropertyDescriptor(performance, 'now');
+      Object.defineProperty(performance, 'now', { configurable: true, value: () => current });
+      return () => {
+        if (descriptor) Object.defineProperty(performance, 'now', descriptor);
+        else Reflect.deleteProperty(performance, 'now');
+      };
+    });
+    let seekFinished = false;
+    const seeking = rest({
+      path: '/presentation/seek',
+      method: 'POST',
+      data: { stepId: second.id },
+    })
+      .catch((error: unknown) => ({ error: String(error) }))
+      .finally(() => {
+        seekFinished = true;
+      });
+    const pending = { tick: initial.tick, pendingInputs: 2, inputs: [], score: { position } };
+    await expect
+      .poll(read)
+      .toMatchObject({ status: 200, body: { state: { ...pending, status: 'running' } } });
+    const paused = await mcp<Run>({ ...control, data: { kind: 'pause' } });
+    expect(paused).toMatchObject({
+      status: 200,
+      body: { state: { ...pending, status: 'paused' } },
+    });
+    await releaseClock.evaluate((release) => release());
+    await releaseClock.dispose();
+
+    const edits = [3, 5].map((value) => ({ kind: 'explore-set', controlId: staffing.id, value }));
+    const ticks: number[] = [];
+    for (const [index, send] of [rest, mcp].entries()) {
+      const intent = edits[index];
+      const edit = await send<Run>({ ...control, data: intent });
+      expect(edit.status).toBe(200);
+      const tick = edit.body.acceptedExploreTick!;
+      expect(tick).toBeGreaterThan(ticks.at(-1) ?? initial.tick);
+      ticks.push(tick);
+      await expect.poll(read).toMatchObject({
+        status: 200,
+        body: {
+          state: {
+            status: 'paused',
+            tick,
+            pendingInputs: 2,
+            score: { position },
+            trace: initial.trace,
+            explore: { values: { [staffing.id]: intent.value }, pendingValues: {} },
+            inputs: ticks.map((at, offset) => ({
+              tick: at,
+              sequence: offset + 1,
+              intent: edits[offset],
+            })),
+          },
+        },
+      });
+    }
+    const beforePlay = (await read()).body.state;
+    expect(await mcp<Run>({ ...control, data: { kind: 'replay' } })).toMatchObject({
+      status: 200,
+      body: { state: beforePlay },
+    });
+    expect(seekFinished).toBe(false);
+
+    expect((await rest({ ...control, data: { kind: 'play' } })).status).toBe(200);
+    expect(await seeking).toMatchObject({
+      status: 200,
+      body: { explainStepId: second.id, status: 'paused' },
+    });
+    const resumed = (await read()).body.state;
+    const jumpedAt = ticks.at(-1)! + 1;
+    expect(resumed).toMatchObject({
+      status: 'paused',
+      tick: jumpedAt,
+      pendingInputs: 0,
+      score: { position: { sceneId: scene.id, frame: marker.frame } },
+      explore: { values: { [staffing.id]: 5 } },
+    });
+    expect(resumed.inputs.slice(2)).toEqual([
+      { tick: jumpedAt, sequence: 3, intent: goto },
+      { tick: jumpedAt, sequence: 4, intent: goto, explainMarkerOrdinal: 1 },
+    ]);
+    expect(await mcp<Run>({ ...control, data: { kind: 'replay' } })).toMatchObject({
+      status: 200,
+      body: { state: resumed },
+    });
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('clears Explore drafts on confirmed same-run resets from Score, REST and MCP', async ({
   page,
   playwright,

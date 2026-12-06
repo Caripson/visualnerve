@@ -67,6 +67,7 @@ type QueuedInput = {
   intent: StudioRuntimeIntent;
   source: StudioExploreChange['source'];
   contactDepth?: number;
+  explainMarkerOrdinal?: number;
   pauseRelease?: true;
 };
 
@@ -145,6 +146,7 @@ export class StudioWorkerRun {
   private pauseAfterExplore: number | undefined;
   private pauseRequested = false;
   private pauseAfterTick: number | undefined;
+  private explainMarkerOrdinal = 0;
   private preview: StudioScoreProjection | undefined;
   private pendingPreview: StudioScoreProjection | undefined;
   private behaviorFault: StudioBehaviorFault | undefined;
@@ -244,6 +246,7 @@ export class StudioWorkerRun {
       exploreSequence: this.exploreSequence,
       pauseRequested: this.pauseRequested,
       pauseAfterTick: this.pauseAfterTick,
+      explainMarkerOrdinal: this.explainMarkerOrdinal,
       pauseAfterExplore: this.pauseAfterExplore,
     };
   }
@@ -298,7 +301,7 @@ export class StudioWorkerRun {
     else this.pauseAtBoundary();
   }
 
-  input(intent: StudioRuntimeIntent) {
+  input(intent: StudioRuntimeIntent, explainMarkerOrdinal?: number) {
     this.requireNoBehaviorFault();
     if (this.terminal) {
       throw new StorageError(409, 'Reset this Studio run before sending more inputs.');
@@ -323,7 +326,7 @@ export class StudioWorkerRun {
       )
         throw new StorageError(422, 'Choose a sprite with a captured Stage activation.');
     }
-    const tick = this.queueInput(intent, 'user');
+    const tick = this.queueInput(intent, 'user', { explainMarkerOrdinal });
     if (intent.kind === 'explore-set' && (!this.running || this.pauseAfterExplore !== undefined)) {
       const fromTick = Math.max(this.tick, this.pausedExploreThrough);
       const elapsed = tick - fromTick;
@@ -346,13 +349,19 @@ export class StudioWorkerRun {
       else if (queued.intent.kind !== 'explore-set' && queued.tick <= through)
         queued.tick = through + 1;
     }
+    // The Explain pause follows its deferred navigation (or markerless resume boundary).
+    if (this.pauseAfterTick !== undefined && this.pauseAfterTick <= through)
+      this.pauseAfterTick = through + 1;
     this.pending.sort((left, right) => left.tick - right.tick);
   }
 
   private queueInput(
     intent: StudioRuntimeIntent,
     source: QueuedInput['source'],
-    contactDepth?: number,
+    {
+      contactDepth,
+      explainMarkerOrdinal,
+    }: { contactDepth?: number; explainMarkerOrdinal?: number } = {},
   ) {
     let tick = (this.boundary?.tick ?? this.completedThrough) + 1;
     let pending = this.pending;
@@ -417,6 +426,7 @@ export class StudioWorkerRun {
       intent: structuredClone(intent),
       source,
       ...(contactDepth === undefined ? {} : { contactDepth }),
+      ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
     };
     const reserve = this.pendingForceReleases([...pending, entry]);
     if (pending.length + reserve >= limits.pendingInputs)
@@ -508,14 +518,16 @@ export class StudioWorkerRun {
     this.requireNoBehaviorFault();
     if (markerId !== undefined && !this.capture.project.markers?.some(({ id }) => id === markerId))
       throw new StorageError(422, 'Choose a Score marker from the captured run.');
+    const explainMarkerOrdinal = markerId === undefined ? undefined : this.explainMarkerOrdinal + 1;
     const tick =
       markerId === undefined
         ? Math.max((this.boundary?.tick ?? this.completedThrough) + 1, this.scoreResumeTick)
-        : this.input({ kind: 'goto', markerId });
+        : this.input({ kind: 'goto', markerId }, explainMarkerOrdinal);
+    if (explainMarkerOrdinal !== undefined) this.explainMarkerOrdinal = explainMarkerOrdinal;
     this.leavePreview();
     this.play();
     this.pauseAfterTick = pause ? tick : undefined;
-    return tick;
+    return { tick, explainMarkerOrdinal };
   }
 
   seekPreview(position: StudioScorePosition) {
@@ -551,6 +563,7 @@ export class StudioWorkerRun {
     this.inputs = [];
     this.exploreChanges = new BoundedRing(limits.exploreChanges);
     this.exploreSequence = 0;
+    this.explainMarkerOrdinal = 0;
     this.spriteMessageSequence = 0;
     this.behaviorFault = undefined;
     this.message = undefined;
@@ -686,7 +699,7 @@ export class StudioWorkerRun {
       sources,
       (controlId, value) => this.queueInput({ kind: 'explore-set', controlId, value }, 'behavior'),
       (command, contactDepth) =>
-        this.queueInput({ kind: 'physics-command', command }, 'behavior', contactDepth),
+        this.queueInput({ kind: 'physics-command', command }, 'behavior', { contactDepth }),
       (markerId) => {
         if (!this.markers.has(markerId))
           throw new StorageError(422, 'Choose a Score marker captured by this Studio run.');
@@ -880,9 +893,15 @@ export class StudioWorkerRun {
   private takeScoreInputs(tick: number, exploreOnly = false): StudioScoreBoundaryIntent[] {
     let inputCount = 0;
     while (this.pending[inputCount]?.tick === tick) inputCount++;
-    return this.pending.splice(0, inputCount).flatMap(({ intent, source }) => {
+    const queued = this.pending.splice(0, inputCount);
+    return queued.flatMap(({ intent, source, explainMarkerOrdinal }) => {
       if (source === 'behavior' || (exploreOnly && intent.kind !== 'explore-set')) return [];
-      const entry = { tick, sequence: this.inputs.length + 1, intent };
+      const entry = {
+        tick,
+        sequence: this.inputs.length + 1,
+        intent,
+        ...(explainMarkerOrdinal === undefined ? {} : { explainMarkerOrdinal }),
+      };
       if (intent.kind === 'explore-set' || intent.kind === 'physics-command') {
         this.inputs.push(entry);
         return [];

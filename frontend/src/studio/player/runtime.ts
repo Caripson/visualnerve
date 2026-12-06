@@ -559,10 +559,10 @@ export class StudioPlayerRuntime {
           const after = this.view.live?.inputs.at(-1)?.sequence ?? 0;
           const resetRevision = current.resetRevision;
           const sendMarker = current.client?.sendExplainMarker;
-          let tick: number | undefined;
+          let admission: Awaited<ReturnType<StudioClient['sendExplainMarker']>> | undefined;
           if (sendMarker) {
             const scope = AbortSignal.any([signal, current.lifetime.signal]);
-            tick = await this.confirmInput(
+            admission = await this.confirmInput(
               scope,
               'The Explain marker could not be confirmed.',
               (confirmation) => sendMarker(action.markerId, step.pauseForExperiment, confirmation),
@@ -582,7 +582,8 @@ export class StudioPlayerRuntime {
               state.inputs.some(
                 (input) =>
                   input.sequence > after &&
-                  (tick === undefined || input.tick === tick) &&
+                  (admission === undefined ||
+                    input.explainMarkerOrdinal === admission.explainMarkerOrdinal) &&
                   input.intent.kind === 'goto' &&
                   input.intent.markerId === action.markerId,
               ),

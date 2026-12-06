@@ -35,11 +35,12 @@ function apply(run: StudioWorkerRun, command: LoggedCommand) {
 export class StudioReplayHistory {
   private entries: ReplayEntry[] | undefined = [];
 
+  apply(run: StudioWorkerRun, command: Extract<LoggedCommand, { kind: 'studio-input' }>): number;
   apply(
     run: StudioWorkerRun,
-    command: Extract<LoggedCommand, { kind: 'studio-input' | 'studio-explain-marker' }>,
-  ): number;
-  apply(run: StudioWorkerRun, command: LoggedCommand): number | undefined;
+    command: Extract<LoggedCommand, { kind: 'studio-explain-marker' }>,
+  ): ReturnType<StudioWorkerRun['enterExplainMarker']>;
+  apply(run: StudioWorkerRun, command: LoggedCommand): ReturnType<typeof apply>;
   apply(run: StudioWorkerRun, command: LoggedCommand) {
     const at = this.entries && run.replayCheckpoint();
     const result = apply(run, command);

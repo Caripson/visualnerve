@@ -150,6 +150,7 @@ const compiledAlphaCases = new RegExp(
     'distinguishes captured and saved Ready starts after reordering scenes',
     'keeps authored Score Ready while applying Explore values through Studio, REST and MCP',
     'keeps a started Score paused during Explore edits through Studio, REST and MCP',
+    'keeps paused Explore live while an admitted Explain marker waits for Play',
     'keeps Stage physics paused while applying Explore values through Studio, REST and MCP',
     'rejects stale Score wait signals across Reset through REST and MCP',
     'rejects live Score commands while Reset is awaiting publication',
