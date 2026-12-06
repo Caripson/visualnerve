@@ -1,0 +1,45 @@
+{
+  "revision": "1d504f564713cfecb9295fb1174f0857028e009e",
+  "chrome": "158.0.8127.108",
+  "runs": [
+    {
+      "animated": true,
+      "background": false,
+      "transitions": [],
+      "tick": 9000,
+      "stateSha256": "b23d4de74b8020434621925ac1cd3f4e095340d67b5fc7416f7877e4a44d527c"
+    },
+    {
+      "animated": true,
+      "background": true,
+      "transitions": [
+        {
+          "visibility": "hidden",
+          "tick": 316
+        }
+      ],
+      "tick": 9000,
+      "stateSha256": "b23d4de74b8020434621925ac1cd3f4e095340d67b5fc7416f7877e4a44d527c"
+    },
+    {
+      "animated": false,
+      "background": false,
+      "transitions": [],
+      "tick": 9000,
+      "stateSha256": "b23d4de74b8020434621925ac1cd3f4e095340d67b5fc7416f7877e4a44d527c"
+    },
+    {
+      "animated": false,
+      "background": true,
+      "transitions": [
+        {
+          "visibility": "hidden",
+          "tick": 324
+        }
+      ],
+      "tick": 9000,
+      "stateSha256": "b23d4de74b8020434621925ac1cd3f4e095340d67b5fc7416f7877e4a44d527c"
+    }
+  ],
+  "recordedAt": "2026-12-06T23:16:48.527Z"
+}

@@ -159,7 +159,15 @@ Revision `f5f8b44ad202701ca0d61e44092e9a80746158bc` behåller fokus i Code efter
 
 Sex kompilerade alpha-flöden passerade i vardera Chromium, WebKit och Firefox. De omfattade köreceptet och bryggans behörighetslivscykel, fokus i Code, Explain-scenarier och dold fysik i Player. Typkontrollen, Go-sviten och 5 721 frontendtester passerade. Elva webbplatsprov passerade i vardera Chromium och WebKit på en separat lokal server. Köexemplets granskade ZIP med SHA-256 `96c42823b322e5a58c401b16a57575612d01d9af2b270ba33c535ec9761c95d8` passerade 24 värdprov och fyra offlineprov i Chrome, Edge, WebKit och Firefox. Åtta Axe-skanningar gav noll träffar. Återgång passerade i Chromium och WebKit. [Återgång](acceptance/studio-release-rollback.md) · [Player-matris](acceptance/studio-player-browser-matrix-f5f8b44.json)
 
-Ett separat Worker-prov reproducerade ett öppet race. Om en antagen Explain-markör väntar efter en global paus kan markörens tidigare pausgräns hindra en ny, kvitterad Explore-ändring från att tillämpas. [Öppet fall för replay och samtidighet](https://linear.app/caripson/issue/CAR-354/qa-determinism-replay-reset-och-samtidiga-studio-kommandon)
+På `f5f8b44` reproducerade Worker- och bryggproven ett race där en väntande Explain-markörs tidigare pausgräns hindrade ett kvitterat Explore-värde från att tillämpas. Revision `1d504f564713cfecb9295fb1174f0857028e009e` låter värdet tillämpas medan Score står still och flyttar markörens paus till samma gräns som det uppskjutna hoppet. Explain och Player bekräftar det tillämpade hoppets ordningsnummer även om ett annat kommando går till samma markör. Reset nollställer ordningsnumreringen.
+
+Sju kompilerade prov vardera passerade i Chromium, WebKit och Firefox. TLS-provet verifierade två pausade Explore-ändringar, att navigeringen väntade på Play, separata journalposter för två hopp till samma markör och identiskt replay före och efter hoppet. Typkontrollen, Go-sviten och 5 725 frontendtester passerade. Den lokala TLS-vägen från startsidan öppnade det isolerade Studio-valvet. [Replay och samtidighet i Linear](https://linear.app/caripson/issue/CAR-354/qa-determinism-replay-reset-och-samtidiga-studio-kommandon)
+
+Chromium verifierade också 100 Play/Pause/Reset-cykler med fysik och Behavior-aktivering, identiska slutlägen vid glesa och helt stoppade bildrutecallbackar samt att en inaktuell fångst avvisades före Worker-start vid konkurrerande REST- och MCP-starter.
+
+Installerad Chrome gav samma slutläge och lyckat Replay i aktiv flik och bakgrundsflik, med animation på och av. [Bakgrundsflik](acceptance/studio-native-background-1d504f5.json)
+
+Det granskade köpaketet med SHA-256 `3f376e8bcb634ce7d3a8c57a26627e948951ca88f903dd45c360e3f25891d2ad` passerade 24 värdprov och fyra offlineprov i Chrome, Edge, WebKit och Firefox. Åtta Axe-skanningar gav noll träffar. Sex riktade offlineprov verifierade fördröjd Stage-aktivering, Explain och Explore-replay. Återgång passerade i Chromium och WebKit. [Återgång](acceptance/studio-release-rollback.md) · [Player-matris](acceptance/studio-player-browser-matrix-1d504f5.json)
 
 ## Beta med nya användare
 
