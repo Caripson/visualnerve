@@ -1,12 +1,14 @@
 import { useStore } from '@xyflow/react';
 import { Check, Settings2, X } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { createPortal } from 'react-dom';
 import './stage-content-draft.css';
 
 export function StudioStageContentDraft({
   kind,
   text,
   position,
+  actionRail,
   onChange,
   onSave,
   onCancel,
@@ -15,6 +17,7 @@ export function StudioStageContentDraft({
   kind: 'text' | 'button';
   text: string;
   position: { xPx: number; yPx: number; widthPx: number; heightPx: number };
+  actionRail: HTMLElement | null;
   onChange: (text: string) => void;
   onSave: () => boolean;
   onCancel: () => void;
@@ -24,6 +27,7 @@ export function StudioStageContentDraft({
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const form = useRef<HTMLFormElement>(null);
+  const formId = useId();
   const [error, setError] = useState(false);
   const stageBackgroundPress = useRef(false);
   const label = kind === 'button' ? 'Button label' : 'Text';
@@ -33,10 +37,17 @@ export function StudioStageContentDraft({
     width: position.widthPx * zoom,
     height: position.heightPx * zoom,
   };
-  const below = field.top + field.height + 4;
   const toolsHeight = 44;
-  const toolsLeft = Math.max(0, Math.min(field.left, width - 128));
-  const toolsTop = Math.max(0, below <= height - toolsHeight ? below : field.top - toolsHeight);
+  const below = field.top + field.height + 4;
+  const above = field.top - toolsHeight;
+  const fitsBelow = below <= height - toolsHeight;
+  const rail = !fitsBelow && above < 0 ? actionRail : null;
+  const toolPosition = rail
+    ? undefined
+    : {
+        left: Math.max(0, Math.min(field.left, width - 128)),
+        top: Math.max(0, fitsBelow ? below : above),
+      };
 
   useLayoutEffect(() => {
     const control = form.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
@@ -76,8 +87,40 @@ export function StudioStageContentDraft({
     },
   };
 
+  const actions = (
+    <div
+      className="studio-stage-content-tools"
+      role="group"
+      aria-label="Stage draft actions"
+      style={toolPosition}
+    >
+      <button type="submit" form={formId} title="Create content" aria-label="Create content">
+        <Check size={16} aria-hidden="true" />
+      </button>
+      <button type="button" title="Cancel" aria-label="Cancel" onClick={onCancel}>
+        <X size={16} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        title="Content settings"
+        aria-label="Content settings"
+        onClick={onSettings}
+      >
+        <Settings2 size={16} aria-hidden="true" />
+      </button>
+      {error && (
+        <span role="alert">
+          {kind === 'button' && !text.trim()
+            ? 'Enter a button label.'
+            : 'The Stage content could not be created.'}
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <form
+      id={formId}
       ref={form}
       className="studio-stage-content-draft nopan nowheel"
       data-content-kind={kind}
@@ -113,29 +156,7 @@ export function StudioStageContentDraft({
       }}
     >
       {kind === 'text' ? <textarea {...control} /> : <input {...control} />}
-      <div className="studio-stage-content-tools" style={{ left: toolsLeft, top: toolsTop }}>
-        <button type="submit" title="Create content" aria-label="Create content">
-          <Check size={16} aria-hidden="true" />
-        </button>
-        <button type="button" title="Cancel" aria-label="Cancel" onClick={onCancel}>
-          <X size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          title="Content settings"
-          aria-label="Content settings"
-          onClick={onSettings}
-        >
-          <Settings2 size={16} aria-hidden="true" />
-        </button>
-        {error && (
-          <span role="alert">
-            {kind === 'button' && !text.trim()
-              ? 'Enter a button label.'
-              : 'The Stage content could not be created.'}
-          </span>
-        )}
-      </div>
+      {rail ? createPortal(actions, rail) : actions}
     </form>
   );
 }

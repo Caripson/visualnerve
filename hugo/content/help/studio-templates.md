@@ -38,7 +38,7 @@ With no active run, choose **Scene to edit** in Score to start at frame 0 of a d
 
 In Score, **Alt-click** a channel's visibility control (**Option-click** on macOS) to solo it. Repeat to restore the previous channel visibility.
 
-Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
+Use **Add text** or **Add button** on Stage, draw its area and type directly in it. Click elsewhere on Stage or use **Create content** to finish. Press **Enter** for a button or **Cmd/Ctrl + Enter** for multiline text. **Escape** cancels the draft. If the area fills most of Stage's height, the draft controls move to the tool strip on the left. Open **Content settings** for typography or to connect a button to a Score marker. You can also use **Edit content** in Cast or attach a **Behavior** to the sprite later.
 
 Press **V** on Stage to switch to Select at the same frame. Select a timed sprite to highlight its current span in Score. Drag it or use the arrow keys to change its position. If a keyframe or property binding controls its position, edit that keyframe or binding. Use **Preview** in Score controls to see the audience frame.
 

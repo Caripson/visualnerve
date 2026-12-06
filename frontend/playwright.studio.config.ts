@@ -72,6 +72,7 @@ const compiledAlphaCases = new RegExp(
     'places a drawn circle at its original Cast size',
     'reuses Stage-drawn text and button bounds on Stage and Score after reopening',
     'cancels or saves inline Stage text with the keyboard in one Score edit',
+    'keeps actions outside tall Stage text and button fields in landscape',
     'collapses Score effects as a workspace view',
     'double-click opens a frame script for direct editing in Score',
     'keeps unsaved Code drafts separate when switching Score frames',

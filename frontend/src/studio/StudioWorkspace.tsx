@@ -622,6 +622,7 @@ function StudioWorkspaceView({
   const [visibleCollider, setVisibleCollider] = useState<string>();
   const [shapeTool, setShapeTool] = useState<StudioStageTool>();
   const [stageMemberDraft, setStageMemberDraft] = useState<StageMemberDraft>();
+  const [stageDraftActionRail, setStageDraftActionRail] = useState<HTMLDivElement | null>(null);
   const lastShape = useRef<StudioShape>('rectangle');
   const preview = live?.preview;
   const editingScene = project?.scenes.find(({ id }) => id === editingSceneId);
@@ -3000,10 +3001,12 @@ function StudioWorkspaceView({
       )}
     </div>
   );
+  const showStageTools = canEditStage && !recording && layout.stageToolsVisible !== false;
   const stage = (
     <div
       ref={stageCanvas}
       className="studio-stage"
+      data-stage-tools-visible={showStageTools || undefined}
       data-stage-player={stageTransport || undefined}
       tabIndex={canEditStage || recording ? 0 : undefined}
       aria-label="Stage canvas"
@@ -3019,7 +3022,7 @@ function StudioWorkspaceView({
       }}
       onDrop={stageDrop}
     >
-      {canEditStage && !recording && layout.stageToolsVisible !== false && (
+      {showStageTools && (
         <StudioStageTools
           shape={drawingTool}
           disabled={!canAuthorStage}
@@ -3119,6 +3122,7 @@ function StudioWorkspaceView({
                 kind={activeStageMemberDraft.member.content.kind}
                 text={activeStageMemberDraft.member.content.text}
                 position={activeStageMemberDraft.position}
+                actionRail={stageDraftActionRail}
                 onChange={(text) =>
                   setStageMemberDraft({
                     ...activeStageMemberDraft,
@@ -3153,6 +3157,10 @@ function StudioWorkspaceView({
           />
         )}
       </div>
+      <div
+        className="studio-stage-tools studio-stage-draft-action-rail"
+        ref={setStageDraftActionRail}
+      />
       {stageOnly && exploring && (
         <div className="studio-stage-playback">
           {exploreTransport}

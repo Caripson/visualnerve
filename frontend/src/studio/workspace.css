@@ -148,8 +148,11 @@
   background: var(--canvas);
 }
 
-.studio-stage-tools {
+.studio-stage {
   --studio-stage-tool-size: 33px;
+}
+
+.studio-stage-tools {
   position: relative;
   display: flex;
   flex: none;
@@ -166,12 +169,12 @@
   background: var(--surface);
 }
 
-.application[data-compact-layout='true'] .studio-stage-tools {
+.application[data-compact-layout='true'] .studio-stage {
   --studio-stage-tool-size: 44px;
 }
 
 @media (any-pointer: coarse) {
-  .studio-stage-tools {
+  .studio-stage {
     --studio-stage-tool-size: 44px;
   }
 }

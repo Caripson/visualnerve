@@ -55,3 +55,46 @@
   color: var(--danger, var(--text));
   font-size: 0.75rem;
 }
+
+.studio-stage-draft-action-rail:empty {
+  display: none;
+}
+
+.studio-stage:has(> .studio-stage-draft-action-rail:not(:empty))
+  > .studio-stage-tools:not(.studio-stage-draft-action-rail) {
+  visibility: hidden;
+}
+
+.studio-stage:has(> .studio-stage-draft-action-rail:not(:empty)):not([data-stage-tools-visible]) {
+  padding-inline-start: calc(var(--studio-stage-tool-size) + 9px);
+}
+
+.studio-stage > .studio-stage-draft-action-rail {
+  position: absolute;
+  z-index: 12;
+  inset-block: 0;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  inline-size: calc(var(--studio-stage-tool-size) + 9px);
+}
+
+.studio-stage-draft-action-rail .studio-stage-content-tools {
+  position: static;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.studio-stage-draft-action-rail .studio-stage-content-tools button {
+  width: var(--studio-stage-tool-size);
+  min-block-size: 36px;
+  border-color: var(--border);
+}
+
+.studio-stage-draft-action-rail [role='alert'] {
+  inline-size: var(--studio-stage-tool-size);
+  margin: 0;
+  overflow-wrap: anywhere;
+}

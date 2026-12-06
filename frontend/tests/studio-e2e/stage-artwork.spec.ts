@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { CastContent } from '../../src/studio/document';
-import { openWorkspace } from './fixtures';
+import { authored, exportStudio, openWorkspace } from './fixtures';
 
 const source = new URL('../fixtures/studio/project.json', import.meta.url);
 const stageId = (index: number) => `dad20000-0000-4000-8000-${String(index).padStart(12, '0')}`;
@@ -389,5 +389,107 @@ test.describe('Stage touch input', () => {
     await button.tap();
     await expect(stage.locator(`[data-sprite-id="${originalFront}"]`)).toBeHidden();
     await expect(stage.locator(`[data-sprite-id="${originalDetail}"]`)).toBeVisible();
+  });
+
+  test('keeps actions outside tall Stage text and button fields in landscape', async ({
+    browserName,
+    page,
+  }) => {
+    const viewport = await openArtwork(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(page.locator('.application')).toHaveAttribute('data-compact-layout', 'true');
+    const stage = page.locator('.studio-dock-stage .studio-stage');
+    const palette = stage.getByRole('group', { name: 'Stage tools', exact: true });
+    const actions = stage.getByRole('group', { name: 'Stage draft actions', exact: true });
+    const create = actions.getByRole('button', { name: 'Create content', exact: true });
+    const transform = () =>
+      viewport
+        .locator('.react-flow__viewport')
+        .evaluate((element) => getComputedStyle(element).transform);
+
+    for (const kind of ['text', 'button'] as const) {
+      await palette.getByRole('button', { name: `Add ${kind}`, exact: true }).tap();
+      const placement = stage.getByRole('group', {
+        name: `Place ${kind} on Stage`,
+        exact: true,
+      });
+      const originalTransform = await transform();
+      const area = (await placement.boundingBox())!;
+      const from = { x: area.x + area.width * 0.1, y: area.y + area.height * 0.14 };
+      const to = { x: area.x + area.width * 0.9, y: area.y + area.height * 0.86 };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 6 });
+      await page.mouse.up();
+
+      const form = stage.getByRole('form', { name: `Add ${kind} to Stage`, exact: true });
+      const entry = form.getByRole('textbox');
+      await expect(entry).toBeFocused();
+      await expect(palette).toBeHidden();
+      await expect(viewport.getByRole('group', { name: 'Stage draft actions' })).toHaveCount(0);
+      expect(await viewport.boundingBox()).toEqual(area);
+      expect(await transform()).toBe(originalTransform);
+      const field = (await entry.boundingBox())!;
+      const toolbar = (await actions.boundingBox())!;
+      expect(Math.abs(field.x - from.x)).toBeLessThan(2);
+      expect(Math.abs(field.y - from.y)).toBeLessThan(2);
+      expect(Math.abs(field.x + field.width - to.x)).toBeLessThan(2);
+      expect(Math.abs(field.y + field.height - to.y)).toBeLessThan(2);
+      expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(field.x);
+      for (const button of await actions.getByRole('button').all())
+        expect(
+          await button.evaluate((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          }),
+        ).toBe(true);
+
+      if (kind === 'text') {
+        await entry.fill('First line\nSecond line');
+        await entry.press('Tab');
+        if (
+          browserName === 'webkit' &&
+          process.platform === 'darwin' &&
+          !(await create.evaluate((element) => element === document.activeElement))
+        )
+          await entry.press('Alt+Tab');
+        await expect(create).toBeFocused();
+        await create.press('Enter');
+      } else {
+        await entry.fill('Continue to next scene');
+        await create.tap();
+      }
+      await expect(form).toBeHidden();
+      await expect(actions).toBeHidden();
+      await expect(palette).toBeVisible();
+    }
+
+    const window = page.getByRole('button', { name: 'Window', exact: true });
+    await window.click();
+    await page.getByRole('button', { name: 'Stage tools', exact: true }).click();
+    await window.press('Escape');
+    const withoutTools = await viewport.boundingBox();
+    await stage.press('t');
+    await stage.getByRole('group', { name: 'Place text on Stage', exact: true }).press('Enter');
+    await expect(actions).toBeVisible();
+    await expect(palette).toBeHidden();
+    await stage.getByRole('textbox', { name: 'Text', exact: true }).press('Escape');
+    await expect(actions).toBeHidden();
+    await expect(palette).toBeHidden();
+    expect(await viewport.boundingBox()).toEqual(withoutTools);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const saved = authored(await exportStudio(page));
+    for (const [name, text] of [
+      ['First line', 'First line\nSecond line'],
+      ['Continue to next scene', 'Continue to next scene'],
+    ]) {
+      const member = saved.cast.find((item) => item.name === name)!;
+      const sprite = saved.sprites.find(({ castId }) => castId === member.id)!;
+      expect(member.content).toMatchObject({ text });
+      expect(saved.spans.find(({ spriteId }) => spriteId === sprite.id)).toMatchObject({
+        firstFrame: 0,
+      });
+    }
   });
 });
