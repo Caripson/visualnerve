@@ -40659,6 +40659,10 @@
             "description": "The connected browser can atomically replace a non-running Studio run from its exact published Score preview.",
             "type": "boolean"
           },
+          "replaceReady": {
+            "description": "The connected browser can atomically replace an exact Ready Score run and keep its captured run options.",
+            "type": "boolean"
+          },
           "spanBehaviorBindings": {
             "description": "The connected browser supports the spanId target in Behavior binding commands.",
             "type": "boolean"
@@ -44422,6 +44426,32 @@
           }
         ]
       },
+      "StudioReadyReplacement": {
+        "additionalProperties": false,
+        "description": "The ID, snapshot and reset generation from one published Ready Score run response. That run supplies the retained execution options.",
+        "properties": {
+          "resetRevision": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "runId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "snapshotId": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "snapshotId",
+          "resetRevision"
+        ],
+        "type": "object"
+      },
       "StudioReplayVerification": {
         "additionalProperties": false,
         "description": "The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior and input history.",
@@ -44507,6 +44537,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "resetRevision": {
+            "description": "The published reset generation of this live run. Read it with snapshotId for an exact Ready replacement.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "scenarioId": {
             "description": "Stable saved simulation scenario ID. Omit for the default model.",
             "maxLength": 300,
@@ -44519,7 +44555,7 @@
             "type": "integer"
           },
           "snapshotId": {
-            "description": "Identifies the published state in this response for a run-sourced Stage frame export or an exact Score preview replacement.",
+            "description": "Identifies the published state in this response for a Stage frame export, Score preview replacement or Ready Score replacement.",
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
@@ -44745,12 +44781,26 @@
         "oneOf": [
           {
             "not": {
-              "required": [
-                "replacePreview"
+              "anyOf": [
+                {
+                  "required": [
+                    "replacePreview"
+                  ]
+                },
+                {
+                  "required": [
+                    "replaceReady"
+                  ]
+                }
               ]
             }
           },
           {
+            "not": {
+              "required": [
+                "replaceReady"
+              ]
+            },
             "properties": {
               "start": {
                 "$ref": "#/components/schemas/StudioPosition"
@@ -44760,6 +44810,45 @@
               "replacePreview",
               "start"
             ]
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "baseVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "replaceReady": {
+                "$ref": "#/components/schemas/StudioReadyReplacement"
+              },
+              "start": {
+                "description": "Saved starting marker or exact scene and frame. The new model and physics start at tick zero. Reset returns to this Score position.",
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "markerId": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "markerId"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StudioPosition"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "baseVersion",
+              "replaceReady"
+            ],
+            "type": "object"
           }
         ],
         "properties": {
@@ -44819,6 +44908,9 @@
           },
           "replacePreview": {
             "$ref": "#/components/schemas/StudioPreviewReplacement"
+          },
+          "replaceReady": {
+            "$ref": "#/components/schemas/StudioReadyReplacement"
           },
           "scenarioId": {
             "description": "Stable saved simulation scenario ID. Omit for the default model.",
@@ -74306,7 +74398,7 @@
     },
     "/diagrams/{diagramId}/studio": {
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
+        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. The browser returns a current baseVersion, Studio v4 definitions, capabilities and the active run ID if present. Discover supported action types, batch validation, Player package preparation, Stage frame export, Explain playback, Stage sprite and Chart activation, Explore input admission, exact Score preview and Ready replacement, and Behavior fault pause support in capabilities. If a package is awaiting review for this diagram, preparedPlayerPackage contains its summary. Original image bytes are omitted from this projection.",
         "operationId": "get_diagrams_diagramId_studio",
         "parameters": [
           {
@@ -75735,7 +75827,7 @@
     },
     "/diagrams/{diagramId}/studio/runs": {
       "post": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. An ordinary start returns 409 before starting the worker if a save changes its captured inputs, including the project name or a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. A competing start for the same project returns 409. When capabilities.replacePreview is true, supply replacePreview:{runId,snapshotId} and start:{sceneId,frame} matching that run response's state.preview.position. Read baseVersion from the current saved Studio document. The existing run must be non-running. A stale revision or run, changed snapshot or Score preview, or an active start candidate returns 409. Preparation retains the existing run. The browser rechecks Read + write and the saved revision before committing the new run. The replacement starts paused at tick zero and receives a new run ID. Pre-commit failure leaves the still-authorized previous preview available. Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
+        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read + write. Pin the saved model, seed, Studio project, reviewed sources and Stage labels. Enabled Studio scripts and requested ordinary model Behaviors require exact local review. Before reserving a worker, validate each enabled Studio v4 attachment in its sprite, span or frame scope, including known physics and Explore arguments. A capture supports up to 500 such attachments total. Invalid source, parameters, known host arguments or excess attachments return 422 with STUDIO_BEHAVIOR_INVALID_SOURCE, STUDIO_BEHAVIOR_INVALID_PARAMETERS or STUDIO_BEHAVIOR_BINDING_LIMIT and an indexed issue path. For a known host argument the path specifies its direct parameter or the definition reference, with the source position. The new worker starts paused. An ordinary start returns 409 before starting the worker if a save changes its captured inputs, including the project name or a Chart label linked to Stage artwork. Viewport changes and edits to Chart-only notes preserve the admitted capture. A competing start for the same project returns 409. When capabilities.replacePreview is true, supply replacePreview:{runId,snapshotId} and start:{sceneId,frame} matching that run response's state.preview.position. Read baseVersion from the current saved Studio document. The existing run must be non-running. A stale revision or run, changed snapshot or Score preview, or an active start candidate returns 409. Preparation retains the existing run. The browser rechecks Read + write and the saved revision before committing the new run. The replacement starts paused at tick zero and receives a new run ID. Pre-commit failure leaves the still-authorized previous preview available. When capabilities.replaceReady is true, use replaceReady:{runId,snapshotId,resetRevision} with the current saved baseVersion. Read the token from one published paused Score run with state.score.started false, no preview and no queued input. Use start:{markerId}, start:{sceneId,frame} or omit start for the first scene at frame zero. The Ready run supplies seed, duration, simulation scenario, physics scenario, queue configuration and useModelBehaviors. The request accepts no run option overrides or replacePreview. A changed Ready boundary, queued input, an old control awaiting worker confirmation, or a competing control or start returns 409. Like preview replacement, it retains the existing run until the new worker confirms its starting position and the browser rechecks authority and revision. Retrying an identical start with the same retained operation ID through HTTP or MCP returns the original response.",
         "operationId": "post_diagrams_diagramId_studio_runs",
         "parameters": [
           {
@@ -75920,7 +76012,7 @@
     },
     "/diagrams/{diagramId}/studio/runs/{runId}": {
       "get": {
-        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. snapshotId identifies the published state for Stage frame export and exact Score preview replacement when supported. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
+        "description": "Use a loopback frontend started with VITE_VISUAL_NERVE_STUDIO_DEV=1 and open ?studio=1, or open https://visualnerve.caripson.com/app/?studio=1 after a staging build with VITE_VISUAL_NERVE_STUDIO_PREVIEW=1 is published. REST and MCP always go through the local loopback bridge; allow the exact browser origin in the bridge. The production workspace keeps Studio preview commands disabled. The connected private Studio workspace must be open and unlocked with accepted storage and the corresponding explicit MCP grant. Use this same path through REST or visual_nerve_request. Active collaboration rooms are excluded. Read only or Read + write. Poll this live browser-owned run for updated model, Score, Behavior and optional physics projections. snapshotId identifies the published state for Stage frame export and exact Score preview replacement when supported. Read snapshotId and resetRevision together for a Ready Score replacement. A v4 runtime fault reports paused status and state.behaviorFault with the exact event, binding and source location.",
         "operationId": "get_diagrams_diagramId_studio_runs_runId",
         "parameters": [
           {

@@ -1136,6 +1136,7 @@ type StudioAuthoringCapabilities struct {
 	PhysicsEnableBodyID  *bool    `json:"physicsEnableBodyId,omitempty"`
 	PreparePlayerPackage bool     `json:"preparePlayerPackage"`
 	ReplacePreview       *bool    `json:"replacePreview,omitempty"`
+	ReplaceReady         *bool    `json:"replaceReady,omitempty"`
 	SpanBehaviorBindings bool     `json:"spanBehaviorBindings"`
 	SpriteActivation     bool     `json:"spriteActivation"`
 	SpriteHighlights     *bool    `json:"spriteHighlights,omitempty"`
@@ -2105,6 +2106,13 @@ func (value StudioPropertyBindingTarget) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+// StudioReadyReplacement. The ID, snapshot and reset generation from one published Ready Score run response. That run supplies the retained execution options.
+type StudioReadyReplacement struct {
+	ResetRevision int64  `json:"resetRevision"`
+	RunID         string `json:"runId"`
+	SnapshotID    int64  `json:"snapshotId"`
+}
+
 // StudioReplayVerification. The run reconstructed the captured state at this logical tick with the same model, Score, physics, Behavior and input history.
 type StudioReplayVerification struct {
 	CommandCount int64 `json:"commandCount"`
@@ -2124,6 +2132,7 @@ type StudioRun struct {
 	ID                     string                    `json:"id"`
 	LastReplay             *StudioReplayVerification `json:"lastReplay,omitempty"`
 	PhysicsScenarioID      *string                   `json:"physicsScenarioId,omitempty"`
+	ResetRevision          *int64                    `json:"resetRevision,omitempty"`
 	ScenarioID             *string                   `json:"scenarioId,omitempty"`
 	Seed                   int64                     `json:"seed"`
 	SnapshotID             *int64                    `json:"snapshotId,omitempty"`
@@ -2235,6 +2244,7 @@ type StudioRunInput struct {
 	PhysicsScenarioID *string                     `json:"physicsScenarioId,omitempty"`
 	QueueSignals      *StudioRunInputQueueSignals `json:"queueSignals,omitempty"`
 	ReplacePreview    *StudioPreviewReplacement   `json:"replacePreview,omitempty"`
+	ReplaceReady      *StudioReadyReplacement     `json:"replaceReady,omitempty"`
 	ScenarioID        *string                     `json:"scenarioId,omitempty"`
 	Seed              *int64                      `json:"seed,omitempty"`
 	Start             *StudioRunInputStart        `json:"start,omitempty"`

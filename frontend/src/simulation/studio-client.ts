@@ -63,11 +63,13 @@ export function createStudioSimulationClient(
       onProgress?: () => void;
     }
   >();
+  const dispatched = new Set<string>();
   const pendingResets = new Map<number, { resolve(): void; reject(reason: unknown): void }>();
   let closed: { reason: unknown } | undefined;
   let runtimeError: StorageError | undefined;
   let sequence = 0;
   let resetRevision = 0;
+  let publishedResetRevision = 0;
   let latestFrame: StudioWorkerViewUpdate | undefined;
   let displayBehind = false;
   let displayRequest: number | undefined;
@@ -84,6 +86,8 @@ export function createStudioSimulationClient(
     displayBehind = false;
   }
   function publish(event: StudioWorkerViewUpdate) {
+    if (event.kind === 'studio-state')
+      publishedResetRevision = Math.max(publishedResetRevision, event.resetRevision);
     update(event);
     if (event.kind !== 'studio-state') return;
     for (const [revision, reset] of pendingResets) {
@@ -130,9 +134,12 @@ export function createStudioSimulationClient(
     if ('requestId' in event) {
       const request = pending.get(event.requestId);
       if (event.kind === 'studio-replay-progress') request?.onProgress?.();
-      else if ('error' in event)
-        request?.reject(new StorageError(event.error.status, event.error.message));
-      else request?.resolve(event);
+      else {
+        dispatched.delete(event.requestId);
+        if ('error' in event)
+          request?.reject(new StorageError(event.error.status, event.error.message));
+        else request?.resolve(event);
+      }
       return;
     }
     if (
@@ -154,6 +161,7 @@ export function createStudioSimulationClient(
     reducedDisplayUntil = 0;
     if (event.kind === 'error') {
       runtimeError = new StorageError(500, event.message);
+      dispatched.clear();
       rejectPending(runtimeError);
     } else runtimeError = undefined;
     publish(event);
@@ -171,6 +179,7 @@ export function createStudioSimulationClient(
     closed = { reason };
     clearDisplayRequest();
     worker.terminate();
+    dispatched.clear();
     rejectPending(reason);
   }
 
@@ -182,9 +191,17 @@ export function createStudioSimulationClient(
 
   function send(command: StudioControlCommand) {
     if (closed) throw closed.reason;
-    worker.postMessage(
-      command.kind === 'studio-reset' ? { ...command, resetRevision: ++resetRevision } : command,
-    );
+    if (command.kind === 'studio-reset') postReset(++resetRevision);
+    else worker.postMessage(command);
+  }
+
+  function postReset(revision: number) {
+    try {
+      worker.postMessage({ kind: 'studio-reset', resetRevision: revision });
+    } catch (error) {
+      resetRevision--;
+      throw error;
+    }
   }
 
   async function sendReset(signal: AbortSignal) {
@@ -212,7 +229,7 @@ export function createStudioSimulationClient(
       });
       signal.addEventListener('abort', abort, { once: true });
       try {
-        worker.postMessage({ kind: 'studio-reset', resetRevision: revision });
+        postReset(revision);
       } catch (error) {
         fail(error);
       }
@@ -257,9 +274,12 @@ export function createStudioSimulationClient(
         onProgress,
       });
       signal?.addEventListener('abort', abort, { once: true });
+      // The caller can stop waiting while the submitted command is still queued in the worker.
+      dispatched.add(requestId);
       try {
         worker.postMessage({ ...command, requestId });
       } catch (error) {
+        dispatched.delete(requestId);
         fail(error);
       }
     });
@@ -286,6 +306,8 @@ export function createStudioSimulationClient(
   return {
     send,
     sendReset,
+    hasPendingReset: () => publishedResetRevision < resetRevision,
+    hasPendingControls: () => dispatched.size > 0 || publishedResetRevision < resetRevision,
     sendPlay: async (signal?: AbortSignal) => {
       const result = await sendAcknowledged({ kind: 'studio-play-command' }, signal);
       if (result.kind !== 'studio-play-result')

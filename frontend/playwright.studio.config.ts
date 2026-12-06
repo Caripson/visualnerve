@@ -92,6 +92,7 @@ const compiledAlphaCases = new RegExp(
     'keeps Window keyboard focus between compact and desktop Studio layouts',
     'a later confirmed bridge Pause keeps a queued Stage activation paused',
     'one distinct Studio start wins and an in-flight stale capture never starts a Worker',
+    'atomically replaces a Ready Score start through REST and MCP without losing its marker',
     'verifies a paused Studio replay through UI, REST and MCP',
     'preserves physics and Behavior activation over 100 Play, Pause and Reset cycles',
     'keeps queue, Score and physics deterministic with sparse or suspended display callbacks',

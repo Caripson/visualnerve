@@ -82,6 +82,7 @@ type Run = {
   acceptedActivationTick?: number;
   lastReplay?: StudioReplayVerification;
   snapshotId?: number;
+  resetRevision?: number;
   status: StudioRunState['status'];
   state?: StudioRunState;
 };
@@ -7382,6 +7383,209 @@ test('REST and MCP replace the exact paused Score preview once with independent 
       ]);
     expect(await rest<Graph>(graphPath)).toEqual(saved);
     await mcp(`${current}/controls`, 'POST', { kind: 'stop' });
+  } finally {
+    await request.dispose();
+  }
+});
+
+type ReadyControlProbe = Window & { holdReadyReset?: boolean; releaseReadyReset?: () => void };
+
+test('atomically replaces a Ready Score start through REST and MCP without losing its marker', async ({
+  page,
+  playwright,
+}) => {
+  await page.addInitScript(() => {
+    const observed = window as ReadyControlProbe;
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      override postMessage(
+        data: { kind?: string },
+        options?: Transferable[] | StructuredSerializeOptions,
+      ) {
+        if (data.kind === 'studio-reset' && observed.holdReadyReset) {
+          observed.holdReadyReset = false;
+          observed.releaseReadyReset = () => {
+            observed.releaseReadyReset = undefined;
+            super.postMessage(data);
+          };
+          return;
+        }
+        if (Array.isArray(options)) super.postMessage(data, options);
+        else super.postMessage(data, options);
+      }
+    };
+  });
+  const bridge = new URL(bridgeOrigin!);
+  await openWorkspace(page);
+  const envelope = JSON.parse(await readFile(queue, 'utf8')) as StudioEnvelope;
+  const { graph } = envelope;
+  const project = getStudioProject(graph)!;
+  const [opening, later] = project.markers!;
+  const [openingCue, laterCue] = project.cues!;
+  openingCue.action = { kind: 'wait', signal: 'openingOnly' };
+  laterCue.action = { kind: 'wait', signal: 'laterOnly' };
+  const scenarioId = 'ready-variant';
+  graph.simulation!.scenarios = [{ id: scenarioId, name: 'Checkout variant', overrides: {} }];
+  const physicsScenarioId = randomUUID();
+  project.physics = { id: randomUUID(), pixelsPerMetre: 100, gravityMps2: 9.81 };
+  project.bodies = [];
+  project.physicsScenarios = [{ id: physicsScenarioId, name: 'Empty Stage', initialBodyIds: [] }];
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'bridge-ready-start.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  const score = page.getByRole('region', { name: 'Score controls', exact: true });
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    const graphPath = `/diagrams/${graph.diagram.id}`;
+    const studio = `${graphPath}/studio`;
+    const runs = `${studio}/runs`;
+    const token = (run: Run) => ({
+      runId: run.id,
+      snapshotId: run.snapshotId!,
+      resetRevision: run.resetRevision!,
+    });
+    await score
+      .getByRole('combobox', { name: 'Score scenario', exact: true })
+      .selectOption(scenarioId);
+    await score
+      .getByRole('combobox', { name: 'Physics scenario', exact: true })
+      .selectOption(physicsScenarioId);
+    await score.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(score.getByText('Waiting for openingOnly', { exact: true })).toBeVisible();
+    await score.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+
+    await bridgeAccess(page, request, 'read', bridge);
+    const document = await rest<StudioDocument>(studio);
+    expect(document.capabilities.replaceReady).toBe(true);
+    const original = `${runs}/${document.activeRunId}`;
+    const ready = await rest<Run>(original);
+    const options = {
+      seed: ready.seed,
+      durationSeconds: ready.durationSeconds,
+      scenarioId,
+      physicsScenarioId,
+    };
+    expect(ready).toMatchObject({
+      ...options,
+      resetRevision: 1,
+      snapshotId: expect.any(Number),
+      state: { tick: 0, pendingInputs: 0, score: { started: false, position: { frame: 0 } } },
+    });
+    const baseVersion = document.baseVersion;
+    const proposal = { baseVersion, start: { markerId: later.id }, replaceReady: token(ready) };
+    await rest(runs, 'POST', proposal, 403);
+    await mcp(runs, 'POST', proposal, 403);
+    expect(await mcp<Run>(original)).toEqual(ready);
+    await bridgeAccess(page, request, 'write');
+    const saved = await readGraphAfterGrant(request, graphPath);
+    for (const transport of [rest, mcp]) {
+      await transport(runs, 'POST', { ...proposal, seed: ready.seed }, 422);
+      await transport(
+        runs,
+        'POST',
+        { ...proposal, replacePreview: { runId: ready.id, snapshotId: ready.snapshotId } },
+        422,
+      );
+      await transport(
+        runs,
+        'POST',
+        { ...proposal, replaceReady: { runId: ready.id, snapshotId: ready.snapshotId } },
+        422,
+      );
+      await transport(
+        runs,
+        'POST',
+        { ...proposal, replaceReady: { ...token(ready), resetRevision: 0 } },
+        409,
+      );
+    }
+    expect(await rest<Run>(original)).toEqual(ready);
+    const marker = score.getByRole('combobox', { name: 'Score marker', exact: true });
+    await marker.selectOption(opening.id);
+
+    const { operationId } = await rest<{ operationId: string }>('/operations', 'POST', {}, 201);
+    const [opened, retry] = await Promise.all([
+      rest<Run>(runs, 'POST', proposal, 201, operationId),
+      mcp<Run>(runs, 'POST', proposal, 201, operationId),
+    ]);
+    expect(opened).toEqual(retry);
+    expect(opened.id).not.toBe(ready.id);
+    expect(opened).toMatchObject({
+      ...options,
+      resetRevision: 0,
+      status: 'paused',
+      state: {
+        tick: 0,
+        trace: [],
+        score: { started: false, position: { sceneId: later.sceneId, frame: later.frame } },
+      },
+    });
+    await rest(original, 'GET', undefined, 404);
+    const markerPath = `${runs}/${opened.id}`;
+    await expect(marker).toHaveValue(later.id);
+    await score.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(score.getByText('Waiting for laterOnly', { exact: true })).toBeVisible();
+    const trace = (await rest<Run>(markerPath)).state!.trace;
+    expect(trace.filter(({ kind }) => kind === 'arrival' || kind === 'cue')).toEqual([
+      expect.objectContaining({ kind: 'arrival', via: 'start', markerId: later.id, tick: 0 }),
+      expect.objectContaining({ kind: 'cue', cueId: laterCue.id, tick: 0 }),
+    ]);
+
+    const resetAtMarker = await rest<Run>(`${markerPath}/controls`, 'POST', { kind: 'reset' });
+    await mcp(`${markerPath}/controls`, 'POST', { kind: 'signal', signal: 'keep queued input' });
+    const queued = await rest<Run>(markerPath);
+    expect(queued.state?.pendingInputs).toBe(1);
+    await rest(runs, 'POST', { baseVersion, replaceReady: token(queued) }, 409);
+    expect(await mcp<Run>(markerPath)).toEqual(queued);
+    const reset = await mcp<Run>(`${markerPath}/controls`, 'POST', { kind: 'reset' });
+    expect(reset.resetRevision).toBeGreaterThan(resetAtMarker.resetRevision!);
+    const position = { sceneId: opening.sceneId, frame: 12 };
+    const exact = await mcp<Run>(
+      runs,
+      'POST',
+      { baseVersion, start: position, replaceReady: token(reset) },
+      201,
+    );
+    expect(exact).toMatchObject({ ...options, state: { score: { position, started: false } } });
+    const sceneStart = await rest<Run>(
+      runs,
+      'POST',
+      { baseVersion, replaceReady: token(exact) },
+      201,
+    );
+    expect(sceneStart).toMatchObject({
+      ...options,
+      state: {
+        tick: 0,
+        score: { position: { sceneId: opening.sceneId, frame: 0 }, started: false },
+      },
+    });
+    const sceneRun = `${runs}/${sceneStart.id}`;
+    await page.evaluate(() => ((window as ReadyControlProbe).holdReadyReset = true));
+    await score.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect
+      .poll(() => page.evaluate(() => !!(window as ReadyControlProbe).releaseReadyReset))
+      .toBe(true);
+    await rest(
+      runs,
+      'POST',
+      { baseVersion, start: position, replaceReady: token(sceneStart) },
+      409,
+    );
+    await mcp(runs, 'POST', { baseVersion, start: position, replaceReady: token(sceneStart) }, 409);
+    expect(await mcp<Run>(sceneRun)).toEqual(sceneStart);
+    await page.evaluate(() => (window as ReadyControlProbe).releaseReadyReset!());
+    await expect.poll(async () => (await rest<Run>(sceneRun)).resetRevision).toBe(1);
+    expect(await rest<Graph>(graphPath)).toEqual(saved);
+    await rest(`${sceneRun}/controls`, 'POST', { kind: 'stop' });
   } finally {
     await request.dispose();
   }

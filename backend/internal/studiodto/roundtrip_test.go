@@ -114,6 +114,16 @@ func TestOptionalRunScalarsDistinguishZeroFromOmission(t *testing.T) {
 	}
 }
 
+func TestReadyRunReplacementRoundTrip(t *testing.T) {
+	for _, payload := range []string{
+		`{"baseVersion":7,"replaceReady":{"runId":"254178ca-7c27-4403-a151-3a7be7459b0a","snapshotId":2,"resetRevision":0}}`,
+		`{"baseVersion":7,"start":{"markerId":"575f9636-c50e-439e-ac56-02090ee6562f"},"replaceReady":{"runId":"254178ca-7c27-4403-a151-3a7be7459b0a","snapshotId":12,"resetRevision":2}}`,
+	} {
+		roundTrip(t, []byte(payload), &StudioRunInput{})
+	}
+	roundTrip(t, []byte(`{"id":"254178ca-7c27-4403-a151-3a7be7459b0a","diagramId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","baseVersion":7,"seed":4,"durationSeconds":10,"status":"paused","snapshotId":1,"resetRevision":0}`), &StudioRun{})
+}
+
 func TestScoreCopyRoundTrip(t *testing.T) {
 	var batch StudioCommandBatch
 	roundTrip(t, []byte(`{"baseVersion":7,"actions":[{"type":"span.copy","spanIds":["6dd258e6-e5d7-4486-aac1-1b7a2787e9fd"],"sceneId":"0cb33c81-b159-49ee-9cfc-2252b6765be0","channelId":"5046e1bf-19d1-457f-8224-23a5e2896cb0","frame":0}]}`), &batch)

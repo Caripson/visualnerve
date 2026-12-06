@@ -148,7 +148,7 @@ interface StudioReadyStartRequest {
   runId: string;
   snapshotId: number;
   resetRevision: number;
-  isCurrent: () => boolean;
+  isCurrent?: () => boolean;
   signal?: AbortSignal;
 }
 type StudioStartRequest =
@@ -478,12 +478,22 @@ export class SimulationService {
 
   startStudioFromReady(
     graph: Graph,
-    input: StudioSimulationStart,
+    input: Pick<StudioSimulationStart, 'start' | 'origin' | 'beforeWrite'>,
     request: StudioReadyStartRequest,
   ): Promise<StudioSimulationView> {
+    const active = this.studioView(graph.diagram.id);
     return this.startStudioRun(
       graph,
-      { ...input, baseVersion: graph.diagram.version },
+      {
+        ...input,
+        baseVersion: graph.diagram.version,
+        seed: active?.options.seed,
+        durationSeconds: active?.options.durationSeconds,
+        scenarioId: active?.options.scenarioId,
+        physicsScenarioId: active?.physicsScenarioId,
+        useModelBehaviors: active?.opening.useModelBehaviors,
+        queueSignals: active?.opening.queueSignals,
+      },
       { ...request, kind: 'ready' },
     );
   }
@@ -533,7 +543,7 @@ export class SimulationService {
     function checkRequest(active: LiveStudioRun | undefined) {
       request?.signal?.throwIfAborted();
       if (ready) {
-        if (!ready.isCurrent()) throw studioStartCancelled();
+        if (ready.isCurrent && !ready.isCurrent()) throw studioStartCancelled();
         const state = active?.view.state;
         if (
           active !== previous ||
@@ -555,6 +565,11 @@ export class SimulationService {
           throw new StorageError(
             409,
             'The Ready Score run has queued input. Play or reset it before choosing another start.',
+          );
+        if (active.client.hasPendingControls())
+          throw new StorageError(
+            409,
+            'Wait for the pending Studio control before changing the starting point.',
           );
       }
       if (request?.kind === 'explain') {
@@ -1097,7 +1112,7 @@ export class SimulationService {
         client.sendPlay,
       );
     if (
-      confirmProjection &&
+      (confirmProjection || !live.view.state?.score.started || client.hasPendingReset()) &&
       (command.kind === 'studio-pause' ||
         command.kind === 'studio-preview' ||
         command.kind === 'studio-leave-preview')

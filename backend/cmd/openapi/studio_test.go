@@ -791,7 +791,7 @@ func TestStudioImageBatchContract(t *testing.T) {
 	}
 }
 
-func TestStudioPreviewReplacementRequiresAnExactPositionAndSnapshot(t *testing.T) {
+func TestStudioRunReplacementTokensAndStartChoices(t *testing.T) {
 	doc := generatedCollaborationDocument(t)
 	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
 	contract := schemas["StudioRunInput"].(map[string]any)
@@ -799,19 +799,30 @@ func TestStudioPreviewReplacementRequiresAnExactPositionAndSnapshot(t *testing.T
 	if contract["additionalProperties"] != false ||
 		!reflect.DeepEqual(contract["required"], []any{"baseVersion"}) ||
 		fields["replacePreview"].(map[string]any)["$ref"] != "#/components/schemas/StudioPreviewReplacement" ||
+		fields["replaceReady"].(map[string]any)["$ref"] != "#/components/schemas/StudioReadyReplacement" ||
 		len(fields["start"].(map[string]any)["oneOf"].([]any)) != 2 {
 		t.Fatal("Studio run requests must remain strict and preserve the ordinary start choices", contract)
 	}
 	branches := contract["oneOf"].([]any)
-	if len(branches) != 2 {
-		t.Fatal("Studio run requests need separate ordinary and replacement constraints", branches)
+	if len(branches) != 3 {
+		t.Fatal("Studio run requests need separate ordinary, preview and Ready constraints", branches)
 	}
 	ordinary := branches[0].(map[string]any)
 	replacement := branches[1].(map[string]any)
-	if !reflect.DeepEqual(ordinary["not"].(map[string]any)["required"], []any{"replacePreview"}) ||
+	ready := branches[2].(map[string]any)
+	readyFields := ready["properties"].(map[string]any)
+	if !reflect.DeepEqual(ordinary["not"].(map[string]any)["anyOf"], []any{
+		map[string]any{"required": []any{"replacePreview"}}, map[string]any{"required": []any{"replaceReady"}},
+	}) ||
 		!reflect.DeepEqual(replacement["required"], []any{"replacePreview", "start"}) ||
+		!reflect.DeepEqual(replacement["not"].(map[string]any)["required"], []any{"replaceReady"}) ||
 		replacement["properties"].(map[string]any)["start"].(map[string]any)["$ref"] != "#/components/schemas/StudioPosition" {
 		t.Fatal("only a preview replacement must require an exact scene and frame", branches)
+	}
+	if ready["additionalProperties"] != false ||
+		!reflect.DeepEqual(ready["required"], []any{"baseVersion", "replaceReady"}) ||
+		len(readyFields) != 3 || !reflect.DeepEqual(readyFields["start"], fields["start"]) {
+		t.Fatal("a Ready replacement supports all starts and retains its previous run options", ready)
 	}
 	position := schemas["StudioPosition"].(map[string]any)
 	if position["additionalProperties"] != false ||
@@ -828,14 +839,24 @@ func TestStudioPreviewReplacementRequiresAnExactPositionAndSnapshot(t *testing.T
 		snapshot["maximum"] != float64(9007199254740991) {
 		t.Fatal("a preview replacement must identify one exact published run snapshot", preview)
 	}
+	readyToken := schemas["StudioReadyReplacement"].(map[string]any)
+	tokenProperties := readyToken["properties"].(map[string]any)
+	if readyToken["additionalProperties"] != false ||
+		!reflect.DeepEqual(readyToken["required"], []any{"runId", "snapshotId", "resetRevision"}) ||
+		tokenProperties["runId"].(map[string]any)["format"] != "uuid" ||
+		tokenProperties["resetRevision"].(map[string]any)["minimum"] != float64(0) {
+		t.Fatal("a Ready replacement identifies the exact run, snapshot and reset generation", readyToken)
+	}
 	capabilities := schemas["StudioAuthoringCapabilities"].(map[string]any)
-	if capabilities["properties"].(map[string]any)["replacePreview"].(map[string]any)["type"] != "boolean" ||
-		slices.Contains(capabilities["required"].([]any), "replacePreview") {
-		t.Fatal("older Studio browsers may omit the preview replacement capability", capabilities)
+	for _, capability := range []string{"replacePreview", "replaceReady"} {
+		if capabilities["properties"].(map[string]any)[capability].(map[string]any)["type"] != "boolean" ||
+			slices.Contains(capabilities["required"].([]any), any(capability)) {
+			t.Fatal("older Studio browsers may omit replacement capabilities", capability, capabilities)
+		}
 	}
 	op := doc["paths"].(map[string]any)[studioPath+"/runs"].(map[string]any)["post"].(map[string]any)
 	description := op["description"].(string)
-	for _, phrase := range []string{"state.preview.position", "returns 409", "rechecks Read + write", "paused at tick zero", "same retained operation ID through HTTP or MCP"} {
+	for _, phrase := range []string{"state.preview.position", "returns 409", "rechecks Read + write", "paused at tick zero", "replaceReady:{runId,snapshotId,resetRevision}", "same retained operation ID through HTTP or MCP"} {
 		if !strings.Contains(description, phrase) {
 			t.Fatalf("Studio run creation description omitted %q", phrase)
 		}

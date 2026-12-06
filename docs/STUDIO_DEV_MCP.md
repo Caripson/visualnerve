@@ -117,6 +117,28 @@ A missing `baseVersion` returns 428. An invalid replacement object or missing ex
 
 `leave-preview` returns the published projection with live Score restored. A newer preview change can interrupt a pending one with 409. Both preview controls allow 10 seconds for confirmation. After a 504, check the current run and the original operation receipt before sending a fresh operation.
 
+### Replace a Ready Score run
+
+Check `capabilities.replaceReady` in `GET /studio` and enable **Read + write** in the connected browser. The current run must be paused with `state.score.started` set to `false`, no active preview or fault, and `state.pendingInputs` equal to zero. Read its `id`, `snapshotId` and `resetRevision` from `GET /studio/runs/{runId}` or the confirmed Reset response. Use these values with the current saved `baseVersion` from `GET /studio` in **POST** `/diagrams/{diagramId}/studio/runs`.
+
+```json
+{
+  "baseVersion": 8,
+  "start": { "markerId": "00000000-0000-4000-8000-000000000033" },
+  "replaceReady": {
+    "runId": "00000000-0000-4000-8000-000000000066",
+    "snapshotId": 4,
+    "resetRevision": 1
+  }
+}
+```
+
+Omit `start` to begin at frame zero of the first scene, or pass `start: {sceneId, frame}` for an exact position. A marker start preserves the saved marker ID in the arrival trace on Play. The replacement reuses the run's seed, duration, model and physics scenarios, queue signals and native Behavior setting. The only request fields are `baseVersion`, `replaceReady` and the optional `start`. A zero `resetRevision` is valid for a run that has yet to reset.
+
+The browser keeps the Ready run until the candidate confirms its paused start and the saved revision, old run boundary and bridge authority have been checked again. Success returns 201 with a new run at tick zero. The old run ID then returns 404. Send `play` to dispatch the destination arrival. Use an identical body and the same retained operation ID to recover the original response through either transport. [Operation receipts](MCP.md)
+
+A missing `baseVersion` returns 428 and invalid fields return 422. A stale revision or run token, a queued input, or an earlier command still waiting for the worker returns 409. A newer control can interrupt preparation with 409. Missing candidate confirmation returns 504. Until publication succeeds, the existing run remains under its original authority.
+
 ## Inspect a sprite message
 
 `GET /studio` advertises `capabilities.studioMessages`. Save an exact v4 source with `send "show-result" to sprite recipient after 1500 ticks` in a Studio handler. Declare `parameter recipient as text` with no default and set `parameters: {recipient: "<saved sprite UUID>"}` in its `behavior.binding.upsert` action. Attach an `on spriteMessage` source to the recipient. Review both sources in the connected browser before starting the capture. [Complete sender and recipient sources](BEHAVIOR_LANGUAGE_CONTRACT.md#studio-version-4-sprite-messages)

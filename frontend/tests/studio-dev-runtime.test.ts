@@ -159,7 +159,11 @@ async function studioPreviewFixture() {
     postMessage(command: StudioWorkerCommand) {
       if (command.kind === 'studio-start')
         this.run = new StudioWorkerRun(command.capture, StudioPhysicsRuntime);
-      else if (command.kind === 'studio-score-command') {
+      else if (command.kind === 'studio-play-command') {
+        this.run!.play();
+        this.ack();
+        this.emit({ kind: 'studio-play-result', requestId: command.requestId });
+      } else if (command.kind === 'studio-score-command') {
         const tick = this.run!.input(command.intent);
         this.ack();
         this.emit({ kind: 'studio-score-result', requestId: command.requestId, tick });
@@ -167,12 +171,19 @@ async function studioPreviewFixture() {
         this.run!.reset();
         this.resetRevision++;
         this.ack();
-      } else if (command.kind === 'studio-preview') {
-        this.run!.seekPreview(command.position);
+      } else if (
+        command.kind === 'studio-projection-command' ||
+        command.kind === 'studio-preview' ||
+        command.kind === 'studio-pause' ||
+        command.kind === 'studio-leave-preview'
+      ) {
+        const control = command.kind === 'studio-projection-command' ? command.control : command;
+        if (control.kind === 'studio-preview') this.run!.seekPreview(control.position);
+        else if (control.kind === 'studio-pause') this.run!.pause();
+        else this.run!.leavePreview();
         this.ack();
-      } else if (command.kind === 'studio-leave-preview') {
-        this.run!.leavePreview();
-        this.ack();
+        if (command.kind === 'studio-projection-command')
+          this.emit({ kind: 'studio-projection-result', requestId: command.requestId });
       }
     }
     emit(data: StudioWorkerUpdate) {
@@ -278,7 +289,15 @@ it('lets authorized Pause and preview supersede automatic Play without ending th
       service.controlStudio(diagramId, run.id, { kind: 'studio-play' }, undefined, automaticPlay),
     ).rejects.toBe(automaticPlay.reason);
     expect(inputScope.aborted).toBe(false);
-    expect(sent.mock.calls).toEqual([[{ kind: 'studio-pause' }]]);
+    expect(sent.mock.calls).toEqual([
+      [
+        {
+          kind: 'studio-projection-command',
+          control: { kind: 'studio-pause' },
+          requestId: expect.any(String),
+        },
+      ],
+    ]);
 
     const afterPause = service.studioAutomaticPlaySignal(diagramId, run.id);
     expect(afterPause.aborted).toBe(false);
@@ -462,6 +481,63 @@ it('keeps the Ready Score run and its lease when Reset supersedes a new start', 
     await cleanup();
   }
 });
+
+it.each(['play', 'reset', 'preview', 'signal'] as const)(
+  'keeps the Ready run when an earlier %s is still inside the worker transport',
+  async (kind) => {
+    const { graph, diagramId, position, service, workers, cleanup } = await studioPreviewFixture();
+    try {
+      await service.startStudio(graph);
+      const [worker] = workers;
+      worker.ack();
+      const old = service.studioView(diagramId)!;
+      const token = { runId: old.id, snapshotId: old.snapshotId, resetRevision: old.resetRevision };
+      let held: StudioWorkerCommand | undefined;
+      vi.spyOn(worker, 'postMessage').mockImplementationOnce((command) => {
+        held = command;
+      });
+      const caller = new AbortController();
+      const command = {
+        play: { kind: 'studio-play' },
+        reset: { kind: 'studio-reset' },
+        preview: { kind: 'studio-preview', position },
+        signal: { kind: 'studio-input', intent: { kind: 'signal', signal: 'still queued' } },
+      } as const;
+      const control = service.controlStudio(
+        diagramId,
+        old.id,
+        command[kind],
+        undefined,
+        caller.signal,
+      );
+      await vi.waitFor(() => expect(held).toBeDefined());
+      if (kind === 'signal') {
+        // Canceling the caller's wait cannot take back the command already sent to the worker.
+        const stoppedWaiting = expect(control).rejects.toMatchObject({ name: 'AbortError' });
+        caller.abort();
+        await stoppedWaiting;
+      }
+      await expect(
+        service.startStudioFromReady(graph, { start: position }, token),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining('pending Studio control'),
+      });
+      expect(service.studioView(diagramId)).toBe(old);
+      expect(workers).toHaveLength(1);
+      worker.postMessage(held!);
+      if (kind !== 'signal') await control;
+      const current = service.studioView(diagramId)!;
+      expect(current.id).toBe(old.id);
+      if (kind === 'play') expect(current.state?.status).toBe('running');
+      if (kind === 'reset') expect(current.resetRevision).toBe(old.resetRevision + 1);
+      if (kind === 'preview') expect(current.state?.preview?.position).toEqual(position);
+      if (kind === 'signal') expect(current.state?.pendingInputs).toBe(1);
+    } finally {
+      await cleanup();
+    }
+  },
+);
 
 it('rejects stale captured sources and rechecks the saved revision after candidate acknowledgement', async () => {
   const { db, service, workers, graph, diagramId, position, pausedPreview, cleanup } =

@@ -2891,15 +2891,7 @@ function StudioWorkspaceView({
           active = replace
             ? await simulationService.startStudioFromReady(
                 saved,
-                {
-                  start,
-                  seed: replace.options.seed,
-                  durationSeconds: replace.options.durationSeconds,
-                  scenarioId: replace.options.scenarioId,
-                  physicsScenarioId: replace.physicsScenarioId,
-                  useModelBehaviors: replace.opening.useModelBehaviors,
-                  queueSignals: replace.opening.queueSignals,
-                },
+                { start },
                 {
                   runId: replace.id,
                   snapshotId: replace.snapshotId,

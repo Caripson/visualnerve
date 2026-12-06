@@ -101,6 +101,7 @@ function startOptions(payload: unknown, graph: Graph) {
       'physicsScenarioId',
       'start',
       'replacePreview',
+      'replaceReady',
       'queueSignals',
       'useModelBehaviors',
     ],
@@ -192,6 +193,22 @@ function startOptions(payload: unknown, graph: Graph) {
     start,
     queueSignals,
   } satisfies StudioSimulationStart;
+  if (Object.hasOwn(input, 'replaceReady')) {
+    fields(payload, ['baseVersion', 'start', 'replaceReady'], 'a Ready Score replacement');
+    const { runId, snapshotId, resetRevision } = fields(
+      input.replaceReady,
+      ['runId', 'snapshotId', 'resetRevision'],
+      'a Ready Score run to replace',
+    );
+    return {
+      options: { start },
+      replaceReady: {
+        runId: entityId(runId, 'runId'),
+        snapshotId: nonnegative(snapshotId, 'Snapshot ID'),
+        resetRevision: nonnegative(resetRevision, 'Reset revision'),
+      },
+    };
+  }
   if (!Object.hasOwn(input, 'replacePreview')) return { options };
   if (!start || !('sceneId' in start))
     throw new StorageError(422, 'Choose the exact scene and frame to replace a Score preview.');
@@ -319,7 +336,10 @@ function runProjection(live: StudioSimulationView, stopped = false) {
     ...(live.physicsScenarioId === undefined ? {} : { physicsScenarioId: live.physicsScenarioId }),
     status: stopped ? 'stopped' : live.error ? 'failed' : (live.state?.status ?? 'paused'),
     ...(!stopped && live.state
-      ? { state: live.state, ...(live.error ? {} : { snapshotId: live.snapshotId }) }
+      ? {
+          state: live.state,
+          ...(live.error ? {} : { snapshotId: live.snapshotId, resetRevision: live.resetRevision }),
+        }
       : {}),
     ...(!stopped && live.lastReplay ? { lastReplay: live.lastReplay } : {}),
     ...(!stopped && live.error ? { error: live.error } : {}),
@@ -635,16 +655,23 @@ export async function studioCommand(
   if (tail === '/runs') {
     const request = startOptions(payload, graph);
     const authority = { beforeWrite, origin: 'api' } as const;
-    const live = request.replacePreview
-      ? await simulationService.startStudioFromPreview(
+    const signal = options.signal ? AbortSignal.any([grant, options.signal]) : grant;
+    const live = request.replaceReady
+      ? await simulationService.startStudioFromReady(
           graph,
           { ...request.options, ...authority },
           {
-            ...request.replacePreview,
-            signal: options.signal ? AbortSignal.any([grant, options.signal]) : grant,
+            ...request.replaceReady,
+            signal,
           },
         )
-      : await simulationService.startStudio(graph, { ...request.options, ...authority });
+      : request.replacePreview
+        ? await simulationService.startStudioFromPreview(
+            graph,
+            { ...request.options, ...authority },
+            { ...request.replacePreview, signal },
+          )
+        : await simulationService.startStudio(graph, { ...request.options, ...authority });
     try {
       check();
       return runProjection(live);
