@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { StudioProjectV1 } from './document';
+import type { StudioAudioClip, StudioProjectV1 } from './document';
 import type { StudioMediaAssetV1, StudioMediaMime } from './media-definition';
 import { useStudioMediaUrl } from './StudioMediaPlayback';
 
@@ -9,7 +9,64 @@ const mediaFormats: Record<StudioMediaMime, string> = {
   'video/webm': 'WebM video',
 };
 
-function OriginalMedia({ asset, name }: { asset: StudioMediaAssetV1; name: string }) {
+type ScoreMediaUse = Pick<StudioAudioClip, 'id' | 'name' | 'firstFrame' | 'endFrame' | 'volume'> & {
+  scene: string;
+  channel?: string;
+};
+
+type OriginalMediaReview = {
+  asset: StudioMediaAssetV1;
+  castNames: string[];
+  uses: ScoreMediaUse[];
+};
+
+const volumePercent = new Intl.NumberFormat(undefined, {
+  style: 'percent',
+  maximumSignificantDigits: 15,
+});
+
+function reviewedOriginals(project: StudioProjectV1) {
+  const originals = new Map<string, OriginalMediaReview>(
+    project.mediaAssets?.map((asset) => [asset.id, { asset, castNames: [], uses: [] }]),
+  );
+  const originalsByCast = new Map<string, OriginalMediaReview>();
+  for (const { id, name, content } of project.cast) {
+    if (content.kind !== 'media') continue;
+    const original = originals.get(content.assetId);
+    if (!original) continue;
+    original.castNames.push(name);
+    originalsByCast.set(id, original);
+  }
+
+  const sceneNames = new Map(project.scenes.map(({ id, name }) => [id, name]));
+  for (const clip of project.audioClips ?? []) {
+    const scene = sceneNames.get(clip.sceneId);
+    if (scene) originalsByCast.get(clip.castId)?.uses.push({ ...clip, scene });
+  }
+  const sprites = new Map(project.sprites.map((sprite) => [sprite.id, sprite]));
+  const channels = new Map(project.channels.map((channel) => [channel.id, channel]));
+  for (const { id, channelId, spriteId, firstFrame, endFrame, mediaVolume } of project.spans) {
+    const sprite = sprites.get(spriteId);
+    const channel = channels.get(channelId);
+    if (!sprite || !channel) continue;
+    const original = originalsByCast.get(sprite.castId);
+    const scene = sceneNames.get(channel.sceneId);
+    if (original?.asset.kind === 'video' && scene) {
+      original.uses.push({
+        id,
+        name: sprite.name,
+        scene,
+        channel: channel.name,
+        firstFrame,
+        endFrame,
+        volume: mediaVolume ?? 1,
+      });
+    }
+  }
+  return [...originals.values()];
+}
+
+function OriginalMedia({ asset, castNames, uses }: OriginalMediaReview) {
   const [open, setOpen] = useState(false);
   const url = useStudioMediaUrl(open ? asset : undefined);
   const media = useRef<HTMLMediaElement | null>(null);
@@ -17,6 +74,7 @@ function OriginalMedia({ asset, name }: { asset: StudioMediaAssetV1; name: strin
     if (!element) media.current?.pause();
     media.current = element;
   }, []);
+  const name = castNames.length ? castNames.join(', ') : asset.id;
   const label = `Included original · ${name}`;
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -24,6 +82,20 @@ function OriginalMedia({ asset, name }: { asset: StudioMediaAssetV1; name: strin
         <strong>{name}</strong> · {mediaFormats[asset.mime]} · {asset.durationMs / 1000} s
         {asset.kind === 'video' && ` · ${asset.widthPx} × ${asset.heightPx} px`}
       </summary>
+      {open && uses.length > 0 && (
+        <ul aria-label={asset.kind === 'audio' ? 'Score audio clips' : 'Score video spans'}>
+          {uses.map(({ id, name, scene, channel, firstFrame, endFrame, volume }) => (
+            <li key={id}>
+              <strong>{name}</strong>
+              <p>
+                {scene}
+                {channel && ` · ${channel}`} · Frames {firstFrame}–{endFrame - 1} · Volume{' '}
+                {volumePercent.format(volume)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
       {open &&
         url &&
         (asset.kind === 'audio' ? (
@@ -52,35 +124,22 @@ function OriginalMedia({ asset, name }: { asset: StudioMediaAssetV1; name: strin
 
 export function StudioPlayerMediaReview({ project }: { project: StudioProjectV1 }) {
   const [open, setOpen] = useState(false);
-  const namesByAsset = useMemo(() => {
-    const names = new Map<string, string[]>();
-    if (!open) return names;
-    for (const { content, name } of project.cast) {
-      if (content.kind !== 'media') continue;
-      const current = names.get(content.assetId);
-      if (current) current.push(name);
-      else names.set(content.assetId, [name]);
-    }
-    return names;
-  }, [open, project.cast]);
-  const originals = project.mediaAssets;
-  if (!originals?.length) return null;
+  const originals = useMemo(() => (open ? reviewedOriginals(project) : []), [open, project]);
+  const count = project.mediaAssets?.length;
+  if (!count) return null;
 
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Included audio and video originals ({originals.length})</summary>
+      <summary>Included audio and video originals ({count})</summary>
       <p>
         The package includes the full original files, including any embedded audio and metadata.
-        Score trims and volume settings apply in Player.
+        Open an original to see its scheduled Score frames and playback volume in Player.
       </p>
       {open && (
         <ul>
-          {originals.map((asset) => (
-            <li key={asset.id}>
-              <OriginalMedia
-                asset={asset}
-                name={namesByAsset.get(asset.id)?.join(', ') ?? asset.id}
-              />
+          {originals.map((original) => (
+            <li key={original.asset.id}>
+              <OriginalMedia {...original} />
             </li>
           ))}
         </ul>

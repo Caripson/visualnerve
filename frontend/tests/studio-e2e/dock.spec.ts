@@ -308,6 +308,45 @@ test('opens other panels and Stage from Window while Score is maximized', async 
   await expect(source).toHaveValue(draft);
 });
 
+test('keeps the active maximized panel while switching through a compact Window menu', async ({
+  page,
+}) => {
+  await openStudio(page);
+  const dock = page.locator('.studio-dock');
+  const score = panel(page, 'Score');
+  const code = panel(page, 'Code');
+  const window = windowButton(page);
+  const closeScore = page.getByRole('button', { name: 'Close Score', exact: true });
+  await score.getByRole('button', { name: 'Maximize Score panel', exact: true }).press('Enter');
+  await window.press('Enter');
+  await closeScore.focus();
+  await expect(closeScore).toBeFocused();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(dock).toHaveAttribute('data-studio-compact', 'true');
+  await expect(score).toBeVisible();
+  await expect(closeScore).toBeFocused();
+  await expect(window).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Open Code', exact: true }).press('Enter');
+  await expect(code).toBeVisible();
+  await expect(score).toBeHidden();
+  await expect(window).toBeFocused();
+  const frame = code.getByLabel('Frame for code', { exact: true });
+  await frame.fill('17');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(dock).toHaveAttribute('data-studio-compact', 'false');
+  await expect(code).toHaveAttribute('data-expanded', 'true');
+  await expect(frame).toHaveValue('17');
+  await expect(frame).toBeFocused();
+  await expect(score).toBeHidden();
+
+  await code.getByRole('button', { name: 'Restore Code panel', exact: true }).press('Enter');
+  await expect(score).toBeVisible();
+  await expect(frame).toHaveValue('17');
+  await expect(code).toHaveAttribute('data-expanded', 'false');
+});
+
 test('switches between Charts, Stage and individual panels in a compact workspace', async ({
   page,
 }) => {

@@ -763,6 +763,10 @@ function StudioWorkspaceView({
   const [removalError, setRemovalError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [stageDropError, setStageDropError] = useState<{
+    documentSession: number;
+    message: string;
+  }>();
   const surface = useRef<HTMLDivElement>(null);
   const stageCanvas = useRef<HTMLDivElement>(null);
   const spriteTab = useRef<HTMLButtonElement>(null);
@@ -1014,6 +1018,9 @@ function StudioWorkspaceView({
   const stageOnly = fullscreen.mode === 'stage';
   const spatialExplainStage = spatial && editable && audienceSurface === 'stage';
   const panelOpen = layout.panels.cast.open && editable && !stageOnly;
+  const workspaceError =
+    (stageDropError?.documentSession === documentSession && stageDropError.message) ||
+    (!panelOpen ? error : '');
   const scoreVisible = layout.panels.score.open && editable && !stageOnly;
   const studioToolsOpen = layout.stageOpen || layout.panels.inspector.open;
   const capture = live && run ? run.project : project;
@@ -1495,7 +1502,7 @@ function StudioWorkspaceView({
   function editAndReport(
     label: string,
     change: (current: Graph) => StudioEdit,
-    reportError = setError,
+    reportError: (message: string) => void = setError,
   ) {
     reportError('');
     try {
@@ -1542,6 +1549,10 @@ function StudioWorkspaceView({
     });
   }
 
+  function reportStageDropError(message: string) {
+    setStageDropError(message ? { documentSession, message } : undefined);
+  }
+
   async function importAsset(
     file: File,
     action: {
@@ -1554,8 +1565,10 @@ function StudioWorkspaceView({
     const cancel = new AbortController();
     pending.current = cancel;
     let operation: WorkspaceOperation | undefined;
+    const reportError = action.stage ? reportStageDropError : setError;
     setBusy(true);
     setError('');
+    setStageDropError(undefined);
     try {
       const assetOperation = await workspace.captureStudioAssetAuthoringOperation(diagramId);
       operation = assetOperation.operation;
@@ -1590,6 +1603,7 @@ function StudioWorkspaceView({
               'Import image to Stage',
               (current) => importStudioImage(current, image, { position }),
               target,
+              reportError,
             );
           } else edit('Import image to Cast', (current) => importStudioImage(current, image));
         });
@@ -1598,7 +1612,7 @@ function StudioWorkspaceView({
       await operation.check();
     } catch (cause) {
       if (!cancel.signal.aborted && !operation?.signal.aborted)
-        setError(cause instanceof Error ? cause.message : String(cause));
+        reportError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       operation?.dispose();
       if (pending.current === cancel) pending.current = undefined;
@@ -1644,24 +1658,29 @@ function StudioWorkspaceView({
     label: string,
     placeSprite: (current: Graph) => StudioEdit,
     target = stageScoreTarget(),
+    reportError: (message: string) => void = setError,
   ) {
     const sceneId = target.sceneId;
     const visibility = sceneId ? currentChannelViews.current.get(sceneId) : undefined;
     let placedChannelId: string | undefined;
     let placedSpanId: string | undefined;
     let placedCastId: string | undefined;
-    const saved = editAndReport(label, (current) => {
-      const placed = placeSprite(current);
-      if (!placed.spriteId) throw new Error('The Stage sprite could not be placed.');
-      const placement = placeStudioSpriteAtPlayhead(placed.graph, placed.spriteId, {
-        ...target,
-        visibility,
-      });
-      placedChannelId = placement.channelId;
-      placedSpanId = placement.spanId;
-      placedCastId = placed.castId;
-      return { ...placed, ...placement, behaviorScope: 'sprite' };
-    });
+    const saved = editAndReport(
+      label,
+      (current) => {
+        const placed = placeSprite(current);
+        if (!placed.spriteId) throw new Error('The Stage sprite could not be placed.');
+        const placement = placeStudioSpriteAtPlayhead(placed.graph, placed.spriteId, {
+          ...target,
+          visibility,
+        });
+        placedChannelId = placement.channelId;
+        placedSpanId = placement.spanId;
+        placedCastId = placed.castId;
+        return { ...placed, ...placement, behaviorScope: 'sprite' };
+      },
+      reportError,
+    );
     if (saved && placedSpanId)
       setNewStagePlacement({ castId: placedCastId, spanId: placedSpanId, documentSession });
     if (saved && sceneId) {
@@ -2500,15 +2519,10 @@ function StudioWorkspaceView({
       if (command.kind === 'studio-reset' && explainAudience) presentation.close();
     }
     if (command.kind === 'studio-pause' || command.kind === 'studio-reset') interruptPlayback();
-    const signalResetRevision =
-      command.kind === 'studio-input' &&
-      command.intent.kind === 'signal' &&
-      command.intent.arrivalOrdinal !== undefined
-        ? run.resetRevision
-        : undefined;
+    const scoreResetRevision = command.kind === 'studio-input' ? run.resetRevision : undefined;
     setRunError('');
     void simulationService
-      .controlStudio(diagramId, run.id, command, undefined, undefined, { signalResetRevision })
+      .controlStudio(diagramId, run.id, command, undefined, undefined, { scoreResetRevision })
       .catch((cause) => setRunError(cause instanceof Error ? cause.message : String(cause)));
   }
 
@@ -3094,15 +3108,19 @@ function StudioWorkspaceView({
     event.preventDefault();
     event.stopPropagation();
     if (!canAuthorStage || activeStageMemberDraft || recording || busy) return;
+    setError('');
     const position = stagePosition(event.clientX, event.clientY);
     if (kind === 'cast') {
       const id = dataTransfer.getData(studioCastDragType);
-      editAtStagePlayhead('Place Cast member at Stage playhead', (current) =>
-        placeCastMember(current, id, position),
+      editAtStagePlayhead(
+        'Place Cast member at Stage playhead',
+        (current) => placeCastMember(current, id, position),
+        stageScoreTarget(),
+        reportStageDropError,
       );
     } else if (dataTransfer.files.length === 1)
       void importAsset(dataTransfer.files[0], { stage: { position, target: stageScoreTarget() } });
-    else setError('Drop one image at a time.');
+    else reportStageDropError('Drop one image at a time.');
   }
 
   const exploreRunEnded = !!run?.error || live?.status === 'completed' || live?.status === 'failed';
@@ -4834,9 +4852,9 @@ function StudioWorkspaceView({
           onStop={stopRun}
         />
       )}
-      {!panelOpen && error && (
+      {workspaceError && (
         <p className="notice" role="alert">
-          {error}
+          {workspaceError}
         </p>
       )}
       {stageArrangementError && (

@@ -180,6 +180,104 @@ test('opens the exact timed, untimed and audio Cast uses from the compact worksp
   expect(authored(await exportStudio(page))).toEqual(saved);
 });
 
+test('shows rejected image drops on compact Stage and recovers on the next import', async ({
+  page,
+}) => {
+  await openWorkspace(page);
+  const projectFile = fileURLToPath(new URL('../fixtures/studio/project.json', import.meta.url));
+  await page.getByLabel('Import file', { exact: true }).setInputFiles(projectFile);
+  await expect(
+    page.getByRole('heading', { name: 'Studio · Shared Cast and two sprites', level: 1 }),
+  ).toBeVisible();
+  const cast = page.getByRole('complementary', { name: 'Cast', exact: true });
+  await expect(cast).toBeVisible();
+  const before = authored(await exportStudio(page));
+
+  await page.setViewportSize({ width: 650, height: 850 });
+  const studio = page.getByRole('region', { name: 'Studio', exact: true });
+  const stageTab = studio
+    .getByRole('navigation', { name: 'Studio panels', exact: true })
+    .getByRole('button', { name: 'Stage', exact: true });
+  const stage = studio.locator('.studio-stage');
+  await stageTab.click();
+  await expect(stage).toBeVisible();
+  await expect(cast).toBeHidden();
+
+  const wideImage = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 4200;
+    canvas.height = 128;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#336688';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const oversized = {
+    name: 'Wide photograph.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(wideImage, 'base64'),
+  };
+  const dropImage = async ({ name, mimeType, buffer }: typeof oversized) => {
+    const transfer = await page.evaluateHandle(
+      ({ name, mimeType, bytes }) => {
+        const data = Uint8Array.from(atob(bytes), (char) => char.charCodeAt(0));
+        const files = new DataTransfer();
+        files.items.add(new File([data], name, { type: mimeType }));
+        return files;
+      },
+      { name, mimeType, bytes: buffer.toString('base64') },
+    );
+    const bounds = (await stage.boundingBox())!;
+    await stage.dispatchEvent('drop', {
+      dataTransfer: transfer,
+      clientX: bounds.x + bounds.width / 2,
+      clientY: bounds.y + bounds.height / 2,
+    });
+    await transfer.dispose();
+  };
+  const diagnostic = 'Studio images support at most 4096 pixels per side and 16 million pixels.';
+  const alert = page.getByRole('alert').filter({ hasText: diagnostic });
+  await dropImage(oversized);
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toBeVisible();
+  await expect(cast).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(cast.getByRole('alert')).toHaveCount(0);
+  await expect(alert).toHaveCount(1);
+  expect(authored(await exportStudio(page))).toEqual(before);
+
+  await page.setViewportSize({ width: 650, height: 850 });
+  await stageTab.click();
+  const valid = await whiteboard(page, 'Recovered Stage import.png', '#214c6d');
+  await dropImage(valid);
+  await expect(alert).toHaveCount(0);
+  await expect(
+    stage.getByRole('button', { name: 'Select sprite Recovered Stage import.png' }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const saved = authored(await exportStudio(page));
+  expect(saved.assets).toMatchObject([
+    ...before.assets,
+    { widthPx: 520, heightPx: 320, data: valid.buffer.toString('base64') },
+  ]);
+  expect(saved.cast).toMatchObject([
+    ...before.cast,
+    { name: valid.name, content: { kind: 'asset', assetId: saved.assets.at(-1)?.id } },
+  ]);
+  const sprite = saved.sprites.find(({ name }) => name === valid.name);
+  expect(saved.sprites).toHaveLength(before.sprites.length + 1);
+  expect(sprite?.castId).toBe(saved.cast.at(-1)?.id);
+  expect(saved.spans).toHaveLength(before.spans.length + 1);
+  expect(saved.spans).toContainEqual(expect.objectContaining({ spriteId: sprite?.id }));
+
+  await expect(cast).toBeVisible();
+  await expect(cast.getByRole('alert')).toHaveCount(0);
+  await cast.getByLabel('Import image to Cast', { exact: true }).setInputFiles(oversized);
+  await expect(cast.getByRole('alert')).toHaveText(diagnostic);
+  await expect(alert).toHaveCount(1);
+  expect(authored(await exportStudio(page))).toEqual(saved);
+});
+
 test('pauses Cast audio when compact Score opens and resumes only on request', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openWorkspace(page);

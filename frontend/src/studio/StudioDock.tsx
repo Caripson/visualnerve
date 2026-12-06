@@ -563,6 +563,7 @@ export function StudioDock({
   const [compactPanel, setCompactPanel] = useState<StudioPanelId>();
   const [compactSurface, setCompactSurface] = useState(initialCompactSurface);
   const [maximized, setMaximized] = useState<StudioPanelId>();
+  const maximizedPanel = useRef<StudioPanelId>(undefined);
   const [maximizedSurface, setMaximizedSurface] = useState<{
     id: SurfaceId;
     returnFocus: SurfaceFocus;
@@ -592,6 +593,10 @@ export function StudioDock({
     document.addEventListener('pointerdown', dismissOutside, true);
     return () => document.removeEventListener('pointerdown', dismissOutside, true);
   }, [windowOpen]);
+
+  useLayoutEffect(() => {
+    maximizedPanel.current = maximized;
+  }, [maximized]);
 
   useLayoutEffect(() => {
     const element = body.current;
@@ -634,11 +639,16 @@ export function StudioDock({
           doc.activeElement === doc.body && lastFocus && !lastFocus.element.getClientRects().length
             ? lastFocus
             : dockFocus(doc.activeElement);
-        if (focused && ((compact && changedCompact) || (narrow && changedNarrow))) {
-          if (focused.id === 'stage' || focused.id === 'charts') {
+        if ((compact && changedCompact) || (narrow && changedNarrow)) {
+          const focusedId = focused?.id;
+          if (focusedId === 'stage' || focusedId === 'charts') {
             setCompactPanel(undefined);
-            setCompactSurface(focused.id);
-          } else if (focused.id !== 'window') setCompactPanel(focused.id);
+            setCompactSurface(focusedId);
+          } else if (focusedId && focusedId !== 'window') {
+            setCompactPanel(focusedId);
+          } else if (compact && changedCompact && maximizedPanel.current) {
+            setCompactPanel(maximizedPanel.current);
+          }
         }
         resizeFocus.current = focused;
       }
@@ -836,6 +846,7 @@ export function StudioDock({
     }
     if (compact && compactPanel !== id) {
       setCompactPanel(id);
+      if (maximized && maximized !== id) setMaximized(undefined);
       return;
     }
     if (!compact && overlay && overlay !== id) {
@@ -855,6 +866,7 @@ export function StudioDock({
     compactPanel,
     idPrefix,
     layout,
+    maximized,
     onChange,
     overlay,
     panelRequest,
@@ -1110,7 +1122,7 @@ export function StudioDock({
     const group = groupOf(id);
     if (!group) return;
     if (compact) setCompactPanel(id);
-    else if (overlay) setMaximized(id);
+    if (maximized && overlay) setMaximized(id);
     if (focus) tabToFocus.current = id;
     if (layout.panels[id].open && group.active === id) {
       if (focus) document.getElementById(`${idPrefix}-tab-${id}`)?.focus();
@@ -1141,7 +1153,7 @@ export function StudioDock({
     );
     order.splice(order.indexOf(targetSlot) + 1, 0, id);
     if (compact) setCompactPanel(id);
-    else if (maximized) setMaximized(undefined);
+    if (maximized) setMaximized(undefined);
     setRaised(targetSlot);
     onChange({
       ...layout,
@@ -1259,7 +1271,7 @@ export function StudioDock({
         else close(id);
       } else {
         if (compact) setCompactPanel(id);
-        else setMaximized(id);
+        if (maximized) setMaximized(id);
         if (!panel.open) update(id, { ...panel, open: true });
       }
     } else if (panel.open && !surfaceOverlay) close(id);

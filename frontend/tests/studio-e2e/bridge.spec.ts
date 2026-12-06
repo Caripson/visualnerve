@@ -8221,6 +8221,165 @@ test('rejects stale Score wait signals across Reset through REST and MCP', async
   }
 });
 
+type StudioResetPublicationProbe = Window & {
+  holdStudioResetRevision?: number;
+  releaseStudioResetStates?: () => void;
+};
+
+async function observeStudioResetPublication(page: Page) {
+  await page.addInitScript(() => {
+    class ObservedStudioWorker extends Worker {
+      override set onmessage(listener: Worker['onmessage']) {
+        const observed = window as StudioResetPublicationProbe;
+        const pending: MessageEvent[] = [];
+        super.onmessage = listener
+          ? (event: MessageEvent) => {
+              const { data } = event;
+              if (
+                data?.kind === 'studio-state' &&
+                observed.holdStudioResetRevision !== undefined &&
+                data.resetRevision >= observed.holdStudioResetRevision
+              ) {
+                pending.push(event);
+                observed.releaseStudioResetStates ??= () => {
+                  observed.holdStudioResetRevision = undefined;
+                  observed.releaseStudioResetStates = undefined;
+                  for (const update of pending.splice(0)) listener.call(this, update);
+                };
+                return;
+              }
+              listener.call(this, event);
+            }
+          : null;
+      }
+    }
+    window.Worker = ObservedStudioWorker;
+  });
+}
+
+test('rejects live Score commands while Reset is awaiting publication', async ({
+  page,
+  playwright,
+}) => {
+  await observeStudioResetPublication(page);
+  await openWorkspace(page);
+  const graph = blankGraph('Reset a paused Score');
+  const scene = { id: randomUUID(), name: 'Opening', frameCount: 60 };
+  const marker = { id: randomUUID(), sceneId: scene.id, frame: 20, name: 'Approved section' };
+  const envelope: StudioEnvelope = {
+    format: 'visual-nerve-studio',
+    formatVersion: 1,
+    graph: withStudioProject(graph, {
+      ...emptyStudioProject(),
+      scenes: [scene],
+      markers: [marker],
+      cues: [
+        {
+          id: randomUUID(),
+          sceneId: scene.id,
+          frame: 0,
+          action: { kind: 'wait', signal: 'begin' },
+        },
+        {
+          id: randomUUID(),
+          sceneId: scene.id,
+          frame: marker.frame,
+          action: { kind: 'wait', signal: 'arrived' },
+        },
+      ],
+    }),
+  };
+  await page.getByLabel('Import file', { exact: true }).setInputFiles({
+    name: 'score-reset-publication.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect(page.getByRole('heading', { name: graph.diagram.name, exact: true })).toBeVisible();
+  const bridge = new URL(bridgeOrigin!);
+  const request = await playwright.request.newContext({
+    baseURL: bridge.origin,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Origin: new URL(page.url()).origin },
+  });
+  try {
+    const rest = client(request, 'rest');
+    const mcp = client(request, 'mcp');
+    await bridgeAccess(page, request, 'write', bridge);
+    const studio = `/diagrams/${graph.diagram.id}/studio`;
+    const score = page.getByRole('region', { name: 'Score controls', exact: true });
+    const button = (name: string) => score.getByRole('button', { name, exact: true });
+    const play = button('Play');
+    const reset = button('Reset');
+    const opening = score.getByText('Waiting for begin', { exact: true });
+    const goto = { kind: 'goto', markerId: marker.id };
+    await play.click();
+    await expect(opening).toBeVisible();
+    const { activeRunId } = await rest<StudioDocument>(studio);
+    const run = `${studio}/runs/${activeRunId}`;
+    const controls = `${run}/controls`;
+    await button('Pause').click();
+    await expect(score.getByText('Paused', { exact: true })).toBeVisible();
+    await score
+      .getByRole('combobox', { name: 'Score marker', exact: true })
+      .selectOption(marker.id);
+    const before = await rest<Run>(run);
+    const resetRevision = before.resetRevision! + 1;
+    await page.evaluate((revision) => {
+      (window as StudioResetPublicationProbe).holdStudioResetRevision = revision;
+    }, resetRevision);
+    await reset.click();
+    try {
+      await expect
+        .poll(() =>
+          page.evaluate(() => !!(window as StudioResetPublicationProbe).releaseStudioResetStates),
+        )
+        .toBe(true);
+      await expect(opening).toBeVisible();
+      const error = 'Score was reset. Use the current Score state before sending another command.';
+      await button('Go to marker on Play').click();
+      await expect(score.getByRole('alert')).toHaveText(error);
+      for (const transport of [rest, mcp]) {
+        for (const command of [
+          { kind: 'hold' },
+          { kind: 'resume' },
+          { kind: 'next' },
+          goto,
+          { kind: 'signal', signal: 'begin' },
+        ]) {
+          expect(await transport(controls, 'POST', command, 409)).toMatchObject({ error });
+        }
+      }
+      expect(await rest<Run>(run)).toEqual(before);
+    } finally {
+      await page.evaluate(() =>
+        (window as StudioResetPublicationProbe).releaseStudioResetStates?.(),
+      );
+    }
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    expect(await mcp<Run>(run)).toMatchObject({
+      resetRevision,
+      state: { tick: 0, pendingInputs: 0, inputs: [], trace: [], score: { started: false } },
+    });
+    await play.click();
+    await expect(opening).toBeVisible();
+    expect((await rest<Run>(run)).state?.inputs).toEqual([]);
+    await reset.click();
+    await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+
+    for (const transport of [rest, mcp]) {
+      await transport(controls, 'POST', goto);
+      expect((await rest<Run>(run)).state).toMatchObject({ pendingInputs: 1, inputs: [] });
+      await play.click();
+      await expect(score.getByText('Waiting for arrived', { exact: true })).toBeVisible();
+      expect((await mcp<Run>(run)).state?.inputs).toEqual([{ tick: 0, sequence: 1, intent: goto }]);
+      await reset.click();
+      await expect(score.getByText('Ready', { exact: true })).toBeVisible();
+    }
+  } finally {
+    await request.dispose();
+  }
+});
+
 test('atomically replaces a Ready Score start through REST and MCP without losing its marker', async ({
   page,
   playwright,

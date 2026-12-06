@@ -452,7 +452,7 @@ it('does not restart an obsolete completed Score boundary or editor request', as
   }
 });
 
-it('does not dispatch a guarded Score signal while the next Reset is pending', async () => {
+it('guards Score inputs until Reset is published and rejects an old observed generation', async () => {
   const { graph, diagramId, service, workers, cleanup } = await studioPreviewFixture();
   try {
     await service.startStudio(graph);
@@ -469,19 +469,25 @@ it('does not dispatch a guarded Score signal while the next Reset is pending', a
       kind: 'studio-input',
       intent: { kind: 'signal', signal: 'continue', arrivalOrdinal: 1 },
     } as const;
+    const next = { kind: 'studio-input', intent: { kind: 'next' } } as const;
+    const observed = { scoreResetRevision: original.resetRevision };
     const signal = () =>
-      service.controlStudio(diagramId, original.id, input, undefined, undefined, {
-        signalResetRevision: original.resetRevision,
-      });
+      service.controlStudio(diagramId, original.id, input, undefined, undefined, observed);
     await expect(signal()).rejects.toMatchObject({ status: 409 });
+    await expect(service.controlStudio(diagramId, original.id, next)).rejects.toMatchObject({
+      status: 409,
+    });
     expect(post).toHaveBeenCalledTimes(1);
 
     worker.postMessage(heldReset!);
     expect(service.studioView(diagramId)?.resetRevision).toBe(1);
     await expect(signal()).rejects.toMatchObject({ status: 409 });
+    await expect(
+      service.controlStudio(diagramId, original.id, next, undefined, undefined, observed),
+    ).rejects.toMatchObject({ status: 409 });
     expect(post).toHaveBeenCalledTimes(2);
     await service.controlStudio(diagramId, original.id, input, undefined, undefined, {
-      signalResetRevision: 1,
+      scoreResetRevision: 1,
     });
     expect(post).toHaveBeenLastCalledWith({
       kind: 'studio-score-command',

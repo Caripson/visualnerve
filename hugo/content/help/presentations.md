@@ -190,7 +190,7 @@ Expand **Viewer controls** and **Internal controls** to read the Explore help te
 
 If the audience preview cannot open the reviewed ZIP, Studio shows the reason and keeps that ZIP available to retry or download. **Cancel** during validation ends the pending preview. An audience tab that has opened successfully keeps playing the reviewed version independently.
 
-Expand **Included audio and video originals** to play or seek through the complete recordings in the reviewed ZIP. Score timing and volume control what plays during the presentation. The packaged originals include their embedded audio and metadata.
+Expand **Included audio and video originals** to play or seek through the complete recordings in the reviewed ZIP. Open an original to see the included Score clips or video spans that use it, with their scene, frames and playback volume. The packaged originals include their embedded audio and metadata.
 
 If a Studio Behavior stops the run, Player shows the script, attachment, event, frame and code location. Choose **Inspect fault source** to open the failing line or **Reset** to return to the authored starting state.
 

@@ -15,7 +15,7 @@ import { createStudioPhysicsExample } from '../../src/studio/physics-examples';
 import type { StudioPlayerContent } from '../../src/studio/player/document';
 import type { StudioPropertyBinding } from '../../src/studio/property-binding-definition';
 import { openWorkspace, whiteboard } from './fixtures';
-import { swatchVideo, toneWav } from './media-clip-fixtures';
+import { toneWav } from './media-clip-fixtures';
 import {
   auditAudienceTraffic,
   button,
@@ -2025,7 +2025,7 @@ test('previews the complete included recordings before downloading the same orig
     crypto.randomUUID(),
   );
   const audio = toneWav();
-  const video = await swatchVideo(page);
+  const video = await readFile(new URL('../fixtures/studio/cast-original.webm', import.meta.url));
   const excluded = toneWav(200);
   const original = (buffer: Buffer, mime: 'audio/wav' | 'video/webm') => ({
     id: crypto.randomUUID(),
@@ -2037,16 +2037,18 @@ test('previews the complete included recordings before downloading the same orig
     sha256: createHash('sha256').update(buffer).digest('hex'),
     ...(mime === 'audio/wav'
       ? { kind: 'audio' as const, mime }
-      : { kind: 'video' as const, mime, widthPx: 48, heightPx: 32 }),
+      : { kind: 'video' as const, mime, widthPx: 160, heightPx: 96 }),
   });
   const recording = original(audio.buffer, 'audio/wav');
-  const footage = original(video.buffer, 'video/webm');
+  const footage = original(video, 'video/webm');
   const hidden = original(excluded.buffer, 'audio/wav');
   const [recordingId, footageId, hiddenId] = Array.from({ length: 3 }, () => crypto.randomUUID());
   project.scenes.push(
     { id: sceneId, name: 'Published media', frameCount: 90 },
     { id: hiddenSceneId, name: 'Private recording', frameCount: 90 },
   );
+  const start = { id: crypto.randomUUID(), sceneId, frame: 15, name: 'Media overlap' };
+  project.markers = [start];
   project.channels.push({ id: channelId, sceneId, name: 'Video' });
   project.mediaAssets = [recording, footage, hidden];
   project.cast.push(
@@ -2065,14 +2067,10 @@ test('previews the complete included recordings before downloading the same orig
     transform: { xPx: 10, yPx: 10, widthPx: 96, heightPx: 64, rotationRad: 0 },
     opacity: 1,
   });
-  project.spans.push({
-    id: crypto.randomUUID(),
-    channelId,
-    spriteId,
-    firstFrame: 15,
-    endFrame: 21,
-    mediaVolume: 0,
-  });
+  project.spans.push(
+    { id: crypto.randomUUID(), channelId, spriteId, firstFrame: 15, endFrame: 21, mediaVolume: 0 },
+    { id: crypto.randomUUID(), channelId, spriteId, firstFrame: 35, endFrame: 41 },
+  );
   project.audioClips = [
     {
       id: crypto.randomUUID(),
@@ -2080,8 +2078,26 @@ test('previews the complete included recordings before downloading the same orig
       castId: recordingId,
       name: 'Trimmed recording',
       firstFrame: 10,
-      endFrame: 16,
+      endFrame: 20,
       volume: 0.3,
+    },
+    {
+      id: crypto.randomUUID(),
+      sceneId,
+      castId: recordingId,
+      name: 'Silent later cue',
+      firstFrame: 45,
+      endFrame: 51,
+      volume: 0,
+    },
+    {
+      id: crypto.randomUUID(),
+      sceneId: hiddenSceneId,
+      castId: recordingId,
+      name: 'Unpublished use of shared recording',
+      firstFrame: 20,
+      endFrame: 26,
+      volume: 0.1,
     },
     {
       id: crypto.randomUUID(),
@@ -2101,6 +2117,10 @@ test('previews the complete included recordings before downloading the same orig
   });
   await expect(page.getByRole('heading', { name: graph.diagram.name, level: 1 })).toBeVisible();
   const dialog = await openExport(page);
+  await dialog
+    .getByRole('combobox', { name: 'Score start', exact: true })
+    .selectOption(`marker:${start.id}`);
+  await dialog.getByLabel('Duration (seconds)', { exact: true }).fill('0.075');
   const included = await review(dialog);
   await included
     .getByText('Included audio and video originals (2)', { exact: true })
@@ -2113,6 +2133,19 @@ test('previews the complete included recordings before downloading the same orig
     exact: true,
   });
   await recordingDisclosure.press('Enter');
+  const clips = included.getByRole('list', { name: 'Score audio clips', exact: true });
+  await expect(clips.getByRole('listitem')).toHaveCount(2);
+  await expect(clips.getByText('Trimmed recording', { exact: true })).toBeVisible();
+  await expect(
+    clips.getByText('Published media · Frames 10–19 · Volume 30%', { exact: true }),
+  ).toBeVisible();
+  await expect(clips.getByText('Silent later cue', { exact: true })).toBeVisible();
+  await expect(
+    clips.getByText('Published media · Frames 45–50 · Volume 0%', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    included.getByText('Unpublished use of shared recording', { exact: true }),
+  ).toHaveCount(0);
   const audioPreview = included.getByLabel('Included original · Published recording', {
     exact: true,
   });
@@ -2135,10 +2168,18 @@ test('previews the complete included recordings before downloading the same orig
     .toBe(false);
 
   const footageDisclosure = included.getByText(
-    'Published footage · WebM video · 1 s · 48 × 32 px',
+    'Published footage · WebM video · 1 s · 160 × 96 px',
     { exact: true },
   );
   await footageDisclosure.press('Enter');
+  const videoSpans = included.getByRole('list', { name: 'Score video spans', exact: true });
+  await expect(videoSpans.getByRole('listitem')).toHaveCount(2);
+  await expect(
+    videoSpans.getByText('Published media · Video · Frames 15–20 · Volume 0%', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    videoSpans.getByText('Published media · Video · Frames 35–40 · Volume 100%', { exact: true }),
+  ).toBeVisible();
   const videoPreview = included.getByLabel('Included original · Published footage', {
     exact: true,
   });
@@ -2150,16 +2191,30 @@ test('previews the complete included recordings before downloading the same orig
   });
   await expect(videoPreview).toHaveJSProperty('currentTime', 0.75);
 
+  const { tab, player } = await preview(context, dialog, graph.diagram.name);
+  await button(player, 'Play').click();
+  await expect(player.getByLabel('Playback status', { exact: true })).toHaveText('Completed');
+  const film = player.getByRole('region', { name: 'Stage', exact: true }).locator('video');
+  const sound = player.locator(':scope > audio');
+  await expect(film).toHaveJSProperty('volume', 0);
+  await expect(sound).toHaveJSProperty('volume', 0.3);
+  await tab.close();
+
   const downloading = page.waitForEvent('download');
   await button(dialog, 'Download Player package').click();
-  const files = unzipSync(await readFile((await (await downloading).path())!));
+  const archive = await readFile((await (await downloading).path())!);
+  expect(await reviewedDigest(page)).toEqual({
+    bytes: archive.length,
+    hash: createHash('sha256').update(archive).digest('hex'),
+  });
+  const files = unzipSync(archive);
   const content = JSON.parse(
     new TextDecoder().decode(files['content.json']),
   ) as StudioPlayerContent;
   const exported = getStudioProject(content.graph)!;
   expect(exported.mediaAssets).toEqual([recording, footage]);
-  expect(exported.spans[0]).toMatchObject({ firstFrame: 15, endFrame: 21, mediaVolume: 0 });
-  expect(exported.audioClips?.[0]).toMatchObject({ firstFrame: 10, endFrame: 16, volume: 0.3 });
+  expect(exported.spans).toEqual(project.spans);
+  expect(exported.audioClips).toEqual(project.audioClips.slice(0, 2));
   await expect(videoPreview).toHaveCount(0);
   expect(writes).toEqual([]);
 });

@@ -707,7 +707,7 @@ export async function studioCommand(
     command,
     beforeWrite,
     commandGrant,
-    { confirmProjection: true, signalResetRevision },
+    { confirmProjection: true, scoreResetRevision: signalResetRevision },
   );
   const current = simulationService.studioView(diagramId);
   const projection = runProjection(
