@@ -711,20 +711,28 @@ function StudioWorkspaceView({
       }
     | undefined
   >(() => (openedFromExplore ? { id: 'inspector' } : undefined));
-  const [behaviorRequest, setBehaviorRequest] = useState<
-    | ({ definitionId: string } & StudioCastBehaviorTarget)
-    | ({ kind: 'frame'; definitionId?: string; editSource: true } & StudioScorePosition)
+  const [behaviorNavigation, setBehaviorRequest] = useState<
+    (
+      | ({ definitionId: string } & StudioCastBehaviorTarget)
+      | ({ kind: 'frame'; definitionId?: string; editSource: true } & StudioScorePosition)
+    ) & { documentSession: number }
   >();
   const [behaviorScope, setBehaviorScope] = useState<'sprite' | 'span'>('sprite');
+  const behaviorRequest =
+    behaviorNavigation?.documentSession === documentSession ? behaviorNavigation : undefined;
   const [spriteScriptRequest, setSpriteScriptRequest] = useState<{
     spriteId: string;
+    documentSession: number;
     spanId?: string;
   }>();
-  const [behaviorAttachment, setBehaviorAttachment] = useState<{
+  const [attachmentDraft, setBehaviorAttachment] = useState<{
+    documentSession: number;
     definitionId: string;
     scopes: readonly ('sprite' | 'frame')[];
   }>();
   const [scoreEditError, setScoreEditError] = useState('');
+  const behaviorAttachment =
+    attachmentDraft?.documentSession === documentSession ? attachmentDraft : undefined;
   const [scoreClipboard, setScoreClipboard] = useState<StudioScoreClipboard>();
   const [scoreActionStatus, setScoreActionStatus] = useState<{
     text: string;
@@ -1017,8 +1025,8 @@ function StudioWorkspaceView({
     ({ id }) => id === behaviorAttachment?.definitionId,
   );
   useEffect(() => {
-    if (behaviorAttachment && (!attachingDefinition || !editable)) setBehaviorAttachment(undefined);
-  }, [attachingDefinition, behaviorAttachment, editable]);
+    if (attachmentDraft && (!attachingDefinition || !editable)) setBehaviorAttachment(undefined);
+  }, [attachingDefinition, attachmentDraft, editable]);
   useEffect(() => {
     if (castScriptDraft && (!castScript || !editable)) setCastScript(undefined);
   }, [castScript, castScriptDraft, editable]);
@@ -2160,7 +2168,7 @@ function StudioWorkspaceView({
   function openSpriteScripts(spriteId: string, spanId?: string) {
     setBehaviorRequest(undefined);
     chooseSprite(spriteId, spanId);
-    setSpriteScriptRequest({ spriteId, spanId });
+    setSpriteScriptRequest({ documentSession, spriteId, spanId });
     revealPanel('inspector');
   }
 
@@ -2170,7 +2178,7 @@ function StudioWorkspaceView({
       return;
     }
     setSpriteScriptRequest(undefined);
-    setBehaviorRequest({ ...target, definitionId });
+    setBehaviorRequest({ ...target, definitionId, documentSession });
     switch (target.kind) {
       case 'sprite':
         chooseSprite(target.spriteId);
@@ -3416,7 +3424,8 @@ function StudioWorkspaceView({
       onOpenCollections={editable ? () => setCastCollectionsOpen(true) : undefined}
       onAttachBehavior={
         editable && project
-          ? (definitionId, scopes) => setBehaviorAttachment({ definitionId, scopes })
+          ? (definitionId, scopes) =>
+              setBehaviorAttachment({ documentSession, definitionId, scopes })
           : undefined
       }
       onRename={(id, name) =>
@@ -3553,7 +3562,7 @@ function StudioWorkspaceView({
                 </div>
               )}
               <StudioBehaviorEditor
-                key={behaviorSpan?.id ?? selected.id}
+                key={`${documentSession}:${behaviorSpan?.id ?? selected.id}`}
                 graph={graph}
                 scope="sprite"
                 spanScope={!!behaviorSpan}
@@ -3564,7 +3573,8 @@ function StudioWorkspaceView({
                 }
                 selectionRequest={spriteBehaviorRequest}
                 focusRequest={
-                  spriteScriptRequest?.spriteId === selected.id &&
+                  spriteScriptRequest?.documentSession === documentSession &&
+                  spriteScriptRequest.spriteId === selected.id &&
                   spriteScriptRequest.spanId === behaviorSpan?.id
                     ? spriteScriptRequest
                     : undefined
@@ -4302,7 +4312,14 @@ function StudioWorkspaceView({
             setCodeFrame(String(frame));
             setBehaviorRequest((previous) => {
               if (action === 'edit-source' && editable && bindings.length <= 1)
-                return { kind: 'frame', sceneId: scene.id, frame, definitionId, editSource: true };
+                return {
+                  kind: 'frame',
+                  sceneId: scene.id,
+                  frame,
+                  definitionId,
+                  editSource: true,
+                  documentSession,
+                };
               if (
                 previous?.kind === 'frame' &&
                 previous.sceneId === scene.id &&
@@ -4311,7 +4328,8 @@ function StudioWorkspaceView({
               )
                 return previous;
               return definitionId
-                ? { kind: 'frame', sceneId: scene.id, frame, definitionId }
+                ? { kind: 'frame', sceneId: scene.id, frame, definitionId, documentSession }
+                previous.documentSession === documentSession &&
                 : undefined;
             });
             revealPanel('code');

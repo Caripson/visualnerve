@@ -2,7 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { blankGraph } from '../../src/model/types';
 import { emptyStudioProject, type StudioEnvelope } from '../../src/studio/document';
-import { authored, dragStudioItem, exportStudio, openWorkspace } from './fixtures';
+import {
+  authored,
+  downloadEncryptedWorkspaceBackup,
+  dragStudioItem,
+  exportStudio,
+  openWorkspace,
+  replaceEncryptedWorkspaceBackup,
+  unlockStudioWorkspace,
+} from './fixtures';
 
 const title = 'Cast Behavior attachment targets';
 const sceneName = 'Opening';
@@ -61,13 +69,14 @@ type AttachmentFixture = ReturnType<typeof fixture>;
 type Span = AttachmentFixture['spans'][number];
 
 async function importProject(page: Page, envelope: StudioEnvelope) {
-  await openWorkspace(page);
+  const password = await openWorkspace(page);
   await page.getByLabel('Import file', { exact: true }).setInputFiles({
     name: 'cast-behavior-attachments.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
   await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible();
+  return password;
 }
 
 function spanButton(page: Page, span: Span) {
@@ -118,6 +127,135 @@ async function changeParameter(input: Locator, value: string) {
   await input.press('Enter');
   await expect(input).toHaveValue(value);
 }
+
+async function openBehaviorRecoveryProject(page: Page) {
+  const data = fixture();
+  const password = await importProject(page, data.envelope);
+  const backup = await downloadEncryptedWorkspaceBackup(page);
+  const heading = page.locator('.document-title h1');
+  await heading.getByRole('button').click();
+  const name = page.getByRole('textbox', { name: 'Project name', exact: true });
+  await name.fill('Working Behavior project');
+  await name.press('Enter');
+  await expect(heading).toHaveText('Working Behavior project');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  return { ...data, backup, password };
+}
+
+async function restoreBehaviorProject(page: Page, backup: Buffer, password: string) {
+  const sibling = await page.context().newPage();
+  try {
+    await sibling.goto(page.url());
+    await unlockStudioWorkspace(sibling, password);
+    await replaceEncryptedWorkspaceBackup(sibling, backup, password);
+    await expect(page.locator('.document-title h1')).toHaveText(title);
+  } finally {
+    await sibling.close();
+  }
+}
+
+test('discards an unsaved span script when the workspace restores the same project', async ({
+  page,
+}) => {
+  const { envelope, backup, password, spriteBehavior, spans } =
+    await openBehaviorRecoveryProject(page);
+  await spanButton(page, spans[0]).click({ button: 'right' });
+  await page
+    .getByRole('menu', { name: 'Score span actions', exact: true })
+    .getByRole('menuitem', { name: 'Script', exact: true })
+    .click();
+  const editor = spanEditor(page, spans[0]);
+  const savedBehavior = editor.getByRole('combobox', { name: 'Saved Behavior', exact: true });
+  const editSource = editor.getByRole('button', { name: 'Edit source', exact: true });
+  const form = editor.getByRole('form', { name: 'Edit Studio Behavior source', exact: true });
+  const source = form.getByRole('textbox', { name: 'Visual Nerve Script · v4', exact: true });
+  const save = form.getByRole('button', { name: 'Save source', exact: true });
+  await savedBehavior.selectOption(spriteBehavior.id);
+  await editSource.click();
+  await source.fill('on spriteEntered\n  set opacity of sprite to 35\nend');
+  await expect(save).toBeEnabled();
+
+  await restoreBehaviorProject(page, backup, password);
+  if (await form.isVisible()) await save.click();
+  const restored = await exportStudio(page);
+  expect(restored.graph.diagram.id).toBe(envelope.graph.diagram.id);
+  expect(restored.graph.diagram.settings.behaviors).toEqual(
+    envelope.graph.diagram.settings.behaviors,
+  );
+  await expect(form).toBeHidden();
+
+  await savedBehavior.selectOption(spriteBehavior.id);
+  await editSource.click();
+  await expect(source).toHaveValue(spriteBehavior.source);
+  const chosenSource = 'on spriteEntered\n  set opacity of sprite to 80\nend';
+  await source.fill(chosenSource);
+  await save.click();
+  expect((await exportStudio(page)).graph.diagram.settings.behaviors?.definitions).toContainEqual({
+    ...spriteBehavior,
+    source: chosenSource,
+  });
+});
+
+test('requires a new Cast Behavior attachment choice after restoring the same project', async ({
+  page,
+}) => {
+  const { backup, password, spriteId, spriteBehavior, spans } =
+    await openBehaviorRecoveryProject(page);
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  const opener = attachButton(cast, spriteBehavior);
+  const picker = await openPicker(page, opener);
+  const target = picker.getByRole('combobox', { name: 'Attach target', exact: true });
+  const span = picker.getByRole('combobox', { name: 'Score span', exact: true });
+  const attach = picker.getByRole('button', { name: 'Attach Behavior', exact: true });
+  await target.selectOption({ label: 'Score span' });
+  await span.selectOption(spans[0].id);
+  await expect(attach).toBeEnabled();
+
+  await restoreBehaviorProject(page, backup, password);
+  if (await picker.isVisible()) await attach.click();
+  expect(authored(await exportStudio(page)).behaviorInstances ?? []).toEqual([]);
+  await expect(picker).toBeHidden();
+
+  await openPicker(page, opener);
+  await target.selectOption({ label: 'Score span' });
+  await span.selectOption(spans[1].id);
+  await attach.click();
+  expect(authored(await exportStudio(page)).behaviorInstances).toMatchObject([
+    { spriteId, spanId: spans[1].id, definitionId: spriteBehavior.id, enabled: false },
+  ]);
+});
+
+test('requires a new Cast Behavior removal confirmation after restoring the same project', async ({
+  page,
+}) => {
+  const { envelope, backup, password, frameBehavior, spriteBehavior } =
+    await openBehaviorRecoveryProject(page);
+  const cast = page.getByRole('region', { name: 'Cast panel', exact: true });
+  await cast.getByText('Behaviors (2)', { exact: true }).click();
+  const remove = cast.getByRole('button', {
+    name: `Delete Behavior definition · ${frameBehavior.name}`,
+    exact: true,
+  });
+  await remove.click();
+  const dialog = page.getByRole('dialog', { name: 'Delete Behavior definition', exact: true });
+  const confirm = dialog.getByRole('button', { name: 'Delete definition', exact: true });
+  await expect(confirm).toBeEnabled();
+
+  await restoreBehaviorProject(page, backup, password);
+  if (await dialog.isVisible()) await confirm.click();
+  const restored = await exportStudio(page);
+  expect(restored.graph.diagram.settings.behaviors).toEqual(
+    envelope.graph.diagram.settings.behaviors,
+  );
+  await expect(dialog).toBeHidden();
+
+  await remove.click();
+  await confirm.click();
+  expect((await exportStudio(page)).graph.diagram.settings.behaviors?.definitions).toEqual([
+    spriteBehavior,
+  ]);
+});
 
 test('opens Script directly for one of two Score spans of the same sprite', async ({ page }) => {
   const { envelope, spriteId, spans } = fixture();

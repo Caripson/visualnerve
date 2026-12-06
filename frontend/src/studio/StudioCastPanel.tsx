@@ -238,15 +238,20 @@ export function StudioCastPanel({
   const [sort, setSort] = useState<CastSort>('project');
   const [compactRows, setCompactRows] = useState(false);
   const [previewAsset, setPreviewAsset] = useState<string>();
-  const [behaviorRemoval, setBehaviorRemoval] = useState<{ diagramId: string; id: string }>();
+  const [behaviorRemoval, setBehaviorRemoval] = useState<{
+    documentSession: number;
+    diagramId: string;
+    id: string;
+  }>();
   const members = project?.cast ?? [];
   const behaviors = useMemo(
     () => (graph ? studioCastBehaviors(graph, project) : []),
     [graph, project],
   );
   const removingBehavior =
-    behaviorRemoval?.diagramId === graph?.diagram.id
-      ? behaviors.find(({ definition }) => definition.id === behaviorRemoval?.id)?.definition
+    behaviorRemoval?.documentSession === documentSession &&
+    behaviorRemoval.diagramId === graph?.diagram.id
+      ? behaviors.find(({ definition }) => definition.id === behaviorRemoval.id)?.definition
       : undefined;
   useEffect(() => {
     if (behaviorRemoval && (!removingBehavior || !onRemoveBehavior)) setBehaviorRemoval(undefined);
@@ -761,7 +766,7 @@ export function StudioCastPanel({
           onEditScript={onEditScript}
           requestRemoveBehavior={
             graph && onRemoveBehavior && !busy
-              ? (id) => setBehaviorRemoval({ diagramId: graph.diagram.id, id })
+              ? (id) => setBehaviorRemoval({ documentSession, diagramId: graph.diagram.id, id })
               : undefined
           }
           canCreateScript={!busy && behaviors.length < behaviorDocumentLimits.definitions}

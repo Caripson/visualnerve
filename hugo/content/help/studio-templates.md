@@ -78,7 +78,7 @@ When floating windows overlap, choose **Window → Arrange surfaces → Bring Ch
 
 ## Edit on Score, Stage and Cast
 
-After a workspace restore, Cast starts with the restored content. Unsaved member names, content edits and Cast script drafts from the previous session are discarded. Open a new confirmation to remove a restored sprite or Score span.
+After a workspace restore, Cast starts with the restored content. Studio discards unsaved member names, content edits and script drafts. Open a new dialog to attach or delete a Cast Behavior, or to confirm removal of a restored sprite or Score span.
 
 - **Find where Cast artwork or audio is used.** Select the member in Cast and expand its usage list. Each timed placement opens its scene, channel and frame range in Score. An untimed sprite opens in Inspector. A member can be deleted after its sprites or audio clips are removed.
 - **Place audio in Score.** Drag an audio member from Cast onto a frame in the **Audio** row. To use the playhead with the keyboard, select the member and choose **Place audio at Score frame** in Cast. If audio rows are hidden, choose **Score → Edit → Show Effects Lanes**.
