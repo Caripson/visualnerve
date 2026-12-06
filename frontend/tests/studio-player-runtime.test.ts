@@ -834,7 +834,7 @@ it('waits for the admitted Explain ordinal at its retimed boundary', async () =>
     expect(before).toMatchObject({ status: 'paused', tick: 0, inputs: [{ sequence: 1 }] });
 
     let completed = false;
-    const waiting = enterStep(continuation, signal, 'next').then(
+    const waiting = Promise.resolve(enterStep(continuation, signal, 'next')).then(
       () => {
         completed = true;
       },
